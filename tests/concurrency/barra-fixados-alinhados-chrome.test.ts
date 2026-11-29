@@ -11,6 +11,9 @@ import { abrirChrome, avaliar, type Cdp } from "../../scripts/carga-tela/cdp.ts"
  * colunas de 95 px eram centradas (sobrava ~11 px de cada lado) e o avatar centrado no bloco caía em x = 40,5, com o
  * ícone de Cards/Tarefas/Não lidos em x = 22 e o avatar das linhas em x = 21. Mede no Chromium, com os estilos reais e a
  * marcação que o main.ts desenha (copiada da barra do app), de 1 a 6 fixados, nas larguras de 240, 340 e 400.
+ * Revisão do Marlon no mesmo dia: alinhar como a grade de fixados do Grok, pela caixa. Os blocos são flexíveis (mínimo 80,
+ * 4 entre eles), o fundo do 1º começa na borda das linhas de Cards/Tarefas, o do último da fileira termina na direita
+ * delas, e o avatar fica centrado no bloco.
  */
 const chrome = (() => { try { return acharChrome(); } catch { return null; } })();
 if (process.env.NOD_QA_EXIGE_CHROME === "1" && !chrome) throw new Error("o CI precisa do Chromium para medir a barra lateral");
@@ -96,7 +99,7 @@ descrever("Fixados da barra lateral alinhados à coluna (Chrome real)", () => {
   const COLUNAS: Record<number, number> = { 240: 2, 340: 3, 400: 4 };
   for (const largura of [240, 340, 400]) {
     for (const n of [1, 2, 3, 4, 5, 6]) {
-      it(`o avatar do 1º fixado fica na x dos ícones e dos avatares da lista (${n} fixado${n > 1 ? "s" : ""}, barra de ${largura})`, async () => {
+      it(`os blocos fixados ocupam a largura das linhas de Cards/Tarefas, 4 px entre eles (${n} fixado${n > 1 ? "s" : ""}, barra de ${largura})`, async () => {
         const m = await medir(n, largura);
         expect(m.tiles).toHaveLength(n);
         expect(m.icones).toHaveLength(3);
@@ -104,14 +107,17 @@ descrever("Fixados da barra lateral alinhados à coluna (Chrome real)", () => {
         // Os três ícones da coluna (Cards, Tarefas, Não lidos) já estão na mesma x; os avatares da lista também.
         for (const i of m.icones) expect(Math.abs(i.l - icone)).toBeLessThanOrEqual(0.5);
         for (const a of m.avataresDaLista) expect(Math.abs(a.l - icone)).toBeLessThanOrEqual(1);
-        // Critério 1: a borda esquerda dos avatares da 1ª coluna bate com a dos ícones (≤ 1 px).
-        const primeiraColuna = m.avatares.filter((_, i) => Math.abs(m.tiles[i]!.l - m.tiles[0]!.l) < 0.5);
-        expect(primeiraColuna).toHaveLength(Math.ceil(n / COLUNAS[largura]!));
-        for (const a of primeiraColuna) expect(Math.abs(a.l - icone), `avatar em ${a.l}, ícone em ${icone}`).toBeLessThanOrEqual(1);
-        // O fundo do bloco (hover e selecionado) começa na borda das linhas de Cards/Tarefas e termina antes da direita delas.
-        expect(Math.abs(m.tiles[0]!.l - m.linhas[0]!.l)).toBeLessThanOrEqual(1);
-        // Gil (XUM-12): a sobra do space-between vai só para o espaço entre colunas; o bloco não estica (80 em toda largura).
-        for (const t of m.tiles) expect(t.r - t.l).toBe(80);
+        // Critério 1 (como o Grok): o fundo do 1º bloco (hover e selecionado) começa na borda esquerda das linhas de
+        // Cards/Tarefas, também com 1 ou 2 fixados (auto-fill: eles ficam à esquerda, não centrados).
+        expect(Math.abs(m.tiles[0]!.l - m.linhas[0]!.l), `bloco em ${m.tiles[0]!.l}, linhas em ${m.linhas[0]!.l}`).toBeLessThanOrEqual(0.5);
+        // A sobra da largura vai para o bloco, não para o espaço entre eles: blocos iguais, de no mínimo 80, a 4 px um do outro.
+        const largBloco = m.tiles[0]!.r - m.tiles[0]!.l;
+        expect(largBloco).toBeGreaterThanOrEqual(80);
+        for (const t of m.tiles) expect(Math.abs(t.r - t.l - largBloco)).toBeLessThanOrEqual(0.5);
+        const fileira = Math.min(COLUNAS[largura]!, n);
+        for (let i = 1; i < fileira; i++) expect(m.tiles[i]!.l - m.tiles[i - 1]!.r, "espaço entre blocos").toBeCloseTo(4, 1);
+        // O avatar fica centrado no bloco.
+        m.avatares.forEach((a, i) => expect(Math.abs((a.l + a.r) / 2 - (m.tiles[i]!.l + m.tiles[i]!.r) / 2)).toBeLessThanOrEqual(0.5));
         // Critério 2: nada cortado — todo bloco dentro da área visível da lista, sem rolagem lateral.
         for (const t of m.tiles) {
           expect(t.l, "bloco sai pela esquerda da lista").toBeGreaterThanOrEqual(m.lista.l - 0.5);
@@ -129,10 +135,10 @@ descrever("Fixados da barra lateral alinhados à coluna (Chrome real)", () => {
           expect(r.elipse).toBe("ellipsis");
           expect(r.title).toBe(r.texto);
         });
-        // A grade continua com as colunas de antes (2 em 240, 3 em 340, 4 em 400) e espalhada: com a 1ª linha cheia, o
+        // A grade continua com as colunas de antes (2 em 240, 3 em 340, 4 em 400): com a 1ª fileira cheia, o fundo do
         // último bloco termina na borda direita das linhas.
-        expect(m.colunas).toBe(Math.min(COLUNAS[largura]!, n));
-        if (n >= COLUNAS[largura]!) expect(Math.abs(m.tiles[COLUNAS[largura]! - 1]!.r - m.linhas[0]!.r)).toBeLessThanOrEqual(1);
+        expect(m.colunas).toBe(fileira);
+        if (n >= COLUNAS[largura]!) expect(Math.abs(m.tiles[COLUNAS[largura]! - 1]!.r - m.linhas[0]!.r)).toBeLessThanOrEqual(0.5);
       });
     }
   }

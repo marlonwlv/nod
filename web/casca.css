@@ -868,13 +868,14 @@ html:not([data-largura="recolhida"]) #sidebar.sidebar {
   & .list::-webkit-scrollbar-track, & .list::-webkit-scrollbar-corner { background: transparent; }
   & .list::-webkit-scrollbar-thumb { min-height: 28px; border-radius: 9999px; background: transparent; }
   & .list[data-rolando]::-webkit-scrollbar-thumb { background: var(--borda-sutil); }
-  /* Fixados: colunas fixas de 80 (auto-fill: 2 em 240, 3 em 340, 4 em 400), blocos de 80 × 92 com avatar 60 e legenda
-     12/16. XUM-12: o bloco é o avatar com 10 de cada lado, o mesmo recuo do ícone de Cards/Tarefas/Não lidos (padding 10
-     da .linha-fixa-bt), e as colunas se espalham de ponta a ponta (space-between): o 1º bloco começa na borda das linhas e
-     o avatar dele na mesma x dos ícones e dos avatares da lista. Antes, colunas de 95 centradas sobravam ~11 de cada lado e
-     o avatar centrado no bloco caía 18 px à direita da coluna. */
-  & .fixados { grid-template-columns: repeat(auto-fill, 80px); justify-content: space-between; gap: 12px 4px; padding: 6px 0; }
-  & .fixado-bt { width: 80px; height: 92px; padding: 6px 4px 4px; gap: 6px; justify-content: flex-start; border-radius: var(--raio-12); }
+  /* Fixados: colunas flexíveis de no mínimo 80 (auto-fill: 2 em 240, 3 em 340, 4 em 400) com 4 entre elas, blocos de
+     altura 92 com avatar 60 centrado e legenda 12/16. XUM-12, como a grade de fixados do Grok: quem alinha é a caixa. A
+     grade ocupa a largura das linhas de Cards/Tarefas, então o fundo do 1º bloco começa na borda esquerda delas e o do
+     último da fileira termina na direita; a sobra da largura vai para o bloco (1fr), não para o espaço entre eles.
+     auto-fill (e não auto-fit) mantém as colunas vazias: com 1 ou 2 fixados eles ficam à esquerda, presos à coluna.
+     Antes, colunas de 95 centradas deixavam ~11 de cada lado e a grade parecia deslocada para a direita. */
+  & .fixados { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 12px 4px; padding: 6px 0; }
+  & .fixado-bt { width: 100%; min-width: 0; height: 92px; padding: 6px 8px 4px; gap: 6px; justify-content: flex-start; border-radius: var(--raio-12); }
   & .fixado-bt .icon, & .fixado-bt .icon.lg { width: 60px; height: 60px; }
   & .fixado-bt b { max-width: 100%; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); font-weight: var(--peso-regular); color: var(--ink); letter-spacing: .12px; }
   & .fixado-bt[aria-current="true"] { background: var(--ativo); }
