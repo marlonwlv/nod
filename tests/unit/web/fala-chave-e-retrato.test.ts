@@ -155,3 +155,26 @@ describe("a leitura da tarefa marca o turno promovido", () => {
     expect(blocosAoVivo(lida.conversas[C]!, lida)).toEqual([]);
   });
 });
+
+// Revisão do #417 (2026-11-29): no caminho real, quem desmente o turno promovido é a leitura de `GET trabalhos` — o dono
+// diz que a conversa não trabalha (o turno foi com a tarefa) — e não uma releitura da conversa sem ele. A mesma leitura
+// traz a tarefa com `turnoVivoId`: o turno é dela, não sai. Antes, saía: os frames dele eram ignorados (o progresso do
+// cartão parava) e virava um retrato escondido até a conversa ser relida.
+describe("a leitura de trabalhos não desmente o turno da tarefa", () => {
+  const dono = { estado: { agenteId: "a", principal: "livre", frentes: 1, conversaTrabalhando: false, conversaPropriaTrabalhando: false, esperandoVoce: 0, esperando: 0, fila: 0, motivoEspera: null, desde: null }, esperas: [], fila: [] };
+  const tarefa = { id: "tb1", agenteId: "a", conversaId: C, estado: "rodando", turnoVivoId: "t1", titulo: "Eu troquei onde você roda", criadoEm: AGORA, origem: "rede", forma: "frente" };
+
+  it("o turno vivo que a tarefa lista fica, vira dela, não vira retrato no chat e segue recebendo o progresso", () => {
+    const e: Estado = {
+      ...comTurno(),
+      turnosVivos: { t1: { turnoId: "t1", conversaId: C, estado: "rodando", executor: null, machineId: null, desde: AGORA - 5000, vistoEm: AGORA - 5000 } },
+      atividades: { [C]: { t1: { ...ATIVIDADE_VAZIA, emUso: { texto: "Rodando um comando", frentes: false } } } },
+    };
+    const lida = reduzir(e, { tipo: "hidratar-trabalhos", trabalhos: { trabalhos: [tarefa], pressao: null, memoriaTotalMb: null, donos: [dono] } as never, agora: AGORA + 100 });
+    expect(lida.turnosVivos.t1?.trabalhoId).toBe("tb1");
+    expect(lida.falasSaindo?.[C]).toBeUndefined();
+    expect(blocosAoVivo(lida.conversas[C]!, lida)).toEqual([]);
+    const depois = reduzir(lida, { tipo: "frame", frame: { tipo: "turno.delta", dados: { turnoId: "t1", conversaId: C, texto: "Pronto." } } as never, agora: AGORA + 200 });
+    expect(depois.atividades[C]?.t1?.atual).toBe("Pronto.");
+  });
+});

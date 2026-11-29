@@ -1208,6 +1208,23 @@ function reconciliarPelosDonos(estado: Estado, trabalhos: TrabalhosDto, leituraE
 }
 
 /**
+ * 2026-11-29 (revisão do #417): o turno vivo que a leitura de `GET trabalhos` diz ser de uma tarefa (`turnoVivoId`) passa a
+ * ser dela — o promovido pela rede de 2 min nasceu da conversa e a web ainda o via assim. Sem isto, o dono ("a conversa não
+ * trabalha") o desmentia logo depois da promoção: o indicador virava retrato e os frames dele eram ignorados (o progresso do
+ * cartão da tarefa parava) até uma releitura da conversa o trazer de volta. Roda antes de `reconciliarPelosDonos`.
+ */
+function comTurnosDasTarefas(estado: Estado, trabalhos: TrabalhosDto): Estado {
+  const daTarefa = new Map<string, string>();
+  for (const t of trabalhos.trabalhos ?? []) if (t.turnoVivoId) daTarefa.set(t.turnoVivoId, t.id);
+  const marcados = Object.values(estado.turnosVivos).filter((v) => !v.trabalhoId && daTarefa.has(v.turnoId));
+  if (marcados.length === 0) return estado;
+  const turnosVivos = { ...estado.turnosVivos };
+  for (const v of marcados) turnosVivos[v.turnoId] = { ...v, trabalhoId: daTarefa.get(v.turnoId)! };
+  const ids = new Set(marcados.map((v) => v.turnoId));
+  return semFalasSaindo({ ...estado, turnosVivos }, (s) => !ids.has(s.turno.turnoId));
+}
+
+/**
  * NOD-300 (definido em 2026-10-20): o dono lido em `GET trabalhos` vale também para a conversa do bot — a linha acima do
  * campo e a barra leem o da conversa (web/lib/dono.ts) e, sem isto, a releitura de Trabalhos (a máquina que perdeu o
  * contato) não mudava a barra. A regra do `comEstadoDoDono`: só as conversas daquele bot ganham objeto novo, e só quando
@@ -2276,7 +2293,7 @@ export function reduzir(estado: Estado, acao: Acao): Estado {
       return estado.onboardingAberto === acao.aberto ? estado : { ...estado, onboardingAberto: acao.aberto };
     case "hidratar-trabalhos":
       // O servidor manda o nível que vale agora: null (nenhum Mac falou) também limpa o amarelo antigo (revisão W4).
-      return comConversasDosDonos(comDonosNasConversas(reconciliarPelosDonos({ ...estado, trabalhos: acao.trabalhos, pressao: acao.trabalhos.pressao }, acao.trabalhos, acao.agora), acao.trabalhos.donos));
+      return comConversasDosDonos(comDonosNasConversas(reconciliarPelosDonos(comTurnosDasTarefas({ ...estado, trabalhos: acao.trabalhos, pressao: acao.trabalhos.pressao }, acao.trabalhos), acao.trabalhos, acao.agora), acao.trabalhos.donos));
     case "hidratar-trabalho": {
       // Página aberta no meio do trabalho: o turno que roda volta a ser vivo, para o ao vivo dele ser guardado e desenhado.
       // definido em 2026-10-08 (revisão W6): o turno do trabalho que não é mais o vivo dele sai, e o que a web já viu
