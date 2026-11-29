@@ -1779,7 +1779,9 @@ export function blocosAoVivo(c: ConversaEstado, estado: Estado): BlocoDaTimeline
   // A última de um turno que acabou leva o pensamento, como a gravada (NOD-353).
   const ultima = (k: string, s: FalaSaindo) => !vivosIds.has(s.turno.turnoId) && ultimaDoTurno.get(s.turno.turnoId) === k;
   const chaveDa = (k: string, s: FalaSaindo) => s.chave ?? (ultima(k, s) ? `vivo:${s.turno.turnoId}` : `saindo:${k}`);
-  const paradas = (fica: (s: FalaSaindo) => boolean) => saindo.filter(([, s]) => fica(s)).flatMap(([k, s]) => blocoDaFalaSaindo(s, c, estado, chaveDa(k, s)));
+  // 2026-11-28 (relato do dono): o retrato de um turno que virou tarefa também não entra — o indicador parado dele
+  // ("Rodando no terminal") ficava embaixo do cartão da tarefa enquanto ela rodava; o progresso é do cartão.
+  const paradas = (fica: (s: FalaSaindo) => boolean) => saindo.filter(([, s]) => !deTrabalho.has(s.turno.turnoId) && fica(s)).flatMap(([k, s]) => blocoDaFalaSaindo(s, c, estado, chaveDa(k, s)));
   const blocos: BlocoDaTimeline[] = [
     ...paradas((s) => !vivosIds.has(s.turno.turnoId)),
     ...vivos.flatMap((t) => [...paradas((s) => s.turno.turnoId === t.turnoId), ...blocosDoTurnoVivo(t, c, estado)]),
@@ -1901,7 +1903,8 @@ export function blocosDoHistorico(c: ConversaEstado, estado: Estado): BlocoDaTim
   // O turno da pessoa que acabou mas cuja fala final ainda não voltou na releitura (o retrato da fala, `falasSaindo`) ainda
   // segura: sem isso, a mensagem da rotina aparecia antes da resposta e pulava quando ela chegava (definido em 2026-10-28).
   const finais = new Set(c.mensagens.filter((m) => m.fimDoTurno === true && m.turnoId).map((m) => m.turnoId as string));
-  const saindo = Object.values(estado.falasSaindo?.[c.conversa.id] ?? {}).map((s) => s.turno).filter((t) => !t.bastidores && !t.trabalhoId && !finais.has(t.turnoId));
+  const deTrabalho = turnosDeTrabalho(c, estado);
+  const saindo = Object.values(estado.falasSaindo?.[c.conversa.id] ?? {}).map((s) => s.turno).filter((t) => !t.bastidores && !t.trabalhoId && !deTrabalho.has(t.turnoId) && !finais.has(t.turnoId));
   const vivosDoChat = [...turnosVivosDoChat(estado, c.conversa.id), ...saindo];
   // Só a hora do servidor (definido em 2026-10-28): o `desde` é do relógio do navegador e não se compara ao `criadoEm`. Trava
   // a partir da hora em que o turno NASCEU (revisão 9: `criadoEm`, do `turno_criado`, do `turno_despachado` e do GET; o

@@ -945,6 +945,8 @@ function comFalaSaindo(estado: Estado, turnoId: string | null, agora: number, fi
   // NOD-402: o turno dos bastidores nunca teve fala viva no chat — sem retrato (o `sem_novidade` não grava nada e o
   // retrato que esperava a gravada sumia aos 15 s: a mensagem que pisca e some).
   if (!turno || turno.estado !== "rodando" || turno.trabalhoId || turno.bastidores || !estado.conversas[turno.conversaId]) return estado;
+  // 2026-11-28: o turno que a rede já passou para uma tarefa também não deixa retrato (a linha dela já está na conversa).
+  if (turnosDaRede(estado.conversas[turno.conversaId]!.mensagens).has(turno.turnoId)) return estado;
   // Chat (polimento): sem `turno.delta` (o corte do PR #29), o turno quase nunca tem texto ao vivo nem atividade; o
   // indicador precisa do retrato do mesmo jeito, senão some no fim e a resposta só entra com a releitura (o vazio de
   // ~150–250 ms e o pulo medidos em 13/11 com o Claude).
@@ -995,12 +997,25 @@ function gravadaDoRetrato(conversa: ConversaDto, s: FalaSaindo): boolean {
 }
 
 /**
+ * 2026-11-28 (relato do dono): os turnos que a rede de 2 min promoveu a tarefa (a linha "Seguiu numa tarefa…", origem
+ * `rede`), com a tarefa de cada um. O turno segue com o mesmo id e a conversa do dono, mas desde a promoção é da tarefa:
+ * nem o indicador dele nem o retrato ficam no chat principal.
+ */
+export function turnosDaRede(mensagens: readonly Mensagem[]): ReadonlyMap<string, string> {
+  const m = new Map<string, string>();
+  for (const x of mensagens) if (x.turnoId && x.payload?.kind === "trabalho_aberto" && x.payload.origem === "rede") m.set(x.turnoId, x.payload.trabalhoId);
+  return m;
+}
+
+/**
  * C2 (definido em 2026-11-12): o retrato fica enquanto a gravada dele não está na conversa da tela; o do turno que já
  * acabou e não deixou gravada (órfão) sai em FALA_ORFA_MS. Com o turno vivo, o tempo não conta.
  */
 function retratoFica(estado: Pick<Estado, "conversas" | "turnosVivos">, conversaId: string, s: FalaSaindo, agora: number): boolean {
   const tela = estado.conversas[conversaId];
   if (tela && gravadaDoRetrato(tela, s)) return false;
+  // 2026-11-28 (relato do dono): o turno que virou tarefa não tem retrato no chat — o progresso dele é do cartão da tarefa.
+  if (estado.turnosVivos[s.turno.turnoId]?.trabalhoId || (tela && turnosDaRede(tela.mensagens).has(s.turno.turnoId))) return false;
   return !!estado.turnosVivos[s.turno.turnoId] || agora - s.em < FALA_ORFA_MS;
 }
 
@@ -1885,6 +1900,16 @@ export function reduzir(estado: Estado, acao: Acao): Estado {
       for (const t of novos) turnosVivos[t.id] = { turnoId: t.id, conversaId, estado: t.estado === "despachando" ? "rodando" : "na_fila", executor: null, machineId: null, desde: desdeDe(t), trabalhoId: t.trabalhoId ?? null, vistoEm: acao.agora, chegouEm: Math.min(desdeDe(t), acao.agora), origem: t.origem ?? null, agenteId: t.agenteId ?? null, ...(deBastidoresNoDto(t) ? { bastidores: true } : {}), ...(t.estado === "despachando" && t.despachadoEm != null ? { despachadoEm: t.despachadoEm } : {}), criadoEm: t.desde };
       // definido em 2026-10-28: o turno que a web já via (o `turno_criado` saiu sem a marca) passa aos bastidores pela leitura.
       let promovidos = turnosVivos;
+      // 2026-11-28 (relato do dono): o turno que a rede promoveu a tarefa — a leitura diz (`trabalhoId` no turno em curso,
+      // vinculado na promoção) ou a linha "Seguiu numa tarefa…" diz — passa a ser da tarefa também aqui. Sem isso ele
+      // seguia como turno da conversa (nasceu sem trabalho) e o indicador dele ficava no chat enquanto a tarefa rodava.
+      const daRede = turnosDaRede(acao.conversa.mensagens);
+      for (const v of Object.values(promovidos)) {
+        const trabalhoId = v.conversaId === conversaId && !v.trabalhoId ? (emCurso.find((t) => t.id === v.turnoId)?.trabalhoId ?? daRede.get(v.turnoId)) : undefined;
+        if (!trabalhoId) continue;
+        if (promovidos === semSumidos.turnosVivos) promovidos = { ...promovidos };
+        promovidos[v.turnoId] = { ...v, trabalhoId };
+      }
       for (const t of emCurso) {
         const ja = promovidos[t.id];
         const marca = ja && !ja.bastidores && !ja.trabalhoId && deBastidoresNoDto(t);
@@ -1915,6 +1940,7 @@ export function reduzir(estado: Estado, acao: Acao): Estado {
       // só por ser de antes desta releitura (a releitura que saiu antes da gravada o tirava e a fala sumia até a próxima).
       const tela = estado.conversas[conversaId];
       const fica = (s: FalaSaindo): boolean => {
+        if (daRede.has(s.turno.turnoId)) return false;
         const indicadorVazioEncerrado = !promovidos[s.turno.turnoId] && !textoDaFala(s.atividade).trim() && s.atividade.acoes.length === 0 && acao.agora > s.em;
         return !indicadorVazioEncerrado && !(tela && gravadaDoRetrato(tela, s)) && !gravadaDoRetrato(acao.conversa, s) && retratoFica({ ...semSumidos, turnosVivos: promovidos }, conversaId, s, acao.agora);
       };
@@ -2258,13 +2284,17 @@ export function reduzir(estado: Estado, acao: Acao): Estado {
       const t = acao.detalhe.trabalho;
       const velhos = Object.values(estado.turnosVivos).filter((v) => v.trabalhoId === t.id && v.turnoId !== t.turnoVivoId);
       const volta = t.turnoVivoId && !estado.turnosVivos[t.turnoVivoId] && !estado.turnosEncerrados.includes(t.turnoVivoId) ? t.turnoVivoId : null;
+      // 2026-11-28: o turno vivo da tarefa que a web via como da conversa (a rede o promoveu no meio) passa a ser dela.
+      const promovido = t.turnoVivoId && estado.turnosVivos[t.turnoVivoId] && !estado.turnosVivos[t.turnoVivoId]!.trabalhoId ? t.turnoVivoId : null;
       let turnosVivos = estado.turnosVivos;
-      if (velhos.length > 0 || volta) {
+      if (velhos.length > 0 || volta || promovido) {
         turnosVivos = { ...estado.turnosVivos };
         for (const v of velhos) delete turnosVivos[v.turnoId];
         if (volta) turnosVivos[volta] = { turnoId: volta, conversaId: t.conversaId, estado: "rodando", executor: null, machineId: null, desde: t.iniciadoEm ?? acao.agora, trabalhoId: t.id };
+        if (promovido) turnosVivos[promovido] = { ...turnosVivos[promovido]!, trabalhoId: t.id };
       }
-      return { ...estado, turnosVivos, trabalhoDetalhe: { ...estado.trabalhoDetalhe, [t.id]: acao.detalhe } };
+      const semRetrato = promovido ? semFalasSaindo({ ...estado, turnosVivos }, (s) => s.turno.turnoId !== promovido) : { ...estado, turnosVivos };
+      return { ...semRetrato, trabalhoDetalhe: { ...estado.trabalhoDetalhe, [t.id]: acao.detalhe } };
     }
     case "trabalho-sumiu": {
       // definido em 2026-10-08 (revisão W2): a task que some (404) não fica em "carregando a task…" pedindo o GET de novo
