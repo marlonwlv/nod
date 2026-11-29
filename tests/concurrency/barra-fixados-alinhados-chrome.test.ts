@@ -35,7 +35,7 @@ const barra = (n: number) => `<div class="app"><aside class="sidebar" id="sideba
 
 type Caixa = { l: number; r: number };
 type Medida = {
-  lista: Caixa; grade: Caixa; tiles: Caixa[]; avatares: Caixa[]; rotulos: { caixa: Caixa; cortado: boolean; texto: string }[];
+  lista: Caixa; grade: Caixa; tiles: Caixa[]; avatares: Caixa[]; rotulos: { caixa: Caixa; cortado: boolean; texto: string; elipse: string; title: string }[];
   icones: Caixa[]; linhas: Caixa[]; avataresDaLista: Caixa[]; colunas: number; transborda: boolean;
 };
 const MEDIR = `(() => {
@@ -48,7 +48,7 @@ const MEDIR = `(() => {
     lista: { l: lista.getBoundingClientRect().left + lista.clientLeft, r: lista.getBoundingClientRect().left + lista.clientLeft + lista.clientWidth },
     grade: c(document.querySelector("#sidebar .fixados")),
     tiles: tiles.map(c), avatares: todos("#sidebar .fixado-bt .icon"),
-    rotulos: [...document.querySelectorAll("#sidebar .fixado-bt b")].map((b) => ({ caixa: c(b), cortado: b.scrollWidth > b.clientWidth + 0.5, texto: b.textContent })),
+    rotulos: [...document.querySelectorAll("#sidebar .fixado-bt b")].map((b) => ({ caixa: c(b), cortado: b.scrollWidth > b.clientWidth + 0.5, texto: b.textContent, elipse: getComputedStyle(b).textOverflow, title: b.closest("button").title })),
     icones: todos("#sidebar .linha-fixa-ic"), linhas: todos("#sidebar .linha-fixa-bt, #sidebar .bot-row"),
     avataresDaLista: todos("#sidebar .bot-row .row .icon"),
     colunas: tiles.filter((e) => Math.round(e.getBoundingClientRect().top) === Math.min(...tops)).length,
@@ -110,6 +110,8 @@ descrever("Fixados da barra lateral alinhados à coluna (Chrome real)", () => {
         for (const a of primeiraColuna) expect(Math.abs(a.l - icone), `avatar em ${a.l}, ícone em ${icone}`).toBeLessThanOrEqual(1);
         // O fundo do bloco (hover e selecionado) começa na borda das linhas de Cards/Tarefas e termina antes da direita delas.
         expect(Math.abs(m.tiles[0]!.l - m.linhas[0]!.l)).toBeLessThanOrEqual(1);
+        // Gil (XUM-12): a sobra do space-between vai só para o espaço entre colunas; o bloco não estica (80 em toda largura).
+        for (const t of m.tiles) expect(t.r - t.l).toBe(80);
         // Critério 2: nada cortado — todo bloco dentro da área visível da lista, sem rolagem lateral.
         for (const t of m.tiles) {
           expect(t.l, "bloco sai pela esquerda da lista").toBeGreaterThanOrEqual(m.lista.l - 0.5);
@@ -123,6 +125,9 @@ descrever("Fixados da barra lateral alinhados à coluna (Chrome real)", () => {
           expect(r.caixa.r).toBeLessThanOrEqual(m.tiles[i]!.r + 0.5);
           if (r.texto.length <= 8) expect(r.cortado, `${r.texto} cortou`).toBe(false);
           if (r.cortado) expect(r.caixa.r - r.caixa.l, `${r.texto} truncou estreito demais`).toBeGreaterThanOrEqual(64);
+          // Gil (XUM-12): o rótulo trunca com reticências e o nome inteiro aparece no hover (title do botão).
+          expect(r.elipse).toBe("ellipsis");
+          expect(r.title).toBe(r.texto);
         });
         // A grade continua com as colunas de antes (2 em 240, 3 em 340, 4 em 400) e espalhada: com a 1ª linha cheia, o
         // último bloco termina na borda direita das linhas.
