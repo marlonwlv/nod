@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { ESPERA_PUXADA_MAX_MS, PUXADA_VAZIA_MINIMA_MS, ESPERA_SEM_ROTA_MAX_MS, esperaDaPuxada, iniciarNavegadorDaMaquina, type CanalNavegadorDaMaquina, type FalhaPuxadaNavegador, type NavegadorDaMaquina } from "../../../src/adapters/executor/navegador.ts";
 import { criarCanalNavegador, PRESENCA_MS } from "../../../src/adapters/navegador/canal-maquina.ts";
+import { RECONEXAO_MS } from "../../../src/domain/navegador-lugar.ts";
 import type { MotorNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
 import { definirDestinoDoLog } from "../../../src/obs/log.ts";
 
@@ -85,31 +86,58 @@ describe("o laço do navegador na máquina (NOD-502)", () => {
   });
 
   for (const plataforma of ["darwin", "win32"] as const) {
-    it(`long-poll interrompido por alguns segundos (${plataforma}): o aparelho não sai da presença e o servidor que esperava o vê voltar`, async () => {
+    it(`long-poll interrompido (${plataforma}): sai da presença por menos de ~1 min, o servidor espera e o vê voltar`, async () => {
       let agora = 1_000_000;
       const servidor = criarCanalNavegador({ agora: () => agora });
       let interrompido = false;
+      let tentativas = 0;
       const canal: CanalNavegadorDaMaquina = {
         puxar: async () => {
-          if (interrompido) return Math.random() < 0.5 ? "sem_rota" : { falha: "servidor_fora" };
+          // Revisão do PR #421: os dois códigos alternados, sem sorteio (o teste não pode mudar de caminho a cada rodada).
+          if (interrompido) return ++tentativas % 2 ? "sem_rota" : { falha: "servidor_fora" };
           servidor.presenca(ESCOPO, MAQ, { plataforma, nome: plataforma === "win32" ? "PC" : "Mac" });
           await esperar(1);
           return servidor.puxar(ESCOPO, MAQ);
         },
         resultado: async () => true, vivo: async () => null,
       };
-      lacos.push(iniciarNavegadorDaMaquina({ canal, motor: async () => motor, agora: () => agora, aleatorio: () => 0, dormir: async (ms) => { agora += ms; await esperar(1); } }));
-      await ate(() => servidor.ligada(ESCOPO, MAQ));
-      const caiuEm = agora;
-      interrompido = true;
-      // ~5 s de relógio fora (1 + 2 + 4 s de espera), e volta.
-      await ate(() => agora - caiuEm >= 5_000);
-      const espera = servidor.esperarAparelho(ESCOPO, 30_000);
-      interrompido = false;
-      expect(await espera).toBe(true);
-      // A volta veio na próxima tentativa: bem dentro da presença (antes, o 404 dormia 10 min e o servidor dizia "atualize o app").
-      expect(agora - caiuEm).toBeLessThan(PRESENCA_MS);
-      expect(servidor.ligadas(ESCOPO).map((m) => m.plataforma)).toEqual([plataforma]);
+      // O relógio só anda quando o teste solta o sono do laço: cada passo é uma tentativa, sem corrida com o relógio real.
+      let sono: { ms: number; soltar: () => void } | null = null;
+      const dormir = (ms: number) => new Promise<void>((soltar) => { agora += ms; sono = { ms, soltar }; });
+      const soltarSono = async (): Promise<void> => { await ate(() => sono !== null); const s = sono!; sono = null; s.soltar(); };
+      const laco = iniciarNavegadorDaMaquina({ canal, motor: async () => motor, agora: () => agora, aleatorio: () => 0, dormir });
+      lacos.push(laco);
+      try {
+        await ate(() => servidor.ligada(ESCOPO, MAQ) && sono !== null);
+        const caiuEm = agora;
+        interrompido = true;
+        // Revisão do PR #421: fora tempo bastante para sair da presença (45 s), mas menos de ~1 min de tentativas (1 + 2 + 4
+        // + 8 + 16 + 30 s). Antes o teste parava em ~5 s, com o aparelho ainda "ligado", e a espera do servidor voltava na
+        // hora sem nunca acordar pela presença.
+        for (;;) {
+          await ate(() => sono !== null);
+          if (agora - caiuEm >= PRESENCA_MS) break;
+          await soltarSono();
+        }
+        expect(servidor.ligada(ESCOPO, MAQ)).toBe(false);
+        // Saiu da presença há pouco: o lugar o lê como reconectando (recentes), não como desligado nem app velho.
+        expect(servidor.recentes(ESCOPO, PRESENCA_MS + RECONEXAO_MS).map((m) => m.plataforma)).toEqual([plataforma]);
+        // O servidor espera o aparelho: nada resolve enquanto ele não puxar de novo.
+        let voltou: boolean | null = null;
+        const espera = servidor.esperarAparelho(ESCOPO, 30_000).then((v) => { voltou = v; return v; });
+        await esperar(5);
+        expect(voltou).toBeNull();
+        interrompido = false;
+        await soltarSono();
+        expect(await espera).toBe(true);
+        // A volta veio na tentativa seguinte, dentro da janela de reconexão (antes, o 404 dormia 10 min e o servidor dizia
+        // "atualize o app").
+        expect(agora - caiuEm).toBeLessThan(PRESENCA_MS + RECONEXAO_MS);
+        expect(servidor.ligadas(ESCOPO).map((m) => m.plataforma)).toEqual([plataforma]);
+      } finally {
+        laco.parar();
+        (sono as { soltar: () => void } | null)?.soltar();
+      }
     });
   }
 });

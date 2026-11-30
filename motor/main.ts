@@ -322,7 +322,7 @@ async function conectar(c: ConexaoMotor, executor: string, pasta: string, versao
   // deixa o laço quieto, tentando de novo a cada 10 min.
   computador = NO_WINDOWS ? null : iniciarComputador({ canal: ponteHttp.computador });
   // ADR-190 (decisão 5): o navegador do bot nesta máquina sempre ligada. Puxa os comandos; o Chrome só abre no primeiro
-  // (servidor sem NOD_NAVEGADOR_NA_MAQUINA: 404, o laço espera 10 min). Chrome e binário: chromeDoLinux/agentBrowserDoLinux.
+  // (servidor sem NOD_NAVEGADOR_NA_MAQUINA: 404, o laço tenta de novo com backoff até 60 s, NOD-502). Chrome e binário: chromeDoLinux/agentBrowserDoLinux.
   // 2026-11-22 (o navegador no PC): no Windows o motor é o executor do PC da pessoa (o app só abre a janela), então o
   // navegador do bot roda aqui, com o agent-browser que a instalação pôs em <pasta do nod>\navegador, o Chrome (ou o
   // Edge) do sistema e o que o Mac tem no app: o 1Password, o Bitwarden, o Chrome da pessoa e a confirmação (Windows Hello).

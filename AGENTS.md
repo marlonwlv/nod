@@ -272,7 +272,7 @@ vários bots rodam `npm run check` ao mesmo tempo sem um contaminar o tenant pad
 - **Navegador do bot na máquina da pessoa atrás de flag** (ADR-190, decisão 5): `NOD_NAVEGADOR_NA_MAQUINA=1` (só com
   `NOD_MODO=compartilhado`) liga a fila `navegador/*` da ponte, o motor remoto, a vista que a máquina abre e o lugar
   decidido por bot (Mac, máquina sempre ligada ou o nod). Desligada, o navegador só roda no servidor
-  (`NOD_NAVEGADOR_NO_SERVIDOR=1`) e as rotas `navegador/*` da máquina dão 404 (o app e o motor tentam de novo em 10 min).
+  (`NOD_NAVEGADOR_NO_SERVIDOR=1`) e as rotas `navegador/*` da máquina dão 404 (o app e o motor tentam de novo com backoff de 1 s até 60 s, NOD-502).
   Só no desenvolvimento, `NOD_NAVEGADOR_CHROME_DESTE_MAC=1` (login stub, fora do compartilhado, no macOS) faz o "Trazer do
   meu Chrome" ler o Chrome do próprio Mac do servidor, sem o app (`src/adapters/navegador/chrome-deste-mac.ts`).
 - **Computador da pessoa** (ADR-197): ligado sempre que a fila da máquina do navegador existe (`NOD_NAVEGADOR_NA_MAQUINA=1`
