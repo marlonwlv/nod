@@ -37,6 +37,21 @@ describeIntegracao("harness por agente", () => {
       await expect(emitirPlanoTurno(deps, { turnoId: turno!.id, machineId: randomUUID(), executor: "local", harnesses: { "claude-cli": pronto } })).rejects.toThrow("executor_indisponivel");
     });
   });
+  it("NOD-503: o bot no Fable persiste (IA fixa e Automático) e o turno sai para o Claude Code com `fable`", async () => {
+    await withRollback(escopo, async (trx) => {
+      const { repos, agenteId, conversaId } = await agenteComConversa(trx, escopo);
+      const agora = () => Date.now();
+      const deps = depsSobre(repos, escopo, { services: servicosDeTeste({ agora }), agora, trx });
+      await editarPerfil(deps, { agenteId, harness: "auto", modelo: "fable" });
+      expect(await repos.agentes.buscar(agenteId)).toMatchObject({ modelo: "fable" });
+      await editarPerfil(deps, { agenteId, harness: "claude-cli", modelo: "fable" });
+      expect(await repos.agentes.buscar(agenteId)).toMatchObject({ harness: "claude-cli", modelo: "fable" });
+      const turno = await repos.turnos.enfileirar({ executor: "catcher", agenteId, conversaId, origem: "conversa", prazoEm: agora() + 60000, profundidade: 0, entradaTexto: "oi", entradaConfianca: "confiavel", modelo: "fable", harness: "claude-cli" });
+      const plano = (await emitirPlanoTurno(deps, { turnoId: turno!.id, machineId: randomUUID(), executor: "local", harnesses: { "claude-cli": pronto, "codex-cli": pronto } })).data;
+      expect(plano.harness).toBe("claude-cli");
+      expect(plano.entrada.modelo).toBe("fable");
+    });
+  });
   // ADR-103: o terminal do Codex só vai a quem consegue; o app ou o motor de antes roda o Codex isolado.
   it("o Codex leva o kit do terminal só para a máquina que anunciou o terminal dele; sem anúncio (processo local), vale o driver", async () => {
     await withRollback(escopo, async (trx) => {

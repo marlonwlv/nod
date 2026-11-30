@@ -144,12 +144,19 @@ const CHECK = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" strok
 const SETA_BAIXO = (t = 14, classe = "ia-seta"): string => `<svg class="${classe}" width="${t}" height="${t}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
 const avatar = (ia: IaMac | null): string => (ia ? logoDaIa(ia, "ia-av") : "");
 
-/** Até três modelos por IA no menu rápido: o recomendado, os do catálogo e, se for outro, o escolhido. */
+/**
+ * Quantos modelos por IA o menu rápido mostra. NOD-503 (2026-11-30): eram 3; com o Fable o Claude tem 4, e o seletor do
+ * campo (seletor-ia.ts) não tem "Mais opções": com 3, o Fable só aparecia na gaveta. 4 cabe o Claude inteiro e, no
+ * Codex, entra o GPT-6.1 Sol. Os outros seguem na gaveta (2B), que lista o catálogo todo.
+ */
+export const MODELOS_NO_MENU = 4;
+
+/** Até MODELOS_NO_MENU modelos por IA no menu rápido: o recomendado, os do catálogo e, se for outro, o escolhido. */
 export function modelosDoMenu(ia: IaDaPessoa, escolhido: string | null): IaDaPessoa["modelos"] {
   const ordem = modelosNaOrdem(ia);
-  const tres = ordem.slice(0, 3);
-  const extra = escolhido && !tres.some((m) => m.id === escolhido) ? ordem.filter((m) => m.id === escolhido) : [];
-  return [...tres, ...extra];
+  const primeiros = ordem.slice(0, MODELOS_NO_MENU);
+  const extra = escolhido && !primeiros.some((m) => m.id === escolhido) ? ordem.filter((m) => m.id === escolhido) : [];
+  return [...primeiros, ...extra];
 }
 
 /**

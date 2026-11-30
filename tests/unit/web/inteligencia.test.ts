@@ -79,8 +79,8 @@ describe("2A: a linha Inteligência e o menu dentro do cartão", () => {
     expect(html).toContain('aria-checked="true" data-act="inteligencia-escolher" data-id="clarice" data-modo="auto"><span class="ia-op-txt"><b>Automático</b><small>Claude Opus agora · ChatGPT se ele parar</small>');
     expect(resumoDoAutomatico(inteligenciaDoBot(clarice()), ctx())).toBe("Claude Opus agora · ChatGPT se ele parar");
     const modelosClaude = [...html.matchAll(/data-ia="claude-cli" data-modelo="([^"]+)"/g)].map((m) => m[1]);
-    expect(modelosClaude).toEqual(["opus", "sonnet", "haiku"]);
-    expect([...html.matchAll(/data-ia="codex-cli" data-modelo="([^"]+)"/g)]).toHaveLength(3);
+    expect(modelosClaude).toEqual(["opus", "sonnet", "haiku", "fable"]);
+    expect([...html.matchAll(/data-ia="codex-cli" data-modelo="([^"]+)"/g)]).toHaveLength(4);
     expect(html).toContain('data-act="gaveta" data-nivel="inteligencia" data-agente="clarice">Mais opções · ordem e raciocínio');
   });
 
@@ -101,7 +101,7 @@ describe("2A: a linha Inteligência e o menu dentro do cartão", () => {
 });
 
 describe("NOD-9: o modelo que pede um Claude Code mais novo", () => {
-  // O catálogo de hoje não traz `versaoMinima`: o teste põe uma no Sonnet e o Claude Code instalado abaixo dela.
+  // O teste põe uma `versaoMinima` no Sonnet e o Claude Code instalado abaixo dela (o Fable tem a dele: 2.1.289, NOD-503).
   const comMinima = (versao: string): ContextoInteligencia => {
     const c = ctx({ claude: { estado: "pronto", versao, em: 0 } });
     return { ...c, ias: c.ias.map((x) => (x.id === "claude-cli" ? { ...x, modelos: x.modelos.map((m) => (m.id === "sonnet" ? { ...m, versaoMinima: "2.1.300" } : m)) } : x)) };
@@ -234,5 +234,36 @@ describe("NOD-312: a nota da gaveta antes de Salvar", () => {
     const r = { ...salvo, escolhas: { ...salvo.escolhas, "claude-cli": { modelo: outro.id } } };
     expect(renderInteligencia(r, "Clarice", c, ["claude-cli", "codex-cli"], salvo)).not.toContain(NOTA);
     expect(renderInteligencia(r, "Clarice", c, ["claude-cli", "codex-cli"])).not.toContain(NOTA);
+  });
+});
+
+describe("NOD-503: o Fable no seletor do Claude Code", () => {
+  const fixaNoFable = clarice({ inteligencia: { modo: "fixa", fixa: "claude-cli", ordem: null, escolhas: { "claude-cli": { modelo: "fable", raciocinio: "max" } } } });
+  const claudeCom = (versao: string): ContextoInteligencia => ctx({ claude: { estado: "pronto", versao, em: 0 } });
+
+  it("o menu rápido mostra o Fable no grupo do Claude, escolhível, com o Opus ainda recomendado em primeiro", () => {
+    const html = renderLinhaInteligencia(clarice(), claudeCom("2.1.300"), true);
+    expect(html).toMatch(/data-act="inteligencia-escolher" data-id="clarice" data-ia="claude-cli" data-modelo="fable"><span class="ia-op-txt"><b>Fable<\/b><small>O mais potente, para o mais difícil<\/small>/);
+    expect([...html.matchAll(/data-ia="claude-cli" data-modelo="([^"]+)"/g)].map((m) => m[1])[0]).toBe("opus");
+  });
+
+  it("o clique no Fable vira o pedido que o servidor aceita; o bot fixo no Fable mostra 'Fable' no rótulo", () => {
+    expect(pedidoDoMenu(clarice(), { ia: "claude-cli", modelo: "fable" })).toMatchObject({ modo: "fixa", fixa: "claude-cli", escolhas: { "claude-cli": { modelo: "fable" } } });
+    expect(rotuloInteligencia(fixaNoFable, claudeCom("2.1.300")).texto).toBe("Fable");
+  });
+
+  it("a 2B lista o Fable com os cinco níveis de raciocínio", () => {
+    const c = claudeCom("2.1.300");
+    const html = renderInteligencia(mudarRascunho(rascunhoDe(fixaNoFable), { tipo: "pilula", ia: "claude-cli" }, c), "Clarice", c, ["claude-cli", "codex-cli"]);
+    expect(html).toMatch(/data-act="int-modelo" data-ia="claude-cli" data-modelo="fable">/);
+    expect(raciocinioValido(ia("claude-cli"), "fable", "max")).toBe("max");
+  });
+
+  it("Claude Code abaixo de 2.1.289: o Fable fica visível, aria-disabled, com 'Precisa do Claude Code 2.1.289'", () => {
+    const c = claudeCom("2.1.280");
+    const fable = c.ias.find((x) => x.id === "claude-cli")!.modelos.find((m) => m.id === "fable")!;
+    expect(precisaDoCli(c.ias.find((x) => x.id === "claude-cli")!, fable, c)).toBe("2.1.289");
+    expect(renderLinhaInteligencia(clarice(), c, true)).toMatch(/data-modelo="fable" aria-disabled="true"><span class="ia-op-txt"><b>Fable<\/b><small>Precisa do Claude Code 2\.1\.289<\/small>/);
+    expect(precisaDoCli(claudeCom("2.1.289").ias.find((x) => x.id === "claude-cli")!, fable, claudeCom("2.1.289"))).toBeNull();
   });
 });
