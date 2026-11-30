@@ -23,7 +23,8 @@ export function abrirMenuIa(ancora: HTMLElement, html: string, escolher: (e: Esc
   d.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
   d.addEventListener("click", (e) => {
     const item = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-escolha]");
-    if (!item || item.disabled) return;
+    // NOD-503: o modelo que pede um CLI mais novo fica focável (aria-disabled, "Precisa do Claude Code Y") e não grava.
+    if (!item || item.disabled || item.getAttribute("aria-disabled") === "true") return;
     const escolha = escolhaDoItem(item.dataset);
     if (!escolha) return;
     d.close();

@@ -42,11 +42,14 @@ describeIntegracao("harness por agente", () => {
       const { repos, agenteId, conversaId } = await agenteComConversa(trx, escopo);
       const agora = () => Date.now();
       const deps = depsSobre(repos, escopo, { services: servicosDeTeste({ agora }), agora, trx });
+      // No Automático, o modelo do Claude fixa o bot no Claude (inteligenciaDoLegado): é isso que persiste.
       await editarPerfil(deps, { agenteId, harness: "auto", modelo: "fable" });
-      expect(await repos.agentes.buscar(agenteId)).toMatchObject({ modelo: "fable" });
+      expect(await repos.agentes.buscar(agenteId)).toMatchObject({ harness: "claude-cli", modelo: "fable", inteligencia: { modo: "fixa", fixa: "claude-cli", escolhas: { "claude-cli": { modelo: "fable" } } } });
       await editarPerfil(deps, { agenteId, harness: "claude-cli", modelo: "fable" });
-      expect(await repos.agentes.buscar(agenteId)).toMatchObject({ harness: "claude-cli", modelo: "fable" });
-      const turno = await repos.turnos.enfileirar({ executor: "catcher", agenteId, conversaId, origem: "conversa", prazoEm: agora() + 60000, profundidade: 0, entradaTexto: "oi", entradaConfianca: "confiavel", modelo: "fable", harness: "claude-cli" });
+      const bot = (await repos.agentes.buscar(agenteId))!;
+      expect(bot).toMatchObject({ harness: "claude-cli", modelo: "fable" });
+      // O turno copia harness e modelo do bot gravado (AGENTS.md, ADR-036), não um literal.
+      const turno = await repos.turnos.enfileirar({ executor: "catcher", agenteId, conversaId, origem: "conversa", prazoEm: agora() + 60000, profundidade: 0, entradaTexto: "oi", entradaConfianca: "confiavel", modelo: bot.modelo, harness: bot.harness ?? "auto" });
       const plano = (await emitirPlanoTurno(deps, { turnoId: turno!.id, machineId: randomUUID(), executor: "local", harnesses: { "claude-cli": pronto, "codex-cli": pronto } })).data;
       expect(plano.harness).toBe("claude-cli");
       expect(plano.entrada.modelo).toBe("fable");
