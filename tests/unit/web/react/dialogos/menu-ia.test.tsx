@@ -2,7 +2,8 @@ import { act, fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { abrirMenuIaNoReact } from "../../../../../web/react/dialogos/menu-ia.tsx";
 import { abrirMenuDeHtmlNoReact } from "../../../../../web/react/dialogos/menu-de-html.tsx";
-import { renderMenuIa, type DadosSeletor } from "../../../../../web/telas/seletor-ia.ts";
+import { abrirMenuIa } from "../../../../../web/lib/menu-ia.ts";
+import { renderMenuIa, type DadosSeletor, type EscolhaSeletor } from "../../../../../web/telas/seletor-ia.ts";
 
 /**
  * O seletor de IA do campo não abria (task "Seletor de IA no composer não abre o menu ao clicar", 2026-11-25): o HTML
@@ -75,6 +76,50 @@ describe("o menu do seletor de IA do campo (o HTML real, com a régua e o uso)",
     act(() => { fechar(); });
     await waitFor(() => expect(document.querySelector(".rx-menu-host")).toBeNull());
     expect(ancora.getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+/**
+ * Regression: QA do PR #420 (NOD-503) — o Fable pede o Claude Code 2.1.289; abaixo disso o item do menu do campo sai
+ * aria-disabled com "Precisa do Claude Code 2.1.289". Os testes do render (tela-limpa) não abriam o menu de verdade: tirar
+ * o aria-disabled do clique no menu do Base UI (o do app) ou no <dialog> (a volta com `?dialogos-react=0`) passava.
+ * Found by /qa on 2026-11-30.
+ */
+describe("NOD-503: o modelo que pede um Claude Code mais novo, no menu aberto", () => {
+  const COM_FABLE: DadosSeletor = {
+    ...DADOS,
+    grupos: [{ ia: "claude-cli", serve: true, modelos: [{ id: "opus", nome: "Opus", marcado: false }, { id: "fable", nome: "Fable", marcado: false, precisa: "2.1.289" }] }],
+  };
+  const abrirCom = (abrirMenu: (ancora: HTMLElement, escolher: (e: EscolhaSeletor) => void) => void) => {
+    document.body.innerHTML = '<button id="composer-ia" aria-expanded="false">Auto · Opus</button>';
+    const escolher = vi.fn();
+    act(() => { abrirMenu(document.getElementById("composer-ia")!, escolher); });
+    return escolher;
+  };
+  const item = (modelo: string) => document.querySelector<HTMLButtonElement>(`.ia-sel-menu [data-escolha="modelo"][data-modelo="${modelo}"]`);
+
+  it("menu do Base UI (o do app): o Fable aparece com a frase, anunciado como indisponível, e o clique não vira escolha", async () => {
+    const escolher = abrirCom((ancora, esc) => { abrirMenuIaNoReact(document, ancora, renderMenuIa(COM_FABLE), esc); });
+    await waitFor(() => expect(item("fable")).toBeTruthy());
+    expect(item("fable")!.textContent).toContain("Precisa do Claude Code 2.1.289");
+    // O leitor de tela anuncia o item como indisponível (o Base UI põe o aria-disabled do item desligado).
+    expect(item("fable")!.getAttribute("aria-disabled")).toBe("true");
+    act(() => { fireEvent.click(item("fable")!); });
+    // A escolha do Base UI só sai depois que o menu fecha: fecha com Esc e confere que nenhuma escolha saiu.
+    act(() => { fireEvent.keyDown(document.activeElement ?? popup()!, { key: "Escape" }); });
+    await waitFor(() => expect(document.querySelector(".rx-menu-host")).toBeNull());
+    expect(escolher).not.toHaveBeenCalled();
+  });
+
+  it("<dialog> (a volta sem o módulo dos diálogos): o clique no Fable não escolhe nem fecha; o Opus segue escolhível", () => {
+    let d: HTMLDialogElement | null = null;
+    const escolher = abrirCom((ancora, esc) => { d = abrirMenuIa(ancora, renderMenuIa(COM_FABLE), esc); });
+    expect(item("fable")!.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(item("fable")!);
+    expect(escolher).not.toHaveBeenCalled();
+    expect(d!.open).toBe(true);
+    fireEvent.click(item("opus")!);
+    expect(escolher).toHaveBeenCalledWith({ tipo: "modelo", ia: "claude-cli", modelo: "opus" });
   });
 });
 
