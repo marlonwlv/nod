@@ -160,7 +160,7 @@ const maiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
  * definido em 2026-11-20: a espera em palavras. `situacao` (NOD-502) diz por que o aparelho não tem o navegador agora:
- * `app_velho` pede para atualizar; `reconectando` diz que o navegador volta em instantes (o portão já esperou por ele).
+ * `app_velho` pede para atualizar; `reconectando` diz que o navegador está reconectando (o portão já esperou por ele).
  */
 export function esperaDoNavegador(r: Extract<ResolucaoLugar, { tipo: "espera" }>, situacao: SituacaoDoAparelho = "desligado"): EsperaDoNavegador {
   if (r.motivo === "maquina_fora_do_ar") {
@@ -175,7 +175,10 @@ export function esperaDoNavegador(r: Extract<ResolucaoLugar, { tipo: "espera" }>
     return {
       motivo: "aparelho_reconectando",
       causa: `O navegador do ${r.nome} está reconectando`,
-      instrucao: `Seu navegador roda no ${aparelho} da pessoa, e ele está reconectando agora (o app do nod está aberto; o navegador volta em instantes). Nada foi executado. Tente de novo daqui a pouco; se ainda não der, siga com o que dá sem o navegador e diga à pessoa numa frase que você faz isso assim que o navegador voltar.`,
+      // Revisão do PR #421 (definido em 2026-11-30): o bot lê isto depois de o portão já ter esperado o aparelho (ou na
+      // segunda chamada do turno, que não espera de novo), e nada retoma o pedido sozinho quando o navegador volta: a
+      // instrução não promete "faço assim que voltar" nem afirma que o app está aberto (quem puxou há pouco pode ter fechado).
+      instrucao: `Seu navegador roda no ${aparelho} da pessoa, e ele está reconectando agora: o nod já esperou ele voltar e ainda não voltou. Nada foi executado. Siga com o que dá sem o navegador e diga à pessoa numa frase o que ficou de fora; ela pode pedir de novo quando o navegador voltar.`,
     };
   }
   if (situacao === "app_velho") {

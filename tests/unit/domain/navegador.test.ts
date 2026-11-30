@@ -304,6 +304,12 @@ describe("a espera do navegador em palavras (ADR-190, N)", () => {
     const reconectando = esperaDoNavegador({ tipo: "espera", motivo: "aparelho_desligado", nome: "seu PC" }, "reconectando");
     expect(reconectando).toMatchObject({ motivo: "aparelho_reconectando", causa: "O navegador do seu PC está reconectando" });
     expect(reconectando.instrucao).not.toMatch(/atualiz|desligado/i);
+    // Revisão do PR #421: o bot lê isto DEPOIS de o portão já ter esperado o aparelho (ou na segunda chamada do turno, que
+    // não espera de novo), e nada retoma o pedido quando o navegador volta. A instrução não pode mandar o bot prometer
+    // "faço assim que voltar" nem afirmar que o app está aberto (o aparelho que puxou há pouco pode ter sido fechado).
+    expect(reconectando.instrucao).not.toMatch(/assim que|app do nod está aberto|tente de novo daqui a pouco/i);
+    expect(reconectando.instrucao).toMatch(/já esperou/);
+    expect(reconectando.instrucao).toMatch(/ficou de fora/);
     for (const e of [mac, antigo, travada, reconectando]) expect(`${e.causa} ${e.instrucao}`.replaceAll("vm-sp", "")).not.toMatch(/servidor|\bVM\b|nuvem/i);
   });
 
