@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { ESPERA_PUXADA_MAX_MS, ESPERA_SEM_ROTA_MAX_MS, esperaDaPuxada, iniciarNavegadorDaMaquina, type CanalNavegadorDaMaquina, type FalhaPuxadaNavegador, type NavegadorDaMaquina } from "../../../src/adapters/executor/navegador.ts";
+import { ESPERA_PUXADA_MAX_MS, PUXADA_VAZIA_MINIMA_MS, ESPERA_SEM_ROTA_MAX_MS, esperaDaPuxada, iniciarNavegadorDaMaquina, type CanalNavegadorDaMaquina, type FalhaPuxadaNavegador, type NavegadorDaMaquina } from "../../../src/adapters/executor/navegador.ts";
 import { criarCanalNavegador, PRESENCA_MS } from "../../../src/adapters/navegador/canal-maquina.ts";
 import type { MotorNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
 import { definirDestinoDoLog } from "../../../src/obs/log.ts";
@@ -73,6 +73,15 @@ describe("o laço do navegador na máquina (NOD-502)", () => {
     const quebra: CanalNavegadorDaMaquina = { puxar: async () => { throw new Error("x"); }, resultado: async () => true, vivo: async () => null };
     lacos.push(iniciarNavegadorDaMaquina({ canal: quebra, motor: async () => motor, dormir: async () => { await esperar(2); } }));
     await ate(() => eventos("navegador_puxar_falhou").some((l) => l.codigo === "excecao"));
+  });
+
+  it("puxada vazia que volta na hora (servidor drenando): espera o intervalo mínimo, sem laço quente", async () => {
+    const sonos: number[] = [];
+    let puxadas = 0;
+    const canal: CanalNavegadorDaMaquina = { puxar: async () => { puxadas++; return []; }, resultado: async () => true, vivo: async () => null };
+    lacos.push(iniciarNavegadorDaMaquina({ canal, motor: async () => motor, agora: () => 0, dormir: async (ms) => { sonos.push(ms); await esperar(2); } }));
+    await ate(() => puxadas >= 3);
+    expect(sonos.slice(0, 2)).toEqual([PUXADA_VAZIA_MINIMA_MS, PUXADA_VAZIA_MINIMA_MS]);
   });
 
   for (const plataforma of ["darwin", "win32"] as const) {

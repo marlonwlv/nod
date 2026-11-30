@@ -250,6 +250,24 @@ experiência; nessas máquinas o bot trabalha só com o navegador desta ADR.
 - **Reverter.** `COMPUTADOR_NO_MAC = true` religa o Mac (ADR-127 §5) para quem tem a VM local; o Windows continua
   `sem_suporte` até existir o computador no Windows.
 
+## Revisão de 2026-11-30 (NOD-502): o tropeço de segundos não é "atualize o app"
+
+Em 30/11 o app em dia (1.0.0-rc.16) ficou alguns segundos sem puxar `navegador/puxar` e o servidor disse "o app do nod no
+seu Mac precisa ser atualizado"; a pessoa teve de clicar em Tentar de novo. Três mudanças:
+
+- **Diagnóstico pela versão.** `app_sem_navegador` só quando a versão anunciada (`x-nod-versao`) é anterior a
+  `VERSAO_APP_COM_NAVEGADOR` (1.0.0-rc.10, a primeira com o navegador). O aparelho conectado em dia (ou sem versão), o que
+  puxou o navegador há menos de `PRESENCA_MS + RECONEXAO_MS` (105 s) e o servidor recém-iniciado dão `aparelho_reconectando`
+  ("O navegador do seu Mac está reconectando"). Sem nada disso, segue `aparelho_desligado`.
+- **O portão espera.** Em `aparelho_reconectando`, a ferramenta do bot e o ligar/retomar da pessoa saem da transação,
+  esperam até `ESPERA_RECONEXAO_MS` (30 s) o Mac/PC voltar a puxar (`canal.esperarAparelho`, que acorda na presença) e
+  refazem a decisão uma vez. Uma espera por turno: um laço quebrado não soma 30 s a cada ferramenta.
+- **O laço da máquina volta em segundos.** `iniciarNavegadorDaMaquina` (Mac e motor do Windows): backoff de 1 s dobrando
+  até 30 s (60 s para o 404), no lugar de 5 s fixos e 10 min depois de um 404; puxada vazia instantânea (servidor
+  drenando) espera 250 ms. Cada falha vai ao log `navegador_puxar_falhou` com o código, amostrada (a primeira e uma por
+  minuto, com a contagem), e a volta em `navegador_puxar_voltou`. O laço de turnos faz o mesmo com `laco_puxar_falhou`,
+  que antes levava só o nome do erro ("Error") e não dizia qual falha era.
+
 ## Gatilhos de reversão
 
 - O agent-browser não aguenta (quadro ao vivo pior que 5 por segundo no Mac, ou queda de sessão mais de uma vez por

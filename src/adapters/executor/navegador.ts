@@ -94,6 +94,12 @@ export const ESPERA_SEM_ROTA_MAX_MS = 60_000;
 /** NOD-502: a falha seguida da mesma série vai ao log no máximo uma vez por minuto (com a contagem); a primeira, sempre. */
 export const LOG_FALHA_PUXADA_MS = 60_000;
 
+/**
+ * NOD-502: a puxada vazia que voltou antes disto (o servidor drenando responde na hora, sem o long-poll de 20 s) espera o
+ * resto antes da próxima: sem isso o laço puxava sem pausa, centenas de vezes por segundo.
+ */
+export const PUXADA_VAZIA_MINIMA_MS = 250;
+
 /** NOD-502: a espera antes da próxima puxada depois de `falhas` falhas seguidas (1 = a primeira), com até 20% de espalhamento. */
 export function esperaDaPuxada(falhas: number, codigo: string, aleatorio: () => number = Math.random): number {
   const teto = codigo === "sem_rota" ? ESPERA_SEM_ROTA_MAX_MS : ESPERA_PUXADA_MAX_MS;
@@ -303,6 +309,7 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
     let logadoEm = Number.NEGATIVE_INFINITY;
     let semLog = 0;
     while (!parado) {
+      const inicio = agora();
       const r = await o.canal.puxar(o.seuComputador ? ["seu_computador"] : []).catch((): FalhaPuxadaNavegador => ({ falha: "excecao" }));
       if (parado) break;
       const codigo = codigoDaPuxada(r);
@@ -325,6 +332,11 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
         logadoEm = Number.NEGATIVE_INFINITY;
       }
       await reenviar();
+      if (r.length === 0) {
+        const passou = agora() - inicio;
+        if (passou < PUXADA_VAZIA_MINIMA_MS) await dormir(PUXADA_VAZIA_MINIMA_MS - Math.max(0, passou));
+        continue;
+      }
       for (const cru of r) {
         const c = lerComandoNavegador(cru);
         if (c) enfileirar(c);
