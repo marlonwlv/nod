@@ -1,0 +1,141 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { ESPERA_PUXADA_MAX_MS, ESPERA_SEM_ROTA_MAX_MS, esperaDaPuxada, iniciarNavegadorDaMaquina, type CanalNavegadorDaMaquina, type FalhaPuxadaNavegador, type NavegadorDaMaquina } from "../../../src/adapters/executor/navegador.ts";
+import { criarCanalNavegador, PRESENCA_MS } from "../../../src/adapters/navegador/canal-maquina.ts";
+import type { MotorNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
+import { definirDestinoDoLog } from "../../../src/obs/log.ts";
+
+/**
+ * NOD-502: o navegador do Mac (e do motor do Windows, o mesmo laço) que tropeça por alguns segundos volta sozinho. O laço
+ * tenta de novo em segundos com backoff limitado (nada de 10 min depois de um 404), o log diz o código com amostragem, e
+ * o servidor espera o aparelho voltar antes de dizer "não deu".
+ */
+const ESCOPO = { tenantId: "00000000-0000-4000-8000-0000000000a1", pessoaId: "00000000-0000-4000-8000-0000000000b1" };
+const OUTRA = { tenantId: ESCOPO.tenantId, pessoaId: "00000000-0000-4000-8000-0000000000b2" };
+const MAQ = "00000000-0000-4000-8000-0000000000c1";
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function ate(fn: () => boolean, ms = 3_000): Promise<void> {
+  const fim = Date.now() + ms;
+  while (!fn()) { if (Date.now() > fim) throw new Error("não aconteceu a tempo"); await esperar(2); }
+}
+const motor = new Proxy({} as MotorNavegador, { get: (_t, op: string) => (op === "then" ? undefined : async () => undefined) });
+
+let lacos: NavegadorDaMaquina[] = [];
+let linhas: Record<string, unknown>[] = [];
+afterEach(() => { for (const l of lacos) l.parar(); lacos = []; definirDestinoDoLog(null); linhas = []; });
+function ouvirLog(): void { definirDestinoDoLog((l) => { linhas.push(JSON.parse(l) as Record<string, unknown>); }); }
+const eventos = (nome: string) => linhas.filter((l) => l.evento === nome);
+
+describe("a espera depois de uma puxada que falhou (NOD-502)", () => {
+  it("começa em 1 s, dobra a cada falha seguida e para no teto (30 s; 60 s para o 404); nunca 10 min", () => {
+    const sem = () => 0;
+    expect([1, 2, 3, 4, 5, 6, 7, 50].map((n) => esperaDaPuxada(n, "servidor_fora", sem))).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000]);
+    expect([1, 6, 7, 8, 500].map((n) => esperaDaPuxada(n, "sem_rota", sem))).toEqual([1_000, 32_000, 60_000, 60_000, 60_000]);
+    // O espalhamento (até 20%) nunca passa do teto.
+    expect(esperaDaPuxada(1, "servidor_fora", () => 1)).toBe(1_200);
+    expect(esperaDaPuxada(40, "servidor_fora", () => 1)).toBe(ESPERA_PUXADA_MAX_MS);
+    expect(esperaDaPuxada(40, "sem_rota", () => 1)).toBe(ESPERA_SEM_ROTA_MAX_MS);
+    expect(Math.max(...Array.from({ length: 100 }, (_, i) => esperaDaPuxada(i + 1, "sem_rota")))).toBeLessThan(10 * 60_000);
+  });
+});
+
+describe("o laço do navegador na máquina (NOD-502)", () => {
+  it("404 transitório: tenta de novo em segundos, não em 10 min", async () => {
+    const sonos: number[] = [];
+    const canal: CanalNavegadorDaMaquina = { puxar: async () => "sem_rota", resultado: async () => true, vivo: async () => null };
+    lacos.push(iniciarNavegadorDaMaquina({ canal, motor: async () => motor, aleatorio: () => 0, dormir: async (ms) => { sonos.push(ms); await esperar(2); } }));
+    await ate(() => sonos.length >= 3);
+    expect(sonos.slice(0, 3)).toEqual([1_000, 2_000, 4_000]);
+  });
+
+  it("cada falha vai ao log com o código, amostrada (a primeira e no máximo uma por minuto), e a volta também", async () => {
+    ouvirLog();
+    let agora = 0;
+    let falhar = true;
+    let puxadas = 0;
+    const canal: CanalNavegadorDaMaquina = {
+      puxar: async (): Promise<unknown[] | FalhaPuxadaNavegador> => { puxadas++; return falhar ? { falha: "servidor_fora" } : []; },
+      resultado: async () => true, vivo: async () => null,
+    };
+    lacos.push(iniciarNavegadorDaMaquina({ canal, motor: async () => motor, agora: () => agora, aleatorio: () => 0, dormir: async (ms) => { agora += ms; await esperar(1); } }));
+    // 30 falhas: 1+2+4+8+16 s e depois 30 s cada = ~12 min de relógio falso.
+    await ate(() => puxadas >= 30);
+    falhar = false;
+    await ate(() => eventos("navegador_puxar_voltou").length === 1);
+    const falhas = eventos("navegador_puxar_falhou");
+    expect(falhas[0]).toMatchObject({ nivel: "aviso", codigo: "servidor_fora", seguidas: 1, espera_ms: 1_000 });
+    // Uma linha por minuto de relógio, não uma por falha.
+    expect(falhas.length).toBeGreaterThan(5);
+    expect(falhas.length).toBeLessThan(20);
+    expect(falhas.at(-1)).toMatchObject({ codigo: "servidor_fora", sem_log: expect.any(Number) });
+    expect(eventos("navegador_puxar_voltou")[0]).toMatchObject({ seguidas: expect.any(Number), fora_ms: expect.any(Number) });
+    // Uma exceção do canal também vira código (não some num catch mudo).
+    linhas = [];
+    const quebra: CanalNavegadorDaMaquina = { puxar: async () => { throw new Error("x"); }, resultado: async () => true, vivo: async () => null };
+    lacos.push(iniciarNavegadorDaMaquina({ canal: quebra, motor: async () => motor, dormir: async () => { await esperar(2); } }));
+    await ate(() => eventos("navegador_puxar_falhou").some((l) => l.codigo === "excecao"));
+  });
+
+  for (const plataforma of ["darwin", "win32"] as const) {
+    it(`long-poll interrompido por alguns segundos (${plataforma}): o aparelho não sai da presença e o servidor que esperava o vê voltar`, async () => {
+      let agora = 1_000_000;
+      const servidor = criarCanalNavegador({ agora: () => agora });
+      let interrompido = false;
+      const canal: CanalNavegadorDaMaquina = {
+        puxar: async () => {
+          if (interrompido) return Math.random() < 0.5 ? "sem_rota" : { falha: "servidor_fora" };
+          servidor.presenca(ESCOPO, MAQ, { plataforma, nome: plataforma === "win32" ? "PC" : "Mac" });
+          await esperar(1);
+          return servidor.puxar(ESCOPO, MAQ);
+        },
+        resultado: async () => true, vivo: async () => null,
+      };
+      lacos.push(iniciarNavegadorDaMaquina({ canal, motor: async () => motor, agora: () => agora, aleatorio: () => 0, dormir: async (ms) => { agora += ms; await esperar(1); } }));
+      await ate(() => servidor.ligada(ESCOPO, MAQ));
+      const caiuEm = agora;
+      interrompido = true;
+      // ~5 s de relógio fora (1 + 2 + 4 s de espera), e volta.
+      await ate(() => agora - caiuEm >= 5_000);
+      const espera = servidor.esperarAparelho(ESCOPO, 30_000);
+      interrompido = false;
+      expect(await espera).toBe(true);
+      // A volta veio na próxima tentativa: bem dentro da presença (antes, o 404 dormia 10 min e o servidor dizia "atualize o app").
+      expect(agora - caiuEm).toBeLessThan(PRESENCA_MS);
+      expect(servidor.ligadas(ESCOPO).map((m) => m.plataforma)).toEqual([plataforma]);
+    });
+  }
+});
+
+describe("o canal espera o aparelho voltar (NOD-502)", () => {
+  it("acorda na presença do Mac/PC da pessoa; máquina sempre ligada (Linux) ou outra pessoa não acordam; o prazo devolve false", async () => {
+    let agora = 0;
+    const canal = criarCanalNavegador({ agora: () => agora });
+    // Ninguém puxou: espera; a VM (linux) e o Mac de outra pessoa não contam.
+    const esperando = canal.esperarAparelho(ESCOPO, 5_000);
+    let voltou: boolean | null = null;
+    void esperando.then((v) => { voltou = v; });
+    canal.presenca(ESCOPO, "vm", { plataforma: "linux", nome: "vm-sp" });
+    canal.presenca(OUTRA, "mac-outra", { plataforma: "darwin", nome: "Mac" });
+    await esperar(5);
+    expect(voltou).toBeNull();
+    canal.presenca(ESCOPO, MAQ, { plataforma: "win32", nome: "PC" });
+    expect(await esperando).toBe(true);
+    // Já ligado: na hora.
+    expect(await canal.esperarAparelho(ESCOPO, 5_000)).toBe(true);
+    // Fora da presença e ninguém volta: o prazo devolve false.
+    agora += PRESENCA_MS + 1;
+    expect(await canal.esperarAparelho(ESCOPO, 10)).toBe(false);
+    expect(await canal.esperarAparelho(ESCOPO, 0)).toBe(false);
+  });
+
+  it("recentes: quem puxou dentro da janela, ligado ou não; fora dela, não", () => {
+    let agora = 0;
+    const canal = criarCanalNavegador({ agora: () => agora });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    agora += PRESENCA_MS + 10_000;
+    expect(canal.ligadas(ESCOPO)).toEqual([]);
+    expect(canal.recentes(ESCOPO, PRESENCA_MS + 60_000).map((m) => m.maquinaId)).toEqual([MAQ]);
+    expect(canal.recentes(OUTRA, PRESENCA_MS + 60_000)).toEqual([]);
+    agora += 60_000;
+    expect(canal.recentes(ESCOPO, PRESENCA_MS + 60_000)).toEqual([]);
+  });
+});

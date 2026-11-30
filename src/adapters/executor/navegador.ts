@@ -22,7 +22,7 @@ import { conectarStreamGlobal, lerJson, relayPadrao, relayPermitido, tipoDaMensa
  * o servidor (`vivo`), repassando só `frame`, `tabs` e `status`; o que desce é a entrada da pessoa (`input_*`, ao stream)
  * e o texto/atalho (o relay `POST /api/command`, com `Origin` da mesma porta), conferidos aqui de novo.
  *
- * Servidor sem o navegador (404 na puxada): espera 10 min e tenta de novo, como o computador.
+ * A puxada que falha (sem resposta, 404, 409…) tenta de novo em segundos, com backoff limitado e log amostrado (NOD-502).
  */
 
 /** O WebSocket de saída da vista, do lado da máquina (a ponte HTTP o abre com o WebSocket global). */
@@ -36,8 +36,14 @@ export type SocketDoVivoMaquina = {
 };
 
 /** O que o laço usa da ponte HTTP (`criarPonteHttp(...).navegador`). */
+/**
+ * NOD-502: a puxada que falhou, com o código da ponte (`servidor_fora`, `reconectar`, `chave_invalida`, `atualize_app`…).
+ * `null` (sem resposta) e `"sem_rota"` (404) seguem valendo, do canal antigo.
+ */
+export type FalhaPuxadaNavegador = { falha: string };
+
 export type CanalNavegadorDaMaquina = {
-  puxar(recursos?: readonly string[]): Promise<unknown[] | null | "sem_rota">;
+  puxar(recursos?: readonly string[]): Promise<unknown[] | null | "sem_rota" | FalhaPuxadaNavegador>;
   resultado(r: ResultadoComandoNavegador): Promise<boolean>;
   vivo(agenteId: string, token: string): Promise<SocketDoVivoMaquina | null>;
 };
@@ -68,6 +74,8 @@ export type OpcoesNavegadorDaMaquina = {
   relay?: (porta: number, comando: Readonly<Record<string, unknown>>) => Promise<boolean>;
   agora?: () => number;
   dormir?: (ms: number) => Promise<void>;
+  /** NOD-502: o sorteio do espalhamento do backoff (0 a 1; padrão Math.random). */
+  aleatorio?: () => number;
   /**
    * ADR-197: o computador da pessoa (o cua-driver desta máquina). Presente = a puxada anuncia `seu_computador` e os
    * comandos `seu_computador` rodam aqui; ausente = esta máquina não atende (o servidor nem manda).
@@ -75,8 +83,31 @@ export type OpcoesNavegadorDaMaquina = {
   seuComputador?: { executar(agenteId: string, pedido: PedidoSeuComputador): Promise<RespostaSeuComputador> };
 };
 
-const ESPERA_SEM_ROTA_MS = 10 * 60_000;
-const ESPERA_SEM_RESPOSTA_MS = 5_000;
+/**
+ * NOD-502 (definido em 2026-11-30): a puxada que falha tenta de novo em segundos, dobrando a espera a cada falha seguida
+ * até o teto (30 s; 60 s para o 404, servidor sem o navegador). Antes, o 404 dormia 10 min e o navegador do Mac sumia da
+ * presença (45 s): o servidor dizia à pessoa que o app precisava ser atualizado.
+ */
+export const ESPERA_PUXADA_INICIAL_MS = 1_000;
+export const ESPERA_PUXADA_MAX_MS = 30_000;
+export const ESPERA_SEM_ROTA_MAX_MS = 60_000;
+/** NOD-502: a falha seguida da mesma série vai ao log no máximo uma vez por minuto (com a contagem); a primeira, sempre. */
+export const LOG_FALHA_PUXADA_MS = 60_000;
+
+/** NOD-502: a espera antes da próxima puxada depois de `falhas` falhas seguidas (1 = a primeira), com até 20% de espalhamento. */
+export function esperaDaPuxada(falhas: number, codigo: string, aleatorio: () => number = Math.random): number {
+  const teto = codigo === "sem_rota" ? ESPERA_SEM_ROTA_MAX_MS : ESPERA_PUXADA_MAX_MS;
+  const base = Math.min(teto, ESPERA_PUXADA_INICIAL_MS * 2 ** Math.min(Math.max(falhas - 1, 0), 16));
+  return Math.min(teto, Math.round(base * (1 + 0.2 * Math.min(Math.max(aleatorio(), 0), 1))));
+}
+
+/** NOD-502: o código da puxada que falhou; null = trouxe a lista (vazia ou não). */
+function codigoDaPuxada(r: unknown[] | null | "sem_rota" | FalhaPuxadaNavegador): string | null {
+  if (Array.isArray(r)) return null;
+  if (r === null) return "sem_resposta";
+  if (r === "sem_rota") return "sem_rota";
+  return typeof r.falha === "string" && r.falha ? r.falha : "desconhecido";
+}
 /** Respostas guardadas à espera do servidor; além disso, as mais antigas saem (quem esperava já recebeu o prazo). */
 const RESPOSTAS_GUARDADAS = 64;
 /** Ids já vistos (a mesma puxada repetida não roda duas vezes). */
@@ -264,12 +295,35 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
     void agoraVai.finally(() => { if (filas.get(c.agenteId) === agoraVai) filas.delete(c.agenteId); });
   }
 
+  const aleatorio = o.aleatorio ?? Math.random;
   void (async () => {
+    // NOD-502: a série de falhas seguidas (a espera cresce com ela) e a amostragem do log.
+    let falhas = 0;
+    let falhandoDesde = 0;
+    let logadoEm = Number.NEGATIVE_INFINITY;
+    let semLog = 0;
     while (!parado) {
-      const r = await o.canal.puxar(o.seuComputador ? ["seu_computador"] : []).catch(() => null);
+      const r = await o.canal.puxar(o.seuComputador ? ["seu_computador"] : []).catch((): FalhaPuxadaNavegador => ({ falha: "excecao" }));
       if (parado) break;
-      if (r === "sem_rota") { await dormir(ESPERA_SEM_ROTA_MS); continue; }
-      if (r === null) { await dormir(ESPERA_SEM_RESPOSTA_MS); continue; }
+      const codigo = codigoDaPuxada(r);
+      if (codigo !== null || !Array.isArray(r)) {
+        falhas++;
+        if (falhas === 1) falhandoDesde = agora();
+        const espera = esperaDaPuxada(falhas, codigo ?? "desconhecido", aleatorio);
+        if (falhas === 1 || agora() - logadoEm >= LOG_FALHA_PUXADA_MS) {
+          log("aviso", "navegador_puxar_falhou", { codigo: codigo ?? "desconhecido", seguidas: falhas, sem_log: semLog, espera_ms: espera });
+          logadoEm = agora();
+          semLog = 0;
+        } else semLog++;
+        await dormir(espera);
+        continue;
+      }
+      if (falhas > 0) {
+        log("info", "navegador_puxar_voltou", { seguidas: falhas, fora_ms: Math.max(0, agora() - falhandoDesde) });
+        falhas = 0;
+        semLog = 0;
+        logadoEm = Number.NEGATIVE_INFINITY;
+      }
       await reenviar();
       for (const cru of r) {
         const c = lerComandoNavegador(cru);

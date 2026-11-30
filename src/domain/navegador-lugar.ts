@@ -1,4 +1,5 @@
 import type { LugarNavegador } from "../contracts/navegador-do-bot.ts";
+import { compararVersoesDoApp } from "./versao-app.ts";
 
 /**
  * Onde o Chrome do bot roda (ADR-190; quadros M e N do Paper). Puro.
@@ -123,15 +124,45 @@ export function avisoMaquinaSaiu(nome: string): AvisoDeLugar {
 }
 
 /** O que a espera diz (ADR-190, N): a causa que a vista mostra e a instrução que o bot lê (sem "servidor", "VM" nem "nuvem"). */
-export type EsperaDoNavegador = { motivo: "aparelho_desligado" | "maquina_fora_do_ar" | "app_sem_navegador"; causa: string; instrucao: string };
+export type EsperaDoNavegador = { motivo: "aparelho_desligado" | "maquina_fora_do_ar" | "app_sem_navegador" | "aparelho_reconectando"; causa: string; instrucao: string };
+
+/**
+ * NOD-502 (definido em 2026-11-30): a primeira versão do app (Mac) e do motor (Windows) que puxa o navegador do bot
+ * (`navegador/puxar`, ADR-190, #243, publicada na v1.0.0-rc.10). Só abaixo dela o app "precisa ser atualizado".
+ */
+export const VERSAO_APP_COM_NAVEGADOR = "1.0.0-rc.10";
+
+/**
+ * NOD-502: quanto tempo depois de sair da presença (PRESENCA_MS) o aparelho ainda conta como "reconectando": o
+ * navegador que sumiu por menos de ~1 min volta sozinho (o laço do app tenta de novo em segundos).
+ */
+export const RECONEXAO_MS = 60_000;
+
+/** O aparelho que o lugar esperava, sem o navegador agora: desligado de verdade, app velho, ou só reconectando. */
+export type SituacaoDoAparelho = "desligado" | "app_velho" | "reconectando";
+
+/**
+ * NOD-502 (definido em 2026-11-30): por que o navegador do aparelho não está ligado. Antes, "conectado pela ponte mas sem
+ * puxar o navegador" era sempre app velho, e um tropeço de segundos no laço do navegador dizia à pessoa para atualizar
+ * um app em dia. Agora só a versão anunciada abaixo de VERSAO_APP_COM_NAVEGADOR é app velho; o resto conectado (ou que
+ * puxou há pouco, ou com o servidor recém-iniciado, que ainda não viu ninguém) está reconectando.
+ * `semNavegador`: os aparelhos conectados pela ponte que não puxam o navegador agora, com a versão que anunciaram.
+ */
+export function situacaoDoAparelho(e: { semNavegador: readonly { versaoApp?: string | null }[]; puxouHaPouco: boolean; servidorRecemIniciado: boolean }): SituacaoDoAparelho {
+  if (e.puxouHaPouco) return "reconectando";
+  const velho = e.semNavegador.some((m) => { const c = compararVersoesDoApp(m.versaoApp, VERSAO_APP_COM_NAVEGADOR); return c !== null && c < 0; });
+  if (velho) return "app_velho";
+  if (e.semNavegador.length > 0 || e.servidorRecemIniciado) return "reconectando";
+  return "desligado";
+}
 
 const maiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
- * definido em 2026-11-20: a espera em palavras. `appSemNavegador` = o app do aparelho está conectado mas não roda o
- * navegador (versão antiga): a causa pede para atualizar, em vez de dizer que o Mac está desligado.
+ * definido em 2026-11-20: a espera em palavras. `situacao` (NOD-502) diz por que o aparelho não tem o navegador agora:
+ * `app_velho` pede para atualizar; `reconectando` diz que o navegador volta em instantes (o portão já esperou por ele).
  */
-export function esperaDoNavegador(r: Extract<ResolucaoLugar, { tipo: "espera" }>, appSemNavegador = false): EsperaDoNavegador {
+export function esperaDoNavegador(r: Extract<ResolucaoLugar, { tipo: "espera" }>, situacao: SituacaoDoAparelho = "desligado"): EsperaDoNavegador {
   if (r.motivo === "maquina_fora_do_ar") {
     return {
       motivo: "maquina_fora_do_ar",
@@ -140,7 +171,14 @@ export function esperaDoNavegador(r: Extract<ResolucaoLugar, { tipo: "espera" }>
     };
   }
   const aparelho = r.nome.replace(/^seu /, "");
-  if (appSemNavegador) {
+  if (situacao === "reconectando") {
+    return {
+      motivo: "aparelho_reconectando",
+      causa: `O navegador do ${r.nome} está reconectando`,
+      instrucao: `Seu navegador roda no ${aparelho} da pessoa, e ele está reconectando agora (o app do nod está aberto; o navegador volta em instantes). Nada foi executado. Tente de novo daqui a pouco; se ainda não der, siga com o que dá sem o navegador e diga à pessoa numa frase que você faz isso assim que o navegador voltar.`,
+    };
+  }
+  if (situacao === "app_velho") {
     return {
       motivo: "app_sem_navegador",
       causa: `O app do nod no ${r.nome} precisa ser atualizado para o navegador`,

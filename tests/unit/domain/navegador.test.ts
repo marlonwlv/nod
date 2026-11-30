@@ -5,7 +5,7 @@ import { classificarAcao, classificarAlvo, decidirNoNavegador, lerLiberacoes, pe
 import { buscarNoCatalogo, ehDoCatalogo } from "../../../src/domain/navegador-catalogo.ts";
 import { comandosDaEntrada, entradaDigita, lerEntradaNavegador, TEXTO_MAX_ENTRADA } from "../../../src/domain/navegador-entrada.ts";
 import { arquivoDosPassos, campoDoElemento, eventoDoClique, mensagemDoEnsinado, fraseDoPasso, gravar, hostDaUrl, MAX_PASSOS_GRAVACAO, nomeSugerido, novaGravacao, rotuloDaGravacao, type ElementoNaPagina } from "../../../src/domain/navegador-ensinar.ts";
-import { esperaDoNavegador, fraseDaPergunta, fraseDoLugar, maquinaPreferida, resolverLugar, subtituloDoInterruptor, sujeitoDoBot, type EntradaLugar } from "../../../src/domain/navegador-lugar.ts";
+import { esperaDoNavegador, situacaoDoAparelho, VERSAO_APP_COM_NAVEGADOR, fraseDaPergunta, fraseDoLugar, maquinaPreferida, resolverLugar, subtituloDoInterruptor, sujeitoDoBot, type EntradaLugar } from "../../../src/domain/navegador-lugar.ts";
 import { campoEhSecreto, MARCA_PROTEGIDO, redigirArvore, redigirSegredos, segredoAindaNaPagina } from "../../../src/domain/navegador-sensivel.ts";
 import { botPodeAgir, camposQueMudaram, deveriaPausar, PAUSA_APOS_MS, proximoControle } from "../../../src/domain/navegador-vista.ts";
 
@@ -295,13 +295,37 @@ describe("a espera do navegador em palavras (ADR-190, N)", () => {
     expect(mac).toMatchObject({ motivo: "aparelho_desligado", causa: "Seu Mac está desligado" });
     expect(mac.instrucao).toContain("quando o Mac ligar");
     expect(esperaDoNavegador({ tipo: "espera", motivo: "aparelho_desligado", nome: "seu PC" }).causa).toBe("Seu PC está desligado");
-    const antigo = esperaDoNavegador({ tipo: "espera", motivo: "aparelho_desligado", nome: "seu Mac" }, true);
+    const antigo = esperaDoNavegador({ tipo: "espera", motivo: "aparelho_desligado", nome: "seu Mac" }, "app_velho");
     expect(antigo).toMatchObject({ motivo: "app_sem_navegador", causa: "O app do nod no seu Mac precisa ser atualizado para o navegador" });
     const travada = esperaDoNavegador({ tipo: "espera", motivo: "maquina_fora_do_ar", nome: "vm-sp" });
     expect(travada).toMatchObject({ motivo: "maquina_fora_do_ar", causa: "A vm-sp está fora do ar" });
     expect(travada.instrucao).toContain('"Só na vm-sp"');
     // O nome da máquina é o que a pessoa deu ("vm-sp"); a palavra VM, servidor ou nuvem nunca vem do nod.
-    for (const e of [mac, antigo, travada]) expect(`${e.causa} ${e.instrucao}`.replaceAll("vm-sp", "")).not.toMatch(/servidor|\bVM\b|nuvem/i);
+    const reconectando = esperaDoNavegador({ tipo: "espera", motivo: "aparelho_desligado", nome: "seu PC" }, "reconectando");
+    expect(reconectando).toMatchObject({ motivo: "aparelho_reconectando", causa: "O navegador do seu PC está reconectando" });
+    expect(reconectando.instrucao).not.toMatch(/atualiz|desligado/i);
+    for (const e of [mac, antigo, travada, reconectando]) expect(`${e.causa} ${e.instrucao}`.replaceAll("vm-sp", "")).not.toMatch(/servidor|\bVM\b|nuvem/i);
+  });
+
+  // NOD-502: o app em dia (rc.16) que só tropeçou no laço do navegador não é "precisa ser atualizado".
+  it("app velho só pela versão anunciada; conectado em dia, puxou há pouco ou servidor recém-iniciado = reconectando", () => {
+    const base = { puxouHaPouco: false, servidorRecemIniciado: false };
+    expect(VERSAO_APP_COM_NAVEGADOR).toBe("1.0.0-rc.10");
+    expect(situacaoDoAparelho({ ...base, semNavegador: [{ versaoApp: "1.0.0-rc.9" }] })).toBe("app_velho");
+    expect(situacaoDoAparelho({ ...base, semNavegador: [{ versaoApp: "0.9.3" }] })).toBe("app_velho");
+    expect(situacaoDoAparelho({ ...base, semNavegador: [{ versaoApp: "1.0.0-rc.10" }] })).toBe("reconectando");
+    expect(situacaoDoAparelho({ ...base, semNavegador: [{ versaoApp: "1.0.0-rc.16" }] })).toBe("reconectando");
+    expect(situacaoDoAparelho({ ...base, semNavegador: [{ versaoApp: "1.0.0" }] })).toBe("reconectando");
+    // Versão desconhecida (sem o header, ou fora do formato): não acusa app velho.
+    expect(situacaoDoAparelho({ ...base, semNavegador: [{ versaoApp: null }] })).toBe("reconectando");
+    expect(situacaoDoAparelho({ ...base, semNavegador: [{}] })).toBe("reconectando");
+    expect(situacaoDoAparelho({ ...base, semNavegador: [{ versaoApp: "dev" }] })).toBe("reconectando");
+    // Puxou o navegador há pouco: reconectando, mesmo com uma versão velha anunciada por outro aparelho.
+    expect(situacaoDoAparelho({ ...base, puxouHaPouco: true, semNavegador: [{ versaoApp: "1.0.0-rc.9" }] })).toBe("reconectando");
+    expect(situacaoDoAparelho({ ...base, puxouHaPouco: true, semNavegador: [] })).toBe("reconectando");
+    // Nada conectado e nada recente: desligado de verdade (a não ser com o servidor recém-iniciado).
+    expect(situacaoDoAparelho({ ...base, semNavegador: [] })).toBe("desligado");
+    expect(situacaoDoAparelho({ ...base, servidorRecemIniciado: true, semNavegador: [] })).toBe("reconectando");
   });
 });
 

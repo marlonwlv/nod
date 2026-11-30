@@ -426,16 +426,18 @@ export function criarPonteHttp(o: { url: string; chave: string; versao: string; 
     },
     /**
      * ADR-190 (definido em 2026-11-20): o navegador do bot nesta máquina. `puxar` é long-poll (até 20 s), com a mesma
-     * convenção do computador: null = sem resposta; "sem_rota" = servidor sem o navegador na máquina (404).
+     * convenção do computador: "sem_rota" = servidor sem o navegador na máquina (404); `{ falha }` = o código da falha (NOD-502).
      */
     navegador: {
       /** ADR-197: `recursos` diz ao servidor o que esta máquina atende além do navegador (`seu_computador`). */
-      async puxar(recursos: readonly string[] = []): Promise<unknown[] | null | "sem_rota"> {
+      async puxar(recursos: readonly string[] = []): Promise<unknown[] | "sem_rota" | { falha: string }> {
         try {
           const r = await chamar<{ comandos?: unknown }>("navegador/puxar", recursos.length ? { recursos } : {}, { rota404: true });
           return Array.isArray(r.comandos) ? r.comandos : [];
         } catch (e) {
-          return e instanceof FalhaPonte && e.codigo === "rota_ausente" ? "sem_rota" : null;
+          // NOD-502: o código vai ao laço (o log diz qual falha foi, e o backoff conta a série).
+          if (e instanceof FalhaPonte) return e.codigo === "rota_ausente" ? "sem_rota" : { falha: e.codigo };
+          return { falha: "excecao" };
         }
       },
       async resultado(r: ResultadoComandoNavegador): Promise<boolean> {
