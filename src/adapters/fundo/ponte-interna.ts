@@ -95,6 +95,12 @@ export type DepsPonte = {
    */
   depoisDeAssentar?: (deps: Deps, p: { entrega: Entrega; saida: SaidaAssentarTurno }) => Promise<RuntimeEvent[]>;
   /**
+   * ADR-200 (ADA-318): roda UMA vez, depois que a tx do assentamento confirmou (nunca numa tentativa que voltou). É onde
+   * sai o efeito para fora que não pode repetir numa nova tentativa: a resposta na thread do Slack. Não espera nem
+   * derruba a entrega: quem implementa trata os próprios erros.
+   */
+  depoisDoCommit?: (escopo: Escopo, p: { entrega: Entrega; saida: SaidaAssentarTurno }) => void;
+  /**
    * definido em 2026-10-05: `false` na ponte das máquinas remotas — o motivo cru que o Mac manda vai para o diagnóstico
    * gravado da pessoa e NUNCA para o log do servidor (decisão de 2026-09-17 em ponte-validacao.ts). Padrão: loga (o
    * executor do próprio processo, em desenvolvimento).
@@ -771,8 +777,10 @@ export function criarPonteInterna(db: Db, deps: DepsPonte): PonteInternaNod {
       // (40P01) ou de serialização (40001) — a transação inteira volta, inclusive o registro da entrega (idempotência
       // por seq_local), então repetir é seguro. E os mapas só saem depois do assentar com sucesso: antes o `finally`
       // apagava o escopo mesmo na falha, e a nova tentativa da entrega caía em "entrega sem escopo" — a resposta se perdia.
+      let assentada: SaidaAssentarTurno | null = null;
       const assentar = () => abrirTxEscopada(db, escopo)(async (trx) => {
         const d = depsDe(trx, escopo);
+        assentada = null;
         const r = await assentarTurno(d, { ...e, adotada: adotadosNaEntrega.has(e.turnoId), executor, harness: harnessDoTurno, outraIa, prontosDaPessoa, prontosPorMaquina: porMaquina, bifurcou: despachados.get(e.turnoId)?.bifurcou === true, maquinaBifurca: maquinaBifurcaCom(e.machineId, harnessDoTurno), ...versaoDoApp(e.machineId) });
         limiteMudou = r.data.limiteMudou === true;
         // definido em 2026-09-21 (ADR-041): o diagnóstico da falha também PERSISTE, não só vira log.
@@ -816,6 +824,7 @@ export function criarPonteInterna(db: Db, deps: DepsPonte): PonteInternaNod {
         const duracao = !r.data.duplicada ? metadadosDuracaoBastidores(r.data.turno, agora()) : null;
         if (duracao) log("info", "turno_bastidores_duracao", duracao);
         const extras = deps.depoisDeAssentar && !r.data.duplicada ? await deps.depoisDeAssentar(d, { entrega: e, saida: r.data }) : [];
+        if (!r.data.duplicada) assentada = r.data;
         const events = [...(r.events ?? []), ...extras];
         if (events.length) await d.repos.events.gravarComOutbox(events);
         // NOD-214: assentado, o turno não é mais adotável — a credencial sai na mesma tx.
@@ -838,6 +847,15 @@ export function criarPonteInterna(db: Db, deps: DepsPonte): PonteInternaNod {
         if (tokens.credencialDe) await apagarCredencial(escopo, e.turnoId);
         deps.esquecerTurno?.(e.turnoId);
         throw err;
+      }
+      // ADR-200: confirmado o assentamento, o efeito para fora (a resposta no Slack) sai uma vez só.
+      const confirmada: SaidaAssentarTurno | null = assentada;
+      if (confirmada && deps.depoisDoCommit) {
+        try {
+          deps.depoisDoCommit(escopo, { entrega: e, saida: confirmada });
+        } catch (err) {
+          log("aviso", "depois_do_commit_falhou", { turno_id: e.turnoId, causa: (err as Error).name });
+        }
       }
       // 0068: o limite gravado (ou tirado) já está no banco — esta ponte relê, as outras também, e a tela da pessoa sabe.
       if (limiteMudou) {

@@ -238,6 +238,7 @@ import { criarRotasRotinas, type DepsRotasL7 } from "./rotas/rotinas.ts";
 import { criarRotasWebhook } from "./rotas/webhook.ts";
 import { criarRotasSlack } from "./rotas/slack.ts";
 import { criarClienteSlack } from "../slack/cliente.ts";
+import { criarRespostaNoSlack } from "../slack/responder.ts";
 import type { ClienteSlack } from "../../contracts/cliente-slack.ts";
 import { criarRotasSalas } from "./rotas/salas.ts";
 import { criarRotasSuaVez } from "./rotas/sua-vez.ts";
@@ -1030,6 +1031,7 @@ export function comporApp(o: OpcoesCompor): App {
    * por Mac no modo compartilhado), para a fila de todas ler o limite novo na hora; a tela recebe `inventario.mudou`.
    */
   const limitesTrocados = new Map<string, number>();
+  const responderNoSlack = criarRespostaNoSlack({ dentro, chaves: cofreEnvelope.chaves, cliente: clienteSlack, agora: relogio });
   const depsPonte: Parameters<typeof criarPonteInterna>[1] = {
     services,
     useCases,
@@ -1059,6 +1061,8 @@ export function comporApp(o: OpcoesCompor): App {
     },
     ...(o.redeMs !== undefined ? { redeMs: o.redeMs } : {}),
     fundoLinuxSoVermelha,
+    // ADR-200: a fala final do turno de uma conversa do Slack vai para a thread, depois do commit (uma vez só).
+    ...(compartilhado ? { depoisDoCommit: (escopo, p) => void responderNoSlack(escopo, p) } : {}),
     async depoisDeAssentar(d, { entrega, saida }) {
       const turno = saida.turno;
       if (!turno || saida.tardia) return [];

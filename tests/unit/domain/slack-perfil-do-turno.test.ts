@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import type { Agente } from "../../../src/contracts/agente.ts";
+import type { Concessao } from "../../../src/contracts/concessao.ts";
+import type { Conector } from "../../../src/contracts/conector.ts";
+import type { Turno } from "../../../src/contracts/turno.ts";
+import { FORA_DO_PEDIDO_DE_OUTRA_PESSOA, montarPlano, type EntradaPlano } from "../../../src/domain/plano-turno.ts";
+import { PERFIL_TURNO_SLACK } from "../../../src/domain/slack/perfil-do-turno.ts";
+
+/**
+ * ADR-200, D8: o turno que nasceu numa thread do Slack não usa os apps, o cofre, o computador nem o navegador do dono
+ * (PERFIL_TURNO_SLACK), e o prompt sai sem o que é pessoal dele. A memória do bot (o que ele sabe) fica.
+ */
+const agora = 1_000_000;
+const agente: Agente = { tenantId: "t", id: "a1", ownerId: "p", visibility: "privado", nome: "Elis", titulo: "", descricao: "ajuda o time", dono: "pessoa", forma: "shape-square", cor: "c-red", fixado: false, oculto: false, confirmado: true, modelo: "claude-haiku-4-5-20251001", duplicadoDe: null, criadoEm: 0 };
+const turno: Turno = { executor: "catcher", tenantId: "t", id: "t1", conversaId: "c1", agenteId: "a1", ownerId: "p", origem: "conversa", estado: "despachando", sinais: { attempted: true, rejected: false, promptSubmitted: false, producedOutput: false }, machineId: null, leaseAte: null, prazoEm: agora + 86_400_000, motivoInterrupcao: null, motivoFalha: null, semNovidadeMotivo: null, retomaTurnoId: null, profundidade: 0, reenvios: 0, pararSolicitadoEm: null, entradaTexto: "oi", entradaAnexos: [], entradaConfianca: "nao_confiavel", custoUsd: null, modelo: "claude-haiku-4-5-20251001", criadoEm: agora, mensagemOrigemId: "m0" };
+const conector: Conector = { tenantId: "t", id: "k1", ownerId: "p", visibility: "privado", nome: "Exemplo", slug: "exemplo", transporte: "stdio", comando: "node", args: [], url: null, env: {}, declaracao: "nao-toca", habilitado: true, catalogo: [
+  { nome: "listar_contatos", descricao: "lista", schema: { type: "object" }, readOnlyHint: true },
+], sondadoEm: agora, ultimaFalha: null, criadoEm: 0 };
+const concessoes: Concessao[] = [{ tenantId: "t", id: "g1", ownerId: "p", agenteId: "a1", conectorId: "k1", capacidade: "listar_contatos", mensagemId: "m", criadoEm: 0 }];
+const memorias = [{ tenantId: "t", id: "m1", agenteId: "a1", tipo: "preferencia" as const, texto: "O PRODUTO SE CHAMA NOD", origem: "pessoa" as const, criadoEm: 0 }];
+const base: EntradaPlano = {
+  turno, agente, memorias, concessoes, conectores: [conector], modo: "conversa", confianca: "nao_confiavel", profundidade: 0,
+  inventario: { estado: "pronto", versao: "2.1.272", em: agora }, executor: "local", sessaoCli: null, pessoaNome: "Marlon", agora,
+  computador: true, navegador: true, workspace: true, workspaceVinculado: true, terminal: true, sobreMim: "SOBRE-MIM-DO-DONO",
+};
+const nomes = (p: ReturnType<typeof montarPlano>) => p.catalogo.ferramentas.map((f) => f.nome);
+
+describe("ADR-200 · D8 no plano do turno", () => {
+  it("a tabela de hoje bloqueia os quatro recursos", () => {
+    expect(Object.values(PERFIL_TURNO_SLACK).every((r) => !r.liberado)).toBe(true);
+  });
+
+  it("sem conectores, computador, navegador, pasta, terminal e cofre; com a memória do bot; sem o Sobre mim do dono", () => {
+    const dono = montarPlano({ ...base, confianca: "confiavel" });
+    const slack = montarPlano({ ...base, doSlack: true });
+    const origens = new Set(slack.catalogo.ferramentas.map((f) => f.origem));
+    for (const o of ["conector", "computador", "navegador", "workspace", "seu_computador"]) expect(origens.has(o as never), o).toBe(false);
+    expect(slack.catalogo.servidores).toEqual([]);
+    expect(slack.nativas).toEqual([]);
+    for (const f of FORA_DO_PEDIDO_DE_OUTRA_PESSOA) expect(nomes(slack), f).not.toContain(f);
+    expect(slack.promptSistema).toContain("O PRODUTO SE CHAMA NOD");
+    expect(slack.promptSistema).not.toContain("SOBRE-MIM-DO-DONO");
+    // A referência: o mesmo turno do dono, fora do Slack, tem os conectores e o computador.
+    expect(nomes(dono)).toContain("exemplo__listar_contatos");
+    expect(dono.catalogo.ferramentas.some((f) => f.origem === "computador")).toBe(true);
+    expect(dono.catalogo.ferramentas.some((f) => f.origem === "navegador")).toBe(true);
+    expect(dono.promptSistema).toContain("SOBRE-MIM-DO-DONO");
+  });
+});

@@ -188,6 +188,8 @@ export const emitirPlanoTurno: CasoDeUso<EntradaEmitirPlano, PlanoTurno> = async
     deps.repos.permissoesPermanentes.ativasDoAgente(agente.id),
   ]);
   const conectores = guardados.map(conectorPublico);
+  // ADR-200 (D8): a conversa é uma thread do Slack? Então quem pediu não é a dona (o plano aplica PERFIL_TURNO_SLACK).
+  const doSlack = (await deps.repos.slack.threadDaConversa(turno.conversaId)) !== null;
 
   const inventarioCli = await deps.repos.inventario.buscar(MOTOR_CLI);
   const executor: Executor = input.executor ?? (inventarioCli?.estado === "pronto" ? "local" : "catcher");
@@ -303,7 +305,7 @@ export const emitirPlanoTurno: CasoDeUso<EntradaEmitirPlano, PlanoTurno> = async
   // pedido de colega e no turno a pedido de outra pessoa o plano sai sem lugar nenhum por regra, não por estado: sem marca.
   const navegadorNoPlano = deps.services.navegadores?.disponivel() === true;
   const seuComputadorAgora = deps.services.seuComputador?.disponivel(deps.escopo) ?? null;
-  const lugaresAgora: LugaresDoTurno | null = modo === "peer" || modo === "ligacao" || aPedidoDeOutraPessoa(turno.sobProcuracaoDe ?? delegacao?.sobProcuracaoDe ?? null, turno.ownerId) ? null : {
+  const lugaresAgora: LugaresDoTurno | null = modo === "peer" || modo === "ligacao" || doSlack || aPedidoDeOutraPessoa(turno.sobProcuracaoDe ?? delegacao?.sobProcuracaoDe ?? null, turno.ownerId) ? null : {
     computador: !temComputador ? "ausente" : computadorFora ? computadorFora.estado : "no_plano",
     navegador: navegadorNoPlano ? "no_plano" : "ausente",
     seuComputador: seuComputadorAgora ? "no_plano" : "ausente",
@@ -512,8 +514,9 @@ export const emitirPlanoTurno: CasoDeUso<EntradaEmitirPlano, PlanoTurno> = async
     ? await emSavepoint(deps, () => deps.repos.raioX.ultimaJanela(turno.conversaId, agente.id, modeloEfetivo)).catch(() => null) : null;
   // XUM-11: as diretas de cada app saem do uso do bot nos últimos 30 dias (trilha) e da rotina deste turno. Falha ao ler
   // a trilha não derruba a emissão: o plano sai com as essenciais e a rotina.
-  const appsSobDemanda = input.appsSobDemanda && !deOutraPessoa && conectores.length > 0 ? await configDosApps(deps, agente.id, agora, input.appsSobDemanda.teto, ligacao?.rotina.acessos ?? null) : null;
+  const appsSobDemanda = input.appsSobDemanda && !deOutraPessoa && !doSlack && conectores.length > 0 ? await configDosApps(deps, agente.id, agora, input.appsSobDemanda.teto, ligacao?.rotina.acessos ?? null) : null;
   const parcial = montarPlano({
+    ...(doSlack ? { doSlack: true } : {}),
     ...(appsSobDemanda ? { appsSobDemanda } : {}),
     ...(janelaObservada ? { janelaObservada } : {}),
     ...(reconfiguracao ? { reconfiguracao: true } : {}),
