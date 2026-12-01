@@ -5,6 +5,7 @@ import type { Estado } from "../estado/reducer.ts";
 import { esc } from "../lib/render.ts";
 import { avisoErro } from "../lib/card-proposta.ts";
 import { acessosNaTela } from "../lib/acessos-otimistas.ts";
+import { nomeComRotulo, separarChave } from "../react/marketplace/contas.ts";
 
 /**
  * O que o card do chat, o marketplace e o painel do bot dizem sobre um app (definido em 2026-09-25,
@@ -25,7 +26,12 @@ const DA_ESCRITA: ReadonlySet<IdGrupo> = new Set<IdGrupo>(["ler", "criar", "alte
 export const ROTULO_NIVEL: Record<Nivel, string> = { nenhum: "Nenhum", leitura: "Ler", escrita: "Ler e alterar" };
 
 export function nomeDoApp(ctx: Pick<Estado, "conectores" | "marketplace">, slug: string): string {
-  return ctx.marketplace.find((a) => a.slug === slug)?.nome ?? ctx.conectores.find((c) => c.slug === slug)?.nome ?? slug;
+  const achado = ctx.marketplace.find((a) => a.slug === slug)?.nome ?? ctx.conectores.find((c) => c.slug === slug)?.nome;
+  if (achado) return achado;
+  // NOD-505: a conta a mais que o bot pediu e ainda não existe ("notion--pessoal") é "Notion (pessoal)", como nasce.
+  const partes = separarChave(slug);
+  const app = partes?.conta ? ctx.marketplace.find((a) => a.slug === partes.app)?.nome ?? ctx.conectores.find((c) => c.slug === partes.app)?.nome : undefined;
+  return app && partes?.conta ? nomeComRotulo(app, partes.conta) : slug;
 }
 
 /** O conector DESTA pessoa para o app (o habilitado, se houver dois registros). */

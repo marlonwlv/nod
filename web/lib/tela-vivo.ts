@@ -8,6 +8,16 @@
 /** `reportError` não existe em todo lugar (Node dos testes, navegadores antigos): ali, o erro só não é relatado. */
 const relatarErro = (e: Error) => { if (typeof globalThis.reportError === "function") globalThis.reportError(e); };
 
+/**
+ * XUM-9 (follow-up, NOD-506): o noVNC também é um pedaço do bundle que só baixa quando a tela ao vivo abre; depois de um
+ * deploy o nome antigo dá 404 e a tela cheia tentava de novo para sempre contra o mesmo arquivo. O main.ts registra aqui
+ * a recarga por versão nova (web/lib/versao-nova.ts), a mesma do Marketplace; sem registro, segue como antes.
+ */
+let aoFalharImport: ((e: unknown) => void) | null = null;
+export function aoFalharImportDoVivo(fn: ((e: unknown) => void) | null): void {
+  aoFalharImport = fn;
+}
+
 export type ClienteVivo = {
   fechar(): void;
   focar(): void;
@@ -85,6 +95,7 @@ export const abrirVivoNoVnc: AbrirVivo = async (p) => {
     };
   } catch (e) {
     relatarErro(new Error("tela ao vivo não ligou", { cause: e }));
+    aoFalharImport?.(e);
     return null;
   }
 };

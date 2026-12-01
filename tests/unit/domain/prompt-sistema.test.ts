@@ -389,10 +389,11 @@ describe("NOD-155: o prompt em parte estável e parte volátil (cache por prefix
     const digital = (s: string) => createHash("sha256").update([...s.split("\n")].sort().join("\n")).digest("hex");
     // 2026-11-18: atualização deliberada da política do computador (gateway único e confirmação explícita).
     // 2026-11-18: catálogo Microsoft/reuniões da main (#171) somado ao da preview; só a linha de apps/slugs mudou.
+    // 2026-12-01 (NOD-505): linha nova da conta a mais de um app (pedir_acesso com <app>--<nome>) onde há pedir_acesso fora da rotina.
     const esperado = {
-      conversa: "c35541b1def715eec3ed2ac63081d1ceb5cf18e86451ab528b2d03c70a7638e3",
+      conversa: "345734ec7569dc8e8bd43e685e4f7ea3c13c3272b51334e5dc86c53a0768deec",
       rotina: "cbe1d81d75841457541db8596e8dd6e4f6d26b35b04b691c7e6068b05ee57ac9",
-      delegacao: "4084e8e4e37125d9e77c63ee531a99664cb965274d068bda5e7a5708d3b1ee0f",
+      delegacao: "fe599b96dd54ca22f5b2b64f7a1feb12c2c0e0448629a8ac95467145e80fd2c7",
     };
     const obtido = { conversa: "", rotina: "", delegacao: "" };
     for (const modo of ["conversa", "rotina", "delegacao"] as const) obtido[modo] = digital(montarPromptSistema({ ...base, ...turnoA, profundidade: 1, modo }));

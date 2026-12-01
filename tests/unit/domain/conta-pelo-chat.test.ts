@@ -4,6 +4,7 @@ import type { Turno } from "../../../src/contracts/turno.ts";
 import { FERRAMENTAS_NOD } from "../../../src/contracts/ferramentas-nod.ts";
 import { ETAPAS_PELO_CHAT, PEDIDOS_DE_CONTA, type SituacaoConta } from "../../../src/contracts/ferramentas-conta.ts";
 import { cartaoDoPedido, resultadoAbrirConta } from "../../../src/domain/conta-pelo-chat.ts";
+import { normalizarPedidoAcesso } from "../../../src/domain/pedido-acesso.ts";
 import { montarPlano, type EntradaPlano } from "../../../src/domain/plano-turno.ts";
 import { rotuloFerramenta } from "../../../src/domain/rotulo-ferramenta.ts";
 import { errosDoSchema } from "../../../src/domain/schema-args.ts";
@@ -18,7 +19,7 @@ describe("cartão por pedido e situação (domínio puro)", () => {
     const tabela = Object.fromEntries(PEDIDOS_DE_CONTA.map((p) => [p, Object.fromEntries(SITUACOES.map((s) => [s, cartaoDoPedido(p, s)]))]));
     expect(tabela).toEqual({
       criar: { sem_conta: { etapa: "inicio" }, legado: { motivo: "ja_tem_conta" }, conta_sem_senha: { motivo: "ja_tem_conta" }, conta_google_de_antes: { motivo: "ja_tem_conta" }, conta_com_senha: { motivo: "ja_tem_conta" }, fora_das_contas: { motivo: "fora_das_contas" } },
-      entrar: { sem_conta: { etapa: "entrar" }, legado: { etapa: "entrar" }, conta_sem_senha: { etapa: "entrar" }, conta_google_de_antes: { etapa: "entrar" }, conta_com_senha: { etapa: "entrar" }, fora_das_contas: { etapa: "entrar" } },
+      entrar: { sem_conta: { etapa: "entrar" }, legado: { etapa: "logado" }, conta_sem_senha: { etapa: "logado" }, conta_google_de_antes: { etapa: "logado" }, conta_com_senha: { etapa: "logado" }, fora_das_contas: { etapa: "entrar" } },
       trocar_senha: { sem_conta: { etapa: "recuperar" }, legado: { motivo: "entra_pelo_google" }, conta_sem_senha: { etapa: "recuperar" }, conta_google_de_antes: { motivo: "entra_pelo_google" }, conta_com_senha: { etapa: "senha" }, fora_das_contas: { motivo: "fora_das_contas" } },
       sair_das_outras: { sem_conta: { motivo: "sem_conta" }, legado: { etapa: "sessoes" }, conta_sem_senha: { etapa: "sessoes" }, conta_google_de_antes: { etapa: "sessoes" }, conta_com_senha: { etapa: "sessoes" }, fora_das_contas: { etapa: "sessoes" } },
       conectar_computador: { sem_conta: { motivo: "sem_conta" }, legado: { motivo: "entra_pelo_google" }, conta_sem_senha: { etapa: "parear-gerar" }, conta_google_de_antes: { etapa: "parear-gerar" }, conta_com_senha: { etapa: "parear-gerar" }, fora_das_contas: { motivo: "fora_das_contas" } },
@@ -36,6 +37,44 @@ describe("cartão por pedido e situação (domínio puro)", () => {
     expect(resultadoAbrirConta({ motivo: "sem_conta" })).toMatchObject({ aberto: null, motivo: "sem_conta" });
     expect(resultadoAbrirConta({ motivo: "sem_conta" }).instrucao).toContain("criar");
     expect(resultadoAbrirConta({ etapa: "sessoes" }).instrucao).toContain("Nada saiu ainda");
+  });
+});
+
+describe("NOD-505: abrir_conta é só a conta do nod", () => {
+  it("quem já está numa conta (ou no login de antes) nunca recebe o formulário de entrar, em pedido nenhum", () => {
+    for (const s of ["legado", "conta_sem_senha", "conta_google_de_antes", "conta_com_senha"] as const) {
+      for (const p of PEDIDOS_DE_CONTA) expect(cartaoDoPedido(p, s), `${p}/${s}`).not.toEqual({ etapa: "entrar" });
+      expect(cartaoDoPedido("entrar", s)).toEqual({ etapa: "logado" });
+    }
+  });
+
+  it("o cartão logado manda o bot para pedir_acesso quando a conta era de um app", () => {
+    const { instrucao } = resultadoAbrirConta({ etapa: "logado" });
+    expect(instrucao).toContain("JÁ está na conta do nod");
+    expect(instrucao).toContain("pedir_acesso");
+    expect(instrucao).toContain("gmail--pessoal");
+    expect(instrucao).toContain("não chame abrir_conta de novo");
+  });
+
+  it("nenhuma instrução de cartão aberto afirma que a tela abriu: diz que mandou e dá a saída por Configurações", () => {
+    for (const etapa of ETAPAS_PELO_CHAT) {
+      const { instrucao } = resultadoAbrirConta({ etapa });
+      expect(instrucao, etapa).not.toMatch(/\babriu na conversa\b/);
+      // Revisão do PR #422: a saída existe para todos (Configurações › Conta, web/telas/config-conta.ts). "O e-mail no
+      // canto de baixo da barra lateral" não existe no espaço provisório (sem e-mail), o público de criar e entrar.
+      if (etapa !== "logado") expect(instrucao, etapa).toContain("Configurações, na seção Conta");
+      expect(instrucao, etapa).not.toContain("o e-mail no canto");
+    }
+  });
+
+  it("as descrições separam conta do nod de conta de app, nos dois sentidos", () => {
+    const conta = FERRAMENTAS_NOD.abrir_conta.description;
+    expect(conta).toContain("CONTA DO NOD");
+    expect(conta).toMatch(/Nunca serve para conectar.*Gmail.*pedir_acesso/s);
+    const acesso = FERRAMENTAS_NOD.pedir_acesso.description;
+    expect(acesso).toContain("Outra conta (mais um login)");
+    expect(acesso).toContain("gmail--pessoal");
+    expect(acesso).toContain("nunca vai por abrir_conta");
   });
 });
 
@@ -89,7 +128,26 @@ describe("catálogo e prompt (NOD_CONTAS)", () => {
   it("com contas: entra na conversa, na criação e na sala, de qualquer bot (inclusive o Nod)", () => {
     for (const modo of ["conversa", "criacao", "sala"] as const) expect(nomes({ ...base, modo, contas: true })).toContain("abrir_conta");
     expect(nomes({ ...base, agente: { ...agente, papel: "nod" } as Agente, contas: true })).toContain("abrir_conta");
-    expect(montarPlano({ ...base, contas: true }).promptSistema).toContain("chame abrir_conta");
+    const prompt = montarPlano({ ...base, contas: true }).promptSistema;
+    expect(prompt).toContain("chame abrir_conta");
+    // NOD-505: o prompt diz que conta de app é pedir_acesso, nunca abrir_conta.
+    expect(prompt).toContain("abrir_conta é só para a conta do nod");
+    expect(prompt).toMatch(/mais um login do Gmail.*isso é pedir_acesso com o slug <app>--<nome>.*nunca abrir_conta/);
+  });
+
+  it("NOD-505: conta a mais de um app sai pelo pedir_acesso com <app>--<nome>, e todos os textos mandam o bot por esse caminho", () => {
+    // Antes o servidor recusava o slug de uma conta a mais que ainda não existe e a Ada dizia que só dava pela tela.
+    expect(normalizarPedidoAcesso({ pedido: { conector: "gmail--pessoal", capacidades: [], nivel: "leitura", nao_pedido: [] } as never, conector: null, emRotina: false })).toMatchObject({ conector: "gmail--pessoal", conectar: true });
+    const textos = {
+      pedir_acesso: FERRAMENTAS_NOD.pedir_acesso.description,
+      conector: FERRAMENTAS_NOD.pedir_acesso.properties.conector.description,
+      logado: resultadoAbrirConta({ etapa: "logado" }).instrucao,
+      prompt: montarPlano({ ...base, contas: true }).promptSistema,
+    };
+    for (const [nome, texto] of Object.entries(textos)) expect(texto, nome).toContain("gmail--pessoal");
+    for (const nome of ["pedir_acesso", "logado", "prompt"] as const) expect(textos[nome], nome).toContain("Adicionar outra conta");
+    expect(textos.prompt).toContain("Não diga que isso só dá pela tela");
+    expect(textos.pedir_acesso).toContain("nunca diga que não dá pelo chat");
   });
 
   it("sem contas (padrão), não entra em modo nenhum e o prompt não fala dela", () => {
@@ -145,7 +203,14 @@ describe("caso de uso abrirConta", () => {
   });
 
   it("na sala e na retomada da fala da pessoa, abre", async () => {
-    for (const origem of ["sala", "retomada"] as const) expect((await abrirConta(deps("conta_com_senha", { ...TURNO, origem }), { ...ctx, pedido: "entrar" })).data).toMatchObject({ aberto: "entrar" });
+    for (const origem of ["sala", "retomada"] as const) expect((await abrirConta(deps("conta_com_senha", { ...TURNO, origem }), { ...ctx, pedido: "entrar" })).data).toMatchObject({ aberto: "logado" });
+  });
+
+  it("NOD-505: entrar com a pessoa logada emite o cartão logado, nunca a etapa do formulário", async () => {
+    const r = await abrirConta(deps("conta_com_senha"), { ...ctx, pedido: "entrar" });
+    expect(r.data).toMatchObject({ aberto: "logado" });
+    expect(r.events?.map((e) => e.dados)).toEqual([{ etapa: "logado" }]);
+    expect((await abrirConta(deps("sem_conta"), { ...ctx, pedido: "entrar" })).events?.map((e) => e.dados)).toEqual([{ etapa: "entrar" }]);
   });
 
   it("pedido que não veio da própria pessoa (outro bot, conteúdo não confiável, rotina, turno de fora): sem cartão e sem evento", async () => {

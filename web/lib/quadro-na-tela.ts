@@ -4011,6 +4011,9 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     void import("../react/quadro/grade-na-tela.tsx").then((m) => {
       gradeRx = m.criarGradeNaTela(doc, { soltar: (t, c) => soltarCardEm(t, c), mover: (t, c) => soltarCardEm(t, c, true), dica: (t, c) => dicaAoSoltar(t, c), destinos: destinosDoCard, arrastando: () => {} });
       desenharVista();
+    }, () => {
+      // XUM-9 (follow-up): o módulo não veio (rede, ou o deploy trocou o nome no meio do boot): fica a grade por string,
+      // que já está na tela; sem isto a falha virava uma rejeição solta no console.
     });
   }
 

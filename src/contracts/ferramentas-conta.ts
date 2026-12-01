@@ -13,9 +13,10 @@ export type PedidoDeConta = (typeof PEDIDOS_DE_CONTA)[number];
 
 /**
  * Os cartões que o chat abre: o subconjunto das etapas diretas de web/telas/conta-no-chat.ts (`inicio` = criar conta,
- * Google ou e-mail; `parear-gerar` = gerar o código de pareamento). A web confere de novo a lista ao receber o frame.
+ * Google ou e-mail; `parear-gerar` = gerar o código de pareamento; `logado` = NOD-505, "Você já está na sua conta" com
+ * Trocar de conta e Sair, para quem já está numa conta e pediu para entrar). A web confere de novo a lista ao receber o frame.
  */
-export const ETAPAS_PELO_CHAT = ["inicio", "entrar", "senha", "recuperar", "sessoes", "parear-gerar"] as const;
+export const ETAPAS_PELO_CHAT = ["inicio", "entrar", "senha", "recuperar", "sessoes", "parear-gerar", "logado"] as const;
 export type EtapaPeloChat = (typeof ETAPAS_PELO_CHAT)[number];
 
 /** A situação da conta da pessoa do turno, lida pelo servidor (situacaoDaConta, em contas.repo.ts, na transação do turno). */
@@ -36,9 +37,9 @@ export const FERRAMENTAS_CONTA = {
   abrir_conta: {
     type: "object",
     description:
-      "Abre, nesta conversa, o cartão de conta do nod que a pessoa pediu: criar conta, entrar ou trocar de conta, trocar a senha, sair dos outros computadores ou conectar outro computador. Você não executa nada: a pessoa preenche e confirma no cartão. Nunca peça, receba ou repita senha, código, token ou cookie. Se o pedido for ambíguo, pergunte qual destes antes de chamar. Se voltar sem cartão, explique o motivo que vier na instrução.",
+      "Abre, nesta conversa, o cartão da CONTA DO NOD (a conta com que a pessoa entra no próprio nod) que ela pediu: criar conta, entrar ou trocar de conta do nod, trocar a senha do nod, sair dos outros computadores ou conectar outro computador. Nunca serve para conectar, entrar ou adicionar uma conta de um app (Gmail, Slack, Google Agenda, Notion…), nem \"mais um login\" ou \"outra conta\" de um app: isso é pedir_acesso. Se a pessoa já está numa conta do nod, o cartão mostra a conta e oferece trocar ou sair, sem formulário. Você não executa nada: a pessoa preenche e confirma no cartão. Nunca peça, receba ou repita senha, código, token ou cookie. Se o pedido for ambíguo, pergunte qual destes antes de chamar. Se voltar sem cartão, explique o motivo que vier na instrução.",
     properties: {
-      pedido: { type: "string", enum: [...PEDIDOS_DE_CONTA], description: "criar = criar conta; entrar = entrar ou trocar de conta; trocar_senha = alterar ou recuperar a senha; sair_das_outras = sair dos outros computadores/sessões; conectar_computador = conectar outro computador com um código." },
+      pedido: { type: "string", enum: [...PEDIDOS_DE_CONTA], description: "criar = criar conta; entrar = entrar ou trocar de conta do nod (nunca de um app); trocar_senha = alterar ou recuperar a senha; sair_das_outras = sair dos outros computadores/sessões; conectar_computador = conectar outro computador com um código." },
     },
     required: ["pedido"],
     additionalProperties: false,
