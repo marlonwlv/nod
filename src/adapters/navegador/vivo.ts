@@ -46,6 +46,8 @@ export type PortaoDoVivo = {
   antesDaEntrada(escopo: Escopo, agenteId: string, e: EntradaNavegador): Promise<void>;
   /** A área da vista de quem assiste mudou (`{t:"tamanho"}`): o Chrome acompanha (emenda de 2026-11-20 da ADR-190). */
   tamanho?(escopo: Escopo, agenteId: string, area: { w: number; h: number }): void;
+  /** NOD-507: o print da aba de agora como quadro (a vista renovada na máquina da pessoa); null = não dá agora. */
+  quadroAgora?(escopo: Escopo, agenteId: string): Promise<{ jpeg: string; w: number; h: number } | null>;
 };
 
 export type OpcoesVivoNavegador = {
@@ -199,7 +201,9 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       if (!bot.espectadores.length || bots.get(chave(bot.escopo, bot.agenteId)) !== bot) { f.stream.fechar(); return; }
       bot.fonte = f;
       bot.lugarDaFonte = JSON.stringify(o.portao.vistaDe(bot.escopo, bot.agenteId).lugar);
-      f.stream.aoMensagem((texto) => doStream(bot, texto));
+      // NOD-507 (revisão): a fonte fechada (o renovar, o lugar que mudou) ainda entrega o que estava a caminho; o quadro e
+      // as abas de antes não passam (a web já soltou o quadro velho e aceitaria esse como o da aba de agora).
+      f.stream.aoMensagem((texto) => { if (bot.fonte === f) doStream(bot, texto); });
       f.stream.aoFechar(() => {
         if (bot.fonte !== f) return;
         bot.fonte = null;
@@ -211,6 +215,24 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     } finally {
       bot.conectando = false;
     }
+  }
+
+  /**
+   * NOD-507 (revisão): na máquina da pessoa, o app até a rc.16 liga o stream local antes de abrir o WebSocket com o servidor
+   * e perde o quadro que o agent-browser manda ao conectar; numa página parada (o QR do WhatsApp) não vem outro, e a web,
+   * que soltou o quadro velho, ficava sem imagem. O print da aba de agora (a operação `print`, que o app já atende) vira o
+   * quadro, só se nenhum quadro do stream chegou nesse meio e a aba ativa não mudou (um quadro mais novo ou de outra aba
+   * não é coberto por ele).
+   */
+  async function quadroDoPrint(bot: Bot): Promise<void> {
+    if (!o.portao.quadroAgora) return;
+    const seq = bot.seq;
+    const ativa = () => o.portao.vistaDe(bot.escopo, bot.agenteId).abas.find((a) => a.ativa)?.id ?? "";
+    const aba = ativa();
+    const q = await o.portao.quadroAgora(bot.escopo, bot.agenteId).catch(() => null);
+    if (!q || q.jpeg.length > QUADRO_MAX || bot.seq !== seq || ativa() !== aba) return;
+    if (!bot.espectadores.length || bots.get(chave(bot.escopo, bot.agenteId)) !== bot) return;
+    quadro(bot, q);
   }
 
   /** Uma entrada da pessoa: conferida, só com ela no controle, na ordem em que chegou. */
@@ -297,6 +319,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       if (!bot?.espectadores.length) return;
       fecharStream(bot);
       void garantirStream(bot);
+      if (o.portao.vistaDe(escopo, agenteId).lugar.tipo !== "nod") void quadroDoPrint(bot);
     },
     /** O servidor vai desligar: cada espectador recebe o `fim` e o stream fecha. */
     fechar(): void {

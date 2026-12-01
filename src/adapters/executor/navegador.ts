@@ -199,25 +199,34 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
     const porta = await motor.portaDoStream({ agenteId: c.agenteId });
     if (porta === null) throw new FalhaNavegador("indisponivel", "o navegador do bot não está aberto nesta máquina");
     const local = await conectarStream(porta);
-    const ws = await o.canal.vivo(c.agenteId, c.token).catch(() => null);
-    if (!ws) { local.fechar(); throw new FalhaNavegador("indisponivel", "não consegui abrir a vista com o servidor"); }
-    vivos.get(c.agenteId)?.fechar();
+    // NOD-507 (revisão): o agent-browser manda status, abas e o quadro da página de agora assim que o stream conecta, e
+    // numa página parada (o QR do WhatsApp) não manda outro. O WebSocket com o servidor ainda está abrindo: o último de
+    // cada tipo espera aqui e sobe quando ele abre (antes, o ouvinte só entrava depois e o quadro se perdia).
+    let ws: SocketDoVivoMaquina | null = null;
     let aberto = true;
+    const antesDoServidor = new Map<string, string>();
+    local.aoMensagem((texto) => {
+      const tipo = tipoDaMensagem(texto);
+      if (!aberto || !tipo || !TIPOS_DO_STREAM_QUE_SAEM.has(tipo)) return;
+      if (!ws) { antesDoServidor.set(tipo, texto); return; }
+      if (tipo === "frame" && ws.atraso() > ATRASO_MAX) return;
+      ws.enviar(texto);
+    });
+    ws = await o.canal.vivo(c.agenteId, c.token).catch(() => null);
+    if (!ws) { local.fechar(); throw new FalhaNavegador("indisponivel", "não consegui abrir a vista com o servidor"); }
+    const doServidor = ws;
+    vivos.get(c.agenteId)?.fechar();
     const fechar = () => {
       if (!aberto) return;
       aberto = false;
       if (vivos.get(c.agenteId)?.fechar === fechar) vivos.delete(c.agenteId);
       local.fechar();
-      ws.fechar();
+      doServidor.fechar();
     };
     vivos.set(c.agenteId, { fechar });
-    local.aoMensagem((texto) => {
-      const tipo = tipoDaMensagem(texto);
-      if (!aberto || !tipo || !TIPOS_DO_STREAM_QUE_SAEM.has(tipo)) return;
-      if (tipo === "frame" && ws.atraso() > ATRASO_MAX) return;
-      ws.enviar(texto);
-    });
-    ws.aoMensagem((texto) => {
+    for (const texto of antesDoServidor.values()) doServidor.enviar(texto);
+    antesDoServidor.clear();
+    doServidor.aoMensagem((texto) => {
       const m = lerJson(texto);
       if (!aberto || !m) return;
       if (m.t === "entrada") {
@@ -228,11 +237,11 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
       if (m.t === "relay" && typeof m.id === "number" && Number.isSafeInteger(m.id)) {
         const id = m.id;
         const ok = relayPermitido(m.comando) ? relay(porta, m.comando).catch(() => false) : Promise.resolve(false);
-        void ok.then((v) => { if (aberto) ws.enviar(JSON.stringify({ t: "relay", id, ok: v })); });
+        void ok.then((v) => { if (aberto) doServidor.enviar(JSON.stringify({ t: "relay", id, ok: v })); });
       }
     });
     local.aoFechar(fechar);
-    ws.aoFechar(fechar);
+    doServidor.aoFechar(fechar);
     return { id: c.id, ok: true };
   }
 

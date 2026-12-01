@@ -320,4 +320,72 @@ describe("NOD-507: renovar (o quadro novo da aba de agora)", () => {
     expect({ aberturas, fechadas }).toEqual({ aberturas: 2, fechadas: 1 });
     vivo.fechar();
   });
+
+  it("o que a fonte velha ainda manda depois de fechada (quadro da aba de antes, abas de antes) não chega à web nem ao portão", async () => {
+    const vista = vistaBase({ lugar: { tipo: "mac", nome: "seu Mac" }, controle: "pessoa" });
+    const doStream: unknown[] = [];
+    const portao: PortaoDoVivo = { conferirDona: async () => {}, vistaDe: () => vista, portaDoStream: async () => null, doStream: (_e, _a, m) => { doStream.push(m); }, antesDaEntrada: async () => {} };
+    const fontes: ((texto: string) => void)[] = [];
+    const vivo = criarVivoNavegador({
+      portao, intervaloQuadroMs: 0, reabrirMs: 20,
+      maquina: { abrir: async () => ({ stream: { enviar: () => {}, fechar: () => {}, aoMensagem: (fn) => { fontes.push(fn); }, aoFechar: () => {} }, relay: async () => true }) },
+    });
+    const web: Record<string, unknown>[] = [];
+    vivo.web(ESCOPO, BOT, { enviarJson: (m) => web.push(m as Record<string, unknown>), fechar: () => {}, aoMensagem: () => {}, aoFechar: () => {}, pendente: () => 0 });
+    const esperar = async (fn: () => boolean) => { for (let i = 0; i < 200 && !fn(); i++) await new Promise((r) => setTimeout(r, 5)); };
+    await esperar(() => fontes.length === 1);
+    vivo.renovar(ESCOPO, BOT);
+    await esperar(() => fontes.length === 2);
+    // O WebSocket velho do Mac ainda entrega o que estava a caminho (o fechar só começa o fechamento).
+    fontes[0]!(JSON.stringify({ type: "frame", data: "/9j/VkVMSE8=", metadata: { deviceWidth: 800, deviceHeight: 600 } }));
+    fontes[0]!(JSON.stringify({ type: "tabs", tabs: [{ tabId: "t1", title: "LinkedIn", url: "https://www.linkedin.com/feed/", active: true }] }));
+    expect(web.filter((m) => m.t === "quadro")).toEqual([]);
+    expect(doStream).toEqual([]);
+    fontes[1]!(JSON.stringify({ type: "frame", data: JPEG, metadata: { deviceWidth: 800, deviceHeight: 600 } }));
+    expect(web.filter((m) => m.t === "quadro")).toMatchObject([{ jpeg: JPEG }]);
+    vivo.fechar();
+  });
+
+  it("no Mac, o app de hoje perde o quadro que o stream manda ao conectar: o print da aba de agora vira o quadro, se nenhum chegou antes", async () => {
+    const vista = vistaBase({ lugar: { tipo: "mac", nome: "seu Mac" }, controle: "pessoa", abas: [{ id: "t2", titulo: "WhatsApp", url: "https://web.whatsapp.com/", ativa: true, carregando: false, inseguro: false }] });
+    const prints: ((q: { jpeg: string; w: number; h: number } | null) => void)[] = [];
+    const portao: PortaoDoVivo = {
+      conferirDona: async () => {}, vistaDe: () => vista, portaDoStream: async () => null, doStream: () => {}, antesDaEntrada: async () => {},
+      quadroAgora: () => new Promise((r) => { prints.push(r); }),
+    };
+    const fontes: ((texto: string) => void)[] = [];
+    const vivo = criarVivoNavegador({
+      portao, intervaloQuadroMs: 0, reabrirMs: 20,
+      maquina: { abrir: async () => ({ stream: { enviar: () => {}, fechar: () => {}, aoMensagem: (fn) => { fontes.push(fn); }, aoFechar: () => {} }, relay: async () => true }) },
+    });
+    const web: Record<string, unknown>[] = [];
+    vivo.web(ESCOPO, BOT, { enviarJson: (m) => web.push(m as Record<string, unknown>), fechar: () => {}, aoMensagem: () => {}, aoFechar: () => {}, pendente: () => 0 });
+    const esperar = async (fn: () => boolean) => { for (let i = 0; i < 200 && !fn(); i++) await new Promise((r) => setTimeout(r, 5)); };
+    await esperar(() => fontes.length === 1);
+    expect(prints).toHaveLength(0);
+    // O pedido de ajuda: o stream reabre, nenhum quadro vem (a página do QR está parada) e o print chega.
+    vivo.renovar(ESCOPO, BOT);
+    await esperar(() => fontes.length === 2 && prints.length === 1);
+    prints[0]!({ jpeg: "/9j/UVI=", w: 1280, h: 720 });
+    await esperar(() => web.some((m) => m.t === "quadro"));
+    expect(web.filter((m) => m.t === "quadro")).toMatchObject([{ jpeg: "/9j/UVI=", w: 1280, h: 720 }]);
+    // De novo, mas o stream manda um quadro antes de o print voltar: o print (mais velho) não cobre o quadro do stream.
+    vivo.renovar(ESCOPO, BOT);
+    await esperar(() => fontes.length === 3 && prints.length === 2);
+    fontes[2]!(JSON.stringify({ type: "frame", data: JPEG, metadata: { deviceWidth: 1280, deviceHeight: 720 } }));
+    prints[1]!({ jpeg: "/9j/VkVMSE8=", w: 1280, h: 720 });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(web.filter((m) => m.t === "quadro").map((m) => m.jpeg)).toEqual(["/9j/UVI=", JPEG]);
+    vivo.fechar();
+  });
+
+  it("no lugar nod o quadro vem do stream local: o renovar não tira print", async () => {
+    const { ab, vivo, host } = await montar();
+    const web = await abrirWeb(host);
+    await ate(() => ab.abertas() === 1 && web.msgs.length === 1);
+    vivo.renovar(ESCOPO, BOT);
+    await ate(() => ab.urls.length === 2);
+    expect(quadros(web)).toEqual([]);
+    web.ws.close();
+  });
 });

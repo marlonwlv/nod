@@ -1271,12 +1271,16 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     c.est.desafioEm = url || null;
     const host = hostDe(url) || "o site";
     await focarAbaAtiva(c.est, c.motor);
-    const p = await o.dentro(c.escopo, (d) => pedirAjuda(d, c.plano, c.est, `${host} pede para provar que é gente (CAPTCHA). Resolva na tela e devolva para mim.`, false));
+    // NOD-507 (revisão): a aba veio do Mac (uma ida e volta); a pessoa pode ter parado o bot ou assumido no meio.
+    const p = await o.dentro(c.escopo, async (d) => (botPodeAgir(c.est.vista.controle) && await turnoPermitido(d, c.plano.turnoId, c.plano.agenteId)
+      ? pedirAjuda(d, c.plano, c.est, `${host} pede para provar que é gente (CAPTCHA). Resolva na tela e devolva para mim.`, false)
+      : null));
+    if (!p) return;
     renovarVista(c.est);
     saida.conteudo = { ...saida.conteudo, desafio_humano: true, pedido: p, instrucao: INSTRUCAO_DO_DESAFIO };
   }
 
-  async function pedirLogin(escopo: Escopo, plano: PlanoTurno, est: Estado, site: string, motivo: string): Promise<ResultadoChamada> {
+  async function pedirLogin(escopo: Escopo, plano: PlanoTurno, est: Estado, site: string, motivo: string, nome: string): Promise<ResultadoChamada> {
     const daAba = /^https?:/i.test(est.url) ? hostDe(est.url) : "";
     const host = daAba || hostDoSite(site);
     // Prova real (2026-11-20): o modelo passou a URL inteira ("https://…/login") e o cartão dizia "precisa entrar no
@@ -1286,6 +1290,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     // NOD-507: o painel que abre com o pedido mostra a aba em que o bot está, com quadro novo (renovarVista no fim).
     const [{ opcoes, podeTrazerDoChrome }] = await Promise.all([montarOpcoes(escopo, plano.agenteId, host), motor ? focarAbaAtiva(est, motor) : undefined]);
     const r = await o.dentro(escopo, async (d): Promise<ResultadoChamada> => {
+      const mudou = await conferirDeNovo(d, plano, est, nome);
+      if (mudou) return mudou;
       const texto = FALA_DO_LOGIN(site, motivo);
       const p = await perguntarSemTexto(d, { turnoId: plano.turnoId, agenteId: plano.agenteId, conversaId: plano.conversaId, tipo: "pergunta", texto });
       if (p.events?.length) await d.repos.events.gravarComOutbox(p.events);
@@ -1296,19 +1302,42 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       mudar(est, { controle: "pessoa", atividadeEm: agora(), passo: null, pedido: { tipo: "login", decisaoId: p.data.decisao_id, site, motivo, opcoes, podeTrazerDoChrome, etapa: "escolher", erro: null } });
       return { ok: true, conteudo: JSON.stringify(p.data), confianca: "confiavel" };
     });
-    renovarVista(est);
+    if (est.vista.pedido?.tipo === "login") renovarVista(est);
     return r;
+  }
+
+  /**
+   * NOD-507 (revisão): trazer a aba é uma ida e volta ao Mac entre a conferência da chamada (o turno vale, o bot pode agir)
+   * e o pedido. No meio, a pessoa pode ter parado o bot ou assumido o navegador: confere de novo dentro da transação do
+   * pedido, com as respostas da chamada (parada_ativa; a pessoa no controle; aguardando a pessoa). null = segue.
+   */
+  async function conferirDeNovo(d: Deps, plano: PlanoTurno, est: Estado, nome: string): Promise<ResultadoChamada | null> {
+    if (!await turnoPermitido(d, plano.turnoId, plano.agenteId)) {
+      const n = await registrarNegacao(d, { turnoId: plano.turnoId, agenteId: plano.agenteId, conversaId: plano.conversaId, nome, motivo: "parada_ativa", classe: "ferramenta_negada", autoria: plano.autoria });
+      if (n.events?.length) await d.repos.events.gravarComOutbox(n.events);
+      return { ok: false, negacao: n.data };
+    }
+    if (botPodeAgir(est.vista.controle)) return null;
+    if (est.vista.controle === "pessoa" && !est.vista.pedido) {
+      est.turnoEsperando = plano.turnoId;
+      return { ok: true, conteudo: JSON.stringify(PESSOA_NO_CONTROLE), confianca: "confiavel" };
+    }
+    return { ok: true, conteudo: JSON.stringify(AGUARDANDO_PESSOA), confianca: "confiavel" };
   }
 
   /**
    * NOD-507: o `navegador_pedir_ajuda` traz a aba do bot para frente antes do pedido (fora da transação: no Mac é uma ida
    * e volta pela fila) e, com o pedido já na vista, pede o quadro novo.
    */
-  async function pedirAjudaNaAba(escopo: Escopo, plano: PlanoTurno, a: { est: Estado; motor: MotorNavegador; motivo: string; codigo: boolean }): Promise<ResultadoChamada> {
+  async function pedirAjudaNaAba(escopo: Escopo, plano: PlanoTurno, nome: string, a: { est: Estado; motor: MotorNavegador; motivo: string; codigo: boolean }): Promise<ResultadoChamada> {
     await focarAbaAtiva(a.est, a.motor);
-    const p = await o.dentro(escopo, (d) => pedirAjuda(d, plano, a.est, a.motivo, a.codigo));
-    renovarVista(a.est);
-    return { ok: true, conteudo: JSON.stringify(p), confianca: "confiavel" };
+    const r = await o.dentro(escopo, async (d): Promise<ResultadoChamada> => {
+      const mudou = await conferirDeNovo(d, plano, a.est, nome);
+      if (mudou) return mudou;
+      return { ok: true, conteudo: JSON.stringify(await pedirAjuda(d, plano, a.est, a.motivo, a.codigo)), confianca: "confiavel" };
+    });
+    if (a.est.vista.pedido?.tipo === "ajuda") renovarVista(a.est);
+    return r;
   }
 
   /**
@@ -1426,8 +1455,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         r = await dentroDaChamada(false);
         if ("reconectando" in r) return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "espera" }), confianca: "confiavel" };
       }
-      if ("entrar" in r) return pedirLogin(escopo, plano, r.entrar.est, r.entrar.site, r.entrar.motivo);
-      if ("ajuda" in r) return pedirAjudaNaAba(escopo, plano, r.ajuda);
+      if ("entrar" in r) return pedirLogin(escopo, plano, r.entrar.est, r.entrar.site, r.entrar.motivo, nome);
+      if ("ajuda" in r) return pedirAjudaNaAba(escopo, plano, nome, r.ajuda);
       if (!("est" in r)) return r;
       if (!(await vaga(r.est))) return { ok: true, conteudo: JSON.stringify(NA_FILA), confianca: "confiavel" };
       // O bot voltou a mexer depois de terminar (D3, 5): a vista volta ao vivo.
@@ -1574,6 +1603,20 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const est = estados.get(agenteId);
       if (!est || !est.vivo || est.escopo.pessoaId !== escopo.pessoaId) return null;
       return (await motorDe(est)?.portaDoStream(sessao(agenteId))) ?? null;
+    },
+    /**
+     * NOD-507 (revisão): o print da aba de agora, no tamanho da vista, para a vista ao vivo que reabriu o stream e não
+     * recebeu quadro (o app do Mac até a rc.16 perde o que o agent-browser manda ao conectar). null sem Chrome vivo ou com
+     * segredo na página (L3: o quadro não sai).
+     */
+    async quadroAgora(escopo: Escopo, agenteId: string): Promise<{ jpeg: string; w: number; h: number } | null> {
+      const est = estados.get(agenteId);
+      if (!est || !est.vivo || est.escopo.pessoaId !== escopo.pessoaId || est.escopo.tenantId !== escopo.tenantId) return null;
+      if (!temChromeVivo(est.vista.estado) || est.vista.segredoNaPagina) return null;
+      const motor = motorDe(est);
+      if (!motor) return null;
+      const { jpeg } = await motor.print(sessao(agenteId));
+      return { jpeg, w: est.vista.viewport.w, h: est.vista.viewport.h };
     },
     /** Desliga o Chrome do bot (excluir o bot, a pessoa pediu). */
     async desligar(escopo: Escopo, agenteId: string, o2: { apagarPerfil?: boolean } = {}): Promise<void> {
