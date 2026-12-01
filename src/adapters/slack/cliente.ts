@@ -7,6 +7,8 @@ import type { ClienteSlack, InfoCanal, Instalacao, MensagemDaThread } from "../.
  * novo. Os tokens vão só no cabeçalho Authorization ou no corpo do POST, nunca na URL.
  */
 const PRAZO_MS = 10_000;
+/** Teto de páginas de 200 ao ler uma thread (1.000 respostas): o contexto é o fim dela, e o turno espera esta leitura. */
+const PAGINAS_DA_THREAD = 5;
 
 type Resposta = Record<string, unknown> & { ok?: boolean; error?: string };
 
@@ -87,9 +89,17 @@ export function criarClienteSlack(opcoes: { base?: string; fetch?: typeof fetch 
       return { ts: texto(r.ts) };
     },
     async mensagensDaThread(botToken, canal, threadTs, limite): Promise<MensagemDaThread[]> {
-      const r = await chamar("conversations.replies", { channel: canal, ts: threadTs, limit: limite }, botToken, "form");
-      const msgs = Array.isArray(r.messages) ? (r.messages as Record<string, unknown>[]) : [];
-      return msgs.slice(-limite).map((m) => ({
+      // O `conversations.replies` devolve do mais antigo ao mais novo, por páginas: numa thread longa, a primeira página é
+      // o começo dela, não o que veio antes do pedido. Segue as páginas (até um teto) e fica com o fim.
+      let msgs: Record<string, unknown>[] = [];
+      let cursor = "";
+      for (let pagina = 0; pagina < PAGINAS_DA_THREAD; pagina++) {
+        const r = await chamar("conversations.replies", { channel: canal, ts: threadTs, limit: 200, ...(cursor ? { cursor } : {}) }, botToken, "form");
+        msgs = [...msgs, ...(Array.isArray(r.messages) ? (r.messages as Record<string, unknown>[]) : [])].slice(-limite);
+        cursor = texto((r.response_metadata as Record<string, unknown> | undefined)?.next_cursor);
+        if (!cursor) break;
+      }
+      return msgs.map((m) => ({
         user: typeof m.user === "string" ? m.user : null,
         botId: typeof m.bot_id === "string" ? m.bot_id : null,
         texto: texto(m.text),

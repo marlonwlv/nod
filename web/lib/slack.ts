@@ -28,6 +28,8 @@ export type VistaSlackDto = {
   conversas: number;
   pedidos: PedidoSlackDto[];
   ligado: boolean;
+  /** O app ficou em `criando` (o levar morreu no meio): a seção oferece tentar de novo. */
+  criandoPreso?: boolean;
 };
 /** GET slack/bots/:id/canais: os canais do workspace que o bot enxerga. */
 export type CanalDoWorkspace = { id: string; nome: string; privado: boolean };

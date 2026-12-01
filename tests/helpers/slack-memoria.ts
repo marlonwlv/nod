@@ -29,6 +29,8 @@ export function slackEmMemoria(b: object, escopo: Escopo): Repos["slack"] {
   const dono: Dono = { tenantId: escopo.tenantId, ownerId: escopo.pessoaId };
 
   return {
+    // Sem concorrência no banco de mentira: a trava do Postgres não tem o que fazer aqui.
+    async travarConfiguracao() {},
     async criarApp(e, agora) {
       if (daDona(banco.apps).some((a) => a.agenteId === e.agenteId && a.removidoEm === null)) throw Object.assign(new Error("dup"), { constraint_name: "slack_apps_um_vivo" });
       const app: Banco["apps"][number] = {

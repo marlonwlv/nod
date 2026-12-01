@@ -88,6 +88,14 @@ export function slackRepo(conn: Conn, escopo: Escopo) {
       return l ? semHash(paraApp(l)) : null;
     },
 
+    /**
+     * Trava (advisory, até o fim da tx) o token de configuração da pessoa: o refresh do Slack é de uso único, então dois
+     * "Levar ao Slack" ao mesmo tempo não podem girá-lo juntos (o segundo queimaria o refresh que o primeiro já trocou).
+     */
+    async travarConfiguracao(): Promise<void> {
+      await conn`select pg_advisory_xact_lock(hashtext(${escopo.tenantId}), hashtext(${`slack-config:${escopo.pessoaId}`}))`;
+    },
+
     async appVivoDoAgente(agenteId: string): Promise<AppSlack | null> {
       const [l] = await conn<LinhaApp[]>`select ${conn.unsafe(COLUNAS_APP)} from slack_apps
         where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and agente_id = ${agenteId} and removido_em is null`;
@@ -188,9 +196,13 @@ export function slackRepo(conn: Conn, escopo: Escopo) {
       return r.count === 1;
     },
 
-    async thread(appId: string, canalId: string, chaveThread: string): Promise<ThreadSlack | null> {
-      const [l] = await conn<LinhaThread[]>`select id, app_id, canal_id, chave_thread, conversa_id, dm, canal_nome from slack_threads
-        where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and app_id = ${appId} and canal_id = ${canalId} and chave_thread = ${chaveThread}`;
+    /** `travar` = FOR UPDATE até o fim da tx: contar os turnos da thread e enfileirar mais um é um passo só. */
+    async thread(appId: string, canalId: string, chaveThread: string, opcoes?: { travar?: boolean }): Promise<ThreadSlack | null> {
+      const [l] = opcoes?.travar
+        ? await conn<LinhaThread[]>`select id, app_id, canal_id, chave_thread, conversa_id, dm, canal_nome from slack_threads
+            where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and app_id = ${appId} and canal_id = ${canalId} and chave_thread = ${chaveThread} for update`
+        : await conn<LinhaThread[]>`select id, app_id, canal_id, chave_thread, conversa_id, dm, canal_nome from slack_threads
+            where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and app_id = ${appId} and canal_id = ${canalId} and chave_thread = ${chaveThread}`;
       return l ? paraThread(l) : null;
     },
 

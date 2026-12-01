@@ -74,6 +74,12 @@ describe("a seção Slack de Ajustes do bot (ADR-200)", () => {
     expect(botoes(secaoSlack(ligada, comApp("removido_no_slack", "Elis foi removido do Slack. Leve de novo quando quiser."), bot))).toEqual(["slack-levar:Levar de novo"]);
   });
 
+  it("revisão: o app preso em 'criando' (o levar morreu no meio) oferece Tentar de novo, em vez de ficar parado", () => {
+    const preso = secaoSlack(ligada, comApp("criando", "A criação do app no Slack parou no meio. Tente de novo.", {}, { criandoPreso: true }), bot);
+    expect(preso).toContain("parou no meio");
+    expect(botoes(preso)).toEqual(["slack-levar:Tentar de novo"]);
+  });
+
   it("a aba do Slack que não abriu: o link para abrir, em outra aba e sem opener", () => {
     const t = { ...comApp("aguardando_instalacao", "Falta instalar Elis no workspace."), link: "https://slack.com/oauth/v2/authorize?client_id=1.2&state=x" };
     expect(secaoSlack(ligada, t, bot)).toContain('<a href="https://slack.com/oauth/v2/authorize?client_id=1.2&amp;state=x" target="_blank" rel="noopener noreferrer">Abrir o Slack</a>');

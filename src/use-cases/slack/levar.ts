@@ -7,6 +7,7 @@ import { podePassar, textoDoEstado } from "../../domain/slack/estado-instalacao.
 import { cunharTokenSlack } from "../../services/token-slack.ts";
 import { agenteVisivel } from "../apoio-l7.ts";
 import type { CasoDeUso } from "../tipos.ts";
+import { revogarSegredosDoBot } from "./segredos.ts";
 
 /**
  * ADR-200: o que a dona faz com o bot no Slack (tela e chat pelo mesmo executor). O que fala com o Slack (manifesto,
@@ -16,6 +17,7 @@ import type { CasoDeUso } from "../tipos.ts";
 const IDS_SLACK = /^[A-Z0-9]{2,40}$/;
 /** O `apps.manifest.create` responde em segundos; `criando` há mais de 2 min é um levar que morreu no meio. */
 export const CRIANDO_PRESO_MS = 2 * 60_000;
+export const TEXTO_CRIANDO_PRESO = "A criação do app no Slack parou no meio. Tente de novo.";
 
 /** "Levar ao Slack", passo 1: reserva o app (o endereço de eventos já nasce, antes do `apps.manifest.create`). */
 export type EntradaReservarApp = { agenteId: string; modo: ModoServidor };
@@ -31,6 +33,9 @@ export const reservarAppSlack: CasoDeUso<EntradaReservarApp, SaidaReservarApp> =
   const criandoPreso = vivo?.estado === "criando" && deps.agora() - vivo.criadoEm > CRIANDO_PRESO_MS;
   if (vivo && !criandoPreso && !podePassar(vivo.estado, "criando")) return { data: { app: vivo, token: "", jaExistia: true } };
   if (vivo) await deps.repos.slack.removerApp(vivo.id, deps.agora());
+  // Os segredos do app anterior (removido no Slack, negado, erro) saem antes do novo nascer: o signing secret velho faria
+  // a rota de eventos recusar a verificação do endereço do app novo, que chega antes do segredo novo existir.
+  await revogarSegredosDoBot(deps, agente.id);
   const id = crypto.randomUUID();
   const c = cunharTokenSlack(deps.escopo, id);
   const app = await deps.repos.slack.criarApp({ id, agenteId: agente.id, prefixo: c.prefixo, hash: c.hash }, deps.agora());
@@ -94,6 +99,8 @@ export type VistaSlack = {
   conversas: number;
   /** C2: quem pediu para falar e ainda não foi liberado (vazio quando o time inteiro já fala). */
   pedidos: { slackUserId: string; em: number }[];
+  /** `criando` há mais de CRIANDO_PRESO_MS: o levar morreu no meio e a tela oferece tentar de novo. */
+  criandoPreso: boolean;
 };
 
 export const verSlackDoBot: CasoDeUso<{ agenteId: string; modo: ModoServidor }, VistaSlack> = async (deps, input) => {
@@ -102,16 +109,18 @@ export const verSlackDoBot: CasoDeUso<{ agenteId: string; modo: ModoServidor }, 
   const [canais, pessoas, threads] = app ? await Promise.all([deps.repos.slack.canais(app.id), deps.repos.slack.pessoas(app.id), deps.repos.slack.threadsDoApp(app.id)]) : [[], [], []];
   const pedidos = app && app.quemFala !== "time" ? await deps.repos.slack.pedidosDeLiberacao(app.id) : [];
   const pedido = app?.pedidoAdminEm ? new Date(app.pedidoAdminEm).toLocaleDateString("pt-BR", { timeZone: deps.fusoPadrao ?? "America/Sao_Paulo" }) : undefined;
+  const criandoPreso = app?.estado === "criando" && deps.agora() - app.criadoEm > CRIANDO_PRESO_MS;
   return {
     data: {
       disponivel: slackDisponivel(input.modo),
       aviso: avisoDoPerfilSlack(agente.nome),
       app,
-      texto: app ? textoDoEstado(app.estado, agente.nome, pedido) : null,
+      texto: criandoPreso ? TEXTO_CRIANDO_PRESO : app ? textoDoEstado(app.estado, agente.nome, pedido) : null,
       canais,
       pessoas,
       conversas: threads.length,
       pedidos,
+      criandoPreso,
     },
   };
 };

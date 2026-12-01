@@ -110,6 +110,9 @@ function acoesDoEstado(vista: VistaSlackDto, t: TelaSlack, bot: BotDaSecao): str
       return `<p class="slk-acoes">${botao("slack-levar", "Instalar no Slack", bot, { classe: "pri", ocupado: levando, trava })}${botao("slack-pedido-admin", "Pedi ao admin", bot, { ocupado: pedindo, trava })}</p>`;
     case "pendente_admin":
       return `<p class="slk-acoes">${botao("slack-pedido-admin", "Reenviar pedido", bot, { ocupado: pedindo, trava })}</p>`;
+    case "criando":
+      // O levar morreu no meio (o servidor caiu antes do Slack responder): levar de novo recomeça.
+      return vista.criandoPreso ? `<p class="slk-acoes">${botao("slack-levar", "Tentar de novo", bot, { classe: "pri", ocupado: levando, trava })}</p>` : "";
     case "erro":
     case "negado":
       return `<p class="slk-acoes">${botao("slack-levar", "Tentar de novo", bot, { classe: "pri", ocupado: levando, trava })}</p>`;

@@ -1,4 +1,5 @@
 import type { Executor } from "../../contracts/evento.ts";
+import { redigirSegredos } from "../../domain/segredos.ts";
 import { decidirAcesso } from "../../domain/slack/acesso.ts";
 import { linhaDaConversa, regrasDoCanalSlack, type ContextoDoSlack } from "../../domain/slack/entrada-do-turno.ts";
 import { podePassar, recebeEventos } from "../../domain/slack/estado-instalacao.ts";
@@ -73,6 +74,8 @@ export const receberEventoSlack: CasoDeUso<EntradaEventoSlack, SaidaEventoSlack>
   const agora = deps.agora();
   if (!(await deps.repos.slack.registrarEvento(app.id, corpo.event_id, "ignorado", agora))) return { data: { status: 200, codigo: "duplicado" } };
   await deps.repos.slack.marcarEvento(app.id, agora);
+  // A poda roda a cada evento novo, não só nos que viram trabalho: o app recebe toda mensagem dos canais em que está.
+  await deps.repos.slack.podarEventos(app.id, agora);
   const ev = corpo.event as EventoSlack;
 
   if (ev.type === "app_uninstalled" || ev.type === "tokens_revoked") {
@@ -101,7 +104,6 @@ export const receberEventoSlack: CasoDeUso<EntradaEventoSlack, SaidaEventoSlack>
 
   const tipo = acesso.tipo === "pode" ? "turno" : "pedir_liberacao";
   await deps.repos.slack.mudarDesfechoDoEvento(app.id, corpo.event_id, tipo === "turno" ? "rodou" : "pedir_liberacao", null, tipo === "turno" ? null : r.quem);
-  await deps.repos.slack.podarEventos(app.id, agora);
   return { data: { status: 200, codigo: "aceito", trabalho: { tipo, appId: app.id, agenteId: app.agenteId, eventId: corpo.event_id, teamId: app.teamId, roteamento: r } } };
 };
 
@@ -128,14 +130,15 @@ export const abrirTurnoDoSlack: CasoDeUso<EntradaAbrirTurnoSlack, SaidaAbrirTurn
   if (!app || !agente || app.estado !== "conectado") return { data: { tipo: "sem_app" } };
   const r = t.roteamento;
 
-  let thread = await deps.repos.slack.thread(app.id, r.canal, r.chaveThread);
+  // O app está travado (FOR UPDATE) na transação do recebimento, não nesta. A thread nova se resolve pelo UNIQUE de
+  // slack_threads (quem perde relê e usa a conversa que ganhou); a linha da thread fica travada até o fim desta tx, para
+  // dois eventos da mesma thread não contarem os abertos ao mesmo tempo e passarem juntos do teto.
+  let thread = await deps.repos.slack.thread(app.id, r.canal, r.chaveThread, { travar: true });
   if (!thread) {
-    // O app está travado (FOR UPDATE) na transação do recebimento, não nesta: a corrida entre dois eventos da mesma
-    // thread nova se resolve pelo UNIQUE de slack_threads — quem perde relê e usa a conversa que ganhou.
     const conversa = await deps.repos.conversas.criar({ tipo: "propria", agenteId: agente.id, visibility: "privado" });
     if (!conversa) return { data: { tipo: "sem_app" } };
-    thread = (await deps.repos.slack.ligarThread({ appId: app.id, canalId: r.canal, chaveThread: r.chaveThread, conversaId: conversa.id, dm: r.dm, canalNome: c.canal.nome }))
-      ?? (await deps.repos.slack.thread(app.id, r.canal, r.chaveThread));
+    await deps.repos.slack.ligarThread({ appId: app.id, canalId: r.canal, chaveThread: r.chaveThread, conversaId: conversa.id, dm: r.dm, canalNome: c.canal.nome });
+    thread = await deps.repos.slack.thread(app.id, r.canal, r.chaveThread, { travar: true });
     if (!thread) return { data: { tipo: "sem_app" } };
   }
   const conversaId = thread.conversaId;
@@ -147,7 +150,9 @@ export const abrirTurnoDoSlack: CasoDeUso<EntradaAbrirTurnoSlack, SaidaAbrirTurn
   const agora = deps.agora();
   const autoria = autoriaPessoa(deps.escopo.pessoaId, "regra:slack-evento");
   const linha = await deps.repos.mensagens.criar({
-    conversaId, autoria, kind: "sistema", assunto: "slack.mensagem", texto: linhaDaConversa(c), confianca: "nao_confiavel",
+    conversaId, autoria, kind: "sistema", assunto: "slack.mensagem",
+    // O texto de fora fica na conversa (e volta ao modelo no histórico): os segredos saem antes, como na entrada do turno.
+    texto: redigirSegredos(linhaDaConversa(c)), confianca: "nao_confiavel",
   });
   const turno = await deps.repos.turnos.enfileirar({
     conversaId,

@@ -213,6 +213,34 @@ describeIntegracao("rota pública de eventos do Slack (ADR-200)", () => {
     });
   });
 
+  it("revisão: o segredo colado no Slack sai redigido também da linha que fica na conversa (e volta no histórico)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      trxAtual = trx;
+      const m = await appConectado(trx);
+      const segredo = `xoxb-${"1".repeat(12)}-${"a".repeat(24)}`;
+      expect((await post(m.token, mencao("Es1", `usa o token ${segredo}`))).status).toBe(200);
+      await esperar();
+      const thread = await m.repos.slack.thread(m.appId, "C1", "100.1");
+      const linhas = await trx<{ texto: string }[]>`select texto from mensagens where conversa_id = ${thread?.conversaId ?? ""} and kind = 'sistema'`;
+      expect(linhas).toHaveLength(1);
+      expect(linhas[0]?.texto).not.toContain(segredo);
+      const [turno] = await trx<{ entrada_texto: string }[]>`select entrada_texto from turnos where conversa_id = ${thread?.conversaId ?? ""}`;
+      expect(turno?.entrada_texto).not.toContain(segredo);
+    });
+  });
+
+  it("revisão: a poda do dedupe roda também nos eventos ignorados (o app recebe toda mensagem do canal)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      trxAtual = trx;
+      const m = await appConectado(trx);
+      await m.repos.slack.registrarEvento(m.appId, "Evelho", "ignorado", Date.now() - 4 * 24 * 3_600_000);
+      const msg = { type: "event_callback", team_id: "T0001", event_id: "Eignorado", event: { type: "message", user: "UX", channel: "C1", channel_type: "channel", ts: "300.1", text: "conversa do canal" } };
+      expect(await (await post(m.token, msg)).json()).toEqual({ codigo: "ignorado" });
+      const ids = await trx<{ event_id: string }[]>`select event_id from slack_eventos where app_id = ${m.appId} order by event_id`;
+      expect(ids.map((x) => x.event_id)).toEqual(["Eignorado"]);
+    });
+  });
+
   it("RLS: o token alega a Ana mas o hash é do app do Marlon — recusado", async () => {
     await withRollback(MARLON, async (trx) => {
       trxAtual = trx;

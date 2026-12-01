@@ -183,6 +183,59 @@ describeIntegracao("Levar ao Slack (ADR-200)", () => {
     });
   });
 
+  it("revisão: levar de novo depois de removido no Slack verifica o endereço novo (o signing secret velho sai antes)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const l = await levar(trx);
+      const state = new URL(l.url).searchParams.get("state") ?? "";
+      await retorno(`code=abc&state=${encodeURIComponent(state)}`, l.cookie);
+      const repos = criarRepos(trx, MARLON);
+      await repos.slack.mudarApp(l.slackAppId, { estado: "removido_no_slack" });
+      // O Slack verifica o request_url DURANTE o apps.manifest.create, antes de o nod ter o signing secret do app novo.
+      const original = slack.criarApp.bind(slack);
+      const verificacoes: { status: number; corpo: unknown }[] = [];
+      slack.criarApp = async (config, manifesto) => {
+        const url = (manifesto as { settings: { event_subscriptions: { request_url: string } } }).settings.event_subscriptions.request_url;
+        const r = await fetch(`${srv.url}${new URL(url).pathname}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "url_verification", challenge: "desafio-novo" }) });
+        verificacoes.push({ status: r.status, corpo: await r.json() });
+        return original(config, manifesto);
+      };
+      try {
+        const de_novo = await srv.chamar(l.s, "POST", `/slack/bots/${l.agenteId}/levar`);
+        expect(de_novo.status).toBe(200);
+      } finally {
+        slack.criarApp = original;
+      }
+      expect(verificacoes).toEqual([{ status: 200, corpo: { challenge: "desafio-novo" } }]);
+    });
+  });
+
+  it("revisão: com a flag desligada nenhuma rota da dona muda nada; no local, todas dizem o que fazer (D2)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const l = await levar(trx);
+      const state = new URL(l.url).searchParams.get("state") ?? "";
+      await retorno(`code=abc&state=${encodeURIComponent(state)}`, l.cookie);
+      const mudancas: [string, string, unknown][] = [
+        ["PATCH", `/slack/bots/${l.agenteId}/acesso`, { quemFala: "time" }],
+        ["PATCH", `/slack/bots/${l.agenteId}/modo`, { modo: "seguir_thread" }],
+        ["POST", `/slack/bots/${l.agenteId}/liberar`, { para: "time" }],
+        ["DELETE", `/slack/bots/${l.agenteId}`, undefined],
+      ];
+      ligado = false;
+      try {
+        for (const [metodo, caminho, corpo] of mudancas) expect((await srv.chamar(l.s, metodo, caminho, corpo)).status, `${metodo} ${caminho}`).toBe(403);
+      } finally {
+        ligado = true;
+      }
+      const sl = await local.entrar("marlon");
+      for (const [metodo, caminho, corpo] of mudancas) {
+        const r = await local.chamar(sl, metodo, caminho, corpo);
+        expect(r.status, `${metodo} ${caminho}`).toBe(400);
+        expect(((await r.json()) as { codigo: string }).codigo).toBe("slack_so_compartilhado");
+      }
+      expect(await criarRepos(trx, MARLON).slack.appVivoDoAgente(l.agenteId)).toMatchObject({ estado: "conectado", quemFala: "so_eu", modoResposta: "so_mencoes" });
+    });
+  });
+
   it("app preso em criando (o levar caiu no meio): enquanto é recente, espera; velho, levar recomeça", async () => {
     await withRollback(MARLON, async (trx) => {
       trxAtual = trx;
@@ -194,6 +247,9 @@ describeIntegracao("Levar ao Slack (ADR-200)", () => {
       const recente = (await (await srv.chamar(s, "POST", `/slack/bots/${agenteId}/levar`)).json()) as { ids: { slackAppId: string; estado: string } };
       expect(recente.ids).toMatchObject({ slackAppId: preso?.id, estado: "criando" });
       await trx`update slack_apps set criado_em = now() - interval '10 minutes' where id = ${preso?.id ?? ""}`;
+      // Revisão: a vista diz que parou no meio, para a tela oferecer Tentar de novo.
+      const vista = (await (await srv.chamar(s, "GET", `/slack/bots/${agenteId}`)).json()) as { criandoPreso: boolean; texto: string };
+      expect(vista).toMatchObject({ criandoPreso: true, texto: "A criação do app no Slack parou no meio. Tente de novo." });
       const velho = (await (await srv.chamar(s, "POST", `/slack/bots/${agenteId}/levar`)).json()) as { ids: { slackAppId: string; estado: string } };
       expect(velho.ids.slackAppId).not.toBe(preso?.id);
       expect(velho.ids.estado).toBe("aguardando_instalacao");

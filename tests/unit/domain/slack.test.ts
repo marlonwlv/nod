@@ -137,6 +137,11 @@ describe("ADR-200 · mrkdwn", () => {
     expect(paraMrkdwn("```\nx < y\n```")).toBe("```\nx &lt; y\n```");
   });
 
+  it("revisão: o código em linha também escapa (o Slack lê <!channel> e <url|texto> dentro da crase)", () => {
+    expect(paraMrkdwn("veja `<!channel>` e `<https://x.exemplo|aqui>`")).toBe("veja `&lt;!channel&gt;` e `&lt;https://x.exemplo|aqui&gt;`");
+    expect(paraMrkdwn("`<!here>`")).not.toContain("<!here>");
+  });
+
   it("divide resposta longa em partes que cabem, sem partir bloco de código", () => {
     const longo = Array.from({ length: 60 }, (_, i) => `parágrafo ${i} ${"x".repeat(100)}`).join("\n\n");
     const partes = dividirEmPartes(longo, 1000);

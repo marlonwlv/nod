@@ -44,6 +44,8 @@ export async function temTokenDeConfiguracao(deps: DepsDoCofre): Promise<boolean
  * guardado, ou com o refresh recusado pelo Slack, `slack_sem_config`: o cartão de colar o token volta só nessa hora.
  */
 export async function tokenDeConfiguracao(deps: DepsDoCofre, chaves: ChavesDoTenant, cliente: ClienteSlack): Promise<string> {
+  // Quem chega depois espera quem está girando e lê o par novo (o refresh antigo já não vale no Slack).
+  await deps.repos.slack.travarConfiguracao();
   const atual = await ler(deps, chaves, NOME_CONFIG, "slack.manifesto");
   const expiraEm = typeof atual?.publico.expiraEm === "number" ? atual.publico.expiraEm : 0;
   if (atual && expiraEm - deps.agora() > MARGEM_RENOVACAO_MS) return atual.valor;

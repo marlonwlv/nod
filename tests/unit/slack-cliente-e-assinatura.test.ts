@@ -91,6 +91,27 @@ describe("ADR-200 · cliente HTTP do Slack", () => {
     expect(JSON.parse(pedidos[0]?.body ?? "{}")).toMatchObject({ channel: "C1", text: "oi", thread_ts: "100.1" });
   });
 
+  it("revisão: a thread longa segue as páginas e devolve o FIM dela (o que veio antes do pedido), não o começo", async () => {
+    const msg = (i: number) => ({ user: `U${i}`, text: `m${i}`, ts: `${100 + i}.0` });
+    const paginas = [
+      { ok: true, messages: Array.from({ length: 200 }, (_, i) => msg(i)), has_more: true, response_metadata: { next_cursor: "c1" } },
+      { ok: true, messages: Array.from({ length: 50 }, (_, i) => msg(200 + i)), has_more: false, response_metadata: { next_cursor: "" } },
+    ];
+    const pedidos: string[] = [];
+    const cli = criarClienteSlack({
+      fetch: (async (_u: string | URL, init?: RequestInit) => {
+        const corpo = new URLSearchParams(String(init?.body));
+        pedidos.push(corpo.get("cursor") ?? "");
+        return new Response(JSON.stringify(corpo.get("cursor") === "c1" ? paginas[1] : paginas[0]), { status: 200 });
+      }) as typeof fetch,
+    });
+    const msgs = await cli.mensagensDaThread("xoxb-x", "C1", "100.0", 31);
+    expect(pedidos).toEqual(["", "c1"]);
+    expect(msgs).toHaveLength(31);
+    expect(msgs[0]?.texto).toBe("m219");
+    expect(msgs.at(-1)?.texto).toBe("m249");
+  });
+
   it("429 vira ratelimited com Retry-After; ok:false vira o código do Slack", async () => {
     const cli = criarClienteSlack({ fetch: fetchFalso({ "chat.postMessage": { status: 429, json: {}, headers: { "retry-after": "7" } }, "users.info": { json: { ok: false, error: "user_not_found" } } }, []) });
     await expect(cli.postarMensagem("x", { canal: "C", texto: "t", threadTs: null })).rejects.toMatchObject({ codigo: "ratelimited", tentarDepoisS: 7 });

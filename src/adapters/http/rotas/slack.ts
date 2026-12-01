@@ -179,11 +179,15 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
   const cofre = (escopo: Escopo, d: { repos: Parameters<typeof signingSecret>[0]["repos"] }) => ({ repos: d.repos, escopo, agora: deps.agora });
   const redirectUri = () => `${deps.urlPublica}${CAMINHO_RETORNO}`;
 
-  /** Antes de tudo: o servidor precisa ser público (D2), a flag ligada e o endereço público conhecido. */
-  function exigirDisponivel(escopo: Escopo): void {
+  /**
+   * Antes de tudo: o servidor precisa ser público (D2) e a flag ligada; quem fala com o Slack (levar, reenviar, ler os
+   * canais) precisa também do endereço público. Vale para TODA rota da dona que muda algo: com a flag desligada nada
+   * muda, e no servidor local a recusa é a frase do D2, não um "não encontrado".
+   */
+  function exigirDisponivel(escopo: Escopo, o: { precisaUrl?: boolean } = {}): void {
     if (deps.modo !== "compartilhado") throw new ErroDeDominio("slack_so_compartilhado");
     if (!deps.ligadoPara(escopo)) throw new ErroDeDominio("nao_permitido", { cause: "canal.slack desligado" });
-    if (deps.urlPublica === "") throw new ErroDeDominio("slack_sem_config", { cause: "NOD_URL_PUBLICA ausente" });
+    if (o.precisaUrl !== false && deps.urlPublica === "") throw new ErroDeDominio("slack_sem_config", { cause: "NOD_URL_PUBLICA ausente" });
   }
 
   /** O link de consentimento do Slack para este app, com o state assinado e o nonce no cookie. */
@@ -325,6 +329,7 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
       metodo: "PATCH", acao: "slack.mudar_acesso",
       padrao: /^\/slack\/bots\/(?<id>[^/]+)\/acesso$/,
       async handler(ctx) {
+        exigirDisponivel(ctx.escopo, { precisaUrl: false });
         const c = corpoObjeto(await ctx.corpo());
         const canais = Array.isArray(c.canais) ? c.canais.slice(0, 200).map((x) => corpoObjeto(x)).map((x): CanalSlack => ({ canalId: String(x.canalId ?? ""), nome: String(x.nome ?? ""), privado: x.privado === true })) : undefined;
         const pessoas = Array.isArray(c.pessoas) ? c.pessoas.slice(0, 500).map((x) => corpoObjeto(x)).map((x) => ({ slackUserId: String(x.slackUserId ?? ""), nome: String(x.nome ?? "") })) : undefined;
@@ -343,6 +348,7 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
       metodo: "PATCH", acao: "slack.mudar_modo",
       padrao: /^\/slack\/bots\/(?<id>[^/]+)\/modo$/,
       async handler(ctx) {
+        exigirDisponivel(ctx.escopo, { precisaUrl: false });
         const c = corpoObjeto(await ctx.corpo());
         const r = await executar(deps, ctx.escopo, mudarModoSlack, { agenteId: bot(ctx), modo: c.modo as never });
         const resposta: RespostaMutacao = { ok: true, ids: { slackAppId: r.app.id } };
@@ -354,6 +360,7 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
       metodo: "POST", acao: "slack.liberar_pessoa",
       padrao: /^\/slack\/bots\/(?<id>[^/]+)\/liberar$/,
       async handler(ctx) {
+        exigirDisponivel(ctx.escopo, { precisaUrl: false });
         const c = corpoObjeto(await ctx.corpo());
         const para = c.para === "time" ? "time" : "pessoa";
         const r = await executar(deps, ctx.escopo, liberarNoSlack, {
@@ -371,6 +378,7 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
       metodo: "DELETE", acao: "slack.remover",
       padrao: /^\/slack\/bots\/(?<id>[^/]+)$/,
       async handler(ctx) {
+        exigirDisponivel(ctx.escopo, { precisaUrl: false });
         const agenteId = bot(ctx);
         const { app } = await executar(deps, ctx.escopo, async (d) => {
           const r = await removerDoSlack(d, { agenteId });
@@ -378,7 +386,7 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
           return r;
         }, undefined);
         let apagado = false;
-        if (app.appId && deps.modo === "compartilhado") {
+        if (app.appId) {
           try {
             const config = await executar(deps, ctx.escopo, async (d) => ({ data: await tokenDeConfiguracao(cofre(ctx.escopo, d), deps.chaves, deps.cliente) }), undefined);
             await deps.cliente.apagarApp(config, app.appId);

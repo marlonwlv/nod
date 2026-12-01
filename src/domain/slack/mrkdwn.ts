@@ -40,9 +40,10 @@ export function paraMrkdwn(markdown: string): string {
       saida.push(escapar(linha));
       continue;
     }
-    // código em linha fica como está (o Slack também usa crase)
+    // código em linha fica como está (o Slack também usa crase), mas escapado como o bloco: o Slack lê `<!channel>` e
+    // `<url|texto>` dentro da crase também, e a fala do bot pode vir de um pedido de fora.
     const partes = linha.split(/(`[^`]+`)/g);
-    saida.push(partes.map((p) => (p.startsWith("`") && p.endsWith("`") && p.length > 1 ? p : converterLinha(escapar(p)))).join(""));
+    saida.push(partes.map((p) => (p.startsWith("`") && p.endsWith("`") && p.length > 1 ? escapar(p) : converterLinha(escapar(p)))).join(""));
   }
   return saida.join("\n").trim();
 }
