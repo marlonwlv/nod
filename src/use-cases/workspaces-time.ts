@@ -189,7 +189,11 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
       const email = (await contas.emailLegado(trx, escopo)) ?? "";
       if (!dados) return null;
       const papel = (await ws.papelNoWorkspace(trx, escopo)) ?? "membro";
-      return { email, atual, expirada: false, workspaces: [{ tenantId: dados.tenantId, nome: dados.nome, pessoal: dados.pessoal, papel, atual, pedidos: 0 }], convites: [] };
+      // O convite para o e-mail do login de antes também aparece: a conta nasce no aceite (contaDe).
+      const convites: ContaNoSeletorDto["convites"] = email
+        ? (await ws.convitesParaOEmail(trx, email, null)).filter((c) => c.tenantId !== escopo.tenantId).map((c) => ({ id: c.id, tenantId: c.tenantId, workspace: c.workspace, papel: c.papel, quem: c.quem, expiraEm: c.expiraEm, origem: "convite" }))
+        : [];
+      return { email, atual, expirada: false, workspaces: [{ tenantId: dados.tenantId, nome: dados.nome, pessoal: dados.pessoal, papel, atual, pedidos: gere(papel) && !dados.pessoal ? await ws.pedidosAbertos(trx, dados.tenantId) : 0 }], convites };
     }
     const lista = await ws.workspacesDaConta(trx, conta.id);
     const workspaces = await Promise.all(
@@ -344,7 +348,8 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
           }
           await ws.registrarEvento(trx, { tenantId: escopo.tenantId, tipo: "convidou", atorId: escopo.pessoaId, alvoEmail: email, papel });
           const contaDoConvidado = await contas.contaPorEmail(trx, email);
-          const onde = contaDoConvidado ? await ondeAvisar(trx, contaDoConvidado.id) : null;
+          // Sem conta, a pessoa do login de antes com esse e-mail também recebe no chat (ADR-030).
+          const onde = contaDoConvidado ? await ondeAvisar(trx, contaDoConvidado.id) : await contas.pessoaLegadaPorEmail(trx, email);
           if (onde) avisos.push({ escopo: onde, texto: textoDoConviteNoChat({ quem: eu?.nome ?? "Alguém", workspace: dados.nome, papel, expiraEm }), payload: { kind: "workspace", tipo: "convite", workspace: dados.nome, tenantId: escopo.tenantId, conviteId: id, papel, expiraEm } });
           else emails.push({ para: email, link: linkDo(tokenDo(id, expiraEm)), expiraEm });
           lista.push({ email, resultado: "enviado" });
@@ -375,7 +380,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
         await ws.registrarEvento(trx, { tenantId: escopo.tenantId, tipo: "convite_reenviado", atorId: escopo.pessoaId, alvoEmail: c.email, papel: c.papel });
         const eu = await ws.nomeDaPessoa(trx, escopo);
         const conta = await contas.contaPorEmail(trx, c.email!);
-        const onde = conta ? await ondeAvisar(trx, conta.id) : null;
+        const onde = conta ? await ondeAvisar(trx, conta.id) : await contas.pessoaLegadaPorEmail(trx, c.email!);
         if (onde) avisos.push({ escopo: onde, texto: textoDoConviteNoChat({ quem: eu?.nome ?? "Alguém", workspace: dados.nome, papel: c.papel, expiraEm }), payload: { kind: "workspace", tipo: "convite", workspace: dados.nome, tenantId: escopo.tenantId, conviteId: c.id, papel: c.papel, expiraEm } });
         else email = { para: c.email!, link: linkDo(tokenDo(c.id, expiraEm)), expiraEm, quem: eu?.nome ?? "Alguém", workspace: dados.nome };
         return { id: c.id, email: c.email!, papel: c.papel, criadoEm: c.criadoEm, expiraEm, vencido: false, pedido: false, reenviadoEm: d.agora() };

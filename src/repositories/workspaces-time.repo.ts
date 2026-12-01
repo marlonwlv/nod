@@ -132,7 +132,7 @@ export async function convitePorHash(conn: Conn, hash: Buffer): Promise<Convite 
 }
 
 /** Os convites abertos e válidos para este e-mail, em workspaces de que a conta ainda não é membro. */
-export async function convitesParaOEmail(conn: Conn, email: string, contaId: string): Promise<(Convite & { workspace: string; quem: string })[]> {
+export async function convitesParaOEmail(conn: Conn, email: string, contaId: string | null): Promise<(Convite & { workspace: string; quem: string })[]> {
   const linhas = await conn<(LinhaConvite & { workspace: string; quem: string })[]>`
     select c.id, c.tenant_id, c.tipo, c.email, c.papel, c.criado_por, c.criado_em, c.expira_em, c.limite, c.usos, c.estado,
            c.lembrete_em, c.reenviado_em, c.pedido_em, t.nome as workspace, p.nome as quem
@@ -140,7 +140,7 @@ export async function convitesParaOEmail(conn: Conn, email: string, contaId: str
       join tenants t on t.id = c.tenant_id and t.excluido_em is null
       join pessoas p on p.tenant_id = c.tenant_id and p.id = c.criado_por
      where c.email = ${email} and c.estado = 'aberto' and c.expira_em > clock_timestamp()
-       and not exists (select 1 from conta_pessoas cp where cp.conta_id = ${contaId} and cp.tenant_id = c.tenant_id)
+       and (${contaId}::uuid is null or not exists (select 1 from conta_pessoas cp where cp.conta_id = ${contaId}::uuid and cp.tenant_id = c.tenant_id))
      order by c.criado_em desc limit 20`;
   return linhas.map((l) => ({ ...paraConvite(l), workspace: l.workspace, quem: l.quem }));
 }
