@@ -40,6 +40,11 @@ export type KindMensagem =
 
 /** Payload tipado por kind: estado de controle nunca se lê do texto (Regra 9, GRUPO.passe-tipado). */
 export type PayloadMensagem =
+  /**
+   * ADA-252 (ADR-200): o Nod avisa no chat o que aconteceu num workspace. `convite` mostra Entrar / Recusar (o id e a
+   * validade do convite); os outros são uma linha só (entrou, papel novo, posse, saiu, removido, excluído).
+   */
+  | { kind: "workspace"; tipo: "convite" | "entrou" | "papel" | "posse" | "saiu" | "excluido"; workspace: string; tenantId: string; conviteId?: string; papel?: "admin" | "membro"; expiraEm?: number }
   /** ADR-186 (definido em 2026-11-16): a fala do bot que a mensagem nova da pessoa interrompeu no meio (`parcial` = true). */
   | { kind: "fala_interrompida"; por: "mensagem_nova"; /** O bot retomou depois de responder (pergunta à parte, acréscimo): só pausada. */ retomou?: true }
   | { kind: "boas_vindas"; pergunta?: string; opcoes?: { rotulo: string; texto: string }[] } // botão +, tela 5; as gravadas antes não têm pergunta/opções

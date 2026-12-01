@@ -124,10 +124,14 @@ export async function contaDaPessoa(conn: Conn, escopo: Escopo): Promise<{ id: s
   return l ? { id: l.id, email: l.email, temSenha: l.tem_senha, temGoogle: l.tem_google } : null;
 }
 
-/** A pessoa em que a conta entra: a primeira ligada (hoje toda conta tem uma só). */
+/**
+ * A pessoa em que a conta entra. ADA-252 (ADR-200 §8): a do workspace usado por último (`ultimo_uso_em`, marcado na
+ * troca); sem marca, a primeira ligada, como antes. Workspace excluído não entra.
+ */
 export async function pessoaDaConta(conn: Conn, contaId: string): Promise<Escopo | null> {
   const [l] = await conn<{ tenant_id: string; pessoa_id: string }[]>`
-    select tenant_id, pessoa_id from conta_pessoas where conta_id = ${contaId} order by criada_em limit 1`;
+    select cp.tenant_id, cp.pessoa_id from conta_pessoas cp join tenants t on t.id = cp.tenant_id and t.excluido_em is null
+     where cp.conta_id = ${contaId} order by cp.ultimo_uso_em desc nulls last, cp.criada_em limit 1`;
   return l ? { tenantId: l.tenant_id, pessoaId: l.pessoa_id } : null;
 }
 
