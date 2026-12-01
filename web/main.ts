@@ -119,6 +119,7 @@ import type { EstadoContaDto } from "../src/contracts/conta.ts";
 import { alternarTexto, versaoDosTextos } from "./lib/textos-abertos.ts";
 import { criarLeituraDeNovo } from "./lib/leitura-de-novo.ts";
 import { caminhoDoScript, criarRecargaPorVersaoNova, lerDepoisDaRecarga, type DepoisDaRecarga } from "./lib/versao-nova.ts";
+import { aoFalharImportDoVivo } from "./lib/tela-vivo.ts";
 import { acaoDoErro, criarRegistroDeErros, detalhesDoErro, ehErroDeRede, erroDaAcao, erroDe as traduzirErro, erroParaRelatar, type ErroNaTela } from "./lib/erro-da-tela.ts";
 import { criarSondaDeRede } from "./lib/sonda-de-rede.ts";
 import { criarReleituraAdiada } from "./lib/releitura-adiada.ts";
@@ -555,6 +556,9 @@ const recargaPorVersaoNova = criarRecargaPorVersaoNova({
   agora: () => Date.now(),
 });
 let marketplaceDepoisDaRecarga = lerDepoisDaRecarga(sessaoDaAba, Date.now());
+// XUM-9 (follow-up): a tela ao vivo (noVNC) que não baixou depois de um deploy recarrega pelo mesmo caminho; sem versão
+// nova, a tela cheia segue tentando e mostrando o plano B, como antes.
+aoFalharImportDoVivo((e) => { void recargaPorVersaoNova(e).catch(() => undefined); });
 /** A falha do `import()` de uma tela: recarrega se o servidor tem versão nova; senão, o erro de sempre. */
 function falhaAoBaixarTela(e: unknown, depois?: DepoisDaRecarga): void {
   void recargaPorVersaoNova(e, depois).then((recarregou) => { if (!recarregou) mostrarErro(e); }, () => mostrarErro(e));
