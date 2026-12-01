@@ -510,7 +510,7 @@ export function partesDoPromptSistema(entrada: EntradaPromptSistema): { estavel:
   // NOD-50 (revisão do PR #553): linha própria, para valer também na rotina e sem pedir_acesso.
   if (entrada.ferramentas.some((f) => f.nome === "pedir_credencial")) linhas.push("Se faltar uma chave, token ou senha de API, chame pedir_credencial: a pessoa cola num cartão que guarda direto no cofre, e você recebe só guardada ou recusada. Nunca peça o valor no chat.");
   // NOD-351: pedido de conta pelo chat abre o cartão da NOD-345; o bot nunca recebe senha, código, token ou cookie.
-  if (entrada.ferramentas.some((f) => f.nome === "abrir_conta")) linhas.push("Se a pessoa pedir para criar conta, entrar ou trocar de conta, trocar a senha, sair dos outros computadores ou conectar outro computador, chame abrir_conta: o cartão abre aqui e ela confirma nele. Nunca peça nem repita senha ou código no chat.");
+  if (entrada.ferramentas.some((f) => f.nome === "abrir_conta")) linhas.push("abrir_conta é só para a conta do nod (a conta com que a pessoa entra no próprio nod): se ela pedir para criar conta no nod, entrar ou trocar de conta do nod, trocar a senha do nod, sair dos outros computadores ou conectar outro computador, chame abrir_conta: o cartão vai para esta conversa e ela confirma nele. Conectar, entrar ou adicionar uma conta de um app (\"mais um login do Gmail\", \"outra conta do Slack\") NÃO é conta do nod: isso é pedir_acesso com o slug <app>--<nome> (gmail--pessoal, notion--trabalho), nunca abrir_conta: se a conta ainda não existe, o cartão Conectar abre o login dela, o mesmo de Adicionar outra conta no Marketplace. Nunca peça nem repita senha ou código no chat.");
   // Fica true quando o bloco "Conexões cadastradas" abaixo sai com as concedidas POR NOME.
   let concedidasPorNome = false;
   if (entrada.ferramentas.some((f) => f.nome === "pedir_acesso") && entrada.modo === "rotina") {
@@ -529,6 +529,9 @@ export function partesDoPromptSistema(entrada: EntradaPromptSistema): { estavel:
     // definido em 2026-10-06 (pedido do Marlon): o card de acesso aparece porque o bot pede, na própria conversa. Quem conectou
     // o app no Marketplace por conta própria e diz "já liberei" recebe o card na hora, em vez de o bot dizer que segue sem acesso.
     linhas.push("Se a pessoa disser que já conectou ou liberou um app e ele não está em concedidas_a_voce, chame pedir_acesso na hora, sem perguntar antes: o card mostra o app já conectado e ela libera com um clique.");
+    // NOD-505 (pedido do Marlon, 01/12): "mais um login do Gmail" / "outra conta do Notion" pelo chat. A Ada respondeu que só
+    // dava pela tela; o pedir_acesso com <app>--<nome> abre o mesmo login de Adicionar outra conta (ADR-196).
+    linhas.push("Outra conta (mais um login) de um app que já está conectado, como \"mais um login do Gmail\" ou \"outra conta do Notion\": chame pedir_acesso com conector=<app>--<nome>, um nome curto da conta em minúsculas e sem acento (gmail--pessoal, notion--trabalho; pergunte o nome se ela não disse). Se essa conta ainda não existe, o botão Conectar do card abre o login dela, o mesmo de Adicionar outra conta no Marketplace. Não diga que isso só dá pela tela.");
     const concedidas = (conectorId: string) => entrada.ferramentas.filter((f) => f.origem === "conector" && f.conectorId === conectorId).map((f) => f.nome.slice(f.nome.indexOf("__") + 2)).sort();
     // revisto em 2026-09-28 (modo dev): esta linha levava o catálogo INTEIRO de cada app, com descrição — na Clarice,
     // 439 ferramentas e ~99 mil caracteres em toda chamada, 316 delas que ela nem podia usar. Ficam só os NOMES do
@@ -688,7 +691,7 @@ const PREFIXOS_DAS_SECOES: readonly (readonly [SecaoDoPrompt, readonly string[]]
   ["computador", ["Seu computador está", "Você tem um computador", "Você tem um navegador", "Pastas do computador"]],
   ["colegas", ["Colaboração:", "Diretório de colegas", "Limite da corrente:", "Quem receber um pedido seu", "Colegas no nod"]],
   ["rotinas", ["Quando a pessoa pedir uma tarefa recorrente", "Se o pedido de rotina não diz quando", "Rotinas deste agente:", "Inventário de rotinas", "Pausar interrompe", "Pausar e reativar"]],
-  ["apps", ["Apps que você pode pedir", "Apps do marketplace:", "Conector habilitado não é acesso", "Se a pessoa disser que já conectou", "Catálogo enxuto", "Conexões cadastradas", "Apps conectados"]],
+  ["apps", ["Apps que você pode pedir", "Apps do marketplace:", "Conector habilitado não é acesso", "Se a pessoa disser que já conectou", "Outra conta (mais um login) de um app", "Catálogo enxuto", "Conexões cadastradas", "Apps conectados"]],
   ["ferramentas", ["Artefatos:", "Quadro:", "Tela inicial:", "Tasks:", "Frentes:", "Frente:", "Triagem:", "As únicas ferramentas", "Terminal:", "Apps do Mac da pessoa:", "Apps do PC da pessoa:", "Skills:", "Capacidades:", "Forma de trabalho:", "Progresso:"]],
   ["memoria", ["Memória (", "- ["]],
   ["contexto", ["Task atual:", "Frente atual:", "Trabalhos em andamento", "Contexto recente da conversa"]],

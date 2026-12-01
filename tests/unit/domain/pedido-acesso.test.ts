@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CapacidadeConector } from "../../../src/contracts/conector.ts";
 import type { ArgsPedirAcesso } from "../../../src/contracts/ferramentas-nod.ts";
 import { ErroDeDominio } from "../../../src/domain/erro.ts";
-import { capacidadesDeLeitura, fraseDoPedidoDeAcesso, NOME_DA_ROTINA_NA_FRASE, normalizarPedidoAcesso } from "../../../src/domain/pedido-acesso.ts";
+import { capacidadesDeLeitura, contaNovaDoMarketplace, fraseDoPedidoDeAcesso, NOME_DA_ROTINA_NA_FRASE, normalizarPedidoAcesso } from "../../../src/domain/pedido-acesso.ts";
 
 const cap = (nome: string, readOnlyHint: boolean): CapacidadeConector => ({ nome, descricao: nome.toLowerCase(), schema: { type: "object" }, readOnlyHint });
 const GMAIL = [cap("GMAIL_FETCH_EMAILS", true), cap("GMAIL_LIST_LABELS", true), cap("GMAIL_SEND_EMAIL", false), cap("GMAIL_DELETE_MESSAGE", false)];
@@ -112,5 +112,20 @@ describe("fraseDoPedidoDeAcesso (ADR-044)", () => {
     expect(nome.length).toBeLessThanOrEqual(NOME_DA_ROTINA_NA_FRASE + 1);
     expect(longa.startsWith(nome.slice(0, -1))).toBe(true);
     expect(frase).not.toContain("segunda linha");
+  });
+});
+
+describe("NOD-505: conta a mais nova de um app pelo chat", () => {
+  const pedir = (conector: string) => normalizarPedidoAcesso({ pedido: { conector, capacidades: [], nivel: "leitura", nao_pedido: [] }, conector: null, emRotina: false });
+  it("app do Marketplace com nome válido vira o card de Conectar da conta nova", () => {
+    expect(pedir("notion--pessoal")).toMatchObject({ conector: "notion--pessoal", conectar: true, capacidades: [] });
+    expect(contaNovaDoMarketplace("gmail--trabalho")).toEqual({ app: "gmail", conta: "trabalho" });
+  });
+  it("recusa GitHub (uma conta só), app fora do Marketplace, nome fora do formato e o slug sem conta", () => {
+    for (const slug of ["github--pessoal", "inventado--pessoal", "gmail--Pessoal", "gmail--", "gmail--a--b", `gmail--${"x".repeat(21)}`]) {
+      expect(contaNovaDoMarketplace(slug), slug).toBeNull();
+      expect(() => pedir(slug), slug).toThrow(ErroDeDominio);
+    }
+    expect(contaNovaDoMarketplace("gmail")).toBeNull();
   });
 });

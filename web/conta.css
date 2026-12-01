@@ -1,8 +1,9 @@
 /* NOD-345 (ADR-124, protótipo do Gil): os cartões da conta na conversa e a tela de entrada com e-mail. Só tokens. */
-.cc-bloco { width: min(560px, 100%); margin: 8px auto 16px; display: flex; flex-direction: column; gap: 10px; }
+/* NOD-505: o bloco da conta na conversa fica na coluna da fala do bot, à esquerda, como os outros cartões de ferramenta. */
+.cc-bloco { width: 100%; margin: 4px 0 0; display: flex; flex-direction: column; align-items: flex-start; }
+.cc-bloco > .cc-lembrete { align-self: center; width: min(560px, 100%); margin: 8px 0 16px; }
 .cc-cartao { background: var(--surface); border: 1px solid var(--line); border-radius: var(--raio-20); padding: 20px; display: flex; flex-direction: column; gap: 12px; }
 .tela.entrar .cc-cartao { width: min(420px, 100%); margin-top: 16px; text-align: left; }
-.cc-selo { align-self: flex-start; font-size: var(--fs-rotulo); font-weight: 600; color: var(--ink-3); background: var(--surface-raised); border-radius: var(--raio-full); padding: 3px 10px; }
 .cc-titulo { margin: 0; font-size: var(--fs-titulo-3); font-weight: 600; color: var(--ink); }
 .cc-texto, .cc-dica { margin: 0; font-size: var(--fs-corpo); line-height: 1.5; color: var(--ink-2); }
 .cc-dica { font-size: var(--fs-corpo-2); color: var(--ink-3); }
@@ -31,7 +32,7 @@
 .entrar-primeiro .cc-mostrar { min-width: 44px; }
 .cc-erro { margin: 0; font-size: var(--fs-corpo); color: var(--danger); }
 .cc-ok { margin: 0; font-size: var(--fs-corpo); color: var(--success); }
-.cc-resolvida { align-self: center; margin: 0; font-size: var(--fs-corpo-2); color: var(--ink-3); text-align: center; }
+/* A linha do cartão resolvido é a .cp-linha (web/card-proposta.css): à esquerda, com o ícone. */
 .cc-sessoes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
 .cc-sessoes li { display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-corpo); color: var(--ink); padding: 8px 10px; border-radius: var(--raio-10); background: var(--surface-raised); }
 .cc-sessoes .cc-meta { color: var(--ink-3); white-space: nowrap; }
@@ -219,3 +220,41 @@ img.conta-avatar, img.foto-avatar { object-fit: cover; }
 }
 @media (max-width: 600px) { .p50-para { margin-left: 0; } }
 .p50-guardar[disabled] { cursor: progress; }
+
+/*
+ * NOD-505: o cartão de conta no chat no molde dos cartões de ferramenta (.cp, web/card-proposta.css, NOD-399): caixa
+ * de 440 px na coluna da fala do bot, cabeçalho com o ícone, o título e o X, o verbo primeiro e o "Agora não" em texto.
+ * Os campos continuam os .cc-campo de cima, em 14 px. Só tokens.
+ */
+.cc-conta { display: flex; flex-direction: column; gap: 8px; }
+.cc-conta .cc-cab { display: flex; align-items: flex-start; gap: 8px; }
+.cc-conta .cp-titulo { flex: 1; min-width: 0; margin: 0; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.cc-conta .cp-titulo > span { min-width: 0; }
+.cc-conta .cc-ic-conta { color: var(--ink-2); }
+.cc-conta .cc-x { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -2px -4px 0 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink-3); cursor: pointer; }
+.cc-conta .cc-x:hover { background: var(--surface-raised); color: var(--ink); }
+.cc-conta .cc-x:focus-visible, .cc-conta .cp-sim:focus-visible, .cc-conta .cp-sec:focus-visible, .cc-conta .cp-nao:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.cc-conta .cc-x:disabled { opacity: .5; cursor: default; }
+.cc-conta .cc-texto, .cc-conta .cc-erro, .cc-conta .cc-ok { font-size: 13px; line-height: 1.45; }
+.cc-conta .cc-dica { font-size: 12.5px; }
+.cc-conta .cc-form { gap: 10px; }
+.cc-conta .cc-campo { font-size: 12.5px; gap: 4px; }
+.cc-conta .cc-campo input { padding: 8px 10px; border-radius: var(--raio-8); font-size: 14px; }
+.cc-conta .cc-codigo { font-size: var(--fs-titulo-3); }
+.cc-conta .cc-acoes, .cc-conta .cc-acoes.cc-coluna { flex-direction: row; justify-content: flex-start; align-items: center; gap: 6px; margin-top: 2px; }
+.cc-conta .cc-rodape { justify-content: flex-start; gap: 2px 4px; margin: 0 0 0 -10px; }
+.cc-conta .cp-sec {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 30px; margin: 0; padding: 5px 12px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink);
+  font: inherit; font-size: 13px; font-weight: 500; line-height: 1.2; cursor: pointer;
+}
+.cc-conta .cp-sec:hover { background: var(--surface-raised); }
+.cc-conta .cp-sec:disabled, .cc-conta .cp-nao:disabled { opacity: .6; cursor: default; }
+.cc-conta a.cp-nao { text-decoration: none; }
+.cc-conta .cc-sessoes li { font-size: 13px; padding: 6px 10px; }
+.cc-conta .cc-codigo-grande { font-size: 30px; }
+@media (hover: none) and (pointer: coarse) {
+  /* .cc-conta.cp: mais específico que o .cp .cp-sim de card-proposta.css, que vem depois e põe 30 px. */
+  .cc-conta.cp button, .cc-conta.cp a.cp-nao { min-height: 44px; min-width: 44px; }
+  .cc-conta.cp .cc-x { width: 44px; height: 44px; margin: -10px -10px -8px 0; }
+}

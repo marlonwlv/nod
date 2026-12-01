@@ -2,6 +2,8 @@ import type { AcessoPedido } from "../contracts/acesso.ts";
 import type { CapacidadeConector, Conector } from "../contracts/conector.ts";
 import type { ArgsPedirAcesso } from "../contracts/ferramentas-nod.ts";
 import { APPS_MARKETPLACE } from "../contracts/marketplace.ts";
+import { SLUG_GITHUB } from "../contracts/github.ts";
+import { separarChave } from "./contas-do-app.ts";
 import { ErroDeDominio } from "./erro.ts";
 import { capacidadesDoNivel } from "./grupos-de-acesso.ts";
 
@@ -43,6 +45,19 @@ function paraDoPedido(pedido: Pick<ArgsPedirAcesso, "para">): { para?: string } 
  * - `declaradas`, no turno de rotina: a escrita que a rotina DECLAROU para este app passa (a pessoa já a
  *   viu no card da rotina); escrita fora da declaração continua nao_permitido.
  */
+/**
+ * NOD-505: "mais um login do Gmail" pelo chat. Uma conta a mais que ainda não existe (`notion--pessoal`, ADR-196) é
+ * pedida como a primeira conta de um app: o cartão de Conectar abre o mesmo login de Apps › <app> › Adicionar outra
+ * conta (POST /marketplace/<app>--<nome>/conectar, que cria a conta com o nome dela). Só app do Marketplace, fora do
+ * GitHub (ADR-196 §9) e com o nome no formato do Marketplace; a primeira conta conectada e o limite de contas o caso de
+ * uso e a rota conferem.
+ */
+export function contaNovaDoMarketplace(slug: string): { app: string; conta: string } | null {
+  const partes = separarChave(slug);
+  if (!partes?.conta || partes.app === SLUG_GITHUB || slug.length > 64) return null;
+  return APPS_MARKETPLACE.some((a) => a.slug === partes.app) ? { app: partes.app, conta: partes.conta } : null;
+}
+
 export function normalizarPedidoAcesso(entrada: {
   pedido: ArgsPedirAcesso;
   conector: Pick<Conector, "habilitado" | "catalogo"> | null;
@@ -60,7 +75,7 @@ export function normalizarPedidoAcesso(entrada: {
   if (emRotina && pedido.nivel !== "leitura" && pedidas.length === 0) throw new ErroDeDominio("nao_permitido", { cause: "turno de rotina só pede leitura, ou a escrita que a rotina declarou, pelo nome" });
   if (declaracao && pedido.nivel !== "leitura" && pedidas.length === 0) throw new ErroDeDominio("entrada_invalida", { cause: "escrita declarada pede as capacidades exatas do catálogo" });
   if ((!conector || !conector.habilitado) && pedidas.length === 0) {
-    if (!conector && !APPS_MARKETPLACE.some((app) => app.slug === pedido.conector)) throw new ErroDeDominio("entrada_invalida", { cause: `conector ${pedido.conector} não registrado` });
+    if (!conector && !APPS_MARKETPLACE.some((app) => app.slug === pedido.conector) && !contaNovaDoMarketplace(pedido.conector)) throw new ErroDeDominio("entrada_invalida", { cause: `conector ${pedido.conector} não registrado` });
     return { conector: pedido.conector, capacidades: [], nivel: pedido.nivel, naoPedido, conectar: true, ...paraDoPedido(pedido) };
   }
   if (!conector) throw new ErroDeDominio("entrada_invalida", { cause: `conector ${pedido.conector} não registrado` });

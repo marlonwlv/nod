@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { ErroApi } from "../../../web/lib/erro-api.ts";
 import { interpretarFrame } from "../../../web/lib/live-events.ts";
@@ -44,7 +45,7 @@ const esperar = () => new Promise((r) => setTimeout(r, 0));
 describe("cartões: HTML puro", () => {
   it("início: Google (quando há), e-mail, Agora não, entrar e código", () => {
     const h = htmlEtapa({ tipo: "inicio" }, vista);
-    for (const t of ["Conta no nod", "Continuar com Google", "Usar e-mail", "Agora não", "Já tenho conta com e-mail", "Tenho um código"]) expect(h).toContain(t);
+    for (const t of ["Guarde seu espaço numa conta", "Continuar com Google", "Usar e-mail", "Agora não", "Já tenho conta com e-mail", "Tenho um código"]) expect(h).toContain(t);
     expect(htmlEtapa({ tipo: "inicio" }, { ...vista, google: false })).not.toContain("Continuar com Google");
   });
 
@@ -62,7 +63,7 @@ describe("cartões: HTML puro", () => {
     const comEquipe = { ...vista, google: false, equipe: "/api/sessao/google" };
     for (const etapa of [{ tipo: "inicio" as const }, { tipo: "entrar" as const, erro: null }]) {
       const h = htmlEtapa(etapa, comEquipe);
-      expect(h).toContain('<a class="bt cc-link" href="/api/sessao/google">Sou da equipe: entrar com Google</a>');
+      expect(h).toContain('<a class="cp-nao cc-link" href="/api/sessao/google">Sou da equipe: entrar com Google</a>');
       expect(htmlEtapa(etapa, { ...vista, google: false })).not.toContain("Sou da equipe");
       expect(htmlEtapa(etapa, { ...vista, google: false, equipe: null })).not.toContain("Sou da equipe");
     }
@@ -77,7 +78,7 @@ describe("cartões: HTML puro", () => {
     expect(venc).toContain("venceu");
     expect(venc).not.toContain('data-form="conta-codigo"');
     const ocup = htmlEtapa(base, { ...vista, ocupado: true });
-    expect(ocup).toMatch(/type="submit" class="bt pri" disabled aria-busy="true">Conferindo…/);
+    expect(ocup).toMatch(/type="submit" class="cp-sim" disabled aria-busy="true">Conferindo…/);
   });
 
   it("código que não saiu (provedor fora): diz que ainda não saiu e pede outro, sem 'Mandamos'", () => {
@@ -108,7 +109,7 @@ describe("cartões: HTML puro", () => {
     expect(lista).toContain("esta sessão");
     expect(lista).not.toContain("Velha");
     const conf = htmlEtapa({ tipo: "sessoes", dados, confirmar: true, erro: false }, vista);
-    expect(conf).toMatch(/class="bt danger" data-act="conta-sair-outras">Sair de 2 sessões/);
+    expect(conf).toMatch(/class="cp-sim cp-perigo" data-act="conta-sair-outras">Sair de 2 sessões/);
   });
 
   it("pareamento: código grande com o prazo; pedido mostra os símbolos e Sim, conectar / Não reconheço", () => {
@@ -644,5 +645,229 @@ describe("NOD-351: o cartão aberto pelo chat (frame conta.abrir)", () => {
 
   it("o SSE aceita o frame conta.abrir (TIPOS espelha TipoFrame)", () => {
     expect(interpretarFrame(JSON.stringify({ streamId: "s", seq: 1, pessoaId: "p", tipo: "conta.abrir", dados: { etapa: "entrar", conversaId: "c" } }))).toMatchObject({ tipo: "conta.abrir" });
+  });
+});
+
+/**
+ * NOD-505: o cartão de conta é só da conta do nod. Quem já está numa conta vê "Você já está na sua conta como…" com
+ * Trocar de conta e Sair (nunca o formulário vazio); todo cartão segue o molde dos cartões de ferramenta (.cp, X e
+ * verbo primeiro) e recolhe numa linha quando a pessoa segue a conversa.
+ */
+describe("NOD-505: cartão logado, molde e recolher", () => {
+  const TODAS: Parameters<typeof htmlEtapa>[0][] = [
+    { tipo: "inicio" }, { tipo: "cadastro", erro: null }, { tipo: "codigo", email: "a@b.c", restantes: null, vencido: false, reenviado: false },
+    { tipo: "escolha", email: "a@b.c", espaco: null, falhou: false, confirmado: false }, { tipo: "entrar", erro: null },
+    { tipo: "recuperar", enviadoPara: null }, { tipo: "senha", erro: null, salva: null }, { tipo: "sessoes", dados: null, confirmar: false, erro: false },
+    { tipo: "parear-pronto" }, { tipo: "parear-gerar", codigo: "123456", expiraEm: 60_000, pedido: null, vencido: false },
+    { tipo: "parear-entrar", simbolos: null, erro: null }, { tipo: "parear-confirmar", codigo: "123456" }, { tipo: "google-app" },
+    { tipo: "email", erro: null }, { tipo: "google-app-esperando" }, { tipo: "logado" },
+  ];
+
+  it("logado com e-mail: diz a conta, oferece Trocar de conta (secundário), Sair e Fechar em texto, e nenhum campo", () => {
+    const h = htmlEtapa({ tipo: "logado" }, { ...vista, email: "marlon@gamefik.com" });
+    expect(h).toContain("Você já está na sua conta como marlon@gamefik.com");
+    expect(h).not.toContain("<input");
+    expect(h).not.toContain("<form");
+    const acoes = [...h.matchAll(/data-act="(conta-[a-z-]+)"/g)].map((m) => m[1]);
+    expect(acoes).toEqual(["conta-fechar", "conta-trocar", "conta-sair", "conta-fechar"]);
+    // Gil (01/12): nada em destaque, porque quem cai aqui quase sempre queria conectar um app.
+    expect(h).not.toContain("cp-sim");
+    expect(h).toMatch(/class="cp-sec" data-act="conta-trocar">Trocar de conta/);
+    expect(h).toMatch(/class="cp-nao cc-link" data-act="conta-sair">Sair/);
+    expect(h).toMatch(/class="cp-nao cc-link" data-act="conta-fechar">Fechar/);
+    expect(h).toContain("conectar outra conta de um app");
+  });
+
+  it("logado sem e-mail lido ainda: não inventa conta, mas não mostra formulário", () => {
+    const h = htmlEtapa({ tipo: "logado" }, vista);
+    expect(h).toContain("Você já está na sua conta do nod");
+    expect(h).not.toContain("<input");
+  });
+
+  it("o e-mail no título é escapado", () => {
+    expect(htmlEtapa({ tipo: "logado" }, { ...vista, email: '<img src=x onerror=1>@x.y' })).not.toContain("<img");
+  });
+
+  it("todo cartão: molde .cp, sem selo, com X de fechar e o verbo antes do texto discreto", () => {
+    for (const e of TODAS) {
+      const h = htmlEtapa(e, { ...vista, agora: 1_000 });
+      expect(h, e.tipo).toMatch(/^<div class="cp cc-conta" role="group" aria-label="[^"]+">/);
+      expect(h, e.tipo).not.toContain("cc-selo");
+      expect(h, e.tipo).not.toContain("Conta no nod</span>");
+      expect(h, e.tipo).toMatch(/class="cc-x" data-act="conta-[a-z-]+" aria-label="Fechar"/);
+      for (const [, linha] of h.matchAll(/<div class="cc-acoes[^"]*">(.*?)<\/div>/gs)) {
+        const classes = [...(linha ?? "").matchAll(/<(?:button|a)[^>]*class="([^"]+)"/g)].map((m) => m[1] ?? "");
+        const primeiroDiscreto = classes.findIndex((c) => c.includes("cp-nao"));
+        if (primeiroDiscreto >= 0) expect(classes.slice(primeiroDiscreto).every((c) => c.includes("cp-nao")), `${e.tipo}: ${classes.join(" | ")}`).toBe(true);
+      }
+    }
+  });
+
+  it("o X fecha certo: a escolha cancela no servidor, o Google no app cancela a ponte, o resto só fecha", () => {
+    const x = (e: Parameters<typeof htmlEtapa>[0]) => /class="cc-x" data-act="([a-z-]+)"/.exec(htmlEtapa(e, vista))?.[1];
+    expect(x({ tipo: "escolha", email: "a@b.c", espaco: null, falhou: false, confirmado: false })).toBe("conta-cancelar");
+    expect(x({ tipo: "google-app-esperando" })).toBe("conta-google-cancelar");
+    expect(x({ tipo: "entrar", erro: null })).toBe("conta-fechar");
+    expect(htmlEtapa({ tipo: "escolha", email: "a@b.c", espaco: null, falhou: false, confirmado: false }, { ...vista, ocupado: true })).toMatch(/class="cc-x"[^>]*disabled/);
+  });
+
+  it("revisão do PR #422: a escolha incerta (a importação pode ter ido) não ganha X que cancela e promete 'continua só aqui'", () => {
+    const incerta = { tipo: "escolha" as const, email: "a@b.c", espaco: null, falhou: true, confirmado: false, incerto: true };
+    const h = htmlEtapa(incerta, vista);
+    expect(h).not.toContain('class="cc-x"');
+    expect(h).not.toContain("conta-cancelar");
+    expect(h).toContain('data-act="conta-importar"');
+  });
+
+  it("o formulário de entrar tem Agora não", () => {
+    expect(htmlEtapa({ tipo: "entrar", erro: null }, vista)).toMatch(/data-act="conta-fechar">Agora não/);
+  });
+
+  it("as linhas resolvidas saem como a linha dos cartões de ferramenta (ok e recusado)", async () => {
+    const { c, bloco } = montar({}, { emailDaConta: () => "m@x.y" });
+    await c.abrirPeloChat("logado", "conv-nod");
+    await c.acoes["conta-fechar"]!(el());
+    expect(bloco()).toContain('class="cp-linha cp-recusado cc-resolvida"');
+    expect(bloco()).toContain("Cartão de conta fechado. Nada mudou.");
+    expect(htmlBlocoConta({ etapa: null, ocupado: false, resolvidas: ["Conta criada."], google: false, agora: 0 })).toContain('class="cp-linha cp-ok cc-resolvida"');
+  });
+
+  it("guarda da web: o 'entrar' do chat com a pessoa numa conta abre o logado, nunca o formulário", async () => {
+    const { c, bloco } = montar({}, { emailDaConta: () => "marlon@gamefik.com" });
+    expect(await c.abrirPeloChat("entrar", "conv-nod")).toBe(true);
+    expect(c.etapa()).toEqual({ tipo: "logado" });
+    expect(bloco()).toContain("Você já está na sua conta como marlon@gamefik.com");
+    expect(bloco()).not.toContain('data-form="conta-entrar"');
+  });
+
+  it("sem conta (provisório), o 'entrar' do chat segue abrindo o formulário", async () => {
+    const { c } = montar({}, { emailDaConta: () => null });
+    await c.abrirPeloChat("entrar", "conv-nod");
+    expect(c.etapa()).toEqual({ tipo: "entrar", erro: null });
+  });
+
+  it("Trocar de conta abre o formulário de entrar e pede o foco; Sair confirma no cartão antes de chamar o sair do menu", async () => {
+    const focar = vi.fn();
+    const sair = vi.fn(async () => undefined);
+    const { c } = montar({}, { emailDaConta: () => "m@x.y", focar, sair });
+    await c.abrirPeloChat("logado", "conv-nod");
+    await c.acoes["conta-trocar"]!(el());
+    expect(c.etapa()).toEqual({ tipo: "entrar", erro: null });
+    expect(focar).toHaveBeenCalledTimes(1);
+    // O formulário que a pessoa abriu não é trocado por outro pedido do chat; fechado, o logado volta.
+    expect(await c.abrirPeloChat("logado", "conv-nod")).toBe(false);
+    await c.acoes["conta-fechar"]!(el());
+    await c.abrirPeloChat("logado", "conv-nod");
+    await c.acoes["conta-sair"]!(el());
+    expect(sair).not.toHaveBeenCalled();
+    expect(c.etapa()).toEqual({ tipo: "logado", sair: true });
+    const conf = c.blocoNaConversa("conv-nod");
+    expect(conf).toContain("Sair da conta m@x.y?");
+    expect(conf).toMatch(/class="cp-sim cp-perigo" data-act="conta-sair-confirmar">Sair/);
+    expect(conf).not.toContain("bots param");
+    // Cancelar volta ao logado sem sair; a confirmação aberta não recolhe quando a conversa segue.
+    await c.acoes["conta-sair-voltar"]!(el());
+    expect(c.etapa()).toEqual({ tipo: "logado" });
+    await c.acoes["conta-sair"]!(el());
+    expect(c.conversaSeguiu("conv-nod")).toBe(false);
+    await c.acoes["conta-sair-confirmar"]!(el());
+    expect(sair).toHaveBeenCalledTimes(1);
+  });
+
+  it("confirmar sair fora da confirmação não faz nada (clique velho)", async () => {
+    const sair = vi.fn(async () => undefined);
+    const { c } = montar({}, { emailDaConta: () => "m@x.y", sair });
+    await c.abrirPeloChat("logado", "conv-nod");
+    await c.acoes["conta-sair-confirmar"]!(el());
+    expect(sair).not.toHaveBeenCalled();
+  });
+
+  it("Sair que falha vira linha com o motivo, sem prender o cartão em Conferindo", async () => {
+    const { c, bloco } = montar({}, { emailDaConta: () => "m@x.y", sair: async () => { throw new ErroApi(503, "x", "falha"); } });
+    await c.abrirPeloChat("logado", "conv-nod");
+    await c.acoes["conta-sair"]!(el());
+    await c.acoes["conta-sair-confirmar"]!(el());
+    expect(c.etapa()).toBeNull();
+    expect(bloco()).toContain("Não deu para falar com o nod agora");
+  });
+
+  it("logado está em repouso: outro pedido do chat pode trocá-lo", () => {
+    expect(emRepouso({ tipo: "logado" })).toBe(true);
+    expect(emRepouso({ tipo: "logado", sair: true })).toBe(false);
+  });
+
+  it("recolhe quando a conversa segue: o cartão intocado vira linha; só na conversa dele", async () => {
+    const { c, bloco } = montar({});
+    await c.abrirPeloChat("entrar", "conv-nod");
+    expect(c.conversaSeguiu("outra")).toBe(false);
+    expect(c.etapa()).not.toBeNull();
+    expect(c.conversaSeguiu("conv-nod")).toBe(true);
+    expect(c.etapa()).toBeNull();
+    expect(bloco()).toContain("Cartão de conta fechado: a conversa seguiu.");
+  });
+
+  it("revisão do PR #422: nenhuma linha da conta fica presa embaixo das mensagens novas (ADR-191, o fim da conversa)", async () => {
+    const { c, bloco } = montar({}, { emailDaConta: () => "pessoa@exemplo.com" });
+    await c.abrirPeloChat("logado", "conv-nod");
+    await c.acoes["conta-fechar"]!(el());
+    expect(bloco()).toContain("Cartão de conta fechado. Nada mudou.");
+    // A pessoa segue: a linha de antes sai (ela ficaria embaixo da mensagem nova e de tudo o que viesse depois).
+    c.conversaSeguiu("conv-nod");
+    expect(bloco()).toBe("");
+    // O cartão parado recolhe numa linha, que também sai na mensagem seguinte.
+    await c.abrirPeloChat("logado", "conv-nod");
+    expect(c.conversaSeguiu("conv-nod")).toBe(true);
+    expect(bloco()).toContain("Cartão de conta fechado: a conversa seguiu.");
+    c.conversaSeguiu("conv-nod");
+    expect(bloco()).toBe("");
+  });
+
+  it("QA do PR #422: a tela liga o recolher ao envio da mensagem e dá ao cartão o digitado, a conta e o sair do menu", () => {
+    // Sem esta fiação o controlador acima fica verde e o cartão nunca recolhe no app (mutante que tirava a chamada passava).
+    const main = readFileSync(new URL("../../../web/main.ts", import.meta.url), "utf8");
+    expect(main).toMatch(/if \(r\.enviado === "mensagem" && !alvo\.salaId\) telaConta\.conversaSeguiu\(alvo\.conversaId\);/);
+    const deps = main.slice(main.indexOf("const telaConta = criarContaNoChat({"), main.indexOf("const telaConta = criarContaNoChat({") + 4000);
+    expect(deps).toMatch(/digitado: \(\) => \[\.\.\.document\.querySelectorAll<HTMLInputElement>\("\.cc-bloco form input"\)\]\.some/);
+    expect(deps).toMatch(/emailDaConta: \(\) => contaAtual\?\.conta\?\.email \?\? contaAtual\?\.legado\?\.email \?\? null/);
+    expect(deps).toMatch(/sair: \(\) => abrirDoMenuConta\("sair"\)/);
+  });
+
+  it("não recolhe o que a pessoa está usando: formulário tocado, algo digitado ou envio em curso", async () => {
+    let digitado = false;
+    const { c } = montar({ entrar: () => new Promise(() => undefined) }, { digitado: () => digitado });
+    await c.abrirPeloChat("entrar", "conv-nod");
+    digitado = true;
+    expect(c.conversaSeguiu("conv-nod")).toBe(false);
+    digitado = false;
+    await c.acoes["conta-ir"]!(el({ etapa: "cadastro" }));
+    await esperar();
+    expect(c.conversaSeguiu("conv-nod")).toBe(false);
+    expect(c.etapa()?.tipo).toBe("cadastro");
+    await c.acoes["conta-ir"]!(el({ etapa: "entrar" }));
+    await esperar();
+    void c.forms["conta-entrar"]!(form({ email: "a@b.c", senha: SENHA }));
+    expect(c.conversaSeguiu("conv-nod")).toBe(false);
+  });
+
+  it("revisão independente do PR #422: o logado aponta o caminho que existe para uma conta a mais de um app (Marketplace, Adicionar outra conta)", () => {
+    const h = htmlEtapa({ tipo: "logado" }, { ...vista, email: "m@x.y" });
+    expect(h).toContain("Adicionar outra conta");
+    expect(h).not.toContain("cartão de Conectar do app");
+  });
+
+  it("revisão independente do PR #422: o pedido de outro computador esperando a resposta não ganha X que só fecha (ele ficaria esperando até vencer)", () => {
+    const pedido = { tipo: "parear-gerar" as const, codigo: "123456", expiraEm: 60_000, pedido: { aparelho: "MacBook", simbolos: ["sol", "lua", "estrela"] }, vencido: false };
+    const h = htmlEtapa(pedido, vista);
+    expect(h).not.toContain('class="cc-x"');
+    expect(h).toContain('data-confirmar="sim"');
+    expect(h).toContain('data-confirmar="nao"');
+    // Sem pedido, o código aberto segue com o X (fechar só esconde o código, ninguém espera).
+    expect(htmlEtapa({ ...pedido, pedido: null }, vista)).toContain('class="cc-x" data-act="conta-fechar"');
+  });
+
+  it("o frame do servidor com a etapa logado é aceito pela lista do chat", async () => {
+    const { c } = montar({});
+    expect(await c.abrirPeloChat("logado", "conv-nod")).toBe(true);
+    expect(c.etapa()).toEqual({ tipo: "logado" });
   });
 });
