@@ -132,6 +132,16 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
     return { id: contaId, email };
   }
 
+  /**
+   * A pessoa de antes (sem conta, com o e-mail do login Google) ganha a conta antes de ser desligada por outra pessoa
+   * (remover, excluir), como no sair: sem ela não há Pessoal para onde levar os bots nem chat para o aviso, e com o e-mail
+   * apagado pela função do dono ela ficaria sem como entrar (QA do PR #427). Sem e-mail nenhum, segue sem conta.
+   */
+  async function contaSeTiverEmail(trx: Tx, escopo: Escopo): Promise<void> {
+    if ((await contas.contaDaPessoa(trx, escopo)) || !(await contas.emailLegado(trx, escopo))) return;
+    await contaDe(trx, escopo);
+  }
+
   function exigirSessao(q: Quem): { escopo: Escopo; sid: string } {
     if (!q.escopo || !q.sid) throw naoPermitido("sem sessão");
     return { escopo: q.escopo, sid: q.sid };
@@ -170,7 +180,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
   async function levarEmbora(trx: Tx, alvo: Escopo, contaId: string | null, nome: string): Promise<{ pessoal: Escopo | null; bots: number }> {
     await contas.revogarOutrasSessoes(trx, alvo, null);
     if (!contaId) {
-      // Sem conta (pessoa do login de antes): não há Pessoal para onde levar. As rotinas param e as chaves caem.
+      // Sem conta e sem e-mail (o login de desenvolvimento): não há Pessoal para onde levar. As rotinas param e as chaves caem.
       await vincularEscopo(trx, alvo);
       await trx`update rotinas set estado = 'pausada', retomar_em = null where tenant_id = ${alvo.tenantId} and owner_id = ${alvo.pessoaId} and (estado = 'ativa' or retomar_em is not null)`;
       await contas.revogarChavesDoEspaco(trx, alvo);
@@ -590,6 +600,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
       const r = await d.transacao(async (trx) => {
         const { dados } = await exigirGestao(trx, escopo);
         const nome = (await ws.nomeDaPessoa(trx, { tenantId: escopo.tenantId, pessoaId: alvo }))?.nome ?? "Você";
+        await contaSeTiverEmail(trx, { tenantId: escopo.tenantId, pessoaId: alvo });
         const s = await ws.desligarMembro(trx, escopo, alvo, null);
         if (s.status !== "ok") throw erroDoCodigo(s.status);
         alvoEscopo = { tenantId: escopo.tenantId, pessoaId: alvo };
@@ -666,6 +677,8 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
         await contaDe(trx, escopo);
         const membros = await ws.membrosDoWorkspace(trx, escopo.tenantId);
         const eu = membros.find((m) => m.pessoaId === escopo.pessoaId);
+        // Só o dono exclui (a função do dono confere de novo); quem não é dono não chega a criar conta para ninguém.
+        if (eu?.papel === "dono") for (const m of membros) await contaSeTiverEmail(trx, { tenantId: escopo.tenantId, pessoaId: m.pessoaId });
         const x = await ws.excluirWorkspace(trx, escopo, confirmacao);
         if (x.status !== "ok") throw erroDoCodigo(x.status);
         let meuDestino: Escopo | null = null;

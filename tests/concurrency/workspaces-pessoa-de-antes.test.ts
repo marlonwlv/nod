@@ -1,9 +1,12 @@
 import { expect, it } from "vitest";
+import { vincularEscopo } from "../../src/db/tx.ts";
+import { buscarPorEmail } from "../../src/repositories/pessoas.repo.ts";
 import type { Escopo } from "../../src/shared/types.ts";
 import type { Quem } from "../../src/use-cases/conta.ts";
+import { criarAgente } from "../../src/use-cases/criar-agente.ts";
 import { emailNovo, ip } from "../helpers/conta-mundo.ts";
 import { dbDono } from "../helpers/db-dono.ts";
-import { MARLON } from "../helpers/deps-l6.ts";
+import { depsSobreTrx, executar, MARLON } from "../helpers/deps-l6.ts";
 import { describeIntegracao } from "../helpers/integracao.ts";
 import { withRollback } from "../helpers/with-rollback.ts";
 import { mundoWs, pessoaComConta } from "../helpers/workspaces-mundo.ts";
@@ -60,6 +63,54 @@ describeIntegracao("workspace do time: a pessoa do login de antes recebe o convi
         expect(saiu.sessao.escopo.tenantId).not.toBe(tenantId);
         const r = await m.w.excluir(await sessao(rafa), { confirmacao: "Time de antes" });
         expect(r.sessao.escopo.tenantId).not.toBe(tenantId);
+      });
+    } finally {
+      await dbDono`delete from pessoas where tenant_id = ${tenantId}`;
+      await dbDono`delete from tenants where id = ${tenantId}`;
+    }
+  });
+
+  // Regression: QA do PR #427 (2026-12-01) — a pessoa de antes removida, ou que estava no workspace excluído, ficava sem
+  // conta, sem Pessoal, sem os bots e sem aviso; com o e-mail apagado, também sem como entrar de novo.
+  it("QA: a pessoa de antes removida, e a que estava no workspace excluído, ganham a conta, o Pessoal, os bots e o aviso", async () => {
+    const tenantId = crypto.randomUUID();
+    const rafa: Escopo = { tenantId, pessoaId: crypto.randomUUID() };
+    const bia: Escopo = { tenantId, pessoaId: crypto.randomUUID() };
+    const caio: Escopo = { tenantId, pessoaId: crypto.randomUUID() };
+    const emailBia = emailNovo();
+    const emailCaio = emailNovo();
+    await dbDono`insert into tenants (id, nome) values (${tenantId}, 'Time de antes')`;
+    await dbDono`insert into pessoas (tenant_id, id, nome, iniciais, email) values (${tenantId}, ${rafa.pessoaId}, 'Rafa', 'RA', ${emailNovo()})`;
+    await dbDono`insert into pessoas (tenant_id, id, nome, iniciais, email) values (${tenantId}, ${bia.pessoaId}, 'Bia', 'BI', ${emailBia})`;
+    await dbDono`insert into pessoas (tenant_id, id, nome, iniciais, email) values (${tenantId}, ${caio.pessoaId}, 'Caio', 'CA', ${emailCaio})`;
+    try {
+      await withRollback(MARLON, async (trx) => {
+        const m = mundoWs(trx);
+        const [s] = await trx<{ id: string }[]>`insert into sessoes (tenant_id, pessoa_id, origem) values (${rafa.tenantId}, ${rafa.pessoaId}, 'web') returning id`;
+        await vincularEscopo(trx, bia);
+        await executar(depsSobreTrx(trx, bia), criarAgente, { dono: "pessoa", nome: "Rita", titulo: "", descricao: "" } as never);
+        const pessoalDe = async (email: string): Promise<Escopo | null> => {
+          const [l] = await trx<{ tenant_id: string; pessoa_id: string }[]>`
+            select cp.tenant_id, cp.pessoa_id from conta_pessoas cp join contas c on c.id = cp.conta_id join tenants t on t.id = cp.tenant_id
+             where c.email = ${email} and t.pessoal`;
+          return l ? { tenantId: l.tenant_id, pessoaId: l.pessoa_id } : null;
+        };
+
+        const removida = await m.w.remover(rafa, bia.pessoaId);
+        expect(removida.bots).toBe(1);
+        const pessoalDaBia = await pessoalDe(emailBia);
+        expect(pessoalDaBia).not.toBeNull();
+        await vincularEscopo(trx, pessoalDaBia!);
+        expect((await trx<{ nome: string }[]>`select nome from agentes where tenant_id = ${pessoalDaBia!.tenantId} and owner_id = ${pessoalDaBia!.pessoaId} and excluido_em is null`).map((b) => b.nome)).toContain("Rita");
+        expect(m.avisos.find((a) => a.payload.tipo === "saiu")?.escopo).toEqual(pessoalDaBia);
+        // O login de antes não acha mais a pessoa removida (ela entra pela conta, no Pessoal).
+        expect(await buscarPorEmail(trx, emailBia)).toBeNull();
+
+        await m.w.excluir({ escopo: rafa, sid: s!.id, ip: ip(), aparelho: "x" }, { confirmacao: "Time de antes" });
+        const pessoalDoCaio = await pessoalDe(emailCaio);
+        expect(pessoalDoCaio).not.toBeNull();
+        expect(m.avisos.find((a) => a.payload.tipo === "excluido")?.escopo).toEqual(pessoalDoCaio);
+        expect(await buscarPorEmail(trx, emailCaio)).toBeNull();
       });
     } finally {
       await dbDono`delete from pessoas where tenant_id = ${tenantId}`;
