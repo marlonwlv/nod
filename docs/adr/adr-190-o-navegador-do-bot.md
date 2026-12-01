@@ -271,6 +271,26 @@ seu Mac precisa ser atualizado"; a pessoa teve de clicar em Tentar de novo. Trê
   `http_<status>` ou `tempo_esgotado`. Sem ele, toda queda de rede, exceção local e 5xx saía como `servidor_fora`, e o
   log da próxima ocorrência dos ~1/s no Mac também não diria a causa (o servidor não viu recusas nessa cadência).
 
+## Revisão de 2026-12-01 (NOD-507): a imagem é da aba em que o bot está
+
+Em 01/12 o bot pediu ajuda para escanear o QR do WhatsApp Web no Mac, e a vista mostrou o feed do LinkedIn (o último
+quadro de antes) com a aba `about:blank`. O quadro do stream não diz de que aba é, e a web o guardava para sempre. Mudanças
+na decisão 4:
+
+- **O quadro vale para uma chave** (`chaveDaImagem`): o lugar, o Chrome ligado ou não, a aba ativa e o pedido de ajuda ou
+  login que abre. Quando a chave muda, ou quando o painel reabre, o quadro sai, e a vista espera um novo. Sem quadro em
+  `MS_SEM_IMAGEM` (10 s), com o Chrome ligado, ela mostra "A imagem da tela não chegou" com Tentar de novo (estado
+  `sem_imagem`, operação `focar`). Navegar na mesma aba não muda a chave.
+- **O portão traz a aba e pede quadro novo.** `focarAbaAtiva` (`abas` + `abaTrocar`, que o app já tem) roda depois de
+  abrir com `nova_aba` e de `navegador_abas`, e antes dos pedidos de ajuda, login e CAPTCHA. A conferência de turno e de
+  controle se repete na transação do pedido. Com o pedido ou a aba nova já na vista, `renovar` reabre o stream: medido com
+  o agent-browser 0.43.0, selecionar de novo a aba ativa não gera quadro numa página parada, mas quem conecta recebe o
+  quadro atual.
+- **No Mac.** O app até a rc.16 perde o quadro que vem ao conectar, porque o ouvinte entra depois do WebSocket com o
+  servidor. A partir da rc.17 ele guarda esse quadro até o WebSocket abrir. Para o app de hoje, a cada fonte aberta numa
+  máquina, o print da aba de agora vira o quadro, só se nenhum quadro do stream chegou e a aba não mudou. Nunca com
+  segredo na página.
+
 ## Gatilhos de reversão
 
 - O agent-browser não aguenta (quadro ao vivo pior que 5 por segundo no Mac, ou queda de sessão mais de uma vez por

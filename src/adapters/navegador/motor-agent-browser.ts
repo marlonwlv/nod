@@ -728,6 +728,8 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     lugar: { tipo: "nod" },
     async abrir(s, url, novaAba) {
       const d = await rodar(s, novaAba ? ["tab", "new", url] : ["open", url], PRAZO_ABRIR_MS);
+      // NOD-507: como no abaNova (o stream preso na aba anterior depois de `tab new`, QA do Windows de 25/11).
+      if (novaAba) await reselecionarAtiva(s);
       return { url: str(d.url) || url, titulo: str(d.title) };
     },
     async ler(s, l) {

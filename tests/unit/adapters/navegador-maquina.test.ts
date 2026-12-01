@@ -289,6 +289,39 @@ describe("a vista ao vivo vinda da máquina (WebSocket de verdade, agent-browser
     await ate(() => paraParar[0]!.vivos() === 0);
   });
 
+  it("NOD-507: o que o agent-browser manda ao conectar (status, abas, o quadro da página parada) chega ao servidor, mesmo antes de o WebSocket dele abrir", async () => {
+    // O agent-browser manda o quadro de agora a quem conecta (medido em 2026-12-01, 0.43.0): o QR parado não manda outro.
+    stream = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    await new Promise<void>((r) => stream!.once("listening", () => r()));
+    const quadro = JSON.stringify({ type: "frame", data: "/9j/UVI=", metadata: { deviceWidth: 1280, deviceHeight: 720 } });
+    const abas = JSON.stringify({ type: "tabs", tabs: [{ tabId: "t2", title: "WhatsApp", url: "https://web.whatsapp.com/", active: true }] });
+    stream.on("connection", (ws) => { ws.send(JSON.stringify({ type: "status", viewportWidth: 1280, viewportHeight: 720 })); ws.send(abas); ws.send(quadro); });
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    const vivo = criarVivoDaMaquina({ canal, maquinaDoBot: () => MAQ, prazoParMs: 5_000 });
+    servidor = createServer();
+    anexarCanaisVoz(servidor, {
+      resolverEscopo: () => null, autorizarTokenTurno: () => null, ligacaoDoTurno: () => null, anexarMidia: () => null, anexarCerebro: () => null, anexarDitado: () => {},
+      navegadorVivo: { web: () => {}, maquina: (agenteId, token, c) => vivo.anexar(agenteId, token, c) },
+    });
+    await new Promise<void>((r) => servidor!.listen(0, "127.0.0.1", () => r()));
+    const ponte = criarPonteHttp({ url: `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`, chave: "chave", versao: "9.9.9" });
+    const { motor } = motorFalso({ porta: (stream.address() as AddressInfo).port });
+    paraParar.push(iniciarNavegadorDaMaquina({
+      // O WebSocket com o servidor leva a rede (aqui 100 ms) para abrir; o stream local já mandou tudo.
+      canal: { puxar: async () => { await esperar(5); return canal.puxar(ESCOPO, MAQ); }, resultado: async (r) => canal.resultado(ESCOPO, MAQ, r), vivo: async (a, t) => { await esperar(100); return ponte.navegador.vivo(a, t); } },
+      motor: async () => motor,
+    }));
+    const fonte = await vivo.abrir(ESCOPO, BOT);
+    const recebidas: string[] = [];
+    fonte!.stream.aoMensagem((t) => recebidas.push(t));
+    await ate(() => recebidas.length >= 3);
+    expect(recebidas.map((t) => (JSON.parse(t) as { type: string }).type)).toEqual(["status", "tabs", "frame"]);
+    expect(recebidas.at(-1)).toBe(quadro);
+    fonte!.stream.fechar();
+    await ate(() => paraParar[0]!.vivos() === 0);
+  });
+
   it("sem Chrome vivo na máquina, ela recusa e a espera solta na hora (null)", async () => {
     const canal = criarCanalNavegador({ agora: Date.now });
     canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });

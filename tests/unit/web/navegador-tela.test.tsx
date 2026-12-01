@@ -596,3 +596,146 @@ describe("ensinar uma tarefa na tela cheia (T1, T2)", () => {
     expect(tc().classList.contains("nv-gravando")).toBe(true);
   });
 });
+
+describe("NOD-507: a imagem é da aba em que o bot está (o QR do WhatsApp que não aparecia)", () => {
+  let sockets: SocketFalso[];
+  beforeEach(() => { sockets = []; document.body.innerHTML = ""; });
+  afterEach(() => { vi.useRealTimers(); });
+  const LINKEDIN = { id: "t1", titulo: "Feed | LinkedIn", url: "https://www.linkedin.com/feed/", ativa: true, carregando: false, inseguro: false };
+  const WHATSAPP = { id: "t2", titulo: "WhatsApp", url: "https://web.whatsapp.com/", ativa: true, carregando: false, inseguro: false };
+  const img = (el: HTMLElement) => el.querySelector<HTMLImageElement>(".nv-quadro")!;
+  const mostra = (el: HTMLElement) => (img(el).hidden ? null : img(el).getAttribute("src"));
+  function montar(r: RespostaNavegador = resposta({ abas: [LINKEDIN] })) {
+    const { api, ops } = apiFalsa();
+    const v = montarVistaNavegador({ api, agenteId: "a1", nome: () => "Linkedinho", abrirSocket: () => { const s = new SocketFalso(); sockets.push(s); return s; }, menosMovimento: () => true });
+    document.body.append(v.el);
+    v.atualizar(r);
+    v.ligar(true);
+    sockets[0]!.chega({ t: "quadro", seq: 1, jpeg: "TElOSw==", w: 1280, h: 800 });
+    return { v, api, ops };
+  }
+
+  it("a aba nova fica ativa: o quadro do LinkedIn sai na hora e o primeiro quadro novo entra (b)", () => {
+    const { v } = montar();
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,TElOSw==");
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [{ ...LINKEDIN, ativa: false }, WHATSAPP] }) });
+    expect(mostra(v.el)).toBeNull();
+    expect(v.el.dataset.estado).toBe("conectando");
+    sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+  });
+
+  it("o pedido de ajuda abre: o quadro de antes sai e a imagem nova é a que vale (a)", () => {
+    const { v } = montar(resposta({ abas: [WHATSAPP] }));
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d1", motivo: "Escaneie o QR code", codigo: false } }) });
+    expect(mostra(v.el)).toBeNull();
+    sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+    expect(v.el.querySelector<HTMLInputElement>(".nv-barra .nv-endereco-input")?.value).toBe("https://web.whatsapp.com/");
+  });
+
+  it("o Chrome religado (pausa → ao vivo, mesma t1, about:blank): o quadro velho não volta", () => {
+    const { v } = montar();
+    v.atualizar(resposta({ estado: "pausa", abas: [LINKEDIN] }));
+    v.atualizar(resposta({ abas: [{ ...LINKEDIN, titulo: "", url: "about:blank" }] }));
+    expect(mostra(v.el)).toBeNull();
+  });
+
+  it("o pedido fecha (a pessoa devolve) na página parada: o quadro fica; só um pedido que abre tira o quadro", () => {
+    const { v } = montar(resposta({ abas: [WHATSAPP] }));
+    const ajuda = (decisaoId: string) => vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId, motivo: "Escaneie o QR code", codigo: false } });
+    sockets[0]!.chega({ t: "vista", vista: ajuda("d1") });
+    sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [WHATSAPP] }) });
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+    expect(v.el.dataset.estado).not.toBe("conectando");
+    sockets[0]!.chega({ t: "vista", vista: ajuda("d2") });
+    expect(mostra(v.el)).toBeNull();
+  });
+
+  it("a releitura por REST que chega atrasada (o SSE, a resposta de uma operação) não tira o quadro novo do pedido (a)", () => {
+    const { v } = montar(resposta({ abas: [WHATSAPP] }));
+    const comPedido = vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d1", motivo: "Escaneie o QR code", codigo: false } });
+    sockets[0]!.chega({ t: "vista", vista: comPedido });
+    sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
+    // A resposta do GET lido antes do pedido chega depois dele e do quadro novo.
+    v.atualizar(resposta({ abas: [WHATSAPP] }));
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+    v.atualizar({ vista: comPedido, disponivel: true });
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+    // Sem o canal, a releitura é a fonte: a aba que mudou tira o quadro.
+    sockets[0]!.onclose?.({ code: 1006 });
+    v.atualizar(resposta({ abas: [{ ...WHATSAPP, ativa: false }, { ...LINKEDIN, id: "t3" }] }));
+    expect(mostra(v.el)).toBeNull();
+  });
+
+  // Regression: QA do NOD-507 — o mutante que tira o `vistaDoCanal` da chave da imagem sobrevivia: nenhum teste mandava
+  // uma releitura atrasada com a aba de ANTES. Com a chave lida do REST, o quadro da aba nova saía e, na página parada (o
+  // QR), nenhum outro vinha.
+  // Found by /qa on 2026-12-01
+  it("a releitura atrasada com a aba de antes (lida antes do nova_aba) não tira o quadro da aba nova (b)", () => {
+    const { v } = montar();
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [{ ...LINKEDIN, ativa: false }, WHATSAPP] }) });
+    sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
+    v.atualizar(resposta({ abas: [LINKEDIN] }));
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+    v.atualizar(resposta({ abas: [{ ...LINKEDIN, ativa: false }, WHATSAPP] }));
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+  });
+
+  // Regression: QA do NOD-507 — idem para o pedido: o mutante que lia o pedido do REST sobrevivia. Dois pedidos seguidos
+  // (o primeiro resolvido, o bot pede de novo): a releitura de quando o primeiro estava aberto chega depois do segundo.
+  // Found by /qa on 2026-12-01
+  it("a releitura atrasada com o pedido de antes não tira o quadro do pedido de agora (a)", () => {
+    const { v } = montar(resposta({ abas: [WHATSAPP] }));
+    const ajuda = (decisaoId: string) => vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId, motivo: "Escaneie o QR code", codigo: false } });
+    sockets[0]!.chega({ t: "vista", vista: ajuda("d1") });
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [WHATSAPP] }) });
+    sockets[0]!.chega({ t: "vista", vista: ajuda("d2") });
+    sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
+    v.atualizar({ vista: ajuda("d1"), disponivel: true });
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+    v.atualizar({ vista: ajuda("d2"), disponivel: true });
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+  });
+
+  it("o painel que reabre espera o quadro de agora, sem o da última vez", () => {
+    const { v } = montar();
+    v.ligar(false);
+    v.ligar(true);
+    expect(mostra(v.el)).toBeNull();
+    expect(v.el.dataset.estado).toBe("conectando");
+    sockets[1]!.chega({ t: "quadro", seq: 1, jpeg: "UVI=", w: 1280, h: 800 });
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+  });
+
+  it("a imagem não chega em 10 s: 'A imagem da tela não chegou' com Tentar de novo, que pede o focar (c)", async () => {
+    vi.useFakeTimers();
+    const { v, ops } = montar();
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [{ ...LINKEDIN, ativa: false }, WHATSAPP] }) });
+    vi.advanceTimersByTime(9_999);
+    expect(v.el.dataset.estado).toBe("conectando");
+    vi.advanceTimersByTime(1);
+    expect(v.el.dataset.estado).toBe("sem_imagem");
+    expect(mostra(v.el)).toBeNull();
+    expect(v.el.querySelector(".nv-estado-lugar")?.textContent).toContain("A imagem da tela não chegou");
+    v.el.querySelector<HTMLButtonElement>('[data-nv="tentar_imagem"]')!.click();
+    expect(v.el.dataset.estado).not.toBe("sem_imagem");
+    await vi.waitFor(() => expect(ops).toEqual(["focar"]));
+    sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+    vi.advanceTimersByTime(20_000);
+    expect(v.el.dataset.estado).not.toBe("sem_imagem");
+  });
+
+  it("sem pedido: navegar na mesma aba e o bot trabalhando não tiram o quadro nem pedem nada (d)", () => {
+    vi.useFakeTimers();
+    const { v, ops } = montar();
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [{ ...LINKEDIN, url: "https://www.linkedin.com/in/marlon", titulo: "Marlon", carregando: true }], passo: { tipo: "clicar", em: 2, caixa: null } as never }) });
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [{ ...LINKEDIN, url: "https://www.linkedin.com/in/marlon", titulo: "Marlon" }], estado: "terminou" }) });
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,TElOSw==");
+    vi.advanceTimersByTime(60_000);
+    expect(v.el.dataset.estado).toBe("terminou");
+    expect(ops).toEqual([]);
+  });
+});

@@ -2,8 +2,8 @@ import type { EntradaNavegador, OperacaoNavegador, QuadroAoVivoNavegador, Respos
 import type { Api } from "../lib/api.ts";
 import { movimentoReduzido } from "../lib/movimento.ts";
 import {
-  aoNome, avisoDoPedido, botaoDoMouse, caixaNaVista, chaveDaBarra, comArtigo, deNome, fraseMaiuscula, duracaoDoCursor, estadoDaPilula, estadoDaTela, htmlAvisoDoSite, htmlBarraDoNavegador, htmlEstadoDaTela,
-  htmlPilula, legendaDoPasso, MS_ASSUMINDO_VISIVEL, MS_DICA_ASSUMIR, modificadoresDe, pontoNoViewport, type EstadoDaTela, type EstadoPilula,
+  aoNome, avisoDoPedido, botaoDoMouse, caixaNaVista, chaveDaBarra, chaveDaImagem, comArtigo, deNome, fraseMaiuscula, duracaoDoCursor, estadoDaPilula, estadoDaTela, htmlAvisoDoSite, htmlBarraDoNavegador, htmlEstadoDaTela,
+  htmlPilula, legendaDoPasso, MS_ASSUMINDO_VISIVEL, MS_DICA_ASSUMIR, MS_SEM_IMAGEM, modificadoresDe, pedidoDaImagem, pontoNoViewport, type EstadoDaTela, type EstadoPilula,
 } from "../lib/navegador-vista.ts";
 import { pulsarHalo } from "./tela-cheia.ts";
 import { fonteDoLogin, htmlSeloDoLogin } from "../lib/navegador-cartoes.ts";
@@ -156,6 +156,18 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
   let geracao = 0;
   let timerTamanho = 0;
   let tamanhoMandado = "";
+  /** NOD-507: a chave da imagem (aba ativa, pedido, lugar, Chrome ligado) do quadro que está na tela. */
+  let chaveImagem = "";
+  /** O último pedido (ajuda ou login) visto: só um pedido novo tira o quadro, o que fecha não. */
+  let pedidoImagem = "";
+  /**
+   * NOD-507 (revisão): a última vista que veio pelo canal ao vivo, na ordem dos quadros. Com ela, a releitura por REST (o
+   * SSE, a resposta de uma operação), que pode chegar depois de uma vista mais nova, não muda a chave e não tira o quadro
+   * novo. Sem o canal (null), a vista de agora vale.
+   */
+  let vistaDoCanal: VistaNavegador | null = null;
+  let semImagem = false;
+  let timerSemImagem = 0;
 
   const vista = (): VistaNavegador | null => r?.vista ?? null;
   const controla = (): boolean => vista()?.controle === "pessoa";
@@ -174,11 +186,50 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
   // ---- o desenho -----------------------------------------------------------------------------------------------------------
 
   function estadoAgora(): EstadoDaTela {
-    return estadoDaTela(r, { temQuadro, redeFraca: canalCaiu && temQuadro });
+    return estadoDaTela(r, { temQuadro, redeFraca: canalCaiu && temQuadro, semImagem });
+  }
+
+  /** NOD-507: o quadro sai da tela (outra aba, outro pedido, Chrome religado, painel reaberto): nunca o de outra aba. */
+  function soltarQuadro(): void {
+    temQuadro = false;
+    tamQuadro = { w: 0, h: 0 };
+    img.removeAttribute("src");
+  }
+  function pararSemImagem(): void {
+    if (timerSemImagem) { window.clearTimeout(timerSemImagem); timerSemImagem = 0; }
+  }
+  /**
+   * NOD-507: confere a chave da imagem antes de pintar. Mudou, o quadro sai. Sem quadro, com a tela visível e o Chrome
+   * ligado, conta MS_SEM_IMAGEM até "A imagem da tela não chegou" com Tentar de novo (nunca o quadro velho).
+   */
+  function conferirImagem(): void {
+    const v = vista();
+    const chave = chaveDaImagem(vistaDoCanal ?? v);
+    const pedido = pedidoDaImagem(vistaDoCanal ?? v);
+    if (chave !== chaveImagem || (pedido && pedido !== pedidoImagem)) {
+      chaveImagem = chave;
+      if (pedido) pedidoImagem = pedido;
+      if (temQuadro) soltarQuadro();
+      semImagem = false;
+      pararSemImagem();
+    }
+    const esperando = visivel && !temQuadro && !!v && !v.segredoNaPagina && (v.estado === "ao_vivo" || v.estado === "terminou" || v.estado === "rede_fraca" || v.estado === "conectando");
+    if (!esperando) { semImagem = false; pararSemImagem(); return; }
+    if (!semImagem && !timerSemImagem) timerSemImagem = window.setTimeout(() => { timerSemImagem = 0; if (!temQuadro && !destruida) { semImagem = true; pintar(); } }, MS_SEM_IMAGEM);
+  }
+
+  /** NOD-507: o Tentar de novo da imagem que não chegou: o servidor traz a aba e reabre o stream; o canal caído religa. */
+  function tentarImagem(): void {
+    semImagem = false;
+    pararSemImagem();
+    pintar();
+    if (!sock) { tentativas = 0; if (timerCanal) { window.clearTimeout(timerCanal); timerCanal = 0; } ligarCanal(); }
+    void operar("focar");
   }
 
   function pintar(): void {
     if (destruida) return;
+    conferirImagem();
     const v = vista();
     const nome = o.nome();
     const e = estadoAgora();
@@ -347,8 +398,9 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
         tamQuadro = { w: m.w, h: m.h };
         const primeiro = !temQuadro;
         temQuadro = true;
+        if (primeiro) { semImagem = false; pararSemImagem(); }
         if (canalCaiu || primeiro) { canalCaiu = false; pararImagem(); pintar(); }
-      } else if (m.t === "vista") mudouVista(m.vista);
+      } else if (m.t === "vista") { vistaDoCanal = m.vista; mudouVista(m.vista); }
       else if (m.t === "fim") {
         // Outra janela pegou a vista (ou o servidor vai desligar): a próxima tentativa religa quando esta voltar à frente.
         canalCaiu = m.motivo !== "outra_janela";
@@ -357,6 +409,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     s.onclose = (ev) => {
       if (minha !== geracao) return;
       sock = null;
+      vistaDoCanal = null;
       if (destruida || !visivel) return;
       // 4403: não é a dona (não tenta de novo). 4409: outra janela abriu; tenta de novo devagar.
       if (ev.code === 4403) return;
@@ -378,6 +431,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     geracao++;
     const s = sock;
     sock = null;
+    vistaDoCanal = null;
     if (timerCanal) { window.clearTimeout(timerCanal); timerCanal = 0; }
     pararImagem();
     try { s?.close(1000); } catch { /* já fechado */ }
@@ -521,6 +575,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     else if (c === "recarregar") void operar("recarregar");
     else if (c === "ligar") void operar("ligar");
     else if (c === "retomar") void operar("retomar");
+    else if (c === "tentar_imagem") tentarImagem();
     else if (c === "reler") void o.api.navegador(o.agenteId).then((nova) => { r = nova; pintar(); o.aoMudar?.(nova); }).catch((e: unknown) => o.aoErro?.(e));
     else if (c === "teclado") { teclado.focus(); }
     else if (c === "aba" && controla()) {
@@ -659,7 +714,8 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     ligar(v) {
       if (visivel === v) return;
       visivel = v;
-      if (v) { tentativas = 0; ligarCanal(); } else desligarCanal();
+      // NOD-507: a tela que volta a aparecer espera o quadro de agora (o canal novo traz um), sem o da última vez.
+      if (v) { soltarQuadro(); semImagem = false; tentativas = 0; ligarCanal(); pintar(); } else { desligarCanal(); pararSemImagem(); }
     },
     assumir,
     devolver,
@@ -673,7 +729,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
       visivel = false;
       desligarCanal();
       ro?.disconnect();
-      for (const t of [timerAssumindo, timerDica, timerCarregou, timerTamanho, timerCruzar]) if (t) window.clearTimeout(t);
+      for (const t of [timerAssumindo, timerDica, timerCarregou, timerTamanho, timerCruzar, timerSemImagem]) if (t) window.clearTimeout(t);
       el.remove();
     },
   };
