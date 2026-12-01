@@ -111,6 +111,9 @@ const ISENCOES_DE_ACOES_NOVAS: Readonly<Record<string, string>> = {
   "workspace.entrar": "NOD-409",
   "workspace.trocar": "NOD-409",
   "workspace.desligar_link": "NOD-409",
+  // Sair pede um workspace onde a pessoa do fuzz não seja a única dona e um Pessoal para onde levar os bots; sem isso a
+  // ação só devolve 403 (último dono) ou 404. Na semente 775647035 (head 44e0a87a8 do PR #427) nenhum servidor passou disso.
+  "workspace.sair": "NOD-409",
   // A main vermelha em c7d6bfdd e 43ef0804 (sementes 3466588689 e 1139738628): a chave do cofre é semeada (`itens`), mas
   // nessas sementes o plano não sorteia o id dela para `cofre.remover_chave` e a rota só leva o id. Semear a chave de um
   // jeito que toda semente alcance é da NOD-409 (as entidades do fuzz), como as do quadro abaixo.
