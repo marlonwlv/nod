@@ -58,6 +58,21 @@ describe("ADR-200 · D8 no plano do turno", () => {
     expect(nomes(montarPlano(base))).toContain("buscar_conversas");
   });
 
+  it("QA do PR: nem as frentes abertas da dona nem os pedidos de colegas na fila do bot entram no prompt do Slack", () => {
+    const comTrabalho: EntradaPlano = {
+      ...base,
+      trabalhosAbertos: [{ id: "w1", titulo: "FRENTE-DA-DONA", estado: "fazendo", ultimoPasso: null }],
+      pedidosPendentes: [{ tarefaId: "d1", remetenteNome: "ColegaBot", pergunta: "PEDIDO-DE-COLEGA" }],
+    };
+    // A referência: fora do Slack, o turno da dona lista os dois.
+    const dono = montarPlano(comTrabalho);
+    expect(dono.promptSistema).toContain("FRENTE-DA-DONA");
+    expect(dono.promptSistema).toContain("PEDIDO-DE-COLEGA");
+    const slack = montarPlano({ ...comTrabalho, doSlack: true });
+    expect(slack.promptSistema).not.toContain("FRENTE-DA-DONA");
+    expect(slack.promptSistema).not.toContain("PEDIDO-DE-COLEGA");
+  });
+
   it("revisão: a web fica (o aviso promete pesquisar na web); arquivo, terminal e subagente não", () => {
     const slack = montarPlano({ ...base, doSlack: true, harness: "claude-cli" });
     expect(slack.nativas).toEqual(expect.arrayContaining(["WebSearch", "WebFetch"]));
