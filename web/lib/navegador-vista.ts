@@ -357,15 +357,23 @@ export type EstadoDaTela = "indisponivel" | "conectando" | "ligando" | "ao_vivo"
 /**
  * NOD-507 (01/12, o QR do WhatsApp que não aparecia): o quadro do stream não diz de que aba é, e a vista mostrava o último
  * que chegou (o feed do LinkedIn) com a aba "about:blank" do Chrome religado. A imagem vale para esta chave: o lugar, o
- * Chrome ligado ou não, a aba ativa (o id) e o pedido de ajuda ou de login aberto. Mudou a chave, o quadro sai e a vista
- * espera um novo (o servidor reabre o stream nessas horas). Navegar na mesma aba não muda a chave.
+ * Chrome ligado ou não e a aba ativa (o id). Mudou a chave, o quadro sai e a vista espera um novo (o servidor reabre o
+ * stream nessas horas). Navegar na mesma aba não muda a chave. O pedido conta à parte (`pedidoDaImagem`).
  */
-export function chaveDaImagem(v: Pick<VistaNavegador, "lugar" | "estado" | "abas" | "pedido"> | null): string {
+export function chaveDaImagem(v: Pick<VistaNavegador, "lugar" | "estado" | "abas"> | null): string {
   if (!v) return "";
   const ligado = v.estado === "ao_vivo" || v.estado === "terminou" || v.estado === "rede_fraca" || v.estado === "conectando";
   const ativa = v.abas.find((a) => a.ativa)?.id ?? "";
-  const pedido = v.pedido && (v.pedido.tipo === "ajuda" || v.pedido.tipo === "login") ? v.pedido.decisaoId : "";
-  return `${JSON.stringify(v.lugar)}|${ligado ? "ligado" : v.estado}|${ativa}|${pedido}`;
+  return `${JSON.stringify(v.lugar)}|${ligado ? "ligado" : v.estado}|${ativa}`;
+}
+
+/**
+ * NOD-507: o pedido de ajuda ou de login aberto ("" sem ele). Um pedido que ABRE tira o quadro (o painel abre com a imagem
+ * nova da aba do bot); o que FECHA não (revisão: a página parada depois do "Devolver" não manda outro quadro, e o servidor
+ * não reabre o stream aí).
+ */
+export function pedidoDaImagem(v: Pick<VistaNavegador, "pedido"> | null): string {
+  return v?.pedido && (v.pedido.tipo === "ajuda" || v.pedido.tipo === "login") ? v.pedido.decisaoId : "";
 }
 
 /** NOD-507: sem quadro por este tempo com o Chrome ligado, a vista diz que a imagem não chegou e oferece Tentar de novo. */

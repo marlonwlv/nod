@@ -641,6 +641,34 @@ describe("NOD-507: a imagem é da aba em que o bot está (o QR do WhatsApp que n
     expect(mostra(v.el)).toBeNull();
   });
 
+  it("o pedido fecha (a pessoa devolve) na página parada: o quadro fica; só um pedido que abre tira o quadro", () => {
+    const { v } = montar(resposta({ abas: [WHATSAPP] }));
+    const ajuda = (decisaoId: string) => vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId, motivo: "Escaneie o QR code", codigo: false } });
+    sockets[0]!.chega({ t: "vista", vista: ajuda("d1") });
+    sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [WHATSAPP] }) });
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+    expect(v.el.dataset.estado).not.toBe("conectando");
+    sockets[0]!.chega({ t: "vista", vista: ajuda("d2") });
+    expect(mostra(v.el)).toBeNull();
+  });
+
+  it("a releitura por REST que chega atrasada (o SSE, a resposta de uma operação) não tira o quadro novo do pedido (a)", () => {
+    const { v } = montar(resposta({ abas: [WHATSAPP] }));
+    const comPedido = vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d1", motivo: "Escaneie o QR code", codigo: false } });
+    sockets[0]!.chega({ t: "vista", vista: comPedido });
+    sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
+    // A resposta do GET lido antes do pedido chega depois dele e do quadro novo.
+    v.atualizar(resposta({ abas: [WHATSAPP] }));
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+    v.atualizar({ vista: comPedido, disponivel: true });
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+    // Sem o canal, a releitura é a fonte: a aba que mudou tira o quadro.
+    sockets[0]!.onclose?.({ code: 1006 });
+    v.atualizar(resposta({ abas: [{ ...WHATSAPP, ativa: false }, { ...LINKEDIN, id: "t3" }] }));
+    expect(mostra(v.el)).toBeNull();
+  });
+
   it("o painel que reabre espera o quadro de agora, sem o da última vez", () => {
     const { v } = montar();
     v.ligar(false);

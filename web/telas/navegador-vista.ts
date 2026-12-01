@@ -3,7 +3,7 @@ import type { Api } from "../lib/api.ts";
 import { movimentoReduzido } from "../lib/movimento.ts";
 import {
   aoNome, avisoDoPedido, botaoDoMouse, caixaNaVista, chaveDaBarra, chaveDaImagem, comArtigo, deNome, fraseMaiuscula, duracaoDoCursor, estadoDaPilula, estadoDaTela, htmlAvisoDoSite, htmlBarraDoNavegador, htmlEstadoDaTela,
-  htmlPilula, legendaDoPasso, MS_ASSUMINDO_VISIVEL, MS_DICA_ASSUMIR, MS_SEM_IMAGEM, modificadoresDe, pontoNoViewport, type EstadoDaTela, type EstadoPilula,
+  htmlPilula, legendaDoPasso, MS_ASSUMINDO_VISIVEL, MS_DICA_ASSUMIR, MS_SEM_IMAGEM, modificadoresDe, pedidoDaImagem, pontoNoViewport, type EstadoDaTela, type EstadoPilula,
 } from "../lib/navegador-vista.ts";
 import { pulsarHalo } from "./tela-cheia.ts";
 import { fonteDoLogin, htmlSeloDoLogin } from "../lib/navegador-cartoes.ts";
@@ -158,6 +158,14 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
   let tamanhoMandado = "";
   /** NOD-507: a chave da imagem (aba ativa, pedido, lugar, Chrome ligado) do quadro que está na tela. */
   let chaveImagem = "";
+  /** O último pedido (ajuda ou login) visto: só um pedido novo tira o quadro, o que fecha não. */
+  let pedidoImagem = "";
+  /**
+   * NOD-507 (revisão): a última vista que veio pelo canal ao vivo, na ordem dos quadros. Com ela, a releitura por REST (o
+   * SSE, a resposta de uma operação), que pode chegar depois de uma vista mais nova, não muda a chave e não tira o quadro
+   * novo. Sem o canal (null), a vista de agora vale.
+   */
+  let vistaDoCanal: VistaNavegador | null = null;
   let semImagem = false;
   let timerSemImagem = 0;
 
@@ -196,9 +204,11 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
    */
   function conferirImagem(): void {
     const v = vista();
-    const chave = chaveDaImagem(v);
-    if (chave !== chaveImagem) {
+    const chave = chaveDaImagem(vistaDoCanal ?? v);
+    const pedido = pedidoDaImagem(vistaDoCanal ?? v);
+    if (chave !== chaveImagem || (pedido && pedido !== pedidoImagem)) {
       chaveImagem = chave;
+      if (pedido) pedidoImagem = pedido;
       if (temQuadro) soltarQuadro();
       semImagem = false;
       pararSemImagem();
@@ -390,7 +400,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
         temQuadro = true;
         if (primeiro) { semImagem = false; pararSemImagem(); }
         if (canalCaiu || primeiro) { canalCaiu = false; pararImagem(); pintar(); }
-      } else if (m.t === "vista") mudouVista(m.vista);
+      } else if (m.t === "vista") { vistaDoCanal = m.vista; mudouVista(m.vista); }
       else if (m.t === "fim") {
         // Outra janela pegou a vista (ou o servidor vai desligar): a próxima tentativa religa quando esta voltar à frente.
         canalCaiu = m.motivo !== "outra_janela";
@@ -399,6 +409,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     s.onclose = (ev) => {
       if (minha !== geracao) return;
       sock = null;
+      vistaDoCanal = null;
       if (destruida || !visivel) return;
       // 4403: não é a dona (não tenta de novo). 4409: outra janela abriu; tenta de novo devagar.
       if (ev.code === 4403) return;
@@ -420,6 +431,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     geracao++;
     const s = sock;
     sock = null;
+    vistaDoCanal = null;
     if (timerCanal) { window.clearTimeout(timerCanal); timerCanal = 0; }
     pararImagem();
     try { s?.close(1000); } catch { /* já fechado */ }
