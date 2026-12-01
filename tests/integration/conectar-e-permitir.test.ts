@@ -69,6 +69,9 @@ describeIntegracao("conta a mais de um app pelo chat (NOD-505)", () => {
       if (!notion) throw new Error("conector");
       await repos.conectores.registrarSonda(notion.id, { ok: true, catalogo: leitura, agora: AGORA });
       await repos.conectores.habilitar(notion.id, true);
+      // Revisão do PR #422: a primeira conta conta como a rota do Marketplace conta, pela sessão do Composio.
+      await expect(pedir()).rejects.toMatchObject({ codigo: "estado_invalido" });
+      await repos.composio.salvarSessao({ toolkit: "notion", sessaoId: "trs_1", contaId: "ca_1", conectorId: notion.id });
 
       const pedido = await pedir();
       const pendentes = await repos.propostas.conexoesPendentes("notion--pessoal");

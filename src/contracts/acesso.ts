@@ -39,6 +39,7 @@ export type ResultadoPedirAcesso =
  */
 export type RecusaPedirAcesso = {
   estado: "recusado";
-  erro: "conector_desconhecido" | "capacidade_desconhecida";
+  /** `conta_a_mais_indisponivel` (NOD-505): a conta a mais nova (`gmail--pessoal`) sem a primeira conta do app, ou no limite. */
+  erro: "conector_desconhecido" | "capacidade_desconhecida" | "conta_a_mais_indisponivel";
   instrucao: string;
 };

@@ -22,7 +22,7 @@ async function cenario() {
     expect(banco.propostas.filter((p) => p.payload.kind === "acesso")).toHaveLength(0);
     expect(banco.decisoes.filter((d) => d.tipo === "acesso")).toHaveLength(0);
   };
-  return { deps, args, semEfeito };
+  return { deps, banco, args, semEfeito };
 }
 
 it("slug que não existe: recusa conector_desconhecido citando o slug, sem card", async () => {
@@ -62,4 +62,30 @@ it("pedido válido segue o caminho de sempre; quem chama pedirAcesso direto aind
   const ok = await pedirAcessoDoBot(c.deps, c.args("gmail", []));
   expect(ok.data).toMatchObject({ estado: "aguardando_pessoa" });
   await expect(pedirAcesso(c.deps, c.args("qa-slug-inexistente", []))).rejects.toMatchObject({ codigo: "entrada_invalida" });
+});
+
+/**
+ * NOD-505 (revisão independente do PR #422): "mais um login do Gmail" pelo chat. O bot chama pelo pedirAcessoDoBot, e a
+ * recusa acionável dizia que gmail--pessoal "não existe" antes de o caso de uso ver a conta a mais. A primeira conta
+ * ausente e o limite de contas voltam como recusa que o bot lê (o 400 genérico só ia ao log).
+ */
+it("conta a mais nova (gmail--pessoal): o caminho do bot abre o card de Conectar dela; sem a primeira conta ou no limite, recusa legível", async () => {
+  const c = await cenario();
+  const semPrimeira = await pedirAcessoDoBot(c.deps, c.args("gmail--pessoal", []));
+  expect(semPrimeira.data).toMatchObject({ estado: "recusado", erro: "conta_a_mais_indisponivel" });
+  expect("instrucao" in semPrimeira.data && semPrimeira.data.instrucao).toMatch(/primeira conta do gmail/i);
+  c.semEfeito();
+
+  await c.deps.repos.composio.salvarSessao({ toolkit: "gmail", sessaoId: "s0", contaId: "c0", conectorId: "k0" });
+  const ok = await pedirAcessoDoBot(c.deps, c.args("gmail--pessoal", []));
+  expect(ok.data).toMatchObject({ estado: "aguardando_pessoa" });
+  const propostas = c.banco.propostas.filter((p) => p.payload.kind === "acesso");
+  expect(propostas.map((p) => p.payload)).toEqual([expect.objectContaining({ conector: "gmail--pessoal", conectar: true })]);
+
+  for (const conta of ["a", "b", "c", "d"]) await c.deps.repos.composio.salvarSessao({ toolkit: "gmail", conta, sessaoId: `s-${conta}`, contaId: `c-${conta}`, conectorId: `k-${conta}` });
+  const limite = await pedirAcessoDoBot(c.deps, c.args("gmail--trabalho", []));
+  expect(limite.data).toMatchObject({ estado: "recusado", erro: "conta_a_mais_indisponivel" });
+  expect("instrucao" in limite.data && limite.data.instrucao).toMatch(/limite de 5 contas/);
+  // A que já tem sessão (reconectar uma das cinco) não conta duas vezes.
+  expect((await pedirAcessoDoBot(c.deps, c.args("gmail--a", []))).data).toMatchObject({ estado: "aguardando_pessoa" });
 });

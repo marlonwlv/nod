@@ -8,6 +8,7 @@ import type { CasoNod, ContextoFerramenta, SaidaCasoDeUso } from "../contracts/s
 import type { ArgsPedirAcesso } from "../contracts/ferramentas-nod.ts";
 import { APPS_MARKETPLACE } from "../contracts/marketplace.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
+import { LIMITE_CONTAS_POR_APP } from "../domain/contas-do-app.ts";
 import { SLUG_GITHUB } from "../contracts/github.ts";
 import { capacidadesDoNivel } from "../domain/grupos-de-acesso.ts";
 import { contaNovaDoMarketplace, normalizarPedidoAcesso } from "../domain/pedido-acesso.ts";
@@ -102,11 +103,7 @@ export const pedirAcesso = async (deps: Deps, input: ContextoFerramenta & ArgsPe
     }
   }
   const pedido = normalizarPedidoAcesso({ pedido: entrada, conector, emRotina: false, declaradas: [] });
-  // NOD-505: a conta a mais nova só nasce depois da primeira (a rota do Marketplace recusa antes); o bot ouve o porquê.
-  const nova = conector ? null : contaNovaDoMarketplace(input.conector);
-  if (nova && !(await deps.repos.conectores.buscarPorSlug(nova.app))?.habilitado) {
-    throw new ErroDeDominio("estado_invalido", { cause: `conecte primeiro a primeira conta do app (conector ${nova.app}); a conta a mais vem depois` });
-  }
+  await exigirContaNovaPossivel(deps, input.conector, conector);
   const rotina = ligacao?.rotina ?? null;
   const autoria = autoriaDoAgente(deps.escopo, input.agenteId);
   if (rotina) {
@@ -197,6 +194,7 @@ async function pedirAcessoParaBot(deps: Deps, input: ContextoFerramenta & ArgsPe
     }
   }
   const pedido = normalizarPedidoAcesso({ pedido: entrada, conector, emRotina: false, declaradas: [] });
+  await exigirContaNovaPossivel(deps, input.conector, conector);
   const autoria = autoriaDoAgente(deps.escopo, input.agenteId);
   const payload: PayloadPropostaAcesso = {
     kind: "acesso",
@@ -220,6 +218,31 @@ async function pedirAcessoParaBot(deps: Deps, input: ContextoFerramenta & ArgsPe
   return { data: aguardandoPessoa(aberto.proposta.id), events: aberto.events };
 }
 
+/**
+ * NOD-505: a conta a mais nova (`gmail--pessoal`) só vira card de Conectar se a rota do Marketplace (POST
+ * /marketplace/<app>--<nome>/conectar, ADR-196) a aceitaria: a primeira conta do app conectada e abaixo de
+ * LIMITE_CONTAS_POR_APP, contadas como a rota conta (as sessões do Composio da pessoa). Sem isto o card nascia com um
+ * Conectar que só dava erro. A rota confere de novo (é ela que trava a corrida). null = pode seguir.
+ */
+async function recusaDaContaNova(deps: Deps, slug: string, conector: Pick<Conector, "slug"> | null): Promise<RecusaPedirAcesso | null> {
+  const nova = conector ? null : contaNovaDoMarketplace(slug);
+  if (!nova) return null;
+  const sessoes = await deps.repos.composio.sessoesDoApp(nova.app);
+  if (!sessoes.some((s) => !s.conta)) {
+    return { estado: "recusado", erro: "conta_a_mais_indisponivel", instrucao: `A primeira conta do ${nova.app} ainda não está conectada: a conta a mais vem depois dela. Peça a primeira com pedir_acesso conector="${nova.app}". Nada foi pedido.` };
+  }
+  if (sessoes.filter((s) => s.conta !== nova.conta).length + 1 > LIMITE_CONTAS_POR_APP) {
+    return { estado: "recusado", erro: "conta_a_mais_indisponivel", instrucao: `O ${nova.app} já chegou ao limite de ${LIMITE_CONTAS_POR_APP} contas. Para outra, a pessoa remove uma em Apps › ${nova.app}. Nada foi pedido.` };
+  }
+  return null;
+}
+
+/** Quem chama pedirAcesso direto (e o para_bot) recebe o ErroDeDominio; o bot recebe a recusa (pedirAcessoDoBot). */
+async function exigirContaNovaPossivel(deps: Deps, slug: string, conector: Pick<Conector, "slug"> | null): Promise<void> {
+  const recusa = await recusaDaContaNova(deps, slug, conector);
+  if (recusa) throw new ErroDeDominio("estado_invalido", { cause: recusa.instrucao });
+}
+
 /** Corta um texto vindo do modelo para citar na instrução, sem partir emoji (por code point). */
 function citar(texto: string): string {
   const cps = [...texto];
@@ -234,7 +257,8 @@ function citar(texto: string): string {
 export function recusaAcionavel(input: Pick<ArgsPedirAcesso, "conector" | "capacidades">, conector: Pick<Conector, "catalogo"> | null): RecusaPedirAcesso | null {
   if (input.conector === SLUG_GITHUB || input.conector === SLUG_MAC) return null;
   if (!conector) {
-    if (APPS_MARKETPLACE.some((app) => app.slug === input.conector)) return null;
+    // NOD-505: a conta a mais que ainda não existe (gmail--pessoal) segue: recusaDaContaNova confere a primeira e o limite.
+    if (APPS_MARKETPLACE.some((app) => app.slug === input.conector) || contaNovaDoMarketplace(input.conector)) return null;
     return { estado: "recusado", erro: "conector_desconhecido", instrucao: `O conector "${citar(input.conector)}" não existe. Use um slug da lista de apps que você pode pedir. Nada foi pedido.` };
   }
   const nomes = new Set(conector.catalogo.map((c) => c.nome));
@@ -246,7 +270,8 @@ export function recusaAcionavel(input: Pick<ArgsPedirAcesso, "conector" | "capac
 
 /** O pedir_acesso que o bot chama (compor.ts): a recusa acionável antes, o caso de uso de sempre depois. */
 export const pedirAcessoDoBot: CasoNod<Deps, "pedir_acesso"> = async (deps, input) => {
-  const recusa = recusaAcionavel(input, await deps.repos.conectores.buscarPorSlug(input.conector));
+  const conector = await deps.repos.conectores.buscarPorSlug(input.conector);
+  const recusa = recusaAcionavel(input, conector) ?? (await recusaDaContaNova(deps, input.conector, conector));
   if (recusa) return { data: recusa, events: [] };
   return pedirAcesso(deps, input);
 };
