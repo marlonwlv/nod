@@ -46,6 +46,11 @@ describeIntegracao("XUM-11: trilha.capacidadesUsadas", () => {
   it("a consulta usa o índice parcial das decisões (0128): o predicado implica o do índice", async () => {
     await withRollback(MARLON, async (trx) => {
       const vera = await agenteComConversa(trx, MARLON, { nome: "Vera" });
+      // Com a trilha vazia (a CI parte de um banco novo) as estimativas empatam em 1 linha e o planejador pode ficar com a
+      // trilha_pkey (tenant_id, id). Linhas fora do predicado do índice parcial (chamadas do próprio nod pela regra legada,
+      // o grosso da trilha real) crescem só a pkey: o índice parcial passa a ser o mais barato em qualquer banco.
+      await trx`insert into trilha (owner_id, agente_id, ferramenta, kind, regra, regra_versao)
+        select ${MARLON.pessoaId}, ${vera.agenteId}, 'lembrar', 'tool_call', 'regra:chamar_ferramenta', 1 from generate_series(1, 3000)`;
       await trx`set local enable_seqscan = off`;
       const plano = await trx.unsafe(`explain select conector_id, ferramenta, count(*) from trilha where tenant_id = '${MARLON.tenantId}' and owner_id = '${MARLON.pessoaId}' and agente_id = '${vera.agenteId}' and em >= now() - interval '30 days' and kind in ('tool_call', 'negacao', 'cartao') and (conector_id is not null or regra <> 'regra:chamar_ferramenta') and coalesce(motivo, '') not in ('plano_ausente', 'alcance_insuficiente', 'conector_indisponivel', 'timeout_transporte', 'falha_tecnica') and kind = 'tool_call' and conector_id is not null group by 1, 2`);
       expect(JSON.stringify(plano)).toContain("trilha_decisoes_por_agente");

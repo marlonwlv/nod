@@ -311,8 +311,14 @@ descrever("nod: comportamentos (app inteiro, Chrome real)", () => {
     await avaliar(cdp, `(() => { const i = document.querySelector("#timeline input[data-cr-regra-texto]"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "Pode gravar notas do teste no Gravador"); i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await clicar('#timeline [data-act="decidir-aprovacao-com-regra"]');
     await ateGravar("regra-1");
-    const ajustes = await srv.json<{ regras: { doBot: { id: string; lista: string; texto: string; origem: string }[] } }>("GET", `aprovacoes/ajustes?agente=${bot.id}`);
-    const salva = ajustes.regras.doBot.find((r) => r.lista === "permitir");
+    // A tela salva a regra depois que a decisão volta, e o app pode gravar antes disso: espera a regra em vez de ler uma vez
+    // (lida logo após o gravar, a corrida reprovava conforme a ordem, também na main com o teste sozinho).
+    type Regras = { regras: { doBot: { id: string; lista: string; texto: string; origem: string }[] } };
+    let salva: Regras["regras"]["doBot"][number] | undefined;
+    for (let t = 0; t < 10_000 && !salva; t += 150) {
+      salva = (await srv.json<Regras>("GET", `aprovacoes/ajustes?agente=${bot.id}`)).regras.doBot.find((r) => r.lista === "permitir");
+      if (!salva) await espera(150);
+    }
     expect(salva).toMatchObject({ texto: "Pode gravar notas do teste no Gravador", origem: "sugestao" });
 
     // (b) A próxima, liberada pela regra P1: a linha "Aprovado pela sua regra · <regra> · Editar", sem cartão.
