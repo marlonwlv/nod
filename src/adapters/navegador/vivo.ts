@@ -209,6 +209,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
         bot.fonte = null;
         if (temChromeVivo(o.portao.vistaDe(bot.escopo, bot.agenteId).estado)) agendarReabrir(bot);
       });
+      if (o.portao.vistaDe(bot.escopo, bot.agenteId).lugar.tipo !== "nod") void quadroDoPrint(bot);
     } catch (e) {
       log("aviso", "navegador_vivo_stream_falhou", { agente_id: bot.agenteId, erro: e instanceof Error ? e.name : "desconhecido" });
       agendarReabrir(bot);
@@ -220,9 +221,9 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
   /**
    * NOD-507 (revisão): na máquina da pessoa, o app até a rc.16 liga o stream local antes de abrir o WebSocket com o servidor
    * e perde o quadro que o agent-browser manda ao conectar; numa página parada (o QR do WhatsApp) não vem outro, e a web,
-   * que soltou o quadro velho, ficava sem imagem. O print da aba de agora (a operação `print`, que o app já atende) vira o
-   * quadro, só se nenhum quadro do stream chegou nesse meio e a aba ativa não mudou (um quadro mais novo ou de outra aba
-   * não é coberto por ele).
+   * que soltou o quadro velho (painel aberto de novo, aba trocada, pedido aberto), ficava sem imagem. A cada fonte aberta,
+   * o print da aba de agora (a operação `print`, que o app já atende) vira o quadro, só se nenhum quadro do stream chegou
+   * nesse meio e a aba ativa não mudou (um quadro mais novo ou de outra aba não é coberto por ele).
    */
   async function quadroDoPrint(bot: Bot): Promise<void> {
     if (!o.portao.quadroAgora) return;
@@ -319,7 +320,6 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       if (!bot?.espectadores.length) return;
       fecharStream(bot);
       void garantirStream(bot);
-      if (o.portao.vistaDe(escopo, agenteId).lugar.tipo !== "nod") void quadroDoPrint(bot);
     },
     /** O servidor vai desligar: cada espectador recebe o `fim` e o stream fecha. */
     fechar(): void {

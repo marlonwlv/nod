@@ -346,7 +346,7 @@ describe("NOD-507: renovar (o quadro novo da aba de agora)", () => {
     vivo.fechar();
   });
 
-  it("no Mac, o app de hoje perde o quadro que o stream manda ao conectar: o print da aba de agora vira o quadro, se nenhum chegou antes", async () => {
+  it("no Mac, o app de hoje perde o quadro que o stream manda ao conectar: a cada fonte aberta, o print da aba de agora vira o quadro, se nenhum chegou antes", async () => {
     const vista = vistaBase({ lugar: { tipo: "mac", nome: "seu Mac" }, controle: "pessoa", abas: [{ id: "t2", titulo: "WhatsApp", url: "https://web.whatsapp.com/", ativa: true, carregando: false, inseguro: false }] });
     const prints: ((q: { jpeg: string; w: number; h: number } | null) => void)[] = [];
     const portao: PortaoDoVivo = {
@@ -361,21 +361,23 @@ describe("NOD-507: renovar (o quadro novo da aba de agora)", () => {
     const web: Record<string, unknown>[] = [];
     vivo.web(ESCOPO, BOT, { enviarJson: (m) => web.push(m as Record<string, unknown>), fechar: () => {}, aoMensagem: () => {}, aoFechar: () => {}, pendente: () => 0 });
     const esperar = async (fn: () => boolean) => { for (let i = 0; i < 200 && !fn(); i++) await new Promise((r) => setTimeout(r, 5)); };
-    await esperar(() => fontes.length === 1);
-    expect(prints).toHaveLength(0);
+    // O painel abre (ou reabre) numa página parada: o print da aba de agora é o primeiro quadro.
+    await esperar(() => fontes.length === 1 && prints.length === 1);
+    prints[0]!({ jpeg: "/9j/QUJD", w: 1280, h: 720 });
+    await esperar(() => web.some((m) => m.t === "quadro"));
     // O pedido de ajuda: o stream reabre, nenhum quadro vem (a página do QR está parada) e o print chega.
     vivo.renovar(ESCOPO, BOT);
-    await esperar(() => fontes.length === 2 && prints.length === 1);
-    prints[0]!({ jpeg: "/9j/UVI=", w: 1280, h: 720 });
-    await esperar(() => web.some((m) => m.t === "quadro"));
-    expect(web.filter((m) => m.t === "quadro")).toMatchObject([{ jpeg: "/9j/UVI=", w: 1280, h: 720 }]);
+    await esperar(() => fontes.length === 2 && prints.length === 2);
+    prints[1]!({ jpeg: "/9j/UVI=", w: 1280, h: 720 });
+    await esperar(() => web.filter((m) => m.t === "quadro").length === 2);
+    expect(web.filter((m) => m.t === "quadro")).toMatchObject([{ jpeg: "/9j/QUJD" }, { jpeg: "/9j/UVI=", w: 1280, h: 720 }]);
     // De novo, mas o stream manda um quadro antes de o print voltar: o print (mais velho) não cobre o quadro do stream.
     vivo.renovar(ESCOPO, BOT);
-    await esperar(() => fontes.length === 3 && prints.length === 2);
+    await esperar(() => fontes.length === 3 && prints.length === 3);
     fontes[2]!(JSON.stringify({ type: "frame", data: JPEG, metadata: { deviceWidth: 1280, deviceHeight: 720 } }));
-    prints[1]!({ jpeg: "/9j/VkVMSE8=", w: 1280, h: 720 });
+    prints[2]!({ jpeg: "/9j/VkVMSE8=", w: 1280, h: 720 });
     await new Promise((r) => setTimeout(r, 20));
-    expect(web.filter((m) => m.t === "quadro").map((m) => m.jpeg)).toEqual(["/9j/UVI=", JPEG]);
+    expect(web.filter((m) => m.t === "quadro").map((m) => m.jpeg)).toEqual(["/9j/QUJD", "/9j/UVI=", JPEG]);
     vivo.fechar();
   });
 
