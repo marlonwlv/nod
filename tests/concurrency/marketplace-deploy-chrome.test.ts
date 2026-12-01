@@ -19,8 +19,11 @@ import { limparPessoaE2E } from "./limpeza-e2e.ts";
  * depois do deploy de 26/11). Antes: o toast "Algo deu errado nesta tela" e o Marketplace não abria. Agora: a web vê o
  * index.html novo, recarrega uma vez e o Marketplace abre sozinho, sem o toast.
  *
- * O deploy é simulado pelo CDP (Fetch): o pedaço do modal responde 404 uma vez, e a sonda do index.html (o `fetch("/")`
- * da web, que o Chrome marca como XHR) recebe o index com outro script principal. A navegação de verdade (a recarga) recebe o index de sempre.
+ * O deploy é simulado pelo CDP (Fetch): o pedaço do modal responde 404 até a próxima navegação da página (como em
+ * produção, o arquivo antigo não volta; e o Vite pede o mesmo pedaço duas vezes, pelo `<link rel=modulepreload>` e pelo
+ * `import()`, em ordem que varia: um 404 só, o preload podia levá-lo e o `import()` passar). A sonda do index.html (o
+ * `fetch("/")` da web) recebe o index com outro script principal. A navegação de verdade (a recarga) recebe o index de
+ * sempre e traz o pedaço de volta.
  * Sem a web montada (npx vite build) ou sem Chrome, pula, como os outros e2e de Chrome.
  */
 
@@ -47,8 +50,12 @@ descrever("botão de apps depois de um deploy (Chrome real)", () => {
   const agentes: string[] = [];
   const conversas: string[] = [];
   let pedaco = "";
-  /** Quantas vezes o pedaço ainda responde 404 e se a sonda do index recebe a versão "nova". */
-  const deploy = { falhasDoPedaco: 0, indexNovo: false, sondas: 0, pedidosDoPedaco: 0 };
+  /**
+   * `pedacoSumiu`: o pedaço responde 404 até a próxima navegação da página (a recarga); `indexNovo`: a sonda do index
+   * recebe a versão "nova". Os contadores são zerados a cada teste (o retry do CI repete o teste no mesmo Chrome).
+   */
+  const deploy = { pedacoSumiu: false, indexNovo: false, sondas: 0, pedidos404: 0, pedidosOk: 0, navegacoes: 0 };
+  const zerar = () => Object.assign(deploy, { pedacoSumiu: false, indexNovo: false, sondas: 0, pedidos404: 0, pedidosOk: 0, navegacoes: 0 });
 
   beforeAll(async () => {
     pedaco = pedacoDoMarketplace();
@@ -67,17 +74,24 @@ descrever("botão de apps depois de um deploy (Chrome real)", () => {
     await cdp.enviar("Network.setCookie", { name: "nod_sessao", value: cookieDeSessao(srv.pessoa.cookie), domain: u.hostname, path: "/" });
     // O pedido que a recarga cancelou some antes da resposta ("Invalid InterceptionId"): não é falha do teste.
     const responder = (metodo: string, params: Record<string, unknown>) => { cdp.enviar(metodo, params).catch(() => undefined); };
+    // A página navegou (a recarga, na URL em que estava, como a da conversa): a versão "nova" está no ar e o pedaço volta
+    // a existir. O pedido do documento sai antes de qualquer pedido do pedaço na página nova.
+    cdp.ouvir("Network.requestWillBeSent", (p) => {
+      if (p.type !== "Document") return;
+      deploy.navegacoes++;
+      deploy.pedacoSumiu = false;
+    });
     cdp.ouvir("Fetch.requestPaused", (p) => {
       const requestId = p.requestId as string;
       const url = new URL((p.request as { url: string }).url);
       const tipo = p.resourceType as string;
       if (url.pathname === `/assets/${pedaco}`) {
-        deploy.pedidosDoPedaco++;
-        if (deploy.falhasDoPedaco > 0) {
-          deploy.falhasDoPedaco--;
+        if (deploy.pedacoSumiu) {
+          deploy.pedidos404++;
           responder("Fetch.fulfillRequest", { requestId, responseCode: 404, body: Buffer.from("").toString("base64") });
           return;
         }
+        deploy.pedidosOk++;
       } else if (url.pathname === "/" && tipo !== "Document" && deploy.indexNovo) {
         deploy.sondas++;
         const html = readFileSync(join(WEB, "index.html"), "utf8").replace(/(<script\b[^>]*type="module"[^>]*src=")\/assets\/index-[^"]+\.js"/, "$1/assets/index-DEPLOYNOVO.js\"");
@@ -116,6 +130,7 @@ descrever("botão de apps depois de um deploy (Chrome real)", () => {
   }
 
   it("página de antes do deploy: o botão de apps recarrega uma vez e abre o Marketplace, sem o toast", async () => {
+    zerar();
     await abrirApp();
     // A conversa aberta antes do clique é a que fica aberta depois da recarga.
     const r = await srv.json<{ agente: Agente; conversa: Conversa }>("POST", "agentes", { dono: "pessoa", nome: "Bot do Deploy", descricao: "Fica aberto" });
@@ -129,13 +144,17 @@ descrever("botão de apps depois de um deploy (Chrome real)", () => {
     await ate(naConversa, "a conversa do Bot do Deploy");
     await avaliar(cdp, `(window.__antesDoDeploy = true)`);
     // O deploy: o pedaço do modal some do servidor (404) e o index.html aponta para outro script principal.
-    deploy.falhasDoPedaco = 1;
+    deploy.navegacoes = 0;
+    deploy.pedacoSumiu = true;
     deploy.indexNovo = true;
     await clicarNoBotao();
     await ate(marketplaceAberto, "o Marketplace aberto depois da recarga", 20_000);
     expect(await avaliar<boolean>(cdp, `window.__antesDoDeploy === true`)).toBe(false);
+    // Uma sonda e uma recarga só (nada de laço); o pedaço deu 404 antes e veio depois.
     expect(deploy.sondas).toBe(1);
-    expect(deploy.pedidosDoPedaco).toBe(2);
+    expect(deploy.navegacoes).toBe(1);
+    expect(deploy.pedidos404).toBeGreaterThanOrEqual(1);
+    expect(deploy.pedidosOk).toBeGreaterThanOrEqual(1);
     expect(await toast()).toBe(false);
     expect(await avaliar<boolean>(cdp, naConversa)).toBe(true);
     // O Marketplace aberto é o de sempre: a busca dos apps à vista.
@@ -143,13 +162,16 @@ descrever("botão de apps depois de um deploy (Chrome real)", () => {
   }, 90_000);
 
   it("sem deploy (o mesmo index no servidor), uma falha do pedaço mostra o erro e não recarrega em laço", async () => {
-    deploy.indexNovo = false;
+    zerar();
     await abrirApp();
     // Sem a hora da recarga do teste anterior: aqui quem segura é o "mesmo index".
     await avaliar(cdp, `(sessionStorage.clear(), window.__semDeploy = true)`);
-    deploy.falhasDoPedaco = 1;
+    deploy.navegacoes = 0;
+    deploy.pedacoSumiu = true;
     await clicarNoBotao();
     await ate(`document.body.innerText.includes(${JSON.stringify(FRASE)})`, "o erro de sempre");
     expect(await avaliar<boolean>(cdp, `window.__semDeploy === true`)).toBe(true);
+    expect(deploy.navegacoes).toBe(0);
+    deploy.pedacoSumiu = false;
   }, 60_000);
 });
