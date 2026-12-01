@@ -440,3 +440,16 @@ describe("abas: o stream acompanha a aba nova (QA do navegador no Windows, 2026-
     expect(recebidos.map((r) => r.args[1])).toEqual(["close", "--session"]);
   });
 });
+
+describe("NOD-507: abrir com nova_aba seleciona de novo a aba ativa (como o abaNova)", () => {
+  it("tab new → tab → tab t2; sem nova_aba, só o open", async () => {
+    const lista = () => ({ codigo: 0, saida: ok({ tabs: [{ tabId: "t1", title: "LinkedIn", url: "https://www.linkedin.com/feed/", active: false }, { tabId: "t2", title: "WhatsApp", url: "https://web.whatsapp.com/", active: true }] }) });
+    respostas.push(() => ({ codigo: 0, saida: ok({ url: "https://web.whatsapp.com/", title: "WhatsApp" }) }), lista, () => ({ codigo: 0, saida: ok({}) }));
+    expect(await motor().abrir(s, "https://web.whatsapp.com/", true)).toEqual({ url: "https://web.whatsapp.com/", titulo: "WhatsApp" });
+    expect(recebidos.map((r) => r.args.slice(0, 3))).toEqual([["tab", "new", "https://web.whatsapp.com/"], ["tab", "--session", nomeDaSessao(A)], ["tab", "t2", "--session"]]);
+    recebidos = [];
+    respostas.push(() => ({ codigo: 0, saida: ok({ url: "https://example.com/", title: "Example" }) }));
+    await motor().abrir(s, "https://example.com/");
+    expect(recebidos.map((r) => r.args[0])).toEqual(["open"]);
+  });
+});

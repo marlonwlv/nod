@@ -287,6 +287,17 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       if (temChromeVivo(vista.estado)) void garantirStream(bot);
       else fecharStream(bot);
     },
+    /**
+     * NOD-507: um quadro novo da aba de agora. medido em 2026-12-01 (agent-browser 0.43.0): o stream manda `status`, `tabs`
+     * e o quadro da página atual a quem conecta, mas não manda nada numa página parada (o QR do WhatsApp) quando a aba é
+     * selecionada de novo. Reabre a fonte (no Mac, um `assistir` novo); ninguém assistindo, nada.
+     */
+    renovar(escopo: Escopo, agenteId: string): void {
+      const bot = bots.get(chave(escopo, agenteId));
+      if (!bot?.espectadores.length) return;
+      fecharStream(bot);
+      void garantirStream(bot);
+    },
     /** O servidor vai desligar: cada espectador recebe o `fim` e o stream fecha. */
     fechar(): void {
       for (const bot of [...bots.values()]) {

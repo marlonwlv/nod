@@ -281,3 +281,43 @@ describe("a vista de um bot que roda na máquina da pessoa (lugar mac/maquina)",
     vivo.fechar();
   });
 });
+
+describe("NOD-507: renovar (o quadro novo da aba de agora)", () => {
+  it("com alguém assistindo, reabre o stream local e o quadro que o agent-browser manda ao conectar chega à web", async () => {
+    const { ab, vivo, host } = await montar();
+    const web = await abrirWeb(host);
+    await ate(() => ab.abertas() === 1 && web.msgs.length === 1);
+    vivo.renovar(ESCOPO, BOT);
+    await ate(() => ab.urls.length === 2 && ab.abertas() === 1);
+    ab.mandar({ type: "frame", data: JPEG, metadata: { deviceWidth: 1280, deviceHeight: 720 } });
+    await ate(() => quadros(web).length === 1);
+    web.ws.close();
+  });
+
+  it("ninguém assistindo, de outra pessoa ou de outro bot: nada abre", async () => {
+    const { ab, vivo } = await montar();
+    vivo.renovar(ESCOPO, BOT);
+    vivo.renovar({ ...ESCOPO, pessoaId: OUTRO }, BOT);
+    vivo.renovar(ESCOPO, OUTRO);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ab.urls).toHaveLength(0);
+  });
+
+  it("no Mac, a fonte da máquina fecha e um `assistir` novo abre (o app manda o quadro de agora ao conectar)", async () => {
+    const vista = vistaBase({ lugar: { tipo: "mac", nome: "seu Mac" }, controle: "pessoa" });
+    const portao: PortaoDoVivo = { conferirDona: async () => {}, vistaDe: () => vista, portaDoStream: async () => null, doStream: () => {}, antesDaEntrada: async () => {} };
+    let aberturas = 0;
+    let fechadas = 0;
+    const vivo = criarVivoNavegador({
+      portao, intervaloQuadroMs: 0, reabrirMs: 20,
+      maquina: { abrir: async () => { aberturas++; return { stream: { enviar: () => {}, fechar: () => { fechadas++; }, aoMensagem: () => {}, aoFechar: () => {} }, relay: async () => true }; } },
+    });
+    vivo.web(ESCOPO, BOT, { enviarJson: () => {}, fechar: () => {}, aoMensagem: () => {}, aoFechar: () => {}, pendente: () => 0 });
+    const esperar = async (fn: () => boolean) => { for (let i = 0; i < 200 && !fn(); i++) await new Promise((r) => setTimeout(r, 5)); };
+    await esperar(() => aberturas === 1);
+    vivo.renovar(ESCOPO, BOT);
+    await esperar(() => aberturas === 2);
+    expect({ aberturas, fechadas }).toEqual({ aberturas: 2, fechadas: 1 });
+    vivo.fechar();
+  });
+});
