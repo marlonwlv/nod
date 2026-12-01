@@ -311,7 +311,7 @@ function htmlDaEtapa(e: Etapa, v: { ocupado: boolean; google: boolean; agora: nu
       const titulo = v.email ? `Você já está na sua conta como ${v.email}` : "Você já está na sua conta do nod";
       return cartao(
         titulo,
-        `<p class="cc-texto">Para conectar outra conta de um app, como o Gmail, abra o app no Marketplace e toque em Adicionar outra conta.</p>
+        `<p class="cc-texto">Para conectar outra conta de um app, como o Gmail, peça ao bot ou abra o app no Marketplace e toque em Adicionar outra conta.</p>
         <div class="cc-acoes">${bt("conta-trocar", "Trocar de conta", { ocupado: o })}${bt("conta-sair", "Sair", { classe: "cc-link", ocupado: o })}${bt("conta-fechar", "Fechar", { classe: "cc-link", ocupado: o })}</div>`,
         v.email ? `Conta no nod: ${v.email}` : "Conta no nod",
       );

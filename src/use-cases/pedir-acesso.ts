@@ -10,7 +10,7 @@ import { APPS_MARKETPLACE } from "../contracts/marketplace.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
 import { SLUG_GITHUB } from "../contracts/github.ts";
 import { capacidadesDoNivel } from "../domain/grupos-de-acesso.ts";
-import { normalizarPedidoAcesso } from "../domain/pedido-acesso.ts";
+import { contaNovaDoMarketplace, normalizarPedidoAcesso } from "../domain/pedido-acesso.ts";
 import { acaoArriscadaNoApp } from "../domain/aprovacao-permanente.ts";
 import { rotinaDoTurno } from "./apoio-l7.ts";
 import { evento } from "./autoria-evento.ts";
@@ -102,6 +102,11 @@ export const pedirAcesso = async (deps: Deps, input: ContextoFerramenta & ArgsPe
     }
   }
   const pedido = normalizarPedidoAcesso({ pedido: entrada, conector, emRotina: false, declaradas: [] });
+  // NOD-505: a conta a mais nova só nasce depois da primeira (a rota do Marketplace recusa antes); o bot ouve o porquê.
+  const nova = conector ? null : contaNovaDoMarketplace(input.conector);
+  if (nova && !(await deps.repos.conectores.buscarPorSlug(nova.app))?.habilitado) {
+    throw new ErroDeDominio("estado_invalido", { cause: `conecte primeiro a primeira conta do app (conector ${nova.app}); a conta a mais vem depois` });
+  }
   const rotina = ligacao?.rotina ?? null;
   const autoria = autoriaDoAgente(deps.escopo, input.agenteId);
   if (rotina) {

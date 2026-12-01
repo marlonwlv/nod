@@ -48,3 +48,42 @@ describeIntegracao("conectar e permitir no mesmo lugar (ADR-049)", () => {
     });
   });
 });
+
+/**
+ * NOD-505 (pedido do Marlon, 01/12): "conectar uma segunda conta do Notion" pelo chat. A Ada dizia que só dava pela tela,
+ * porque o pedir_acesso recusava notion--pessoal antes de a conta existir. Agora ele abre o card de Conectar da conta a
+ * mais (o mesmo login de Adicionar outra conta, ADR-196) e, com o login feito, o card vira o de permitir dela.
+ */
+describeIntegracao("conta a mais de um app pelo chat (NOD-505)", () => {
+  it("sem a primeira conta: recusa com o porquê; com ela: card de Conectar da conta nova, que vira o de permitir no login", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const { agenteId, conversaId } = await agenteComConversa(trx, MARLON, { nome: "Ada" });
+      const { deps, repos } = depsSobre(trx, MARLON, { agora: () => AGORA });
+      const turno = await repos.turnos.enfileirar({ executor: "catcher", conversaId, agenteId, origem: "conversa", prazoEm: AGORA + 60_000, profundidade: 0, entradaTexto: "conecta minha segunda conta do Notion", entradaConfianca: "confiavel", modelo: "m" });
+      if (!turno) throw new Error("turno");
+      const pedir = () => pedirAcesso(deps, { agenteId, conversaId, turnoId: turno.id, conector: "notion--pessoal", capacidades: [], nivel: "leitura", nao_pedido: [], para: "Ler as páginas do Notion pessoal" });
+      await expect(pedir()).rejects.toMatchObject({ codigo: "estado_invalido" });
+
+      const leitura = [cap("NOTION_SEARCH", true), cap("NOTION_CREATE_PAGE", false)];
+      const notion = await repos.conectores.criar({ nome: "Notion", slug: "notion", transporte: "http", url: "https://example.com/mcp", declaracao: "nao-toca" });
+      if (!notion) throw new Error("conector");
+      await repos.conectores.registrarSonda(notion.id, { ok: true, catalogo: leitura, agora: AGORA });
+      await repos.conectores.habilitar(notion.id, true);
+
+      const pedido = await pedir();
+      const pendentes = await repos.propostas.conexoesPendentes("notion--pessoal");
+      expect(pendentes.map((p) => p.id)).toEqual([pedido.data.proposta_id]);
+      expect(pendentes[0]?.payload).toMatchObject({ kind: "acesso", conectar: true, conector: "notion--pessoal" });
+      expect(await repos.propostas.conexoesPendentes("notion")).toEqual([]);
+
+      // O login da conta nova termina (a rota do Marketplace cria o conector notion--pessoal): o card vira o de permitir.
+      const pessoal = await repos.conectores.criar({ nome: "Notion (pessoal)", slug: "notion--pessoal", transporte: "http", url: "https://example.com/mcp2", declaracao: "nao-toca" });
+      if (!pessoal) throw new Error("conector pessoal");
+      await repos.conectores.registrarSonda(pessoal.id, { ok: true, catalogo: leitura, agora: AGORA });
+      await repos.conectores.habilitar(pessoal.id, true);
+      expect((await aoConectarApp(deps, { slug: "notion--pessoal" })).data.cards).toBe(1);
+      const permitir = (await repos.propostas.pendentesDaConversa(conversaId)).find((p) => p.payload.kind === "acesso");
+      expect(permitir?.payload).toMatchObject({ conector: "notion--pessoal", capacidades: ["NOTION_SEARCH"], nivel: "leitura" });
+    });
+  });
+});

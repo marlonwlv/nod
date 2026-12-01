@@ -132,21 +132,22 @@ describe("catálogo e prompt (NOD_CONTAS)", () => {
     expect(prompt).toContain("chame abrir_conta");
     // NOD-505: o prompt diz que conta de app é pedir_acesso, nunca abrir_conta.
     expect(prompt).toContain("abrir_conta é só para a conta do nod");
-    expect(prompt).toMatch(/mais um login do Gmail.*isso é pedir_acesso, nunca abrir_conta/);
+    expect(prompt).toMatch(/mais um login do Gmail.*isso é pedir_acesso com o slug <app>--<nome>.*nunca abrir_conta/);
   });
 
-  it("revisão independente do PR #422: conta a mais de um app que ainda não está conectada não sai pelo pedir_acesso, e os textos não mandam o bot por esse caminho", () => {
-    // O servidor recusa o slug de uma conta a mais que ainda não existe (ADR-196: ela nasce no Marketplace; o
-    // apps.conectar no chat é a NOD-394). Mandar o bot chamar pedir_acesso("gmail--pessoal") para um login novo dava erro.
-    expect(() => normalizarPedidoAcesso({ pedido: { conector: "gmail--pessoal", capacidades: [], nivel: "leitura", nao_pedido: [] } as never, conector: null, emRotina: false })).toThrow(expect.objectContaining({ codigo: "entrada_invalida", cause: "conector gmail--pessoal não registrado" }));
+  it("NOD-505: conta a mais de um app sai pelo pedir_acesso com <app>--<nome>, e todos os textos mandam o bot por esse caminho", () => {
+    // Antes o servidor recusava o slug de uma conta a mais que ainda não existe e a Ada dizia que só dava pela tela.
+    expect(normalizarPedidoAcesso({ pedido: { conector: "gmail--pessoal", capacidades: [], nivel: "leitura", nao_pedido: [] } as never, conector: null, emRotina: false })).toMatchObject({ conector: "gmail--pessoal", conectar: true });
     const textos = {
       pedir_acesso: FERRAMENTAS_NOD.pedir_acesso.description,
       conector: FERRAMENTAS_NOD.pedir_acesso.properties.conector.description,
       logado: resultadoAbrirConta({ etapa: "logado" }).instrucao,
       prompt: montarPlano({ ...base, contas: true }).promptSistema,
     };
-    for (const [nome, texto] of Object.entries(textos)) expect(texto, nome).toContain("Adicionar outra conta");
-    for (const nome of ["pedir_acesso", "conector", "logado"] as const) expect(textos[nome], nome).toMatch(/gmail--pessoal[^.]*já (está )?conectada|já (está )?conectada[^.]*gmail--pessoal/);
+    for (const [nome, texto] of Object.entries(textos)) expect(texto, nome).toContain("gmail--pessoal");
+    for (const nome of ["pedir_acesso", "logado", "prompt"] as const) expect(textos[nome], nome).toContain("Adicionar outra conta");
+    expect(textos.prompt).toContain("Não diga que isso só dá pela tela");
+    expect(textos.pedir_acesso).toContain("nunca diga que não dá pelo chat");
   });
 
   it("sem contas (padrão), não entra em modo nenhum e o prompt não fala dela", () => {
