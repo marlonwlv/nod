@@ -945,7 +945,7 @@ export function workspaceAtualApi(tenantId: string) {
     historico: () => pedirDeNovoSeCair<{ eventos: EventoDto[] }>("GET", `${base}/historico`),
     ajustar: (o: { nome?: string; endereco?: string }) => post<{ nome: string; endereco: string | null }>("", o),
     convidar: (emails: string[], papel: "admin" | "membro") => post<{ envios: EnvioDeConviteDto[]; invalidos: string[] }>("/convites", { emails, papel }),
-    reenviar: (conviteId: string) => post<ConviteDto>(`/convites/${id(conviteId)}/reenviar`),
+    reenviar: (conviteId: string) => post<ConviteDto & { naoSaiu?: true }>(`/convites/${id(conviteId)}/reenviar`),
     cancelar: (conviteId: string, desfazer = false) => post<{ ok: true }>(`/convites/${id(conviteId)}/cancelar`, desfazer ? { desfazer: true } : {}),
     criarLink: (o: { dias: number; limite: number; papel: "admin" | "membro" }) => post<LinkDto>("/link", o),
     desligarLink: () => post<{ ok: true }>("/link/desligar"),
