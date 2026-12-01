@@ -58,6 +58,13 @@ describeIntegracao("conta pelo chat (NOD-351)", () => {
       expect(linhas).toEqual([{ owner_id: escopo.pessoaId, tipo: "conta_abrir", dados: { etapa: "parear-gerar" }, pessoa_destino_id: escopo.pessoaId, conversa_id: conversaId }]);
       expect(frameDoEvento("conta_abrir")).toBe("conta.abrir");
       expect(JSON.stringify(linhas)).not.toContain(dono.email);
+      // NOD-505: com a pessoa numa conta, "entrar" emite o cartão logado (a conta e Trocar/Sair), nunca o formulário.
+      const outro = await deps.repos.turnos.enfileirar({ ...base, entradaTexto: "preciso conectar mais um login do meu gmail", origem: "conversa", profundidade: 0, entradaConfianca: "confiavel" });
+      const entrar = await executar(deps, abrirConta, { turnoId: outro!.id, agenteId, conversaId, pedido: "entrar" });
+      expect(entrar.data).toMatchObject({ aberto: "logado" });
+      expect((entrar.data as { instrucao: string }).instrucao).toContain("pedir_acesso");
+      const etapas = await trx<{ dados: { etapa: string } }[]>`select o.dados from events_outbox o where o.tenant_id = ${escopo.tenantId} and o.tipo = 'conta_abrir' order by o.id`;
+      expect(etapas.map((l) => l.dados.etapa)).toEqual(["parear-gerar", "logado"]);
     });
   });
 });

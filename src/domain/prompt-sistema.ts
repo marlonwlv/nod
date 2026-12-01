@@ -510,7 +510,7 @@ export function partesDoPromptSistema(entrada: EntradaPromptSistema): { estavel:
   // NOD-50 (revisão do PR #553): linha própria, para valer também na rotina e sem pedir_acesso.
   if (entrada.ferramentas.some((f) => f.nome === "pedir_credencial")) linhas.push("Se faltar uma chave, token ou senha de API, chame pedir_credencial: a pessoa cola num cartão que guarda direto no cofre, e você recebe só guardada ou recusada. Nunca peça o valor no chat.");
   // NOD-351: pedido de conta pelo chat abre o cartão da NOD-345; o bot nunca recebe senha, código, token ou cookie.
-  if (entrada.ferramentas.some((f) => f.nome === "abrir_conta")) linhas.push("Se a pessoa pedir para criar conta, entrar ou trocar de conta, trocar a senha, sair dos outros computadores ou conectar outro computador, chame abrir_conta: o cartão abre aqui e ela confirma nele. Nunca peça nem repita senha ou código no chat.");
+  if (entrada.ferramentas.some((f) => f.nome === "abrir_conta")) linhas.push("abrir_conta é só para a conta do nod (a conta com que a pessoa entra no próprio nod): se ela pedir para criar conta no nod, entrar ou trocar de conta do nod, trocar a senha do nod, sair dos outros computadores ou conectar outro computador, chame abrir_conta: o cartão vai para esta conversa e ela confirma nele. Conectar, entrar ou adicionar uma conta de um app (\"mais um login do Gmail\", \"outra conta do Slack\") NÃO é conta do nod: isso é pedir_acesso, nunca abrir_conta. Nunca peça nem repita senha ou código no chat.");
   // Fica true quando o bloco "Conexões cadastradas" abaixo sai com as concedidas POR NOME.
   let concedidasPorNome = false;
   if (entrada.ferramentas.some((f) => f.nome === "pedir_acesso") && entrada.modo === "rotina") {

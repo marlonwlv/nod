@@ -4,7 +4,10 @@ import type { EtapaPeloChat, MotivoSemCartao, PedidoDeConta, ResultadoAbrirConta
  * O cartão que cada pedido de conta abre pela situação da conta da pessoa (definido em 2026-10-28, NOD-351). Puro: a
  * situação entra, o cartão (ou o motivo de não abrir) sai.
  *  - criar: só o espaço provisório vira conta (ADR-124 §2; o cadastro recusa os outros); com conta ou login de antes, não abre.
- *  - entrar: sempre o cartão de entrar; com espaço provisório, o próprio fluxo leva à escolha de importar (NOD-345 #j2).
+ *  - entrar: sem conta (espaço provisório) ou fora das contas, o cartão de entrar; com espaço provisório, o próprio fluxo
+ *    leva à escolha de importar (NOD-345 #j2). Quem JÁ está numa conta (ou no login de antes) vê o cartão `logado`
+ *    ("Você já está na sua conta como…", Trocar de conta, Sair), nunca o formulário vazio (NOD-505: o bot chamava
+ *    abrir_conta para "mais um login do Gmail", e o formulário de entrar aparecia para quem já estava logado).
  *  - trocar_senha: com conta e senha, a troca logada da NOD-346; conta só Google ou espaço provisório (que pode ter conta
  *    noutro lugar), a recuperação por e-mail, que cria a senha; quem entra pelo Google do login de antes não tem senha no
  *    nod (ServicoConta.redefinir recusa), então não abre nada.
@@ -18,7 +21,7 @@ export function cartaoDoPedido(pedido: PedidoDeConta, situacao: SituacaoConta): 
   if (situacao === "fora_das_contas") return pedido === "entrar" ? { etapa: "entrar" } : pedido === "sair_das_outras" ? { etapa: "sessoes" } : { motivo: "fora_das_contas" };
   switch (pedido) {
     case "criar": return situacao === "sem_conta" ? { etapa: "inicio" } : { motivo: "ja_tem_conta" };
-    case "entrar": return { etapa: "entrar" };
+    case "entrar": return temConta || situacao === "legado" ? { etapa: "logado" } : { etapa: "entrar" };
     case "trocar_senha":
       if (situacao === "conta_com_senha") return { etapa: "senha" };
       return situacao === "legado" || situacao === "conta_google_de_antes" ? { motivo: "entra_pelo_google" } : { etapa: "recuperar" };
@@ -29,13 +32,19 @@ export function cartaoDoPedido(pedido: PedidoDeConta, situacao: SituacaoConta): 
   }
 }
 
+/**
+ * NOD-505: o servidor não sabe se a tela abriu o cartão (o frame é ao vivo: aba fechada, rede caída ou outro cartão de
+ * conta em uso não o mostram). A instrução diz "mandei" e dá a saída pelo menu, para o bot nunca afirmar o que não viu.
+ */
+const SE_NAO_APARECEU = " Se ela disser que não apareceu, diga que o mesmo cartão abre pelo menu da conta (o e-mail no canto de baixo da barra lateral).";
 const INSTRUCAO_ABERTO: Record<EtapaPeloChat, string> = {
-  inicio: "o cartão de criar conta abriu na conversa (Google ou e-mail e senha). Diga em uma frase que é só seguir por ele.",
-  entrar: "o cartão de entrar abriu na conversa. Se a pessoa já tem coisas neste espaço, o cartão oferece levá-las. Diga em uma frase que é só seguir por ele.",
-  senha: "o cartão de trocar a senha abriu na conversa. Diga em uma frase que é só seguir por ele; as outras sessões saem e esta fica.",
-  recuperar: "como não há senha para trocar aqui, abriu o cartão de recuperar a senha: a pessoa digita o e-mail da conta e, se ela existir, recebe um link para criar uma senha nova. Diga isso em uma frase.",
-  sessoes: "o cartão das sessões abriu na conversa. Nada saiu ainda: a pessoa confirma no cartão. Diga isso em uma frase.",
-  "parear-gerar": "o cartão de conectar outro computador abriu na conversa. Diga em uma frase para tocar em Gerar código e digitar o código no outro computador, em Tenho um código.",
+  inicio: `o cartão de criar conta foi mandado para esta conversa (Google ou e-mail e senha). Diga em uma frase que mandou o cartão e que é só seguir por ele.${SE_NAO_APARECEU}`,
+  entrar: `o cartão de entrar foi mandado para esta conversa. Se a pessoa já tem coisas neste espaço, o cartão oferece levá-las. Diga em uma frase que mandou o cartão e que é só seguir por ele.${SE_NAO_APARECEU}`,
+  senha: `o cartão de trocar a senha foi mandado para esta conversa. Diga em uma frase que mandou o cartão e que é só seguir por ele; as outras sessões saem e esta fica.${SE_NAO_APARECEU}`,
+  recuperar: `como não há senha para trocar aqui, foi mandado o cartão de recuperar a senha: a pessoa digita o e-mail da conta e, se ela existir, recebe um link para criar uma senha nova. Diga isso em uma frase.${SE_NAO_APARECEU}`,
+  sessoes: `o cartão das sessões foi mandado para esta conversa. Nada saiu ainda: a pessoa confirma no cartão. Diga isso em uma frase.${SE_NAO_APARECEU}`,
+  "parear-gerar": `o cartão de conectar outro computador foi mandado para esta conversa. Diga em uma frase para tocar em Gerar código e digitar o código no outro computador, em Tenho um código.${SE_NAO_APARECEU}`,
+  logado: "a pessoa JÁ está na conta do nod, então nenhum formulário de entrar abriu: o cartão mostra a conta atual e oferece Trocar de conta e Sair. Diga em uma frase que ela já está na conta do nod. Se o que ela queria era conectar outra conta (mais um login) de um app, como o Gmail ou o Slack, isso não é a conta do nod: chame pedir_acesso com o app (para uma conta a mais, o slug <app>--<nome>, como gmail--pessoal) e não chame abrir_conta de novo.",
 };
 
 const INSTRUCAO_SEM_CARTAO: Record<MotivoSemCartao, string> = {
