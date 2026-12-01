@@ -36,7 +36,7 @@ descrever("sessões da conta no celular (Chrome real, 320×568)", () => {
       revogadaEm: null,
     }));
     const html = htmlEtapa({ tipo: "sessoes", dados: { atual: "s0", sessoes }, confirmar: true, erro: false }, { ocupado: false, google: false, agora: 7_200_000 });
-    const css = ["web/tokens.css", "web/estilos.css", "web/conta.css", "web/mobile.css", "web/celular-base.css"].map((p) => readFileSync(p, "utf8")).join("\n");
+    const css = ["web/tokens.css", "web/estilos.css", "web/conta.css", "web/card-proposta.css", "web/mobile.css", "web/celular-base.css"].map((p) => readFileSync(p, "utf8")).join("\n");
     await avaliar(cdp, `document.open(); document.write(${JSON.stringify(`<!doctype html><meta name="viewport" content="width=device-width"><style>${css}</style><main class="cc-bloco">${html}</main>`)}); document.close()`);
   }, 30_000);
 

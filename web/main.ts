@@ -2031,6 +2031,10 @@ const telaConta = criarContaNoChat({
   origem: () => window.location.origin,
   digitado: () => [...document.querySelectorAll<HTMLInputElement>(".cc-bloco form input")].some((i) => i.value !== ""),
   campo: (form, nome) => String(new FormData(form as HTMLFormElement).get(nome) ?? ""),
+  // NOD-505: quem já está numa conta (ou no login de antes) vê "Você já está na sua conta como…", nunca o formulário vazio.
+  emailDaConta: () => contaAtual?.conta?.email ?? contaAtual?.legado?.email ?? null,
+  sair: () => abrirDoMenuConta("sair"),
+  focar: () => requestAnimationFrame(() => document.querySelector<HTMLElement>(".cc-bloco .cc-conta input, .cc-bloco .cc-conta .cp-sim")?.focus()),
 });
 /** NOD-346: Minha conta em Seu espaço (só com NOD_MINHA_CONTA: o modo da sessão diz `contas.minhaConta`). */
 const telaMinhaConta = criarMinhaConta({
@@ -6666,6 +6670,8 @@ async function enviarComposer(): Promise<void> {
     // Item 10, rodada 2: com aprovação aberta, o servidor fechou o pedido como substituído no envio
     // (src/use-cases/substituir-aprovacoes.ts); a fila "Sua vez" relê para o cartão sair.
     // ADR-191: os outros cartões que esperavam a pessoa também fecharam no envio (src/use-cases/seguir-conversando.ts).
+    // NOD-505: o cartão de conta parado nesta conversa também recolhe numa linha quando a pessoa segue falando.
+    if (r.enviado === "mensagem" && !alvo.salaId) telaConta.conversaSeguiu(alvo.conversaId);
     if (r.enviado === "mensagem" && !alvo.salaId && (aprovacoesAbertasDaConversa(estado.suaVez?.itens, alvo.conversaId).length > 0 || pedidosQueEsperamNaConversa(alvo.conversaId).length > 0)) dispatch({ tipo: "invalidar", quais: ["sua-vez", "frota"] });
     else limparDepoisDeEnviar(ta, chave, texto);
     if (r.enviado === "resposta") anunciarPergunta(`Resposta enviada: ${enviado}`);

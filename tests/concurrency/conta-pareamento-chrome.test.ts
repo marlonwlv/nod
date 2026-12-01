@@ -19,15 +19,17 @@ window.__montar = (tipo) => {
     pedido: { tipo: "parear-gerar", codigo: "123456", expiraEm: 301000, pedido: { aparelho: "Celular de teste", simbolos: ["sol", "lua", "peixe"] }, vencido: false },
     entrar: { tipo: "parear-entrar", simbolos: null, erro: "Esse código não vale. Gere outro no computador onde você já entrou." },
     vencido: { tipo: "parear-gerar", codigo: "123456", expiraEm: 0, pedido: null, vencido: true },
+    logado: { tipo: "logado" },
+    formulario: { tipo: "entrar", erro: "E-mail ou senha não conferem." },
   };
-  document.querySelector("main").innerHTML = '<section class="cc-bloco">' + htmlEtapa(etapas[tipo], { ocupado: false, google: false, agora: 1000 }) + "</section>";
+  document.querySelector("main").innerHTML = '<section class="cc-bloco">' + htmlEtapa(etapas[tipo], { ocupado: false, google: false, agora: 1000, email: "pessoa-com-um-email-bem-comprido@empresa-de-exemplo.com.br" }) + "</section>";
 };
 window.__montar("pedido");
 `;
 
 async function pagina(dir: string): Promise<string> {
   const js = await build({ stdin: { contents: ENTRADA, resolveDir: fileURLToPath(RAIZ), loader: "ts" }, bundle: true, format: "iife", write: false, logLevel: "silent" });
-  const css = ["tokens.css", "estilos.css", "interface.css", "conta.css"].map((f) => `<style>${readFileSync(new URL(`web/${f}`, RAIZ), "utf8")}</style>`).join("");
+  const css = ["tokens.css", "estilos.css", "interface.css", "conta.css", "card-proposta.css"].map((f) => `<style>${readFileSync(new URL(`web/${f}`, RAIZ), "utf8")}</style>`).join("");
   const arq = join(dir, "conta.html");
   writeFileSync(arq, `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">${css}<style>body{margin:0}main{padding:12px;box-sizing:border-box}</style></head><body><main></main><script>${js.outputFiles[0]!.text}</script></body></html>`);
   return pathToFileURL(arq).href;
@@ -52,10 +54,11 @@ descrever("pareamento da conta no Chrome real", () => {
   afterAll(() => { cdp?.fechar(); rmSync(dir, { recursive: true, force: true }); });
 
   it("mantém todas as ações tocáveis e sem rolagem lateral nos estados críticos", async () => {
-    for (const etapa of ["pedido", "entrar", "vencido"]) {
+    // NOD-505: o cartão logado (e-mail comprido) e o formulário de entrar com erro, no molde .cp, também cabem.
+    for (const etapa of ["pedido", "entrar", "vencido", "logado", "formulario"]) {
       await avaliar(cdp, `window.__montar(${JSON.stringify(etapa)})`);
       const medido = await avaliar<{ controles: { texto: string; largura: number; altura: number }[]; transbordou: boolean }>(cdp, `(() => ({
-        controles: [...document.querySelectorAll('.cc-cartao .bt, .cc-cartao input')].map((b) => { const r = b.getBoundingClientRect(); return { texto: b.textContent.trim() || b.getAttribute('name'), largura: r.width, altura: r.height }; }),
+        controles: [...document.querySelectorAll('.cc-conta button, .cc-conta input')].map((b) => { const r = b.getBoundingClientRect(); return { texto: b.textContent.trim() || b.getAttribute('name'), largura: r.width, altura: r.height }; }),
         transbordou: document.documentElement.scrollWidth > document.documentElement.clientWidth
       }))()`);
       expect(medido.transbordou, etapa).toBe(false);
