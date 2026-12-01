@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { ErroApi } from "../../../web/lib/erro-api.ts";
 import { interpretarFrame } from "../../../web/lib/live-events.ts";
@@ -819,6 +820,16 @@ describe("NOD-505: cartão logado, molde e recolher", () => {
     expect(bloco()).toContain("Cartão de conta fechado: a conversa seguiu.");
     c.conversaSeguiu("conv-nod");
     expect(bloco()).toBe("");
+  });
+
+  it("QA do PR #422: a tela liga o recolher ao envio da mensagem e dá ao cartão o digitado, a conta e o sair do menu", () => {
+    // Sem esta fiação o controlador acima fica verde e o cartão nunca recolhe no app (mutante que tirava a chamada passava).
+    const main = readFileSync(new URL("../../../web/main.ts", import.meta.url), "utf8");
+    expect(main).toMatch(/if \(r\.enviado === "mensagem" && !alvo\.salaId\) telaConta\.conversaSeguiu\(alvo\.conversaId\);/);
+    const deps = main.slice(main.indexOf("const telaConta = criarContaNoChat({"), main.indexOf("const telaConta = criarContaNoChat({") + 4000);
+    expect(deps).toMatch(/digitado: \(\) => \[\.\.\.document\.querySelectorAll<HTMLInputElement>\("\.cc-bloco form input"\)\]\.some/);
+    expect(deps).toMatch(/emailDaConta: \(\) => contaAtual\?\.conta\?\.email \?\? contaAtual\?\.legado\?\.email \?\? null/);
+    expect(deps).toMatch(/sair: \(\) => abrirDoMenuConta\("sair"\)/);
   });
 
   it("não recolhe o que a pessoa está usando: formulário tocado, algo digitado ou envio em curso", async () => {
