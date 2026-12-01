@@ -352,9 +352,26 @@ export function avisoDoPedido(v: Pick<VistaNavegador, "pedido" | "controle">): A
  * Os estados da tela do navegador (D3, os que valem para ele): cada um tem uma saída e nenhum é tela preta. `semQuadro`:
  * o canal ainda não trouxe o primeiro quadro; `redeFraca`: o canal parou de trazer quadros (a web mostra o último).
  */
-export type EstadoDaTela = "indisponivel" | "conectando" | "ligando" | "ao_vivo" | "rede_fraca" | "terminou" | "pausa" | "desligado" | "erro" | "segredo";
+export type EstadoDaTela = "indisponivel" | "conectando" | "ligando" | "ao_vivo" | "rede_fraca" | "terminou" | "pausa" | "desligado" | "erro" | "segredo" | "sem_imagem";
 
-export function estadoDaTela(r: Pick<RespostaNavegador, "disponivel"> & { vista: Pick<VistaNavegador, "estado" | "segredoNaPagina"> } | null, canal: { temQuadro: boolean; redeFraca: boolean }): EstadoDaTela {
+/**
+ * NOD-507 (01/12, o QR do WhatsApp que não aparecia): o quadro do stream não diz de que aba é, e a vista mostrava o último
+ * que chegou (o feed do LinkedIn) com a aba "about:blank" do Chrome religado. A imagem vale para esta chave: o lugar, o
+ * Chrome ligado ou não, a aba ativa (o id) e o pedido de ajuda ou de login aberto. Mudou a chave, o quadro sai e a vista
+ * espera um novo (o servidor reabre o stream nessas horas). Navegar na mesma aba não muda a chave.
+ */
+export function chaveDaImagem(v: Pick<VistaNavegador, "lugar" | "estado" | "abas" | "pedido"> | null): string {
+  if (!v) return "";
+  const ligado = v.estado === "ao_vivo" || v.estado === "terminou" || v.estado === "rede_fraca" || v.estado === "conectando";
+  const ativa = v.abas.find((a) => a.ativa)?.id ?? "";
+  const pedido = v.pedido && (v.pedido.tipo === "ajuda" || v.pedido.tipo === "login") ? v.pedido.decisaoId : "";
+  return `${JSON.stringify(v.lugar)}|${ligado ? "ligado" : v.estado}|${ativa}|${pedido}`;
+}
+
+/** NOD-507: sem quadro por este tempo com o Chrome ligado, a vista diz que a imagem não chegou e oferece Tentar de novo. */
+export const MS_SEM_IMAGEM = 10_000;
+
+export function estadoDaTela(r: Pick<RespostaNavegador, "disponivel"> & { vista: Pick<VistaNavegador, "estado" | "segredoNaPagina"> } | null, canal: { temQuadro: boolean; redeFraca: boolean; semImagem?: boolean }): EstadoDaTela {
   if (!r) return "conectando";
   const v = r.vista;
   if (v.estado === "erro") return "erro";
@@ -363,6 +380,7 @@ export function estadoDaTela(r: Pick<RespostaNavegador, "disponivel"> & { vista:
   if (v.estado === "pausa") return "pausa";
   if (v.estado === "ligando") return "ligando";
   if (v.segredoNaPagina) return "segredo";
+  if (!canal.temQuadro && canal.semImagem) return "sem_imagem";
   if (v.estado === "conectando" || !canal.temQuadro) return v.estado === "terminou" && !canal.temQuadro ? "terminou" : "conectando";
   if (v.estado === "terminou") return "terminou";
   if (v.estado === "rede_fraca" || canal.redeFraca) return "rede_fraca";
@@ -421,6 +439,9 @@ export function htmlEstadoDaTela(e: EstadoDaTela, v: Pick<VistaNavegador, "lugar
       const segue = quedaDaVista(causa) ? ` ${fraseMaiuscula(comArtigo(nome))} continua trabalhando.` : "";
       return `<div class="nv-estado nv-estado-erro" role="alert"><b>Não deu para mostrar a tela</b><span class="nv-estado-sub">${esc(fraseMaiuscula(causa))}${quando}${esc(onde)}${segue ? `.${esc(segue)}` : ""}</span><button type="button" class="nv-estado-bt" data-nv="ligar">Tentar de novo</button></div>`;
     }
+    case "sem_imagem":
+      // NOD-507: nunca o quadro velho de outra aba; a imagem da aba de agora não veio e a pessoa pede de novo.
+      return `<div class="nv-estado nv-estado-parado" role="status"><span class="nv-estado-ic">${ICONE_MONITOR}</span><b>A imagem da tela não chegou</b><span class="nv-estado-sub">${n} continua no navegador.</span><button type="button" class="nv-estado-bt" data-nv="tentar_imagem">Tentar de novo</button></div>`;
     case "segredo": {
       // L3: o campo de senha verde "Campo protegido"; o selo "Entrando com o 1Password…" mora na faixa de baixo.
       return `<div class="nv-estado nv-estado-segredo" role="status"><span class="nv-estado-ic">${ICONE_CADEADO}</span><b>Campo protegido</b><span class="nv-estado-sub">A página tem uma senha. ${n} não vê esta tela até ela mudar.</span></div>`;
