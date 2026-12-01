@@ -96,6 +96,8 @@ export type OpcoesBoot = {
   assinadorAtualizacaoApp?: OpcoesCompor["assinadorAtualizacaoApp"];
   /** ADR-115, só em teste: a API falsa do revisor (o e2e das regras do Automático, ADR-166). Default: a da Anthropic. */
   revisor?: OpcoesCompor["revisor"];
+  /** ADR-200, só em teste: o Slack falso (src/adapters/slack/falso.ts). Default: a Web API de verdade. */
+  clienteSlack?: OpcoesCompor["clienteSlack"];
 };
 
 /** `lacos_prazo_vencido` (NOD-331): parar os laços de fundo passou de `PRAZO_PARAR_LACOS_MS` e a drenagem seguiu. */
@@ -214,7 +216,7 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
 
   // 2. composição + 3. listen (a URL do servidor é insumo do driver catcher e do claude-cli).
   let canaisVoz: { fechar(): Promise<void> } | null = null;
-  const app = comporApp({ db, computador: o.computador, voz: o.voz, env: { ...env, NOD_MACHINE_ID: machineId, NOD_HOST: o.host ?? env.NOD_HOST }, relogio: agora, listarPessoas: o.listarPessoas, redeMs: o.redeMs, inicioDoProcesso, capturador: o.capturador, assinadorAtualizacaoApp: o.assinadorAtualizacaoApp, revisor: o.revisor });
+  const app = comporApp({ db, computador: o.computador, voz: o.voz, env: { ...env, NOD_MACHINE_ID: machineId, NOD_HOST: o.host ?? env.NOD_HOST }, relogio: agora, listarPessoas: o.listarPessoas, redeMs: o.redeMs, inicioDoProcesso, capturador: o.capturador, assinadorAtualizacaoApp: o.assinadorAtualizacaoApp, revisor: o.revisor, ...(o.clienteSlack ? { clienteSlack: o.clienteSlack } : {}) });
   // NOD-267 (emenda à ADR-017): a saúde olha o banco e, só no compartilhado, o batimento do agendador e do varredor de
   // lease — no Mac, acordar do sono deixaria o batimento velho e daria 503 falso. A rota e o watchdog usam a MESMA
   // verificação, para compartilharem o `select 1` em voo.

@@ -77,10 +77,13 @@ describeIntegracao("bot no Slack sob corrida (ADR-200, revisão)", () => {
   });
   afterAll(async () => {
     await limparPessoaE2E(db, dbDono, PESSOA, { agentes: [], conversas: [] });
-    await dbDono.begin(async (trx) => {
-      await vincularEscopo(trx, PESSOA);
-      await trx`delete from cofre_chaves_tenant where tenant_id = ${PESSOA.tenantId}`;
+    // O dono só apaga a chave do tenant pela policy da purga (o GUC do tenant, como em minha-conta-purga): com o escopo
+    // de pessoa, o DELETE do dono via 0 linha sob FORCE RLS e a chave ficava no banco de teste depois de cada rodada.
+    const apagadas = await dbDono.begin(async (trx) => {
+      await trx`select set_config('nod.purga_tenant', ${PESSOA.tenantId}, true)`;
+      return trx`delete from cofre_chaves_tenant where tenant_id = ${PESSOA.tenantId}`;
     });
+    expect(apagadas.count).toBe(1);
     await limparTenantE2E(dbDono, PESSOA.tenantId);
   });
 
