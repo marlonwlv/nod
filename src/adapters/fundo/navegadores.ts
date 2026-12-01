@@ -57,6 +57,14 @@ export type OpcoesNavegadores = {
    */
   lugarDe?(d: Deps, escopo: Escopo, agenteId: string): Promise<LugarDecidido>;
   /**
+   * NOD-502: o lugar espera o aparelho que está só reconectando (`aparelho_reconectando`): o portão sai da transação,
+   * espera até `esperaReconexaoMs` o Mac/PC voltar a puxar o navegador (true = voltou) e refaz a chamada uma vez. Ausente =
+   * responde a espera na hora, como antes.
+   */
+  aguardarAparelho?(escopo: Escopo, ms: number): Promise<boolean>;
+  /** NOD-502: quanto o portão espera o aparelho reconectar (padrão ESPERA_RECONEXAO_MS, 30 s; os testes passam menos). */
+  esperaReconexaoMs?: number;
+  /**
    * O navegador espera o Mac: o cartão da conversa (K1 no pedido pela conversa, a pergunta M2/J1 na rotina) e a instrução
    * que o bot lê no lugar da padrão (padrão: `cartaoDaEspera`). Uma vez por turno.
    */
@@ -258,6 +266,11 @@ export const DETECTAR_DESAFIO = `(() => {
   return null;
 })()`;
 export const MS_DESAFIO_CONFERIR = 2500;
+/**
+ * NOD-502 (definido em 2026-11-30): quanto o portão espera o navegador do Mac/PC que só está reconectando antes de responder
+ * "espera" ao bot. O laço do app tenta de novo em segundos (backoff até 30 s); 30 s cobre o tropeço sem segurar o turno.
+ */
+export const ESPERA_RECONEXAO_MS = 30_000;
 /** Depois destas, a página pode ter virado um CAPTCHA (ou o bot pode tê-lo visto). */
 const CONFEREM_DESAFIO: ReadonlySet<string> = new Set(["navegador_abrir", "navegador_ler", "navegador_ver", "navegador_clicar", "navegador_tecla", "navegador_procurar", "navegador_historico"]);
 export const INSTRUCAO_DO_DESAFIO = "A página mostra uma verificação de humano (CAPTCHA). O nod já passou o navegador para a pessoa, com o pedido na conversa: não peça no chat nem tente resolver. Encerre o turno; ela devolve e você continua.";
@@ -407,6 +420,17 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   const estados = new Map<string, Estado>();
   /** Os turnos que já ganharam o cartão do Mac desligado (um por turno; o mais antigo sai depois de 500). */
   const cartoesDaEspera = new Set<string>();
+  /**
+   * NOD-502: os turnos que já esperaram o aparelho reconectar. Uma espera por turno: um laço quebrado no app não soma
+   * 30 s a cada ferramenta do mesmo turno (da segunda em diante a resposta "reconectando" vem na hora).
+   */
+  const reconexoesEsperadas = new Set<string>();
+  const esperaReconexaoMs = o.esperaReconexaoMs ?? ESPERA_RECONEXAO_MS;
+  /** NOD-502: espera o aparelho voltar (fora de transação); devolve se voltou. Sem `aguardarAparelho`, false na hora. */
+  async function aguardarReconexao(escopo: Escopo): Promise<boolean> {
+    if (!o.aguardarAparelho) return false;
+    return o.aguardarAparelho(escopo, esperaReconexaoMs).catch(() => false);
+  }
   const resultados = new Map<string, { pessoaId: string; cifrado: string }>();
 
   const motorDe = (est: Estado): MotorNavegador | null => o.motor(est.vista.lugar, est.escopo);
@@ -1266,7 +1290,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     async chamar(escopo: Escopo, plano: PlanoTurno, nome: string, argumentos: unknown): Promise<ResultadoChamada> {
       const args = obj(argumentos);
       type Entrar = { entrar: { est: Estado; site: string; motivo: string } };
-      const r = await o.dentro(escopo, async (d): Promise<ResultadoChamada | Entrar | Contexto & { ferramenta: NomeFerramentaNavegador; args: Record<string, unknown> }> => {
+      /** NOD-502: o aparelho só está reconectando; a chamada sai da transação para esperar por ele e volta uma vez. */
+      type Reconectando = { reconectando: true };
+      const podeEsperar = o.aguardarAparelho !== undefined && !reconexoesEsperadas.has(plano.turnoId);
+      const dentroDaChamada = (esperar: boolean) => o.dentro(escopo, async (d): Promise<ResultadoChamada | Entrar | Reconectando | Contexto & { ferramenta: NomeFerramentaNavegador; args: Record<string, unknown> }> => {
         const negar = async (motivo: "parada_ativa" | "fora_do_catalogo" | "args_invalidos" | "capacidade_desligada" | "plano_expirado") => {
           const n = await registrarNegacao(d, { turnoId: plano.turnoId, agenteId: plano.agenteId, conversaId: plano.conversaId, nome, motivo, classe: "ferramenta_negada", autoria: plano.autoria });
           if (n.events?.length) await d.repos.events.gravarComOutbox(n.events);
@@ -1295,6 +1322,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         est.turnoId = plano.turnoId;
         const lugar = await decidirLugar(d, est);
         if (lugar.tipo === "espera") {
+          if (esperar && lugar.motivo === "aparelho_reconectando") return { reconectando: true };
           let instrucao = lugar.instrucao;
           if (lugar.motivo === "aparelho_desligado" && !cartoesDaEspera.has(plano.turnoId)) {
             cartoesDaEspera.add(plano.turnoId);
@@ -1333,6 +1361,15 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         const liberacoes = await d.repos.navegadorPreferencias.liberacoes(plano.agenteId);
         return { escopo, plano, est, motor, modo, liberacoes, ferramenta, args: argsDaFerramenta };
       });
+      let r = await dentroDaChamada(podeEsperar);
+      if ("reconectando" in r) {
+        reconexoesEsperadas.add(plano.turnoId);
+        if (reconexoesEsperadas.size > 500) { const velho = reconexoesEsperadas.values().next().value; if (velho) reconexoesEsperadas.delete(velho); }
+        const voltou = await aguardarReconexao(escopo);
+        log("info", "navegador_reconexao_esperada", { agente_id: plano.agenteId, turno_id: plano.turnoId, voltou });
+        r = await dentroDaChamada(false);
+        if ("reconectando" in r) return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "espera" }), confianca: "confiavel" };
+      }
       if ("entrar" in r) return pedirLogin(escopo, plano, r.entrar.est, r.entrar.site, r.entrar.motivo);
       if (!("est" in r)) return r;
       if (!(await vaga(r.est))) return { ok: true, conteudo: JSON.stringify(NA_FILA), confianca: "confiavel" };
@@ -1543,7 +1580,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         return est.vista;
       }
       if (op === "ligar" || op === "retomar") {
-        const lugar = await o.dentro(escopo, (d) => decidirLugar(d, est));
+        let lugar = await o.dentro(escopo, (d) => decidirLugar(d, est));
+        // NOD-502: o aparelho só reconectando: espera ele voltar (fora de transação) antes de dizer "não deu" à pessoa.
+        if (lugar.tipo === "espera" && lugar.motivo === "aparelho_reconectando" && o.aguardarAparelho) {
+          await aguardarReconexao(escopo);
+          lugar = await o.dentro(escopo, (d) => decidirLugar(d, est));
+        }
         if (lugar.tipo === "espera") throw new ErroDeDominio("estado_invalido", { cause: lugar.motivo });
         await ligar(est);
         return est.vista;

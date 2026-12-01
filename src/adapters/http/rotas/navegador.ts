@@ -76,6 +76,7 @@ export const MOTIVOS_DO_NAVEGADOR: Readonly<Record<string, string>> = {
   aparelho_desligado: "O seu computador está desligado (ou com o app do nod fechado): o navegador do bot volta quando ele ligar.",
   maquina_fora_do_ar: "A máquina escolhida está fora do ar e o bot só trabalha nela. O navegador volta quando ela voltar.",
   app_sem_navegador: "O app do nod no seu computador precisa ser atualizado para rodar o navegador do bot.",
+  aparelho_reconectando: "O navegador do seu computador está reconectando. Tente de novo em instantes.",
   sem_pedido: "Este pedido já foi respondido.",
   login_em_curso: "O login ainda está sendo preenchido. Confirme no seu Mac.",
   site_mudou: "A página mudou de site. Peça o login de novo.",

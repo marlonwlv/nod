@@ -9,8 +9,9 @@ import { contaEmUso } from "./contas-lista.ts";
 import { ALERTA_USO, pctUsado } from "./uso-da-conta.ts";
 import {
   conectada, escolhaEfetiva, iaEmUso, iasDaTela, iasDoBot, inteligenciaDoBot, modelosDoMenu, niveisDoModelo, NIVEIS, noLimite, nomeDoModelo,
-  nomeDoNivel, type ContextoInteligencia,
+  nomeDoNivel, precisaDoCli, type ContextoInteligencia,
 } from "./inteligencia.ts";
+import { versaoLegivel } from "./ia-fora.ts";
 
 /**
  * O seletor de IA no campo (definido em 2026-10-16, plano "tela limpa", T6; protótipos B1 e B2 do canvas "limite e
@@ -38,7 +39,22 @@ export { ALERTA_USO };
 /** O botão do campo, criado uma vez com o composer; o miolo é trocado por `mioloDoSeletor` a cada render. */
 export const HTML_SELETOR_IA = '<button type="button" class="seletor-ia" id="composer-ia" data-act="seletor-ia" aria-haspopup="menu" aria-expanded="false" hidden></button>';
 
-export type GrupoDoSeletor = { ia: IaMac; serve: boolean; modelos: { id: string; nome: string; marcado: boolean; /** Rodada 3: o selo "Recomendado" (tela 19c do Paper). */ recomendado?: boolean }[] };
+export type GrupoDoSeletor = {
+  ia: IaMac;
+  serve: boolean;
+  modelos: {
+    id: string;
+    nome: string;
+    marcado: boolean;
+    /** Rodada 3: o selo "Recomendado" (tela 19c do Paper). */
+    recomendado?: boolean;
+    /**
+     * NOD-503 (revisão do PR #420): a versão do CLI que o modelo pede acima da instalada (`precisaDoCli`, NOD-9). O item
+     * fica no menu, focável e aria-disabled, com "Precisa do Claude Code Y", e não grava, como na 2A e na 2B.
+     */
+    precisa?: string;
+  }[];
+};
 
 /**
  * O que acontece se a conta em uso acabar (`fraseDoLimite`): segue noutra conta da mesma IA, segue noutra IA, o Nod
@@ -192,7 +208,11 @@ export function dadosDoSeletor(estado: Estado, agenteId: string): DadosSeletor |
   const grupos = iasDoBot(c.ias, i.ordem).filter((x) => ehIaMac(x.id)).map((x): GrupoDoSeletor => {
     const id = x.id as IaMac;
     const escolhido = !auto && i.fixa === id ? escolhaEfetiva(x, i.escolhas).modelo : null;
-    return { ia: id, serve: conectada(x, c), modelos: modelosDoMenu(x, escolhido).map((m) => ({ id: m.id, nome: m.nome, marcado: m.id === escolhido, ...(m.recomendado ? { recomendado: true } : {}) })) };
+    const serve = conectada(x, c);
+    return { ia: id, serve, modelos: modelosDoMenu(x, escolhido).map((m) => {
+      const precisa = serve ? precisaDoCli(x, m, c) : null;
+      return { id: m.id, nome: m.nome, marcado: m.id === escolhido, ...(m.recomendado ? { recomendado: true } : {}), ...(precisa ? { precisa } : {}) };
+    }) };
   });
   return {
     agenteId: a.id,
@@ -276,7 +296,10 @@ export function renderMenuIa(d: DadosSeletor): string {
     const nome = PROVEDOR[g.ia].nome;
     const sub = g.serve ? "fixa o bot neste modelo" : "não conectado";
     const titulo = `<div class="ia-sel-grupo" aria-hidden="true">${logoDaIa(g.ia, "ia-sel-glogo")}${esc(nome)} <span>· ${sub}</span></div>`;
-    const modelos = g.modelos.map((m) => `<button type="button" class="ia-sel-op" role="menuitemradio" aria-checked="${m.marcado}" data-escolha="modelo" data-ia="${g.ia}" data-modelo="${esc(m.id)}"${g.serve ? "" : " disabled"}><span class="ia-sel-txt"><span>${esc(m.nome)}</span></span>${m.recomendado ? '<span class="ia-sel-rec">Recomendado</span>' : ""}${m.marcado ? CHECK : ""}</button>`).join("");
+    const modelos = g.modelos.map((m) => {
+      const precisa = m.precisa ? `<small>${esc(`Precisa do ${PROVEDOR[g.ia].cli} ${versaoLegivel(m.precisa)}`)}</small>` : "";
+      return `<button type="button" class="ia-sel-op" role="menuitemradio" aria-checked="${m.marcado}" data-escolha="modelo" data-ia="${g.ia}" data-modelo="${esc(m.id)}"${g.serve ? "" : " disabled"}${m.precisa ? ' aria-disabled="true"' : ""}><span class="ia-sel-txt"><span>${esc(m.nome)}</span>${precisa}</span>${m.recomendado ? '<span class="ia-sel-rec">Recomendado</span>' : ""}${m.marcado ? CHECK : ""}</button>`;
+    }).join("");
     return `<div role="group" aria-label="${esc(`${nome}: ${sub}`)}">${titulo}${modelos}</div>`;
   }).join("");
   return `${cab}<div role="menu" aria-label="IA e modelo de ${esc(d.nome)}">${auto}${grupos}${reguaDeRaciocinio(d)}<hr><button type="button" class="ia-sel-link" role="menuitem" data-escolha="provedores"><span>Fila de contas e regra de troca</span>${MAIS}</button></div>`;
@@ -329,6 +352,9 @@ export function pedidoDoSeletor(a: Pick<Agente, "id" | "harness" | "modelo" | "e
     const ia = c.ias.find((x) => x.id === escolha.ia);
     const atual = ia && i.modo === "fixa" && i.fixa === escolha.ia ? escolhaEfetiva(ia, i.escolhas).modelo : null;
     if (atual === escolha.modelo) return null;
+    // NOD-503: o modelo que pede um CLI mais novo não grava (o item está aria-disabled), o mesmo da 2A (NOD-9).
+    const modelo = ia?.modelos.find((m) => m.id === escolha.modelo);
+    if (ia && modelo && precisaDoCli(ia, modelo, c)) return null;
     const guardado = i.escolhas[escolha.ia]?.raciocinio;
     const raciocinio = guardado && ia && niveisDoModelo(ia, escolha.modelo).includes(guardado) ? guardado : undefined;
     return { modo: "fixa", fixa: escolha.ia, escolhas: { ...i.escolhas, [escolha.ia]: { modelo: escolha.modelo, ...(raciocinio ? { raciocinio } : {}) } } };
