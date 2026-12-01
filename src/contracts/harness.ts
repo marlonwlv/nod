@@ -124,10 +124,13 @@ const RACIOCINIOS_SEM_MAX = ["low", "medium", "high", "xhigh"] as const satisfie
  * (2026-10-06): a lista só cresce; entra o modelo que o `model/list` do Codex real mostrou E que passou num turno real
  * do UAT (docs/uat-harnesses-e-modelos.md). revisto em 2026-10-10 (emenda da ADR-036): o padrão do automático é o
  * `recomendado` de cada IA — Opus no Claude, GPT-5.6 Sol no Codex, raciocínio médio (decisão do Marlon).
+ * NOD-503 (2026-11-30): entra o Fable pelo alias do CLI (`fable` → claude-fable-5-1; medido em 2026-10-04, ver
+ * MODELO_MAIS_POTENTE), selecionável para quem só tem ele na conta. Aceita low…max (claude-api) e pede o CLI 2.1.289.
  */
 export const HARNESSES = [
   { id: "claude-cli", nome: "Claude Code", descricao: "Usa sua conta do Claude.", integrado: true, recomendado: { modelo: "opus", raciocinio: "medium" },
-    modelos: [{ id: "sonnet", nome: "Sonnet", descricao: "Equilíbrio para o dia a dia", raciocinios: RACIOCINIOS_TODOS }, { id: "haiku", nome: "Haiku", descricao: "Tarefas rápidas e simples", raciocinios: RACIOCINIOS_CURTOS }, { id: "opus", nome: "Opus", descricao: "Trabalhos mais complexos", raciocinios: RACIOCINIOS_TODOS }] },
+    modelos: [{ id: "sonnet", nome: "Sonnet", descricao: "Equilíbrio para o dia a dia", raciocinios: RACIOCINIOS_TODOS }, { id: "haiku", nome: "Haiku", descricao: "Tarefas rápidas e simples", raciocinios: RACIOCINIOS_CURTOS }, { id: "opus", nome: "Opus", descricao: "Trabalhos mais complexos", raciocinios: RACIOCINIOS_TODOS },
+      { id: "fable", nome: "Fable", descricao: "O mais potente, para o mais difícil", raciocinios: RACIOCINIOS_TODOS, versaoMinima: "2.1.289" }] },
   { id: "codex-cli", nome: "Codex", descricao: "Usa sua conta do Codex.", integrado: true, recomendado: { modelo: "gpt-5.6-sol", raciocinio: "medium" },
     modelos: [{ id: "gpt-5.6-sol", nome: "GPT-5.6 Sol", descricao: "Trabalho do dia a dia", raciocinios: RACIOCINIOS_TODOS }, { id: "gpt-6-astra", nome: "GPT-6 Astra", descricao: "Trabalhos mais complexos", raciocinios: RACIOCINIOS_SEM_MAX }, { id: MODELO_LUNA_CODEX, nome: "GPT-5.6 Luna", descricao: "Tarefas rápidas e simples", raciocinios: RACIOCINIOS_TODOS },
       { id: "gpt-6.1-sol", nome: "GPT-6.1 Sol", descricao: "Dia a dia, geração mais nova", raciocinios: RACIOCINIOS_SEM_MAX }, { id: "gpt-6-sol", nome: "GPT-6 Sol", descricao: "Dia a dia, geração 6", raciocinios: RACIOCINIOS_SEM_MAX }, { id: "gpt-6-luna", nome: "GPT-6 Luna", descricao: "Rápido, geração 6", raciocinios: RACIOCINIOS_SEM_MAX }] },

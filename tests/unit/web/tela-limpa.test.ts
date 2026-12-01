@@ -547,3 +547,40 @@ describe("CSS da tela limpa", () => {
     expect(m).toContain(".composer .seletor-ia { min-height: 44px;");
   });
 });
+
+/**
+ * NOD-503 (revisão do PR #420): o Fable é o primeiro modelo do catálogo com `versaoMinima`, e o seletor do campo não a
+ * lia — com o Claude Code abaixo de 2.1.289 o Fable aparecia escolhível e sem aviso, enquanto a 2A e a 2B o mostram
+ * aria-disabled com "Precisa do Claude Code 2.1.289" e não gravam (NOD-9). Com o app atual o piso (PISO_CLI 2.1.290) já
+ * marca o Claude abaixo disso como desatualizado; o "pronto" abaixo de 2.1.289 é o inventário de um app anterior, cujo piso
+ * era menor (a web é a do servidor).
+ */
+describe("NOD-503: o Fable no seletor do campo", () => {
+  const comClaude = (versao: string, bot: Partial<Agente> = {}): Estado => {
+    const e = cenario(bot);
+    const inv: Inventario = { estado: "pronto", versao, em: 0 };
+    return { ...e, ias: { ...e.ias!, ias: e.ias!.ias.map((x) => (x.id === "claude-cli" ? { ...x, inventario: inv } : x)) } };
+  };
+  const itemFable = (html: string): string => html.match(/<button[^>]*data-modelo="fable"[^>]*>.*?<\/button>/)?.[0] ?? "";
+
+  it("Claude Code em dia: o Fable aparece no grupo do Claude, escolhível, e o clique fixa o bot nele", () => {
+    const e = comClaude("2.1.300");
+    const d = dadosDoSeletor(e, "a")!;
+    expect(d.grupos.find((g) => g.ia === "claude-cli")!.modelos.map((m) => m.id)).toEqual(["opus", "sonnet", "haiku", "fable"]);
+    const fable = itemFable(renderMenuIa(d));
+    expect(fable).toContain("<span>Fable</span>");
+    expect(fable).not.toContain("aria-disabled");
+    expect(pedidoDoSeletor(e.frota!.agentes[0]!, { tipo: "modelo", ia: "claude-cli", modelo: "fable" }, ctx(e))).toEqual({ modo: "fixa", fixa: "claude-cli", escolhas: { "claude-cli": { modelo: "fable" } } });
+  });
+
+  it("Claude Code abaixo de 2.1.289: o Fable fica no menu, aria-disabled, com 'Precisa do Claude Code 2.1.289', e não grava", () => {
+    const e = comClaude("2.1.280");
+    const fable = itemFable(renderMenuIa(dadosDoSeletor(e, "a")!));
+    expect(fable).toContain('aria-disabled="true"');
+    expect(fable).toContain("<small>Precisa do Claude Code 2.1.289</small>");
+    expect(fable).not.toContain(" disabled");
+    expect(pedidoDoSeletor(e.frota!.agentes[0]!, { tipo: "modelo", ia: "claude-cli", modelo: "fable" }, ctx(e))).toBeNull();
+    // Os outros modelos do Claude seguem escolhíveis.
+    expect(renderMenuIa(dadosDoSeletor(e, "a")!)).not.toMatch(/data-modelo="sonnet"[^>]*aria-disabled/);
+  });
+});

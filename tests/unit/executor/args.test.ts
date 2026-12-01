@@ -92,6 +92,12 @@ describe("montarArgs — contrato empírico do claude -p (mapa-cli 2026-09-16)",
     expect(Object.keys(FLAG_FLOORS)).toContain("--fork-session");
   });
 
+  it("NOD-503: o Fable vai ao CLI pelo alias, com o raciocínio do bot", () => {
+    const { args } = montarArgs({ plano: planoDeTeste({ modelo: "fable", esforco: "max" }), mcpJson: "m", esforco: true });
+    expect(valor(args, "--model")).toBe("fable");
+    expect(valor(args, "--effort")).toBe("max");
+  });
+
   it("envia Sonnet explicitamente ao CLI, inclusive numa sessão retomada", () => {
     const { args } = montarArgs({ plano: planoDeTeste({ modelo: "sonnet", sessaoCli: "sessao-sonnet" }), mcpJson: "m" });
     expect(valor(args, "--model")).toBe("sonnet");

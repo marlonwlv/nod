@@ -39,5 +39,7 @@ export const MODELO_MAIS_POTENTE: Partial<Record<IdHarness, string>> = { "claude
  * NOD-9 (definido em 2026-10-22, plano do Arquiteto de 20/10, passo 2): a versão mínima do CLI para os apelidos que não
  * estão no catálogo (MODELO_MAIS_POTENTE). O `fable` só existe a partir do Claude Code 2.1.289 (medido em 2026-10-04);
  * abaixo disso o CLI recusa o `--model`. A atualização mira a maior entre o piso (PISO_CLI) e esta.
+ * NOD-503: o `fable` entrou no catálogo com a mesma `versaoMinima`, que vence; esta entrada fica para o apelido nunca
+ * perder o piso se sair do catálogo.
  */
 export const VERSAO_MINIMA_POR_APELIDO: Partial<Record<IdHarness, Readonly<Record<string, string>>>> = { "claude-cli": { fable: "2.1.289" } };

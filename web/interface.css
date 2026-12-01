@@ -2193,6 +2193,8 @@ span.pilula-memoria { padding-right: 12px; cursor: default; }
 .bot-menu.ia-sel-menu button.ia-sel-op { align-items: flex-start; gap: 10px; padding: 8px 10px; border-radius: var(--raio-10); font-size: var(--fs-corpo); }
 .bot-menu.ia-sel-menu button.ia-sel-op[aria-checked="true"] { background: var(--surface-raised); }
 .bot-menu.ia-sel-menu button.ia-sel-op:disabled { color: var(--ink-3); cursor: default; }
+/* NOD-503: o modelo que pede um CLI mais novo (aria-disabled, focável): sem o cursor de espera do .bot-menu. */
+.bot-menu.ia-sel-menu button.ia-sel-op[aria-disabled="true"] { color: var(--ink-3); cursor: default; }
 .bot-menu.ia-sel-menu button.ia-sel-op > svg { width: 14px; height: 14px; margin-top: 3px; }
 .bot-menu.ia-sel-menu button > span.ia-sel-txt { flex: 1; width: auto; display: flex; flex-direction: column; gap: 1px; font-size: inherit; }
 .ia-sel-txt small { font-size: var(--fs-rotulo); color: var(--ink-3); }

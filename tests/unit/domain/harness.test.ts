@@ -3,7 +3,7 @@ import { HARNESSES, type CatalogoHarness, type ModeloHarness } from "../../../sr
 import type { Inventario } from "../../../src/contracts/inventario.ts";
 import { capacidadesDe, causaHarnessIndisponivel, estadoDaMaquina, harnessFixado, iaAtualDoCatalogo, inventarioHarnessSemSonda, modeloMaisPotente, motivoHarnessIndisponivel, motivoSemIaPronta, resolverHarness, validarInteligencia, versaoMinimaDoModelo } from "../../../src/domain/harness.ts";
 import { iaDoModelo } from "../../../src/domain/ia-do-modelo.ts";
-import { inteligenciaDoAgente } from "../../../src/domain/inteligencia.ts";
+import { inteligenciaDoAgente, lerEscolhas, modeloERaciocinio, raciociniosDoModelo, recomendadoDa } from "../../../src/domain/inteligencia.ts";
 
 describe("escolha de inteligência", () => {
   it("escolhe uma conta conectada sem configurar harness ou modelo", () => {
@@ -179,5 +179,31 @@ describe("NOD-9: a versão do CLI que o modelo pede", () => {
       if (m.versaoMinima) expect(versaoMinimaDoModelo(h.id, m.id)).toBe(m.versaoMinima);
       if (m.versaoMinima) expect(m.versaoMinima).toMatch(/^\d+\.\d+\.\d+$/);
     }
+  });
+});
+
+describe("NOD-503: o Fable é selecionável no Claude Code", () => {
+  it("está no catálogo do Claude Code pelo alias do CLI (`fable` → claude-fable-5-1), com a versão mínima do alias", () => {
+    const fable = HARNESSES.find((h) => h.id === "claude-cli")!.modelos.find((m) => m.id === "fable") as ModeloHarness | undefined;
+    expect(fable).toMatchObject({ id: "fable", nome: "Fable", versaoMinima: "2.1.289" });
+    expect(versaoMinimaDoModelo("claude-cli", "fable")).toBe("2.1.289");
+  });
+  it("é do Claude Code: a validação aceita na IA fixa e no Automático (antes: entrada_invalida)", () => {
+    expect(iaDoModelo("fable")).toBe("claude-cli");
+    expect(() => validarInteligencia("claude-cli", "fable")).not.toThrow();
+    expect(() => validarInteligencia("auto", "fable")).not.toThrow();
+    expect(harnessFixado("claude-cli", "fable")).toBe("claude-cli");
+    expect(() => validarInteligencia("codex-cli", "fable")).toThrow("entrada_invalida");
+  });
+  it("a escolha da tela (PUT inteligencia) aceita o Fable com qualquer raciocínio low…max, e só no Claude", () => {
+    expect(raciociniosDoModelo("claude-cli", "fable")).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    expect(lerEscolhas({ "claude-cli": { modelo: "fable", raciocinio: "max" } })).toEqual({ "claude-cli": { modelo: "fable", raciocinio: "max" } });
+    expect(() => lerEscolhas({ "codex-cli": { modelo: "fable" } })).toThrow();
+  });
+  it("o turno do bot no Fable sai com o modelo e o raciocínio escolhidos; o recomendado segue o Opus", () => {
+    expect(modeloERaciocinio("claude-cli", { "claude-cli": { modelo: "fable", raciocinio: "xhigh" } })).toEqual({ modelo: "fable", raciocinio: "xhigh" });
+    expect(resolverHarness({ modelo: "auto", prontos: ["claude-cli"], escolhas: { "claude-cli": { modelo: "fable" } } })).toEqual({ harness: "claude-cli", modelo: "fable", raciocinio: "medium" });
+    expect(resolverHarness({ harness: "claude-cli", modelo: "fable", prontos: ["claude-cli"] })).toMatchObject({ harness: "claude-cli", modelo: "fable" });
+    expect(recomendadoDa("claude-cli")).toEqual({ modelo: "opus", raciocinio: "medium" });
   });
 });
