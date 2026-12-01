@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { ErroSlack, type ClienteSlack } from "../../contracts/cliente-slack.ts";
+import type { ClienteSlack } from "../../contracts/cliente-slack.ts";
+import { ErroSlack } from "./erro.ts";
 
 /**
  * ADR-200: um Slack de mentira para os testes e o e2e (custo zero, sem rede). Guarda os apps criados, as mensagens

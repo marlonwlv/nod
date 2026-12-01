@@ -1,6 +1,6 @@
 import type { ChavesDoTenant } from "../../cofre/chaves-do-tenant.ts";
 import type { ClienteSlack } from "../../../contracts/cliente-slack.ts";
-import { ErroSlack } from "../../../contracts/cliente-slack.ts";
+import { ErroSlack } from "../../slack/erro.ts";
 import { CORPO_MAX_WEBHOOK } from "../../../domain/rotina-webhook.ts";
 import { redigirSegredos } from "../../../domain/segredos.ts";
 import { conteudoDeFora, LIMITE_CONTEXTO, type ContextoDoSlack } from "../../../domain/slack/entrada-do-turno.ts";

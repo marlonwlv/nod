@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ErroSlack } from "../../src/contracts/cliente-slack.ts";
+import { ErroSlack } from "../../src/adapters/slack/erro.ts";
 import { criarClienteSlack } from "../../src/adapters/slack/cliente.ts";
 import { criarSlackFalso } from "../../src/adapters/slack/falso.ts";
 import { hashDoToken } from "../../src/services/token-gatilho.ts";

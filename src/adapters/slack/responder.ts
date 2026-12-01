@@ -1,5 +1,6 @@
 import type { ChavesDoTenant } from "../cofre/chaves-do-tenant.ts";
-import { ErroSlack, type ClienteSlack } from "../../contracts/cliente-slack.ts";
+import type { ClienteSlack } from "../../contracts/cliente-slack.ts";
+import { ErroSlack } from "./erro.ts";
 import type { Entrega } from "../../contracts/ponte.ts";
 import { dividirEmPartes, paraMrkdwn } from "../../domain/slack/mrkdwn.ts";
 import { log } from "../../obs/log.ts";

@@ -1,4 +1,5 @@
-import { ErroSlack, type ClienteSlack, type InfoCanal, type Instalacao, type MensagemDaThread } from "../../contracts/cliente-slack.ts";
+import { ErroSlack } from "./erro.ts";
+import type { ClienteSlack, InfoCanal, Instalacao, MensagemDaThread } from "../../contracts/cliente-slack.ts";
 
 /**
  * ADR-200: o cliente HTTP da Web API do Slack. `base` muda só nos testes (um servidor local que imita o Slack).

@@ -35,18 +35,3 @@ export interface ClienteSlack {
   infoDoCanal(botToken: string, canalId: string): Promise<InfoCanal>;
   listarCanais(botToken: string): Promise<{ id: string; nome: string; privado: boolean }[]>;
 }
-
-/**
- * Erro da Web API do Slack: `codigo` é o `error` da resposta (`invalid_auth`, `ratelimited`, `channel_not_found`…).
- * `tentarDepoisS` vem do `Retry-After` de um 429.
- */
-export class ErroSlack extends Error {
-  readonly codigo: string;
-  readonly tentarDepoisS: number | null;
-  constructor(codigo: string, tentarDepoisS: number | null = null) {
-    super(`slack: ${codigo}`);
-    this.name = "ErroSlack";
-    this.codigo = codigo;
-    this.tentarDepoisS = tentarDepoisS;
-  }
-}
