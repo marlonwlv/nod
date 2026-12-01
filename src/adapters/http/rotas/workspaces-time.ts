@@ -7,6 +7,7 @@ import type { ServicoWorkspaces } from "../../../use-cases/workspaces-time.ts";
 import type { Ctx, CtxPublico, Metodo, Rota } from "../roteador.ts";
 import { assinar, cabecalhoCookieSessao, COOKIE_SESSAO, lerAssinado, PERMANENCIA_SESSAO_S } from "../sessao-cookie.ts";
 import type { GuardaSessao } from "../sessao-revogavel.ts";
+import { TABELA_ERROS } from "../erros.ts";
 import { lerCookies } from "../util.ts";
 import { origemAceita, quemDaSessao } from "./conta.ts";
 
@@ -53,6 +54,27 @@ function cabecalhoOutras(lista: Guardada[], segredo: string, seguro: boolean): s
   return `${COOKIE_OUTRAS}=${payload}.${assinar(payload, segredo)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${PERMANENCIA_SESSAO_S}${seguro ? "; Secure" : ""}`;
 }
 
+/**
+ * As causas que a tela do workspace precisa distinguir (Paper 249, 250, 251, 254, 274). Só estas saem no corpo, como
+ * `motivo`; qualquer outra causa continua só no log (como as da Minha conta, rotas/conta.ts).
+ */
+export const MOTIVOS_WORKSPACE = new Set([
+  "endereco_em_uso", "endereco_reservado", "endereco_formato", "vencido", "esgotado", "outro_email", "sozinho", "precisa_sucessor",
+  "nome_diferente", "dominio_em_uso", "dominio_publico", "nome", "papel", "emails", "emails: muitos", "pessoal", "conta guardada expirou",
+]);
+
+/** O erro de domínio com um motivo conhecido sai com `motivo`; o resto segue para o tratador geral. */
+async function comMotivo(ctx: { json(status: number, corpo: unknown): void }, fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+  } catch (erro) {
+    const causa = erro instanceof ErroDeDominio && typeof erro.cause === "string" ? erro.cause : null;
+    if (!(erro instanceof ErroDeDominio) || !causa || !MOTIVOS_WORKSPACE.has(causa)) throw erro;
+    const { status, mensagem } = TABELA_ERROS[erro.codigo];
+    ctx.json(status, { codigo: erro.codigo, mensagem, motivo: causa.replace(/[^a-z_]+/g, "_") });
+  }
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function rotasWorkspacesDaConta(d: DepsRotasWorkspaces): Rota[] {
@@ -66,7 +88,8 @@ export function rotasWorkspacesDaConta(d: DepsRotasWorkspaces): Rota[] {
       if (metodo !== "GET" && !origemAceita(ctx.req)) throw new ErroDeDominio("nao_permitido", { cause: "Origin de outro host" });
       ctx.res.setHeader("cache-control", "no-store");
       const corpo = metodo === "GET" ? {} : await ctx.corpo();
-      await fn(ctx, await quem(ctx), typeof corpo === "object" && corpo !== null && !Array.isArray(corpo) ? (corpo as Record<string, unknown>) : {});
+      const q = await quem(ctx);
+      await comMotivo(ctx, () => fn(ctx, q, typeof corpo === "object" && corpo !== null && !Array.isArray(corpo) ? (corpo as Record<string, unknown>) : {}));
     },
   });
   /** Responde trocando a sessão deste aparelho (e, se veio, a lista das outras contas). */
@@ -206,7 +229,7 @@ export function rotasWorkspaceAtual(s: ServicoWorkspaces): Rota[] {
     if (!UUID.test(id)) throw new ErroDeDominio("nao_encontrado", { cause: "pessoa" });
     return id;
   };
-  return [
+  const rotas: Rota[] = [
     { metodo: "GET", padrao: /^\/workspace$/, async handler(c) { c.json(200, await s.estado(c.escopo)); } },
     { metodo: "GET", padrao: /^\/workspace\/historico$/, async handler(c) { c.json(200, { eventos: await s.historico(c.escopo) }); } },
     { metodo: "POST", acao: "workspace.ajustar", padrao: /^\/workspace$/, async handler(c) { const b = await corpo(c); c.json(200, await s.ajustar(c.escopo, { nome: b.nome, endereco: b.endereco })); } },
@@ -220,4 +243,5 @@ export function rotasWorkspaceAtual(s: ServicoWorkspaces): Rota[] {
     { metodo: "POST", acao: "workspace.remover_membro", padrao: /^\/workspace\/membros\/(?<pid>[^/]+)\/remover$/, async handler(c) { c.json(200, await s.remover(c.escopo, pid(c))); } },
     { metodo: "POST", acao: "workspace.dominio", padrao: /^\/workspace\/dominio$/, async handler(c) { const b = await corpo(c); c.json(200, await s.dominio(c.escopo, { ligar: b.ligar })); } },
   ];
+  return rotas.map((r) => (r.publica ? r : { ...r, handler: (c: Ctx) => comMotivo(c, () => r.handler(c)) }));
 }

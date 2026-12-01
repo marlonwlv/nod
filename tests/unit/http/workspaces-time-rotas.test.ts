@@ -103,6 +103,7 @@ describe("rotas do workspace (ADA-252)", () => {
     guarda.vivas.add(sidA);
     const r = await fetch(`${url}/api/conta/workspaces/trocar`, { method: "POST", headers: { cookie: `${cookieDe(a, sidA)}; ${outras}`, "content-type": "application/json" }, body: JSON.stringify({ tenantId: b.tenantId, conta: "b@outra.com" }) });
     expect(r.status).toBe(403);
+    expect(await r.json()).toMatchObject({ codigo: "nao_permitido", motivo: "conta_guardada_expirou" });
     const o = await fetch(`${url}/api/conta/workspaces/adicionar-conta`, { method: "POST", headers: { cookie: cookieDe(a, sidA), origin: "https://mal.exemplo", "content-type": "application/json" }, body: "{}" });
     expect(o.status).toBe(403);
     expect(guarda.vivas.has(sidA)).toBe(true);

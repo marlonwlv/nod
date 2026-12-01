@@ -184,9 +184,10 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
     const conta = await contas.contaDaPessoa(trx, escopo);
     if (!conta) {
       // Pessoa do login de antes, sem conta: o seletor mostra só o workspace dela (e o Criar, que liga a conta).
+      // Sem e-mail nenhum (o login de desenvolvimento): o workspace aparece sem o cabeçalho da conta.
       const dados = await ws.dadosDoWorkspace(trx, escopo.tenantId);
-      const email = await contas.emailLegado(trx, escopo);
-      if (!dados || !email) return null;
+      const email = (await contas.emailLegado(trx, escopo)) ?? "";
+      if (!dados) return null;
       const papel = (await ws.papelNoWorkspace(trx, escopo)) ?? "membro";
       return { email, atual, expirada: false, workspaces: [{ tenantId: dados.tenantId, nome: dados.nome, pessoal: dados.pessoal, papel, atual, pedidos: 0 }], convites: [] };
     }
