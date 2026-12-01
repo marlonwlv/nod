@@ -2,9 +2,9 @@
  * ADR-200, Opção A (D1): quem fala com o bot no Slack e onde. Pessoas e canais do Slack ficam separados das pessoas do
  * nod. Puro.
  */
-export type QuemFala = "time" | "escolhidas" | "so_eu";
-export type OndeFala = "workspace" | "alguns_canais";
-export type ModoResposta = "so_mencoes" | "seguir_thread";
+import type { ModoResposta, OndeFala, QuemFala } from "../../contracts/slack.ts";
+
+export type { ModoResposta, OndeFala, QuemFala };
 
 export type RegrasDeAcesso = {
   quemFala: QuemFala;

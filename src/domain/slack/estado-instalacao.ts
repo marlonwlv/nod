@@ -6,8 +6,9 @@
  * conectado → removido_no_slack (app_uninstalled / tokens_revoked)
  * qualquer um → erro (falha do Slack que pede ação) ; removido_no_slack | negado | erro → criando (levar de novo)
  */
-export const ESTADOS_SLACK = ["criando", "aguardando_instalacao", "pendente_admin", "conectado", "removido_no_slack", "negado", "erro"] as const;
-export type EstadoSlack = (typeof ESTADOS_SLACK)[number];
+import { ESTADOS_SLACK, type EstadoSlack } from "../../contracts/slack.ts";
+
+export { ESTADOS_SLACK, type EstadoSlack };
 
 const PASSAGENS: Readonly<Record<EstadoSlack, readonly EstadoSlack[]>> = {
   criando: ["aguardando_instalacao", "erro"],
