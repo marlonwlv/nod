@@ -32,7 +32,7 @@ export function slackEmMemoria(b: object, escopo: Escopo): Repos["slack"] {
     async criarApp(e, agora) {
       if (daDona(banco.apps).some((a) => a.agenteId === e.agenteId && a.removidoEm === null)) throw Object.assign(new Error("dup"), { constraint_name: "slack_apps_um_vivo" });
       const app: Banco["apps"][number] = {
-        ...dono, id: randomUUID(), agenteId: e.agenteId, estado: "criando", hash: e.hash, prefixo: e.prefixo, appId: null, teamId: null,
+        ...dono, id: e.id ?? randomUUID(), agenteId: e.agenteId, estado: "criando", hash: e.hash, prefixo: e.prefixo, appId: null, teamId: null,
         teamNome: null, botUserId: null, clientId: null, instaladoPor: null, escopos: [], quemFala: "so_eu", ondeFala: "workspace",
         modoResposta: "so_mencoes", pedidoAdminEm: null, ultimoEventoEm: null, criadoEm: agora, removidoEm: null,
       };

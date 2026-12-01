@@ -165,6 +165,8 @@ export const CODIGOS_ERRO = [
   // ADR-081 (0060): o Nod não se exclui, não se oculta, não se renomeia, não se move nem se duplica.
   "nod_protegido", "mudou_depois", // NOD-58 (0117): desfazer recusado, a memória mudou depois (409).
   "cota_provisorio", "webhook_so_compartilhado", // NOD-408 (0126): cota de turnos do espaço sem conta (429). NOD-84 (0131): webhook no modo local (400).
+  // ADR-200 (0190): o bot no Slack — no modo local (400), sem o token de configuração (409), recusado pelo Slack (502).
+  "slack_so_compartilhado", "slack_sem_config", "slack_recusou",
 ] as const;
 export type CodigoErro = (typeof CODIGOS_ERRO)[number];
 /**

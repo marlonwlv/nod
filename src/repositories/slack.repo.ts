@@ -80,10 +80,10 @@ const RETENCAO_EVENTOS_MS = 72 * 3_600_000;
 export function slackRepo(conn: Conn, escopo: Escopo) {
   return {
     /** Um vivo por bot (índice único parcial): criar com um vivo de pé falha no banco, de propósito. */
-    async criarApp(e: { agenteId: string; prefixo: string; hash: Buffer }, agora: number): Promise<AppSlack | null> {
+    async criarApp(e: { id?: string; agenteId: string; prefixo: string; hash: Buffer }, agora: number): Promise<AppSlack | null> {
       const [l] = await conn<LinhaApp[]>`
-        insert into slack_apps (tenant_id, owner_id, agente_id, prefixo, hash, criado_em)
-        values (${escopo.tenantId}, ${escopo.pessoaId}, ${e.agenteId}, ${e.prefixo}, ${e.hash}, ${data(agora)})
+        insert into slack_apps (tenant_id, owner_id, id, agente_id, prefixo, hash, criado_em)
+        values (${escopo.tenantId}, ${escopo.pessoaId}, ${e.id ?? conn`gen_random_uuid()`}, ${e.agenteId}, ${e.prefixo}, ${e.hash}, ${data(agora)})
         returning ${conn.unsafe(COLUNAS_APP)}`;
       return l ? semHash(paraApp(l)) : null;
     },
