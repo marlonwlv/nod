@@ -305,3 +305,12 @@ export async function nomesDoTenant(conn: Conn, tenantId: string): Promise<Map<s
   const linhas = await conn<{ id: string; nome: string }[]>`select id, nome from pessoas where tenant_id = ${tenantId}`;
   return new Map(linhas.map((l) => [l.id, l.nome]));
 }
+
+/** Convites (e reenvios) feitos pela conta nas últimas 24 h, em todos os workspaces dela (o teto contra spam). */
+export async function convitesDaContaNoDia(conn: Conn, contaId: string): Promise<number> {
+  const [l] = await conn<{ n: number }[]>`
+    select count(*)::int as n from eventos_workspace e
+      join conta_pessoas cp on cp.tenant_id = e.tenant_id and cp.pessoa_id = e.ator_id
+     where cp.conta_id = ${contaId} and e.tipo in ('convidou', 'convite_reenviado') and e.em > clock_timestamp() - interval '1 day'`;
+  return l?.n ?? 0;
+}

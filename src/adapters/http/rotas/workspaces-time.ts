@@ -60,7 +60,7 @@ function cabecalhoOutras(lista: Guardada[], segredo: string, seguro: boolean): s
  */
 export const MOTIVOS_WORKSPACE = new Set([
   "endereco_em_uso", "endereco_reservado", "endereco_formato", "vencido", "esgotado", "outro_email", "sozinho", "precisa_sucessor",
-  "nome_diferente", "dominio_em_uso", "dominio_publico", "nome", "papel", "emails", "emails: muitos", "pessoal", "conta guardada expirou",
+  "nome_diferente", "convites por dia", "dominio_em_uso", "dominio_publico", "nome", "papel", "emails", "emails: muitos", "pessoal", "conta guardada expirou",
 ]);
 
 /** O erro de domínio com um motivo conhecido sai com `motivo`; o resto segue para o tratador geral. */

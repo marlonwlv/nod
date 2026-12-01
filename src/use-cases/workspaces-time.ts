@@ -14,6 +14,7 @@ import {
   lerLimiteDoLink,
   lerListaDeEmails,
   lerPapelDeConvite,
+  MAX_CONVITES_POR_DIA,
   MAX_EMAILS_POR_ENVIO,
   nomeDoWorkspace,
   problemaDoEndereco,
@@ -319,6 +320,8 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
       const emails: { para: string; link: string; expiraEm: number }[] = [];
       const { envios, workspace, quem } = await d.transacao(async (trx) => {
         const { dados } = await exigirGestao(trx, escopo);
+        const conta = await contaDe(trx, escopo);
+        if ((await ws.convitesDaContaNoDia(trx, conta.id)) + validos.length > MAX_CONVITES_POR_DIA) throw new ErroDeDominio("limite_atingido", { cause: "convites por dia" });
         const eu = await ws.nomeDaPessoa(trx, escopo);
         const membros = new Set((await ws.membrosDoWorkspace(trx, escopo.tenantId)).map((m) => m.email).filter(Boolean));
         const lista: EnvioDeConviteDto[] = [];
@@ -375,6 +378,8 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
         const { dados } = await exigirGestao(trx, escopo);
         const c = UUID.test(conviteId) ? await ws.convitePorId(trx, conviteId, true) : null;
         if (!c || c.tenantId !== escopo.tenantId || c.tipo !== "email" || c.estado !== "aberto") throw naoEncontrado("convite");
+        const minhaConta = await contaDe(trx, escopo);
+        if ((await ws.convitesDaContaNoDia(trx, minhaConta.id)) >= MAX_CONVITES_POR_DIA) throw new ErroDeDominio("limite_atingido", { cause: "convites por dia" });
         const expiraEm = d.agora() + VALIDADE_CONVITE_MS;
         await ws.renovarConvite(trx, c.id, hashDo(tokenDo(c.id, expiraEm)), expiraEm);
         await ws.registrarEvento(trx, { tenantId: escopo.tenantId, tipo: "convite_reenviado", atorId: escopo.pessoaId, alvoEmail: c.email, papel: c.papel });

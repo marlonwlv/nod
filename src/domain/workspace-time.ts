@@ -22,6 +22,11 @@ export const LIMITES_DO_LINK = [1, 5, 10, 25, 50, 100] as const;
 export const LEMBRETE_MS = 3 * DIA_MS;
 /** Quantos e-mails um envio leva (Paper 250 J4-4: colou uma lista de 20). */
 export const MAX_EMAILS_POR_ENVIO = 50;
+/**
+ * definido em 2026-12-01 (revisão do PR #427): convites por conta em 24 h, somando todos os workspaces dela. O e-mail
+ * sai do remetente do nod com nomes que quem convida escolhe: sem teto, uma conta nova virava canal de spam.
+ */
+export const MAX_CONVITES_POR_DIA = 200;
 /** Quantas sessões de outras contas o navegador guarda (ADR-200 §9). */
 export const MAX_OUTRAS_CONTAS = 4;
 

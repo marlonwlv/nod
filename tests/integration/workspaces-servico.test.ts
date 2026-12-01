@@ -104,6 +104,17 @@ describeIntegracao("workspace do time (ADA-252): serviço", () => {
     });
   });
 
+  it("revisão: a conta tem teto de convites por dia, somando todos os workspaces dela", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = mundoWs(trx);
+      const marlon = await pessoaComConta(m);
+      const leapy = await criarLeapy(m, marlon);
+      const lote = (n: number, k: number) => Array.from({ length: n }, (_, i) => `p${k}-${i}-${crypto.randomUUID().slice(0, 4)}@empresa-teste.com.br`);
+      for (let k = 0; k < 4; k++) await m.w.convidar(leapy.sessao.escopo, { emails: lote(50, k) });
+      await expect(m.w.convidar(leapy.sessao.escopo, { emails: lote(1, 9) })).rejects.toMatchObject({ codigo: "limite_atingido", cause: "convites por dia" });
+    });
+  });
+
   it("251: quem não tem conta recebe o e-mail com o link; o link só vale para a conta do e-mail convidado", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = mundoWs(trx);
