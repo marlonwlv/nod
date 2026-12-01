@@ -669,6 +669,36 @@ describe("NOD-507: a imagem é da aba em que o bot está (o QR do WhatsApp que n
     expect(mostra(v.el)).toBeNull();
   });
 
+  // Regression: QA do NOD-507 — o mutante que tira o `vistaDoCanal` da chave da imagem sobrevivia: nenhum teste mandava
+  // uma releitura atrasada com a aba de ANTES. Com a chave lida do REST, o quadro da aba nova saía e, na página parada (o
+  // QR), nenhum outro vinha.
+  // Found by /qa on 2026-12-01
+  it("a releitura atrasada com a aba de antes (lida antes do nova_aba) não tira o quadro da aba nova (b)", () => {
+    const { v } = montar();
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [{ ...LINKEDIN, ativa: false }, WHATSAPP] }) });
+    sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
+    v.atualizar(resposta({ abas: [LINKEDIN] }));
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+    v.atualizar(resposta({ abas: [{ ...LINKEDIN, ativa: false }, WHATSAPP] }));
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+  });
+
+  // Regression: QA do NOD-507 — idem para o pedido: o mutante que lia o pedido do REST sobrevivia. Dois pedidos seguidos
+  // (o primeiro resolvido, o bot pede de novo): a releitura de quando o primeiro estava aberto chega depois do segundo.
+  // Found by /qa on 2026-12-01
+  it("a releitura atrasada com o pedido de antes não tira o quadro do pedido de agora (a)", () => {
+    const { v } = montar(resposta({ abas: [WHATSAPP] }));
+    const ajuda = (decisaoId: string) => vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId, motivo: "Escaneie o QR code", codigo: false } });
+    sockets[0]!.chega({ t: "vista", vista: ajuda("d1") });
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [WHATSAPP] }) });
+    sockets[0]!.chega({ t: "vista", vista: ajuda("d2") });
+    sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
+    v.atualizar({ vista: ajuda("d1"), disponivel: true });
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+    v.atualizar({ vista: ajuda("d2"), disponivel: true });
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+  });
+
   it("o painel que reabre espera o quadro de agora, sem o da última vez", () => {
     const { v } = montar();
     v.ligar(false);
