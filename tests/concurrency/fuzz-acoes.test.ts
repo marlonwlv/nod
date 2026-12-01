@@ -297,6 +297,16 @@ for (const [ordem, config] of CONFIGURACOES.entries()) {
           }),
         );
       const [meuCanvas, canvasDela] = [await canvasDe(sessao, meu), await canvasDe(outra, dela)];
+      // ADA-318 (ADR-200): um app do Slack conectado no bot de cada pessoa, para `slack.mudar_acesso`, `slack.liberar_pessoa`
+      // e `slack.remover` (`/slack/bots/:id`) passarem da busca. Sem `appId`: o remover não chama o Slack.
+      const slackDe = (s: SessaoDeTeste, b: Criado) =>
+        srv.app.dentro({ tenantId: s.tenantId, pessoaId: s.pessoaId }, async (d) => {
+          const app = await d.repos.slack.criarApp({ agenteId: b.agente.id, prefixo: "fuzzfuzz", hash: randomBytes(32) }, d.agora());
+          if (!app) throw new Error("app do Slack do fuzz");
+          await d.repos.slack.mudarApp(app.id, { estado: "conectado", teamId: "T0FUZZ", botUserId: "U0FUZZ", instaladoPor: "U0DONA" });
+        });
+      await slackDe(sessao, meu);
+      await slackDe(outra, dela);
       // ADA-14 (ADR-153): o quadro do fuzz com um segundo bot vinculado e um projeto, para `quadro.definir_padrao`
       // (`/agentes/:id/quadros/:qid`), `quadro.desvincular_bot` (`/quadros/:qid/bots/:bot`, sem ser o último bot) e
       // `quadro.arquivar_projeto`/`restaurar_projeto` (`/projetos/:pid`) passarem da busca.
