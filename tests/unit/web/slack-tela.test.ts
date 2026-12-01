@@ -117,7 +117,7 @@ describe("a seção Slack de Ajustes do bot (ADR-200)", () => {
   });
 
   it("o erro de uma ação fica na seção, como alerta", () => {
-    expect(secaoSlack(ligada, tela({ erro: "O Slack recusou o pedido. Tente de novo em instantes." }), bot)).toContain('<p class="slk-erro" role="alert">O Slack recusou o pedido. Tente de novo em instantes.</p>');
+    expect(secaoSlack(ligada, tela({ erro: "O Slack não aceitou o pedido. Tente de novo em instantes." }), bot)).toContain('<p class="slk-erro" role="alert">O Slack não aceitou o pedido. Tente de novo em instantes.</p>');
   });
 
   it("o cartão do token: 3 passos, o link direto, campo de senha e Guardar; o erro descreve o campo", () => {
@@ -302,7 +302,7 @@ describe("o controlador da seção Slack", () => {
   });
 
   it("token em formato errado: não sai pedido nem aba; recusado pelo Slack: a aba fecha e o cartão diz", async () => {
-    const api = falsaApi({ guardarConfiguracaoSlack: async () => { throw new ErroApi(502, "slack_recusou", "O Slack recusou o pedido."); } });
+    const api = falsaApi({ guardarConfiguracaoSlack: async () => { throw new ErroApi(502, "slack_recusou", "O Slack não aceitou o pedido."); } });
     const { ctl, janela, abrirJanela } = montar(api);
     await ctl.reler(BOT);
     expect(await ctl.guardarToken(BOT, "xoxb-nao-e-esse")).toBe(false);

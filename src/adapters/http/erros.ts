@@ -39,7 +39,7 @@ export const TABELA_ERROS: Readonly<Record<CodigoErro, { status: number; mensage
   // ADR-200: o texto do D2 mora no domínio (src/domain/slack/onde-roda.ts), para a tela e o chat dizerem o mesmo.
   slack_so_compartilhado: { status: 400, mensagem: TEXTO_SLACK_SO_COMPARTILHADO },
   slack_sem_config: { status: 409, mensagem: "Falta o token de configuração do Slack. Gere um em api.slack.com/apps e cole no cartão." },
-  slack_recusou: { status: 502, mensagem: "O Slack recusou o pedido. Tente de novo em instantes." },
+  slack_recusou: { status: 502, mensagem: "O Slack não aceitou o pedido. Tente de novo em instantes." },
   nod_protegido: { status: 403, mensagem: "O Nod fica sempre com você: não dá para excluir, ocultar, renomear, mover nem duplicar." },
 };
 
