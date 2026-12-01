@@ -38,6 +38,8 @@ export const ACOES_FORA_DO_MCP: ReadonlySet<IdAcao> = new Set<IdAcao>([
   "maquinas.instalar_ssh", "maquinas.credencial_ssh", "maquinas.confiar_ssh",
   // Login de IA numa máquina e OAuth de app: o código e o consentimento são da pessoa, no navegador dela.
   "contas_ia.entrar", "contas_ia.codigo_do_login", "apps.conectar",
+  // ADR-200: o token de configuração do Slack é segredo; levar e reenviar terminam no consentimento do Slack, no navegador.
+  "slack.guardar_configuracao", "slack.levar", "slack.reenviar_pedido",
   // Gerar o endereço da rotina webhook troca o segredo que a integração de fora usa.
   "rotinas.gerar_endereco",
   "nuvem.conectar_google", "computador.usar_tela", "cartoes.guardar_credencial", "voz.consentir",

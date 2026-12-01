@@ -88,6 +88,11 @@ export type OpcoesNavegadores = {
   msCarregar?: number;
   /** A vista de um bot mudou (estado, controle, abas, passo): o canal ao vivo manda a vista e o SSE avisa a web. */
   aoMudar?(escopo: Escopo, vista: VistaNavegador): void;
+  /**
+   * NOD-507: a vista ao vivo pede um quadro novo da aba de agora (o canal reabre o stream; o agent-browser manda o quadro
+   * da página atual ao conectar). Ninguém assistindo: nada.
+   */
+  renovarVista?(escopo: Escopo, agenteId: string): void;
   /** O executor vivo (o da retomada do turno e da mensagem "Ensinei: …"); ausente = catcher. */
   executor?: () => Executor;
   /** Costura de teste: fecha o pedido aberto com a frase e retoma o turno (padrão: fecharComResposta + retomarComResposta). */
@@ -690,6 +695,35 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   const atualizarAbas = (c: Contexto) => atualizarAbasDe(c.est, c.motor);
 
   /**
+   * NOD-507 (01/12, o QR do WhatsApp que não aparecia no Mac): a vista mostrava o feed do LinkedIn, uma aba "about:blank"
+   * e nenhum QR. O stream do agent-browser pode ficar preso na aba anterior depois de `tab new` (visto no Windows em
+   * 25/11), e o `navegador_abrir` com `nova_aba` e o pedido de ajuda não traziam a aba do bot para frente. Selecionar de
+   * novo a aba ativa prende o stream a ela; `abas` e `abaTrocar` já são operações do app do Mac, então vale sem release.
+   * Falhar aqui não desfaz nada (a aba continua aberta; a vista só demora a acompanhar).
+   */
+  async function focarAbaAtiva(est: Estado, motor: MotorNavegador): Promise<void> {
+    if (!est.vivo) return;
+    const s = sessao(est.vista.agenteId);
+    try {
+      const abas = await motor.abas(s);
+      const ativa = abas.find((a) => a.ativa);
+      if (ativa) await motor.abaTrocar(s, ativa.id);
+      aplicarAbas(est, abas);
+    } catch (e) {
+      log("aviso", "navegador_focar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" });
+    }
+  }
+
+  /**
+   * NOD-507: medido em 2026-12-01 (agent-browser 0.43.0): selecionar de novo a aba que já está ativa não gera quadro numa
+   * página parada (o QR), mas o stream manda o quadro da página atual a quem conecta. A vista reabre o stream depois de o
+   * pedido ou a aba nova já estarem na vista, para a web (que solta o quadro velho nessas horas) receber um quadro novo.
+   */
+  function renovarVista(est: Estado): void {
+    try { o.renovarVista?.(est.escopo, est.vista.agenteId); } catch (e) { log("aviso", "navegador_renovar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }); }
+  }
+
+  /**
    * As abas de agora (do motor ou do stream ao vivo): a URL ativa mudou, as referências e o segredo na página caem (L3) e,
    * gravando, a página nova vira "Abriu …". Só avisa a web se algo mudou.
    */
@@ -977,7 +1011,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         // QA do Windows (2026-11-25): "htps//g1 globo com" levava a mesma recusa do localhost e o bot explicava rede interna.
         if (enderecoMalformado(url)) return { conteudo: { erro: "endereco_malformado", instrucao: "Isto não é um endereço válido. Corrija para a forma https://site.com.br (com https:// e pontos, sem espaços) se a intenção for clara; senão, pergunte à pessoa." }, isError: true };
         if (!enderecoPermitido(url)) return { conteudo: { erro: "endereco_recusado", instrucao: "Só endereços http(s) da internet abrem no navegador do bot (nada de localhost, rede interna ou file:)." }, isError: true };
-        const r = await m.abrir(s, url, args.nova_aba === true);
+        const novaAba = args.nova_aba === true;
+        const r = await m.abrir(s, url, novaAba);
+        // NOD-507: na aba nova, o stream vai junto (o `abaNova` do motor já fazia isto; o abrir com nova_aba, não).
+        if (novaAba) await focarAbaAtiva(c.est, m);
         c.est.url = r.url;
         notarUrl(c.est, r.url);
         // 2026-11-22 (teste do dono, IMDb): o firewall passa por uma página de conferência que se recarrega sozinha; o
@@ -989,6 +1026,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           if (typeof t === "string" && t.trim()) titulo = t.trim();
         }
         await atualizarAbas(c);
+        if (novaAba) renovarVista(c.est);
         return { conteudo: { ok: true, url: r.url, titulo, instrucao: c.est.vista.googleRecusou ? GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) : "Leia a página (navegador_ler) antes de agir." } };
       }
       case "navegador_ler": {
@@ -1042,7 +1080,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           await m.abaNova(s, url);
         } else if (args.acao === "trocar" && n) await m.abaTrocar(s, n.id);
         else if (args.acao === "fechar") await m.abaFechar(s, n?.id);
+        // NOD-507: o app do Mac de antes de 25/11 não seleciona de novo a aba depois de abrir ou fechar; o portão garante.
+        if (args.acao === "nova" || args.acao === "fechar") await focarAbaAtiva(c.est, m);
         await atualizarAbas(c);
+        if (args.acao === "nova" || args.acao === "trocar" || args.acao === "fechar") renovarVista(c.est);
         return { conteudo: { abas: c.est.vista.abas.map((a, i) => ({ aba: i + 1, titulo: a.titulo, url: a.url, ativa: a.ativa })) } };
       }
       case "navegador_quadro": await m.quadro(s, args.principal === true || !alvo ? null : alvo); break;
@@ -1229,18 +1270,28 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if (!botPodeAgir(c.est.vista.controle)) return;
     c.est.desafioEm = url || null;
     const host = hostDe(url) || "o site";
-    const p = await o.dentro(c.escopo, (d) => pedirAjuda(d, c.plano, c.est, `${host} pede para provar que é gente (CAPTCHA). Resolva na tela e devolva para mim.`, false));
+    await focarAbaAtiva(c.est, c.motor);
+    // NOD-507 (revisão): a aba veio do Mac (uma ida e volta); a pessoa pode ter parado o bot ou assumido no meio.
+    const p = await o.dentro(c.escopo, async (d) => (botPodeAgir(c.est.vista.controle) && await turnoPermitido(d, c.plano.turnoId, c.plano.agenteId)
+      ? pedirAjuda(d, c.plano, c.est, `${host} pede para provar que é gente (CAPTCHA). Resolva na tela e devolva para mim.`, false)
+      : null));
+    if (!p) return;
+    renovarVista(c.est);
     saida.conteudo = { ...saida.conteudo, desafio_humano: true, pedido: p, instrucao: INSTRUCAO_DO_DESAFIO };
   }
 
-  async function pedirLogin(escopo: Escopo, plano: PlanoTurno, est: Estado, site: string, motivo: string): Promise<ResultadoChamada> {
+  async function pedirLogin(escopo: Escopo, plano: PlanoTurno, est: Estado, site: string, motivo: string, nome: string): Promise<ResultadoChamada> {
     const daAba = /^https?:/i.test(est.url) ? hostDe(est.url) : "";
     const host = daAba || hostDoSite(site);
     // Prova real (2026-11-20): o modelo passou a URL inteira ("https://…/login") e o cartão dizia "precisa entrar no
     // https://…/login". Com esquema ou caminho, o cartão e a fala ficam com o domínio; um nome solto ("Itaú") fica.
     site = /[:/]/.test(site) ? hostDoSite(site) || site : site;
-    const { opcoes, podeTrazerDoChrome } = await montarOpcoes(escopo, plano.agenteId, host);
-    return o.dentro(escopo, async (d) => {
+    const motor = motorDe(est);
+    // NOD-507: o painel que abre com o pedido mostra a aba em que o bot está, com quadro novo (renovarVista no fim).
+    const [{ opcoes, podeTrazerDoChrome }] = await Promise.all([montarOpcoes(escopo, plano.agenteId, host), motor ? focarAbaAtiva(est, motor) : undefined]);
+    const r = await o.dentro(escopo, async (d): Promise<ResultadoChamada> => {
+      const mudou = await conferirDeNovo(d, plano, est, nome);
+      if (mudou) return mudou;
       const texto = FALA_DO_LOGIN(site, motivo);
       const p = await perguntarSemTexto(d, { turnoId: plano.turnoId, agenteId: plano.agenteId, conversaId: plano.conversaId, tipo: "pergunta", texto });
       if (p.events?.length) await d.repos.events.gravarComOutbox(p.events);
@@ -1251,6 +1302,42 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       mudar(est, { controle: "pessoa", atividadeEm: agora(), passo: null, pedido: { tipo: "login", decisaoId: p.data.decisao_id, site, motivo, opcoes, podeTrazerDoChrome, etapa: "escolher", erro: null } });
       return { ok: true, conteudo: JSON.stringify(p.data), confianca: "confiavel" };
     });
+    if (est.vista.pedido?.tipo === "login") renovarVista(est);
+    return r;
+  }
+
+  /**
+   * NOD-507 (revisão): trazer a aba é uma ida e volta ao Mac entre a conferência da chamada (o turno vale, o bot pode agir)
+   * e o pedido. No meio, a pessoa pode ter parado o bot ou assumido o navegador: confere de novo dentro da transação do
+   * pedido, com as respostas da chamada (parada_ativa; a pessoa no controle; aguardando a pessoa). null = segue.
+   */
+  async function conferirDeNovo(d: Deps, plano: PlanoTurno, est: Estado, nome: string): Promise<ResultadoChamada | null> {
+    if (!await turnoPermitido(d, plano.turnoId, plano.agenteId)) {
+      const n = await registrarNegacao(d, { turnoId: plano.turnoId, agenteId: plano.agenteId, conversaId: plano.conversaId, nome, motivo: "parada_ativa", classe: "ferramenta_negada", autoria: plano.autoria });
+      if (n.events?.length) await d.repos.events.gravarComOutbox(n.events);
+      return { ok: false, negacao: n.data };
+    }
+    if (botPodeAgir(est.vista.controle)) return null;
+    if (est.vista.controle === "pessoa" && !est.vista.pedido) {
+      est.turnoEsperando = plano.turnoId;
+      return { ok: true, conteudo: JSON.stringify(PESSOA_NO_CONTROLE), confianca: "confiavel" };
+    }
+    return { ok: true, conteudo: JSON.stringify(AGUARDANDO_PESSOA), confianca: "confiavel" };
+  }
+
+  /**
+   * NOD-507: o `navegador_pedir_ajuda` traz a aba do bot para frente antes do pedido (fora da transação: no Mac é uma ida
+   * e volta pela fila) e, com o pedido já na vista, pede o quadro novo.
+   */
+  async function pedirAjudaNaAba(escopo: Escopo, plano: PlanoTurno, nome: string, a: { est: Estado; motor: MotorNavegador; motivo: string; codigo: boolean }): Promise<ResultadoChamada> {
+    await focarAbaAtiva(a.est, a.motor);
+    const r = await o.dentro(escopo, async (d): Promise<ResultadoChamada> => {
+      const mudou = await conferirDeNovo(d, plano, a.est, nome);
+      if (mudou) return mudou;
+      return { ok: true, conteudo: JSON.stringify(await pedirAjuda(d, plano, a.est, a.motivo, a.codigo)), confianca: "confiavel" };
+    });
+    if (a.est.vista.pedido?.tipo === "ajuda") renovarVista(a.est);
+    return r;
   }
 
   /**
@@ -1292,8 +1379,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       type Entrar = { entrar: { est: Estado; site: string; motivo: string } };
       /** NOD-502: o aparelho só está reconectando; a chamada sai da transação para esperar por ele e volta uma vez. */
       type Reconectando = { reconectando: true };
+      type Ajuda = { ajuda: { est: Estado; motor: MotorNavegador; motivo: string; codigo: boolean } };
       const podeEsperar = o.aguardarAparelho !== undefined && !reconexoesEsperadas.has(plano.turnoId);
-      const dentroDaChamada = (esperar: boolean) => o.dentro(escopo, async (d): Promise<ResultadoChamada | Entrar | Reconectando | Contexto & { ferramenta: NomeFerramentaNavegador; args: Record<string, unknown> }> => {
+      const dentroDaChamada = (esperar: boolean) => o.dentro(escopo, async (d): Promise<ResultadoChamada | Entrar | Reconectando | Ajuda | Contexto & { ferramenta: NomeFerramentaNavegador; args: Record<string, unknown> }> => {
         const negar = async (motivo: "parada_ativa" | "fora_do_catalogo" | "args_invalidos" | "capacidade_desligada" | "plano_expirado") => {
           const n = await registrarNegacao(d, { turnoId: plano.turnoId, agenteId: plano.agenteId, conversaId: plano.conversaId, nome, motivo, classe: "ferramenta_negada", autoria: plano.autoria });
           if (n.events?.length) await d.repos.events.gravarComOutbox(n.events);
@@ -1352,10 +1440,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         }
         // L1: o cartão de login monta as opções fora da transação (o Mac pode levar uns segundos para listar o cofre).
         if (ferramenta === "navegador_entrar") return { entrar: { est, site: String(args.site).slice(0, 300), motivo: String(args.motivo).slice(0, 300) } };
-        if (ferramenta === "navegador_pedir_ajuda") {
-          const p = await pedirAjuda(d, plano, est, String(args.motivo).slice(0, 300), args.codigo === true);
-          return { ok: true, conteudo: JSON.stringify(p), confianca: "confiavel" };
-        }
+        if (ferramenta === "navegador_pedir_ajuda") return { ajuda: { est, motor, motivo: String(args.motivo).slice(0, 300), codigo: args.codigo === true } };
         if (ferramenta === "navegador_combinar") return combinar(d, escopo, plano, est, argsDaFerramenta);
         const modo = modoNoTurno(agente?.modoAprovacao, plano.autoria) ?? "manual";
         const liberacoes = await d.repos.navegadorPreferencias.liberacoes(plano.agenteId);
@@ -1370,7 +1455,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         r = await dentroDaChamada(false);
         if ("reconectando" in r) return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "espera" }), confianca: "confiavel" };
       }
-      if ("entrar" in r) return pedirLogin(escopo, plano, r.entrar.est, r.entrar.site, r.entrar.motivo);
+      if ("entrar" in r) return pedirLogin(escopo, plano, r.entrar.est, r.entrar.site, r.entrar.motivo, nome);
+      if ("ajuda" in r) return pedirAjudaNaAba(escopo, plano, nome, r.ajuda);
       if (!("est" in r)) return r;
       if (!(await vaga(r.est))) return { ok: true, conteudo: JSON.stringify(NA_FILA), confianca: "confiavel" };
       // O bot voltou a mexer depois de terminar (D3, 5): a vista volta ao vivo.
@@ -1518,6 +1604,20 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (!est || !est.vivo || est.escopo.pessoaId !== escopo.pessoaId) return null;
       return (await motorDe(est)?.portaDoStream(sessao(agenteId))) ?? null;
     },
+    /**
+     * NOD-507 (revisão): o print da aba de agora, no tamanho da vista, para a vista ao vivo que reabriu o stream e não
+     * recebeu quadro (o app do Mac até a rc.16 perde o que o agent-browser manda ao conectar). null sem Chrome vivo ou com
+     * segredo na página (L3: o quadro não sai).
+     */
+    async quadroAgora(escopo: Escopo, agenteId: string): Promise<{ jpeg: string; w: number; h: number } | null> {
+      const est = estados.get(agenteId);
+      if (!est || !est.vivo || est.escopo.pessoaId !== escopo.pessoaId || est.escopo.tenantId !== escopo.tenantId) return null;
+      if (!temChromeVivo(est.vista.estado) || est.vista.segredoNaPagina) return null;
+      const motor = motorDe(est);
+      if (!motor) return null;
+      const { jpeg } = await motor.print(sessao(agenteId));
+      return { jpeg, w: est.vista.viewport.w, h: est.vista.viewport.h };
+    },
     /** Desliga o Chrome do bot (excluir o bot, a pessoa pediu). */
     async desligar(escopo: Escopo, agenteId: string, o2: { apagarPerfil?: boolean } = {}): Promise<void> {
       const est = estados.get(agenteId);
@@ -1590,6 +1690,14 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         await ligar(est);
         return est.vista;
       }
+      if (op === "focar") {
+        // NOD-507: o "Tentar de novo" da imagem que não chegou. Assistindo o bot trabalhar, só o quadro novo: trocar de aba
+        // no meio de um passo dele podia levá-lo à aba errada. Com a pessoa (ou o bot já parado), a aba ativa vem para frente.
+        const motor = exigirVivo(est);
+        if (est.vista.controle !== "bot" || est.vista.estado === "terminou") await focarAbaAtiva(est, motor);
+        renovarVista(est);
+        return est.vista;
+      }
       if (op === "encerrar") {
         descartarGravacao(est);
         est.vivo = false;
@@ -1631,6 +1739,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (!abas.some((a) => a.id === aba)) throw new ErroDeDominio("nao_encontrado", { cause: "aba" });
       await motor.abaTrocar(sessao(agenteId), aba);
       await atualizarAbasDe(est, motor);
+      renovarVista(est);
       return est.vista;
     },
     /**

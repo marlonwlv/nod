@@ -1,9 +1,9 @@
--- definido em 2026-12-01 (revisão do PR #427, ADA-252, ADR-200): o domínio que o admin liga no workspace é só dele.
+-- definido em 2026-12-01 (revisão do PR #427, ADA-252, ADR-201): o domínio que o admin liga no workspace é só dele.
 --
--- 1. nod_admitir_pessoa (0052) lia toda linha de dominios_admitidos. Com a 0189, o domínio que o admin liga também mora
+-- 1. nod_admitir_pessoa (0052) lia toda linha de dominios_admitidos. Com a 0191, o domínio que o admin liga também mora
 --    ali (origem 'admin'), e o login Google de antes das contas (sem bilhete, ADR-030) passava a criar, no workspace do
 --    time, uma pessoa COM e-mail, sem conta, sem evento no histórico e sem aviso ao dono. A entrada pelo domínio do admin
---    é só nod_entrar_por_dominio (conta provada, pessoa sem e-mail, ADR-200 §2): a admissão de antes volta a ler só as
+--    é só nod_entrar_por_dominio (conta provada, pessoa sem e-mail, ADR-201 §2): a admissão de antes volta a ler só as
 --    linhas que o boot iguala a NOD_ADMISSAO_DOMINIOS (origem 'env').
 -- 2. Um domínio do admin por workspace. Dois admins de domínios diferentes ligavam dois, e o desligar
 --    (DELETE … RETURNING INTO em nod_ligar_dominio) falhava com mais de uma linha: ninguém conseguia desligar. Com o

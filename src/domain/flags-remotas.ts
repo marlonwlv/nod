@@ -20,6 +20,8 @@ export const FLAGS_CONHECIDAS = {
   "app.canal": "estavel",
   /** A web mostra as telas novas (frentes, pílula, quadro) a quem está no teste. */
   "web.telas_novas": false,
+  /** ADR-200 (ADA-318): o bot do time no Slack. Desligado até o primeiro teste real num workspace. */
+  "canal.slack": false,
 } as const satisfies Record<string, ValorFlag>;
 
 const NOME = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;

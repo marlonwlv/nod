@@ -3,7 +3,7 @@ import { PROPRIEDADES_WORKSPACE_TIME as P } from "../../contracts/ferramentas-wo
 import type { JsonSchema } from "../../contracts/json-schema.ts";
 
 /**
- * As ações do workspace do time (ADA-252, ADR-200). As de Ajustes › Pessoas têm rota de pessoa
+ * As ações do workspace do time (ADA-252, ADR-201). As de Ajustes › Pessoas têm rota de pessoa
  * (`/api/t/:tenant/workspace/*`); as que trocam a sessão deste aparelho (trocar, criar, entrar pelo convite, recusar,
  * sair, excluir) moram em `/api/conta/*`, públicas no roteador como as da conta (ADR-124).
  *

@@ -2,7 +2,7 @@ import type { ContaNoSeletorDto, ConviteNoSeletorDto, PapelDto, SeletorDto, Work
 import { AppDesatualizado, ErroApi } from "./erro-api.ts";
 
 /**
- * ADA-252 (ADR-200): o workspace do time na web — o seletor do topo da barra, a troca, o convite (no seletor e no chat),
+ * ADA-252 (ADR-201): o workspace do time na web — o seletor do topo da barra, a troca, o convite (no seletor e no chat),
  * criar e as outras contas do navegador. Sem DOM: quem desenha é web/telas/seletor-workspace.ts e quem liga à tela é
  * web/lib/seletor-workspace-na-tela.ts. Tudo só existe com a flag (`modo.contas.workspaces`); desligada, nada daqui roda.
  */

@@ -765,9 +765,9 @@ export function servicoConta(d: DepsConta) {
     },
 
     /**
-     * ADA-252 (ADR-200 §1): a troca de workspace. Abre a sessão do destino neste aparelho e revoga a de agora, na
+     * ADA-252 (ADR-201 §1): a troca de workspace. Abre a sessão do destino neste aparelho e revoga a de agora, na
      * transação de quem chama (a mesma em que a conta entrou no destino). Com o desafio do app, devolve o código de
-     * troca: a chave da máquina do app passa a ser a do workspace aberto (ADR-200 §10).
+     * troca: a chave da máquina do app passa a ser a do workspace aberto (ADR-201 §10).
      */
     trocarNaTransacao(trx: Tx, q: Quem, destino: Escopo): Promise<{ sessao: SessaoNova; trocaApp: string | null }> {
       return trocarSessao(trx, q, destino);

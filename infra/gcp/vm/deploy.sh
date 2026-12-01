@@ -69,7 +69,7 @@ for v in NOD_CONTAS NOD_BOOTSTRAP NOD_ONBOARDING_TEXTO NOD_WORKSPACES; do
 done
 case "$NOD_ANTIABUSO" in ""|1) ;; *) echo "NOD_ANTIABUSO só aceita 1 ou vazio" >&2; exit 1 ;; esac
 [[ -z "$NOD_PROVISORIO_COTA_TURNOS" || ( "$NOD_PROVISORIO_COTA_TURNOS" =~ ^[1-9][0-9]{0,5}$ && "$NOD_PROVISORIO_COTA_TURNOS" -le 100000 ) ]] || { echo "NOD_PROVISORIO_COTA_TURNOS deve ser inteiro de 1 a 100000 ou vazio" >&2; exit 1; }
-# ADA-252 (ADR-200): o workspace do time vive sobre a conta.
+# ADA-252 (ADR-201): o workspace do time vive sobre a conta.
 if [ "$NOD_WORKSPACES" = 1 ] && [ "$NOD_CONTAS" != 1 ]; then echo "NOD_WORKSPACES=1 exige NOD_CONTAS=1" >&2; exit 1; fi
 if { [ -n "$NOD_ANTIABUSO" ] || [ -n "$NOD_PROVISORIO_COTA_TURNOS" ]; } && [ "$NOD_BOOTSTRAP" != 1 ]; then
   echo "salvaguardas do provisório exigem NOD_BOOTSTRAP=1" >&2; exit 1
@@ -340,7 +340,7 @@ NOD_EMAIL_REMETENTE=${NOD_CONTAS:+$NOD_EMAIL_REMETENTE}
 NOD_RESEND_API_KEY=$RESEND_CHAVE
 # ADA-242 (ADR-157): onboarding por texto, conta por código e Google no app. Vazio = desligado.
 NOD_ONBOARDING_TEXTO=$NOD_ONBOARDING_TEXTO
-# ADA-252 (ADR-200): o workspace do time (criar, convidar, trocar, Pessoas). Vazio = desligado.
+# ADA-252 (ADR-201): o workspace do time (criar, convidar, trocar, Pessoas). Vazio = desligado.
 NOD_WORKSPACES=$NOD_WORKSPACES
 EOF
 mv "nod-$NOVA.env.novo" "nod-$NOVA.env"

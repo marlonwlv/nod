@@ -1,4 +1,4 @@
-# ADR-200 — O workspace é o tenant; uma conta entra em vários
+# ADR-201 — O workspace é o tenant; uma conta entra em vários
 
 Status: proposta (2026-12-01, ADA-252, épico "Workspace para times") · Emenda a
 [ADR-124](adr-124-identidade-progressiva-uso-sem-conta-e-conversao.md) §1 (a conta ligada a uma pessoa por tenant passa a
@@ -31,7 +31,7 @@ tenants. Ele existe porque o login de antes das contas (ADR-030, `buscarPorEmail
    admin e sem dono, e um admin assume a posse em Ajustes › Pessoas (a migração não sabe quem criou o time).
 4. **Escrita só por função do dono** (ADR-003): criar workspace, aceitar convite, entrar pelo domínio, mudar papel, passar
    e assumir a posse, remover e sair, renomear e mudar o endereço, excluir e ligar o domínio são funções `SECURITY DEFINER`
-   da 0189, que conferem o papel de quem pede e devolvem um código. As tabelas novas (`membros`, `convites`,
+   da 0191, que conferem o papel de quem pede e devolvem um código. As tabelas novas (`membros`, `convites`,
    `eventos_workspace`) são globais como as da conta, com o privilégio exato do nod_app conferido no catálogo.
 5. **Convites**: por e-mail (vale só para a conta desse e-mail) ou por link (qualquer conta, até um limite), papel admin ou
    membro, 7 dias por padrão. O token é derivado do id e da validade (HMAC do servidor) e só o HMAC dele fica no banco;

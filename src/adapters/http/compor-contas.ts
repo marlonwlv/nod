@@ -39,7 +39,7 @@ export type ContasMontadas = {
   /** NOD_ONBOARDING_TEXTO=1 (ADA-242, ADR-157): onboarding por texto, conta por código e Google no app. */
   onboardingTexto: boolean;
   google: ReturnType<typeof contaNoGoogle> | null;
-  /** NOD_WORKSPACES=1 (ADA-252, ADR-200): o workspace do time; null desligada. As rotas de Pessoas vão no escopo (compor.ts). */
+  /** NOD_WORKSPACES=1 (ADA-252, ADR-201): o workspace do time; null desligada. As rotas de Pessoas vão no escopo (compor.ts). */
   workspaces: ServicoWorkspaces | null;
   /** A sessão "maquina" do cookie que a ponte põe no app (`/api/maquina/sessao`): uma por chave, reaproveitada enquanto viva. */
   sessaoDaMaquina(escopo: Escopo, chaveId: string, nome: string | null): Promise<string>;
@@ -105,7 +105,7 @@ export function comporContas(p: { db: Db; env: Env; dentro: DentroDeTx; agora: (
   const onboardingTexto = env.NOD_ONBOARDING_TEXTO === "1";
   const rotas = rotasConta({ servico, guarda, segredo, seguro, bootstrap, caixa, google: googleLigado, agora: p.agora, minhaConta, onboardingTexto });
   if (caixa) rotas.push(rotaCaixaDev(caixa));
-  // ADA-252 (ADR-200): o workspace do time. O aviso do Nod sai na transação escopada de quem recebe.
+  // ADA-252 (ADR-201): o workspace do time. O aviso do Nod sai na transação escopada de quem recebe.
   const workspaces =
     env.NOD_WORKSPACES === "1"
       ? servicoWorkspaces({

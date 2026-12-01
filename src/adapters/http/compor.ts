@@ -238,6 +238,10 @@ import { criarRotaMetricas } from "./rotas/metricas.ts";
 import { criarRotasPropostas } from "./rotas/propostas.ts";
 import { criarRotasRotinas, type DepsRotasL7 } from "./rotas/rotinas.ts";
 import { criarRotasWebhook } from "./rotas/webhook.ts";
+import { criarRotasSlack } from "./rotas/slack.ts";
+import { criarClienteSlack } from "../slack/cliente.ts";
+import { criarRespostaNoSlack } from "../slack/responder.ts";
+import type { ClienteSlack } from "../../contracts/cliente-slack.ts";
 import { criarRotasSalas } from "./rotas/salas.ts";
 import { criarRotasSuaVez } from "./rotas/sua-vez.ts";
 import { rotasTrilha } from "./rotas/trilha.ts";
@@ -305,6 +309,8 @@ export type AtivarDriver = (id: IdDriver) => Promise<Inventario>;
 export type OpcoesCompor = {
   /** ADR-195 (Entrega 3): o teste da chave de um app conhecido antes de guardar. Ausente = a chamada real ao app. */
   testarChaveDoCofre?: TestarChave;
+  /** ADR-200: a Web API do Slack (o falso nos testes e no e2e). */
+  clienteSlack?: ClienteSlack;
   computador?: DriverComputador;
   db: Db;
   env: EnvApp;
@@ -475,6 +481,7 @@ export function comporApp(o: OpcoesCompor): App {
     chaves: criarChavesDoTenant({ mestra: escolherChaveMestra({ ...env, NOD_CREDENTIAL_KEY: env.NOD_CREDENTIAL_KEY ?? "chave-de-desenvolvimento-sem-valor" }) }),
     testar: o.testarChaveDoCofre ?? criarTestarChave(),
   };
+  const clienteSlack: ClienteSlack = o.clienteSlack ?? criarClienteSlack();
   let registryLigado: Registry | null = null;
   let inventarioInicial: Inventario | null = null;
   // medido em 2026-09-16 (e2e:haiku): GET inventario entre o listen e a sonda do boot cacheava 'ausente: servidor ainda
@@ -533,7 +540,7 @@ export function comporApp(o: OpcoesCompor): App {
   // contas nascem depois, sobre `dentro`; false = desligadas, e abrir_conta volta `indisponivel`.
   // NOD-351: a mesma regra de comporContas (null sem NOD_CONTAS=1): o catálogo e a situação da conta saem dela.
   const contasLigadas = env.NOD_CONTAS === "1";
-  // ADA-252 (ADR-200): a mesma regra de comporContas para o serviço do workspace do time (NOD_WORKSPACES exige NOD_CONTAS):
+  // ADA-252 (ADR-201): a mesma regra de comporContas para o serviço do workspace do time (NOD_WORKSPACES exige NOD_CONTAS):
   // o gerir_workspace entra no catálogo e o serviço em `services.workspaceDoTime` (mais abaixo, quando as contas nascem).
   const workspacesLigados = contasLigadas && env.NOD_WORKSPACES === "1";
   // Jornada A/C do onboarding (ADR-153): o onboarding por texto e o "sem IA, o bot responde e guarda". Desligada por padrão.
@@ -982,7 +989,8 @@ export function comporApp(o: OpcoesCompor): App {
       ? "O navegador do bot não roda no nod agora, e este bot continua com o Mac desligado sem uma máquina sempre ligada para ele."
       : "O navegador do bot não roda neste servidor agora e ainda não há outro lugar ligado para ele.",
     executor: () => executorAtual,
-    aoMudar: (escopo, vista) => { vivoDoNavegador?.vistaMudou(escopo, vista); avisoNavegador.mudou(escopo, vista); } });
+    aoMudar: (escopo, vista) => { vivoDoNavegador?.vistaMudou(escopo, vista); avisoNavegador.mudou(escopo, vista); },
+    renovarVista: (escopo, agenteId) => vivoDoNavegador?.renovar(escopo, agenteId) });
   const vivoDaMaquina = canalNavegador ? criarVivoDaMaquina({ canal: canalNavegador, maquinaDoBot: (escopo, agenteId) => maquinaDoLugar(navegadores.vistaDe(escopo, agenteId).lugar, escopo) }) : null;
   const vivoNavegador = criarVivoNavegador({ portao: navegadores, ...(vivoDaMaquina ? { maquina: vivoDaMaquina } : {}) });
   vivoDoNavegador = vivoNavegador;
@@ -1031,6 +1039,7 @@ export function comporApp(o: OpcoesCompor): App {
    * por Mac no modo compartilhado), para a fila de todas ler o limite novo na hora; a tela recebe `inventario.mudou`.
    */
   const limitesTrocados = new Map<string, number>();
+  const responderNoSlack = criarRespostaNoSlack({ dentro, chaves: cofreEnvelope.chaves, cliente: clienteSlack, agora: relogio });
   const depsPonte: Parameters<typeof criarPonteInterna>[1] = {
     services,
     useCases,
@@ -1060,6 +1069,8 @@ export function comporApp(o: OpcoesCompor): App {
     },
     ...(o.redeMs !== undefined ? { redeMs: o.redeMs } : {}),
     fundoLinuxSoVermelha,
+    // ADR-200: a fala final do turno de uma conversa do Slack vai para a thread, depois do commit (uma vez só).
+    ...(compartilhado ? { depoisDoCommit: (escopo, p) => void responderNoSlack(escopo, p) } : {}),
     async depoisDeAssentar(d, { entrega, saida }) {
       const turno = saida.turno;
       if (!turno || saida.tardia) return [];
@@ -1751,7 +1762,7 @@ export function comporApp(o: OpcoesCompor): App {
       ...(compartilhado ? {} : Object.fromEntries(ponte.maquinasConectadas().map((m) => [m.machineId, (Object.entries(m.harnesses ?? {}) as [IdHarness, Inventario | undefined][]).filter(([, i]) => i?.estado === "pronto").map(([h]) => h)]))),
     })),
     ...rotasTimes(depsRotas),
-    // ADA-252 (ADR-200): Ajustes › Workspace e Pessoas, só com NOD_WORKSPACES (o serviço nasce nas contas).
+    // ADA-252 (ADR-201): Ajustes › Workspace e Pessoas, só com NOD_WORKSPACES (o serviço nasce nas contas).
     ...(contas?.workspaces ? rotasWorkspaceAtual(contas.workspaces) : []),
     // ADR-166: Ajustes > Aprovações; o teto do modo é do admin (NOD_ADMINS, a mesma lista das flags).
     ...criarRotasAjustesAprovacao(depsRotas, (env.NOD_ADMINS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)),
@@ -1849,6 +1860,12 @@ export function comporApp(o: OpcoesCompor): App {
     ...criarRotasRotinas(depsL7),
     // NOD-84 (ADR-139): a rota pública do webhook só no compartilhado — o nod local, no Mac, não é alcançável de fora.
     ...(compartilhado ? criarRotasWebhook({ ...depsL7, cifrar: (s) => cifrar(s, chave), decifrar: (s) => decifrar(s, chave) }) : []),
+    // ADR-200 (ADA-318): o bot no Slack. Os eventos só existem no compartilhado (D2); as rotas da dona existem nos dois
+    // modos para o local poder explicar o que fazer. Tudo atrás da flag canal.slack.
+    ...criarRotasSlack({
+      ...depsL7, chaves: cofreEnvelope.chaves, cliente: clienteSlack, ligadoPara: (escopo) => fonteFlags.avaliar(escopo)["canal.slack"] === true,
+      modo: compartilhado ? "compartilhado" : "local", urlPublica: env.NOD_URL_PUBLICA?.trim().replace(/\/$/, "") ?? "",
+    }),
     ...criarRotasSalas(depsL7),
     ...criarRotasSuaVez(dentro),
     ...criarRotasDecisoes({

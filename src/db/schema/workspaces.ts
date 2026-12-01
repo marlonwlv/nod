@@ -1,9 +1,9 @@
 /**
- * Declaração TypeScript do que a 0189 cria (ADA-252, ADR-200), com nomes IDÊNTICOS aos do banco.
+ * Declaração TypeScript do que a 0191 cria (ADA-252, ADR-201), com nomes IDÊNTICOS aos do banco.
  * tests/conformidade/workspaces.test.ts compara isto com o catálogo: um GRANT a mais vira teste vermelho.
  */
 export const WORKSPACES = {
-  /** Os privilégios EXATOS do nod_app em cada tabela global da 0189 (sem RLS, exceção em gate-rls.ts). */
+  /** Os privilégios EXATOS do nod_app em cada tabela global da 0191 (sem RLS, exceção em gate-rls.ts). */
   privilegios: {
     membros: ["SELECT"],
     convites: ["INSERT", "SELECT"],

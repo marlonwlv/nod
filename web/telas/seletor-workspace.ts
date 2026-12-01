@@ -3,7 +3,7 @@ import { esc } from "../lib/render.ts";
 import { contaAtual, conviteVale, gere, PREFIXO_ENDERECO, textoDosPedidos, workspaceAtual } from "../lib/workspaces.ts";
 
 /**
- * ADA-252 (ADR-200, Paper 00-componentes 05–09, 11, 13, 15, 21–25): o topo da barra com o nome do workspace e o seletor.
+ * ADA-252 (ADR-201, Paper 00-componentes 05–09, 11, 13, 15, 21–25): o topo da barra com o nome do workspace e o seletor.
  * Só HTML: os cliques vão por `data-ws` (o que fazer) e são lidos por web/lib/seletor-workspace-na-tela.ts, que é dono do
  * menu (o `<dialog>` no computador, a folha de baixo no celular). Fora do registro de `data-act` do main de propósito: o
  * seletor vive fora das regiões redesenhadas.

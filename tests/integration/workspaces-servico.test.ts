@@ -13,7 +13,7 @@ import { SENHA } from "../helpers/conta-mundo.ts";
 import { mundoWs, pessoaComConta, type MundoWs } from "../helpers/workspaces-mundo.ts";
 
 /**
- * ADA-252 (ADR-200): o serviço do workspace no Postgres real, sob rollback. Cobre as jornadas pela API do serviço:
+ * ADA-252 (ADR-201): o serviço do workspace no Postgres real, sob rollback. Cobre as jornadas pela API do serviço:
  * criar e trocar (249, 252), convidar e entrar (250, 251), Pessoas (254), excluir (274) e o login com o mesmo e-mail
  * em dois tenants (o risco do índice pessoas_email_unico).
  */

@@ -73,6 +73,8 @@ import type { MotivoAvaliacaoLigacao } from "./ligacao-protocolo.ts";
 import type { WorkspaceDto } from "../../src/contracts/workspace.ts";
 import type { EstadoOnboarding, PedidoEtapaOnboarding } from "../../src/contracts/onboarding.ts";
 import type { Escopo } from "../../src/shared/types.ts";
+import type { ModoResposta } from "../../src/contracts/slack.ts";
+import type { CanalDoWorkspace, ConfigSlackDto, LiberacaoSlack, MudancaAcessoSlack, RespostaLevarSlack, VistaSlackDto } from "./slack.ts";
 import { corpoDoEnvio } from "./envio-idempotente.ts";
 import { podeRepetir, tentarDeNovo } from "./tentar-de-novo.ts";
 import { ErroApi, ehAbort, erroDaResposta, falhaDeTransporte, rotaDe } from "./erro-api.ts";
@@ -645,6 +647,21 @@ export function criarApi(escopo: Escopo) {
     gerarEnderecoWebhook: (id: string) => post<RespostaMutacao>(`rotinas/${id}/endereco`),
     testarWebhook: (id: string) => post<RespostaMutacao>(`rotinas/${id}/testar-webhook`),
     ativarRotina: (id: string) => post<RespostaMutacao>(`rotinas/${id}/ativar`),
+    // ADR-200 (ADA-318): o bot no Slack (src/adapters/http/rotas/slack.ts), só da dona. Com a flag `canal.slack`
+    // desligada as leituras dizem `ligado: false` e as ações dão 403; no servidor local, `disponivel: false`.
+    slackConfiguracao: () => get<ConfigSlackDto>("slack/configuracao"),
+    /** O refresh token do App Configuration Token (xoxe-…): vai do campo direto para cá; nunca vai ao estado nem ao log. */
+    guardarConfiguracaoSlack: (refreshToken: string) => post<RespostaMutacao>("slack/configuracao", { refreshToken }),
+    slackDoBot: (agenteId: string) => get<VistaSlackDto>(`slack/bots/${encodeURIComponent(agenteId)}`),
+    /** `ids.url`: o consentimento do Slack (abre em outra aba). 409 slack_sem_config: falta o token de configuração. */
+    levarAoSlack: (agenteId: string) => post<RespostaLevarSlack>(`slack/bots/${encodeURIComponent(agenteId)}/levar`),
+    pedirAoAdminDoSlack: (agenteId: string) => post<RespostaLevarSlack>(`slack/bots/${encodeURIComponent(agenteId)}/pedido-admin`),
+    canaisDoSlack: (agenteId: string) => get<{ canais: CanalDoWorkspace[] }>(`slack/bots/${encodeURIComponent(agenteId)}/canais`),
+    mudarAcessoSlack: (agenteId: string, mudanca: MudancaAcessoSlack) => patch<RespostaMutacao>(`slack/bots/${encodeURIComponent(agenteId)}/acesso`, mudanca),
+    mudarModoSlack: (agenteId: string, modo: ModoResposta) => patch<RespostaMutacao>(`slack/bots/${encodeURIComponent(agenteId)}/modo`, { modo }),
+    liberarNoSlack: (agenteId: string, liberacao: LiberacaoSlack) => post<RespostaMutacao>(`slack/bots/${encodeURIComponent(agenteId)}/liberar`, liberacao),
+    /** `ids.apagadoNoSlack`: "sim" quando o app também saiu do workspace; "nao" quando ficou lá, mudo. */
+    tirarDoSlack: (agenteId: string) => del<RespostaMutacao>(`slack/bots/${encodeURIComponent(agenteId)}`),
     /** PR #333 (achado 4): o Excluir de Configurações › Rotinas (a confirmação é do diálogo da tela). */
     excluirRotina: (id: string) => post<RespostaMutacao>(`rotinas/${id}/excluir`),
     /** Desfazer a pausa em lote (2026-11-19): o lote volta para o Desfazer do aviso; null quando não havia ativa. */
@@ -914,7 +931,7 @@ export const minhaContaApi = {
 export type TrocaDeSessaoDto = { trocaApp: string | null };
 
 /**
- * ADA-252 (ADR-200): o seletor de workspaces, a troca, criar, o convite e as outras contas do navegador. Públicas no
+ * ADA-252 (ADR-201): o seletor de workspaces, a troca, criar, o convite e as outras contas do navegador. Públicas no
  * servidor (a sessão vem do cookie). Os pedidos que trocam a sessão levam o desafio do app (`doApp`): sem ele, o app
  * ficaria com a tela num workspace e o executor no outro.
  */

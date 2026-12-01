@@ -1145,3 +1145,180 @@ describe("CAPTCHA na página (prova real de 2026-11-20: o modelo pediu no chat, 
     expect(n.vista(MARLON, A)?.estado).not.toBe("ao_vivo");
   });
 });
+
+describe("NOD-507: a aba em que o bot está vem para frente, com quadro novo (o QR do WhatsApp que não aparecia)", () => {
+  /** O Linkedinho no LinkedIn (t1) abre o WhatsApp Web numa aba nova (t2), que fica ativa. */
+  const abasDoCaso = () => [
+    { id: "t1", titulo: "Feed | LinkedIn", url: "https://www.linkedin.com/feed/", ativa: false },
+    { id: "t2", titulo: "WhatsApp", url: "https://web.whatsapp.com/", ativa: true },
+  ];
+  let renovados: { agenteId: string; ativa: string | undefined; pedido: string | null }[];
+  const comRenovar = (o: Partial<OpcoesNavegadores> = {}) => criar({
+    renovarVista: (_e, agenteId) => { const v = vistas.at(-1); renovados.push({ agenteId, ativa: v?.abas.find((a) => a.ativa)?.id, pedido: v?.pedido?.tipo ?? null }); },
+    ...o,
+  });
+  beforeEach(() => { renovados = []; });
+
+  it("navegador_abrir com nova_aba seleciona de novo a aba ativa e pede o quadro novo com a aba nova já na vista", async () => {
+    const n = comRenovar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://www.linkedin.com/feed/" });
+    expect(renovados).toEqual([]);
+    chamadas = [];
+    abasFalsas = abasDoCaso();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/", nova_aba: true });
+    const trocar = chamadas.find((c) => c.op === "abaTrocar");
+    expect(trocar?.args).toEqual(["t2"]);
+    expect(ops().indexOf("abaTrocar")).toBeGreaterThan(ops().indexOf("abrir"));
+    expect(renovados).toEqual([{ agenteId: A, ativa: "t2", pedido: null }]);
+    expect(n.vista(MARLON, A)?.abas.find((a) => a.ativa)).toMatchObject({ id: "t2", url: "https://web.whatsapp.com/" });
+  });
+
+  it("abrir na mesma aba não troca de aba nem reabre o stream (nada muda para quem só assiste)", async () => {
+    const n = comRenovar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://www.linkedin.com/feed/" });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://www.linkedin.com/in/marlon" });
+    expect(ops()).not.toContain("abaTrocar");
+    expect(renovados).toEqual([]);
+  });
+
+  it("navegador_pedir_ajuda traz a aba do bot para frente ANTES do pedido e pede o quadro novo DEPOIS, com o pedido na vista", async () => {
+    let opsNoPedido: string[] = [];
+    const n = comRenovar({
+      pedirAPessoa: (async (_d: unknown, input: { texto: string }) => {
+        opsNoPedido = ops();
+        pedidosAPessoa.push({ texto: input.texto });
+        decisoes.set("pedido-1", { estado: "pendente" });
+        return { data: { estado: "pendente", decisao_id: "pedido-1", instrucao: "encerre o turno" }, events: [] };
+      }) as never,
+    });
+    abasFalsas = abasDoCaso();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/", nova_aba: true });
+    chamadas = [];
+    renovados = [];
+    const r = await n.chamar(MARLON, plano(A), "navegador_pedir_ajuda", { motivo: "Escaneie o QR code do WhatsApp Web com o celular" });
+    expect(corpo(r)).toMatchObject({ estado: "pendente", decisao_id: "pedido-1" });
+    expect(opsNoPedido).toEqual(["abas", "abaTrocar"]);
+    expect(chamadas.find((c) => c.op === "abaTrocar")?.args).toEqual(["t2"]);
+    expect(renovados).toEqual([{ agenteId: A, ativa: "t2", pedido: "ajuda" }]);
+    expect(n.vista(MARLON, A)).toMatchObject({ controle: "pessoa", pedido: { tipo: "ajuda" } });
+  });
+
+  it("o motor que falha ao trazer a aba não derruba o pedido de ajuda", async () => {
+    const n = comRenovar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/" });
+    const motorQueFalha = new Proxy(motor, { get: (t, op: string) => (op === "abas" ? async () => { throw new FalhaNavegador("tempo_esgotado", "o Mac não respondeu"); } : Reflect.get(t, op)) });
+    const n2 = comRenovar({ motor: () => motorQueFalha });
+    await n2.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/" });
+    renovados = [];
+    const r = await n2.chamar(MARLON, plano(A), "navegador_pedir_ajuda", { motivo: "QR" });
+    expect(corpo(r)).toMatchObject({ estado: "pendente" });
+    expect(n2.vista(MARLON, A)).toMatchObject({ controle: "pessoa", pedido: { tipo: "ajuda" } });
+    expect(renovados).toEqual([{ agenteId: A, ativa: undefined, pedido: "ajuda" }]);
+    void n;
+  });
+
+  it("o pedido de login com o Chrome ligado também traz a aba e pede o quadro novo depois do pedido", async () => {
+    const n = comRenovar();
+    abasFalsas = abasDoCaso();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/", nova_aba: true });
+    chamadas = [];
+    renovados = [];
+    await n.chamar(MARLON, plano(A), "navegador_entrar", { site: "web.whatsapp.com", motivo: "ler a conversa" });
+    expect(chamadas.find((c) => c.op === "abaTrocar")?.args).toEqual(["t2"]);
+    expect(renovados).toEqual([{ agenteId: A, ativa: "t2", pedido: "login" }]);
+  });
+
+  it("operar focar (o 'Tentar de novo'): com a pessoa traz a aba; com o bot trabalhando só pede o quadro, sem trocar de aba", async () => {
+    const n = comRenovar();
+    abasFalsas = abasDoCaso();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/", nova_aba: true });
+    chamadas = [];
+    renovados = [];
+    await n.operar(MARLON, A, "focar");
+    expect(ops()).not.toContain("abaTrocar");
+    expect(renovados).toHaveLength(1);
+    await n.operar(MARLON, A, "assumir");
+    await n.operar(MARLON, A, "focar");
+    expect(chamadas.find((c) => c.op === "abaTrocar")?.args).toEqual(["t2"]);
+    expect(renovados).toHaveLength(2);
+  });
+
+  it("operar focar sem Chrome ligado é estado inválido (a web mostra o estado do navegador)", async () => {
+    const n = comRenovar();
+    await expect(n.operar(MARLON, A, "focar")).rejects.toMatchObject({ codigo: "estado_invalido", cause: "desligado" });
+    expect(renovados).toEqual([]);
+  });
+
+  it("a pessoa que troca de aba recebe o quadro novo da aba escolhida", async () => {
+    const n = comRenovar();
+    abasFalsas = abasDoCaso();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/", nova_aba: true });
+    await n.operar(MARLON, A, "assumir");
+    renovados = [];
+    await n.trocarAba(MARLON, A, "t1");
+    expect(renovados).toEqual([{ agenteId: A, ativa: "t1", pedido: null }]);
+  });
+
+  /** A ida e volta ao Mac para trazer a aba (motor.abas) é o meio entre a conferência e o pedido: aqui algo muda nele. */
+  const motorQueMudaNoMeio = (noMeio: () => Promise<void> | void) => new Proxy(motor, {
+    get: (t, op: string) => (op === "abas" ? async (...a: unknown[]) => { await noMeio(); return (Reflect.get(t, op) as (...x: unknown[]) => Promise<unknown>)(...a); } : Reflect.get(t, op)),
+  });
+
+  it("a pessoa para o bot enquanto o Mac traz a aba: o pedido de ajuda não sai (parada_ativa), como antes da ida ao Mac", async () => {
+    let parar = false;
+    const n = comRenovar({ motor: () => motorQueMudaNoMeio(() => { if (parar) concluidos.add("turno-a"); }) });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/" });
+    parar = true;
+    const r = await n.chamar(MARLON, plano(A), "navegador_pedir_ajuda", { motivo: "Escaneie o QR" });
+    expect(r).toMatchObject({ ok: false, negacao: { motivo: "parada_ativa" } });
+    expect(pedidosAPessoa).toEqual([]);
+    expect(n.vista(MARLON, A)).toMatchObject({ controle: "bot", pedido: null });
+  });
+
+  it("a pessoa assume enquanto o Mac traz a aba: o bot ouve que ela está no controle e nenhum pedido abre por cima", async () => {
+    let assumir = false;
+    const n: ReturnType<typeof comRenovar> = comRenovar({ motor: () => motorQueMudaNoMeio(async () => { if (assumir) { assumir = false; await n.operar(MARLON, A, "assumir"); } }) });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/" });
+    assumir = true;
+    const r = await n.chamar(MARLON, plano(A), "navegador_pedir_ajuda", { motivo: "Escaneie o QR" });
+    expect(corpo(r)).toMatchObject({ estado: "pessoa_no_controle" });
+    expect(pedidosAPessoa).toEqual([]);
+    expect(n.vista(MARLON, A)).toMatchObject({ controle: "pessoa", pedido: null });
+  });
+
+  it("o CAPTCHA também confere de novo: a pessoa assumiu enquanto o Mac trazia a aba, nenhum pedido abre por cima", async () => {
+    desafio = "recaptcha";
+    let abas = 0;
+    // 1ª: as abas do passo (abrir); 2ª: o focar do CAPTCHA, no meio do qual a pessoa assume.
+    const n: ReturnType<typeof comRenovar> = comRenovar({ motor: () => motorQueMudaNoMeio(async () => { if (++abas === 2) await n.operar(MARLON, A, "assumir"); }) });
+    const r = await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/entrar" });
+    expect(abas).toBe(2);
+    expect(corpo(r)).not.toHaveProperty("desafio_humano");
+    expect(pedidosAPessoa).toEqual([]);
+    expect(n.vista(MARLON, A)).toMatchObject({ controle: "pessoa", pedido: null });
+    expect(renovados).toEqual([]);
+  });
+
+  it("quadroAgora: o print da aba de agora no tamanho da vista; sem Chrome, de outra pessoa ou com segredo na página, nada", async () => {
+    const n = criar();
+    expect(await n.quadroAgora(MARLON, A)).toBeNull();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/" });
+    expect(await n.quadroAgora(MARLON, A)).toEqual({ jpeg: "/9j/AAAA", w: n.vista(MARLON, A)!.viewport.w, h: n.vista(MARLON, A)!.viewport.h });
+    expect(await n.quadroAgora({ ...MARLON, pessoaId: "00000000-0000-4000-8000-0000000000ff" }, A)).toBeNull();
+    chamadas = [];
+    n.marcarSegredo(MARLON, A, urlAgora);
+    expect(await n.quadroAgora(MARLON, A)).toBeNull();
+    expect(ops()).not.toContain("print");
+  });
+
+  it("o login também confere de novo: parado no meio, nenhum cartão de login", async () => {
+    let parar = false;
+    const n = comRenovar({ motor: () => motorQueMudaNoMeio(() => { if (parar) concluidos.add("turno-a"); }) });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/" });
+    parar = true;
+    const r = await n.chamar(MARLON, plano(A), "navegador_entrar", { site: "web.whatsapp.com", motivo: "ler a conversa" });
+    expect(r).toMatchObject({ ok: false, negacao: { motivo: "parada_ativa" } });
+    expect(pedidosAPessoa).toEqual([]);
+    expect(n.vista(MARLON, A)?.pedido).toBeNull();
+  });
+});

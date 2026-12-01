@@ -1,4 +1,5 @@
 import type { ServerResponse } from "node:http";
+import { TEXTO_SLACK_SO_COMPARTILHADO } from "../../domain/slack/onde-roda.ts";
 import { ehErroDeDominio, ErroDeDominio, type CodigoErro } from "../../domain/erro.ts";
 import { redigirECortar } from "../../domain/segredos.ts";
 import { ehTimeoutDaTx, ErroBancoOcupado } from "../../db/tx.ts";
@@ -35,6 +36,10 @@ export const TABELA_ERROS: Readonly<Record<CodigoErro, { status: number; mensage
   texto_vazio: { status: 400, mensagem: "Escreva algo antes de enviar." },
   cota_provisorio: { status: 429, mensagem: "Você usou as mensagens sem conta. Crie uma conta para continuar: nada do que você fez se perde, e sua mensagem ficou no campo." },
   webhook_so_compartilhado: { status: 400, mensagem: "Rotina por webhook só funciona no nod compartilhado, que tem um endereço público." },
+  // ADR-200: o texto do D2 mora no domínio (src/domain/slack/onde-roda.ts), para a tela e o chat dizerem o mesmo.
+  slack_so_compartilhado: { status: 400, mensagem: TEXTO_SLACK_SO_COMPARTILHADO },
+  slack_sem_config: { status: 409, mensagem: "Falta o token de configuração do Slack. Gere um em api.slack.com/apps e cole no cartão." },
+  slack_recusou: { status: 502, mensagem: "O Slack não aceitou o pedido. Tente de novo em instantes." },
   nod_protegido: { status: 403, mensagem: "O Nod fica sempre com você: não dá para excluir, ocultar, renomear, mover nem duplicar." },
 };
 
@@ -62,10 +67,12 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
 /** NOD-84 (ADR-139): o token do webhook mora no path (`/api/w/<token>`) e nunca vai ao log. */
 const TOKEN_WEBHOOK = /\/w\/[^/?]+/g;
+/** ADR-200: o token do endereço de eventos do Slack (`/api/slack/eventos/<token>`) também nunca vai ao log. */
+const TOKEN_SLACK = /\/slack\/eventos\/[^/?]+/g;
 
 /** A rota da requisição para o log: sem query, ids viram `:id` e o token do webhook vira `:token`. */
 export function rotaDoLog(origem: OrigemRequisicao | undefined): string | undefined {
-  return origem?.caminho.split("?")[0]?.replace(TOKEN_WEBHOOK, "/w/:token").replace(UUID, ":id");
+  return origem?.caminho.split("?")[0]?.replace(TOKEN_WEBHOOK, "/w/:token").replace(TOKEN_SLACK, "/slack/eventos/:token").replace(UUID, ":id");
 }
 
 /**

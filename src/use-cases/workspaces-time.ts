@@ -39,7 +39,7 @@ import type { Quem, SessaoNova } from "./conta.ts";
 import { importarEspaco } from "./importar-espaco.ts";
 
 /**
- * O workspace do time (ADA-252, ADR-200): o seletor, a troca, criar, convidar, entrar pelo convite, Pessoas (papel,
+ * O workspace do time (ADA-252, ADR-201): o seletor, a troca, criar, convidar, entrar pelo convite, Pessoas (papel,
  * remover, sair levando os bots), renomear, endereço, excluir e o domínio da empresa.
  *
  * Quem chama é o adaptador HTTP (rotas/workspaces-time.ts) ou o executor das ações do chat. Aqui não há HTTP: o
@@ -64,7 +64,7 @@ export type DepsWorkspaces = {
   agora(): number;
   ws: typeof RepoWs;
   contas: typeof RepoContas;
-  /** A troca de sessão do serviço de conta (ADR-200 §1), na transação de quem chama. */
+  /** A troca de sessão do serviço de conta (ADR-201 §1), na transação de quem chama. */
   trocar(trx: Tx, q: Quem, destino: Escopo): Promise<{ sessao: SessaoNova; trocaApp: string | null }>;
   /** O Nod escreve no chat da pessoa (transação escopada dela). */
   avisar(a: Aviso): Promise<void>;
@@ -169,7 +169,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
     return alvo ? { tenantId: alvo.tenantId, pessoaId: alvo.pessoaId } : null;
   }
 
-  /** O Pessoal da conta (quem sai leva os bots para ele); sem Pessoal, nasce agora (ADR-200 §6). */
+  /** O Pessoal da conta (quem sai leva os bots para ele); sem Pessoal, nasce agora (ADR-201 §6). */
   async function pessoalDa(trx: Tx, contaId: string, nome: string): Promise<Escopo> {
     const r = await ws.criarWorkspace(trx, { contaId, nome: "Pessoal", endereco: null, pessoaNome: nome.slice(0, 80) || "Você", pessoaIniciais: iniciaisDe(nome), pessoal: true });
     if (r.status !== "ok" || !r.escopo) throw estadoInvalido(`pessoal: ${r.status}`);
@@ -223,7 +223,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
   const api = {
     // ------------------------------------------------------------------------------------------ seletor e troca
 
-    /** O seletor: a conta desta aba e as outras que o navegador guarda (ADR-200 §9). `outras` já vem conferida. */
+    /** O seletor: a conta desta aba e as outras que o navegador guarda (ADR-201 §9). `outras` já vem conferida. */
     async seletor(q: Quem, outras: { escopo: Escopo; viva: boolean; email: string | null }[]): Promise<SeletorDto> {
       const { escopo } = exigirSessao(q);
       return d.transacao(async (trx) => {
@@ -694,7 +694,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
           esquecer.push(alvo);
           if (!m.contaId) continue;
           const nome = membros.find((p) => p.pessoaId === m.pessoaId)?.nome ?? "Você";
-          // Ninguém fica sem workspace (ADR-200 §8): sem outro, nasce o Pessoal.
+          // Ninguém fica sem workspace (ADR-201 §8): sem outro, nasce o Pessoal.
           const onde = (await ondeAvisar(trx, m.contaId)) ?? (await pessoalDa(trx, m.contaId, nome));
           if (m.pessoaId === escopo.pessoaId) meuDestino = onde;
           else avisos.push({ escopo: onde, texto: textoDaExclusao({ workspace: dados.nome, quem: eu?.nome ?? "O dono" }), payload: { kind: "workspace", tipo: "excluido", workspace: dados.nome, tenantId: escopo.tenantId } });

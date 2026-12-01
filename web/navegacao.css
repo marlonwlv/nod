@@ -1277,6 +1277,40 @@ div.mac-medidor { padding-right: 36px; }
   .ce-rodape .bt.link.wh-teste, .wh-acoes .bt.link, .wh-confirma .bt { min-height: 44px; }
 }
 
+/* ---- Ajustes do bot › Slack (ADR-200, ADA-318; web/telas/slack.ts) ---------------------------------------------------------
+   Só tokens: o estado em texto (role="status"), o erro em --danger com o texto dizendo o quê, o cartão do token em
+   superfície com borda (sem sombra nem gradiente) e os passos numerados. */
+.slk-estado { margin: 0 4px 8px; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink); }
+.slk-aviso, .slk-local, .slk-nota { margin: 0 4px 8px; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); }
+.slk-erro { margin: 6px 4px 8px; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--danger); }
+.slk-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 4px 0; padding: 0; }
+.detalhes .slk-cartao .slk-linha { cursor: default; }
+.detalhes .slk-cartao .slk-linha:hover { background: none; }
+.slk-canais { margin-top: 8px; }
+.slk-canais > .bt.link { margin: 0 4px; font-size: var(--fs-corpo-2); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 2px; }
+.slk-escolha { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--raio-10); background: var(--surface); }
+.slk-escolha legend { padding: 0 4px; font-size: var(--fs-corpo-2); color: var(--ink-2); }
+.slk-lista-canais { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow-y: auto; margin: 4px 0 0; padding: 0; list-style: none; }
+.slk-lista-canais label { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--fs-corpo-2); color: var(--ink); cursor: pointer; }
+.slk-pedidos { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.slk-pedido { padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--raio-10); background: var(--surface); }
+.slk-pedido > p:first-child { margin: 0; font-size: var(--fs-corpo-2); color: var(--ink); }
+.slk-pedido .slk-acoes { margin: 8px 0 0; }
+.slk-remover { margin-top: 12px; }
+.slk-token { margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--raio-10); background: var(--surface); }
+.slk-token h4 { margin: 0 0 4px; font-size: var(--fs-corpo-2); font-weight: var(--peso-medio); color: var(--ink); }
+.slk-token > p.mudo { margin: 0 0 8px; font-size: var(--fs-rotulo); }
+.slk-passos { display: flex; flex-direction: column; gap: 8px; margin: 0; padding-left: 20px; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink); }
+.slk-passos a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.slk-passos label { display: block; }
+.slk-token-campo { display: flex; gap: 8px; margin-top: 6px; }
+.slk-token-campo input { flex: 1; min-width: 0; min-height: 32px; padding: 5px 10px; border: 1px solid var(--line-strong); border-radius: var(--raio-8); background: var(--surface); color: var(--ink); font-family: var(--font-mono); font-size: var(--fs-rotulo); }
+.slk-token-campo input[aria-invalid="true"] { border-color: var(--danger); }
+.slk-token .slk-acoes { margin: 8px 0 0; }
+@media (max-width: 640px) {
+  .slk .bt, .slk-token-campo input, .slk-lista-canais label { min-height: 44px; }
+}
+
 /* ---- Times de bots (NOD-437, protótipo aprovado) ------------------------------------------------------------------------
    O cabeçalho do time é o título que recolhe (como as seções de antes) mais o ⋯, que aparece no hover e no foco. O foco no
    cabeçalho é um fundo tonal. O "+ Novo time" fica sempre à vista, discreto, no fim; arrastando um bot, vira o alvo

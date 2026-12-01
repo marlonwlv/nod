@@ -24,6 +24,7 @@ import { resolverLocalidade } from "./localidade-turno.ts";
 import { montarFerramentas } from "./montagem-ferramentas.ts";
 import { ehPastaDeTask, motivoSemTerminal, nativasDoTurno, pastaDoBot } from "./nativas.ts";
 import { aPedidoDeOutraPessoa, modoNoTurno } from "./modo-aprovacao.ts";
+import { FERRAMENTAS_DO_NOD_NO_SLACK, NATIVAS_DA_WEB_NO_SLACK, recursoLiberadoNoSlack, type RecursoDoTurno } from "./slack/perfil-do-turno.ts";
 import { caminhoDoClone, CLONE_DA_MAQUINA, repoDoGithub, type MotivoSaida } from "./clone-da-maquina.ts";
 import { podeAbrirTask, podeMandarParaTask } from "./trabalho.ts";
 import { daFaixaDaPessoa } from "./triagem.ts";
@@ -257,6 +258,11 @@ function ferramentasDeConectores(conectores: readonly Conector[], concessoes: re
 }
 
 export type EntradaPlano = {
+  /**
+   * ADR-200 (D8): o turno nasceu numa thread do Slack — quem pediu não é a dona. Cada recurso pessoal sai conforme
+   * `PERFIL_TURNO_SLACK` (src/domain/slack/perfil-do-turno.ts), como no turno a pedido de outra pessoa (NOD-443).
+   */
+  doSlack?: boolean;
   workspace?: boolean;
   /** Já existe projeto autorizado? Sem ele o catálogo oferece só consultar e propor. */
   workspaceVinculado?: boolean;
@@ -354,7 +360,7 @@ export type EntradaPlano = {
    */
   onboardingTexto?: boolean;
   /**
-   * ADA-252 (ADR-200): NOD_WORKSPACES=1 (o serviço do workspace do time ligado) põe gerir_workspace no catálogo de QUALQUER
+   * ADA-252 (ADR-201): NOD_WORKSPACES=1 (o serviço do workspace do time ligado) põe gerir_workspace no catálogo de QUALQUER
    * bot na conversa e na criação (onde a pessoa pede). Desligada, a ferramenta nem aparece (o caso de uso recusa de novo).
    */
   workspaces?: boolean;
@@ -435,7 +441,13 @@ export function montarPlano(entrada: EntradaPlano): Omit<PlanoTurno, "tokenDeTur
   // manual, sem terminal, sem computador, sem pasta e sem pedir a colegas — o bot é da dona, a vontade é de outra pessoa
   // (confused deputy). O que muda algo fora vira pedido de aprovação para a dona; nada nativo escapa do proxy.
   const deOutraPessoa = aPedidoDeOutraPessoa(entrada.turno.sobProcuracaoDe, entrada.turno.ownerId);
-  const nativas = deOutraPessoa ? [] : nativasDoTurno({ modo, confianca: entrada.confianca, pastasAutorizadas: entrada.pastasAutorizadas === true, terminal: entrada.terminal === true, harness: entrada.harness ?? null });
+  // ADR-200 (D8): no Slack, quem pede também não é a dona. Cada recurso sai pela tabela do perfil (trocar a regra é
+  // mudar a tabela); o terminal e a pasta vão com o computador (rodam na máquina da dona).
+  const doSlack = entrada.doSlack === true;
+  const bloqueia = (r: RecursoDoTurno) => deOutraPessoa || (doSlack && !recursoLiberadoNoSlack(r));
+  const nativasDoModo = deOutraPessoa ? [] : nativasDoTurno({ modo, confianca: entrada.confianca, pastasAutorizadas: entrada.pastasAutorizadas === true, terminal: entrada.terminal === true, harness: entrada.harness ?? null });
+  // No Slack sem o computador, ficam só as nativas da web (a busca que o harness já teria neste turno).
+  const nativas = bloqueia("computador") ? nativasDoModo.filter((n) => doSlack && NATIVAS_DA_WEB_NO_SLACK.includes(n)) : nativasDoModo;
   // definido em 2026-10-12 (ADR-099, parte 2): esperar_comando entra onde o bot espera com tempo (os modos do me_chame_as)
   // E tem terminal — o comando roda pelas regras do Bash dele, na máquina e na pasta do turno. Sem terminal (Codex, sala,
   // ligação), não há onde rodar: fica o me_chame_as.
@@ -456,8 +468,10 @@ export function montarPlano(entrada: EntradaPlano): Omit<PlanoTurno, "tokenDeTur
     // NOD-61 (revisões 2 e 3 do PR #594): pedido de outro bot (sobProcuracaoDe, herdado por frente/retomada/lote) não leva o
     // histórico. Aceito na revisão 5: o turno da conversa com responder_pedido mantém — a pessoa está ali e responde ela.
     .filter((n) => !aPedidoDeOutroBot(entrada.turno) || !FERRAMENTAS_DO_HISTORICO.includes(n))
-    .filter((n) => !deOutraPessoa || !FORA_DO_PEDIDO_DE_OUTRA_PESSOA.includes(n))
-    .concat(frente ? [FERRAMENTA_DA_FRENTE] : [])
+    .filter((n) => !(deOutraPessoa || (doSlack && !recursoLiberadoNoSlack("cofre"))) || !FORA_DO_PEDIDO_DE_OUTRA_PESSOA.includes(n))
+    // ADR-200 (D8): no Slack, só a lista fechada do perfil (o histórico e a administração da dona ficam de fora).
+    .filter((n) => !doSlack || FERRAMENTAS_DO_NOD_NO_SLACK.includes(n))
+    .concat(frente && !doSlack ? [FERRAMENTA_DA_FRENTE] : [])
     .map(ferramentaNod)
     // Estudo chat x quadro (decisão 3, 03/11): o gerir_quadro vai no kit do contexto (kit-quadro.ts).
     .map((f) => (f.nome === "gerir_quadro" ? { ...f, schema: SCHEMA_DO_KIT[kitQuadro] } : f));
@@ -465,22 +479,22 @@ export function montarPlano(entrada: EntradaPlano): Omit<PlanoTurno, "tokenDeTur
   // leitura (readOnlyHint sai sem aprovação no manual e devolveria o e-mail, a agenda ou o Drive dela a quem pediu). Pelo
   // mesmo motivo a memória do bot e a lista de apps dele não entram no prompt (o histórico sai em emitir-plano-turno).
   // Revisão 6 (achados 1 e 2): nem o "Sobre mim" da dona, nem o diretório dos bots dela, nem o inventário das rotinas.
-  const conectoresDoTurno = deOutraPessoa ? [] : entrada.conectores;
+  const conectoresDoTurno = bloqueia("conectores_pessoais") ? [] : entrada.conectores;
   const { ferramentas: deConectores, servidores } = ferramentasDeConectores(conectoresDoTurno, entrada.concessoes, entrada.agente.id);
   // definido em 2026-09-24 (ADR-047): delegação sem computador na v1 — o alcance é o dos conectores concedidos.
   // revisto em 2026-09-28 (ADR-050): a criação também tem computador — bot novo é bot completo.
   // revisto em 2026-10-01 (ADR-066): a delegação também — era escopo da v1, sem argumento de risco, e a rotina, sem
   // ninguém olhando, já tinha. Só o peer legado fica sem.
-  const temComputador = entrada.computador === true && modo !== "peer" && !deOutraPessoa;
+  const temComputador = entrada.computador === true && modo !== "peer" && !bloqueia("computador");
   const computador: FerramentaPlano[] = temComputador && !entrada.computadorFora ? Object.entries(FERRAMENTAS_COMPUTADOR).map(([nome, schema]) => ({ nome, nomeMcp: `mcp__nod__${nome}`, origem: "computador", conectorId: null, readOnlyHint: ["computador_observar", "computador_arquivos", "computador_ler_arquivo", "computador_ler_texto"].includes(nome), tocaDadoPessoal: true, schema })) : [];
   // ADR-190: o navegador acompanha o computador (mesmo critério de modo e de pedido de outra pessoa).
-  const navegador: FerramentaPlano[] = entrada.navegador === true && modo !== "peer" && !deOutraPessoa
+  const navegador: FerramentaPlano[] = entrada.navegador === true && modo !== "peer" && !bloqueia("navegador_logado")
     ? Object.entries(FERRAMENTAS_NAVEGADOR_DIRETAS).map(([nome, schema]) => ({ nome, nomeMcp: `mcp__nod__${nome}`, origem: "navegador", conectorId: null, readOnlyHint: (NAVEGADOR_SO_LEITURA as readonly string[]).includes(nome), tocaDadoPessoal: true, schema }))
     : [];
   // ADR-197 (item 9): o computador da pessoa só na conversa dela com o próprio bot (nem rotina, nem subtarefa, nem sala,
   // nem pedido de outra pessoa): a pessoa está ali para ver o cartão e a ilha. revisto em 2026-11-26 (QA da rc.15 no
   // Windows, achado 1): a conversa com o bot ainda não confirmado é modo "criacao" e ficava sem as ferramentas.
-  const seuComputador: FerramentaPlano[] = entrada.seuComputador && MODOS_DO_SEU_COMPUTADOR.includes(modo) && !deOutraPessoa
+  const seuComputador: FerramentaPlano[] = entrada.seuComputador && MODOS_DO_SEU_COMPUTADOR.includes(modo) && !bloqueia("computador")
     ? Object.entries(FERRAMENTAS_SEU_COMPUTADOR).map(([nome, schema]) => ({ nome, nomeMcp: `mcp__nod__${nome}`, origem: "seu_computador", conectorId: null, readOnlyHint: (SEU_COMPUTADOR_SO_LEITURA as readonly string[]).includes(nome), tocaDadoPessoal: true, schema }))
     : [];
   /**
@@ -490,7 +504,7 @@ export function montarPlano(entrada: EntradaPlano): Omit<PlanoTurno, "tokenDeTur
   const SEM_PROJETO = ["workspace_consultar", "workspace_propor_pasta"];
   // revisto em 2026-10-01 (ADR-066): em todo modo menos o peer legado — a emenda da ADR-039 já dizia "em qualquer turno",
   // e o corte só na conversa (18/09) não tinha motivo escrito. O workspace passa pelo proxy e o modo decide.
-  const workspace: FerramentaPlano[] = entrada.workspace && modo !== "peer" && !deOutraPessoa
+  const workspace: FerramentaPlano[] = entrada.workspace && modo !== "peer" && !bloqueia("computador")
     ? Object.entries(FERRAMENTAS_WORKSPACE)
       .filter(([nome]) => entrada.workspaceVinculado || SEM_PROJETO.includes(nome))
       .map(([nome, schema]) => ({ nome, nomeMcp: `mcp__nod__${nome}`, origem: "workspace", conectorId: null, readOnlyHint: ["workspace_consultar", "workspace_arquivos", "workspace_ler_texto", "workspace_propor_pasta"].includes(nome), tocaDadoPessoal: true, schema }))
@@ -538,7 +552,9 @@ export function montarPlano(entrada: EntradaPlano): Omit<PlanoTurno, "tokenDeTur
   // NOD-323 (ADR-126): quem tem pasta e terminal gera arquivos; `anexar_midia` os mostra no chat (atendida pelo proxy).
   // A sala fica fora nesta PR (a fala da sala vai por postarNaSala, que não prende a mídia).
   if (pasta && modo !== "sala" && entrada.semAnexarMidia !== true) ferramentas = [...ferramentas, FERRAMENTA_ANEXAR_MIDIA];
-  const entradaDoPrompt: EntradaPromptSistema = { agente: deOutraPessoa ? { ...entrada.agente, modoAprovacao: "manual" } : entrada.agente, memorias: deOutraPessoa ? [] : entrada.memorias, ferramentas, nativas, pastaDoBot: pasta, pessoaNome: entrada.pessoaNome, modo, colegas: deOutraPessoa ? [] : entrada.colegas, contextoConversa: entrada.contextoConversa, conectores: conectoresDoTurno, rotinas: deOutraPessoa ? [] : entrada.rotinasDoAgente, computadorFora: temComputador ? entrada.computadorFora ?? null : null, delegacao: modo === "delegacao" ? entrada.delegacao ?? null : null, profundidade: entrada.profundidade, semTerminal: motivoSemTerminal({ modo, confianca: entrada.confianca, terminal: entrada.terminal === true, deOutraPessoa }), harness: entrada.harness ?? null, trabalho: entrada.trabalho ?? null, trabalhosAbertos: podeAbrirTask(entrada.trabalho ?? null) && !deOutraPessoa ? entrada.trabalhosAbertos ?? [] : [], ...(comPedidos ? { pedidosPendentes: entrada.pedidosPendentes } : {}), ...(modo === "conversa" && entrada.bastidores?.length ? { bastidores: entrada.bastidores } : {}), ...(ehNod(entrada.agente) ? { manualDoNod: manualDoNod(entrada.revisor === true) } : {}), ...(entrada.maquina ? { maquina: entrada.maquina } : {}), ...(seuComputador.length && entrada.seuComputador ? { aparelhoDaPessoa: entrada.seuComputador.plataforma === "win32" ? "PC" as const : "Mac" as const } : {}), ...(entrada.calibracao ? { calibracao: true } : {}), ...(entrada.whatsapp ? { whatsapp: true } : {}), ...(entrada.revisor ? { revisor: true } : {}), ...(entrada.sobreMim && !deOutraPessoa ? { sobreMim: entrada.sobreMim } : {}), ...(reconfigura ? { reconfiguracao: true } : {}), ...(geraQuadro.length ? { kitQuadro } : {}), ...(entrada.appsSobDemanda ? { appsSobDemanda: { sobDemanda: contarPorConector(sobDemanda) } } : {}) };
+  // ADR-200 (D8), QA do PR: no Slack também saem as frentes abertas da dona e os pedidos de colegas na fila do bot (os
+  // títulos e as perguntas são trabalho dela; a resposta do turno sai num canal), como no pedido de outra pessoa.
+  const entradaDoPrompt: EntradaPromptSistema = { agente: deOutraPessoa || doSlack ? { ...entrada.agente, modoAprovacao: "manual" } : entrada.agente, memorias: deOutraPessoa ? [] : entrada.memorias, ferramentas, nativas, pastaDoBot: pasta, pessoaNome: entrada.pessoaNome, modo, colegas: deOutraPessoa || doSlack ? [] : entrada.colegas, contextoConversa: entrada.contextoConversa, conectores: conectoresDoTurno, rotinas: deOutraPessoa || doSlack ? [] : entrada.rotinasDoAgente, computadorFora: temComputador ? entrada.computadorFora ?? null : null, delegacao: modo === "delegacao" ? entrada.delegacao ?? null : null, profundidade: entrada.profundidade, semTerminal: motivoSemTerminal({ modo, confianca: entrada.confianca, terminal: entrada.terminal === true, deOutraPessoa }), harness: entrada.harness ?? null, trabalho: entrada.trabalho ?? null, trabalhosAbertos: podeAbrirTask(entrada.trabalho ?? null) && !deOutraPessoa && !doSlack ? entrada.trabalhosAbertos ?? [] : [], ...(comPedidos && !doSlack ? { pedidosPendentes: entrada.pedidosPendentes } : {}), ...(modo === "conversa" && entrada.bastidores?.length ? { bastidores: entrada.bastidores } : {}), ...(ehNod(entrada.agente) ? { manualDoNod: manualDoNod(entrada.revisor === true) } : {}), ...(entrada.maquina ? { maquina: entrada.maquina } : {}), ...(seuComputador.length && entrada.seuComputador ? { aparelhoDaPessoa: entrada.seuComputador.plataforma === "win32" ? "PC" as const : "Mac" as const } : {}), ...(entrada.calibracao ? { calibracao: true } : {}), ...(entrada.whatsapp ? { whatsapp: true } : {}), ...(entrada.revisor ? { revisor: true } : {}), ...(entrada.sobreMim && !deOutraPessoa && !doSlack ? { sobreMim: entrada.sobreMim } : {}), ...(reconfigura ? { reconfiguracao: true } : {}), ...(geraQuadro.length ? { kitQuadro } : {}), ...(entrada.appsSobDemanda ? { appsSobDemanda: { sobDemanda: contarPorConector(sobDemanda) } } : {}) };
   // NOD-480 (emenda da ADR-040): o orçamento pela janela do modelo. A decisão de enxugar mede só a parte estável (a do
   // bot), para o prompt não mudar de um turno para outro e o cache não se perder. A ligação tem o prompt de voz.
   const { prompt, orcamento } = comOrcamento(entrada, modo, entradaDoPrompt, ferramentas.length);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emailDeConvite, enderecoSugerido, gere, iniciaisDe, lerDiasDoLink, lerEndereco, lerLimiteDoLink, lerListaDeEmails, nomeDoWorkspace, problemaDoEndereco, textoDoConviteNoChat } from "../../../src/domain/workspace-time.ts";
 
-/** ADA-252 (ADR-200): as regras puras do workspace do time. */
+/** ADA-252 (ADR-201): as regras puras do workspace do time. */
 describe("workspace do time: regras puras", () => {
   it("só dono e admin gerem (D4)", () => {
     expect([gere("dono"), gere("admin"), gere("membro"), gere(null)]).toEqual([true, true, false, false]);

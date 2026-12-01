@@ -287,7 +287,7 @@ export const CAMINHOS_DAS_ACOES_DE_CONTA: Record<string, RegExp> = {
   "conta.remover_google": /^\/conta\/eu\/google\/remover$/,
   "conta.exportar": /^\/conta\/eu\/exportacao/,
   "conta.excluir": /^\/conta\/eu\/excluir/,
-  // ADA-252 (ADR-200): o workspace do time nas rotas públicas que trocam o cookie.
+  // ADA-252 (ADR-201): o workspace do time nas rotas públicas que trocam o cookie.
   "workspace.trocar": /^\/conta\/workspaces(\/(trocar|voltar|adicionar-conta|sair-da-conta|guardadas))?$/,
   "workspace.criar": /^\/conta\/workspaces\/(criar|endereco)$/,
   "workspace.entrar": /^\/conta\/convite(\/(aceitar|pedir-outro))?$/,

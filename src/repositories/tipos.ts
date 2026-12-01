@@ -48,6 +48,7 @@ import type { timesRepo } from "./times.repo.ts";
 import type { rotinaExecucoesRepo } from "./rotina-execucoes.repo.ts";
 import type { rotinaJanelasRepo } from "./rotina-janelas.repo.ts";
 import type { rotinaGatilhosRepo } from "./rotina-gatilhos.repo.ts";
+import type { slackRepo } from "./slack.repo.ts";
 import type { rotinaChamadasRepo } from "./rotina-chamadas.repo.ts";
 import type { rotinasRepo } from "./rotinas.repo.ts";
 import type { salasRepo } from "./salas.repo.ts";
@@ -156,6 +157,8 @@ export interface Repos {
   rotinas: ReturnType<typeof rotinasRepo>;
   rotinaJanelas: ReturnType<typeof rotinaJanelasRepo>;
   rotinaGatilhos: ReturnType<typeof rotinaGatilhosRepo>;
+  /** ADR-200 (0189): o app do Slack de cada bot, threads, eventos e acesso. */
+  slack: ReturnType<typeof slackRepo>;
   rotinaChamadas: ReturnType<typeof rotinaChamadasRepo>;
   rotinaExecucoes: ReturnType<typeof rotinaExecucoesRepo>;
   salas: ReturnType<typeof salasRepo>;

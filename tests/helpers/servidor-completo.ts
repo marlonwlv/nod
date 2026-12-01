@@ -58,6 +58,8 @@ export type OpcoesServidorCompleto = {
   assinadorAtualizacaoApp?: OpcoesBoot["assinadorAtualizacaoApp"];
   /** ADR-166: a API falsa do revisor do Automático (vale com `env.NOD_REVISOR` e `NOD_REVISOR_CHAVE`). */
   revisor?: OpcoesBoot["revisor"];
+  /** ADR-200: o Slack falso (vale com `env.NOD_MODO: "compartilhado"` e a flag `canal.slack` em `env.NOD_FLAGS`). */
+  clienteSlack?: OpcoesBoot["clienteSlack"];
 };
 
 /**
@@ -116,6 +118,7 @@ export async function servidorCompleto(o: OpcoesServidorCompleto = {}): Promise<
     capturador: o.capturador,
     assinadorAtualizacaoApp: o.assinadorAtualizacaoApp,
     revisor: o.revisor,
+    clienteSlack: o.clienteSlack,
   });
 
   const sessaoDe = (e: Escopo): SessaoDeTeste => ({ cookie: `nod_sessao=${cunharCookie(e, SEGREDO_DE_TESTE)}`, tenantId: e.tenantId, pessoaId: e.pessoaId });

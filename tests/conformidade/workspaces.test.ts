@@ -4,11 +4,11 @@ import { db } from "../helpers/db.ts";
 import { describeIntegracao } from "../helpers/integracao.ts";
 
 /**
- * ADA-252 (ADR-200), contra o CATÁLOGO: as tabelas novas do workspace ficam sem RLS (exceção em gate-rls.ts), então o
+ * ADA-252 (ADR-201), contra o CATÁLOGO: as tabelas novas do workspace ficam sem RLS (exceção em gate-rls.ts), então o
  * que as protege é o privilégio exato do nod_app; e a escrita em tenants, pessoas, membros e conta_pessoas só passa
  * pelas funções do dono. Um GRANT "para simplificar" aparece aqui.
  */
-describeIntegracao("gate: workspaces (0189)", () => {
+describeIntegracao("gate: workspaces (0191)", () => {
   it("nod_app tem exatamente os privilégios declarados em cada tabela do workspace", async () => {
     for (const [tabela, esperados] of Object.entries(WORKSPACES.privilegios)) {
       const tem: string[] = [];

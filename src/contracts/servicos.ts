@@ -87,7 +87,7 @@ export interface ServicesNod<Trx> extends ServicosLinear {
   /** ADA-13 (ADR-150): o importador do Canvas, fora da tx; ausente = importar recusa. */
   canvas?: { importar(url: string): Promise<import("./ferramentas-canvas.ts").ResultadoImportarCanvas> };
   /**
-   * ADA-252 (ADR-200): o serviço do workspace do time, o mesmo das rotas de Ajustes › Pessoas, para o gerir_workspace. Só com
+   * ADA-252 (ADR-201): o serviço do workspace do time, o mesmo das rotas de Ajustes › Pessoas, para o gerir_workspace. Só com
    * NOD_WORKSPACES=1; abre a própria transação, então o chat o chama como efeito, fora da tx do turno (NOD-263, NOD-266).
    */
   workspaceDoTime?: import("./ferramentas-workspace-time.ts").ServicoWorkspaceDoTime;

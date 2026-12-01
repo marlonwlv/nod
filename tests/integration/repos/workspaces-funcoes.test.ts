@@ -6,7 +6,7 @@ import { withRollbackDono } from "../../helpers/db-dono.ts";
 import { describeIntegracao } from "../../helpers/integracao.ts";
 
 /**
- * ADA-252 (ADR-200): as funções do dono da 0189, chamadas como nod_app (o pool de teste), numa transação desfeita.
+ * ADA-252 (ADR-201): as funções do dono da 0191, chamadas como nod_app (o pool de teste), numa transação desfeita.
  * São o único caminho de escrita em tenants, pessoas, membros e na remoção de conta_pessoas.
  */
 const DESFAZER: unique symbol = Symbol("desfazer");
@@ -39,7 +39,7 @@ async function aceitar(tx: Tx, token: string, contaId: string, nome = "Rafa Lima
 const papel = async (tx: Tx, tenant: string, pessoa: string) =>
   (await tx<{ p: string | null }[]>`select nod_papel_no_workspace(${tenant}, ${pessoa}) as p`)[0]?.p ?? null;
 
-describeIntegracao("workspaces: funções do dono (0189)", () => {
+describeIntegracao("workspaces: funções do dono (0191)", () => {
   it("criar workspace: tenant com endereço, pessoa sem e-mail, ligada à conta e dona; endereço repetido é recusado", async () => {
     await desfeita(async (tx) => {
       const c = await conta(tx);

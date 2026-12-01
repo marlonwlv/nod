@@ -10,7 +10,7 @@ import { comConta, ip, mundo, type Mundo } from "./conta-mundo.ts";
 import { depsSobreTrx, executar } from "./deps-l6.ts";
 
 /**
- * ADA-252 (ADR-200): o serviço do workspace sobre a transação de teste, ao lado do serviço de conta (`mundo`). Cada
+ * ADA-252 (ADR-201): o serviço do workspace sobre a transação de teste, ao lado do serviço de conta (`mundo`). Cada
  * `d.transacao` é um savepoint; o aviso do Nod roda de verdade no escopo de quem recebe e fica anotado em `avisos`.
  */
 export type MundoWs = Mundo & { w: ServicoWorkspaces; avisos: Aviso[]; esquecidas: Escopo[] };

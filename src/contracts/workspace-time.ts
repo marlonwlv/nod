@@ -1,5 +1,5 @@
 /**
- * O workspace do time na tela (ADA-252, ADR-200). Só tipos: a web importa com `import type`.
+ * O workspace do time na tela (ADA-252, ADR-201). Só tipos: a web importa com `import type`.
  * `/api/conta/workspaces/*` (o seletor, a troca e o convite) e `/api/t/:tenant/workspace/*` (Ajustes › Workspace e Pessoas).
  */
 

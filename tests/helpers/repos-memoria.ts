@@ -1,4 +1,5 @@
 import { contasIaMemoria, estadoContasIaMemoria, type EstadoContasIaMemoria } from "./contas-ia-memoria.ts";
+import { slackEmMemoria } from "./slack-memoria.ts";
 import type { AppLiberadoDoBot } from "../../src/repositories/seu-computador.repo.ts";
 import type { CondicaoDaVolta } from "../../src/contracts/quadro-execucoes.ts";
 import type { NivelDeFerramenta, RegraRevisor, TetoModo } from "../../src/contracts/ajustes-aprovacao.ts";
@@ -4577,6 +4578,8 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
     },
     // ADR-197 (0187): os apps do computador da pessoa por bot, num Map por banco de mentira.
     seuComputadorApps: seuComputadorEmMemoria(b, escopo),
+    // ADR-200 (0189): o app do Slack de cada bot, as threads, o dedupe e o acesso.
+    slack: slackEmMemoria(b, escopo),
   } satisfies Repos;
 
   return repos;

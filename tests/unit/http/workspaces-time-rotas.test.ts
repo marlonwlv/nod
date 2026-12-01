@@ -10,7 +10,7 @@ import type { ServicoWorkspaces } from "../../../src/use-cases/workspaces-time.t
 import { servidorDeTeste, type ServidorDeTeste } from "../../helpers/servidor-de-teste.ts";
 
 /**
- * ADA-252 (ADR-200 §9): as rotas públicas do workspace e o cookie das outras contas do navegador, sobre o roteador real
+ * ADA-252 (ADR-201 §9): as rotas públicas do workspace e o cookie das outras contas do navegador, sobre o roteador real
  * com um serviço e uma guarda de mentira. O que se prova aqui é o adaptador: quem é a sessão, que cookie sai, o Origin.
  */
 const SEGREDO = "segredo-de-teste";

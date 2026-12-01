@@ -5,7 +5,7 @@ import type { ServicoWorkspaces } from "../../use-cases/workspaces-time.ts";
 export const INTERVALO_CONVITES_MS = 10 * 60_000;
 
 /**
- * Laço de fundo do workspace do time (ADA-252, ADR-200 §5): o lembrete do convite pendente sai uma vez, 3 dias depois
+ * Laço de fundo do workspace do time (ADA-252, ADR-201 §5): o lembrete do convite pendente sai uma vez, 3 dias depois
  * do envio (ou do reenvio). Liga em `aoAtivar` (só a cor ativa) e para na drenagem, como os outros laços.
  */
 export function iniciarLacoConvites(p: { servico: Pick<ServicoWorkspaces, "lembrarPendentes">; intervaloMs?: number }): { parar(): Promise<void> } {

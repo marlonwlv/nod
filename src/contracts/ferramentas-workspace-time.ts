@@ -2,7 +2,7 @@ import type { JsonSchema } from "./json-schema.ts";
 import type { ConviteDto, EnvioDeConviteDto, EventoDto, LinkDto, WorkspaceAtualDto } from "./workspace-time.ts";
 
 /**
- * gerir_workspace (definido em 2026-12-01, ADA-252, ADR-200, ADR-135): QUALQUER bot faz pela conversa o que a pessoa faz
+ * gerir_workspace (definido em 2026-12-01, ADA-252, ADR-201, ADR-135): QUALQUER bot faz pela conversa o que a pessoa faz
  * em Ajustes › Workspace e Ajustes › Pessoas — ver quem está no workspace, o histórico, convidar por e-mail, reenviar e
  * cancelar convite, criar e desligar o link, trocar o papel de alguém e renomear ou mudar o endereço. Cada ação passa pelo
  * MESMO serviço da tela (src/use-cases/workspaces-time.ts), no escopo da pessoa dona do turno. Só existe com

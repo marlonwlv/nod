@@ -2,7 +2,7 @@ import type { Papel, PapelDeConvite } from "../domain/workspace-time.ts";
 import type { Conn, Escopo } from "../shared/types.ts";
 
 /**
- * Workspace do time (ADA-252, ADR-200). As tabelas da 0189 são globais como as da conta (sem RLS, exceção em
+ * Workspace do time (ADA-252, ADR-201). As tabelas da 0191 são globais como as da conta (sem RLS, exceção em
  * gate-rls.ts): toda consulta repete o tenant no WHERE. A escrita em tenants, pessoas, membros e na remoção de
  * conta_pessoas passa só pelas funções do dono (nod_*), que conferem o papel de quem pede e devolvem um código.
  * Recebe o pool ou uma transação sem escopo.

@@ -1,4 +1,4 @@
--- definido em 2026-12-01 (ADA-252, ADR-200): o workspace é o próprio tenant; uma conta entra em vários.
+-- definido em 2026-12-01 (ADA-252, ADR-201): o workspace é o próprio tenant; uma conta entra em vários.
 --
 -- A ADR-124 já separa a conta (global) da pessoa (uma por tenant, em conta_pessoas). Esta migração só acrescenta o que
 -- falta para um time usar o mesmo tenant: papéis (membros), convites por e-mail e por link, o histórico do workspace, o

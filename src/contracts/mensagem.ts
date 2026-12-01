@@ -41,7 +41,7 @@ export type KindMensagem =
 /** Payload tipado por kind: estado de controle nunca se lê do texto (Regra 9, GRUPO.passe-tipado). */
 export type PayloadMensagem =
   /**
-   * ADA-252 (ADR-200): o Nod avisa no chat o que aconteceu num workspace. `convite` mostra Entrar / Recusar (o id e a
+   * ADA-252 (ADR-201): o Nod avisa no chat o que aconteceu num workspace. `convite` mostra Entrar / Recusar (o id e a
    * validade do convite); os outros são uma linha só (entrou, papel novo, posse, saiu, removido, excluído).
    */
   | { kind: "workspace"; tipo: "convite" | "entrou" | "papel" | "posse" | "saiu" | "excluido"; workspace: string; tenantId: string; conviteId?: string; papel?: "admin" | "membro"; expiraEm?: number }

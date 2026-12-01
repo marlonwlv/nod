@@ -7,7 +7,7 @@ import type { CasoDeUso } from "./tipos.ts";
 type PayloadWorkspace = Extract<PayloadMensagem, { kind: "workspace" }>;
 
 /**
- * ADA-252 (ADR-200 §5): o Nod da pessoa avisa no chat dela o que aconteceu num workspace (o convite com Entrar / Recusar,
+ * ADA-252 (ADR-201 §5): o Nod da pessoa avisa no chat dela o que aconteceu num workspace (o convite com Entrar / Recusar,
  * quem entrou, o papel novo, a posse, quem saiu, a exclusão). Roda na transação escopada de QUEM RECEBE: garante o Nod
  * (como o `GET /onboarding`) e grava a linha na conversa dele, com o evento para a tela atualizar na hora.
  */

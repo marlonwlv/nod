@@ -100,7 +100,7 @@ const ACOES_SEMEADAS_NOD409 = new Set([
  * que vai semeá-la (o teste exige o id NOD-n). SO_404_403_ACEITAS só pode ter ações da foto: não serve de saída para nova.
  */
 const ISENCOES_DE_ACOES_NOVAS: Readonly<Record<string, string>> = {
-  // ADA-252 (ADR-200): as ações do workspace levam o id de um convite ou de um membro do workspace, ou um token de convite, que
+  // ADA-252 (ADR-201): as ações do workspace levam o id de um convite ou de um membro do workspace, ou um token de convite, que
   // o fuzz não semeia (a pessoa do fuzz é membro do tenant padrão, sem convites); só a busca responde. Semear um workspace
   // com convites e membros no fuzz é da NOD-409, como as entidades acima.
   "workspace.cancelar_convite": "NOD-409",
@@ -311,6 +311,16 @@ for (const [ordem, config] of CONFIGURACOES.entries()) {
           }),
         );
       const [meuCanvas, canvasDela] = [await canvasDe(sessao, meu), await canvasDe(outra, dela)];
+      // ADA-318 (ADR-200): um app do Slack conectado no bot de cada pessoa, para `slack.mudar_acesso`, `slack.liberar_pessoa`
+      // e `slack.remover` (`/slack/bots/:id`) passarem da busca. Sem `appId`: o remover não chama o Slack.
+      const slackDe = (s: SessaoDeTeste, b: Criado) =>
+        srv.app.dentro({ tenantId: s.tenantId, pessoaId: s.pessoaId }, async (d) => {
+          const app = await d.repos.slack.criarApp({ agenteId: b.agente.id, prefixo: "fuzzfuzz", hash: randomBytes(32) }, d.agora());
+          if (!app) throw new Error("app do Slack do fuzz");
+          await d.repos.slack.mudarApp(app.id, { estado: "conectado", teamId: "T0FUZZ", botUserId: "U0FUZZ", instaladoPor: "U0DONA" });
+        });
+      await slackDe(sessao, meu);
+      await slackDe(outra, dela);
       // ADA-14 (ADR-153): o quadro do fuzz com um segundo bot vinculado e um projeto, para `quadro.definir_padrao`
       // (`/agentes/:id/quadros/:qid`), `quadro.desvincular_bot` (`/quadros/:qid/bots/:bot`, sem ser o último bot) e
       // `quadro.arquivar_projeto`/`restaurar_projeto` (`/projetos/:pid`) passarem da busca.

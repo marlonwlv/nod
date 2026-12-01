@@ -36,6 +36,8 @@ import { seletorLinha } from "../lib/linha-config.ts";
 import { maquinasDeTrabalho, opcoesDeMaquina } from "./maquinas.ts";
 import { linhaHistorico, nivelHistorico, nivelVersao, statusDesfazer } from "./historico-perfil.ts";
 import { VAZIO_ROTINAS } from "../lib/rotina-no-chat.ts";
+import { configDoSlack, pedirSlack, telaDoSlack } from "../lib/slack.ts";
+import { secaoSlack } from "./slack.ts";
 
 /**
  * O "N hoje" da linha "Atividade" (ADR-114, chat limpo, PR 2; decisão tomada 1: o dia inteiro). Antes de a contagem chegar
@@ -458,7 +460,10 @@ export function nivelAjustes(estado: Estado, a: Bot, dona: boolean, celular = fa
   // ADR-190 (T3): Habilidades — as tarefas que a dona ensinou no navegador do bot (Ver, Apagar com Desfazer).
   if (dona) pedirHabilidades(a.id);
   const habilidades = dona ? htmlHabilidades(telaDasHabilidades(a.id), { agenteId: a.id, nome: a.nome, temNavegador: estado.navegadores[a.id] != null }) : "";
-  return { titulo: "Ajustes", corpo: atalhos + perfil + habilidades + naLista + acessosHtml + ambienteHtml + dev };
+  // ADR-200 (ADA-318): o bot no Slack, só da dona e só com a flag `canal.slack` ligada (web/telas/slack.ts).
+  if (dona) pedirSlack(a.id);
+  const slack = dona ? secaoSlack(configDoSlack(), telaDoSlack(a.id), { id: a.id, nome: a.nome }) : "";
+  return { titulo: "Ajustes", corpo: atalhos + perfil + habilidades + naLista + acessosHtml + slack + ambienteHtml + dev };
 }
 
 /**

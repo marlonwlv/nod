@@ -2,7 +2,7 @@ import type { PayloadMensagem } from "../../src/contracts/mensagem.ts";
 import { esc } from "../lib/render.ts";
 
 /**
- * ADA-252 (ADR-200 §5, Paper 251 J1-1/J1-8/J1-9): o que o Nod escreve no chat quando algo acontece num workspace. O convite
+ * ADA-252 (ADR-201 §5, Paper 251 J1-1/J1-8/J1-9): o que o Nod escreve no chat quando algo acontece num workspace. O convite
  * vira um cartão ("<quem> convidou você para o <ws>." + "Você entra como … · vale até …" + Recusar / Entrar no <ws>);
  * depois de recusar, entrar ou vencer, uma linha de estado sem botões. Os outros tipos são uma linha só, com o texto do
  * servidor. Os cliques vão por `data-act` (`ws-convite-entrar`, `ws-convite-recusar`, `ws-abrir`).

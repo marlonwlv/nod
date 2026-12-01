@@ -1,0 +1,449 @@
+import type { AppSlack, CanalSlack, ModoResposta, OndeFala, PessoaSlack, QuemFala } from "../../src/contracts/slack.ts";
+import type { RespostaMutacao } from "../../src/contracts/api.ts";
+import { ErroApi } from "./erro-api.ts";
+
+/**
+ * ADR-200 (ADA-318): o bot no Slack, na seção "Slack" de Ajustes do bot. O estado mora fora do reducer, como o das
+ * Habilidades (web/lib/habilidades.ts): o nível Ajustes (web/telas/detalhes.ts) é puro e lê `telaDoSlack`; a primeira
+ * leitura é pedida por `pedirSlack` e o controlador registrado pelo main.ts busca e redesenha.
+ *
+ * Tudo some com a flag remota `canal.slack` desligada (`ligado` falso na configuração ou na vista, ou 403 numa ação).
+ * O token de configuração colado vai do campo direto ao POST: não entra no estado, em log nem no console.
+ */
+
+/** GET slack/configuracao. */
+export type ConfigSlackDto = { disponivel: boolean; ligado: boolean; temConfiguracao: boolean };
+/** C2: quem pediu para falar com o bot no Slack (o nome vem do Slack na hora; sem ele, o id). */
+export type PedidoSlackDto = { slackUserId: string; nome: string; em: number };
+/** GET slack/bots/:id. `app` nulo: o bot ainda não foi levado (ou o bot é de outra pessoa). */
+export type VistaSlackDto = {
+  disponivel: boolean;
+  /** D8: o que o bot deixa de usar no Slack, pronto do servidor. */
+  aviso: string;
+  app: AppSlack | null;
+  /** O texto do estado do app, pronto do servidor (textoDoEstado). */
+  texto: string | null;
+  canais: CanalSlack[];
+  pessoas: PessoaSlack[];
+  conversas: number;
+  pedidos: PedidoSlackDto[];
+  ligado: boolean;
+  /** O app ficou em `criando` (o levar morreu no meio): a seção oferece tentar de novo. */
+  criandoPreso?: boolean;
+};
+/** GET slack/bots/:id/canais: os canais do workspace que o bot enxerga. */
+export type CanalDoWorkspace = { id: string; nome: string; privado: boolean };
+/** POST levar / pedido-admin: `url` é o consentimento do Slack (abre em outra aba). */
+export type RespostaLevarSlack = { ok: true; ids: { slackAppId: string; estado: string; url?: string } };
+export type MudancaAcessoSlack = { quemFala?: QuemFala; ondeFala?: OndeFala; canais?: CanalSlack[]; pessoas?: { slackUserId: string; nome: string }[] };
+export type LiberacaoSlack = { para: "time" } | { para: "pessoa"; slackUserId: string; nome: string };
+
+/** As chamadas que a seção usa (web/lib/api.ts). */
+export type ApiSlack = {
+  slackConfiguracao(): Promise<ConfigSlackDto>;
+  guardarConfiguracaoSlack(refreshToken: string): Promise<RespostaMutacao>;
+  slackDoBot(agenteId: string): Promise<VistaSlackDto>;
+  levarAoSlack(agenteId: string): Promise<RespostaLevarSlack>;
+  pedirAoAdminDoSlack(agenteId: string): Promise<RespostaLevarSlack>;
+  canaisDoSlack(agenteId: string): Promise<{ canais: CanalDoWorkspace[] }>;
+  mudarAcessoSlack(agenteId: string, mudanca: MudancaAcessoSlack): Promise<RespostaMutacao>;
+  mudarModoSlack(agenteId: string, modo: ModoResposta): Promise<RespostaMutacao>;
+  liberarNoSlack(agenteId: string, liberacao: LiberacaoSlack): Promise<RespostaMutacao>;
+  tirarDoSlack(agenteId: string): Promise<RespostaMutacao>;
+};
+
+/**
+ * A aba do consentimento, reservada DENTRO do clique (fora do gesto o navegador bloqueia a janela). Some se a resposta não
+ * trouxer `url`. Nula: o navegador não deixou abrir; a seção mostra o link para a pessoa abrir.
+ */
+export type JanelaSlack = { ir(url: string): void; fechar(): void };
+
+export type OcupadoSlack = "levar" | "token" | "admin" | "acesso" | "modo" | "liberar" | "canais" | "remover";
+
+/** O que a seção desenha de um bot. */
+export type TelaSlack = {
+  vista: VistaSlackDto | null;
+  /** A última leitura da vista falhou (rede, servidor). */
+  erroLeitura: boolean;
+  /** O cartão de 3 passos do token de configuração está aberto. */
+  pedirToken: boolean;
+  /** O porquê de o token não ter sido guardado (formato, o Slack recusou). */
+  erroToken: string | null;
+  /** O erro da última ação, com a frase da tabela do servidor (slack_so_compartilhado, slack_recusou). */
+  erro: string | null;
+  ocupado: OcupadoSlack | null;
+  /** O link de consentimento da última tentativa: a seção o mostra caso a aba não tenha aberto. */
+  link: string | null;
+  /** A escolha de canais aberta: a lista do workspace (null = lendo) e se a leitura falhou. */
+  canais: { lista: CanalDoWorkspace[] | null; erro: boolean } | null;
+  lidoEm: number;
+};
+
+/** D2: a frase de src/domain/slack/onde-roda.ts (a web só importa tipos de src; o teste confere que é a mesma). */
+export const TEXTO_SLACK_SO_COMPARTILHADO =
+  "O Slack precisa de um endereço público para receber as mensagens. Use o nod pelo navegador, onde o seu bot fica " +
+  "sempre ligado, ou conecte este Mac a ele em Ajustes › Servidor.";
+
+/** Releitura da vista quando Ajustes é redesenhado (os pedidos C2 chegam sem frame SSE). definido em 2026-12-01. */
+export const RELER_SLACK_MS = 30_000;
+
+const ESTADOS_ESPERANDO = new Set(["criando", "aguardando_instalacao", "pendente_admin"]);
+
+let config: ConfigSlackDto | null = null;
+const telas = new Map<string, TelaSlack>();
+let versao = 0;
+let controlador: ControladorSlack | null = null;
+
+/** Muda a cada mudança da seção: entra nos extras da lembrança do painel do bot (web/lib/gaveta-render.ts). */
+export function versaoDoSlack(): number {
+  return versao;
+}
+
+/** A configuração lida (null = ainda não chegou ou falhou: a seção não aparece). */
+export function configDoSlack(): ConfigSlackDto | null {
+  return config;
+}
+
+/** O que o nível Ajustes lê (null = ainda não pediu). */
+export function telaDoSlack(agenteId: string): TelaSlack | null {
+  return telas.get(agenteId) ?? null;
+}
+
+/** O nível Ajustes chama ao desenhar: lê a vista uma vez por bot e de novo depois de RELER_SLACK_MS. */
+export function pedirSlack(agenteId: string): void {
+  controlador?.pedir(agenteId);
+}
+
+/** A flag (ou o modo do servidor) diz se a seção existe; `false` some com tudo. */
+export function slackLigado(c: ConfigSlackDto | null, t: TelaSlack | null): boolean {
+  if (!c?.ligado) return false;
+  return t?.vista ? t.vista.ligado : true;
+}
+
+const VAZIA: TelaSlack = { vista: null, erroLeitura: false, pedirToken: false, erroToken: null, erro: null, ocupado: null, link: null, canais: null, lidoEm: 0 };
+
+/** A volta do OAuth (`/?bot=<id>&slack=…`, src/adapters/http/rotas/slack.ts). */
+export type ResultadoRetornoSlack = "conectado" | "cancelado" | "recusado";
+export type RetornoSlack = { agenteId: string | null; resultado: ResultadoRetornoSlack };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Lê `?bot=&slack=`; null sem `slack` (ou com um valor que o servidor não manda). Bot fora de uuid vira null. */
+export function lerRetornoDoSlack(params: URLSearchParams): RetornoSlack | null {
+  const r = params.get("slack");
+  if (r !== "conectado" && r !== "cancelado" && r !== "recusado") return null;
+  const bot = params.get("bot");
+  return { agenteId: bot && UUID.test(bot) ? bot.toLowerCase() : null, resultado: r };
+}
+
+/** Tira `slack` e `bot` da URL (só quando `slack` veio: `bot` sozinho não é da volta do Slack). Devolve se mudou. */
+export function limparRetornoDoSlack(url: URL): boolean {
+  if (!url.searchParams.has("slack")) return false;
+  url.searchParams.delete("slack");
+  url.searchParams.delete("bot");
+  return true;
+}
+
+/** A volta como consulta (`slack=…&bot=…`), para atravessar o login na sessionStorage e voltar por `lerRetornoDoSlack`. */
+export function retornoComoConsulta(r: RetornoSlack): string {
+  const p = new URLSearchParams({ slack: r.resultado });
+  if (r.agenteId) p.set("bot", r.agenteId);
+  return p.toString();
+}
+
+/** O aviso curto da volta. */
+export function avisoDoRetorno(resultado: ResultadoRetornoSlack, nomeDoBot: string | null): string {
+  if (resultado === "conectado") return nomeDoBot ? `${nomeDoBot} está no Slack` : "O bot está no Slack";
+  if (resultado === "cancelado") return "Instalação cancelada";
+  return "O Slack recusou a instalação. Tente de novo.";
+}
+
+/** O porquê do token recusado, em palavras (o valor nunca entra aqui). */
+export function erroDoToken(valor: string): string | null {
+  const v = valor.trim();
+  if (!v) return "Cole o Refresh Token.";
+  if (v.startsWith("xoxe.")) return "Esse é o Access Token. Copie o Refresh Token, o que começa com xoxe-.";
+  if (!v.startsWith("xoxe-")) return "O Refresh Token começa com xoxe-. Confira se copiou o token inteiro.";
+  return null;
+}
+
+type Opcoes = {
+  api: () => ApiSlack | null;
+  render: () => void;
+  /** O aviso curto (role="status"; web/lib/aviso-desfazer.ts no app). */
+  avisar: (texto: string) => void;
+  /** O erro que não é da seção (rede, 500): o aviso de erro de sempre. */
+  aoErro: (e: unknown) => void;
+  /** Chamado DENTRO do clique: reserva a aba do consentimento. */
+  abrirJanela: () => JanelaSlack | null;
+  /** "Tirar do Slack" pergunta antes; `fazer` roda só na confirmação. */
+  confirmar: (o: { titulo: string; corpo: string; confirmar: string }, fazer: () => Promise<void>) => void;
+  /** O nome do bot (o aviso da volta, a confirmação). */
+  nomeDoBot: (agenteId: string) => string | null;
+  agora?: () => number;
+};
+
+export type ControladorSlack = ReturnType<typeof criarControlador>;
+
+function criarControlador(o: Opcoes) {
+  const agora = o.agora ?? (() => Date.now());
+  const emVoo = new Set<string>();
+  let lendoConfig: Promise<void> | null = null;
+
+  const mudar = (id: string, p: Partial<TelaSlack>): void => {
+    telas.set(id, { ...(telas.get(id) ?? VAZIA), ...p });
+    versao++;
+    o.render();
+  };
+  const tela = (id: string): TelaSlack => telas.get(id) ?? VAZIA;
+  /** A flag foi desligada no meio do caminho (403): some com a seção. */
+  const desligar = (): void => {
+    if (config) config = { ...config, ligado: false };
+    versao++;
+    o.render();
+  };
+
+  function lerConfig(): Promise<void> {
+    const api = o.api();
+    if (!api) return Promise.resolve();
+    lendoConfig ??= api.slackConfiguracao()
+      .then((c) => { config = c; })
+      // Servidor de antes (404) ou fora: a seção não aparece; a próxima leitura tenta de novo.
+      .catch(() => { lendoConfig = null; })
+      .finally(() => { versao++; });
+    return lendoConfig;
+  }
+
+  async function reler(id: string): Promise<void> {
+    const api = o.api();
+    if (!api || emVoo.has(id)) return;
+    emVoo.add(id);
+    try {
+      await lerConfig();
+      // Desligada (ou sem resposta): marca a leitura para o redesenho não pedir de novo a cada quadro.
+      if (!config?.ligado) { mudar(id, { lidoEm: agora() }); return; }
+      const vista = await api.slackDoBot(id);
+      mudar(id, { vista, erroLeitura: false, lidoEm: agora() });
+    } catch {
+      mudar(id, { erroLeitura: true, lidoEm: agora() });
+    } finally {
+      emVoo.delete(id);
+    }
+  }
+
+  /** O erro de uma ação: o que é da seção fica nela; o resto vai ao aviso de erro de sempre. */
+  function tratarErro(id: string, e: unknown): void {
+    if (e instanceof ErroApi && e.codigo === "slack_sem_config") { mudar(id, { ocupado: null, pedirToken: true, erroToken: null, erro: null }); return; }
+    if (e instanceof ErroApi && e.status === 403) { mudar(id, { ocupado: null }); desligar(); return; }
+    if (e instanceof ErroApi && (e.codigo === "slack_so_compartilhado" || e.codigo === "slack_recusou")) { mudar(id, { ocupado: null, erro: e.message }); return; }
+    mudar(id, { ocupado: null });
+    o.aoErro(e);
+  }
+
+  /** Abre o consentimento na aba reservada; sem aba, guarda o link para a seção mostrar. */
+  function seguirPara(id: string, janela: JanelaSlack | null, url: string | undefined): void {
+    if (!url) { janela?.fechar(); return; }
+    if (janela) janela.ir(url);
+    mudar(id, { link: url });
+  }
+
+  /** "Levar ao Slack", "Instalar no Slack", "Tentar de novo": o mesmo POST levar. `janela` já reservada no clique. */
+  async function levarCom(id: string, janela: JanelaSlack | null): Promise<void> {
+    const api = o.api();
+    if (!api) { janela?.fechar(); return; }
+    mudar(id, { ocupado: "levar", erro: null });
+    try {
+      const r = await api.levarAoSlack(id);
+      mudar(id, { ocupado: null, pedirToken: false });
+      seguirPara(id, janela, r.ids.url);
+      await reler(id);
+    } catch (e) {
+      janela?.fechar();
+      tratarErro(id, e);
+      // O app pode ter ido a `erro` (o Slack recusou criar): a vista mostra o "Tentar de novo".
+      void reler(id);
+    }
+  }
+
+  /** "Escolher canais": lê os canais do workspace (a escolha começa nos que já valem). */
+  async function abrirCanais(id: string): Promise<void> {
+    const api = o.api();
+    if (!api) return;
+    mudar(id, { canais: { lista: null, erro: false } });
+    try {
+      const r = await api.canaisDoSlack(id);
+      if (tela(id).canais) mudar(id, { canais: { lista: r.canais, erro: false } });
+    } catch (e) {
+      if (e instanceof ErroApi && e.status === 403) { mudar(id, { canais: null }); desligar(); return; }
+      if (tela(id).canais) mudar(id, { canais: { lista: null, erro: true } });
+    }
+  }
+
+  return {
+    pedir(id: string): void {
+      const t = telas.get(id);
+      if (emVoo.has(id) || (t && agora() - t.lidoEm < RELER_SLACK_MS)) return;
+      if (!t) telas.set(id, VAZIA);
+      // Fora do desenho: quem chama está no meio do render.
+      queueMicrotask(() => void reler(id));
+    },
+    reler,
+    levar(id: string): Promise<void> {
+      const t = tela(id);
+      if (t.ocupado) return Promise.resolve();
+      // Sem token de configuração, nem tenta: abre o cartão de 3 passos (o levar sai depois do Guardar).
+      if (config && !config.temConfiguracao) { mudar(id, { pedirToken: true, erroToken: null, erro: null }); return Promise.resolve(); }
+      return levarCom(id, o.abrirJanela());
+    },
+    /** O Guardar do cartão: guarda o token e, dando certo, leva de novo (a aba é reservada aqui, ainda no gesto). */
+    async guardarToken(id: string, valor: string): Promise<boolean> {
+      const api = o.api();
+      if (!api || tela(id).ocupado) return false;
+      const invalido = erroDoToken(valor);
+      if (invalido) { mudar(id, { erroToken: invalido }); return false; }
+      const janela = o.abrirJanela();
+      mudar(id, { ocupado: "token", erroToken: null, erro: null });
+      try {
+        await api.guardarConfiguracaoSlack(valor.trim());
+      } catch (e) {
+        janela?.fechar();
+        if (e instanceof ErroApi && e.codigo === "entrada_invalida") { mudar(id, { ocupado: null, erroToken: "O Slack não reconhece esse formato. Copie o Refresh Token inteiro, o que começa com xoxe-." }); return false; }
+        if (e instanceof ErroApi && e.codigo === "slack_recusou") { mudar(id, { ocupado: null, erroToken: "O Slack não aceitou esse token. Gere outro em api.slack.com/apps e cole aqui." }); return false; }
+        tratarErro(id, e);
+        return false;
+      }
+      if (config) config = { ...config, temConfiguracao: true };
+      mudar(id, { ocupado: null, pedirToken: false });
+      await levarCom(id, janela);
+      return true;
+    },
+    fecharToken(id: string): void {
+      mudar(id, { pedirToken: false, erroToken: null });
+    },
+    /** "Pedi ao admin" / "Reenviar pedido": registra o pedido e abre o link (o admin aprova pelo Slack). */
+    async pedirAoAdmin(id: string): Promise<void> {
+      const api = o.api();
+      if (!api || tela(id).ocupado) return;
+      const janela = o.abrirJanela();
+      mudar(id, { ocupado: "admin", erro: null });
+      try {
+        const r = await api.pedirAoAdminDoSlack(id);
+        mudar(id, { ocupado: null });
+        seguirPara(id, janela, r.ids.url);
+        await reler(id);
+      } catch (e) {
+        janela?.fechar();
+        tratarErro(id, e);
+      }
+    },
+    async mudarAcesso(id: string, mudanca: MudancaAcessoSlack): Promise<void> {
+      const api = o.api();
+      if (!api) return;
+      mudar(id, { ocupado: "acesso", erro: null });
+      try {
+        await api.mudarAcessoSlack(id, mudanca);
+        mudar(id, { ocupado: null });
+        // "Alguns canais" sem canal escolhido: abre a escolha na hora.
+        if (mudanca.ondeFala === "alguns_canais" && !tela(id).vista?.canais.length) void abrirCanais(id);
+        await reler(id);
+      } catch (e) {
+        tratarErro(id, e);
+        void reler(id);
+      }
+    },
+    async mudarModo(id: string, modo: ModoResposta): Promise<void> {
+      const api = o.api();
+      if (!api) return;
+      mudar(id, { ocupado: "modo", erro: null });
+      try {
+        await api.mudarModoSlack(id, modo);
+        mudar(id, { ocupado: null });
+        await reler(id);
+      } catch (e) {
+        tratarErro(id, e);
+        void reler(id);
+      }
+    },
+    abrirCanais,
+    fecharCanais(id: string): void {
+      mudar(id, { canais: null });
+    },
+    /** Salvar a escolha: a lista troca inteira (PATCH acesso com `canais`). */
+    async salvarCanais(id: string, canais: CanalSlack[]): Promise<void> {
+      const api = o.api();
+      if (!api) return;
+      mudar(id, { ocupado: "canais", erro: null });
+      try {
+        await api.mudarAcessoSlack(id, { ondeFala: "alguns_canais", canais });
+        mudar(id, { ocupado: null, canais: null });
+        o.avisar(canais.length === 1 ? "1 canal escolhido" : `${canais.length} canais escolhidos`);
+        await reler(id);
+      } catch (e) {
+        tratarErro(id, e);
+      }
+    },
+    /** C2: "Só para <pessoa>" ou "Liberar para o time". */
+    async liberar(id: string, liberacao: LiberacaoSlack): Promise<void> {
+      const api = o.api();
+      if (!api || tela(id).ocupado) return;
+      mudar(id, { ocupado: "liberar", erro: null });
+      try {
+        await api.liberarNoSlack(id, liberacao);
+        mudar(id, { ocupado: null });
+        const bot = o.nomeDoBot(id) ?? "o bot";
+        o.avisar(liberacao.para === "time" ? `O time todo pode falar com ${bot}` : `${liberacao.nome} pode falar com ${bot}`);
+        await reler(id);
+      } catch (e) {
+        tratarErro(id, e);
+      }
+    },
+    /** "Tirar do Slack", com confirmação. */
+    remover(id: string): void {
+      const bot = o.nomeDoBot(id) ?? "o bot";
+      o.confirmar({
+        titulo: `Tirar ${bot} do Slack?`,
+        corpo: `${bot} para de responder no Slack na hora. As conversas que já aconteceram ficam no nod.`,
+        confirmar: "Tirar do Slack",
+      }, async () => {
+        const api = o.api();
+        if (!api) return;
+        mudar(id, { ocupado: "remover", erro: null });
+        try {
+          const r = await api.tirarDoSlack(id);
+          mudar(id, { ocupado: null, canais: null, link: null });
+          o.avisar(r.ids.apagadoNoSlack === "sim" ? `${bot} saiu do Slack` : `${bot} saiu do Slack. O app ficou no workspace, sem responder; apague em api.slack.com/apps se quiser.`);
+          await reler(id);
+        } catch (e) {
+          tratarErro(id, e);
+        }
+      });
+    },
+    /**
+     * A volta do OAuth: com a flag ligada, relê o bot e devolve o aviso; com ela desligada, null (nada do Slack aparece).
+     */
+    async retorno(r: RetornoSlack): Promise<string | null> {
+      await lerConfig();
+      if (!config?.ligado) return null;
+      if (r.agenteId) {
+        telas.set(r.agenteId, { ...tela(r.agenteId), link: null, lidoEm: 0 });
+        await reler(r.agenteId);
+      }
+      return avisoDoRetorno(r.resultado, r.agenteId ? o.nomeDoBot(r.agenteId) : null);
+    },
+    /** A pessoa voltou à aba (o consentimento é na outra): relê os bots que esperavam o Slack. */
+    voltouATela(): void {
+      for (const [id, t] of telas) {
+        const esperando = t.link !== null || (t.vista?.app && ESTADOS_ESPERANDO.has(t.vista.app.estado));
+        if (esperando) void reler(id);
+      }
+    },
+  };
+}
+
+/** O main.ts registra o controlador uma vez (os testes chamam de novo com outro). */
+export function registrarSlack(o: Opcoes): ControladorSlack {
+  telas.clear();
+  config = null;
+  versao++;
+  controlador = criarControlador(o);
+  return controlador;
+}

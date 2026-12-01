@@ -1,7 +1,7 @@
 import { normalizarEmail } from "./conta.ts";
 
 /**
- * O workspace do time (ADA-252, ADR-200): o workspace é o tenant. Aqui ficam as regras puras: papéis, endereço, a lista
+ * O workspace do time (ADA-252, ADR-201): o workspace é o tenant. Aqui ficam as regras puras: papéis, endereço, a lista
  * de e-mails colada no convite, a validade dos convites e os textos que o Nod manda no chat. Sem banco, sem relógio
  * (`agora` por parâmetro).
  */
@@ -27,7 +27,7 @@ export const MAX_EMAILS_POR_ENVIO = 50;
  * sai do remetente do nod com nomes que quem convida escolhe: sem teto, uma conta nova virava canal de spam.
  */
 export const MAX_CONVITES_POR_DIA = 200;
-/** Quantas sessões de outras contas o navegador guarda (ADR-200 §9). */
+/** Quantas sessões de outras contas o navegador guarda (ADR-201 §9). */
 export const MAX_OUTRAS_CONTAS = 4;
 
 export const NOME_MAX = 60;

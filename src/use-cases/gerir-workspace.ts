@@ -17,7 +17,7 @@ import { normalizar } from "./gerir-maquinas.ts";
 import type { Deps } from "./tipos.ts";
 
 /**
- * gerir_workspace (definido em 2026-12-01, ADA-252, ADR-200, ADR-135): a via do chat das ações de Ajustes › Pessoas, para
+ * gerir_workspace (definido em 2026-12-01, ADA-252, ADR-201, ADR-135): a via do chat das ações de Ajustes › Pessoas, para
  * QUALQUER bot, na conversa com a pessoa. Cada ação chama o MESMO método do serviço da tela (EXECUTORES_WORKSPACE), no
  * escopo da pessoa dona do turno — o modelo não escolhe escopo, workspace nem quem pede. Quem pode o quê é o serviço que
  * diz (o papel é conferido lá e de novo nas funções do dono); a recusa dele volta como uma frase para o bot contar.

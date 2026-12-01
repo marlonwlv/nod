@@ -12,11 +12,11 @@ import { lerCookies } from "../util.ts";
 import { origemAceita, quemDaSessao } from "./conta.ts";
 
 /**
- * O workspace do time na web (ADA-252, ADR-200). Só existem com NOD_WORKSPACES=1 (compor.ts), que exige NOD_CONTAS.
+ * O workspace do time na web (ADA-252, ADR-201). Só existem com NOD_WORKSPACES=1 (compor.ts), que exige NOD_CONTAS.
  *
  *  - `/api/conta/workspaces/*` e `/api/conta/convite/*`: públicas no roteador (a sessão é lida aqui, com o sid, como as
  *    da conta), porque trocam o cookie deste aparelho: o seletor, trocar, criar, entrar pelo convite, sair, excluir e as
- *    outras contas do navegador (ADR-200 §9). Mesmo Origin e no-store, como as da conta.
+ *    outras contas do navegador (ADR-201 §9). Mesmo Origin e no-store, como as da conta.
  *  - `/api/t/:tenant/workspace/*`: Ajustes › Workspace e Pessoas, no escopo da sessão, cada uma com a sua ação no
  *    registro (src/domain/acoes/workspace.ts).
  */
@@ -29,7 +29,7 @@ export type DepsRotasWorkspaces = {
   emailDaSessao(escopo: Escopo): Promise<string | null>;
 };
 
-/** O cookie das outras contas deste navegador (ADR-200 §9): a lista assinada de sessões guardadas, só no servidor. */
+/** O cookie das outras contas deste navegador (ADR-201 §9): a lista assinada de sessões guardadas, só no servidor. */
 export const COOKIE_OUTRAS = "nod_outras";
 type Guardada = { tn: string; p: string; s: string; e: string };
 
@@ -104,7 +104,7 @@ export function rotasWorkspacesDaConta(d: DepsRotasWorkspaces): Rota[] {
   /**
    * A sessão com que esta aba passa a ser a conta guardada `g`, já no tenant pedido. No navegador e no mesmo tenant, é a
    * própria sessão guardada. Outro tenant, ou o app (o desafio pede o código de troca para a chave da máquina seguir o
-   * workspace aberto, ADR-200 §10), passa pela troca do serviço, que confere a conta e revoga a guardada.
+   * workspace aberto, ADR-201 §10), passa pela troca do serviço, que confere a conta e revoga a guardada.
    */
   const sessaoDaGuardada = async (q: Quem, g: Guardada, tenantId: string): Promise<{ tenantId: string; sessao: SessaoNova; trocaApp: string | null }> => {
     const daOutra: Quem = { ...q, escopo: { tenantId: g.tn, pessoaId: g.p }, sid: g.s, revogada: null };
@@ -151,7 +151,7 @@ export function rotasWorkspacesDaConta(d: DepsRotasWorkspaces): Rota[] {
       if (!g || !(await d.guarda.conferir({ tenantId: g.tn, pessoaId: g.p }, g.s))) throw new ErroDeDominio("nao_permitido", { cause: "conta guardada expirou" });
       const resto = lista.filter((x) => x !== g);
       // A troca vem ANTES de mexer na sessão desta aba (revisão do PR #427): se o workspace da outra conta sumiu, o erro
-      // volta sem derrubar ninguém. Outro tenant ou o app (o desafio pede o código de troca da máquina, ADR-200 §10)
+      // volta sem derrubar ninguém. Outro tenant ou o app (o desafio pede o código de troca da máquina, ADR-201 §10)
       // passam pelo serviço; o mesmo tenant no navegador só usa a sessão guardada.
       const r = await sessaoDaGuardada(q, g, typeof b.tenantId === "string" ? b.tenantId : g.tn);
       // A sessão desta aba vira uma guardada nova (a troca dentro da outra conta revoga só a dela).
