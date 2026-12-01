@@ -99,10 +99,12 @@ html[data-largura="recolhida"] #sidebar.sidebar .ws-topo { display: none; }
 .wsc-pagina { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 20px; background: var(--surface-side); }
 .wsc-cartao { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(380px, 100%); box-sizing: border-box; padding: 36px 28px 28px; border: 1px solid var(--borda-sutil); border-radius: var(--raio-16); background: var(--surface-elevated); text-align: center; }
 .wsc-logo { display: grid; margin-bottom: 8px; }
+.wsc-logo .logo-fundo { fill: var(--action); }
+.wsc-logo .logo-olhos { fill: var(--on-action); }
 .wsc-cartao h1 { margin: 0; font-size: var(--fs-titulo-2); font-weight: 500; color: var(--ink); }
 .wsc-cartao p { margin: 0; color: var(--ink-2); line-height: 1.5; }
 .wsc-botoes { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; margin-top: 10px; }
-.wsc-botoes .bt { justify-content: center; }
+.wsc-botoes .bt { justify-content: center; text-align: center; }
 
 /* ---- Tela de entrar (255 J1-2): "Voltar para <e-mail>". ---- */
 .ws-voltar-contas { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: 12px 0; }

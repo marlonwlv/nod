@@ -2130,7 +2130,12 @@ const seletorDeWorkspace = criarSeletorNaTela({
   agora: () => Date.now(),
   abrirSecao: (secao, convidar) => {
     abrirEspaco(secao);
-    if (convidar) requestAnimationFrame(() => document.querySelector<HTMLInputElement>("#espaco #wsp-emails")?.focus());
+    // A seção chega depois da leitura de `GET workspace`: o foco espera o campo existir (até ~2 s).
+    if (convidar) {
+      const ate = Date.now() + 2000;
+      const focar = () => { const c = document.querySelector<HTMLInputElement>("#espaco #wsp-emails"); if (c) c.focus(); else if (Date.now() < ate) window.setTimeout(focar, 100); };
+      requestAnimationFrame(focar);
+    }
   },
   conferirEndereco: (nome, endereco) => workspacesApi.endereco(nome, endereco),
   criar: (nome, endereco) => workspacesApi.criar(nome, endereco),
@@ -5650,12 +5655,20 @@ async function lerContas(volta: string | null): Promise<void> {
   lerSituacaoDosConvites((p) => {
     const e = workspaces.estado();
     const atual = workspaceAtual(e.seletor);
-    const jaEsta = (e.seletor?.contas.find((c) => c.atual)?.workspaces ?? []).some((w) => w.tenantId === p.tenantId);
+    const conta = e.seletor?.contas.find((c) => c.atual);
+    const jaEsta = (conta?.workspaces ?? []).some((w) => w.tenantId === p.tenantId);
+    // O convite chegou pelo SSE com a tela aberta: o seletor (o ponto âmbar e a linha do convite) relê uma vez.
+    if (p.tipo === "convite" && p.conviteId && (p.expiraEm ?? Infinity) > Date.now() && e.seletor && !jaEsta && !conta?.convites.some((c) => c.id === p.conviteId) && !convitesRelidos.has(p.conviteId)) {
+      convitesRelidos.add(p.conviteId);
+      queueMicrotask(() => void workspaces.ler());
+    }
     return { resolvido: p.conviteId ? workspaces.resolvido(p.conviteId) : null, jaEsta, atual: atual?.tenantId === p.tenantId, ocupado: !!p.conviteId && e.ocupado === p.conviteId };
   });
   void workspaces.ler();
   seguirConviteGuardado();
 }
+/** Os convites do chat que já pediram uma releitura do seletor (uma vez por convite). */
+const convitesRelidos = new Set<string>();
 async function lerContasDaSessao(volta: string | null): Promise<void> {
   const modo = entrada.modo ?? (await sessaoApi.modo().catch(() => null));
   // ADA-245: o texto do onboarding (Computadores, remover deste computador); sem a flag, as telas de antes.
