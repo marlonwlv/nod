@@ -45,7 +45,7 @@ describeIntegracao("rota pública de eventos do Slack (ADR-200)", () => {
     const semTrx = depsSobre({} as never, MARLON);
     const deps: DepsRotasSlack = {
       txPara, services: semTrx.deps.services, useCases: semTrx.deps.useCases, agora: () => Date.now(), chaves, cliente: slack,
-      ligadoPara: () => ligado, aoProcessar: (p) => void pendentes.push(p),
+      ligadoPara: () => ligado, modo: "compartilhado", urlPublica: "https://nod.exemplo", aoProcessar: (p) => void pendentes.push(p),
     };
     srv = await servidorDeTeste(criarRotasSlack(deps));
   });

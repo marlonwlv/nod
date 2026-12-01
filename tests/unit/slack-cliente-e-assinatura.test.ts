@@ -3,7 +3,7 @@ import { ErroSlack } from "../../src/contracts/cliente-slack.ts";
 import { criarClienteSlack } from "../../src/adapters/slack/cliente.ts";
 import { criarSlackFalso } from "../../src/adapters/slack/falso.ts";
 import { hashDoToken } from "../../src/services/token-gatilho.ts";
-import { assinarSlackV0, conferirAssinaturaSlack, cunharTokenSlack, tokenSlackAlegado } from "../../src/services/token-slack.ts";
+import { assinarEstadoOAuth, assinarSlackV0, conferirAssinaturaSlack, conferirEstadoOAuth, cunharTokenSlack, estadoOAuthAlegado, tokenSlackAlegado } from "../../src/services/token-slack.ts";
 
 const ESCOPO = { tenantId: "11111111-0000-4000-8000-000000000001", pessoaId: "22222222-0000-4000-8000-000000000002" };
 const APP = "33333333-0000-4000-8000-000000000003";
@@ -111,5 +111,24 @@ describe("ADR-200 · Slack falso", () => {
     s.falhar("postarMensagem", "ratelimited", 2);
     await expect(s.postarMensagem(inst.botToken, { canal: "C1", texto: "de novo", threadTs: null })).rejects.toMatchObject({ codigo: "ratelimited", tentarDepoisS: 2 });
     await expect(s.postarMensagem(inst.botToken, { canal: "C1", texto: "agora vai", threadTs: null })).resolves.toHaveProperty("ts");
+  });
+});
+
+describe("state do OAuth (ADR-200)", () => {
+  const ESC = { tenantId: "11111111-1111-4111-8111-111111111111", pessoaId: "22222222-2222-4222-8222-222222222222" };
+  const APP = "33333333-3333-4333-8333-333333333333";
+  const NONCE = "nonce-de-teste-1234567890";
+  const st = (expira: number, chave = "cs") => assinarEstadoOAuth(chave, { escopo: ESC, slackAppId: APP, nonce: NONCE, expira });
+
+  it("vale com a chave, o nonce do cookie e dentro da validade", () => {
+    expect(conferirEstadoOAuth("cs", st(2_000), NONCE, 1_000)).toMatchObject({ escopo: ESC, slackAppId: APP });
+  });
+  it("recusa vencido, outra chave, nonce trocado ou ausente, e lixo", () => {
+    expect(conferirEstadoOAuth("cs", st(999), NONCE, 1_000)).toBeNull();
+    expect(conferirEstadoOAuth("cs", st(2_000, "outra"), NONCE, 1_000)).toBeNull();
+    expect(conferirEstadoOAuth("cs", st(2_000), "nonce-de-teste-1234567891", 1_000)).toBeNull();
+    expect(conferirEstadoOAuth("cs", st(2_000), undefined, 1_000)).toBeNull();
+    expect(estadoOAuthAlegado("a.b.c")).toBeNull();
+    expect(estadoOAuthAlegado(42)).toBeNull();
   });
 });

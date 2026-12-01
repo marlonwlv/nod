@@ -1850,8 +1850,12 @@ export function comporApp(o: OpcoesCompor): App {
     ...criarRotasRotinas(depsL7),
     // NOD-84 (ADR-139): a rota pública do webhook só no compartilhado — o nod local, no Mac, não é alcançável de fora.
     ...(compartilhado ? criarRotasWebhook({ ...depsL7, cifrar: (s) => cifrar(s, chave), decifrar: (s) => decifrar(s, chave) }) : []),
-    // ADR-200 (ADA-318): os eventos do Slack, só no compartilhado (D2) e só para quem tem a flag canal.slack ligada.
-    ...(compartilhado ? criarRotasSlack({ ...depsL7, chaves: cofreEnvelope.chaves, cliente: clienteSlack, ligadoPara: (escopo) => fonteFlags.avaliar(escopo)["canal.slack"] === true }) : []),
+    // ADR-200 (ADA-318): o bot no Slack. Os eventos só existem no compartilhado (D2); as rotas da dona existem nos dois
+    // modos para o local poder explicar o que fazer. Tudo atrás da flag canal.slack.
+    ...criarRotasSlack({
+      ...depsL7, chaves: cofreEnvelope.chaves, cliente: clienteSlack, ligadoPara: (escopo) => fonteFlags.avaliar(escopo)["canal.slack"] === true,
+      modo: compartilhado ? "compartilhado" : "local", urlPublica: env.NOD_URL_PUBLICA?.trim().replace(/\/$/, "") ?? "",
+    }),
     ...criarRotasSalas(depsL7),
     ...criarRotasSuaVez(dentro),
     ...criarRotasDecisoes({

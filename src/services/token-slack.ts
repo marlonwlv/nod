@@ -60,3 +60,49 @@ export function conferirAssinaturaSlack(
   const recebido = Buffer.from(assinatura.trim(), "utf8");
   return esperado.length === recebido.length && timingSafeEqual(esperado, recebido) ? "ok" : "invalida";
 }
+
+/**
+ * O `state` do OAuth de instalação: escopo + app + nonce + validade, assinado com o client secret DO PRÓPRIO APP
+ * (HMAC-SHA256, no cofre da dona). Como o token de eventos, o escopo viaja alegado: o retorno do Slack é público, a rota
+ * procura o client secret no escopo alegado e só então confere a assinatura. O nonce também vai num cookie do navegador
+ * de quem começou: o retorno num navegador que não começou a instalação é recusado. Vale 10 min.
+ */
+export const VALIDADE_ESTADO_MS = 10 * 60_000;
+export type EstadoOAuth = { escopo: Escopo; slackAppId: string; nonce: string; expira: number };
+
+function assinaturaDoEstado(chave: string, corpo: string): string {
+  return createHmac("sha256", chave).update(`nod-slack-oauth|${corpo}`).digest("base64url");
+}
+
+export function assinarEstadoOAuth(chave: string, e: EstadoOAuth): string {
+  const corpo = Buffer.from(JSON.stringify({ t: e.escopo.tenantId, p: e.escopo.pessoaId, a: e.slackAppId, n: e.nonce, x: e.expira }), "utf8").toString("base64url");
+  return `${corpo}.${assinaturaDoEstado(chave, corpo)}`;
+}
+
+/** O que o state DIZ ser (sem conferir nada): só para achar o client secret no escopo certo. */
+export function estadoOAuthAlegado(estado: unknown): EstadoOAuth | null {
+  if (typeof estado !== "string" || estado.length > 1024) return null;
+  const [corpo, sig, sobra] = estado.split(".");
+  if (!corpo || !sig || sobra !== undefined) return null;
+  try {
+    const o = JSON.parse(Buffer.from(corpo, "base64url").toString("utf8")) as { t?: unknown; p?: unknown; a?: unknown; n?: unknown; x?: unknown };
+    if (typeof o.t !== "string" || typeof o.p !== "string" || typeof o.a !== "string" || typeof o.n !== "string" || typeof o.x !== "number") return null;
+    if (!UUID.test(o.t) || !UUID.test(o.p) || !UUID.test(o.a) || !/^[A-Za-z0-9_-]{16,64}$/.test(o.n)) return null;
+    return { escopo: { tenantId: o.t, pessoaId: o.p }, slackAppId: o.a, nonce: o.n, expira: o.x };
+  } catch {
+    return null;
+  }
+}
+
+/** Confere a assinatura (tempo constante), a validade e o nonce do cookie. */
+export function conferirEstadoOAuth(chave: string, estado: string, nonceDoCookie: string | undefined, agoraMs: number): EstadoOAuth | null {
+  const e = estadoOAuthAlegado(estado);
+  if (!e || e.expira < agoraMs || !nonceDoCookie) return null;
+  const [corpo = "", sig = ""] = estado.split(".");
+  const esperado = Buffer.from(assinaturaDoEstado(chave, corpo));
+  const recebido = Buffer.from(sig);
+  if (esperado.length !== recebido.length || !timingSafeEqual(esperado, recebido)) return null;
+  const a = Buffer.from(e.nonce);
+  const b = Buffer.from(nonceDoCookie);
+  return a.length === b.length && timingSafeEqual(a, b) ? e : null;
+}
