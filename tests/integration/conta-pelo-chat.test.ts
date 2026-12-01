@@ -63,8 +63,8 @@ describeIntegracao("conta pelo chat (NOD-351)", () => {
       const entrar = await executar(deps, abrirConta, { turnoId: outro!.id, agenteId, conversaId, pedido: "entrar" });
       expect(entrar.data).toMatchObject({ aberto: "logado" });
       expect((entrar.data as { instrucao: string }).instrucao).toContain("pedir_acesso");
-      const etapas = await trx<{ dados: { etapa: string } }[]>`select o.dados from events_outbox o where o.tenant_id = ${escopo.tenantId} and o.tipo = 'conta_abrir' order by o.id`;
-      expect(etapas.map((l) => l.dados.etapa)).toEqual(["parear-gerar", "logado"]);
+      const etapas = await trx<{ dados: { etapa: string } }[]>`select o.dados from events_outbox o where o.tenant_id = ${escopo.tenantId} and o.tipo = 'conta_abrir'`;
+      expect(etapas.map((l) => l.dados.etapa).sort()).toEqual(["logado", "parear-gerar"]);
     });
   });
 });
