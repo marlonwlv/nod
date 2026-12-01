@@ -692,7 +692,7 @@ describe("NOD-505: cartão logado, molde e recolher", () => {
       expect(h, e.tipo).not.toContain("Conta no nod</span>");
       expect(h, e.tipo).toMatch(/class="cc-x" data-act="conta-[a-z-]+" aria-label="Fechar"/);
       for (const [, linha] of h.matchAll(/<div class="cc-acoes[^"]*">(.*?)<\/div>/gs)) {
-        const classes = [...linha.matchAll(/<(?:button|a)[^>]*class="([^"]+)"/g)].map((m) => m[1]);
+        const classes = [...(linha ?? "").matchAll(/<(?:button|a)[^>]*class="([^"]+)"/g)].map((m) => m[1] ?? "");
         const primeiroDiscreto = classes.findIndex((c) => c.includes("cp-nao"));
         if (primeiroDiscreto >= 0) expect(classes.slice(primeiroDiscreto).every((c) => c.includes("cp-nao")), `${e.tipo}: ${classes.join(" | ")}`).toBe(true);
       }
