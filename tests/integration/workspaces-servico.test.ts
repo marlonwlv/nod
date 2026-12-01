@@ -133,6 +133,8 @@ describeIntegracao("workspace do time (ADA-252): serviço", () => {
       expect((await m.w.aceitar(a, { token })).novo).toBe(true);
       const b = await pessoaComConta(m);
       await expect(m.w.aceitar(b, { token })).rejects.toMatchObject({ cause: "esgotado" });
+      // O link só entra com o token: o id dele (que o admin vê) não basta.
+      await expect(m.w.aceitar(b, { conviteId: link.id })).rejects.toMatchObject({ codigo: "nao_encontrado" });
 
       const email = `bia-${crypto.randomUUID().slice(0, 6)}@empresa-teste.com.br`;
       await m.w.convidar(leapy.sessao.escopo, { emails: email });

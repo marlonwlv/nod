@@ -473,8 +473,10 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
           let hash: Buffer;
           if (typeof e.token === "string" && /^[A-Za-z0-9_-]{20,100}$/.test(e.token)) hash = hashDo(e.token);
           else if (typeof e.conviteId === "string" && /^[0-9a-f-]{36}$/i.test(e.conviteId)) {
+            // Pelo id, só o convite por e-mail (a mensagem do Nod e o seletor): o do link vale só com o token, senão
+            // quem soubesse o id do link entraria sem ele.
             const c = await ws.convitePorId(trx, e.conviteId);
-            if (!c) throw naoEncontrado("convite");
+            if (!c || c.tipo !== "email") throw naoEncontrado("convite");
             hash = hashDo(tokenDo(c.id, c.expiraEm));
           } else throw invalido("convite");
           const x = await ws.aceitarConvite(trx, { hash, contaId: conta.id, nome, iniciais });
