@@ -125,6 +125,14 @@ export async function contaDaPessoa(conn: Conn, escopo: Escopo): Promise<{ id: s
 }
 
 /**
+ * Todas as pessoas da conta, uma por workspace (ADA-252, ADR-200). Senha nova, senha redefinida e "sair dos outros
+ * aparelhos" encerram as sessões em cada uma: uma sessão viva noutro workspace troca para todos os outros.
+ */
+export async function escoposDaConta(conn: Conn, contaId: string): Promise<Escopo[]> {
+  return conn<Escopo[]>`select tenant_id as "tenantId", pessoa_id as "pessoaId" from conta_pessoas where conta_id = ${contaId} order by tenant_id, pessoa_id`;
+}
+
+/**
  * A pessoa em que a conta entra. ADA-252 (ADR-200 §8): a do workspace usado por último (`ultimo_uso_em`, marcado na
  * troca); sem marca, a primeira ligada, como antes. Workspace excluído não entra.
  */

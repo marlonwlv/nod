@@ -612,7 +612,8 @@ export function servicoConta(d: DepsConta) {
         // mesma ordem (entradas, depois identidade) evita o deadlock numa conta só Google que ganha senha agora. As
         // entradas desta sessão também (o "entrar" de outra aba trava as dela antes da senha).
         if (q.sid) await repo.travarEntradasDaSessao(trx, q.sid);
-        await repo.revogarOutrasSessoes(trx, destino, null);
+        // ADA-252 (revisão do PR #427): a conta tem uma pessoa por workspace; nenhuma sessão de antes fica viva em nenhum.
+        for (const e of await repo.escoposDaConta(trx, c.chave)) await repo.revogarOutrasSessoes(trx, e, null);
         await repo.definirSenha(trx, c.chave, senhaHash);
         await repo.invalidarPareamentos(trx, destino);
         await repo.invalidarCodigos(trx, "recuperacao", c.chave);
@@ -642,7 +643,12 @@ export function servicoConta(d: DepsConta) {
       // senha mudou no meio do caminho, a transação volta inteira (nada fecha) e a resposta é a recusa.
       return d.transacao(async (trx) => {
         await repo.invalidarCodigos(trx, "recuperacao", conta.id);
-        const ids = await repo.revogarOutrasSessoes(trx, escopo, sid);
+        // ADA-252 (revisão do PR #427): as sessões da conta em TODOS os workspaces dela, menos esta aba.
+        const ids: string[] = [];
+        for (const e of await repo.escoposDaConta(trx, conta.id)) {
+          const mesmo = e.tenantId === escopo.tenantId && e.pessoaId === escopo.pessoaId;
+          ids.push(...(await repo.revogarOutrasSessoes(trx, e, mesmo ? sid : null)));
+        }
         if ((await repo.senhaDaConta(trx, conta.id, true)) !== guardado) throw SENHA_MUDOU;
         await repo.definirSenha(trx, conta.id, senhaHash);
         return { resultado: "trocada", encerradas: ids.length } as const;
@@ -654,6 +660,25 @@ export function servicoConta(d: DepsConta) {
       const { escopo, sid } = exigirSessao(q);
       const sessoes = await d.transacao((trx) => repo.listarSessoes(trx, escopo));
       return { atual: sid, sessoes };
+    },
+
+    /**
+     * Sair dos outros aparelhos (#j5-3): todas as sessões menos esta, em TODOS os workspaces da conta (ADA-252, revisão do
+     * PR #427: uma sessão viva noutro workspace troca para este). Sem conta (o login de antes), só as desta pessoa.
+     * Devolve as pessoas tocadas para a guarda esquecer o cache delas.
+     */
+    async sairDasOutras(q: Quem): Promise<{ encerradas: number; escopos: Escopo[] }> {
+      const { escopo, sid } = exigirSessao(q);
+      return d.transacao(async (trx) => {
+        const conta = await repo.contaDaPessoa(trx, escopo);
+        const escopos = conta ? await repo.escoposDaConta(trx, conta.id) : [escopo];
+        let encerradas = 0;
+        for (const e of escopos) {
+          const mesmo = e.tenantId === escopo.tenantId && e.pessoaId === escopo.pessoaId;
+          encerradas += (await repo.revogarOutrasSessoes(trx, e, mesmo ? sid : null)).length;
+        }
+        return { encerradas, escopos };
+      });
     },
 
     // ------------------------------------------------------------------------------------------ pareamento (#j5-4..8)

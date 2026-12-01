@@ -168,7 +168,10 @@ export function rotasConta(d: DepsRotasConta): Rota[] {
     rota("GET", "/sessoes", async (ctx, q) => ctx.json(200, await d.servico.sessoes(q))),
     rota("POST", "/sair-das-outras", async (ctx, q) => {
       if (!q.escopo || !q.sid) throw new ErroDeDominio("nao_permitido", { cause: "sem sessão" });
-      ctx.json(200, { encerradas: await d.guarda.revogarOutras(q.escopo, q.sid) });
+      // ADA-252: as sessões da conta em todos os workspaces dela (o serviço), e a guarda esquece o cache de cada pessoa.
+      const r = await d.servico.sairDasOutras(q);
+      for (const e of r.escopos) d.guarda.esquecer?.(e);
+      ctx.json(200, { encerradas: r.encerradas });
     }),
     rota("POST", "/parear", async (ctx, q) => ctx.json(200, await d.servico.gerarPareamento(q))),
     rota("GET", "/parear", async (ctx, q) => ctx.json(200, { pareamento: await d.servico.pareamentoAberto(q) })),

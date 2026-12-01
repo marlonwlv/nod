@@ -7,6 +7,7 @@ import { criarAgente } from "../../src/use-cases/criar-agente.ts";
 import { depsSobreTrx, executar, MARLON } from "../helpers/deps-l6.ts";
 import { describeIntegracao } from "../helpers/integracao.ts";
 import { withRollback } from "../helpers/with-rollback.ts";
+import { SENHA } from "../helpers/conta-mundo.ts";
 import { mundoWs, pessoaComConta, type MundoWs } from "../helpers/workspaces-mundo.ts";
 
 /**
@@ -248,6 +249,37 @@ describeIntegracao("workspace do time (ADA-252): serviço", () => {
       await vincularEscopo(trx, rafa.escopo!);
       const msgs = await trx<{ confianca: string }[]>`select confianca from mensagens where tenant_id = ${rafa.escopo!.tenantId} and owner_id = ${rafa.escopo!.pessoaId} and payload->>'kind' = 'workspace'`;
       expect(msgs.map((x) => x.confianca)).toEqual(["nao_confiavel"]);
+    });
+  });
+
+  it("revisão: senha nova, senha redefinida e sair das outras encerram as sessões da conta em TODOS os workspaces", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = mundoWs(trx);
+      const marlon = await pessoaComConta(m, "Marlon");
+      const pessoal = marlon.escopo!;
+      const leapy = await criarLeapy(m, marlon);
+      const outroAparelho = async (e: typeof pessoal) => repoContas.criarSessaoConta(trx, { ...e, origem: "web", aparelho: "Outro" });
+      const viva = async (sid: string, e: typeof pessoal) => (await repoContas.sessaoViva(trx, sid, e)) !== null;
+      // Trocar a senha estando no Leapy: a sessão do outro aparelho no Pessoal cai; a desta aba fica.
+      const noPessoal = await outroAparelho(pessoal);
+      expect(await m.s.trocarSenha(leapy.q, { atual: SENHA, nova: "outra senha boa de teste" })).toMatchObject({ resultado: "trocada" });
+      expect(await viva(noPessoal, pessoal)).toBe(false);
+      expect(await viva(leapy.q.sid!, leapy.sessao.escopo)).toBe(true);
+      // Sair dos outros aparelhos: o mesmo, nos dois workspaces.
+      const deNovo = await outroAparelho(pessoal);
+      const noLeapy = await outroAparelho(leapy.sessao.escopo);
+      expect((await m.s.sairDasOutras(leapy.q)).encerradas).toBe(2);
+      expect(await viva(deNovo, pessoal)).toBe(false);
+      expect(await viva(noLeapy, leapy.sessao.escopo)).toBe(false);
+      expect(await viva(leapy.q.sid!, leapy.sessao.escopo)).toBe(true);
+      // Redefinir pelo e-mail: nenhuma sessão de antes fica viva, em workspace nenhum.
+      const maisUma = await outroAparelho(pessoal);
+      const anonimo: Quem = { escopo: null, sid: null, ip: "10.8.8.8", aparelho: "x" };
+      await m.s.recuperar(anonimo, { email: marlon.email });
+      const token = /#redefinir=([A-Za-z0-9_-]+)/.exec(m.caixa.mensagens.at(-1)?.texto ?? "")?.[1];
+      expect((await m.s.redefinir(anonimo, { token, senha: "mais uma senha boa de teste" })).resultado).toBe("trocada");
+      expect(await viva(maisUma, pessoal)).toBe(false);
+      expect(await viva(leapy.q.sid!, leapy.sessao.escopo)).toBe(false);
     });
   });
 
