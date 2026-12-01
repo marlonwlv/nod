@@ -236,6 +236,9 @@ import { criarRotaMetricas } from "./rotas/metricas.ts";
 import { criarRotasPropostas } from "./rotas/propostas.ts";
 import { criarRotasRotinas, type DepsRotasL7 } from "./rotas/rotinas.ts";
 import { criarRotasWebhook } from "./rotas/webhook.ts";
+import { criarRotasSlack } from "./rotas/slack.ts";
+import { criarClienteSlack } from "../slack/cliente.ts";
+import type { ClienteSlack } from "../../contracts/cliente-slack.ts";
 import { criarRotasSalas } from "./rotas/salas.ts";
 import { criarRotasSuaVez } from "./rotas/sua-vez.ts";
 import { rotasTrilha } from "./rotas/trilha.ts";
@@ -303,6 +306,8 @@ export type AtivarDriver = (id: IdDriver) => Promise<Inventario>;
 export type OpcoesCompor = {
   /** ADR-195 (Entrega 3): o teste da chave de um app conhecido antes de guardar. Ausente = a chamada real ao app. */
   testarChaveDoCofre?: TestarChave;
+  /** ADR-200: a Web API do Slack (o falso nos testes e no e2e). */
+  clienteSlack?: ClienteSlack;
   computador?: DriverComputador;
   db: Db;
   env: EnvApp;
@@ -473,6 +478,7 @@ export function comporApp(o: OpcoesCompor): App {
     chaves: criarChavesDoTenant({ mestra: escolherChaveMestra({ ...env, NOD_CREDENTIAL_KEY: env.NOD_CREDENTIAL_KEY ?? "chave-de-desenvolvimento-sem-valor" }) }),
     testar: o.testarChaveDoCofre ?? criarTestarChave(),
   };
+  const clienteSlack: ClienteSlack = o.clienteSlack ?? criarClienteSlack();
   let registryLigado: Registry | null = null;
   let inventarioInicial: Inventario | null = null;
   // medido em 2026-09-16 (e2e:haiku): GET inventario entre o listen e a sonda do boot cacheava 'ausente: servidor ainda
@@ -1840,6 +1846,8 @@ export function comporApp(o: OpcoesCompor): App {
     ...criarRotasRotinas(depsL7),
     // NOD-84 (ADR-139): a rota pública do webhook só no compartilhado — o nod local, no Mac, não é alcançável de fora.
     ...(compartilhado ? criarRotasWebhook({ ...depsL7, cifrar: (s) => cifrar(s, chave), decifrar: (s) => decifrar(s, chave) }) : []),
+    // ADR-200 (ADA-318): os eventos do Slack, só no compartilhado (D2) e só para quem tem a flag canal.slack ligada.
+    ...(compartilhado ? criarRotasSlack({ ...depsL7, chaves: cofreEnvelope.chaves, cliente: clienteSlack, ligadoPara: (escopo) => fonteFlags.avaliar(escopo)["canal.slack"] === true }) : []),
     ...criarRotasSalas(depsL7),
     ...criarRotasSuaVez(dentro),
     ...criarRotasDecisoes({

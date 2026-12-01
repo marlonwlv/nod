@@ -7,6 +7,7 @@ import { slackDisponivel, TEXTO_SLACK_SO_COMPARTILHADO } from "../../../src/doma
 import { avisoDoPerfilSlack, PERFIL_TURNO_SLACK, recursoLiberadoNoSlack } from "../../../src/domain/slack/perfil-do-turno.ts";
 import { limparMencao, rotearEvento, type EventoSlack } from "../../../src/domain/slack/rotear-evento.ts";
 import { avaliarFlags } from "../../../src/domain/flags-remotas.ts";
+import { conteudoDeFora, linhaDaConversa, regrasDoCanalSlack } from "../../../src/domain/slack/entrada-do-turno.ts";
 
 const BOT = "UBOT0001";
 const DONO = "UDONO001";
@@ -164,5 +165,36 @@ describe("ADR-200 · estados da instalação", () => {
   it("cada estado tem texto, e o pendente mostra a data do pedido", () => {
     for (const e of ESTADOS_SLACK) expect(textoDoEstado(e, "Elis").length).toBeGreaterThan(0);
     expect(textoDoEstado("pendente_admin", "Elis", "01/12")).toMatch(/01\/12/);
+  });
+});
+
+describe("ADR-200 · entrada do turno", () => {
+  const ctx = {
+    quem: { id: "UD", nome: "Daniel" },
+    canal: { id: "C1", nome: "produto", proposito: "Falar do produto", topico: "Lançamento", dm: false },
+    anteriores: [{ quem: "Ana", texto: "alguém viu o relatório?" }],
+    texto: "resume a thread",
+    temAnexo: false,
+    linkDaMensagem: null,
+  };
+
+  it("o conteúdo de fora diz quem, onde, a thread e o pedido", () => {
+    const t = conteudoDeFora(ctx);
+    expect(t).toMatch(/^Daniel escreveu no canal #produto\./);
+    expect(t).toContain("Propósito do canal: Falar do produto");
+    expect(t).toContain("- Ana: alguém viu o relatório?");
+    expect(t).toMatch(/Pedido de Daniel:\nresume a thread$/);
+    expect(conteudoDeFora({ ...ctx, canal: { ...ctx.canal, dm: true }, anteriores: [] })).toMatch(/^Daniel escreveu por mensagem direta\.\n\nPedido de Daniel:/);
+  });
+
+  it("as regras do canal são do nod (fora da moldura) e avisam do anexo", () => {
+    expect(regrasDoCanalSlack(ctx)).toMatch(/Slack.*não é o seu dono/);
+    expect(regrasDoCanalSlack({ temAnexo: true })).toMatch(/anexo/);
+    expect(regrasDoCanalSlack({ temAnexo: false })).not.toMatch(/anexo/);
+  });
+
+  it("a linha da conversa no nod mostra quem e onde", () => {
+    expect(linhaDaConversa(ctx)).toBe("Daniel (#produto): resume a thread");
+    expect(linhaDaConversa({ ...ctx, canal: { ...ctx.canal, dm: true } })).toBe("Daniel (DM): resume a thread");
   });
 });

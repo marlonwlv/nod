@@ -55,6 +55,8 @@ export const DESTINO: Readonly<Record<Assunto, RegraDeDestino>> = {
   "acessos.mudados": { destino: "chat", categoria: null },
   // O aviso único de janelas adiadas (NOD-243): diz por que a rotina não roda e quando volta.
   "rotina.adiada": { destino: "chat", categoria: null },
+  // ADR-200: a mensagem do Slack fica na conversa da thread (que já é só do Slack), como a fala da pessoa no chat.
+  "slack.mensagem": { destino: "chat", categoria: null },
   // A linha "Rotina executou" (ou "passou em branco"): a silenciosa (sem_novidade) não grava linha nenhuma, então é ela que
   // diz à web que a execução teve algo para a pessoa — sem ela na janela, o resultado virava "rodou 1 vez · nada para você"
   // (revisão do PR 2, 18/10). Por isso `anexo`: vem na janela, não vira linha, e aparece na Atividade.

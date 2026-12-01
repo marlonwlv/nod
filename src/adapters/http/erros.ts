@@ -67,10 +67,12 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
 /** NOD-84 (ADR-139): o token do webhook mora no path (`/api/w/<token>`) e nunca vai ao log. */
 const TOKEN_WEBHOOK = /\/w\/[^/?]+/g;
+/** ADR-200: o token do endereço de eventos do Slack (`/api/slack/eventos/<token>`) também nunca vai ao log. */
+const TOKEN_SLACK = /\/slack\/eventos\/[^/?]+/g;
 
 /** A rota da requisição para o log: sem query, ids viram `:id` e o token do webhook vira `:token`. */
 export function rotaDoLog(origem: OrigemRequisicao | undefined): string | undefined {
-  return origem?.caminho.split("?")[0]?.replace(TOKEN_WEBHOOK, "/w/:token").replace(UUID, ":id");
+  return origem?.caminho.split("?")[0]?.replace(TOKEN_WEBHOOK, "/w/:token").replace(TOKEN_SLACK, "/slack/eventos/:token").replace(UUID, ":id");
 }
 
 /**
