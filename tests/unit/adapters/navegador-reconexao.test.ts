@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { ESPERA_PUXADA_MAX_MS, PUXADA_VAZIA_MINIMA_MS, ESPERA_SEM_ROTA_MAX_MS, esperaDaPuxada, iniciarNavegadorDaMaquina, type CanalNavegadorDaMaquina, type FalhaPuxadaNavegador, type NavegadorDaMaquina } from "../../../src/adapters/executor/navegador.ts";
+import { criarPonteHttp } from "../../../src/adapters/executor/ponte-http.ts";
 import { criarCanalNavegador, PRESENCA_MS } from "../../../src/adapters/navegador/canal-maquina.ts";
 import { RECONEXAO_MS } from "../../../src/domain/navegador-lugar.ts";
 import type { MotorNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
@@ -54,7 +55,8 @@ describe("o laço do navegador na máquina (NOD-502)", () => {
     let falhar = true;
     let puxadas = 0;
     const canal: CanalNavegadorDaMaquina = {
-      puxar: async (): Promise<unknown[] | FalhaPuxadaNavegador> => { puxadas++; return falhar ? { falha: "servidor_fora" } : []; },
+      // QA do PR #421: a puxada vazia cede o laço de eventos, como a de verdade (sem o intervalo mínimo, travaria o teste).
+      puxar: async (): Promise<unknown[] | FalhaPuxadaNavegador> => { puxadas++; if (falhar) return { falha: "servidor_fora" }; await esperar(0); return []; },
       resultado: async () => true, vivo: async () => null,
     };
     lacos.push(iniciarNavegadorDaMaquina({ canal, motor: async () => motor, agora: () => agora, aleatorio: () => 0, dormir: async (ms) => { agora += ms; await esperar(1); } }));
@@ -79,10 +81,31 @@ describe("o laço do navegador na máquina (NOD-502)", () => {
   it("puxada vazia que volta na hora (servidor drenando): espera o intervalo mínimo, sem laço quente", async () => {
     const sonos: number[] = [];
     let puxadas = 0;
-    const canal: CanalNavegadorDaMaquina = { puxar: async () => { puxadas++; return []; }, resultado: async () => true, vivo: async () => null };
+    // QA do PR #421: a puxada cede o laço de eventos (como a de verdade). Sem isso, um laço sem o intervalo mínimo girava só
+    // em microtarefas e o teste travava em vez de falhar.
+    const canal: CanalNavegadorDaMaquina = { puxar: async () => { puxadas++; await esperar(0); return []; }, resultado: async () => true, vivo: async () => null };
     lacos.push(iniciarNavegadorDaMaquina({ canal, motor: async () => motor, agora: () => 0, dormir: async (ms) => { sonos.push(ms); await esperar(2); } }));
     await ate(() => puxadas >= 3);
     expect(sonos.slice(0, 2)).toEqual([PUXADA_VAZIA_MINIMA_MS, PUXADA_VAZIA_MINIMA_MS]);
+  });
+
+  // Regression: QA do PR #421 (2026-12-01) — pela ponte HTTP real, a rede caída e o 5xx viravam só `servidor_fora`: o log
+  // não dizia se era DNS, conexão recusada, TLS ou o proxy respondendo 502.
+  it("pela ponte HTTP real, o log da falha leva o detalhe (o código do sistema ou o status HTTP), nunca a mensagem", async () => {
+    ouvirLog();
+    for (const [falhar, detalhe] of [
+      [async () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo ENOTFOUND nod.exemplo.com"), { code: "ENOTFOUND" }) }); }, "ENOTFOUND"],
+      [async () => new Response("bad gateway", { status: 502 }), "http_502"],
+    ] as const) {
+      linhas = [];
+      const cliente = criarPonteHttp({ url: "https://nod.exemplo.com", chave: "k", versao: "1.0.0-rc.16", fetchImpl: falhar as typeof fetch });
+      const laco = iniciarNavegadorDaMaquina({ canal: cliente.navegador, motor: async () => motor, aleatorio: () => 0, dormir: async () => { await esperar(2); } });
+      lacos.push(laco);
+      await ate(() => eventos("navegador_puxar_falhou").length > 0);
+      laco.parar();
+      expect(eventos("navegador_puxar_falhou")[0]).toMatchObject({ codigo: "servidor_fora", detalhe });
+      expect(JSON.stringify(linhas)).not.toContain("getaddrinfo");
+    }
   });
 
   for (const plataforma of ["darwin", "win32"] as const) {

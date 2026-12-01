@@ -266,7 +266,10 @@ seu Mac precisa ser atualizado"; a pessoa teve de clicar em Tentar de novo. Trê
   até 30 s (60 s para o 404), no lugar de 5 s fixos e 10 min depois de um 404; puxada vazia instantânea (servidor
   drenando) espera 250 ms. Cada falha vai ao log `navegador_puxar_falhou` com o código, amostrada (a primeira e uma por
   minuto, com a contagem), e a volta em `navegador_puxar_voltou`. O laço de turnos faz o mesmo com `laco_puxar_falhou`,
-  que antes levava só o nome do erro ("Error") e não dizia qual falha era.
+  que antes levava só o nome do erro ("Error") e não dizia qual falha era. QA do PR #421 (2026-12-01): os dois logs levam
+  também o `detalhe` (`FalhaPonte.detalhe`): o código do sistema (`ECONNREFUSED`, `ENOTFOUND`, `UND_ERR_SOCKET`…),
+  `http_<status>` ou `tempo_esgotado`. Sem ele, toda queda de rede, exceção local e 5xx saía como `servidor_fora`, e o
+  log da próxima ocorrência dos ~1/s no Mac também não diria a causa (o servidor não viu recusas nessa cadência).
 
 ## Gatilhos de reversão
 

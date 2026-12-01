@@ -1381,6 +1381,32 @@ describe("o puxar que falha seguido (NOD-502)", () => {
     } finally { definirDestinoDoLog(null); }
   });
 
+  // Regression: QA do PR #421 (2026-12-01) — pela ponte HTTP real, toda falha de rede, exceção local antes do fetch e 5xx
+  // virava `servidor_fora` sem mais nada: o `codigo` novo não dizia qual delas era (a pergunta do critério 4 da NOD-502).
+  it("pela ponte HTTP real, o log diz o detalhe da falha: o código do sistema (ECONNREFUSED…) ou o status HTTP", async () => {
+    const { definirDestinoDoLog } = await import("../../../src/obs/log.ts");
+    const { criarPonteHttp } = await import("../../../src/adapters/executor/ponte-http.ts");
+    for (const [falhar, detalhe] of [
+      [async () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:443"), { code: "ECONNREFUSED" }) }); }, "ECONNREFUSED"],
+      [async () => new Response("<html>bad gateway</html>", { status: 502 }), "http_502"],
+    ] as const) {
+      const linhas: Record<string, unknown>[] = [];
+      definirDestinoDoLog((l) => { linhas.push(JSON.parse(l) as Record<string, unknown>); });
+      try {
+        const { ponte } = criarPonteHttp({ url: "https://nod.exemplo.com", chave: "k", versao: "1.0.0-rc.16", fetchImpl: falhar as typeof fetch });
+        let puxadas = 0;
+        const puxar = ponte.puxar.bind(ponte);
+        ponte.puxar = async (...a) => { puxadas++; return puxar(...a); };
+        const laco = iniciarLaco({ ponte, registry: await registryCom(driverFalso()), pessoaId: "p", machineId: "m1", relogio: () => 0, esperaVaziaMs: 1, jitterMs: 0, aleatorio: () => 0, dormir: async () => { await new Promise((r) => setTimeout(r, 0)); } });
+        await esperarAte(() => puxadas >= 1 && linhas.some((l) => l.evento === "laco_puxar_falhou"));
+        await laco.parar();
+        // Nunca a mensagem do erro (pode ter IP ou URL), só o código.
+        expect(linhas.find((l) => l.evento === "laco_puxar_falhou")).toMatchObject({ codigo: "servidor_fora", detalhe });
+        expect(JSON.stringify(linhas)).not.toContain("10.0.0.1");
+      } finally { definirDestinoDoLog(null); }
+    }
+  });
+
   it("codigoDaFalhaDoPuxar: o código da FalhaPonte, o do sistema, ou null", async () => {
     const { FalhaPonte } = await import("../../../src/adapters/executor/ponte-http.ts");
     expect(codigoDaFalhaDoPuxar(new FalhaPonte("reconectar"))).toBe("reconectar");

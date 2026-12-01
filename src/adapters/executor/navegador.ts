@@ -40,7 +40,7 @@ export type SocketDoVivoMaquina = {
  * NOD-502: a puxada que falhou, com o código da ponte (`servidor_fora`, `reconectar`, `chave_invalida`, `atualize_app`…).
  * `null` (sem resposta) e `"sem_rota"` (404) seguem valendo, do canal antigo.
  */
-export type FalhaPuxadaNavegador = { falha: string };
+export type FalhaPuxadaNavegador = { falha: string; /** QA do PR #421: o código do sistema ou `http_<status>` por trás da falha (FalhaPonte.detalhe). */ detalhe?: string };
 
 export type CanalNavegadorDaMaquina = {
   puxar(recursos?: readonly string[]): Promise<unknown[] | null | "sem_rota" | FalhaPuxadaNavegador>;
@@ -113,6 +113,10 @@ function codigoDaPuxada(r: unknown[] | null | "sem_rota" | FalhaPuxadaNavegador)
   if (r === null) return "sem_resposta";
   if (r === "sem_rota") return "sem_rota";
   return typeof r.falha === "string" && r.falha ? r.falha : "desconhecido";
+}
+/** QA do PR #421: o detalhe da puxada que falhou (só o que parece código: o log nunca leva texto livre). */
+function detalheDaPuxada(r: unknown[] | null | "sem_rota" | FalhaPuxadaNavegador): string | null {
+  return r !== null && typeof r === "object" && !Array.isArray(r) && typeof r.detalhe === "string" && /^[A-Za-z0-9_]{1,40}$/.test(r.detalhe) ? r.detalhe : null;
 }
 /** Respostas guardadas à espera do servidor; além disso, as mais antigas saem (quem esperava já recebeu o prazo). */
 const RESPOSTAS_GUARDADAS = 64;
@@ -318,7 +322,7 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
         if (falhas === 1) falhandoDesde = agora();
         const espera = esperaDaPuxada(falhas, codigo ?? "desconhecido", aleatorio);
         if (falhas === 1 || agora() - logadoEm >= LOG_FALHA_PUXADA_MS) {
-          log("aviso", "navegador_puxar_falhou", { codigo: codigo ?? "desconhecido", seguidas: falhas, sem_log: semLog, espera_ms: espera });
+          log("aviso", "navegador_puxar_falhou", { codigo: codigo ?? "desconhecido", detalhe: detalheDaPuxada(r), seguidas: falhas, sem_log: semLog, espera_ms: espera });
           logadoEm = agora();
           semLog = 0;
         } else semLog++;

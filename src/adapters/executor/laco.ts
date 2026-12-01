@@ -164,6 +164,15 @@ export function codigoDaFalhaDoPuxar(erro: unknown): string | null {
   return codigoDoErro(erro);
 }
 
+/**
+ * QA do PR #421 (definido em 2026-12-01): o detalhe da falha do puxar (`FalhaPonte.detalhe`: `ECONNREFUSED`, `http_502`,
+ * `tempo_esgotado`…). Sem ele, toda queda de rede, exceção local e 5xx saía como `servidor_fora` e o log não dizia qual.
+ */
+export function detalheDaFalhaDoPuxar(erro: unknown): string | null {
+  const d = typeof erro === "object" && erro !== null ? (erro as { detalhe?: unknown }).detalhe : undefined;
+  return typeof d === "string" && /^[A-Za-z0-9_]{1,40}$/.test(d) ? d : null;
+}
+
 /** NOD-502: o `laco_puxar_falhou` da mesma série vai ao log no máximo uma vez por minuto (a primeira falha, sempre). */
 export const LOG_PUXAR_FALHOU_MS = 60_000;
 /** NOD-502: o teto da espera depois de falhas seguidas do puxar (a espera dobra a partir da vazia). */
@@ -686,7 +695,7 @@ export function iniciarLaco(o: OpcoesLaco): Laco {
         falhou = true;
         falhas++;
         if (falhas === 1 || o.relogio() - logadoEm >= LOG_PUXAR_FALHOU_MS) {
-          log("aviso", "laco_puxar_falhou", { erro: erro instanceof Error ? erro.name : "desconhecido", codigo: codigoDaFalhaDoPuxar(erro), seguidas: falhas, sem_log: semLog });
+          log("aviso", "laco_puxar_falhou", { erro: erro instanceof Error ? erro.name : "desconhecido", codigo: codigoDaFalhaDoPuxar(erro), detalhe: detalheDaFalhaDoPuxar(erro), seguidas: falhas, sem_log: semLog });
           logadoEm = o.relogio();
           semLog = 0;
         } else semLog++;

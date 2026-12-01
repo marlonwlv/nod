@@ -33,7 +33,24 @@ export class FalhaPonte extends Error {
    * virava `servidor_fora` e a entrega insistia por 120 s).
    */
   readonly codigo: "servidor_fora" | "chave_invalida" | "atualize_app" | "reconectar" | "resposta_invalida" | "rota_ausente" | "ja_assentado" | "acao_recusada" | "entrada_invalida" | "renovar";
-  constructor(codigo: FalhaPonte["codigo"]) { super(codigo); this.codigo = codigo; }
+  /**
+   * QA do PR #421 (definido em 2026-12-01, NOD-502): o que está por trás de um `servidor_fora`, para o log — o código do
+   * sistema (`ECONNREFUSED`, `ENOTFOUND`, `UND_ERR_SOCKET`…), `http_<status>` do 5xx/proxy, `tempo_esgotado` (35 s) ou o
+   * nome do erro local. Nunca a mensagem (pode levar IP, host ou URL). null = sem detalhe.
+   */
+  readonly detalhe: string | null;
+  constructor(codigo: FalhaPonte["codigo"], detalhe: string | null = null) { super(codigo); this.codigo = codigo; this.detalhe = detalhe; }
+}
+
+/** QA do PR #421: o detalhe de uma exceção do fetch (ou de antes dele) — o `code` do sistema, o da causa, ou o nome. */
+function detalheDaExcecao(e: unknown): string {
+  const codigoDe = (v: unknown): string | null => {
+    const c = typeof v === "object" && v !== null ? (v as { code?: unknown }).code : undefined;
+    return typeof c === "string" && /^[A-Z0-9_]{1,40}$/.test(c) ? c : null;
+  };
+  const causa = typeof e === "object" && e !== null ? (e as { cause?: unknown }).cause : undefined;
+  const nome = e instanceof Error && /^[A-Za-z]{1,40}$/.test(e.name) ? e.name : "desconhecido";
+  return codigoDe(e) ?? codigoDe(causa) ?? nome;
 }
 
 /** definido em 2026-09-17: somente HTTPS; loopback HTTP só quando explicitamente habilitado em desenvolvimento. */
@@ -147,10 +164,10 @@ export function criarPonteHttp(o: { url: string; chave: string; versao: string; 
       if (r.status === 401 || r.status === 403) throw new FalhaPonte("chave_invalida");
       if (r.status === 409) throw new FalhaPonte("reconectar");
       if (r.status === 404 && opcoes.rota404) throw new FalhaPonte("rota_ausente");
-      if (!r.ok) throw new FalhaPonte("servidor_fora");
+      if (!r.ok) throw new FalhaPonte("servidor_fora", `http_${r.status}`);
       return await r.json() as T;
     } catch (e) {
-      const erro = e instanceof FalhaPonte ? e : ctrl.signal.reason === RENOVAR ? new FalhaPonte("renovar") : new FalhaPonte("servidor_fora");
+      const erro = e instanceof FalhaPonte ? e : ctrl.signal.reason === RENOVAR ? new FalhaPonte("renovar") : new FalhaPonte("servidor_fora", ctrl.signal.aborted ? "tempo_esgotado" : detalheDaExcecao(e));
       // O 404 da rota nova num servidor antigo não é falha de conexão: quem pediu decide (nada de aviso na tela).
       // `ja_assentado`, `acao_recusada` e `entrada_invalida` falam do turno, não da conexão: nada de aviso (nem de parar a máquina).
       if (erro.codigo !== "rota_ausente" && erro.codigo !== "ja_assentado" && erro.codigo !== "acao_recusada" && erro.codigo !== "entrada_invalida" && erro.codigo !== "renovar") o.aoFalhar?.(erro.codigo);
@@ -430,13 +447,13 @@ export function criarPonteHttp(o: { url: string; chave: string; versao: string; 
      */
     navegador: {
       /** ADR-197: `recursos` diz ao servidor o que esta máquina atende além do navegador (`seu_computador`). */
-      async puxar(recursos: readonly string[] = []): Promise<unknown[] | "sem_rota" | { falha: string }> {
+      async puxar(recursos: readonly string[] = []): Promise<unknown[] | "sem_rota" | { falha: string; detalhe?: string }> {
         try {
           const r = await chamar<{ comandos?: unknown }>("navegador/puxar", recursos.length ? { recursos } : {}, { rota404: true });
           return Array.isArray(r.comandos) ? r.comandos : [];
         } catch (e) {
-          // NOD-502: o código vai ao laço (o log diz qual falha foi, e o backoff conta a série).
-          if (e instanceof FalhaPonte) return e.codigo === "rota_ausente" ? "sem_rota" : { falha: e.codigo };
+          // NOD-502: o código vai ao laço (o log diz qual falha foi, e o backoff conta a série); o detalhe, quando há.
+          if (e instanceof FalhaPonte) return e.codigo === "rota_ausente" ? "sem_rota" : { falha: e.codigo, ...(e.detalhe ? { detalhe: e.detalhe } : {}) };
           return { falha: "excecao" };
         }
       },
