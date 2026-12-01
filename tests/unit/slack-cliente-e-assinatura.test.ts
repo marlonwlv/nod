@@ -78,9 +78,9 @@ describe("ADR-200 · cliente HTTP do Slack", () => {
   });
 
   it("troca o código do OAuth e lê time, bot, escopos e quem instalou", async () => {
-    const cli = criarClienteSlack({ fetch: fetchFalso({ "oauth.v2.access": { json: { ok: true, access_token: "xoxb-1", app_id: "A1", team: { id: "T1", name: "Leapy" }, bot_user_id: "UB", scope: "chat:write,app_mentions:read", authed_user: { id: "UD" } } } }, []) });
+    const cli = criarClienteSlack({ fetch: fetchFalso({ "oauth.v2.access": { json: { ok: true, access_token: "xoxb-1", app_id: "A1", team: { id: "T1", name: "Time de teste" }, bot_user_id: "UB", scope: "chat:write,app_mentions:read", authed_user: { id: "UD" } } } }, []) });
     expect(await cli.trocarCodigoOAuth({ clientId: "c", clientSecret: "s", code: "k", redirectUri: "https://r" })).toEqual({
-      botToken: "xoxb-1", appId: "A1", teamId: "T1", teamNome: "Leapy", botUserId: "UB", escopos: ["chat:write", "app_mentions:read"], instaladoPor: "UD",
+      botToken: "xoxb-1", appId: "A1", teamId: "T1", teamNome: "Time de teste", botUserId: "UB", escopos: ["chat:write", "app_mentions:read"], instaladoPor: "UD",
     });
   });
 
