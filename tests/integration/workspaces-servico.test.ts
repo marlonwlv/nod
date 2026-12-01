@@ -5,6 +5,7 @@ import { vincularEscopo } from "../../src/db/tx.ts";
 import type { Tx } from "../../src/shared/types.ts";
 import type { Quem } from "../../src/use-cases/conta.ts";
 import { criarAgente } from "../../src/use-cases/criar-agente.ts";
+import { emitirTokenMcp } from "../../src/use-cases/tokens-mcp.ts";
 import { depsSobreTrx, executar, MARLON } from "../helpers/deps-l6.ts";
 import { describeIntegracao } from "../helpers/integracao.ts";
 import { withRollback } from "../helpers/with-rollback.ts";
@@ -355,6 +356,34 @@ describeIntegracao("workspace do time (ADA-252): serviço", () => {
       const [c] = await trx<{ estado: string; expira_em: Date }[]>`select estado, expira_em from convites where id = ${convite.id}`;
       expect(c).toMatchObject({ estado: "aberto", expira_em: new Date(convite.expiraEm) });
       expect(m.caixa.mensagens.length).toBe(caixaAntes);
+    });
+  });
+
+  // Regression: QA do PR #427 (2026-12-01) — removida, ou no workspace excluído, a pessoa perdia as sessões e as chaves de
+  // máquina, mas o token MCP (Ajustes › MCP) seguia valendo: medido no servidor real, nod_listar_bots respondia 200 depois
+  // da remoção, no tenant de que ela já tinha saído.
+  it("QA: removida ou no workspace excluído, a pessoa perde também os tokens MCP do workspace", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = mundoWs(trx);
+      const marlon = await pessoaComConta(m, "Marlon");
+      const leapy = await criarLeapy(m, marlon);
+      const token = (await m.w.criarLink(leapy.sessao.escopo, { limite: 5 })).url.split("/c/")[1]!;
+      const bia = (await m.w.aceitar(await pessoaComConta(m, "Bia"), { token })).sessao.escopo;
+      const rafa = (await m.w.aceitar(await pessoaComConta(m, "Rafa"), { token })).sessao.escopo;
+      const vivos = async (e: typeof bia) => {
+        await vincularEscopo(trx, e);
+        const [l] = await trx<{ n: number }[]>`select count(*)::int as n from mcp_tokens where tenant_id = ${e.tenantId} and owner_id = ${e.pessoaId} and revogado_em is null`;
+        return l!.n;
+      };
+      for (const e of [bia, rafa]) {
+        await vincularEscopo(trx, e);
+        await executar(depsSobreTrx(trx, e), emitirTokenMcp, { nome: "Claude Desktop" });
+        expect(await vivos(e)).toBe(1);
+      }
+      await m.w.remover(leapy.sessao.escopo, bia.pessoaId);
+      expect(await vivos(bia)).toBe(0);
+      await m.w.excluir(leapy.q, { confirmacao: "Leapy" });
+      expect(await vivos(rafa)).toBe(0);
     });
   });
 

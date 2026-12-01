@@ -229,6 +229,15 @@ export async function revogarChavesDoEspaco(conn: Conn, escopo: Escopo): Promise
     where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and revogado_em is null`;
 }
 
+/**
+ * ADA-252 (QA do PR #427): os tokens MCP da pessoa no tenant (Ajustes › MCP, 0173) caem com as sessões quando ela sai do
+ * workspace, é removida ou o workspace é excluído. A tabela é escopada: quem chama já vinculou o escopo da pessoa.
+ */
+export async function revogarTokensMcpDoEspaco(conn: Conn, escopo: Escopo): Promise<void> {
+  await conn`update mcp_tokens set revogado_em = clock_timestamp()
+    where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and revogado_em is null`;
+}
+
 export async function aposentarInstalacao(conn: Conn, escopo: Escopo): Promise<void> {
   await conn`update bootstrap_instalacoes set aposentada_em = clock_timestamp()
     where tenant_id = ${escopo.tenantId} and pessoa_id = ${escopo.pessoaId} and aposentada_em is null`;

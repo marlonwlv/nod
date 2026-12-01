@@ -179,9 +179,11 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
   /** Desliga a pessoa (já desligada pela função do dono): sessões, cortes e cache; leva os bots para o Pessoal. */
   async function levarEmbora(trx: Tx, alvo: Escopo, contaId: string | null, nome: string): Promise<{ pessoal: Escopo | null; bots: number }> {
     await contas.revogarOutrasSessoes(trx, alvo, null);
+    // O token MCP é uma sessão de fora (0173): cai junto (QA do PR #427). As chaves de máquina caem no importarEspaco.
+    await vincularEscopo(trx, alvo);
+    await contas.revogarTokensMcpDoEspaco(trx, alvo);
     if (!contaId) {
       // Sem conta e sem e-mail (o login de desenvolvimento): não há Pessoal para onde levar. As rotinas param e as chaves caem.
-      await vincularEscopo(trx, alvo);
       await trx`update rotinas set estado = 'pausada', retomar_em = null where tenant_id = ${alvo.tenantId} and owner_id = ${alvo.pessoaId} and (estado = 'ativa' or retomar_em is not null)`;
       await contas.revogarChavesDoEspaco(trx, alvo);
       return { pessoal: null, bots: 0 };
@@ -688,6 +690,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
           await vincularEscopo(trx, alvo);
           await trx`update rotinas set estado = 'pausada', retomar_em = null where tenant_id = ${alvo.tenantId} and owner_id = ${alvo.pessoaId} and (estado = 'ativa' or retomar_em is not null)`;
           await contas.revogarChavesDoEspaco(trx, alvo);
+          await contas.revogarTokensMcpDoEspaco(trx, alvo);
           esquecer.push(alvo);
           if (!m.contaId) continue;
           const nome = membros.find((p) => p.pessoaId === m.pessoaId)?.nome ?? "Você";
