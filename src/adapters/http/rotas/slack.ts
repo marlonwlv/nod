@@ -284,7 +284,7 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
             return registrarAppCriado(d, { slackAppId: app.id, appId: criado.appId, clientId: criado.credenciais.clientId });
           }, undefined);
         }
-        if (app.estado === "conectado") return ctx.json(200, { ok: true, ids: { slackAppId: app.id, estado: app.estado } });
+        if (app.estado === "conectado" || app.estado === "criando") return ctx.json(200, { ok: true, ids: { slackAppId: app.id, estado: app.estado } });
         if (!app.clientId) throw new ErroDeDominio("estado_invalido");
         const url = await linkDeInstalacao(ctx, agenteId, app.id, app.clientId);
         ctx.json(200, { ok: true, ids: { slackAppId: app.id, estado: app.estado, url } });

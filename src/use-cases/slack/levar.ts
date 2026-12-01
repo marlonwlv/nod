@@ -14,6 +14,8 @@ import type { CasoDeUso } from "../tipos.ts";
  */
 
 const IDS_SLACK = /^[A-Z0-9]{2,40}$/;
+/** O `apps.manifest.create` responde em segundos; `criando` há mais de 2 min é um levar que morreu no meio. */
+export const CRIANDO_PRESO_MS = 2 * 60_000;
 
 /** "Levar ao Slack", passo 1: reserva o app (o endereço de eventos já nasce, antes do `apps.manifest.create`). */
 export type EntradaReservarApp = { agenteId: string; modo: ModoServidor };
@@ -25,7 +27,9 @@ export const reservarAppSlack: CasoDeUso<EntradaReservarApp, SaidaReservarApp> =
   if (agente.ownerId !== deps.escopo.pessoaId) throw new ErroDeDominio("nao_permitido", { cause: "o bot é de outra pessoa" });
   const vivo = await deps.repos.slack.appVivoDoAgente(agente.id);
   // Um app que ainda vale é devolvido como está (levar de novo é idempotente); o que morreu dá lugar a um novo.
-  if (vivo && !podePassar(vivo.estado, "criando")) return { data: { app: vivo, token: "", jaExistia: true } };
+  // `criando` velho é o que sobrou de um levar que caiu no meio (o servidor reiniciou antes do Slack responder): recomeça.
+  const criandoPreso = vivo?.estado === "criando" && deps.agora() - vivo.criadoEm > CRIANDO_PRESO_MS;
+  if (vivo && !criandoPreso && !podePassar(vivo.estado, "criando")) return { data: { app: vivo, token: "", jaExistia: true } };
   if (vivo) await deps.repos.slack.removerApp(vivo.id, deps.agora());
   const id = crypto.randomUUID();
   const c = cunharTokenSlack(deps.escopo, id);

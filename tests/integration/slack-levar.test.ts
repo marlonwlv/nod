@@ -182,4 +182,21 @@ describeIntegracao("Levar ao Slack (ADR-200)", () => {
       expect(await criarRepos(trx, MARLON).slack.appVivoDoAgente(agenteId)).toMatchObject({ estado: "erro" });
     });
   });
+
+  it("app preso em criando (o levar caiu no meio): enquanto é recente, espera; velho, levar recomeça", async () => {
+    await withRollback(MARLON, async (trx) => {
+      trxAtual = trx;
+      const { agenteId } = await agenteComConversa(trx, MARLON, { nome: "Iara" });
+      const repos = criarRepos(trx, MARLON);
+      const preso = await repos.slack.criarApp({ agenteId, prefixo: "abcdefgh", hash: Buffer.alloc(32, 3) }, Date.now());
+      const s = await srv.entrar("marlon");
+      await srv.chamar(s, "POST", "/slack/configuracao", { refreshToken: "xoxe-1-colado-pela-dona" });
+      const recente = (await (await srv.chamar(s, "POST", `/slack/bots/${agenteId}/levar`)).json()) as { ids: { slackAppId: string; estado: string } };
+      expect(recente.ids).toMatchObject({ slackAppId: preso?.id, estado: "criando" });
+      await trx`update slack_apps set criado_em = now() - interval '10 minutes' where id = ${preso?.id ?? ""}`;
+      const velho = (await (await srv.chamar(s, "POST", `/slack/bots/${agenteId}/levar`)).json()) as { ids: { slackAppId: string; estado: string } };
+      expect(velho.ids.slackAppId).not.toBe(preso?.id);
+      expect(velho.ids.estado).toBe("aguardando_instalacao");
+    });
+  });
 });
