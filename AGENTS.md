@@ -265,6 +265,12 @@ vários bots rodam `npm run check` ao mesmo tempo sem um contaminar o tenant pad
   laço da exportação e a seção em Seu espaço (o modo da sessão diz `contas.minhaConta`); `NOD_PURGA_CONTA=1` (exige a
   anterior) liga a purga 30 dias depois da exclusão. Em produção a purga fica desligada até a revisão LGPD: a exclusão
   fica programada e a tela diz isso.
+- **Workspace do time atrás de flag** (ADR-200, ADA-252): `NOD_WORKSPACES=1` (exige `NOD_CONTAS`) liga o seletor, criar,
+  convidar (e-mail e link), entrar pelo convite, Ajustes › Pessoas (papel, posse, remover, sair levando os bots), renomear,
+  excluir e o domínio da empresa. O workspace é o tenant; a conta entra em vários por `conta_pessoas`, e as pessoas novas
+  nascem sem e-mail (o índice `pessoas_email_unico` continua global). Escrita de identidade só pelas funções do dono da 0189.
+  Rotas que trocam o cookie em `/api/conta/workspaces/*` e `/api/conta/convite/*`; Ajustes em `/api/t/:tenant/workspace/*`.
+  O modo da sessão diz `contas.workspaces`. Desligada, nada disso existe.
 - **Onboarding por texto atrás de flag** (ADR-157, ADA-242): `NOD_ONBOARDING_TEXTO=1` (exige `NOD_CONTAS`) liga
   `POST /api/conta/codigo` (conta sem senha, identidade `email`), o Google no app (`/api/conta/google {app,porta,estado}`
   → loopback → `POST /api/conta/google/trocar` com a prova) e a conversa por texto no lugar da ligação. O modo da sessão
