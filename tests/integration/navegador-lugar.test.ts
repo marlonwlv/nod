@@ -8,7 +8,7 @@ import { ACOES_NAVEGADOR } from "../../src/domain/acoes/navegador.ts";
 import type { Escopo, Tx } from "../../src/shared/types.ts";
 import { ajustarNavegador } from "../../src/use-cases/ajustar-navegador.ts";
 import { removerMaquina } from "../../src/use-cases/interromper-por-maquina.ts";
-import { aoConectarMaquina, avisarForaDoAr, decidirLugarDoNavegador, type MaquinaLigada } from "../../src/use-cases/navegador-lugar.ts";
+import { aoConectarMaquina, avisarForaDoAr, decidirLugarDoNavegador, type MaquinaConectadaAoLugar, type MaquinaLigada } from "../../src/use-cases/navegador-lugar.ts";
 import { contexto, depsSobre } from "../helpers/deps-l7.ts";
 import { agenteComConversa } from "../helpers/fabricas.ts";
 import { PESSOA_MARLON, TENANT_PADRAO } from "../helpers/ids.ts";
@@ -134,14 +134,22 @@ describeIntegracao("navegador: o lugar decidido (ADR-190, decisão 5)", () => {
     await withRollback(MARLON, async (trx) => {
       const d = depsSobre(trx, MARLON, { agora: () => AGORA }).deps;
       const ada = await agenteComConversa(trx, MARLON, { nome: "Ada" });
-      const decidir = (ligadasAgora: MaquinaLigada[], conectadas: MaquinaLigada[] = ligadasAgora) => decidirLugarDoNavegador(d, ada.agenteId, { ligadas: ligadasAgora, conectadas });
+      const decidir = (ligadasAgora: MaquinaLigada[], conectadas: MaquinaConectadaAoLugar[] = ligadasAgora) => decidirLugarDoNavegador(d, ada.agenteId, { ligadas: ligadasAgora, conectadas });
 
       // Sem app no computador (só web): sempre fora do Mac; sem máquina, no nod.
       expect(await decidir([])).toEqual({ tipo: "roda", lugar: { tipo: "nod" }, desvio: null });
       const mac = await maquina(trx, "Mac", "darwin");
       // Com o app e o interruptor desligado (padrão): Mac desligado espera; conectado sem puxar o navegador pede atualizar.
       expect(await decidir([])).toMatchObject({ tipo: "espera", motivo: "aparelho_desligado", causa: "Seu Mac está desligado" });
-      expect(await decidir([], [{ maquinaId: mac, plataforma: "darwin" }])).toMatchObject({ tipo: "espera", motivo: "app_sem_navegador" });
+      // NOD-502: só a versão anunciada abaixo da que tem o navegador pede atualizar; em dia (ou sem versão), reconectando.
+      expect(await decidir([], [{ maquinaId: mac, plataforma: "darwin", versaoApp: "1.0.0-rc.9" }])).toMatchObject({ tipo: "espera", motivo: "app_sem_navegador" });
+      expect(await decidir([], [{ maquinaId: mac, plataforma: "darwin", versaoApp: "1.0.0-rc.16" }])).toMatchObject({ tipo: "espera", motivo: "aparelho_reconectando", causa: "O navegador do seu Mac está reconectando" });
+      expect(await decidir([], [{ maquinaId: mac, plataforma: "darwin" }])).toMatchObject({ tipo: "espera", motivo: "aparelho_reconectando" });
+      // Puxou há pouco (saiu da presença por um tropeço), ou o servidor acabou de subir: reconectando, não desligado.
+      expect(await decidirLugarDoNavegador(d, ada.agenteId, { ligadas: [], conectadas: [], recentes: [{ maquinaId: mac, plataforma: "darwin" }] })).toMatchObject({ motivo: "aparelho_reconectando" });
+      expect(await decidirLugarDoNavegador(d, ada.agenteId, { ligadas: [], conectadas: [], servidorRecemIniciado: true })).toMatchObject({ motivo: "aparelho_reconectando" });
+      // Uma VM recente não é o aparelho: o Mac segue desligado.
+      expect(await decidirLugarDoNavegador(d, ada.agenteId, { ligadas: [], conectadas: [], recentes: [{ maquinaId: mac, plataforma: "linux" }] })).toMatchObject({ motivo: "aparelho_desligado" });
       expect(await decidir([{ maquinaId: mac, plataforma: "darwin" }])).toEqual({ tipo: "roda", lugar: { tipo: "mac", nome: "seu Mac" }, desvio: null });
 
       // Continuar com o Mac desligado: 0 máquinas = nod; 1 = ela; várias = a primeira conectada (ou a escolhida).

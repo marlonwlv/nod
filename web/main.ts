@@ -67,7 +67,7 @@ import type { TipoMemoria } from "../src/contracts/memoria.ts";
 import { criarIasDoMac } from "./lib/ias-do-mac.ts";
 import { instalarOrdemArrastavel } from "./lib/ordem-arrastavel.ts";
 import { chaveDoMenuDaIa, ordemDoPasso } from "./lib/ordem.ts";
-import { abrirFolhaCompartilhar, abrirMenu, abrirMenuCompartilhar, htmlMenuCompartilhar, abrirFolhaDeAtalhos, abrirMenuConta, abrirSobreONod, confirmarExclusaoNaFolha, menuContaAberto, dialogo, pedirGestao, textoDuplicar, type BotGerido, type AcaoGestao } from "./telas/gestao-agentes.ts";
+import { abrirFolhaCompartilhar, abrirMenu, abrirMenuCompartilhar, htmlMenuCompartilhar, abrirFolhaDeAtalhos, abrirMenuConta, abrirSobreONod, confirmarExclusaoNaFolha, menuContaAberto, dialogo, pedirConfirmacao, pedirGestao, textoDuplicar, type BotGerido, type AcaoGestao } from "./telas/gestao-agentes.ts";
 import { perfilAoAbrir, perfilAoAbrirNivel, saidaDoPerfil } from "./telas/perfil-celular.ts";
 import { criarMarcaDoPerfil, planoDaSaida } from "./lib/lista-apos-saida.ts";
 import { rascunhoMudou } from "./telas/memoria.ts";
@@ -82,7 +82,7 @@ import { baixaveis } from "./lib/midia.ts";
 import { botDaFala, citacaoDaFala, htmlMenuDaFala, htmlSeletorDeReacao, linhaDeEmojis, reacoesDaFala, textoAbrirTask, textoParaLembrar } from "./telas/acoes-da-fala.ts";
 import { podeAbrirCartao, TEXTO_DA_RECUSA } from "./telas/desfazer.ts";
 import { renderChipModo } from "./telas/aprovacoes.ts";
-import { controleDaFolha, htmlMenuDoMais, linhasDoBot, linhasVisiveis, renderFolhaMais, rotuloDoMais, travarToqueDuploEm, type EscolhaDaFolhaMais, type LinhasDaFolhaMais } from "./telas/folha-mais.ts";
+import { controleDaFolha, htmlMenuDoMais, linhasDoBot, linhasVisiveis, menuDoMaisAbre, renderFolhaMais, rotuloDoMais, travarToqueDuploEm, type EscolhaDaFolhaMais, type LinhasDaFolhaMais, type OpcoesDoMenuDoMais } from "./telas/folha-mais.ts";
 import { abrirMenuModo } from "./lib/menu-modo.ts";
 import { abrirMenuIa } from "./lib/menu-ia.ts";
 import { dadosDoSeletor, mioloDoSeletor, pedidoDoSeletor, renderMenuIa, rotuloDoSeletor } from "./telas/seletor-ia.ts";
@@ -187,7 +187,7 @@ import { criarPilulaNaTela } from "./lib/pilula-na-tela.ts";
 import { memoriaNaPilula, pilulaNaConversa, type NovaTarefaNaAba, type Pilula } from "./telas/pilula-do-bot.ts";
 import { botAceitaTarefa, PLACEHOLDER_NOVA_TAREFA, renderNovaTarefa } from "./telas/nova-tarefa.ts";
 import { abasDoBot, botaoDeAbas, feitasDaFileira, htmlDoMenuDaAba, htmlDoMenuDasOutras, outrasDaFileira, renderFileiraDeAbas } from "./telas/abas-de-tarefa.ts";
-import { abasAoMostrar, abrirAba, CHAVE_DAS_ABAS, CHAVE_DO_MODO_ABAS, fecharAba, gravarAbas, gravarModoAbas, lerAbas, lerModoAbas, podarAbas, vizinhaAoFechar, type AbaDeTarefa } from "./lib/abas-de-tarefa.ts";
+import { abasAoMostrar, abrirAba, CHAVE_DAS_ABAS, CHAVE_DO_MODO_ABAS, fecharAba, gravarAbas, gravarModoAbas, lerAbas, lerModoAbas, podarAbas, topoDaConversa, vizinhaAoFechar, type AbaDeTarefa } from "./lib/abas-de-tarefa.ts";
 import { guardarCampo, restaurarCampo } from "./lib/campos-de-decisao.ts";
 import { renderNovoBot } from "./telas/novo-bot.ts";
 import { renderNovaRotina } from "./telas/nova-rotina.ts";
@@ -1412,7 +1412,8 @@ const quadroNaTela = criarQuadroNaTela(document, {
   menuDaPilula: (ancora, itens, irPara) => abrirMenuDaPilula(ancora, itens, irPara),
   aoTrocar: (m) => {
     // Revisão 3 do PR #630: voltar do Quadro à Conversa é escolher a conversa, também a que o app abriu sozinho.
-    if (m === "conversa") { if (estado.tela.tipo === "conversa") conversaEscolhida = estado.tela.conversaId; lerConversaDaTela(); render(); } else trilhaDaConversa.observar();
+    if (m === "conversa") { if (estado.tela.tipo === "conversa") conversaEscolhida = estado.tela.conversaId; lerConversaDaTela(); render(); } else { trilhaDaConversa.observar(); if (estado.tela.tipo === "conversa") render(); }
+    // XUM-10: indo para outra página, o render também regrava o topo (a fileira de abas recolhe para a pílula).
   },
   // A pessoa arrastou um ícone da pílula: a doca é redesenhada na ordem nova.
   aoMudarOrdem: () => render(),
@@ -3975,12 +3976,13 @@ function renderPrincipal(): void {
     case "conversa":
       if (comQuadro(t.agenteId)) lerPaginas(t.agenteId);
       // Paper 10b e 10c A: no modo abas a Conversa também tem a fileira, começando pela pílula; no modo pílula, a pílula de
-      // sempre com o botão de abas ao lado (quando há tarefas).
-      if (fileiraNaConversa(t.agenteId)) {
+      // sempre com o botão de abas ao lado (quando há tarefas). XUM-10: nas outras páginas (Quadro, Canvas, um app) a
+      // fileira recolhe para a pílula sem desligar o modo abas; o aoTrocar do quadroNaTela regrava o topo na troca.
+      if (topoDaConversa({ fileira: fileiraNaConversa(t.agenteId), pagina: quadroNaTela.modo() }) === "fileira") {
         cabecalho = `<div class="tk-topo tk-topo-abas">${fileiraDeAbas(t.agenteId, null, true)((navegadorNaTela.abaAberta(t.agenteId) ? "" : cantoDoNavegador(t.agenteId)) + botaoDoPainel(botGerido(t.agenteId)?.nome ?? "agente"))}</div>`;
         comAbas = true;
       } else {
-        guardarModoAbas(t.agenteId, false);
+        if (!fileiraNaConversa(t.agenteId)) guardarModoAbas(t.agenteId, false);
         cabecalho = renderCabecalhoConversa(estado, t.agenteId, { ...opcoesDaCapsula(t.agenteId), depoisDaPilula: botaoDeAbas(estado, abasDeTarefa, t.agenteId, lugaresAtivos(t.agenteId)) ?? "" }) + cantoDoNavegador(t.agenteId);
       }
       partes = partesDaTimeline();
@@ -4621,6 +4623,22 @@ function ensinarNoMais(): { agenteId: string; nome: string } | null {
   return { agenteId: bot.id, nome: bot.nome };
 }
 
+/**
+ * XUM-8: o que o menu do + tem no computador. O Capturar vale quando a ponte do app do Mac sabe capturar (a mesma regra do
+ * antigo botão da barra); na web e no celular ele não existe. Fora do Quick Chat, que mantém o botão (tela 10 do Paper).
+ */
+function opcoesDoMaisNoPc(l: LinhasDaFolhaMais): OpcoesDoMenuDoMais {
+  const t = estado.tela;
+  const ensinar = ensinarNoMais();
+  return {
+    anexar: l.anexar,
+    capturar: Boolean(window.nodDesktop?.capturarTela) && !modoQuickChat,
+    // Nova tarefa só vem junto do Ensinar, como antes (o menu de Anexar e Capturar é o que o Marlon pediu: duas linhas).
+    novaTarefa: ensinar && t.tipo === "conversa" && botAceitaTarefa(estado, t.agenteId) ? ATALHO_NOVA_TAREFA : null,
+    ensinar,
+  };
+}
+
 /** O + só aparece quando a folha teria o que mostrar (bot de outra pessoa sem anexo, frota ainda chegando: escondido). */
 function atualizarMais(): void {
   const mais = document.querySelector<HTMLButtonElement>("#composer .mais-campo");
@@ -4633,7 +4651,8 @@ function atualizarMais(): void {
   const t = estado.tela;
   const atencao = t.tipo === "conversa" && botGerido(t.agenteId)?.modoAprovacao === "total";
   if (mais.hasAttribute("data-atencao") !== atencao) mais.toggleAttribute("data-atencao", atencao);
-  const rotulo = rotuloDoMais(l, atencao);
+  // XUM-8: no computador o + com menu diz o que o menu tem ("Anexar e capturar"); o aviso do total continua no fim.
+  const rotulo = rotuloDoMais(l, atencao, ehCelular() ? null : opcoesDoMaisNoPc(l));
   if (mais.getAttribute("aria-label") !== rotulo) mais.setAttribute("aria-label", rotulo);
 }
 
@@ -4646,23 +4665,25 @@ function abrirFolhaMais(el: HTMLElement): void {
   const l = linhasDaFolhaMais();
   const ensinar = ensinarNoMais();
   if (linhasVisiveis(l).length === 0 && !ensinar) return;
-  if (!ehCelular() && ensinar) {
-    // T1: o menu pequeno acima do + (Foto ou arquivo · Nova tarefa · Ensinar uma tarefa).
+  const pc = ehCelular() ? null : opcoesDoMaisNoPc(l);
+  if (pc && menuDoMaisAbre(pc)) {
+    // T1 + XUM-8: o menu pequeno acima do + (Anexar · Capturar · Nova tarefa · Ensinar uma tarefa).
     const r = el.getBoundingClientRect();
-    const t = estado.tela;
-    const novaTarefa = t.tipo === "conversa" && botAceitaTarefa(estado, t.agenteId) ? ATALHO_NOVA_TAREFA : null;
     el.setAttribute("aria-expanded", "true");
-    const html = htmlMenuDoMais({ anexar: l.anexar, novaTarefa, ensinar });
+    const html = htmlMenuDoMais(pc);
     const aoEscolher = (b: HTMLButtonElement) => {
       const q = b.dataset.maisPc;
       if (q === "anexar") document.getElementById("composer-arquivos")?.click();
+      else if (q === "capturar") void capturarParaOComposer();
       else if (q === "nova-tarefa") abrirNovaTarefa(el);
-      else if (q === "ensinar") void navegadorNaTela.ensinar(b.dataset.agente ?? ensinar.agenteId);
+      else if (q === "ensinar" && pc.ensinar) void navegadorNaTela.ensinar(b.dataset.agente ?? pc.ensinar.agenteId);
     };
     const aoFechar = () => el.setAttribute("aria-expanded", "false");
     // Abre para cima: o campo fica embaixo da tela.
     if (moduloDosDialogos) moduloDosDialogos.abrirMenuDeHtmlNoReact(document, { html, ancora: el, lado: "top", alinhar: "start", distancia: 8, aoEscolher, aoFechar });
-    else abrirMenuDaBarra(html, el, { x: r.left - 4, y: Math.max(12, r.top - 8 - 140) }, aoEscolher, false, aoFechar);
+    // Sem o Base UI (`?dialogos-react=0`): a altura pelo número de linhas (≈38 cada, mais o respiro do menu); o Ensinar tem
+    // duas linhas de texto.
+    else abrirMenuDaBarra(html, el, { x: r.left - 4, y: Math.max(12, r.top - 8 - (14 + 38 * (html.match(/role="menuitem"/g)?.length ?? 1) + (pc.ensinar ? 20 : 0))) }, aoEscolher, false, aoFechar);
     return;
   }
   if (!ehCelular()) { document.getElementById("composer-arquivos")?.click(); return; }
@@ -4872,6 +4893,7 @@ const trocaDePasso = criarTrocaDePasso({ agora: () => Date.now(), agendar: (fn, 
 
 function render(): void {
   lojaDoEstado.avisar();
+  atualizarMenuDasOutras();
   // O modal do Marketplace também lê o que mora fora do reducer (o padrão do app, o nível otimista): a foto dele só
   // muda de objeto quando algo que ele mostra mudou (web/react/marketplace/real.ts).
   apiDoMarketplace?.avisar();
@@ -5919,16 +5941,17 @@ function fileiraDeAbas(agenteId: string, ativa: string | null, naConversa = fals
  */
 function mostrarEmAbas(agenteId: string): void {
   if (!agenteId) return;
-  if (modoAbas.has(agenteId) && document.querySelector(".stage.qd-no-quadro")) {
-    document.querySelector<HTMLElement>('#cabecalho .pg-ic[data-pg-id="conversa"]')?.click();
-    return;
+  // XUM-10: numa outra página a fileira não aparece (o topo é a pílula); o botão liga o modo e volta para a Conversa.
+  const noutraPagina = quadroNaTela.modo() === "quadro";
+  if (!(modoAbas.has(agenteId) && noutraPagina)) {
+    const abertas = trabalhosConhecidos(estado).filter((t) => t.agenteId === agenteId && aberto(t)).sort((a, b) => a.criadoEm - b.criadoEm).map((t) => ({ id: t.id, agenteId }));
+    guardarAbas(abasAoMostrar(abasDeTarefa, abertas));
+    // ADR-190 (Paper 5c, 2): o lugar ativo vem junto para a fileira (a aba dele, sem abrir: a Conversa continua à vista).
+    if (lugaresAtivos(agenteId).length) navegadorNaTela.porNaFileira(agenteId);
+    guardarModoAbas(agenteId, true);
   }
-  const abertas = trabalhosConhecidos(estado).filter((t) => t.agenteId === agenteId && aberto(t)).sort((a, b) => a.criadoEm - b.criadoEm).map((t) => ({ id: t.id, agenteId }));
-  guardarAbas(abasAoMostrar(abasDeTarefa, abertas));
-  // ADR-190 (Paper 5c, 2): o lugar ativo vem junto para a fileira (a aba dele, sem abrir: a Conversa continua à vista).
-  if (lugaresAtivos(agenteId).length) navegadorNaTela.porNaFileira(agenteId);
-  guardarModoAbas(agenteId, true);
-  render();
+  if (noutraPagina) quadroNaTela.trocar("conversa", { foco: false });
+  else render();
 }
 
 /**
@@ -6146,18 +6169,46 @@ function abrirMenuDeBotsDasTarefas(ancora: HTMLElement): void {
   });
 }
 
-/** "N outras ⌄": as abas que não couberam e as tarefas abertas do bot que a pessoa ainda não abriu. */
-function abrirMenuDasOutras(agenteId: string, ancora: HTMLElement): void {
+/** Trocar o miolo de um menu da barra aberto (e o que recebe o foco depois) e fechá-lo por código. */
+type ControleDoMenu = { current: { trocar: (html: string, focar: string) => void; fechar: () => void } | null };
+
+/**
+ * XUM-7: o menu "N outras" aberto. Ele era uma foto do HTML da hora em que abriu: a tarefa que terminava com o menu
+ * aberto seguia com o anel girando (e a que começava, parada). Agora `render()` refaz o HTML e troca o miolo quando muda.
+ */
+let menuDasOutras: { agenteId: string; html: string; controle: ControleDoMenu; feitas: string[] } | null = null;
+
+function htmlDasOutras(agenteId: string): { html: string; feitas: string[] } {
   const t = estado.tela;
   const outras = outrasDaFileira(estado, abasDeTarefa, agenteId, t.tipo === "trabalho" ? t.id : null);
   const feitas = feitasDaFileira(estado, abasDeTarefa, agenteId);
+  return { html: htmlDoMenuDasOutras(outras, feitas.length, navegadorNaTela.lugaresFechados(agenteId)?.html ?? ""), feitas };
+}
+
+function atualizarMenuDasOutras(): void {
+  const m = menuDasOutras;
+  if (!m?.controle.current) return;
+  const { html, feitas } = htmlDasOutras(m.agenteId);
+  if (html === m.html) return;
+  m.html = html;
+  m.feitas = feitas;
+  const foco = document.activeElement instanceof HTMLElement && document.activeElement.closest(".menu-aba-corpo") ? document.activeElement.dataset.id : undefined;
+  m.controle.current.trocar(html, foco ? `.at-item[data-id="${CSS.escape(foco)}"]` : "");
+}
+
+/** "N outras ⌄": as abas que não couberam e as tarefas abertas do bot que a pessoa ainda não abriu. */
+function abrirMenuDasOutras(agenteId: string, ancora: HTMLElement): void {
+  const { html, feitas } = htmlDasOutras(agenteId);
   const r = ancora.getBoundingClientRect();
-  abrirMenuDaBarra(htmlDoMenuDasOutras(outras, feitas.length, navegadorNaTela.lugaresFechados(agenteId)?.html ?? ""), ancora, { x: r.left - 4, y: r.bottom }, (b) => {
+  const controle: ControleDoMenu = { current: null };
+  const aberto = { agenteId, html, controle, feitas };
+  menuDasOutras = aberto;
+  abrirMenuDaBarra(html, ancora, { x: r.left - 4, y: r.bottom }, (b) => {
     if (b.dataset.lugarAgente) navegadorNaTela.reabrirFechada(b.dataset.lugarAgente);
     else if (b.hasAttribute("data-tela-tarefas")) navegar({ tipo: "trabalhos" });
-    else if (b.hasAttribute("data-tirar-feitas")) tirarAsFeitas(agenteId, feitas);
+    else if (b.hasAttribute("data-tirar-feitas")) tirarAsFeitas(agenteId, aberto.feitas);
     else if (b.dataset.id) abrirTrabalho(b.dataset.id);
-  });
+  }, false, () => { if (menuDasOutras === aberto) menuDasOutras = null; }, controle);
 }
 
 /** Paper 10b (3c): "Tirar as feitas das abas" limpa a fileira de uma vez; as tarefas seguem na tela Tarefas e na conversa. */
@@ -7131,8 +7182,8 @@ function alternarConfirmaWebhook(el: HTMLElement, abrir: boolean): void {
 // ---- Quick Chat e captura (ADR-173) ---------------------------------------------------------------------------------
 // `?janela=quick-chat`: a janela pequena do atalho global (desktop/quick-chat.ts). O modo é lido uma vez; o CSS
 // (`html[data-janela="quick-chat"]`) faz o resto. O topo mora fora do #app regravado, e só é repintado quando a lista de
-// bots ou o bot aberto mudam. O Capturar entra ao lado do clipe em qualquer janela do app do Mac (o composer não é
-// regravado dentro da mesma conversa, então o botão fica até a próxima troca de conversa).
+// bots ou o bot aberto mudam. O Capturar entra ao lado do clipe no Quick Chat (o composer não é regravado dentro da mesma
+// conversa, então o botão fica até a próxima troca de conversa); na janela grande ele é a 2ª linha do menu do + (XUM-8).
 const modoQuickChat = ehJanelaQuickChat(window.location.search);
 const modoAvatar = ehJanelaAvatar(window.location.search);
 /**
@@ -7214,7 +7265,9 @@ void carregarPermissoesSeuComputador();
 // A pessoa liga a permissão nos Ajustes do Sistema e volta: o nod percebe sozinho (S1), sem reiniciar.
 window.addEventListener("focus", () => { void carregarPermissoesSeuComputador(); });
 function pintarQuickChat(): void {
-  if (window.nodDesktop?.capturarTela) {
+  // XUM-8: na janela grande o Capturar mora no menu do + (opcoesDoMaisNoPc); o botão ao lado do clipe fica só no Quick
+  // Chat, onde a tela 10 do Paper o põe (lá o + não aparece e o clipe está à vista).
+  if (modoQuickChat && window.nodDesktop?.capturarTela) {
     const clipe = document.querySelector("#composer .clipe");
     if (clipe && !clipe.parentElement?.querySelector('[data-act="capturar-tela"]')) clipe.insertAdjacentHTML("afterend", htmlBotaoCapturar());
   }
@@ -7947,7 +8000,8 @@ function pararPelaPilula(): void {
     await Promise.allSettled(frentes.map((x) => api!.pararTrabalho(x.id)));
     dispatch({ tipo: "invalidar", quais: ["trabalhos", ...(conversaAtual() ? [`conversa:${conversaAtual()?.conversaId}` as Invalidacao] : [])] });
   });
-  pedirGestao(textoPararTasks(frentes, p.nome), `${listaPararTasks(frentes)}<p>O que já foi feito fica.</p>`, frentes.length === 1 ? "Parar a tarefa" : "Parar tudo", parar, true);
+  // XUM-6: o modal de confirmação no design system atual (pílulas, primário destrutivo).
+  pedirConfirmacao({ titulo: textoPararTasks(frentes), corpo: `${listaPararTasks(frentes)}<p>O que já foi feito fica.</p>`, confirmar: frentes.length === 1 ? "Parar a tarefa" : "Parar tudo", perigo: true, salvar: parar });
 }
 
 /** "Ver aprovação" (definido em 2026-10-03): da lista "N coisas esperam você" ao card do pedido na timeline. */
@@ -12132,9 +12186,11 @@ async function excluirTimeDaBarra(t: TimeDaBarra<BotDaFrota>): Promise<void> {
  * Os menus da barra (aba de tarefa, bots, outras abas, nova tarefa, times): o do Base UI quando o módulo dos diálogos
  * chegou (ADR-179), a partir do mesmo HTML; a folha do celular segue no `<dialog>`. `aoFechar`: o menu saiu.
  */
-function abrirMenuDaBarra(html: string, ancora: HTMLElement | null, ponto: { x: number; y: number } | undefined, aoEscolher: (b: HTMLButtonElement) => void, folha = false, aoFechar?: () => void): void {
-  if (moduloDosDialogos && !folha) { moduloDosDialogos.abrirMenuDeHtmlNoReact(document, { html, ancora, ponto, aoEscolher, aoFechar }); return; }
+function abrirMenuDaBarra(html: string, ancora: HTMLElement | null, ponto: { x: number; y: number } | undefined, aoEscolher: (b: HTMLButtonElement) => void, folha = false, aoFechar?: () => void, controle?: ControleDoMenu): void {
+  if (moduloDosDialogos && !folha) { moduloDosDialogos.abrirMenuDeHtmlNoReact(document, { html, ancora, ponto, aoEscolher, aoFechar, controle }); return; }
   const d = dialogo(html, true);
+  // XUM-7: trocar o miolo sem fechar (o menu "N outras" acompanha o estado das tarefas); os ouvintes ficam no <dialog>.
+  if (controle) controle.current = { trocar: (h) => { d.innerHTML = h; }, fechar: () => d.close() };
   if (aoFechar) d.addEventListener("close", aoFechar, { once: true });
   if (folha) d.classList.add("pfc-folha");
   else {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { entrega as validarEntrega } from "../../../src/adapters/http/rotas/ponte-validacao.ts";
-import { cortarTexto, driverDoPlano, fotografaOTurno, iniciarLaco, codigoDoErro, resultadoDeExcecao } from "../../../src/adapters/executor/laco.ts";
+import { cortarTexto, driverDoPlano, fotografaOTurno, iniciarLaco, codigoDoErro, codigoDaFalhaDoPuxar, resultadoDeExcecao } from "../../../src/adapters/executor/laco.ts";
 import { RENOVACAO_INDEFINIDO_MS, RENOVACAO_MS, TEXTO_ENTREGA_MAX_CHARS } from "../../../src/shared/constantes.ts";
 import type { Adapter, Driver, Instance, Registry } from "../../../src/adapters/executor/spi.ts";
 import type { PlanoTurno } from "../../../src/contracts/plano-turno.ts";
@@ -1345,5 +1345,73 @@ describe("codigoDoErro (2026-11-13: o log do turno que lançou leva o código do
     expect(codigoDoErro(new Error("sem código"))).toBeNull();
     expect(codigoDoErro(Object.assign(new Error("x"), { code: "C:\\Users\\pessoa" }))).toBeNull();
     expect(codigoDoErro("texto")).toBeNull();
+  });
+});
+
+// NOD-502: ~52 `laco_puxar_falhou` por minuto num Mac, só com `erro: "FalhaPonte"`, não diziam qual falha era.
+describe("o puxar que falha seguido (NOD-502)", () => {
+  it("o log leva o código, sai amostrado (a primeira e no máximo uma por minuto), a volta é registrada e a espera cresce até 5 s", async () => {
+    const { definirDestinoDoLog } = await import("../../../src/obs/log.ts");
+    const { FalhaPonte } = await import("../../../src/adapters/executor/ponte-http.ts");
+    const linhas: Record<string, unknown>[] = [];
+    definirDestinoDoLog((l) => { linhas.push(JSON.parse(l) as Record<string, unknown>); });
+    try {
+      let agora = 0;
+      let puxadas = 0;
+      const ponte = ponteFalsa([]);
+      ponte.puxar = async () => { puxadas++; if (puxadas <= 40) throw new FalhaPonte("servidor_fora"); return null; };
+      const dormidas: number[] = [];
+      const laco = iniciarLaco({
+        ponte, registry: await registryCom(driverFalso()), pessoaId: "p", machineId: "m1", relogio: () => agora,
+        esperaVaziaMs: 1_000, jitterMs: 0, aleatorio: () => 0,
+        dormir: async (ms) => { dormidas.push(ms); agora += ms; await new Promise((r) => setTimeout(r, 0)); },
+      });
+      await esperarAte(() => puxadas > 42);
+      await laco.parar();
+      const falhas = linhas.filter((l) => l.evento === "laco_puxar_falhou");
+      expect(falhas[0]).toMatchObject({ erro: "Error", codigo: "servidor_fora", seguidas: 1 });
+      // 40 falhas em ~3 min de relógio: poucas linhas, não 40.
+      expect(falhas.length).toBeGreaterThan(1);
+      expect(falhas.length).toBeLessThan(10);
+      expect(linhas.filter((l) => l.evento === "laco_puxar_voltou")).toEqual([expect.objectContaining({ seguidas: 40 })]);
+      expect(dormidas.slice(0, 5)).toEqual([1_000, 2_000, 4_000, 5_000, 5_000]);
+      expect(Math.max(...dormidas)).toBe(5_000);
+      // Depois de voltar, a espera vazia volta a 1 s.
+      expect(dormidas.at(-1)).toBe(1_000);
+    } finally { definirDestinoDoLog(null); }
+  });
+
+  // Regression: QA do PR #421 (2026-12-01) — pela ponte HTTP real, toda falha de rede, exceção local antes do fetch e 5xx
+  // virava `servidor_fora` sem mais nada: o `codigo` novo não dizia qual delas era (a pergunta do critério 4 da NOD-502).
+  it("pela ponte HTTP real, o log diz o detalhe da falha: o código do sistema (ECONNREFUSED…) ou o status HTTP", async () => {
+    const { definirDestinoDoLog } = await import("../../../src/obs/log.ts");
+    const { criarPonteHttp } = await import("../../../src/adapters/executor/ponte-http.ts");
+    for (const [falhar, detalhe] of [
+      [async () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:443"), { code: "ECONNREFUSED" }) }); }, "ECONNREFUSED"],
+      [async () => new Response("<html>bad gateway</html>", { status: 502 }), "http_502"],
+    ] as const) {
+      const linhas: Record<string, unknown>[] = [];
+      definirDestinoDoLog((l) => { linhas.push(JSON.parse(l) as Record<string, unknown>); });
+      try {
+        const { ponte } = criarPonteHttp({ url: "https://nod.exemplo.com", chave: "k", versao: "1.0.0-rc.16", fetchImpl: falhar as typeof fetch });
+        let puxadas = 0;
+        const puxar = ponte.puxar.bind(ponte);
+        ponte.puxar = async (...a) => { puxadas++; return puxar(...a); };
+        const laco = iniciarLaco({ ponte, registry: await registryCom(driverFalso()), pessoaId: "p", machineId: "m1", relogio: () => 0, esperaVaziaMs: 1, jitterMs: 0, aleatorio: () => 0, dormir: async () => { await new Promise((r) => setTimeout(r, 0)); } });
+        await esperarAte(() => puxadas >= 1 && linhas.some((l) => l.evento === "laco_puxar_falhou"));
+        await laco.parar();
+        // Nunca a mensagem do erro (pode ter IP ou URL), só o código.
+        expect(linhas.find((l) => l.evento === "laco_puxar_falhou")).toMatchObject({ codigo: "servidor_fora", detalhe });
+        expect(JSON.stringify(linhas)).not.toContain("10.0.0.1");
+      } finally { definirDestinoDoLog(null); }
+    }
+  });
+
+  it("codigoDaFalhaDoPuxar: o código da FalhaPonte, o do sistema, ou null", async () => {
+    const { FalhaPonte } = await import("../../../src/adapters/executor/ponte-http.ts");
+    expect(codigoDaFalhaDoPuxar(new FalhaPonte("reconectar"))).toBe("reconectar");
+    expect(codigoDaFalhaDoPuxar(Object.assign(new Error("x"), { code: "ECONNRESET" }))).toBe("ECONNRESET");
+    expect(codigoDaFalhaDoPuxar(new Error("x"))).toBeNull();
+    expect(codigoDaFalhaDoPuxar({ codigo: "Texto Livre com espaço" })).toBeNull();
   });
 });

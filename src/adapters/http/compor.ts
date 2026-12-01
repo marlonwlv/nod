@@ -30,7 +30,8 @@ import { criarSeuComputador } from "../fundo/seu-computador.ts";
 import { rotasSeuComputador } from "./rotas/seu-computador.ts";
 import { criarAvisoNavegadorMudou } from "../navegador/aviso-mudou.ts";
 import { criarVivoNavegador } from "../navegador/vivo.ts";
-import { criarCanalNavegador } from "../navegador/canal-maquina.ts";
+import { criarCanalNavegador, PRESENCA_MS } from "../navegador/canal-maquina.ts";
+import { RECONEXAO_MS } from "../../domain/navegador-lugar.ts";
 import { criarMotorRemoto } from "../navegador/motor-remoto.ts";
 import { criarVivoDaMaquina } from "../navegador/vivo-maquina.ts";
 import { criarChromeDesteMac } from "../navegador/chrome-deste-mac.ts";
@@ -931,6 +932,8 @@ export function comporApp(o: OpcoesCompor): App {
       .catch((e: unknown) => log("aviso", "navegador_retomar_ao_ligar_falhou", { erro: e instanceof Error ? e.name : "desconhecido" }));
   };
   const canalNavegador = compartilhado && env.NOD_NAVEGADOR_NA_MAQUINA === "1" ? criarCanalNavegador({ agora: relogio, aoLigar: aoLigarOMac }) : null;
+  /** NOD-502: quando este processo começou a ouvir o navegador das máquinas (o recém-iniciado ainda não viu ninguém). */
+  const navegadorDesde = relogio();
   /** A máquina de um lugar remoto: a do nome ("maquina"), ou o Mac/PC da pessoa com o navegador ligado agora ("mac"). */
   const maquinaDoLugar = (lugar: LugarNavegador, escopo: Escopo): string | null => {
     if (!canalNavegador || lugar.tipo === "nod") return null;
@@ -956,10 +959,14 @@ export function comporApp(o: OpcoesCompor): App {
     motor: (lugar, escopo) => (lugar.tipo === "nod" ? motorNoServidor : motorRemoto(lugar, escopo)),
     ...(macDoNavegador ? { mac: macDoNavegador, ...(canalNavegador ? { maquinaDoLugar } : {}) } : {}),
     algumLugar: () => motorNoServidor !== null || canalNavegador !== null,
+    // NOD-502: a versão do app de cada máquina conectada (só abaixo da que tem o navegador é "app velho"), quem puxou o
+    // navegador há pouco e o processo recém-iniciado (ninguém reconectou ainda) dizem "reconectando"; o portão espera.
     ...(canalNavegador ? { lugarDe: (d: Deps, escopo: Escopo, agenteId: string) => decidirLugarDoNavegador(d, agenteId, {
       ligadas: canalNavegador.ligadas(escopo),
-      conectadas: ponteHttp.maquinasDaPessoa(escopo).map((m) => ({ maquinaId: m.machineId, plataforma: m.plataforma })),
-    }) } : {}),
+      conectadas: ponteHttp.maquinasComComputador(escopo).map((m) => ({ maquinaId: m.machineId, plataforma: m.plataforma, versaoApp: m.versaoApp ?? null })),
+      recentes: canalNavegador.recentes(escopo, PRESENCA_MS + RECONEXAO_MS),
+      servidorRecemIniciado: relogio() - navegadorDesde < PRESENCA_MS + RECONEXAO_MS,
+    }), aguardarAparelho: (escopo: Escopo, ms: number) => canalNavegador.esperarAparelho(escopo, ms) } : {}),
     motivoIndisponivel: canalNavegador
       ? "O navegador do bot não roda no nod agora, e este bot continua com o Mac desligado sem uma máquina sempre ligada para ele."
       : "O navegador do bot não roda neste servidor agora e ainda não há outro lugar ligado para ele.",

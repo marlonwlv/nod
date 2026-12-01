@@ -1,7 +1,7 @@
 import type { LugarNavegador, MudancaLugarNavegador, PayloadNavegadorLugar, RespostaLugarNavegador } from "../contracts/navegador-do-bot.ts";
 import type { PlataformaMaquina } from "../contracts/ponte.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
-import { avisoForaDoAr, avisoMaquinaSaiu, avisoPrimeiraMaquina, esperaDoNavegador, fraseDaPergunta, fraseDoLugar, horaNoFuso, maquinaPreferida, resolverLugar, subtituloDoInterruptor, sujeitoDoBot, type AvisoDeLugar, type EntradaLugar, type EsperaDoNavegador, type ResolucaoLugar } from "../domain/navegador-lugar.ts";
+import { avisoForaDoAr, avisoMaquinaSaiu, avisoPrimeiraMaquina, esperaDoNavegador, fraseDaPergunta, fraseDoLugar, horaNoFuso, maquinaPreferida, resolverLugar, situacaoDoAparelho, subtituloDoInterruptor, sujeitoDoBot, type AvisoDeLugar, type EntradaLugar, type EsperaDoNavegador, type ResolucaoLugar } from "../domain/navegador-lugar.ts";
 import type { PreferenciasNavegador } from "../repositories/navegador.repo.ts";
 import { autoriaAgente, evento } from "./apoio-l7.ts";
 import type { Deps } from "./tipos.ts";
@@ -61,22 +61,29 @@ export async function entradaDoLugar(d: D, agenteId: string, ligadas: readonly M
 /**
  * O lugar decidido para um bot. `roda` com `desvio`: a máquina escolhida estava fora do ar e roda no nod desta vez (a
  * conversa ganha a linha uma vez por queda). `espera`: o Mac desligado (com o interruptor desligado), o app dele sem o
- * navegador, ou a máquina travada fora do ar — nada roda; `causa` vai à vista e `instrucao` ao bot.
+ * navegador (velho) ou reconectando (NOD-502), ou a máquina travada fora do ar — nada roda; `causa` vai à vista e `instrucao` ao bot.
  */
 export type LugarDecidido =
   | { tipo: "roda"; lugar: LugarNavegador; desvio: { maquinaId: string; nome: string } | null }
   | ({ tipo: "espera" } & EsperaDoNavegador);
 
+/** NOD-502: uma máquina conectada pela ponte, com a versão que o app anunciou (`x-nod-versao`; ausente = não se sabe). */
+export type MaquinaConectadaAoLugar = MaquinaLigada & { versaoApp?: string | null };
+
 /**
  * O `lugarDe` do portão (src/adapters/fundo/navegadores.ts). `ligadas`: quem puxa o navegador agora; `conectadas`: as
- * máquinas da pessoa conectadas pela ponte (um app conectado que não puxa o navegador é de uma versão sem ele).
+ * máquinas da pessoa conectadas pela ponte, com a versão do app; `recentes` (NOD-502): as que puxaram o navegador há
+ * pouco (RECONEXAO_MS depois da presença); `servidorRecemIniciado`: o processo acabou de subir e ainda não viu ninguém.
+ * Só a versão abaixo da que tem o navegador é "app velho"; o resto que sumiu há pouco está reconectando.
  */
-export async function decidirLugarDoNavegador(d: D, agenteId: string, p: { ligadas: readonly MaquinaLigada[]; conectadas: readonly MaquinaLigada[] }): Promise<LugarDecidido> {
+export async function decidirLugarDoNavegador(d: D, agenteId: string, p: { ligadas: readonly MaquinaLigada[]; conectadas: readonly MaquinaConectadaAoLugar[]; recentes?: readonly MaquinaLigada[]; servidorRecemIniciado?: boolean }): Promise<LugarDecidido> {
   const e = await entradaDoLugar(d, agenteId, p.ligadas);
   const r = resolverLugar(e.entrada);
   if (r.tipo === "espera") {
-    const semNavegador = r.motivo === "aparelho_desligado" && p.conectadas.some((m) => ehAparelho(m.plataforma) && !p.ligadas.some((l) => l.maquinaId === m.maquinaId));
-    return { tipo: "espera", ...esperaDoNavegador(r, semNavegador) };
+    if (r.motivo !== "aparelho_desligado") return { tipo: "espera", ...esperaDoNavegador(r) };
+    const semNavegador = p.conectadas.filter((m) => ehAparelho(m.plataforma) && !p.ligadas.some((l) => l.maquinaId === m.maquinaId));
+    const puxouHaPouco = (p.recentes ?? []).some((m) => ehAparelho(m.plataforma));
+    return { tipo: "espera", ...esperaDoNavegador(r, situacaoDoAparelho({ semNavegador, puxouHaPouco, servidorRecemIniciado: p.servidorRecemIniciado === true })) };
   }
   const desviada = r.desvio ? maquinaPreferida(e.entrada) : null;
   return { tipo: "roda", lugar: r.lugar, desvio: desviada ? { maquinaId: desviada.id, nome: desviada.nome } : null };

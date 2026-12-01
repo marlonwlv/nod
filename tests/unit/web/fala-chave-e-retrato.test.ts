@@ -94,3 +94,87 @@ describe("o turno que a rede tirou do chat", () => {
     expect(blocosAoVivo(depois.conversas[C]!, { ...depois, turnosVivos: e.turnosVivos, atividades: e.atividades })).toEqual([]);
   });
 });
+
+// 2026-11-28 (relato do dono, print): depois de "Seguiu numa tarefa para o chat ficar livre", o chat principal seguia com o
+// indicador do bot ("Rodando no terminal") embaixo do cartão da tarefa. A releitura que já não trazia o turno (o dono não
+// trabalha mais na conversa: o turno foi com a tarefa) congelava o indicador num retrato; a seguinte o trazia de volta, já
+// com `trabalhoId`, e o retrato ficava enquanto a tarefa rodava, porque o turno continuava vivo.
+describe("o status da tarefa não vaza na conversa principal", () => {
+  const virou: Mensagem = { ...gravada("Virou a tarefa Eu troquei onde você roda"), id: "m-virou", kind: "sistema", destino: "anexo", payload: { kind: "trabalho_aberto", origem: "rede", titulo: "Eu troquei onde você roda", trabalhoId: "tb1" } as never };
+  const emCursoNaTarefa = { id: "t1", estado: "despachando", desde: AGORA - 5000, mensagemId: null, trabalhoId: "tb1", origem: "conversa", despachadoEm: AGORA - 5000, agenteId: "a" };
+  const relidaCom = (e: Estado, ms: Mensagem[], emCurso: unknown[], agora: number): Estado => reduzir(e, { tipo: "hidratar-conversa", conversa: { ...conversa(ms), turnosEmCurso: emCurso as never }, agora });
+  const semTexto = (): Estado => ({ ...comTurno(), atividades: { [C]: { t1: { ...ATIVIDADE_VAZIA, emUso: { texto: "Rodando um comando", frentes: false } } } } });
+
+  it("a releitura que desmente o turno promovido e a que o traz de volta como da tarefa não deixam indicador no chat", () => {
+    const e = semTexto();
+    expect(blocosAoVivo(e.conversas[C]!, e).map((b) => b.html).join("")).toContain("fala-viva");
+    // 1ª releitura: o turno já não está entre os da conversa (o dono não trabalha mais nela), a linha da rede ainda não veio.
+    const desmentido = relidaCom(e, [], [], AGORA + 100);
+    // 2ª releitura: a linha "Seguiu numa tarefa" e o turno de volta, agora da tarefa (vinculado na promoção).
+    const depois = relidaCom(desmentido, [virou], [emCursoNaTarefa], AGORA + 200);
+    expect(depois.turnosVivos.t1?.trabalhoId).toBe("tb1");
+    expect(blocosAoVivo(depois.conversas[C]!, depois).map((b) => b.html).join("")).not.toContain("fala-viva");
+    // E não volta com o tempo: a tarefa segue rodando minutos depois.
+    const tarde = reduzir(depois, { tipo: "tick", agora: AGORA + 9 * 60_000 });
+    expect(tarde.falasSaindo?.[C]).toBeUndefined();
+  });
+
+  it("o turno que a releitura diz ser de uma tarefa vira da tarefa, e o retrato dele sai", () => {
+    const e = semTexto();
+    const depois = relidaCom(e, [virou], [emCursoNaTarefa], AGORA + 100);
+    expect(depois.turnosVivos.t1?.trabalhoId).toBe("tb1");
+    expect(blocosAoVivo(depois.conversas[C]!, depois)).toEqual([]);
+  });
+
+  it("o retrato de um turno que virou tarefa não aparece no chat, mesmo antes da releitura marcar o turno", () => {
+    const e = semTexto();
+    const desmentido = relidaCom(e, [], [], AGORA + 100);
+    expect(Object.keys(desmentido.falasSaindo?.[C] ?? {})).toHaveLength(1);
+    // A linha da rede chegou (por outra leitura) e o turno ainda não voltou: a tela já sabe que ele é da tarefa.
+    const comLinha: Estado = { ...desmentido, conversas: { ...desmentido.conversas, [C]: { ...desmentido.conversas[C]!, mensagens: [virou] } } };
+    expect(blocosAoVivo(comLinha.conversas[C]!, comLinha).map((b) => b.html).join("")).not.toContain("fala-viva");
+  });
+
+  it("o turno da conversa que de fato roda continua com o indicador", () => {
+    const e = semTexto();
+    const relido = relidaCom(e, [], [{ ...emCursoNaTarefa, trabalhoId: null }], AGORA + 100);
+    expect(relido.turnosVivos.t1?.trabalhoId ?? null).toBeNull();
+    expect(blocosAoVivo(relido.conversas[C]!, relido).map((b) => b.html).join("")).toContain("fala-viva");
+  });
+});
+
+describe("a leitura da tarefa marca o turno promovido", () => {
+  it("o turno vivo da tarefa que a web via como da conversa passa a ser dela, e o retrato sai", () => {
+    const e: Estado = { ...comTurno(), atividades: { [C]: { t1: { ...ATIVIDADE_VAZIA, emUso: { texto: "Rodando um comando", frentes: false } } } } };
+    const desmentido = reduzir(e, { tipo: "hidratar-conversa", conversa: { ...conversa([]), turnosEmCurso: [] }, agora: AGORA + 100 });
+    const devolta: Estado = { ...desmentido, turnosVivos: e.turnosVivos };
+    expect(Object.keys(devolta.falasSaindo?.[C] ?? {})).toHaveLength(1);
+    const lida = reduzir(devolta, { tipo: "hidratar-trabalho", detalhe: { trabalho: { id: "tb1", conversaId: C, turnoVivoId: "t1", iniciadoEm: AGORA } } as never, agora: AGORA + 200 });
+    expect(lida.turnosVivos.t1?.trabalhoId).toBe("tb1");
+    expect(lida.falasSaindo?.[C]).toBeUndefined();
+    expect(blocosAoVivo(lida.conversas[C]!, lida)).toEqual([]);
+  });
+});
+
+// Revisão do #417 (2026-11-29): no caminho real, quem desmente o turno promovido é a leitura de `GET trabalhos` — o dono
+// diz que a conversa não trabalha (o turno foi com a tarefa) — e não uma releitura da conversa sem ele. A mesma leitura
+// traz a tarefa com `turnoVivoId`: o turno é dela, não sai. Antes, saía: os frames dele eram ignorados (o progresso do
+// cartão parava) e virava um retrato escondido até a conversa ser relida.
+describe("a leitura de trabalhos não desmente o turno da tarefa", () => {
+  const dono = { estado: { agenteId: "a", principal: "livre", frentes: 1, conversaTrabalhando: false, conversaPropriaTrabalhando: false, esperandoVoce: 0, esperando: 0, fila: 0, motivoEspera: null, desde: null }, esperas: [], fila: [] };
+  const tarefa = { id: "tb1", agenteId: "a", conversaId: C, estado: "rodando", turnoVivoId: "t1", titulo: "Eu troquei onde você roda", criadoEm: AGORA, origem: "rede", forma: "frente" };
+
+  it("o turno vivo que a tarefa lista fica, vira dela, não vira retrato no chat e segue recebendo o progresso", () => {
+    const e: Estado = {
+      ...comTurno(),
+      turnosVivos: { t1: { turnoId: "t1", conversaId: C, estado: "rodando", executor: null, machineId: null, desde: AGORA - 5000, vistoEm: AGORA - 5000 } },
+      atividades: { [C]: { t1: { ...ATIVIDADE_VAZIA, emUso: { texto: "Rodando um comando", frentes: false } } } },
+    };
+    const lida = reduzir(e, { tipo: "hidratar-trabalhos", trabalhos: { trabalhos: [tarefa], pressao: null, memoriaTotalMb: null, donos: [dono] } as never, agora: AGORA + 100 });
+    expect(lida.turnosVivos.t1?.trabalhoId).toBe("tb1");
+    expect(lida.falasSaindo?.[C]).toBeUndefined();
+    expect(blocosAoVivo(lida.conversas[C]!, lida)).toEqual([]);
+    const depois = reduzir(lida, { tipo: "frame", frame: { tipo: "turno.delta", dados: { turnoId: "t1", conversaId: C, texto: "Pronto." } } as never, agora: AGORA + 200 });
+    expect(depois.atividades[C]?.t1?.atual).toBe("Pronto.");
+  });
+});

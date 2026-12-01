@@ -153,6 +153,31 @@ export function codigoDoErro(erro: unknown): string | null {
   return typeof codigo === "string" && /^[A-Z0-9_]{1,40}$/.test(codigo) ? codigo : null;
 }
 
+/**
+ * NOD-502 (definido em 2026-11-30): o código de uma falha do puxar para o log. A `FalhaPonte` traz o dela (`servidor_fora`,
+ * `reconectar`, `chave_invalida`…); o erro do sistema, o `code` (ECONNRESET, ENOTFOUND). Antes ia só o nome ("FalhaPonte")
+ * e ~1/s de `laco_puxar_falhou` num Mac não dizia qual falha era.
+ */
+export function codigoDaFalhaDoPuxar(erro: unknown): string | null {
+  const proprio = typeof erro === "object" && erro !== null ? (erro as { codigo?: unknown }).codigo : undefined;
+  if (typeof proprio === "string" && /^[a-z_]{1,40}$/.test(proprio)) return proprio;
+  return codigoDoErro(erro);
+}
+
+/**
+ * QA do PR #421 (definido em 2026-12-01): o detalhe da falha do puxar (`FalhaPonte.detalhe`: `ECONNREFUSED`, `http_502`,
+ * `tempo_esgotado`…). Sem ele, toda queda de rede, exceção local e 5xx saía como `servidor_fora` e o log não dizia qual.
+ */
+export function detalheDaFalhaDoPuxar(erro: unknown): string | null {
+  const d = typeof erro === "object" && erro !== null ? (erro as { detalhe?: unknown }).detalhe : undefined;
+  return typeof d === "string" && /^[A-Za-z0-9_]{1,40}$/.test(d) ? d : null;
+}
+
+/** NOD-502: o `laco_puxar_falhou` da mesma série vai ao log no máximo uma vez por minuto (a primeira falha, sempre). */
+export const LOG_PUXAR_FALHOU_MS = 60_000;
+/** NOD-502: o teto da espera depois de falhas seguidas do puxar (a espera dobra a partir da vazia). */
+export const ESPERA_PUXAR_FALHOU_MAX_MS = 5_000;
+
 /** Resultado sintético para quando o adapter não devolveu um (exceção ou driver em sombra). */
 export function resultadoDeExcecao(erro: unknown, sinais: SinaisTurno, texto = ""): ResultadoTurno {
   const base = { texto, sessaoCli: null, sinais, custoUsd: null, tokens: TOKENS_ZERADOS, ferramentasChamadas: [], negacoesPermissao: [] };
@@ -656,17 +681,37 @@ export function iniciarLaco(o: OpcoesLaco): Laco {
         log("aviso", "laco_conectar_falhou", { erro: erro instanceof Error ? erro.name : "desconhecido" });
       }
     }
+    // NOD-502: a série de falhas seguidas do puxar (o log é amostrado e a espera cresce até um teto curto).
+    let falhas = 0;
+    let logadoEm = Number.NEGATIVE_INFINITY;
+    let semLog = 0;
     while (!parado) {
       let plano: PlanoTurno | null = null;
+      let falhou = false;
       try {
         // ADR-085: a leitura do Mac vai junto — sem ela o servidor não sabe se o Mac está apertado sem turno rodando.
         plano = await o.ponte.puxar(o.pessoaId, o.memoria?.daMaquina?.());
       } catch (erro) {
-        log("aviso", "laco_puxar_falhou", { erro: erro instanceof Error ? erro.name : "desconhecido" });
+        falhou = true;
+        falhas++;
+        if (falhas === 1 || o.relogio() - logadoEm >= LOG_PUXAR_FALHOU_MS) {
+          log("aviso", "laco_puxar_falhou", { erro: erro instanceof Error ? erro.name : "desconhecido", codigo: codigoDaFalhaDoPuxar(erro), detalhe: detalheDaFalhaDoPuxar(erro), seguidas: falhas, sem_log: semLog });
+          logadoEm = o.relogio();
+          semLog = 0;
+        } else semLog++;
+      }
+      if (!falhou && falhas > 0) {
+        log("info", "laco_puxar_voltou", { seguidas: falhas });
+        falhas = 0;
+        semLog = 0;
+        logadoEm = Number.NEGATIVE_INFINITY;
       }
       if (parado) break;
       if (!plano) {
-        const espera = esperaVaziaMs + Math.floor(aleatorio() * jitterMs);
+        // NOD-502: em falhas seguidas a espera dobra (até 8× a vazia, no máximo 5 s): o servidor fora não leva ~1 puxada/s.
+        const teto = Math.max(esperaVaziaMs, Math.min(ESPERA_PUXAR_FALHOU_MAX_MS, esperaVaziaMs * 8));
+        const base = falhas > 1 ? Math.min(teto, esperaVaziaMs * 2 ** Math.min(falhas - 1, 10)) : esperaVaziaMs;
+        const espera = base + Math.floor(aleatorio() * jitterMs);
         if (o.ponte.aguardarTrabalho) await Promise.race([o.ponte.aguardarTrabalho(o.pessoaId, espera), new Promise<void>((r) => (acordar = r))]);
         else await esperar(espera);
         acordar = null;

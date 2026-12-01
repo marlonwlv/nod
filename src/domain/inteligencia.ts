@@ -138,7 +138,7 @@ export function prazoDoLimiteDaConta(ate: number | null | undefined, agora: numb
   return Math.min(ate, agora + PRAZO_LIMITE_MAXIMO_MS);
 }
 
-/** Os níveis que o modelo aceita (catálogo). Modelo fora do catálogo (um `claude-…` pelo id, o `fable`) = todos. */
+/** Os níveis que o modelo aceita (catálogo). Modelo fora do catálogo (um `claude-…` pelo id) = todos. */
 export function raciociniosDoModelo(ia: IdHarness, modelo: string): readonly EsforcoAgente[] {
   const h = HARNESSES.find((x) => x.id === ia);
   if (!h || !h.integrado) return [];
