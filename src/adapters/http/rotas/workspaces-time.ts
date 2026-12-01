@@ -97,6 +97,16 @@ export function rotasWorkspacesDaConta(d: DepsRotasWorkspaces): Rota[] {
     ctx.res.setHeader("set-cookie", outras ? [cookie(r.sessao), cabecalhoOutras(outras, d.segredo, d.seguro)] : cookie(r.sessao));
     ctx.json(200, { ...extra, trocaApp: r.trocaApp });
   };
+  /**
+   * A sessão com que esta aba passa a ser a conta guardada `g`, já no tenant pedido. No navegador e no mesmo tenant, é a
+   * própria sessão guardada. Outro tenant, ou o app (o desafio pede o código de troca para a chave da máquina seguir o
+   * workspace aberto, ADR-200 §10), passa pela troca do serviço, que confere a conta e revoga a guardada.
+   */
+  const sessaoDaGuardada = async (q: Quem, g: Guardada, tenantId: string): Promise<{ tenantId: string; sessao: SessaoNova; trocaApp: string | null }> => {
+    const daOutra: Quem = { ...q, escopo: { tenantId: g.tn, pessoaId: g.p }, sid: g.s, revogada: null };
+    if (tenantId === g.tn && !q.desafioApp) return { tenantId, sessao: { escopo: daOutra.escopo!, sid: g.s }, trocaApp: null };
+    return d.servico.trocar(daOutra, { tenantId });
+  };
   /** As outras contas guardadas, conferidas (a revogada fica, como "expirada", para a linha cinza da 255 J5-1). */
   const outrasConferidas = async (req: IncomingMessage, atual: Escopo | null) =>
     Promise.all(
@@ -136,18 +146,17 @@ export function rotasWorkspacesDaConta(d: DepsRotasWorkspaces): Rota[] {
       const g = lista.find((x) => x.e === alvoEmail);
       if (!g || !(await d.guarda.conferir({ tenantId: g.tn, pessoaId: g.p }, g.s))) throw new ErroDeDominio("nao_permitido", { cause: "conta guardada expirou" });
       const resto = lista.filter((x) => x !== g);
+      // A troca vem ANTES de mexer na sessão desta aba (revisão do PR #427): se o workspace da outra conta sumiu, o erro
+      // volta sem derrubar ninguém. Outro tenant ou o app (o desafio pede o código de troca da máquina, ADR-200 §10)
+      // passam pelo serviço; o mesmo tenant no navegador só usa a sessão guardada.
+      const r = await sessaoDaGuardada(q, g, typeof b.tenantId === "string" ? b.tenantId : g.tn);
       // A sessão desta aba vira uma guardada nova (a troca dentro da outra conta revoga só a dela).
       if (q.escopo && q.sid && atualEmail) {
         const sid = await d.guarda.criar(q.escopo, "web", q.aparelho);
         resto.unshift({ tn: q.escopo.tenantId, p: q.escopo.pessoaId, s: sid, e: atualEmail });
         await d.guarda.revogar(q.escopo, q.sid);
       }
-      const daOutra: Quem = { ...q, escopo: { tenantId: g.tn, pessoaId: g.p }, sid: g.s, revogada: null };
-      if (typeof b.tenantId === "string" && b.tenantId !== g.tn) {
-        const r = await d.servico.trocar(daOutra, { tenantId: b.tenantId });
-        return comSessao(ctx, r, { tenantId: r.tenantId }, resto);
-      }
-      comSessao(ctx, { sessao: { escopo: daOutra.escopo!, sid: g.s }, trocaApp: null }, { tenantId: g.tn }, resto);
+      comSessao(ctx, r, { tenantId: r.tenantId }, resto);
     }),
     /**
      * Adicionar conta (255 J1): a conta desta aba fica guardada numa sessão NOVA (o login da outra revoga só a de agora),
@@ -176,6 +185,7 @@ export function rotasWorkspacesDaConta(d: DepsRotasWorkspaces): Rota[] {
       const g = lista.find((x) => x.e === email);
       if (!g || !(await d.guarda.conferir({ tenantId: g.tn, pessoaId: g.p }, g.s))) throw new ErroDeDominio("nao_encontrado", { cause: "conta guardada" });
       const resto = lista.filter((x) => x !== g);
+      const r = await sessaoDaGuardada(q, g, g.tn);
       if (q.escopo && q.sid) {
         const atual = await d.emailDaSessao(q.escopo);
         if (atual && !resto.some((x) => x.e === atual)) {
@@ -184,7 +194,7 @@ export function rotasWorkspacesDaConta(d: DepsRotasWorkspaces): Rota[] {
         }
         await d.guarda.revogar(q.escopo, q.sid);
       }
-      comSessao(ctx, { sessao: { escopo: { tenantId: g.tn, pessoaId: g.p }, sid: g.s }, trocaApp: null }, { ok: true }, resto);
+      comSessao(ctx, r, { ok: true }, resto);
     }),
     /** Sair de uma conta guardada (255 J3) ou de todas as guardadas; a desta aba sai pelo "Sair" de sempre. */
     rota("POST", "/workspaces/sair-da-conta", async (ctx, _q, b) => {

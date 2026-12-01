@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { COOKIE_OUTRAS, rotasWorkspacesDaConta } from "../../../src/adapters/http/rotas/workspaces-time.ts";
 import { cunharCookie } from "../../../src/adapters/http/sessao-cookie.ts";
 import type { GuardaSessao } from "../../../src/adapters/http/sessao-revogavel.ts";
+import { ErroDeDominio } from "../../../src/domain/erro.ts";
 import type { Escopo } from "../../../src/shared/types.ts";
 import type { Quem } from "../../../src/use-cases/conta.ts";
 import type { ServicoWorkspaces } from "../../../src/use-cases/workspaces-time.ts";
@@ -107,6 +108,45 @@ describe("rotas do workspace (ADA-252)", () => {
     const o = await fetch(`${url}/api/conta/workspaces/adicionar-conta`, { method: "POST", headers: { cookie: cookieDe(a, sidA), origin: "https://mal.exemplo", "content-type": "application/json" }, body: "{}" });
     expect(o.status).toBe(403);
     expect(guarda.vivas.has(sidA)).toBe(true);
+  });
+
+  it("revisão: a troca para a outra conta que falha (workspace sumiu) não derruba a sessão desta aba", async () => {
+    const a = e();
+    const b = e();
+    const emails = new Map([[a.pessoaId, "a@empresa.com"], [b.pessoaId, "b@outra.com"]]);
+    const { url, guarda } = await subir({ async trocar() { throw new ErroDeDominio("nao_encontrado", { cause: "workspace" }); } }, emails);
+    const sidA = await guarda.criar(a, "web", "x");
+    const sidB = await guarda.criar(b, "web", "x");
+    const ad = await fetch(`${url}/api/conta/workspaces/adicionar-conta`, { method: "POST", headers: { cookie: cookieDe(b, sidB), "content-type": "application/json" }, body: "{}" });
+    const outras = valor(setCookies(ad), COOKIE_OUTRAS)!;
+    const vivasAntes = guarda.vivas.size;
+    const r = await fetch(`${url}/api/conta/workspaces/trocar`, { method: "POST", headers: { cookie: `${cookieDe(a, sidA)}; ${outras}`, "content-type": "application/json" }, body: JSON.stringify({ tenantId: randomUUID(), conta: "b@outra.com" }) });
+    expect(r.status).toBe(404);
+    expect(guarda.vivas.has(sidA)).toBe(true);
+    // Nenhuma sessão órfã nasceu para a conta desta aba.
+    expect(guarda.vivas.size).toBe(vivasAntes);
+  });
+
+  it("revisão: no app (desafio), voltar ou trocar para a conta guardada passa pelo serviço e devolve o código de troca da máquina", async () => {
+    const a = e();
+    const b = e();
+    const emails = new Map([[a.pessoaId, "a@empresa.com"], [b.pessoaId, "b@outra.com"]]);
+    const trocas: Quem[] = [];
+    const { url, guarda } = await subir({ async trocar(q: Quem, x: { tenantId: unknown }) { trocas.push(q); return { tenantId: String(x.tenantId), sessao: { escopo: { tenantId: String(x.tenantId), pessoaId: q.escopo!.pessoaId }, sid: randomUUID() }, trocaApp: "codigo-de-troca" }; } }, emails);
+    const sidA = await guarda.criar(a, "web", "x");
+    const sidB = await guarda.criar(b, "web", "x");
+    const ad = await fetch(`${url}/api/conta/workspaces/adicionar-conta`, { method: "POST", headers: { cookie: cookieDe(b, sidB), "content-type": "application/json" }, body: "{}" });
+    const outras = valor(setCookies(ad), COOKIE_OUTRAS)!;
+    const app = { "x-nod-app-desafio": "d".repeat(43), "content-type": "application/json" };
+    const r = await fetch(`${url}/api/conta/workspaces/trocar`, { method: "POST", headers: { ...app, cookie: `${cookieDe(a, sidA)}; ${outras}` }, body: JSON.stringify({ tenantId: b.tenantId, conta: "b@outra.com" }) });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ tenantId: b.tenantId, trocaApp: "codigo-de-troca" });
+    expect(trocas.map((q) => q.escopo)).toEqual([b]);
+    const nova = valor(setCookies(r), COOKIE_OUTRAS)!;
+    const v = await fetch(`${url}/api/conta/workspaces/voltar`, { method: "POST", headers: { ...app, cookie: nova }, body: JSON.stringify({ conta: "a@empresa.com" }) });
+    expect(v.status).toBe(200);
+    expect(await v.json()).toMatchObject({ trocaApp: "codigo-de-troca" });
+    expect(trocas.map((q) => q.escopo)).toEqual([b, a]);
   });
 
   it("cookie das outras contas adulterado é ignorado", async () => {
