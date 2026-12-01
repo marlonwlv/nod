@@ -111,9 +111,13 @@ const cartao = (titulo: string, corpo: string, rotulo = titulo) => {
   const x = fecharAtual ? `<button type="button" class="cc-x" data-act="${fecharAtual.act}" aria-label="Fechar" title="Fechar"${fecharAtual.ocupado ? " disabled" : ""}>${ICONE_X}</button>` : "";
   return `<div class="cp cc-conta" role="group" aria-label="${esc(rotulo)}"><div class="cc-cab"><h3 class="cp-titulo cc-titulo">${ICONE_CONTA}<span>${esc(titulo)}</span></h3>${x}</div>${corpo}</div>`;
 };
-/** A ação do X de cada etapa: quem tem servidor esperando cancela lá; o resto só fecha o cartão. */
-function fecharDaEtapa(e: Etapa): string {
-  if (e.tipo === "escolha") return e.semSessao ? "conta-fechar" : "conta-cancelar";
+/**
+ * A ação do X de cada etapa: quem tem servidor esperando cancela lá; o resto só fecha o cartão. null = sem X: na escolha
+ * incerta (a resposta da importação não chegou), "Tentar de novo" é a única saída; cancelar diria "continua só aqui"
+ * sem prova, e a importação pode ter ido (revisão do PR #422).
+ */
+function fecharDaEtapa(e: Etapa): string | null {
+  if (e.tipo === "escolha") return e.semSessao ? "conta-fechar" : e.incerto ? null : "conta-cancelar";
   if (e.tipo === "google-app-esperando") return "conta-google-cancelar";
   return "conta-fechar";
 }
@@ -140,7 +144,8 @@ const simbolos = (lista: readonly string[]) => `<p class="cc-simbolos" aria-labe
 
 /** O cartão ativo. Puro: a vista entra, o HTML sai (os testes leem isto). */
 export function htmlEtapa(e: Etapa, v: { ocupado: boolean; google: boolean; agora: number; equipe?: string | null; texto?: boolean; origem?: string | null; email?: string | null }): string {
-  fecharAtual = { act: fecharDaEtapa(e), ocupado: v.ocupado };
+  const act = fecharDaEtapa(e);
+  fecharAtual = act ? { act, ocupado: v.ocupado } : null;
   try {
     return htmlDaEtapa(e, v);
   } finally {
@@ -824,9 +829,15 @@ export function criarContaNoChat(deps: DepsConta) {
      * o cartão de conta que estava parado aqui recolhe numa linha. Só o que não perde nada: em repouso (logado, início,
      * sessões sem a confirmação, pareamento antes do código) ou aberto pelo chat, intocado e sem nada digitado. Um
      * formulário em uso, um código esperando ou um envio em curso ficam.
+     *
+     * O bloco é ao vivo e mora no fim da conversa (nunca vira mensagem do transcript): uma linha resolvida antes da
+     * mensagem nova ficaria embaixo dela e de tudo o que viesse depois, presa no fim (o problema 2 da ADR-191). Por isso
+     * as linhas de antes saem aqui; a linha do cartão recolhido agora também sai na mensagem seguinte (revisão do PR #422).
      */
     conversaSeguiu(id: string): boolean {
-      if (id !== conversaId || !etapa || ocupado) return false;
+      if (id !== conversaId) return false;
+      if (resolvidas.length) { resolvidas = []; deps.aoMudar(); }
+      if (!etapa || ocupado) return false;
       if (!emRepouso(etapa) && !(intocada && !(deps.digitado?.() ?? false))) return false;
       resolver("Cartão de conta fechado: a conversa seguiu.", "recusado");
       return true;

@@ -36,7 +36,9 @@ export function cartaoDoPedido(pedido: PedidoDeConta, situacao: SituacaoConta): 
  * NOD-505: o servidor não sabe se a tela abriu o cartão (o frame é ao vivo: aba fechada, rede caída ou outro cartão de
  * conta em uso não o mostram). A instrução diz "mandei" e dá a saída pelo menu, para o bot nunca afirmar o que não viu.
  */
-const SE_NAO_APARECEU = " Se ela disser que não apareceu, diga que o mesmo cartão abre pelo menu da conta (o e-mail no canto de baixo da barra lateral).";
+// Revisão do PR #422: o caminho que existe para todos é Configurações › Conta (web/telas/config-conta.ts: "Criar conta ou
+// entrar" no espaço provisório; Senha, Sessões e Conectar com conta). O espaço provisório não tem e-mail no menu.
+const SE_NAO_APARECEU = " Se ela disser que não apareceu, diga que o mesmo caminho fica em Configurações, na seção Conta.";
 const INSTRUCAO_ABERTO: Record<EtapaPeloChat, string> = {
   inicio: `o cartão de criar conta foi mandado para esta conversa (Google ou e-mail e senha). Diga em uma frase que mandou o cartão e que é só seguir por ele.${SE_NAO_APARECEU}`,
   entrar: `o cartão de entrar foi mandado para esta conversa. Se a pessoa já tem coisas neste espaço, o cartão oferece levá-las. Diga em uma frase que mandou o cartão e que é só seguir por ele.${SE_NAO_APARECEU}`,

@@ -707,6 +707,14 @@ describe("NOD-505: cartão logado, molde e recolher", () => {
     expect(htmlEtapa({ tipo: "escolha", email: "a@b.c", espaco: null, falhou: false, confirmado: false }, { ...vista, ocupado: true })).toMatch(/class="cc-x"[^>]*disabled/);
   });
 
+  it("revisão do PR #422: a escolha incerta (a importação pode ter ido) não ganha X que cancela e promete 'continua só aqui'", () => {
+    const incerta = { tipo: "escolha" as const, email: "a@b.c", espaco: null, falhou: true, confirmado: false, incerto: true };
+    const h = htmlEtapa(incerta, vista);
+    expect(h).not.toContain('class="cc-x"');
+    expect(h).not.toContain("conta-cancelar");
+    expect(h).toContain('data-act="conta-importar"');
+  });
+
   it("o formulário de entrar tem Agora não", () => {
     expect(htmlEtapa({ tipo: "entrar", erro: null }, vista)).toMatch(/data-act="conta-fechar">Agora não/);
   });
@@ -767,6 +775,22 @@ describe("NOD-505: cartão logado, molde e recolher", () => {
     expect(c.conversaSeguiu("conv-nod")).toBe(true);
     expect(c.etapa()).toBeNull();
     expect(bloco()).toContain("Cartão de conta fechado: a conversa seguiu.");
+  });
+
+  it("revisão do PR #422: nenhuma linha da conta fica presa embaixo das mensagens novas (ADR-191, o fim da conversa)", async () => {
+    const { c, bloco } = montar({}, { emailDaConta: () => "pessoa@exemplo.com" });
+    await c.abrirPeloChat("logado", "conv-nod");
+    await c.acoes["conta-fechar"]!(el());
+    expect(bloco()).toContain("Cartão de conta fechado. Nada mudou.");
+    // A pessoa segue: a linha de antes sai (ela ficaria embaixo da mensagem nova e de tudo o que viesse depois).
+    c.conversaSeguiu("conv-nod");
+    expect(bloco()).toBe("");
+    // O cartão parado recolhe numa linha, que também sai na mensagem seguinte.
+    await c.abrirPeloChat("logado", "conv-nod");
+    expect(c.conversaSeguiu("conv-nod")).toBe(true);
+    expect(bloco()).toContain("Cartão de conta fechado: a conversa seguiu.");
+    c.conversaSeguiu("conv-nod");
+    expect(bloco()).toBe("");
   });
 
   it("não recolhe o que a pessoa está usando: formulário tocado, algo digitado ou envio em curso", async () => {

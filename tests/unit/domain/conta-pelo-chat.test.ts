@@ -55,11 +55,14 @@ describe("NOD-505: abrir_conta é só a conta do nod", () => {
     expect(instrucao).toContain("não chame abrir_conta de novo");
   });
 
-  it("nenhuma instrução de cartão aberto afirma que a tela abriu: diz que mandou e dá a saída pelo menu", () => {
+  it("nenhuma instrução de cartão aberto afirma que a tela abriu: diz que mandou e dá a saída por Configurações", () => {
     for (const etapa of ETAPAS_PELO_CHAT) {
       const { instrucao } = resultadoAbrirConta({ etapa });
       expect(instrucao, etapa).not.toMatch(/\babriu na conversa\b/);
-      if (etapa !== "logado") expect(instrucao, etapa).toContain("menu da conta");
+      // Revisão do PR #422: a saída existe para todos (Configurações › Conta, web/telas/config-conta.ts). "O e-mail no
+      // canto de baixo da barra lateral" não existe no espaço provisório (sem e-mail), o público de criar e entrar.
+      if (etapa !== "logado") expect(instrucao, etapa).toContain("Configurações, na seção Conta");
+      expect(instrucao, etapa).not.toContain("o e-mail no canto");
     }
   });
 
