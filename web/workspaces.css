@@ -157,3 +157,14 @@ html[data-largura="recolhida"] #sidebar.sidebar .ws-topo { display: none; }
   .wsp-convidar { flex-direction: column; align-items: stretch; }
   .wsp-secao .lc-seletor { min-height: 44px; }
 }
+
+/* ADA-252: no alto contraste o foco volta com o contorno do sistema (o outline: none acima vale só fora dele). */
+@media (forced-colors: active) {
+  .ws-seletor .ws-item:focus-visible,
+  .ws-seletor .ws-convite-bt:focus-visible,
+  .ws-endereco input:focus,
+  .wsp-campo-emails input:focus {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
+}
