@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { DIA_MS, LEMBRETE_MS } from "../../src/domain/workspace-time.ts";
 import * as repoContas from "../../src/repositories/contas.repo.ts";
 import { vincularEscopo } from "../../src/db/tx.ts";
 import type { Tx } from "../../src/shared/types.ts";
@@ -329,6 +330,60 @@ describeIntegracao("workspace do time (ADA-252): serviço", () => {
       // O índice de e-mail das pessoas continua sem e-mail repetido (as pessoas do workspace nascem sem e-mail).
       const [n] = await trx<{ n: number }[]>`select count(*)::int as n from pessoas where tenant_id = ${leapy.tenantId} and email is not null`;
       expect(n?.n).toBe(0);
+    });
+  });
+
+  // QA do PR #427 (2026-12-01): os mutantes que tiravam a conferência do tenant em cancelar/reenviar, ou a do e-mail no
+  // recusar, sobreviviam à suíte. O dono de OUTRO workspace não mexe no convite deste pelo id, e outra conta não o recusa.
+  it("QA: dono de outro workspace não cancela, desfaz nem reenvia o convite daqui; outra conta não recusa o convite de alguém", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = mundoWs(trx);
+      const marlon = await pessoaComConta(m, "Marlon");
+      const rafa = await pessoaComConta(m, "Rafa");
+      const leapy = await criarLeapy(m, marlon);
+      await m.w.convidar(leapy.sessao.escopo, { emails: [rafa.email] });
+      const convite = (await m.w.estado(leapy.sessao.escopo)).convites[0]!;
+      const bia = await pessoaComConta(m, "Bia");
+      const outro = await criarLeapy(m, bia, "Outro");
+      const caixaAntes = m.caixa.mensagens.length;
+      await expect(m.w.cancelar(outro.sessao.escopo, convite.id)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+      await expect(m.w.reenviar(outro.sessao.escopo, convite.id)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+      await m.w.cancelar(leapy.sessao.escopo, convite.id);
+      await expect(m.w.cancelar(outro.sessao.escopo, convite.id, true)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+      await m.w.cancelar(leapy.sessao.escopo, convite.id, true);
+      await expect(m.w.recusar(outro.q, { conviteId: convite.id })).rejects.toMatchObject({ codigo: "nao_encontrado" });
+      const [c] = await trx<{ estado: string; expira_em: Date }[]>`select estado, expira_em from convites where id = ${convite.id}`;
+      expect(c).toMatchObject({ estado: "aberto", expira_em: new Date(convite.expiraEm) });
+      expect(m.caixa.mensagens.length).toBe(caixaAntes);
+    });
+  });
+
+  // QA do PR #427 (2026-12-01): o lembrete de 3 dias (escopo do Marlon, 01/12) não tinha teste nenhum.
+  it("QA: o convite pendente ganha um lembrete só, 3 dias depois: no chat de quem tem conta, por e-mail para quem não tem", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = mundoWs(trx);
+      const marlon = await pessoaComConta(m, "Marlon");
+      const rafa = await pessoaComConta(m, "Rafa");
+      const leapy = await criarLeapy(m, marlon);
+      const caio = `caio-${crypto.randomUUID().slice(0, 6)}@empresa-teste.com.br`;
+      await m.w.convidar(leapy.sessao.escopo, { emails: [rafa.email, caio] });
+      const doRafa = () => m.avisos.filter((a) => a.payload.tipo === "convite" && a.escopo.pessoaId === rafa.escopo!.pessoaId).length;
+      const lembretesDoCaio = () => m.caixa.mensagens.filter((x) => x.para === caio && /^Lembrete:/.test(x.assunto)).length;
+      expect([doRafa(), lembretesDoCaio()]).toEqual([1, 0]);
+      // Antes dos 3 dias, nada.
+      m.agora.t += LEMBRETE_MS - 60_000;
+      await m.w.lembrarPendentes();
+      expect([doRafa(), lembretesDoCaio()]).toEqual([1, 0]);
+      m.agora.t += 2 * 60_000;
+      await m.w.lembrarPendentes();
+      expect([doRafa(), lembretesDoCaio()]).toEqual([2, 1]);
+      const lembrete = m.caixa.mensagens.find((x) => x.para === caio && /^Lembrete:/.test(x.assunto))!;
+      const token = /\/c\/([A-Za-z0-9_-]+)/.exec(lembrete.texto)?.[1];
+      expect(await m.w.previa(token)).toMatchObject({ estado: "aberto", workspace: "Leapy" });
+      // Uma vez só.
+      m.agora.t += DIA_MS;
+      await m.w.lembrarPendentes();
+      expect([doRafa(), lembretesDoCaio()]).toEqual([2, 1]);
     });
   });
 
