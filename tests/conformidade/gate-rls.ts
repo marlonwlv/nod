@@ -30,6 +30,12 @@ export const EXCECOES: Record<string, string> = {
   pareamentos_conta: "conectar outro computador (0109): o código é digitado num computador que ainda não está no escopo da pessoa",
   bootstrap_instalacoes: "instalação que criou um espaço provisório (0109): consultada no bootstrap público, antes do escopo",
   exclusoes_conta: "exclusão programada da conta (0110, ADR-126 §5): global como a conta; o prazo nasce no banco e o trigger só deixa o nod_app ir de programada a desfeita",
+  // ADA-252 (ADR-200): o workspace é o tenant, e quem é membro é lido antes do escopo do tenant de destino (trocar de
+  // workspace, listar os da conta, aceitar um convite vindo de outro tenant). Os privilégios exatos do nod_app em cada uma
+  // são conferidos em tests/conformidade/workspaces.test.ts; quem escreve membros é só a função do dono.
+  membros: "papel de cada pessoa no workspace (0189, ADR-200): lido para listar os workspaces da conta, antes do escopo; nod_app só SELECT",
+  convites: "convites por e-mail e link (0189): o token só em HMAC, conferido por quem ainda não é do workspace; nod_app SELECT/INSERT e UPDATE de colunas de estado",
+  eventos_workspace: "histórico do workspace (0189): uma linha por evento, só ids, papel e o e-mail convidado; nod_app SELECT/INSERT",
   // ADR-194: a equipe interna do backoffice olha todos os espaços; o papel dela é global, acima dos tenants, e a guarda o
   // confere a cada pedido antes de qualquer escopo de leitura. nod_app só SELECT (tests/integration/backoffice-equipe.test.ts).
   equipe_backoffice: "papéis da equipe interna do backoffice (0184, ADR-194): global, acima dos tenants; nod_app só SELECT, quem escreve é o nod_dono",
