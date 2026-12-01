@@ -1017,6 +1017,39 @@ describe("o lugar decidido a cada chamada (ADR-190, decisão 5)", () => {
     expect(doMac).toContain("abrir");
   });
 
+  // NOD-502: o navegador do Mac/PC que tropeçou por alguns segundos volta sozinho, sem a pessoa clicar "Tentar de novo".
+  const RECONECTANDO: Decidido = { tipo: "espera", motivo: "aparelho_reconectando", causa: "O navegador do seu Mac está reconectando", instrucao: "reconectando" };
+  it("aparelho reconectando: o portão espera ele voltar e a ação roda sem clique; uma espera por turno", async () => {
+    decidido = RECONECTANDO;
+    const esperas: number[] = [];
+    const n = criar({
+      motor: (l) => (l.tipo === "nod" ? motor : l.tipo === "mac" ? motorMac : null),
+      lugarDe: async () => decidido,
+      esperaReconexaoMs: 30_000,
+      aguardarAparelho: async (_e, ms) => { esperas.push(ms); decidido = { tipo: "roda", lugar: MAC, desvio: null }; return true; },
+    });
+    expect(await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://exemplo.com" })).toMatchObject({ ok: true });
+    expect(esperas).toEqual([30_000]);
+    expect(doMac).toContain("abrir");
+    // Não voltou no prazo: "espera" com a instrução de reconectando (sem pedir para atualizar), e a próxima chamada do
+    // mesmo turno não espera de novo.
+    decidido = RECONECTANDO;
+    const n2 = criar({ motor: (l) => (l.tipo === "mac" ? motorMac : motor), lugarDe: async () => decidido, aguardarAparelho: async (_e, ms) => { esperas.push(ms); return false; } });
+    expect(corpo(await n2.chamar(MARLON, plano(B), "navegador_ler", {}))).toEqual({ erro: "espera", instrucao: "reconectando" });
+    expect(corpo(await n2.chamar(MARLON, plano(B), "navegador_ler", {}))).toEqual({ erro: "espera", instrucao: "reconectando" });
+    expect(esperas).toHaveLength(2);
+    expect(n2.vista(MARLON, B)).toMatchObject({ estado: "erro", erro: { causa: "O navegador do seu Mac está reconectando" } });
+  });
+
+  it("ligar com o aparelho reconectando espera ele voltar e liga; sem voltar, o 409 diz reconectando (não 'atualize o app')", async () => {
+    decidido = RECONECTANDO;
+    const n = criar({ motor: (l) => (l.tipo === "mac" ? motorMac : motor), lugarDe: async () => decidido, aguardarAparelho: async () => { decidido = { tipo: "roda", lugar: MAC, desvio: null }; return true; } });
+    expect(await n.operar(MARLON, A, "ligar")).toMatchObject({ lugar: MAC });
+    decidido = RECONECTANDO;
+    const n2 = criar({ motor: (l) => (l.tipo === "mac" ? motorMac : motor), lugarDe: async () => decidido, aguardarAparelho: async () => false });
+    await expect(n2.operar(MARLON, B, "ligar")).rejects.toMatchObject({ codigo: "estado_invalido", cause: "aparelho_reconectando" });
+  });
+
   it("o lugar muda: o Chrome do lugar velho fecha e o próximo comando vai ao novo", async () => {
     const n = comLugar();
     await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/carrinho" });

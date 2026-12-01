@@ -40,6 +40,9 @@ export function criarCanalNavegador(o: {
 }) {
   const pendentes = new Map<string, Pendente>();
   const presencas = new Map<string, Presenca>();
+  /** NOD-502: quem espera o aparelho (Mac/PC) da pessoa voltar a puxar o navegador; acorda na próxima presença. */
+  const esperando = new Set<{ escopo: Escopo; acordar: (voltou: boolean) => void }>();
+  const ehAparelho = (p: PlataformaMaquina) => p !== "linux";
   const folga = o.folgaMs ?? FOLGA_RESULTADO_MS;
   const mesmaPessoa = (a: Escopo, b: Escopo) => a.tenantId === b.tenantId && a.pessoaId === b.pessoaId;
 
@@ -63,6 +66,7 @@ export function criarCanalNavegador(o: {
       const nova = !ligada(escopo, maquinaId);
       presencas.set(maquinaId, { escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, plataforma: m.plataforma, nome: m.nome, em: o.agora(), recursos: m.recursos ?? [] });
       if (nova) { try { o.aoLigar?.(escopo, maquinaId, m.plataforma); } catch (e) { log("aviso", "navegador_ao_ligar_falhou", { erro: e instanceof Error ? e.name : "desconhecido" }); } }
+      if (ehAparelho(m.plataforma)) for (const w of [...esperando]) if (mesmaPessoa(w.escopo, escopo)) w.acordar(true);
     },
     ligada,
     /** As máquinas da pessoa com o navegador ligado agora, a de contato mais recente primeiro. */
@@ -70,6 +74,33 @@ export function criarCanalNavegador(o: {
       const agora = o.agora();
       return [...presencas.entries()].filter(([, p]) => mesmaPessoa(p.escopo, escopo) && agora - p.em < PRESENCA_MS)
         .map(([maquinaId, p]) => ({ maquinaId, plataforma: p.plataforma, nome: p.nome, em: p.em, recursos: p.recursos })).sort((a, b) => b.em - a.em);
+    },
+    /**
+     * NOD-502: as máquinas da pessoa que puxaram o navegador nos últimos `janelaMs` (ligadas ou não): o aparelho que saiu
+     * da presença há pouco está reconectando, não desligado nem com o app velho.
+     */
+    recentes(escopo: Escopo, janelaMs: number): MaquinaComNavegador[] {
+      const agora = o.agora();
+      return [...presencas.entries()].filter(([, p]) => mesmaPessoa(p.escopo, escopo) && agora - p.em < janelaMs)
+        .map(([maquinaId, p]) => ({ maquinaId, plataforma: p.plataforma, nome: p.nome, em: p.em, recursos: p.recursos })).sort((a, b) => b.em - a.em);
+    },
+    /**
+     * NOD-502: espera até `ms` o aparelho (Mac ou PC) da pessoa voltar a puxar o navegador. true = voltou (ou já estava
+     * ligado); false = o prazo passou. Acorda na presença, sem consultar nada em volta.
+     */
+    esperarAparelho(escopo: Escopo, ms: number): Promise<boolean> {
+      const agora = o.agora();
+      for (const p of presencas.values()) if (mesmaPessoa(p.escopo, escopo) && ehAparelho(p.plataforma) && agora - p.em < PRESENCA_MS) return Promise.resolve(true);
+      if (ms <= 0) return Promise.resolve(false);
+      return new Promise((resolver) => {
+        const w = {
+          escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId },
+          acordar: (voltou: boolean) => { if (!esperando.delete(w)) return; clearTimeout(relogio); resolver(voltou); },
+        };
+        const relogio = setTimeout(() => w.acordar(false), ms);
+        relogio.unref?.();
+        esperando.add(w);
+      });
     },
     /**
      * Põe o comando na fila da máquina e devolve a resposta dela. Máquina sem o navegador ligado: volta na hora como

@@ -176,13 +176,15 @@ describe("a máquina puxa e executa (iniciarNavegadorDaMaquina)", () => {
     expect(respostas[0]).toMatchObject({ ok: false, motivo: "indisponivel", detalhe: expect.stringContaining("preparando o Chrome") });
   });
 
-  it("servidor sem a rota (404): dorme bem antes de tentar de novo", async () => {
+  it("servidor sem a rota (404): tenta de novo em segundos, com a espera crescendo (NOD-502; antes dormia 10 min)", async () => {
     const sonos: number[] = [];
     let puxadas = 0;
     const canal: CanalNavegadorDaMaquina = { puxar: async () => { puxadas++; return "sem_rota"; }, resultado: async () => true, vivo: async () => null };
     paraParar.push(iniciarNavegadorDaMaquina({ canal, motor: async () => motorFalso().motor, dormir: async (ms) => { sonos.push(ms); await esperar(5); } }));
     await ate(() => sonos.length >= 2);
-    expect(sonos[0]).toBe(10 * 60_000);
+    expect(sonos[0]).toBeLessThanOrEqual(1_200);
+    expect(sonos[1]).toBeGreaterThan(sonos[0]!);
+    expect(sonos[1]).toBeLessThanOrEqual(2_400);
     expect(puxadas).toBeGreaterThanOrEqual(2);
   });
 
