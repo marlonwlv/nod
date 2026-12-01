@@ -36,7 +36,8 @@ describe("ADR-200 · D8 no plano do turno", () => {
     const origens = new Set(slack.catalogo.ferramentas.map((f) => f.origem));
     for (const o of ["conector", "computador", "navegador", "workspace", "seu_computador"]) expect(origens.has(o as never), o).toBe(false);
     expect(slack.catalogo.servidores).toEqual([]);
-    expect(slack.nativas).toEqual([]);
+    // Das nativas, só a web (o teste de baixo); nada de arquivo nem terminal.
+    expect((slack.nativas ?? []).filter((n) => n !== "WebSearch" && n !== "WebFetch")).toEqual([]);
     for (const f of FORA_DO_PEDIDO_DE_OUTRA_PESSOA) expect(nomes(slack), f).not.toContain(f);
     expect(slack.promptSistema).toContain("O PRODUTO SE CHAMA NOD");
     expect(slack.promptSistema).not.toContain("SOBRE-MIM-DO-DONO");
@@ -45,5 +46,25 @@ describe("ADR-200 · D8 no plano do turno", () => {
     expect(dono.catalogo.ferramentas.some((f) => f.origem === "computador")).toBe(true);
     expect(dono.catalogo.ferramentas.some((f) => f.origem === "navegador")).toBe(true);
     expect(dono.promptSistema).toContain("SOBRE-MIM-DO-DONO");
+  });
+
+  it("revisão: nem o histórico, a agenda e as decisões da dona, nem a administração dela (lista fechada)", () => {
+    const slack = nomes(montarPlano({ ...base, doSlack: true, quadro: true, canvas: true }));
+    for (const f of ["buscar_conversas", "ler_conversa", "ver_agenda", "nao_lidos", "decisoes", "gerir_times", "gerir_acessos", "gerir_maquinas", "criar_bots", "avisar_pessoa", "pedir_a_pessoa", "mostrar_cartoes", "gerir_quadro", "gerir_apps", "gerir_canvas"]) {
+      expect(slack, f).not.toContain(f);
+    }
+    expect(slack).toEqual(["pedir_aprovacao"]);
+    // O mesmo turno fora do Slack (de fora, não confiável) mantém o histórico: o corte é do Slack.
+    expect(nomes(montarPlano(base))).toContain("buscar_conversas");
+  });
+
+  it("revisão: a web fica (o aviso promete pesquisar na web); arquivo, terminal e subagente não", () => {
+    const slack = montarPlano({ ...base, doSlack: true, harness: "claude-cli" });
+    expect(slack.nativas).toEqual(expect.arrayContaining(["WebSearch", "WebFetch"]));
+    for (const n of ["Bash", "Read", "Write", "Edit", "Agent", "Skill"]) expect(slack.nativas, n).not.toContain(n);
+    const codex = montarPlano({ ...base, doSlack: true, harness: "codex-cli" });
+    expect(codex.nativas).toEqual(["web_search"]);
+    // Sem o terminal na máquina, o turno também não teria a busca: nada muda.
+    expect(montarPlano({ ...base, doSlack: true, terminal: false }).nativas).toEqual([]);
   });
 });

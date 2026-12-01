@@ -24,7 +24,7 @@ import { resolverLocalidade } from "./localidade-turno.ts";
 import { montarFerramentas } from "./montagem-ferramentas.ts";
 import { ehPastaDeTask, motivoSemTerminal, nativasDoTurno, pastaDoBot } from "./nativas.ts";
 import { aPedidoDeOutraPessoa, modoNoTurno } from "./modo-aprovacao.ts";
-import { recursoLiberadoNoSlack, type RecursoDoTurno } from "./slack/perfil-do-turno.ts";
+import { FERRAMENTAS_DO_NOD_NO_SLACK, NATIVAS_DA_WEB_NO_SLACK, recursoLiberadoNoSlack, type RecursoDoTurno } from "./slack/perfil-do-turno.ts";
 import { caminhoDoClone, CLONE_DA_MAQUINA, repoDoGithub, type MotivoSaida } from "./clone-da-maquina.ts";
 import { podeAbrirTask, podeMandarParaTask } from "./trabalho.ts";
 import { daFaixaDaPessoa } from "./triagem.ts";
@@ -436,7 +436,9 @@ export function montarPlano(entrada: EntradaPlano): Omit<PlanoTurno, "tokenDeTur
   // mudar a tabela); o terminal e a pasta vão com o computador (rodam na máquina da dona).
   const doSlack = entrada.doSlack === true;
   const bloqueia = (r: RecursoDoTurno) => deOutraPessoa || (doSlack && !recursoLiberadoNoSlack(r));
-  const nativas = bloqueia("computador") ? [] : nativasDoTurno({ modo, confianca: entrada.confianca, pastasAutorizadas: entrada.pastasAutorizadas === true, terminal: entrada.terminal === true, harness: entrada.harness ?? null });
+  const nativasDoModo = deOutraPessoa ? [] : nativasDoTurno({ modo, confianca: entrada.confianca, pastasAutorizadas: entrada.pastasAutorizadas === true, terminal: entrada.terminal === true, harness: entrada.harness ?? null });
+  // No Slack sem o computador, ficam só as nativas da web (a busca que o harness já teria neste turno).
+  const nativas = bloqueia("computador") ? nativasDoModo.filter((n) => doSlack && NATIVAS_DA_WEB_NO_SLACK.includes(n)) : nativasDoModo;
   // definido em 2026-10-12 (ADR-099, parte 2): esperar_comando entra onde o bot espera com tempo (os modos do me_chame_as)
   // E tem terminal — o comando roda pelas regras do Bash dele, na máquina e na pasta do turno. Sem terminal (Codex, sala,
   // ligação), não há onde rodar: fica o me_chame_as.
@@ -457,7 +459,9 @@ export function montarPlano(entrada: EntradaPlano): Omit<PlanoTurno, "tokenDeTur
     // histórico. Aceito na revisão 5: o turno da conversa com responder_pedido mantém — a pessoa está ali e responde ela.
     .filter((n) => !aPedidoDeOutroBot(entrada.turno) || !FERRAMENTAS_DO_HISTORICO.includes(n))
     .filter((n) => !(deOutraPessoa || (doSlack && !recursoLiberadoNoSlack("cofre"))) || !FORA_DO_PEDIDO_DE_OUTRA_PESSOA.includes(n))
-    .concat(frente ? [FERRAMENTA_DA_FRENTE] : [])
+    // ADR-200 (D8): no Slack, só a lista fechada do perfil (o histórico e a administração da dona ficam de fora).
+    .filter((n) => !doSlack || FERRAMENTAS_DO_NOD_NO_SLACK.includes(n))
+    .concat(frente && !doSlack ? [FERRAMENTA_DA_FRENTE] : [])
     .map(ferramentaNod)
     // Estudo chat x quadro (decisão 3, 03/11): o gerir_quadro vai no kit do contexto (kit-quadro.ts).
     .map((f) => (f.nome === "gerir_quadro" ? { ...f, schema: SCHEMA_DO_KIT[kitQuadro] } : f));
