@@ -103,6 +103,9 @@ CREATE TABLE slack_eventos (
   em timestamptz NOT NULL DEFAULT clock_timestamp(),
   desfecho text NOT NULL,
   turno_id uuid,
+  -- Quem escreveu, só no pedido de liberação (o cartão C2 da dona mostra quem pediu).
+  quem text,
+  CONSTRAINT slack_eventos_quem CHECK (quem IS NULL OR quem ~ '^[A-Z0-9]{2,40}$'),
   CONSTRAINT slack_eventos_desfecho CHECK (desfecho IN ('rodou', 'ignorado', 'fila_cheia', 'pedir_liberacao', 'canal_fora', 'desconectado')),
   CONSTRAINT slack_eventos_id CHECK (char_length(event_id) BETWEEN 1 AND 100)
 );

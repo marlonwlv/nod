@@ -163,8 +163,9 @@ describeIntegracao("rota pública de eventos do Slack (ADR-200)", () => {
       await esperar();
       expect(slack.postadas).toMatchObject([{ canal: "C1", threadTs: "100.1", texto: TEXTO_PEDI_LIBERACAO }]);
       expect(await m.repos.slack.threadsDoApp(m.appId)).toEqual([]);
-      const [ev] = await trx<{ desfecho: string }[]>`select desfecho from slack_eventos where app_id = ${m.appId} and event_id = 'Ev9'`;
-      expect(ev?.desfecho).toBe("pedir_liberacao");
+      const [ev] = await trx<{ desfecho: string; quem: string | null }[]>`select desfecho, quem from slack_eventos where app_id = ${m.appId} and event_id = 'Ev9'`;
+      expect(ev).toEqual({ desfecho: "pedir_liberacao", quem: "UDANIEL" });
+      expect(await m.repos.slack.pedidosDeLiberacao(m.appId)).toEqual([expect.objectContaining({ slackUserId: "UDANIEL" })]);
     });
   });
 

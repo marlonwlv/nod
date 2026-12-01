@@ -100,7 +100,7 @@ export const receberEventoSlack: CasoDeUso<EntradaEventoSlack, SaidaEventoSlack>
   if (r.exigeThreadConhecida && !(await deps.repos.slack.thread(app.id, r.canal, r.chaveThread))) return { data: IGNORADO };
 
   const tipo = acesso.tipo === "pode" ? "turno" : "pedir_liberacao";
-  await deps.repos.slack.mudarDesfechoDoEvento(app.id, corpo.event_id, tipo === "turno" ? "rodou" : "pedir_liberacao", null);
+  await deps.repos.slack.mudarDesfechoDoEvento(app.id, corpo.event_id, tipo === "turno" ? "rodou" : "pedir_liberacao", null, tipo === "turno" ? null : r.quem);
   await deps.repos.slack.podarEventos(app.id, agora);
   return { data: { status: 200, codigo: "aceito", trabalho: { tipo, appId: app.id, agenteId: app.agenteId, eventId: corpo.event_id, teamId: app.teamId, roteamento: r } } };
 };

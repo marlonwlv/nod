@@ -88,12 +88,15 @@ export type VistaSlack = {
   canais: CanalSlack[];
   pessoas: PessoaSlack[];
   conversas: number;
+  /** C2: quem pediu para falar e ainda não foi liberado (vazio quando o time inteiro já fala). */
+  pedidos: { slackUserId: string; em: number }[];
 };
 
 export const verSlackDoBot: CasoDeUso<{ agenteId: string; modo: ModoServidor }, VistaSlack> = async (deps, input) => {
   const agente = await agenteVisivel(deps.repos, input.agenteId);
   const app = agente.ownerId === deps.escopo.pessoaId ? await deps.repos.slack.appVivoDoAgente(agente.id) : null;
   const [canais, pessoas, threads] = app ? await Promise.all([deps.repos.slack.canais(app.id), deps.repos.slack.pessoas(app.id), deps.repos.slack.threadsDoApp(app.id)]) : [[], [], []];
+  const pedidos = app && app.quemFala !== "time" ? await deps.repos.slack.pedidosDeLiberacao(app.id) : [];
   const pedido = app?.pedidoAdminEm ? new Date(app.pedidoAdminEm).toLocaleDateString("pt-BR", { timeZone: deps.fusoPadrao ?? "America/Sao_Paulo" }) : undefined;
   return {
     data: {
@@ -104,6 +107,7 @@ export const verSlackDoBot: CasoDeUso<{ agenteId: string; modo: ModoServidor }, 
       canais,
       pessoas,
       conversas: threads.length,
+      pedidos,
     },
   };
 };

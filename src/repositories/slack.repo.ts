@@ -226,12 +226,22 @@ export function slackRepo(conn: Conn, escopo: Escopo) {
       return r.count === 1;
     },
 
-    async mudarDesfechoDoEvento(appId: string, eventId: string, desfecho: DesfechoEventoSlack, turnoId: string | null): Promise<void> {
-      await conn`update slack_eventos set desfecho = ${desfecho}, turno_id = ${turnoId}
+    async mudarDesfechoDoEvento(appId: string, eventId: string, desfecho: DesfechoEventoSlack, turnoId: string | null, quem: string | null = null): Promise<void> {
+      await conn`update slack_eventos set desfecho = ${desfecho}, turno_id = ${turnoId}, quem = ${quem}
         where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and app_id = ${appId} and event_id = ${eventId}`;
     },
 
     /** A janela do dedupe: os eventos das últimas 72 h. O Slack reenvia por minutos, então a sobra é larga. */
+    /** C2: quem pediu para falar e ainda não foi liberado (dos eventos guardados, 72 h), do mais recente ao mais antigo. */
+    async pedidosDeLiberacao(appId: string): Promise<{ slackUserId: string; em: number }[]> {
+      const rows = await conn<{ quem: string; em: Date }[]>`
+        select e.quem, max(e.em) as em from slack_eventos e
+        where e.tenant_id = ${escopo.tenantId} and e.owner_id = ${escopo.pessoaId} and e.app_id = ${appId}
+          and e.desfecho = 'pedir_liberacao' and e.quem is not null
+          and not exists (select 1 from slack_pessoas p where p.tenant_id = e.tenant_id and p.app_id = e.app_id and p.slack_user_id = e.quem)
+        group by e.quem order by max(e.em) desc limit 20`;
+      return rows.map((r) => ({ slackUserId: r.quem, em: r.em.getTime() }));
+    },
     async podarEventos(appId: string, agora: number): Promise<number> {
       const r = await conn`delete from slack_eventos
         where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and app_id = ${appId} and em < ${data(agora - RETENCAO_EVENTOS_MS)}`;

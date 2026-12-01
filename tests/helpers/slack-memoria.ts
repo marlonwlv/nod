@@ -14,7 +14,7 @@ type Banco = {
   canais: (CanalSlack & Dono & { appId: string })[];
   pessoas: (PessoaSlack & Dono & { appId: string })[];
   threads: (ThreadSlack & Dono)[];
-  eventos: (Dono & { appId: string; eventId: string; desfecho: DesfechoEventoSlack; em: number; turnoId: string | null })[];
+  eventos: (Dono & { appId: string; eventId: string; desfecho: DesfechoEventoSlack; em: number; turnoId: string | null; quem?: string | null })[];
 };
 
 const BANCOS = new WeakMap<object, Banco>();
@@ -114,9 +114,18 @@ export function slackEmMemoria(b: object, escopo: Escopo): Repos["slack"] {
       banco.eventos.push({ ...dono, appId, eventId, desfecho, em: agora, turnoId });
       return true;
     },
-    async mudarDesfechoDoEvento(appId, eventId, desfecho, turnoId) {
+    async mudarDesfechoDoEvento(appId, eventId, desfecho, turnoId, quem = null) {
       const e = daDona(banco.eventos).find((x) => x.appId === appId && x.eventId === eventId);
-      if (e) Object.assign(e, { desfecho, turnoId });
+      if (e) Object.assign(e, { desfecho, turnoId, quem });
+    },
+    async pedidosDeLiberacao(appId) {
+      const liberadas = new Set(daDona(banco.pessoas).filter((p) => p.appId === appId).map((p) => p.slackUserId));
+      const ultimo = new Map<string, number>();
+      for (const e of daDona(banco.eventos)) {
+        if (e.appId !== appId || e.desfecho !== "pedir_liberacao" || !e.quem || liberadas.has(e.quem)) continue;
+        ultimo.set(e.quem, Math.max(ultimo.get(e.quem) ?? 0, e.em));
+      }
+      return [...ultimo].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([slackUserId, em]) => ({ slackUserId, em }));
     },
     async podarEventos(appId, agora) {
       const antes = banco.eventos.length;

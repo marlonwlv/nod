@@ -238,9 +238,18 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
       metodo: "GET",
       padrao: /^\/slack\/bots\/(?<id>[^/]+)$/,
       async handler(ctx) {
-        const r = await executar(deps, ctx.escopo, verSlackDoBot, { agenteId: bot(ctx), modo: deps.modo });
+        const agenteId = bot(ctx);
+        const { vista, token } = await executar(deps, ctx.escopo, async (d) => {
+          const v = (await verSlackDoBot(d, { agenteId, modo: deps.modo })).data;
+          const t = v.pedidos.length > 0 && v.app?.estado === "conectado" ? await botToken(cofre(ctx.escopo, d), deps.chaves, agenteId) : null;
+          return { data: { vista: v, token: t } };
+        }, undefined);
+        // Os nomes de quem pediu vêm do Slack na hora (não guardamos nome de quem não foi liberado); falhou, fica o id.
+        const pedidos = await Promise.all(vista.pedidos.slice(0, 10).map(async (p) => ({
+          ...p, nome: token ? await deps.cliente.nomeDoUsuario(token, p.slackUserId).catch(() => p.slackUserId) : p.slackUserId,
+        })));
         ctx.res.setHeader("cache-control", "no-store");
-        ctx.json(200, { ...r, ligado: deps.ligadoPara(ctx.escopo), app: r.app });
+        ctx.json(200, { ...vista, pedidos, ligado: deps.ligadoPara(ctx.escopo) });
       },
     },
     {

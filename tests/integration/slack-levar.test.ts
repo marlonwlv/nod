@@ -128,6 +128,13 @@ describeIntegracao("Levar ao Slack (ADR-200)", () => {
       const l = await levar(trx);
       const state = new URL(l.url).searchParams.get("state") ?? "";
       await retorno(`code=abc&state=${encodeURIComponent(state)}`, l.cookie);
+      // Daniel escreveu sem ter acesso (so_eu): vira um pedido com o nome que o Slack dá; liberado, some da lista.
+      const repos0 = criarRepos(trx, MARLON);
+      await repos0.slack.registrarEvento(l.slackAppId, "EvP", "ignorado", Date.now());
+      await repos0.slack.mudarDesfechoDoEvento(l.slackAppId, "EvP", "pedir_liberacao", null, "UDANIEL");
+      slack.usuarios.set("UDANIEL", "Daniel");
+      const antes = (await (await srv.chamar(l.s, "GET", `/slack/bots/${l.agenteId}`)).json()) as { pedidos: { slackUserId: string; nome: string }[] };
+      expect(antes.pedidos).toEqual([expect.objectContaining({ slackUserId: "UDANIEL", nome: "Daniel" })]);
       const acesso = await srv.chamar(l.s, "PATCH", `/slack/bots/${l.agenteId}/acesso`, { quemFala: "escolhidas", ondeFala: "alguns_canais", canais: [{ canalId: "C1", nome: "#produto" }] });
       expect(acesso.status).toBe(200);
       expect((await srv.chamar(l.s, "PATCH", `/slack/bots/${l.agenteId}/acesso`, { quemFala: "todo_mundo" })).status).toBe(400);
@@ -138,6 +145,8 @@ describeIntegracao("Levar ao Slack (ADR-200)", () => {
       expect(app).toMatchObject({ quemFala: "escolhidas", ondeFala: "alguns_canais", modoResposta: "seguir_thread" });
       expect(await repos.slack.canais(l.slackAppId)).toEqual([expect.objectContaining({ canalId: "C1", nome: "produto" })]);
       expect(await repos.slack.pessoas(l.slackAppId)).toEqual([expect.objectContaining({ slackUserId: "UDANIEL" })]);
+      const depois = (await (await srv.chamar(l.s, "GET", `/slack/bots/${l.agenteId}`)).json()) as { pedidos: unknown[] };
+      expect(depois.pedidos).toEqual([]);
       const appIdSlack = app?.appId ?? "";
       const rem = (await (await srv.chamar(l.s, "DELETE", `/slack/bots/${l.agenteId}`)).json()) as { ids: { apagadoNoSlack: string } };
       expect(rem.ids.apagadoNoSlack).toBe("sim");
