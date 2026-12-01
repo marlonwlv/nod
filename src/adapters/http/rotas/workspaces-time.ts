@@ -92,8 +92,12 @@ export function rotasWorkspacesDaConta(d: DepsRotasWorkspaces): Rota[] {
       await comMotivo(ctx, () => fn(ctx, q, typeof corpo === "object" && corpo !== null && !Array.isArray(corpo) ? (corpo as Record<string, unknown>) : {}));
     },
   });
-  /** Responde trocando a sessão deste aparelho (e, se veio, a lista das outras contas). */
-  const comSessao = (ctx: CtxPublico, r: { sessao: SessaoNova; trocaApp: string | null }, extra: Record<string, unknown>, outras?: Guardada[]) => {
+  /**
+   * Responde trocando a sessão deste aparelho (e, se veio, a lista das outras contas). O serviço revogou a sessão de antes
+   * no banco; a guarda esquece o cache dela aqui, senão o cookie de antes valeria até CACHE_MS depois (QA do PR #427).
+   */
+  const comSessao = (ctx: CtxPublico, q: Quem, r: { sessao: SessaoNova; trocaApp: string | null }, extra: Record<string, unknown>, outras?: Guardada[]) => {
+    if (q.escopo) d.guarda.esquecer?.(q.escopo);
     ctx.res.setHeader("set-cookie", outras ? [cookie(r.sessao), cabecalhoOutras(outras, d.segredo, d.seguro)] : cookie(r.sessao));
     ctx.json(200, { ...extra, trocaApp: r.trocaApp });
   };
@@ -129,7 +133,7 @@ export function rotasWorkspacesDaConta(d: DepsRotasWorkspaces): Rota[] {
     }),
     rota("POST", "/workspaces/criar", async (ctx, q, b) => {
       const r = await d.servico.criar(q, { nome: b.nome, endereco: b.endereco });
-      comSessao(ctx, r, { tenantId: r.tenantId, nome: r.nome, endereco: r.endereco });
+      comSessao(ctx, q, r, { tenantId: r.tenantId, nome: r.nome, endereco: r.endereco });
     }),
     /**
      * Trocar de workspace. `conta` (o e-mail) aponta uma das outras contas do navegador: a sessão dela vira a desta aba
@@ -140,7 +144,7 @@ export function rotasWorkspacesDaConta(d: DepsRotasWorkspaces): Rota[] {
       const atualEmail = q.escopo ? await d.emailDaSessao(q.escopo) : null;
       if (!alvoEmail || alvoEmail === atualEmail) {
         const r = await d.servico.trocar(q, { tenantId: b.tenantId });
-        return comSessao(ctx, r, { tenantId: r.tenantId });
+        return comSessao(ctx, q, r, { tenantId: r.tenantId });
       }
       const lista = lerOutras(ctx.req, d.segredo);
       const g = lista.find((x) => x.e === alvoEmail);
@@ -156,7 +160,7 @@ export function rotasWorkspacesDaConta(d: DepsRotasWorkspaces): Rota[] {
         resto.unshift({ tn: q.escopo.tenantId, p: q.escopo.pessoaId, s: sid, e: atualEmail });
         await d.guarda.revogar(q.escopo, q.sid);
       }
-      comSessao(ctx, r, { tenantId: r.tenantId }, resto);
+      comSessao(ctx, q, r, { tenantId: r.tenantId }, resto);
     }),
     /**
      * Adicionar conta (255 J1): a conta desta aba fica guardada numa sessão NOVA (o login da outra revoga só a de agora),
@@ -194,7 +198,7 @@ export function rotasWorkspacesDaConta(d: DepsRotasWorkspaces): Rota[] {
         }
         await d.guarda.revogar(q.escopo, q.sid);
       }
-      comSessao(ctx, r, { ok: true }, resto);
+      comSessao(ctx, q, r, { ok: true }, resto);
     }),
     /** Sair de uma conta guardada (255 J3) ou de todas as guardadas; a desta aba sai pelo "Sair" de sempre. */
     rota("POST", "/workspaces/sair-da-conta", async (ctx, _q, b) => {
@@ -208,11 +212,11 @@ export function rotasWorkspacesDaConta(d: DepsRotasWorkspaces): Rota[] {
     }),
     rota("POST", "/workspaces/sair", async (ctx, q, b) => {
       const r = await d.servico.sair(q, { sucessor: b.sucessor });
-      comSessao(ctx, r, { bots: r.bots });
+      comSessao(ctx, q, r, { bots: r.bots });
     }),
     rota("POST", "/workspaces/excluir", async (ctx, q, b) => {
       const r = await d.servico.excluir(q, { confirmacao: b.confirmacao });
-      comSessao(ctx, r, { ok: true });
+      comSessao(ctx, q, r, { ok: true });
     }),
     // ------------------------------------------------------------------------------------------ convite
     rota("GET", "/convite", async (ctx) => {
@@ -221,7 +225,7 @@ export function rotasWorkspacesDaConta(d: DepsRotasWorkspaces): Rota[] {
     }),
     rota("POST", "/convite/aceitar", async (ctx, q, b) => {
       const r = await d.servico.aceitar(q, { token: b.token, conviteId: b.conviteId });
-      comSessao(ctx, r, { tenantId: r.tenantId, workspace: r.workspace, novo: r.novo });
+      comSessao(ctx, q, r, { tenantId: r.tenantId, workspace: r.workspace, novo: r.novo });
     }),
     rota("POST", "/convite/recusar", async (ctx, q, b) => ctx.json(200, await d.servico.recusar(q, { conviteId: b.conviteId }))),
     rota("POST", "/convite/pedir-outro", async (ctx, _q, b) => ctx.json(200, await d.servico.pedirOutro(b.token))),

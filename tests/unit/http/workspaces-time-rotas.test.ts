@@ -149,6 +149,45 @@ describe("rotas do workspace (ADA-252)", () => {
     expect(trocas.map((q) => q.escopo)).toEqual([b, a]);
   });
 
+  // Regression: QA do PR #427 (2026-12-01) — a guarda de verdade guarda o "viva" por 3 s (CACHE_MS); a troca revogava a
+  // sessão de antes no banco sem esquecer o cache, e o cookie de antes seguia valendo até 3 s depois de trocar ou criar.
+  it("QA: trocar ou criar workspace derruba na hora a sessão de antes, mesmo com ela no cache da guarda", async () => {
+    const a = e();
+    const base = guardaFalsa();
+    const cache = new Map<string, boolean>();
+    const guarda: GuardaSessao & { vivas: Set<string> } = {
+      ...base,
+      async conferir(x, sid) {
+        const k = `${x.tenantId}:${x.pessoaId}:${sid}`;
+        if (!cache.has(k)) cache.set(k, await base.conferir(x, sid));
+        return cache.get(k)!;
+      },
+      async revogar(x, sid) { cache.delete(`${x.tenantId}:${x.pessoaId}:${sid}`); return base.revogar(x, sid); },
+      esquecer(x) { for (const k of [...cache.keys()]) if (k.startsWith(`${x.tenantId}:${x.pessoaId}:`)) cache.delete(k); },
+    };
+    // O serviço revoga a sessão de antes no banco (trocarSessao), sem passar pela guarda.
+    const trocarNoBanco = (q: Quem, tenantId: string) => {
+      base.vivas.delete(q.sid!);
+      const sid = randomUUID();
+      base.vivas.add(sid);
+      return { tenantId, sessao: { escopo: { tenantId, pessoaId: randomUUID() }, sid }, trocaApp: null };
+    };
+    const servico: Partial<ServicoWorkspaces> = {
+      async seletor(q: Quem) { if (!q.escopo) throw new ErroDeDominio("nao_permitido", { cause: "sem sessão" }); return { contas: [], podeAdicionarConta: true }; },
+      async trocar(q: Quem, x: { tenantId: unknown }) { return trocarNoBanco(q, String(x.tenantId)); },
+      async criar(q: Quem) { return { ...trocarNoBanco(q, randomUUID()), nome: "Leapy", endereco: "leapy" }; },
+    };
+    const { url } = await subir(servico, new Map([[a.pessoaId, "a@empresa.com"]]), guarda);
+    for (const [caminho, corpo] of [["trocar", { tenantId: randomUUID() }], ["criar", { nome: "Leapy" }]] as const) {
+      const sid = await guarda.criar(a, "web", "x");
+      const antes = { cookie: cookieDe(a, sid) };
+      expect((await fetch(`${url}/api/conta/workspaces`, { headers: antes })).status).toBe(200);
+      const r = await fetch(`${url}/api/conta/workspaces/${caminho}`, { method: "POST", headers: { ...antes, "content-type": "application/json" }, body: JSON.stringify(corpo) });
+      expect(r.status).toBe(200);
+      expect((await fetch(`${url}/api/conta/workspaces`, { headers: antes })).status).toBe(403);
+    }
+  });
+
   it("cookie das outras contas adulterado é ignorado", async () => {
     const a = e();
     const { url, guarda } = await subir({}, new Map([[a.pessoaId, "a@empresa.com"]]));
