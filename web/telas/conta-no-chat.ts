@@ -65,7 +65,7 @@ export type Etapa =
   /** ADA-242: o Google dentro do app, esperando a volta pelo loopback (sem "Já terminei": o app sabe quando acaba). */
   | { tipo: "google-app-esperando" }
   /** NOD-505: a pessoa já está numa conta e o chat pediu "entrar": a conta atual, Trocar de conta e Sair, sem formulário. */
-  | { tipo: "logado" };
+  | { tipo: "logado"; sair?: boolean };
 
 /** NOD-505: a linha em que o cartão vira (`ok` = deu certo; `recusado` = fechado, recusado ou não deu). */
 export type LinhaConta = { texto: string; tipo: "ok" | "recusado" };
@@ -294,11 +294,22 @@ function htmlDaEtapa(e: Etapa, v: { ocupado: boolean; google: boolean; agora: nu
       );
     case "logado": {
       // NOD-505: quem já está numa conta nunca vê o formulário vazio. A nota aponta o caminho da conta de um app.
+      // Gil (01/12): quem cai aqui quase sempre queria conectar um app, então nada fica em destaque (Trocar de conta é o
+      // secundário, Sair e Fechar em texto) e Sair confirma no próprio cartão: ele derruba a sessão e o cartão apareceu
+      // sem a pessoa pedir.
+      if (e.sair) {
+        return cartao(
+          v.email ? `Sair da conta ${v.email}?` : "Sair da conta?",
+          `<p class="cc-texto">Este navegador sai da conta e volta para a tela de entrar. Seus bots e rotinas continuam como estão.</p>
+          <div class="cc-acoes">${bt("conta-sair-confirmar", o ? "Saindo…" : "Sair", { classe: "danger", ocupado: o })}${bt("conta-sair-voltar", "Cancelar", { classe: "cc-link", ocupado: o })}</div>`,
+          "Sair da conta",
+        );
+      }
       const titulo = v.email ? `Você já está na sua conta como ${v.email}` : "Você já está na sua conta do nod";
       return cartao(
         titulo,
         `<p class="cc-texto">Para conectar outra conta de um app, como o Gmail, use o cartão de Conectar do app.</p>
-        <div class="cc-acoes">${bt("conta-trocar", "Trocar de conta", { classe: "pri", ocupado: o })}${bt("conta-sair", "Sair", { ocupado: o })}${bt("conta-fechar", "Agora não", { classe: "cc-link", ocupado: o })}</div>`,
+        <div class="cc-acoes">${bt("conta-trocar", "Trocar de conta", { ocupado: o })}${bt("conta-sair", "Sair", { classe: "cc-link", ocupado: o })}${bt("conta-fechar", "Fechar", { classe: "cc-link", ocupado: o })}</div>`,
         v.email ? `Conta no nod: ${v.email}` : "Conta no nod",
       );
     }
@@ -452,7 +463,9 @@ const ETAPAS_PELO_CHAT: Record<EtapaPeloChat, true> = { inicio: true, entrar: tr
 export function emRepouso(e: Etapa | null): boolean {
   if (e === null) return true;
   switch (e.tipo) {
-    case "inicio": case "parear-pronto": case "logado": return true;
+    case "inicio": case "parear-pronto": return true;
+    // A confirmação de sair aberta não se troca nem recolhe sozinha (a pessoa está decidindo).
+    case "logado": return !e.sair;
     case "sessoes": return !e.confirmar;
     case "recuperar": return e.enviadoPara !== null;
     case "senha": return e.salva !== null;
@@ -610,8 +623,11 @@ export function criarContaNoChat(deps: DepsConta) {
     "conta-ir": (el) => { pollParar(); void etapaInicial(el.dataset.etapa ?? "inicio").then(irPara); },
     // NOD-505: o cartão logado. Trocar abre o formulário de entrar (entrar noutra conta troca a sessão); Sair é o do menu.
     "conta-trocar": () => { pollParar(); irPara({ tipo: "entrar", erro: null }); },
-    "conta-sair": () => trabalhar(async () => {
-      if (!deps.sair) return resolver("Saia pelo menu da conta, no canto de baixo da barra lateral.", "recusado");
+    "conta-sair": () => { if (etapa?.tipo === "logado") irPara({ tipo: "logado", sair: true }); },
+    "conta-sair-voltar": () => { if (etapa?.tipo === "logado") irPara({ tipo: "logado" }); },
+    "conta-sair-confirmar": () => trabalhar(async () => {
+      if (etapa?.tipo !== "logado" || !etapa.sair) return;
+      if (!deps.sair) return resolver("Para sair, abra Configurações, na seção Conta.", "recusado");
       try { await deps.sair(); } catch (e) { resolver(fraseDoErro(e), "recusado"); }
     }),
     "conta-fechar": () => {

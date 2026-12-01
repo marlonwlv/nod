@@ -662,15 +662,18 @@ describe("NOD-505: cartão logado, molde e recolher", () => {
     { tipo: "email", erro: null }, { tipo: "google-app-esperando" }, { tipo: "logado" },
   ];
 
-  it("logado com e-mail: diz a conta, oferece Trocar de conta (verbo), Sair e Agora não, e nenhum campo", () => {
+  it("logado com e-mail: diz a conta, oferece Trocar de conta (secundário), Sair e Fechar em texto, e nenhum campo", () => {
     const h = htmlEtapa({ tipo: "logado" }, { ...vista, email: "marlon@gamefik.com" });
     expect(h).toContain("Você já está na sua conta como marlon@gamefik.com");
     expect(h).not.toContain("<input");
     expect(h).not.toContain("<form");
     const acoes = [...h.matchAll(/data-act="(conta-[a-z-]+)"/g)].map((m) => m[1]);
     expect(acoes).toEqual(["conta-fechar", "conta-trocar", "conta-sair", "conta-fechar"]);
-    expect(h).toMatch(/class="cp-sim" data-act="conta-trocar">Trocar de conta/);
-    expect(h).toMatch(/class="cp-nao cc-link" data-act="conta-fechar">Agora não/);
+    // Gil (01/12): nada em destaque, porque quem cai aqui quase sempre queria conectar um app.
+    expect(h).not.toContain("cp-sim");
+    expect(h).toMatch(/class="cp-sec" data-act="conta-trocar">Trocar de conta/);
+    expect(h).toMatch(/class="cp-nao cc-link" data-act="conta-sair">Sair/);
+    expect(h).toMatch(/class="cp-nao cc-link" data-act="conta-fechar">Fechar/);
     expect(h).toContain("conectar outra conta de um app");
   });
 
@@ -742,7 +745,7 @@ describe("NOD-505: cartão logado, molde e recolher", () => {
     expect(c.etapa()).toEqual({ tipo: "entrar", erro: null });
   });
 
-  it("Trocar de conta abre o formulário de entrar e pede o foco; Sair chama o sair do menu", async () => {
+  it("Trocar de conta abre o formulário de entrar e pede o foco; Sair confirma no cartão antes de chamar o sair do menu", async () => {
     const focar = vi.fn();
     const sair = vi.fn(async () => undefined);
     const { c } = montar({}, { emailDaConta: () => "m@x.y", focar, sair });
@@ -750,21 +753,46 @@ describe("NOD-505: cartão logado, molde e recolher", () => {
     await c.acoes["conta-trocar"]!(el());
     expect(c.etapa()).toEqual({ tipo: "entrar", erro: null });
     expect(focar).toHaveBeenCalledTimes(1);
+    // O formulário que a pessoa abriu não é trocado por outro pedido do chat; fechado, o logado volta.
+    expect(await c.abrirPeloChat("logado", "conv-nod")).toBe(false);
+    await c.acoes["conta-fechar"]!(el());
     await c.abrirPeloChat("logado", "conv-nod");
     await c.acoes["conta-sair"]!(el());
+    expect(sair).not.toHaveBeenCalled();
+    expect(c.etapa()).toEqual({ tipo: "logado", sair: true });
+    const conf = c.blocoNaConversa("conv-nod");
+    expect(conf).toContain("Sair da conta m@x.y?");
+    expect(conf).toMatch(/class="cp-sim cp-perigo" data-act="conta-sair-confirmar">Sair/);
+    expect(conf).not.toContain("bots param");
+    // Cancelar volta ao logado sem sair; a confirmação aberta não recolhe quando a conversa segue.
+    await c.acoes["conta-sair-voltar"]!(el());
+    expect(c.etapa()).toEqual({ tipo: "logado" });
+    await c.acoes["conta-sair"]!(el());
+    expect(c.conversaSeguiu("conv-nod")).toBe(false);
+    await c.acoes["conta-sair-confirmar"]!(el());
     expect(sair).toHaveBeenCalledTimes(1);
+  });
+
+  it("confirmar sair fora da confirmação não faz nada (clique velho)", async () => {
+    const sair = vi.fn(async () => undefined);
+    const { c } = montar({}, { emailDaConta: () => "m@x.y", sair });
+    await c.abrirPeloChat("logado", "conv-nod");
+    await c.acoes["conta-sair-confirmar"]!(el());
+    expect(sair).not.toHaveBeenCalled();
   });
 
   it("Sair que falha vira linha com o motivo, sem prender o cartão em Conferindo", async () => {
     const { c, bloco } = montar({}, { emailDaConta: () => "m@x.y", sair: async () => { throw new ErroApi(503, "x", "falha"); } });
     await c.abrirPeloChat("logado", "conv-nod");
     await c.acoes["conta-sair"]!(el());
+    await c.acoes["conta-sair-confirmar"]!(el());
     expect(c.etapa()).toBeNull();
     expect(bloco()).toContain("Não deu para falar com o nod agora");
   });
 
   it("logado está em repouso: outro pedido do chat pode trocá-lo", () => {
     expect(emRepouso({ tipo: "logado" })).toBe(true);
+    expect(emRepouso({ tipo: "logado", sair: true })).toBe(false);
   });
 
   it("recolhe quando a conversa segue: o cartão intocado vira linha; só na conversa dele", async () => {
