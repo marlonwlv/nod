@@ -105,7 +105,14 @@ import type { ConversaComCursor } from "../src/contracts/estado-vivo.ts";
 import { armazemIndexedDb } from "./lib/cache-conversas-idb.ts";
 import { agenteDaTela, bibliotecaAberta, conversaAbertaTemNotaDeContas, conversaDaTela, estadoInicial, acoesAoMudarConexao, invalidacoesAoRetomar, sempreRelevante, invalidacoesDaTela, mudouNaTela, reduzir, secaoAberta, secaoDoPedido, type Acao, type Estado, type FalaPendente, type Invalidacao, type NivelGaveta, type PedidoSecao, type PerfilCelular, type SecaoEspaco, type Tela } from "./estado/reducer.ts";
 import { mascararDormindo, RetryDoAcordar, type PassosDoRetry } from "./lib/retry-computador.ts";
-import { contaApi, criarApi, minhaContaApi, ErroApi, observarRede, sessao as sessaoApi, type Api } from "./lib/api.ts";
+import { contaApi, criarApi, minhaContaApi, ErroApi, observarRede, sessao as sessaoApi, workspaceAtualApi, workspacesApi, type Api } from "./lib/api.ts";
+import { criarWorkspaces, workspaceAtual, temPonto as temPontoNoWorkspace } from "./lib/workspaces.ts";
+import { criarSeletorNaTela } from "./lib/seletor-workspace-na-tela.ts";
+import { criarTelaPessoas } from "./lib/pessoas-workspace.ts";
+import { renderPessoas, renderWorkspace } from "./telas/config-pessoas.ts";
+import { htmlTopoDoWorkspace, htmlVoltarParaContas } from "./telas/seletor-workspace.ts";
+import { lerSituacaoDosConvites } from "./telas/aviso-workspace.ts";
+import { abrirPaginaDoConvite, conviteGuardado, guardarConvite, tokenDoCaminho } from "./lib/convite-na-tela.ts";
 import { reagirACota } from "./lib/cota-provisorio.ts";
 import { resolverProvaNoNavegador } from "./lib/prova-trabalho.ts";
 import { abreProvisorio, CHAVE_EQUIPE, decidirPareamento, criarContaNoChat, equipeNoApp, FOCO_DO_CARTAO, fraseDoErro as fraseDoErroDeConta, linkDaEquipe, saidaParaConta, type PassoPareamento } from "./telas/conta-no-chat.ts";
@@ -469,8 +476,12 @@ function extrasDoDs(): { balaoCor: boolean; sons: ReturnType<typeof lerSons>; bu
 }
 /** O que as Configurações ganharam na frente nova: o visual (ADR-167), Aprovações (ADR-166) e o Mac (ADR-173). Num só
  * extra para o render() de Seu espaço caber na guarda da NOD-370. */
-function extrasDasConfiguracoes(): ReturnType<typeof extrasDoDs> & { aprovacoes: () => string; cofre: () => string; mac: AjustesMac | null; permissoesSeuComputador: PermissoesDoMac | null; sobre: () => string } {
-  return { ...extrasDoDs(), aprovacoes: htmlAprovacoes, cofre: () => renderCofre(telaCofre.estado(), estado.agora || Date.now(), fusoLocal(), botsDoCofre()), mac: ajustesMac, permissoesSeuComputador, sobre: () => renderSobre(atualizacaoNaWeb.tela(), atualizacaoNaWeb.temPonte(), Date.now()) };
+function extrasDasConfiguracoes(): ReturnType<typeof extrasDoDs> & { aprovacoes: () => string; cofre: () => string; mac: AjustesMac | null; permissoesSeuComputador: PermissoesDoMac | null; sobre: () => string; workspaceTime: { workspace: () => string; pessoas: () => string } | null } {
+  return {
+    ...extrasDoDs(), aprovacoes: htmlAprovacoes, cofre: () => renderCofre(telaCofre.estado(), estado.agora || Date.now(), fusoLocal(), botsDoCofre()), mac: ajustesMac, permissoesSeuComputador, sobre: () => renderSobre(atualizacaoNaWeb.tela(), atualizacaoNaWeb.temPonte(), Date.now()),
+    // ADA-252: Workspace e Pessoas, só com a flag e fora do Pessoal.
+    workspaceTime: temSecoesDoWorkspace() ? { workspace: () => renderWorkspace(telaPessoas.estado()), pessoas: () => renderPessoas(telaPessoas.estado(), Date.now()) } : null,
+  };
 }
 /** ADR-167: o termo da busca das Configurações; fechar as Configurações ou escolher um achado o limpa. */
 let termoAjustes = "";
@@ -962,6 +973,10 @@ let entrada: {
   redefinir?: { token: string; erro: string | null; vencido: boolean; ocupado: boolean } | null;
   /** #81: a tela "Já usa o nod?" da primeira visita na web, antes do espaço provisório. */
   primeiro?: { ocupado: boolean; erro: string | null } | null;
+  /** ADA-252 (255 J1-2): as contas que este navegador guarda (Adicionar conta): "Voltar para <e-mail>". */
+  guardadas?: string[];
+  /** A volta para uma conta guardada em voo, ou o erro dela. */
+  voltando?: { conta: string | null; erro: string | null };
 } = { modo: null, recusado: false };
 /** Login e criação do espaço mudam o mesmo cookie; nunca podem correr em paralelo nesta aba. */
 const travaDaSessao = criarTravaDeSessao();
@@ -2027,7 +2042,7 @@ function desenharModalDoMarketplace(): void {
  */
 /** O app não conseguiu trocar a chave de máquina: não recarrega com a conta nova na tela e o executor na antiga. */
 const FALHA_TROCA_APP = "O app não conseguiu trocar de conta. Feche e abra o nod para tentar de novo.";
-let contas: { google: boolean; bootstrap: boolean; minhaConta?: boolean; onboardingTexto?: boolean } | null = null;
+let contas: { google: boolean; bootstrap: boolean; minhaConta?: boolean; workspaces?: boolean; onboardingTexto?: boolean } | null = null;
 /** NOD-406: o servidor entra pelo Google (modo "google" de /api/sessao/modo); lido junto com `contas`. */
 let loginGoogle = false;
 let contaAtual: EstadoContaDto | null = null;
@@ -2087,6 +2102,88 @@ const telaMinhaConta = criarMinhaConta({
   agendar: (fn, ms) => { const id = window.setInterval(fn, ms); return () => window.clearInterval(id); },
   focar: (seletor) => document.querySelector<HTMLElement>(seletor.split(",").map((x) => `#espaco ${x.trim()}`).join(", "))?.focus(),
 });
+/**
+ * ADA-252 (ADR-200): o workspace do time — o nome no topo da barra, o seletor, a troca, o convite e Configurações ›
+ * Workspace e Pessoas. Tudo só com a flag (`contas.workspaces` do modo da sessão); desligada, a web fica como antes.
+ */
+const workspacesLigados = (): boolean => contas?.workspaces === true;
+/** Depois de trocar a sessão (trocar, criar, entrar, sair, excluir): o app troca a chave; a web recarrega no `/`. */
+async function depoisDaTrocaDeWorkspace(trocaApp: string | null): Promise<boolean> {
+  if (trocaApp && window.nodDesktop?.trocarConta) return window.nodDesktop.trocarConta(trocaApp).catch(() => false);
+  window.location.assign("/");
+  return true;
+}
+const agendarWs = (fn: () => void, ms: number): (() => void) => { const id = window.setTimeout(fn, ms); return () => window.clearTimeout(id); };
+const workspaces = criarWorkspaces({
+  api: () => workspacesApi,
+  aoMudar: () => { render(); seletorDeWorkspace.redesenhar(); },
+  depoisDaTroca: depoisDaTrocaDeWorkspace,
+  avisar: (texto) => { mostrarAvisoDesfazer({ texto }); },
+  agendar: agendarWs,
+  irParaEntrar: () => window.location.replace("/?saiu=1"),
+  agora: () => Date.now(),
+});
+const seletorDeWorkspace = criarSeletorNaTela({
+  doc: document,
+  ws: workspaces,
+  celular: () => celular.ativo(),
+  agora: () => Date.now(),
+  abrirSecao: (secao, convidar) => {
+    abrirEspaco(secao);
+    if (convidar) requestAnimationFrame(() => document.querySelector<HTMLInputElement>("#espaco #wsp-emails")?.focus());
+  },
+  conferirEndereco: (nome, endereco) => workspacesApi.endereco(nome, endereco),
+  criar: (nome, endereco) => workspacesApi.criar(nome, endereco),
+  depoisDaTroca: depoisDaTrocaDeWorkspace,
+  agendar: agendarWs,
+});
+const telaPessoas = criarTelaPessoas({
+  api: () => (estado.sessao ? workspaceAtualApi(estado.sessao.tenantId) : null),
+  render: () => render(),
+  sair: (sucessor) => workspacesApi.sair(sucessor),
+  excluir: (confirmacao) => workspacesApi.excluir(confirmacao),
+  conferirEndereco: (nome, endereco) => workspacesApi.endereco(nome, endereco),
+  depoisDaTroca: depoisDaTrocaDeWorkspace,
+  copiar: (texto) => navigator.clipboard?.writeText(texto) ?? Promise.reject(new Error("sem área de transferência")),
+  mudouNome: () => void workspaces.ler(),
+  campoDeEmails: (valor) => { const c = document.querySelector<HTMLInputElement>("#espaco #wsp-emails"); if (c) c.value = valor; },
+  agendar: agendarWs,
+});
+/** O workspace aberto não é o Pessoal: as seções Workspace e Pessoas existem. */
+function temSecoesDoWorkspace(): boolean {
+  if (!workspacesLigados()) return false;
+  const atual = workspaceAtual(workspaces.estado().seletor);
+  return atual ? !atual.pessoal : telaPessoas.estado().dados ? !telaPessoas.estado().dados!.pessoal : false;
+}
+/** ADA-252 (Paper 00/05, 13, 15, 21): o nome do workspace no topo da barra, com o ponto âmbar; nada antes de a lista chegar. */
+function htmlDoTopoDoWorkspace(): string {
+  if (!workspacesLigados()) return "";
+  const nome = workspaces.nomeNoTopo();
+  if (!nome) return "";
+  const e = workspaces.estado();
+  return htmlTopoDoWorkspace({ nome, ponto: temPontoNoWorkspace(e.seletor, Date.now()), aberto: seletorDeWorkspace.aberto(), trocando: !!e.trocando });
+}
+/** ADA-252 (Paper 251 J2/J5): o link do convite guardado no boot segue depois da sessão. */
+function seguirConviteGuardado(): void {
+  if (!workspacesLigados()) return;
+  let armazem: Storage;
+  try { armazem = window.localStorage; } catch { return; }
+  const g = conviteGuardado(armazem);
+  if (!g) return;
+  const sessao = contaAtual?.conta || contaAtual?.legado ? "conta" : "provisoria";
+  abrirPaginaDoConvite({
+    doc: document,
+    armazem,
+    token: g.token,
+    sessao,
+    automatico: g.viaLogin,
+    api: workspacesApi,
+    depoisDaTroca: depoisDaTrocaDeWorkspace,
+    entrarNaConta: () => void telaConta.abrir("inicio", true),
+    adicionarConta: () => void workspaces.adicionarConta(),
+  });
+}
+
 /** A fala única do lembrete (opção 2 do Gil): na conversa do Nod, uma vez por instalação, depois da primeira rotina. */
 function blocoDoLembrete(conversaId: string): string | null {
   if (conversaDoNod()?.conversaId !== conversaId) return null;
@@ -3616,6 +3713,7 @@ function renderSidebar(estado: Estado): string {
     const erroFrota = frotaFalhou ? '<p class="inicio-aviso" role="status">Não deu para carregar seus bots · <button type="button" class="inicio-link" data-act="tentar-frota">Tentar de novo</button></p>' : "";
     return `<div class="inicio-topo">
       <button class="me me-topo${falhaMotor ? " me-falha" : ""}" data-act="menu-conta" aria-haspopup="menu" aria-expanded="${estado.espaco ? "true" : "false"}" aria-label="Menu da conta: ${esc(situacaoMotor)}${avisoUso ? ` · ${esc(avisoUso.resumo)}` : ""}"><span class="av-me">eu</span>${avisoUso ? '<span class="me-ponto" aria-hidden="true"></span>' : ""}</button>
+      ${htmlDoTopoDoWorkspace()}
       ${renderTituloCompacto(abaDoInicio)}
       <span class="inicio-topo-acoes">${renderIconeTrabalhos(estado)}<button class="create-trigger" data-act="novo-bot-dialogo" data-segurar="segurar-mais" aria-label="Novo bot (segure para criar na hora)">${MAIS}</button></span>
     </div>
@@ -3645,7 +3743,7 @@ function renderSidebar(estado: Estado): string {
   const quem = quemEsta();
   const nomeRodape = quem?.nome ?? quem?.email ?? "";
   const html = `<div class="search-wrap">
-      <div class="sh">${nodDiscreto}<button type="button" class="icone-topo barra-alternar" data-act="alternar-barra" aria-label="${barraAtual.compacta ? "Abrir a barra" : "Recolher a barra"}" aria-keyshortcuts="Meta+B" title="Barra só com avatares (⌘B)">${IC_BARRA}</button><button class="icone-topo icone-flutua" data-act="abrir-busca" aria-label="Buscar bots, conversas, ajustes e ações" aria-keyshortcuts="Meta+K Control+K" title="Buscar (⌘K)">${IC_LUPA}</button><span class="create-actions"><button class="create-trigger icone-flutua" data-act="novo-bot-dialogo" data-segurar="segurar-mais" aria-label="Novo bot (segure para criar na hora)" aria-keyshortcuts="${ATALHO_NOVO_BOT.aria} Shift+Enter Shift+Space" title="Novo bot (${ATALHO_NOVO_BOT.texto}) · segure para criar na hora"><span class="segurar-liquido" aria-hidden="true"><span class="sl-tinta"><span class="sl-onda"></span></span></span>${IC_MAIS}</button></span></div>
+      <div class="sh">${htmlDoTopoDoWorkspace()}${nodDiscreto}<button type="button" class="icone-topo barra-alternar" data-act="alternar-barra" aria-label="${barraAtual.compacta ? "Abrir a barra" : "Recolher a barra"}" aria-keyshortcuts="Meta+B" title="Barra só com avatares (⌘B)">${IC_BARRA}</button><button class="icone-topo icone-flutua" data-act="abrir-busca" aria-label="Buscar bots, conversas, ajustes e ações" aria-keyshortcuts="Meta+K Control+K" title="Buscar (⌘K)">${IC_LUPA}</button><span class="create-actions"><button class="create-trigger icone-flutua" data-act="novo-bot-dialogo" data-segurar="segurar-mais" aria-label="Novo bot (segure para criar na hora)" aria-keyshortcuts="${ATALHO_NOVO_BOT.aria} Shift+Enter Shift+Space" title="Novo bot (${ATALHO_NOVO_BOT.texto}) · segure para criar na hora"><span class="segurar-liquido" aria-hidden="true"><span class="sl-tinta"><span class="sl-onda"></span></span></span>${IC_MAIS}</button></span></div>
       <label class="search"${buscando ? "" : " hidden"}><span>⌕</span><input id="busca-bots" placeholder="Buscar agentes…" aria-label="Buscar agentes" autocomplete="off" /><kbd>esc</kbd></label>
     </div>
     ${renderIncidentes(estado)}
@@ -4188,7 +4286,7 @@ function partesDaTimeline(): PartesDaTimeline | null {
   // O chip de link do Slack diz "mensagem das HH:MM" no mesmo dia e "de DD/MM" depois: o dia é um extra.
   // Chat limpo (PR 7): o progresso das frentes na fala lê o ao vivo e o relógio, então não entra aqui — a fala leva só o
   // lugar dele, que `progressoNaTela` enche depois (web/telas/progresso-na-fala.ts); a fala não é regravada quando uma frente anda.
-  const historico = lembrar("timeline-historico", estado, [new Date().toDateString(), versaoDasFases(), versaoDasDecisoesDaBarra(), barraNaConversa, ehCelular(), versaoDosTextos()], (e) => {
+  const historico = lembrar("timeline-historico", estado, [new Date().toDateString(), versaoDasFases(), versaoDasDecisoesDaBarra(), barraNaConversa, ehCelular(), versaoDosTextos(), workspaces.versao()], (e) => {
     const conversa = conversaDaTela(e);
     return conversa ? blocosDoHistorico(conversa, e) : [];
   });
@@ -4845,7 +4943,9 @@ async function abrirDoMenuConta(qual: string): Promise<void> {
     }
     const url = linkEquipe(); if (url) window.location.assign(url); return;
   }
-  if (qual !== "sair") return telaConta.abrir(qual, true);
+  if (qual !== "sair" && qual !== "sair-todas") return telaConta.abrir(qual, true);
+  // ADA-252 (255): "Sair de todas as contas" tira antes as outras contas guardadas neste navegador; depois, o Sair de sempre.
+  if (qual === "sair-todas") await workspaces.sairDeTodas();
   await contaApi.sair().catch(() => undefined);
   // Quem sai cai na tela de entrada, não num espaço provisório novo; e este navegador esquece o verificador.
   try { window.localStorage.removeItem(CHAVE_VERIFICADOR); } catch { /* sem storage */ }
@@ -4875,14 +4975,16 @@ function renderEntrada(): string {
       erro: p.erro,
     });
   }
+  // ADA-252 (255 J1-2): depois de Adicionar conta, a primeira conta continua a um clique.
+  const voltar = htmlVoltarParaContas(entrada.guardadas ?? [], entrada.voltando);
   if (m.modo === "google") {
     // NOD-345: com contas, quem não é da equipe entra com o e-mail (o Google da equipe continua aqui).
-    return `<section class="tela entrar"><h1>nod</h1><p>Entre com a sua conta Google.</p>${doMac}${recusa}<a class="bt pri" href="${esc(sessaoApi.urlGoogle)}">Entrar com Google</a>${m.contas ? htmlEntradaConta() : ""}</section>`;
+    return `<section class="tela entrar"><h1>nod</h1>${voltar}<p>Entre com a sua conta Google.</p>${doMac}${recusa}<a class="bt pri" href="${esc(sessaoApi.urlGoogle)}">Entrar com Google</a>${m.contas ? htmlEntradaConta() : ""}</section>`;
   }
   const pessoas = m.pessoas.length
     ? m.pessoas.map((p, i) => botao("entrar", `Entrar como ${esc(p.nome)}`, { classe: i === 0 ? "pri" : undefined, dados: { pessoa: p.id } })).join(" ")
     : '<p class="mudo">Nenhuma pessoa no cadastro. Rode <code>npm run db:seed</code>.</p>';
-  return `<section class="tela entrar"><h1>nod</h1><p>Login de desenvolvimento (só nesta máquina): entre como uma pessoa do cadastro.</p>${pessoas}${m.contas ? htmlEntradaConta() : ""}</section>`;
+  return `<section class="tela entrar"><h1>nod</h1>${voltar}<p>Login de desenvolvimento (só nesta máquina): entre como uma pessoa do cadastro.</p>${pessoas}${m.contas ? htmlEntradaConta() : ""}</section>`;
 }
 
 /**
@@ -5055,7 +5157,7 @@ function prenderFocoNaGaveta(slug: string | null): void {
  * (digitar na busca filtra direto, no ouvinte de input).
  */
 function redesenharSidebar(): void {
-  const html = lembrar("sidebar", estado, [ambienteBanco, buscaAberta, termoBusca() !== "", naFrente(), deixarNaoLida, secoesRecolhidas, edicaoTime?.alvo ?? "", [...selecaoBots].join(","), celular.ativo(), celular.botsAbertos(), frotaFalhou, favoritosTodos, celular.ativo() ? new Date().toDateString() : "", barraNaTela().compacta, JSON.stringify(compartilhados), abaDoInicio, suaVezFalhou, quadrosDaAba.tipo === "pronto" ? quadrosDaAba.em : quadrosDaAba.tipo, botProvisorio ? `${botProvisorio.nome}:${botProvisorio.agenteId ?? ""}` : "", JSON.stringify(atualizacaoNaWeb.tela())], renderSidebar);
+  const html = lembrar("sidebar", estado, [ambienteBanco, buscaAberta, termoBusca() !== "", naFrente(), deixarNaoLida, secoesRecolhidas, edicaoTime?.alvo ?? "", [...selecaoBots].join(","), celular.ativo(), celular.botsAbertos(), frotaFalhou, favoritosTodos, celular.ativo() ? new Date().toDateString() : "", barraNaTela().compacta, JSON.stringify(compartilhados), workspaces.versao(), seletorDeWorkspace.aberto(), abaDoInicio, suaVezFalhou, quadrosDaAba.tipo === "pronto" ? quadrosDaAba.em : quadrosDaAba.tipo, botProvisorio ? `${botProvisorio.nome}:${botProvisorio.agenteId ?? ""}` : "", JSON.stringify(atualizacaoNaWeb.tela())], renderSidebar);
   // NOD-119/ADR-179: no celular a barra é a gaveta de sempre; o <html> só leva a largura no computador (virar o aparelho muda).
   pintarBarraAgora();
   if (!regiaoMudaria("sidebar", html)) return;
@@ -5347,6 +5449,14 @@ async function boot(): Promise<void> {
   // #84: o link do QR do pareamento (`/#parear=<6 números>`). O código sai da URL na hora (não fica no histórico) e espera
   // a sessão na sessionStorage da aba: a da pessoa, ou o espaço provisório da primeira visita do celular.
   if (guardarCodigoDoLink(window)) url.hash = "";
+  // ADA-252 (Paper 251): o link do convite (`/c/<token>`) espera a sessão (e o login, que recarrega) no localStorage; o
+  // caminho sai da URL na hora, para o token não ficar no histórico.
+  const tokenDoConvite = tokenDoCaminho(url.pathname);
+  if (tokenDoConvite) {
+    try { guardarConvite(window.localStorage, tokenDoConvite, false); } catch { /* sem storage: o link não segue */ }
+    url.pathname = "/";
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }
   // NOD-455: o link direto /quadros/:qid (no recarregar e no celular) abre o quadro compartilhado depois da sessão.
   const quadroNaUrl = quadroDaUrl(url.pathname);
   if (quadroNaUrl) { try { window.sessionStorage.setItem(CHAVE_QUADRO_LINK, quadroNaUrl); } catch { /* sem storage: o link não abre */ } }
@@ -5408,6 +5518,12 @@ async function boot(): Promise<void> {
       try {
         const modo = await sessaoApi.modo();
         entrada = { ...entrada, modo };
+        // ADA-252: sem sessão, o convite guardado espera o login e depois entra sozinho (Paper 251 J2); a tela de entrar
+        // oferece voltar para as contas que este navegador guarda (255 J1-2).
+        if (modo.contas?.workspaces) {
+          try { const g = conviteGuardado(window.localStorage); if (g) guardarConvite(window.localStorage, g.token, true); } catch { /* sem storage */ }
+          void workspacesApi.guardadas().then((r) => { if (r.contas.length) { entrada = { ...entrada, guardadas: r.contas }; render(); } }).catch(() => undefined);
+        }
         // NOD-345: com o espaço provisório ligado, a primeira visita chega à conversa sem cadastro: o verificador desta
         // instalação (localStorage) pede o espaço e volta ao mesmo espaço depois. Fora isso, a tela de entrada de antes.
         // No app, o espaço provisório vem pelo processo principal (com a chave de máquina); aqui seria um espaço só da
@@ -5528,6 +5644,19 @@ const LIMITE_PROVISORIO = "Muitos espaços novos foram abertos desta rede agora.
 
 /** NOD-345: com sessão, o que as contas dizem (o menu, o lembrete, o cartão que ficou aberto, a volta do Google). */
 async function lerContas(volta: string | null): Promise<void> {
+  await lerContasDaSessao(volta);
+  // ADA-252: com a flag, o seletor (o nome no topo) e o link do convite guardado no boot, que pede a conta já lida.
+  if (!workspacesLigados()) return;
+  lerSituacaoDosConvites((p) => {
+    const e = workspaces.estado();
+    const atual = workspaceAtual(e.seletor);
+    const jaEsta = (e.seletor?.contas.find((c) => c.atual)?.workspaces ?? []).some((w) => w.tenantId === p.tenantId);
+    return { resolvido: p.conviteId ? workspaces.resolvido(p.conviteId) : null, jaEsta, atual: atual?.tenantId === p.tenantId, ocupado: !!p.conviteId && e.ocupado === p.conviteId };
+  });
+  void workspaces.ler();
+  seguirConviteGuardado();
+}
+async function lerContasDaSessao(volta: string | null): Promise<void> {
   const modo = entrada.modo ?? (await sessaoApi.modo().catch(() => null));
   // ADA-245: o texto do onboarding (Computadores, remover deste computador); sem a flag, as telas de antes.
   dispatch({ tipo: "onboarding-texto", ligado: modo?.onboardingTexto === true });
@@ -8868,6 +8997,27 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   },
   // NOD-383: no celular, "Configurações" (a Geral do menu) abre a lista das seções; os outros itens abrem a seção direto.
   // Spec do item 2: Atalhos de teclado abre o diálogo de atalhos (o mesmo do ⌘/), não a Ajuda; Sobre o nod, o diálogo da versão.
+  // ADA-252: o nome do workspace no topo da barra abre o seletor; o cartão do convite no chat; a volta para uma conta guardada.
+  "ws-seletor": (el) => seletorDeWorkspace.abrir(el),
+  "ws-convite-entrar": (el) => workspaces.aceitar(el.dataset.convite ?? "", el.dataset.nome ?? ""),
+  "ws-convite-recusar": (el) => workspaces.recusar(el.dataset.convite ?? ""),
+  "ws-abrir": (el) => workspaces.trocar({ tenantId: el.dataset.tenant ?? "", conta: null, nome: el.dataset.nome ?? "" }),
+  "ws-voltar-conta": async (el) => {
+    const conta = el.dataset.conta ?? "";
+    if (!conta || entrada.voltando?.conta) return;
+    entrada = { ...entrada, voltando: { conta, erro: null } };
+    render();
+    try {
+      const r = await workspacesApi.voltar(conta);
+      if (await depoisDaTrocaDeWorkspace(r.trocaApp)) return;
+      entrada = { ...entrada, voltando: { conta: null, erro: FALHA_TROCA_APP } };
+    } catch {
+      entrada = { ...entrada, guardadas: (entrada.guardadas ?? []).filter((c) => c !== conta), voltando: { conta: null, erro: `A sessão de ${conta} expirou. Entre com ela de novo.` } };
+    }
+    render();
+  },
+  // ADA-252: Configurações › Workspace e Pessoas (web/lib/pessoas-workspace.ts).
+  ...telaPessoas.acoes,
   "menu-conta": (el) => abrirMenuConta(el, dadosMenuConta(), {
     secao: (s) => abrirEspaco(s, s === "geral" && celular.ativo()),
     conta: (qual) => void abrirDoMenuConta(qual),
@@ -10687,6 +10837,8 @@ const emitirChavePelaTela = umaPorVez(async (form: HTMLFormElement) => {
 });
 
 const FORMS: Record<string, (form: HTMLFormElement) => Promise<void>> = {
+  // ADA-252: convidar, renomear, mudar o endereço e excluir o workspace.
+  ...telaPessoas.forms,
   // NOD-94: o formulário do SSH e a senha do sudo (os valores já estão no controlador, pelo `input`).
   "instalar-ssh": () => agir(async () => { await instalarSsh.enviar(); focarNovo(); }),
   "ssh-sudo": () => agir(async () => { await instalarSsh.enviarSudo(); focarNovo(); }),
@@ -12850,6 +13002,8 @@ function escolherTema(valor: string | undefined): EscolhaTema {
 
 /** NOD-367: as trocas dos seletores das Configurações (`data-act-change`), com o valor escolhido. */
 const ACOES_CHANGE: Record<string, (valor: string, el: HTMLSelectElement) => Promise<void> | void> = {
+  // ADA-252: o papel de quem se convida, o papel de cada pessoa, a validade e o limite do link e quem fica com o workspace.
+  ...telaPessoas.change,
   // ADR-195 (Entrega 3, Paper C2): Sempre, Perguntar antes ou Tirar o acesso de um bot à chave aberta.
   "cofre-modo-acesso": (valor, el) => telaCofre.mudarAcesso(el.dataset.id ?? "", el.dataset.agente ?? "", valor === "sempre" || valor === "perguntar" ? valor : null),
   // Paper C3: trocar o app redesenha a ajuda e o nome da variável; o valor digitado volta ao campo (não passa por estado).
@@ -12969,6 +13123,7 @@ function abrirEspaco(pedido: PedidoSecao, lista = false): void {
   if (secao === "geral") void canalAvisos.reler();
   if (secao === "aprovacoes") telaAprovacoes.abrir();
   if (secao === "cofre") void telaCofre.abrir();
+  if ((secao === "workspace" || secao === "pessoas") && estado.espaco?.secao !== "workspace" && estado.espaco?.secao !== "pessoas") telaPessoas.abrir();
   const jaAberto = !!estado.espaco;
   if (secao === "conta" && contas?.minhaConta) telaMinhaConta.abrir();
   else if (estado.espaco?.secao === "conta" && contas?.minhaConta) telaMinhaConta.fechar();
@@ -13029,6 +13184,8 @@ function dadosMenuConta(): DadosMenuConta {
     // NOD-345: com contas no servidor, Sair por último (ou o convite, no espaço provisório).
     ...(contas && contaAtual ? { conta: { email: contaAtual.conta?.email ?? contaAtual.legado?.email ?? null, senha: contaAtual.conta?.senha ?? false, legado: !contaAtual.conta && !!contaAtual.legado } } : {}),
     equipe: contas ? (linkEquipe() ?? (equipeDoApp() ? "app" : null)) : null,
+    // ADA-252 (255): com os workspaces, as outras contas deste navegador também saem de uma vez.
+    sairDeTodas: workspacesLigados(),
   };
 }
 
@@ -13676,4 +13833,10 @@ document.addEventListener("keydown", (ev) => {
   ev.preventDefault();
   dispatch({ tipo: "lugar-navegador-aberto", chave: null });
   document.querySelector<HTMLElement>(`[data-act="nv-lugar-abrir"][data-chave="${CSS.escape(chave)}"]`)?.focus();
+});
+
+// ADA-252: o endereço do workspace confere enquanto a pessoa digita (Configurações › Workspace), sem redesenhar a cada tecla.
+document.addEventListener("input", (ev) => {
+  const el = ev.target;
+  if (el instanceof HTMLInputElement && el.hasAttribute("data-wsp-endereco")) telaPessoas.conferirEndereco(el.value);
 });

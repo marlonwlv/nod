@@ -1,0 +1,157 @@
+/* =====================================================================================
+   workspaces.css — ADA-252 (ADR-200): o workspace do time. O nome no topo da barra, o seletor (menu no computador,
+   folha no celular), Criar workspace, Configurações › Workspace e Pessoas, o convite no chat e a página do convite.
+   Só tokens (web/tokens.css); medidas do Paper do Gil (00-componentes, 249, 250, 251, 252, 254).
+   ===================================================================================== */
+
+/* ---- Topo da barra (Paper 00/05, 13, 15, 21): o nome, o ponto âmbar e o ⌄; o nome corta em 150 px. ---- */
+.ws-topo {
+  display: inline-flex; align-items: center; gap: 4px; flex: none; min-width: 0; height: 30px; margin: 0 auto 0 0; padding: 0 6px 0 8px;
+  border: 0; border-radius: var(--raio-8); background: none; color: var(--ink); font: inherit; font-size: var(--fs-corpo); cursor: default;
+}
+.ws-topo:hover, .ws-topo[aria-expanded="true"] { background: var(--hover); }
+.ws-topo:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ws-topo-nome { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-topo .ws-ic { flex: none; color: var(--ink-3); }
+.ws-ponto { flex: none; width: 6px; height: 6px; border-radius: var(--raio-full); background: var(--aguardando-ponto, var(--warning)); }
+/* Com o nome do workspace, o Nod discreto deixa de empurrar os botões: o nome é quem fica à esquerda. */
+#sidebar.sidebar .sh:has(> .ws-topo) > .nod-topo { margin-right: 0; }
+/* A barra só com avatares não tem lugar para o nome. */
+html[data-largura="recolhida"] #sidebar.sidebar .ws-topo { display: none; }
+
+/* ---- O seletor (Paper 00/06–09, 11, 22): 280, itens de 34, e-mail da conta em cinza. ---- */
+.bot-menu.ws-menu { width: 280px; box-sizing: border-box; padding: 6px; border-color: transparent; background: var(--surface-elevated); box-shadow: var(--sombra-menu, var(--shadow-pop)); color: var(--ink); }
+:root[data-theme="dark"] .bot-menu.ws-menu { border-color: var(--borda); box-shadow: none; }
+.ws-seletor { display: flex; flex-direction: column; gap: 2px; }
+/* foco-ok: o menu só recebe o foco pelo código (tabindex -1); o contorno fica nos itens */
+.ws-seletor:focus { outline: none; }
+.ws-seletor .ws-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; box-sizing: border-box; padding: 6px 8px;
+  border: 0; border-radius: var(--raio-8); background: none; color: var(--ink); font: inherit; font-size: var(--fs-corpo); text-align: left; cursor: default;
+}
+.ws-seletor .ws-item:hover, .ws-seletor .ws-item:focus-visible { background: var(--menu-realce, var(--hover)); outline: none; }
+.ws-seletor .ws-ic { flex: none; width: 16px; height: 16px; color: var(--icone-2, var(--ink-2)); }
+.ws-seletor .ws-item > span { width: auto; font-size: inherit; }
+.ws-seletor .ws-item-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-seletor .ws-item-fim { flex: none; color: var(--ink); }
+.ws-seletor .ws-pedidos { color: var(--aguardando, var(--warning)); }
+.ws-seletor .ws-workspace .ws-ic { color: var(--ink); }
+.ws-seletor .ws-expirada .ws-item-nome, .ws-seletor .ws-vazio .ws-item-nome { color: var(--ink-3); }
+.ws-conta { padding: 8px 8px 2px; color: var(--ink-3); font-size: var(--fs-corpo-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-sep { flex: none; height: 0; margin: 6px 8px; border: 0; border-top: 0.5px solid var(--separador-menu, var(--borda)); }
+.ws-nota { margin: 0; padding: 8px; color: var(--ink-3); font-size: var(--fs-corpo-2); }
+.ws-anel-mini { flex: none; width: 14px; height: 14px; box-sizing: border-box; border: 2px solid var(--chat-spinner-trilho, var(--borda)); border-top-color: var(--ink-2); border-radius: var(--raio-full); animation: ws-gira 800ms linear infinite; }
+
+/* A linha do convite (22): o ponto, "Convite para X" e, embaixo, Recusar (cinza) e Entrar. */
+.ws-convite { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; }
+.ws-convite-tit { display: flex; align-items: center; gap: 10px; font-size: var(--fs-corpo); }
+.ws-convite-tit .ws-ponto { width: 8px; height: 8px; margin: 0 4px; }
+.ws-convite-acoes { display: flex; gap: 4px; padding-left: 24px; }
+.ws-seletor .ws-convite-bt { width: auto; min-height: 28px; padding: 4px 8px; border: 0; border-radius: var(--raio-8); background: none; color: var(--ink); font: inherit; font-size: var(--fs-corpo-2); cursor: default; }
+.ws-seletor .ws-convite-bt:hover, .ws-seletor .ws-convite-bt:focus-visible { background: var(--menu-realce, var(--hover)); outline: none; }
+.ws-seletor .ws-recusar { color: var(--ink-3); }
+
+/* ---- A folha do celular (Paper 00/24, 25): o mesmo conteúdo, alvos de 44. ---- */
+.ws-folha .ws-seletor .ws-item { min-height: 44px; padding: 10px 8px; }
+.ws-folha .ws-seletor .ws-convite-bt { min-height: 44px; padding: 10px 12px; }
+.ws-folha .ws-criar-cab { display: none; }
+
+/* ---- O anel da troca (Paper 252 J1-3): no meio do palco, só depois de 80 ms. ---- */
+.ws-anel { position: fixed; inset: 0 0 0 var(--largura-barra, 0); z-index: 30; display: grid; place-items: center; pointer-events: none; }
+.ws-anel-giro { width: 28px; height: 28px; box-sizing: border-box; border: 2.5px solid var(--chat-spinner-trilho, var(--borda)); border-top-color: var(--ink-2); border-radius: var(--raio-full); animation: ws-gira 800ms linear infinite; }
+@keyframes ws-gira { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ws-anel-giro, .ws-anel-mini { animation-duration: 2400ms; } }
+
+/* ---- Criar workspace (Paper 249 J1-2..J1-5): diálogo de 480, cabeçalho e pé com divisória. ---- */
+.bot-dialogo.ws-criar-dialogo { width: min(480px, calc(100vw - 40px)); padding: 0; border-radius: var(--raio-16); }
+.ws-criar-cab { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 12px 22px; border-bottom: 1px solid var(--borda-sutil); }
+.ws-criar-cab h2 { margin: 0; font-size: var(--fs-corpo); font-weight: 600; }
+.ws-fechar { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--raio-full); background: none; color: var(--ink-2); cursor: default; }
+.ws-fechar:hover { background: var(--hover); }
+.ws-criar-corpo { display: flex; flex-direction: column; gap: 4px; padding: 18px 22px 8px; }
+.ws-campo { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-corpo-2); color: var(--ink-2); }
+.ws-campo + .ws-campo { margin-top: 12px; }
+.ws-criar .ws-campo input, .ws-endereco input {
+  display: block; box-sizing: border-box; width: 100%; margin: 0; padding: 10px 12px; border: 1px solid var(--campo-borda, var(--line-strong));
+  border-radius: var(--raio-10); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-corpo);
+}
+.ws-endereco { display: flex; align-items: center; box-sizing: border-box; width: 100%; padding: 0 0 0 12px; border: 1px solid var(--campo-borda, var(--line-strong)); border-radius: var(--raio-10); background: var(--surface); }
+.ws-endereco:focus-within { border-color: var(--campo-borda-foco, var(--focus-ring)); }
+.ws-endereco.ws-com-erro { border-color: var(--danger); }
+.ws-endereco .ws-prefixo { flex: none; color: var(--ink-3); font-size: var(--fs-corpo); }
+.ws-campo .ws-endereco input, .ws-endereco input { flex: 1; min-width: 0; padding-left: 0; border: 0; background: none; }
+.ws-endereco input:focus { outline: none; }
+.ws-erro-linha, .bot-dialogo p.ws-erro-linha { min-height: 18px; margin: 4px 0 0; color: var(--danger); font-size: var(--fs-corpo-2); line-height: 18px; }
+.ws-erro-linha:empty { visibility: hidden; }
+.ws-erro, .bot-dialogo p.ws-erro, .wsc-cartao p.ws-erro { margin: 8px 0 0; color: var(--danger); font-size: var(--fs-corpo-2); }
+.ws-criar-pe { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 22px 16px; border-top: 1px solid var(--borda-sutil); }
+
+/* ---- O convite no chat (Paper 251 J1-1): o balão do Nod e, embaixo, Recusar (texto) e Entrar no X (cinza). ---- */
+.ws-convite-msg { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: min(560px, 100%); }
+.ws-convite-balao { padding: 10px 16px; border-radius: var(--raio-20); background: var(--balao-bot, var(--surface-raised)); color: var(--balao-bot-tinta, var(--ink)); }
+.ws-convite-balao p { margin: 0; }
+.ws-convite-balao small { display: block; color: var(--ink-2); font-size: var(--fs-corpo-2); }
+.ws-convite-msg .ws-convite-acoes { display: flex; gap: 6px; padding: 0 4px; }
+.ws-aviso-linha { margin: 0; color: var(--ink-2); font-size: var(--fs-corpo-2); }
+.ws-link { padding: 0; border: 0; background: none; color: var(--link, var(--ink)); font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* ---- A página do convite (Paper 251 J4/J5, 23–29): o cartão no meio da tela. ---- */
+.wsc-pagina { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 20px; background: var(--surface-side); }
+.wsc-cartao { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(380px, 100%); box-sizing: border-box; padding: 36px 28px 28px; border: 1px solid var(--borda-sutil); border-radius: var(--raio-16); background: var(--surface-elevated); text-align: center; }
+.wsc-logo { display: grid; margin-bottom: 8px; }
+.wsc-cartao h1 { margin: 0; font-size: var(--fs-titulo-2); font-weight: 500; color: var(--ink); }
+.wsc-cartao p { margin: 0; color: var(--ink-2); line-height: 1.5; }
+.wsc-botoes { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; margin-top: 10px; }
+.wsc-botoes .bt { justify-content: center; }
+
+/* ---- Tela de entrar (255 J1-2): "Voltar para <e-mail>". ---- */
+.ws-voltar-contas { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: 12px 0; }
+
+/* ---- Configurações › Pessoas e Workspace (Paper 254 J1-1, 250 J1-2/J1-4/J2-1/J3-2) ---- */
+/* O × das Configurações fica no canto de cima: o Histórico não passa por baixo dele. */
+.wsp-cab { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-right: 44px; }
+.wsp-cab h2 { margin-bottom: 2px; }
+.wsp-cab-acoes { display: flex; gap: 8px; flex: none; }
+.wsp-aviso { margin: 8px 0; padding: 8px 12px; border-radius: var(--raio-10); background: var(--danger-soft); color: var(--danger); font-size: var(--fs-corpo-2); }
+.wsp-sem-dono { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0; padding: 10px 12px; border: 1px solid var(--warning-line); border-radius: var(--raio-12); background: var(--warning-soft); font-size: var(--fs-corpo-2); }
+.wsp-convidar { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; }
+.wsp-campo-emails { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 4px 4px 4px 14px; border: 1px solid var(--campo-borda, var(--line-strong)); border-radius: var(--raio-12); background: var(--surface); }
+.wsp-campo-emails:focus-within { border-color: var(--campo-borda-foco, var(--focus-ring)); }
+.wsp-campo-emails input { flex: 1; min-width: 0; padding: 8px 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-corpo); }
+.wsp-campo-emails input:focus { outline: none; }
+.wsp-papel-nota { margin: 0 0 8px 2px; color: var(--ink-3); font-size: var(--fs-legenda); }
+.wsp-resultados { margin: 0 0 12px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.wsp-resultados li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: var(--raio-8); background: var(--danger-soft); color: var(--ink-2); font-size: var(--fs-corpo-2); }
+.wsp-resultados b { color: var(--ink); font-weight: 500; }
+.wsp-av { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--raio-full); background: var(--surface-selected); color: var(--ink-2); font-size: var(--fs-legenda); font-weight: 600; }
+.wsp-av-convite { border: 1px dashed var(--borda-forte, var(--line-strong)); background: none; font-weight: 400; }
+.wsp-voce .lc-selo { padding: 0; background: none; color: var(--ink-3); font-family: var(--font-sans); font-weight: 400; }
+.wsp-novo { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: var(--raio-full); background: var(--signal); vertical-align: middle; }
+.wsp-pedido { color: var(--aguardando, var(--warning)); }
+.wsp-vencido .lc-txt small { color: var(--ink-3); }
+.wsp-cancelado .lc-txt b { color: var(--ink-3); text-decoration: line-through; }
+.wsp-papel { color: var(--ink-3); font-size: var(--fs-corpo-2); }
+.wsp-membro .lc-ctrl, .wsp-convite .lc-ctrl, .wsp-link .lc-ctrl { display: flex; align-items: center; gap: 6px; }
+.wsp-acoes-linha { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.wsp-confirma .lc-txt { display: flex; flex-direction: column; gap: 2px; }
+.wsp-link-form .lc-txt { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.wsp-link-escolhas { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--ink-2); font-size: var(--fs-corpo-2); }
+.wsp-link-url { margin: 4px 0 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-legenda); }
+.wsp-sucessor, .wsp-confirmacao { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; color: var(--ink-2); font-size: var(--fs-corpo-2); }
+.wsp-confirmacao input, .wsp-editar label > input { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--campo-borda, var(--line-strong)); border-radius: var(--raio-10); background: var(--surface); color: var(--ink); font: inherit; }
+.wsp-editar .lc-txt { flex: 1; }
+.wsp-editar label { display: flex; flex-direction: column; gap: 6px; }
+.wsp-historico ol { margin: 0; padding: 0; list-style: none; }
+.wsp-historico li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; font-size: var(--fs-corpo-2); color: var(--ink-2); }
+.wsp-historico time { flex: none; color: var(--ink-3); }
+.wsp-so-ler { margin: 8px 0; }
+.wsp-secao .bt.perigo { color: var(--danger); }
+:is(.wsp-secao, .ws-convite-msg, .wsc-botoes, .ws-criar-pe) .bt.fantasma { background: none; border-color: transparent; }
+
+/* ---- Celular (CONSULTA_CELULAR, web/lib/celular.ts): alvos de 44, o campo dos e-mails em coluna. ---- */
+@media (hover: none) and (pointer: coarse) and (max-width: 600px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
+  .ws-topo { height: 44px; padding: 0 10px; }
+  .ws-convite-msg .bt, .wsp-secao .bt, .wsc-botoes .bt, .ws-voltar-contas .bt { min-height: 44px; }
+  .wsp-convidar { flex-direction: column; align-items: stretch; }
+  .wsp-secao .lc-seletor { min-height: 44px; }
+}

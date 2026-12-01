@@ -84,6 +84,8 @@ export type DepsDePessoas = {
   copiar: (texto: string) => Promise<void>;
   /** O nome do workspace mudou: o topo da barra relê. */
   mudouNome: () => void;
+  /** O campo dos e-mails depois de convidar (o que não foi volta para editar): o valor vivo do campo, não o atributo. */
+  campoDeEmails?: (valor: string) => void;
   agendar: (fn: () => void, ms: number) => () => void;
 };
 
@@ -152,6 +154,7 @@ export function criarTelaPessoas(d: DepsDePessoas) {
       // O que precisa de correção (inválido ou não saiu) volta ao campo; o resto só fica dito na linha.
       const voltam = [...r.invalidos, ...naoForam.filter((x) => x.resultado === "nao_saiu").map((x) => x.email)];
       t = { ...t, enviando: false, resultados, novos: r.envios.filter((x) => x.resultado === "enviado").map((x) => x.email), campo: voltam.join(", ") };
+      d.campoDeEmails?.(t.campo);
       await carregar();
     } catch (e) {
       mudar({ enviando: false, aviso: fraseDoErroDoWorkspace(e, { entrada_invalida: "Confira os e-mails: no máximo 50 por vez." }) });
