@@ -40,6 +40,8 @@ import { identidadeDoEmail } from "../../domain/identidade-do-email.ts";
 import { encerrarLigacao } from "../../use-cases/ligacoes.ts";
 import { criarBatimentos, criarVerificacaoSaude, INTERVALOS_ATE_LACO_PARADO } from "./rotas/saude.ts";
 import { listen } from "./servidor.ts";
+import { criarTailscale, type AdaptadorTailnet } from "../rede/tailscale.ts";
+import { portaEfetivaDaPonte, type ControlePonte } from "./ponte-escuta.ts";
 import { recusasDasFlagsDeConta } from "./compor-contas.ts";
 import { recusasDoCofre } from "../cofre/chave-mestra.ts";
 import { iniciarCorAtiva, type CorAtiva } from "./cor-ativa.ts";
@@ -62,6 +64,14 @@ export type OpcoesBoot = {
   dbDono?: Db;
   porta?: number;
   host?: string;
+  /**
+   * Emenda de 2026-11-30 à ADR-092 (#418): a porta da escuta própria da ponte de máquina, no modo local. Ausente = o que
+   * `NOD_PONTE_PORTA` disser (vazia ou 0 = desligada, como antes). Dada, liga sempre — e `0` pede porta efêmera, como
+   * `porta`, que é como os testes a alcançam sem disputar número com outro processo.
+   */
+  pontePorta?: number;
+  /** NOD-418 (parte 3): só em teste — o tailscale falso que o boot consulta para resubir a ponte. Default: o binário da máquina. */
+  tailnet?: Pick<AdaptadorTailnet, "estado">;
   /** Intervalos dos laços (testes encurtam). */
   intervalos?: { orquestradorMs?: number; schedulerMs?: number; leaseMs?: number; expiracaoMs?: number; outboxMs?: number; ociosidadeMs?: number; navegadoresMs?: number; disjuntorMs?: number; prsDoQuadroMs?: number };
   listarPessoas?: () => Promise<{ tenantId: string; id: string }[]>;
@@ -132,6 +142,10 @@ export type ServidorNod = {
   registry: Registry;
   url: string;
   port: number;
+  /** Emenda de 2026-11-30 à ADR-092 (#418): a porta da escuta própria da ponte, ou `null` quando ela não subiu. */
+  pontePorta: number | null;
+  /** NOD-418 (parte 3): ligar e desligar a ponte com o nod em pé — o mesmo controle que as rotas de tailnet usam. */
+  ponte: ControlePonte;
   machineId: string;
   inventario: Inventario;
   /** NOD-218: pronto/drenando/ativa/cor e se os laços de fundo já foram ligados (a cor passiva não liga). */
@@ -249,6 +263,29 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
   });
   const url = `http://127.0.0.1:${srv.port}`;
   app.ligarUrlLocal(url);
+  // Emenda de 2026-11-30 à ADR-092 (#418): no modo local, a ponte de máquina também numa porta própria, com um conjunto
+  // de rotas restrito (ponte-escuta.ts). É o que deixa `tailscale serve` pôr a ponte na tailnet sem levar junto o diário
+  // e o login stub, que seguem só em 127.0.0.1. Falhar aqui (porta ocupada) não derruba o nod: a ponte é um extra.
+  const porEnv = Number(env.NOD_PONTE_PORTA ?? 0);
+  const pontePorta = o.pontePorta ?? (Number.isInteger(porEnv) && porEnv > 0 ? porEnv : null);
+  if (!app.compartilhado && pontePorta !== null && Number.isInteger(pontePorta) && pontePorta >= 0) {
+    try {
+      await app.ponteEscuta.ligar(pontePorta);
+    } catch (e) {
+      log("aviso", "ponte_escuta_falhou", { porta: pontePorta, erro: e instanceof Error ? e.message : String(e) });
+    }
+  } else if (!app.compartilhado) {
+    // NOD-418 (parte 3): sem NOD_PONTE_PORTA, quem lembra que a pessoa ligou isso é a configuração do `tailscale serve`,
+    // que sobrevive a reinício — não uma tabela nossa. Então o boot pergunta ao tailscale e, se o serve já aponta para a
+    // porta padrão da ponte, sobe a ponte nela de novo. Sem binário (o caso comum) a resposta sai na hora, sem processo.
+    const porta = portaEfetivaDaPonte(env.NOD_PONTE_PORTA);
+    try {
+      const tailnet = await (o.tailnet ?? criarTailscale()).estado(porta);
+      if (tailnet.tipo === "ligado") await app.ponteEscuta.ligar(porta);
+    } catch (e) {
+      log("aviso", "ponte_tailnet_falhou", { porta, erro: e instanceof Error ? e.message : String(e) });
+    }
+  }
   // NOD-267: o Docker só reinicia processo morto; travado, o processo do compartilhado se derruba (exit 1) e o
   // `unless-stopped` sobe outro. Liga logo depois do listen (revisão do PR): o registry, o inventário e o fechamento das
   // ligações abaixo vão ao banco, e um boot pendurado no pool esgotado também precisa reiniciar. O próprio boot é um
@@ -458,6 +495,11 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
     registry,
     url,
     port: srv.port,
+    // NOD-418 (parte 3): getter, e não valor: a ponte agora liga e desliga com o nod em pé (a tela da tailnet).
+    get pontePorta() {
+      return app.ponteEscuta.porta();
+    },
+    ponte: app.ponteEscuta,
     machineId,
     inventario,
     estado: () => ({ pronto, drenando, ativa: corAtiva.ativa(), cor: corAtiva.cor, lacosLigados }),
@@ -517,6 +559,7 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
       await app.fechar();
       await canaisVoz?.fechar();
       for (const r of Object.values(registry)) if (r?.estado === "pronto") await r.instance.dispose();
+      await app.ponteEscuta.desligar();
       await srv.close();
       if (!dbEmprestado) await db.end({ timeout: 2 });
       log("info", "nod_encerrado", { machine_id: machineId });
