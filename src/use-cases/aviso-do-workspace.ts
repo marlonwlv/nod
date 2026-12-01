@@ -15,7 +15,9 @@ export const avisarNoChatDoNod: CasoDeUso<{ texto: string; payload: PayloadWorks
   const r = await garantirNod(deps, {});
   const nod = r.data.nod;
   const autoria = autoriaAgente(nod.id, deps.escopo.pessoaId);
-  const m = await deps.repos.mensagens.criar({ conversaId: nod.conversaId, autoria, kind: "sistema", texto: input.texto, payload: input.payload, confianca: "confiavel" });
+  // ADR-026: o texto leva o nome do workspace e de quem convidou, escritos por OUTRA pessoa (qualquer conta cria um
+  // workspace e convida o e-mail de qualquer um). A marca é do conteúdo: o aviso entra não confiável no histórico do Nod.
+  const m = await deps.repos.mensagens.criar({ conversaId: nod.conversaId, autoria, kind: "sistema", texto: input.texto, payload: input.payload, confianca: "nao_confiavel" });
   const events: RuntimeEvent[] = [...(r.events ?? [])];
   if (m) events.push(evento(deps, "mensagem_criada", autoria, { mensagem_id: m.id, kind: "sistema" }, { conversaId: nod.conversaId }));
   return { data: { mensagemId: m?.id ?? null }, events };

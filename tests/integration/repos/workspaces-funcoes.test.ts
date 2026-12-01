@@ -259,4 +259,36 @@ describeIntegracao("workspaces: funções do dono (0189)", () => {
       expect(await tx`select 1 from nod_workspaces_do_dominio(${(await conta(tx, `zeca@${dom}`)).id})`).toHaveLength(0);
     });
   });
+
+  it("revisão: o domínio que o admin ligou NÃO abre o login de antes (nod_admitir_pessoa só lê as linhas do env)", async () => {
+    await desfeita(async (tx) => {
+      const dom = `empresa-${randomUUID().slice(0, 6)}.com.br`;
+      const dono = await conta(tx, `marlon@${dom}`);
+      const w = await criar(tx, dono.id);
+      const [l] = await tx<{ o_status: string }[]>`select * from nod_ligar_dominio(${w.o_tenant_id}, ${w.o_pessoa_id}, true)`;
+      expect(l?.o_status).toBe("ok");
+      // O Google de antes das contas (ADR-030, sem bilhete) com e-mail desse domínio: nenhuma pessoa nasce no workspace
+      // com e-mail, sem conta, sem evento e sem aviso ao dono. A entrada pelo domínio do admin é só nod_entrar_por_dominio.
+      expect(await tx`select * from nod_admitir_pessoa(${`intrusa@${dom}`}, 'Intrusa', 'IN')`).toHaveLength(0);
+      expect(await tx`select 1 from pessoas where tenant_id = ${w.o_tenant_id} and email is not null`).toHaveLength(0);
+    });
+  });
+
+  it("revisão: um domínio do admin por workspace; o segundo admin, de outro domínio, não liga outro e o desligar funciona", async () => {
+    await desfeita(async (tx) => {
+      const domA = `a-${randomUUID().slice(0, 6)}.com.br`;
+      const domB = `b-${randomUUID().slice(0, 6)}.com.br`;
+      const w = await criar(tx, (await conta(tx, `marlon@${domA}`)).id);
+      const bia = await conta(tx, `bia@${domB}`);
+      const t = await convidar(tx, w.o_tenant_id, w.o_pessoa_id, { tipo: "link", papel: "admin" });
+      const e = await aceitar(tx, t, bia.id, "Bia");
+      expect(e.o_status).toBe("ok");
+      const ligar = async (ator: string, l: boolean) =>
+        (await tx<{ o_status: string; o_dominio: string | null }[]>`select * from nod_ligar_dominio(${w.o_tenant_id}, ${ator}, ${l})`)[0]!;
+      expect(await ligar(w.o_pessoa_id, true)).toEqual({ o_status: "ok", o_dominio: domA });
+      expect((await ligar(e.o_pessoa_id!, true)).o_status).toBe("dominio_em_uso");
+      expect(await ligar(e.o_pessoa_id!, false)).toEqual({ o_status: "ok", o_dominio: domA });
+      expect(await tx`select 1 from nod_workspaces_do_dominio(${(await conta(tx, `zeca@${domA}`)).id})`).toHaveLength(0);
+    });
+  });
 });

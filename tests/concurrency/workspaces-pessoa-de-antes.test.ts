@@ -40,4 +40,30 @@ describeIntegracao("workspace do time: a pessoa do login de antes recebe o convi
       await dbDono`delete from tenants where id = ${t.tenantId}`;
     }
   });
+
+  it("revisão: a pessoa de antes sai do time e o dono de antes exclui o workspace (a conta nasce antes de desligar)", async () => {
+    const tenantId = crypto.randomUUID();
+    const rafa: Escopo = { tenantId, pessoaId: crypto.randomUUID() };
+    const bia: Escopo = { tenantId, pessoaId: crypto.randomUUID() };
+    await dbDono`insert into tenants (id, nome) values (${tenantId}, 'Time de antes')`;
+    // A primeira pessoa do tenant nasce dona (pessoas_viram_membros); a segunda, membro.
+    await dbDono`insert into pessoas (tenant_id, id, nome, iniciais, email) values (${tenantId}, ${rafa.pessoaId}, 'Rafa', 'RA', ${emailNovo()})`;
+    await dbDono`insert into pessoas (tenant_id, id, nome, iniciais, email) values (${tenantId}, ${bia.pessoaId}, 'Bia', 'BI', ${emailNovo()})`;
+    try {
+      await withRollback(MARLON, async (trx) => {
+        const m = mundoWs(trx);
+        const sessao = async (e: Escopo): Promise<Quem> => {
+          const [s] = await trx<{ id: string }[]>`insert into sessoes (tenant_id, pessoa_id, origem) values (${e.tenantId}, ${e.pessoaId}, 'web') returning id`;
+          return { escopo: e, sid: s!.id, ip: ip(), aparelho: "x" };
+        };
+        const saiu = await m.w.sair(await sessao(bia), {});
+        expect(saiu.sessao.escopo.tenantId).not.toBe(tenantId);
+        const r = await m.w.excluir(await sessao(rafa), { confirmacao: "Time de antes" });
+        expect(r.sessao.escopo.tenantId).not.toBe(tenantId);
+      });
+    } finally {
+      await dbDono`delete from pessoas where tenant_id = ${tenantId}`;
+      await dbDono`delete from tenants where id = ${tenantId}`;
+    }
+  });
 });

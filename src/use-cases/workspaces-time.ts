@@ -607,10 +607,15 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
         if (!dados || dados.excluido) throw naoEncontrado("workspace");
         if (dados.pessoal) throw estadoInvalido("pessoal");
         const nome = (await ws.nomeDaPessoa(trx, escopo))?.nome ?? "Você";
+        // A pessoa do login de antes (ADR-030, sem conta) ganha a conta ANTES de desligar: sem ela, não há Pessoal para
+        // onde levar os bots e a saída voltava inteira (revisão do PR #427).
+        await contaDe(trx, escopo);
+        // Só o dono passa a posse ao sair (a função ignora o sucessor dos outros): o aviso de posse sai só nesse caso.
+        const eraDono = (await ws.papelNoWorkspace(trx, escopo)) === "dono";
         const s = await ws.desligarMembro(trx, escopo, escopo.pessoaId, sucessor);
         if (s.status !== "ok") throw erroDoCodigo(s.status);
         if (!s.contaId) throw estadoInvalido("sem conta");
-        if (sucessor) avisos.push({ escopo: { tenantId: escopo.tenantId, pessoaId: sucessor }, texto: textoDaPosse({ workspace: dados.nome, quem: nome }), payload: { kind: "workspace", tipo: "posse", workspace: dados.nome, tenantId: escopo.tenantId } });
+        if (sucessor && eraDono) avisos.push({ escopo: { tenantId: escopo.tenantId, pessoaId: sucessor }, texto: textoDaPosse({ workspace: dados.nome, quem: nome }), payload: { kind: "workspace", tipo: "posse", workspace: dados.nome, tenantId: escopo.tenantId } });
         const levou = await levarEmbora(trx, escopo, s.contaId, nome);
         const pessoal = levou.pessoal!;
         avisos.push({ escopo: pessoal, texto: textoDeQuemSaiu({ workspace: dados.nome, removida: false, bots: levou.bots }), payload: { kind: "workspace", tipo: "saiu", workspace: dados.nome, tenantId: escopo.tenantId } });
@@ -652,6 +657,8 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
       const r = await d.transacao(async (trx) => {
         const dados = await ws.dadosDoWorkspace(trx, escopo.tenantId);
         if (!dados) throw naoEncontrado("workspace");
+        // O dono do login de antes (sem conta) ganha a conta antes: é para ela que ele volta (revisão do PR #427).
+        await contaDe(trx, escopo);
         const membros = await ws.membrosDoWorkspace(trx, escopo.tenantId);
         const eu = membros.find((m) => m.pessoaId === escopo.pessoaId);
         const x = await ws.excluirWorkspace(trx, escopo, confirmacao);
