@@ -8,6 +8,7 @@ import { preservandoCampo, reaplicarAviso } from "./gaveta-identidade.ts";
 import { regiao, regiaoMudaria } from "./regioes.ts";
 import { aoMudarOsCartoes, versaoDosCartoes } from "./computador-estados.ts";
 import { versaoDasHabilidades } from "./habilidades.ts";
+import { versaoDoSlack } from "./slack.ts";
 
 /**
  * Definido em 2026-10-12 (GFK-2027): texto não salvo fica no DOM; a Inteligência tem o rascunho no reducer e
@@ -48,7 +49,7 @@ export function atualizarGaveta(estado: Estado, gavetaSuja: string | null): void
   // NOD-326: a Biblioteca lê a lembrança da mídia (o que saiu da pasta, este Mac), que mora fora do estado.
   // NOD-382: no celular, o perfil do bot no estilo do iOS; o desktop segue com a gaveta de sempre.
   const celular = ehCelular();
-  const html = lembrar("detalhes", estado, [lembrancaDaMidia.sumiram.size, lembrancaDaMidia.esteMac, celular, versaoDosCartoes(), versaoDasHabilidades()], celular ? renderPerfilCelular : renderDetalhes);
+  const html = lembrar("detalhes", estado, [lembrancaDaMidia.sumiram.size, lembrancaDaMidia.esteMac, celular, versaoDosCartoes(), versaoDasHabilidades(), versaoDoSlack()], celular ? renderPerfilCelular : renderDetalhes);
   if (!regiaoMudaria("detalhes", html)) return;
   if (campo) {
     const seletor = `[data-campo="${CSS.escape(campo.dataset.campo ?? "")}"][data-id="${CSS.escape(campo.dataset.id ?? "")}"]`;

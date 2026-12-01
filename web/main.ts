@@ -63,6 +63,8 @@ import type { EscolhaLoginNavegador, FonteCofre, MudancaLugarNavegador, VistaNav
 import { lembrarFonteDoLogin, NOME_DA_FONTE } from "./lib/navegador-cartoes.ts";
 import { barraSoComAvatares, comArtigo } from "./lib/navegador-vista.ts";
 import { registrarHabilidades } from "./lib/habilidades.ts";
+import { lerRetornoDoSlack, limparRetornoDoSlack, registrarSlack, retornoComoConsulta, type JanelaSlack, type RetornoSlack } from "./lib/slack.ts";
+import type { CanalSlack, ModoResposta, OndeFala, QuemFala } from "../src/contracts/slack.ts";
 import type { TipoMemoria } from "../src/contracts/memoria.ts";
 import { criarIasDoMac } from "./lib/ias-do-mac.ts";
 import { instalarOrdemArrastavel } from "./lib/ordem-arrastavel.ts";
@@ -750,6 +752,38 @@ const habilidades = registrarHabilidades({
   avisar: (texto, desfazer) => { mostrarAvisoDesfazer({ texto, aoDesfazer: desfazer }); },
   aoErro: (e) => mostrarErro(e),
 });
+
+/**
+ * ADR-200 (ADA-318): Ajustes do bot › Slack (web/lib/slack.ts). A aba do consentimento do Slack é reservada no clique (fora
+ * do gesto o navegador bloqueia) e vai ao link quando o servidor responde; no app do Mac, o link abre no navegador.
+ */
+function reservarAbaDoSlack(): JanelaSlack | null {
+  const desk = (window as { nodDesktop?: { abrirNoNavegador?: (u: string) => void } }).nodDesktop;
+  if (desk) return { ir: (url) => { if (desk.abrirNoNavegador) desk.abrirNoNavegador(url); else window.open(url, "_blank", "noopener,noreferrer"); }, fechar: () => {} };
+  let aba: Window | null = null;
+  try {
+    aba = window.open("", "_blank");
+    // Ainda about:blank, da nossa origem: cortar o opener impede a página do Slack de navegar o nod.
+    if (aba) aba.opener = null;
+  } catch { aba = null; }
+  if (!aba) return null;
+  const reservada = aba;
+  return { ir: (url) => { reservada.location.href = url; }, fechar: () => { reservada.close(); } };
+}
+const slack = registrarSlack({
+  api: () => api,
+  render: () => render(),
+  avisar: (texto) => { mostrarAvisoDesfazer({ texto }); },
+  aoErro: (e) => mostrarErro(e),
+  abrirJanela: reservarAbaDoSlack,
+  confirmar: (o, fazer) => { pedirConfirmacao({ titulo: o.titulo, corpo: `<p>${esc(o.corpo)}</p>`, confirmar: o.confirmar, perigo: true, salvar: fazer }); },
+  nomeDoBot: (id) => botGerido(id)?.nome ?? null,
+});
+/** Os canais marcados na escolha (Onde › Alguns canais) do bot. */
+function canaisMarcadosNoSlack(agenteId: string): CanalSlack[] {
+  const secao = document.querySelector(`#detalhes .slk [data-act="slack-canais-salvar"][data-agente="${CSS.escape(agenteId)}"]`)?.closest(".slk-escolha");
+  return [...(secao?.querySelectorAll<HTMLInputElement>('input[name="slk-canal"]:checked') ?? [])].map((c) => ({ canalId: c.value, nome: c.dataset.nome ?? c.value, privado: c.dataset.privado === "true" }));
+}
 
 /** A vista que uma rota do navegador devolveu (login, código, guardar): entra no estado como a do REST. */
 function hidratarVistaDoNavegador(agenteId: string, vista: VistaNavegador): void {
@@ -5295,6 +5329,8 @@ function tirarVoltaDoBackoffice(): string | null {
 }
 const CAMINHO_TAREFAS = "/tarefas";
 const CHAVE_VOLTA_NUVEM = "nod-volta-nuvem";
+/** ADR-200: a volta do consentimento do Slack (`/?bot=<id>&slack=…`), guardada até a sessão existir. */
+const CHAVE_VOLTA_SLACK = "nod-volta-slack";
 async function boot(): Promise<void> {
   dispatch({ tipo: "tick", agora: Date.now() });
   let ticks = 0;
@@ -5366,6 +5402,12 @@ async function boot(): Promise<void> {
     url.searchParams.delete("nuvem");
     window.history.replaceState(null, "", url.pathname + url.search + url.hash);
   }
+  // ADR-200 (ADA-318): a volta do OAuth do Slack abre o bot com um aviso curto, depois do login.
+  const voltaDoSlack = lerRetornoDoSlack(url.searchParams);
+  if (limparRetornoDoSlack(url)) {
+    if (voltaDoSlack) { try { window.sessionStorage.setItem(CHAVE_VOLTA_SLACK, retornoComoConsulta(voltaDoSlack)); } catch { /* sem storage: sem o aviso */ } }
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }
   if (url.searchParams.get("entrar") === "recusado") {
     entrada = { ...entrada, recusado: true };
     marcarEquipe(false);
@@ -5398,6 +5440,7 @@ async function boot(): Promise<void> {
     await iniciarSessao(await sessaoApi.atual());
     abrirCodigoDeMaquinaGuardado();
     abrirVoltaDaNuvemGuardada();
+    void abrirVoltaDoSlackGuardada();
     void abrirTarefaGuardada(); abrirQuadroGuardado();
     await lerContas(voltaDaConta);
     await abrirParearGuardado();
@@ -9941,6 +9984,33 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   "nv-habilidade-ver": (el) => habilidades.alternar(el.dataset.agente ?? "", el.dataset.tarefa ?? ""),
   "nv-habilidade-apagar": (el) => habilidades.apagar(el.dataset.agente ?? "", el.dataset.tarefa ?? ""),
   "nv-habilidades-reler": (el) => void habilidades.reler(el.dataset.agente ?? ""),
+  // ADR-200 (ADA-318): Ajustes do bot › Slack. A escolha de canais e o cartão do token deixam a gaveta "suja" enquanto a
+  // pessoa mexe (o redesenho não apaga o que ela marcou); sair deles a limpa.
+  "slack-reler": (el) => void slack.reler(el.dataset.agente ?? ""),
+  "slack-levar": (el) => void slack.levar(el.dataset.agente ?? ""),
+  "slack-pedido-admin": (el) => void slack.pedirAoAdmin(el.dataset.agente ?? ""),
+  "slack-token-fechar": (el) => {
+    gavetaSuja = null;
+    slack.fecharToken(el.dataset.agente ?? "");
+    document.querySelector<HTMLElement>(`#detalhes .slk [data-act="slack-levar"][data-agente="${CSS.escape(el.dataset.agente ?? "")}"]`)?.focus();
+  },
+  "slack-canais-abrir": (el) => void slack.abrirCanais(el.dataset.agente ?? ""),
+  "slack-canais-cancelar": (el) => {
+    gavetaSuja = null;
+    slack.fecharCanais(el.dataset.agente ?? "");
+    document.querySelector<HTMLElement>(`#detalhes .slk [data-act="slack-canais-abrir"][data-agente="${CSS.escape(el.dataset.agente ?? "")}"]`)?.focus();
+  },
+  "slack-canais-salvar": (el) => {
+    const agenteId = el.dataset.agente ?? "";
+    const canais = canaisMarcadosNoSlack(agenteId);
+    gavetaSuja = null;
+    void slack.salvarCanais(agenteId, canais);
+  },
+  "slack-liberar": (el) => {
+    const agenteId = el.dataset.agente ?? "";
+    void slack.liberar(agenteId, el.dataset.para === "time" ? { para: "time" } : { para: "pessoa", slackUserId: el.dataset.usuario ?? "", nome: el.dataset.nome ?? "" });
+  },
+  "slack-remover": (el) => slack.remover(el.dataset.agente ?? ""),
   // ADR-190 (decisão 6): Configurações › Cofre › Logins de sites.
   "cofre-adicionar-login": () => { telaCofre.adicionando(true); requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.cofre-form input[name="site"]')?.focus()); },
   "cofre-cancelar-login": () => { for (const c of document.querySelectorAll<HTMLInputElement>('.cofre-form input')) c.value = ""; telaCofre.adicionando(false); document.querySelector<HTMLElement>('[data-act="cofre-menu-novo"]')?.focus(); },
@@ -10848,6 +10918,17 @@ const FORMS: Record<string, (form: HTMLFormElement) => Promise<void>> = {
     form.reset();
     dispatch({ tipo: "aviso-conexao", texto: "GitHub App da organização guardado. As rotinas de quem não conectou o próprio GitHub passam a usá-lo." });
   })),
+  // ADR-200 (ADA-318): o Refresh Token do Slack vai do campo direto ao POST (nunca ao estado, ao storage ou ao log); o campo
+  // é limpo na hora. Guardado, o "Levar ao Slack" sai de novo sozinho (a aba do consentimento é reservada no envio).
+  "slack-token": async (form) => {
+    const agenteId = form.dataset.agente ?? "";
+    const campo = form.querySelector<HTMLInputElement>('input[name="refreshToken"]');
+    const valor = campo?.value ?? "";
+    if (campo) campo.value = "";
+    gavetaSuja = null;
+    const ok = await slack.guardarToken(agenteId, valor);
+    if (!ok) requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`#detalhes [data-form="slack-token"][data-agente="${CSS.escape(agenteId)}"] input[name="refreshToken"]`)?.focus());
+  },
   // ADR-190 (L4): o código vai do campo privado do cartão direto para a página (POST navegador/codigo). Não passa por
   // estado, storage nem conversa; o campo é limpo assim que o servidor responde.
   "nv-codigo": async (form) => {
@@ -11661,6 +11742,8 @@ function aoVoltarParaFrente(): void {
 }
 window.addEventListener("focus", aoVoltarParaFrente);
 document.addEventListener("visibilitychange", aoVoltarParaFrente);
+// ADR-200: de volta à aba (o consentimento do Slack abre em outra), os bots que esperavam o Slack releem.
+document.addEventListener("visibilitychange", () => { if (!document.hidden) slack.voltouATela(); });
 // NOD-96: de volta à aba, o computador do bot relê na hora (escondida, a leitura para).
 document.addEventListener("visibilitychange", () => { if (!document.hidden && estado.computadorPessoa) void lerComputadorAgora(); });
 // ADR-094: voltar ao app (celular desbloqueado, aba à frente, janela em foco, rede de volta) só reabre o stream se ele
@@ -12685,6 +12768,25 @@ async function abrirTarefaGuardada(): Promise<void> {
     else mostrarErro(e);
   }
 }
+/**
+ * ADR-200 (ADA-318): a volta do Slack guardada no boot. Com a flag ligada, abre Ajustes do bot (esperando a lista de bots
+ * chegar) e mostra o aviso ("Elis está no Slack", "Instalação cancelada", "O Slack recusou…"); desligada, nada.
+ */
+async function abrirVoltaDoSlackGuardada(): Promise<void> {
+  let volta: RetornoSlack | null = null;
+  try {
+    const guardada = window.sessionStorage.getItem(CHAVE_VOLTA_SLACK);
+    window.sessionStorage.removeItem(CHAVE_VOLTA_SLACK);
+    volta = guardada ? lerRetornoDoSlack(new URLSearchParams(guardada)) : null;
+  } catch { volta = null; }
+  if (!volta || !estado.sessao || !api) return;
+  const agenteId = volta.agenteId;
+  const bot = agenteId ? await botDoLink(() => botGerido(agenteId), () => !!estado.frota, (ms) => new Promise((ok) => window.setTimeout(ok, ms))) : null;
+  const texto = await slack.retorno(bot ? volta : { ...volta, agenteId: null });
+  if (!texto) return;
+  if (bot) abrirNivel(bot.id, { tipo: "ajustes" });
+  mostrarAvisoDesfazer({ texto });
+}
 /** ADR-121 (NOD-92): a volta do Google guardada no boot abre Máquinas com o aviso (a conta é relida até o preparo acabar). */
 function abrirVoltaDaNuvemGuardada(): void {
   let volta: string | null = null;
@@ -12886,6 +12988,10 @@ const ACOES_CHANGE: Record<string, (valor: string, el: HTMLSelectElement) => Pro
     dispatch({ tipo: "computador-ui", ui: { trocarPara: valor || null, recusaDaTroca: null } });
     focarNovo();
   },
+  // ADR-200 (ADA-318): quem fala, onde e quando o bot responde no Slack (o servidor confere o valor).
+  "slack-quem": (valor, el) => slack.mudarAcesso(el.dataset.agente ?? "", { quemFala: valor as QuemFala }),
+  "slack-onde": (valor, el) => slack.mudarAcesso(el.dataset.agente ?? "", { ondeFala: valor as OndeFala }),
+  "slack-modo": (valor, el) => slack.mudarModo(el.dataset.agente ?? "", valor as ModoResposta),
   "maquina-do-bot": (valor, el) => agir(salvarOuRepor(() => reporSeletor(el), async () => {
     await api!.maquinaDoBot(el.dataset.id ?? "", valor || null);
     dispatch({ tipo: "invalidar", quais: ["frota", "maquinas"] });
