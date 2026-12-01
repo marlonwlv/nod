@@ -73,6 +73,7 @@ export type DepsWorkspaces = {
 
 export type ComSessao<T> = T & { sessao: SessaoNova; trocaApp: string | null };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const naoPermitido = (cause: string) => new ErroDeDominio("nao_permitido", { cause });
 const invalido = (cause: string) => new ErroDeDominio("entrada_invalida", { cause });
 const naoEncontrado = (cause: string) => new ErroDeDominio("nao_encontrado", { cause });
@@ -327,7 +328,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
             continue;
           }
           let id: string;
-          let expiraEm = d.agora() + VALIDADE_CONVITE_MS;
+          const expiraEm = d.agora() + VALIDADE_CONVITE_MS;
           if (aberto) {
             // Vencido: convidar de novo renova o mesmo (validade e token novos).
             id = aberto.id;
@@ -345,7 +346,6 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
           const onde = contaDoConvidado ? await ondeAvisar(trx, contaDoConvidado.id) : null;
           if (onde) avisos.push({ escopo: onde, texto: textoDoConviteNoChat({ quem: eu?.nome ?? "Alguém", workspace: dados.nome, papel, expiraEm }), payload: { kind: "workspace", tipo: "convite", workspace: dados.nome, tenantId: escopo.tenantId, conviteId: id, papel, expiraEm } });
           else emails.push({ para: email, link: linkDo(tokenDo(id, expiraEm)), expiraEm });
-          expiraEm = 0;
           lista.push({ email, resultado: "enviado" });
         }
         return { envios: lista, workspace: dados.nome, quem: eu?.nome ?? "Alguém" };
@@ -362,12 +362,12 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
     },
 
     /** Reenviar (250 J3-2): validade nova e token novo; o aviso sai de novo. Atende o pedido de convite novo. */
-    async reenviar(escopo: Escopo, conviteId: string): Promise<ConviteDto> {
+    async reenviar(escopo: Escopo, conviteId: string): Promise<ConviteDto & { naoSaiu?: true }> {
       const avisos: Aviso[] = [];
       let email: { para: string; link: string; expiraEm: number; quem: string; workspace: string } | null = null;
       const dto = await d.transacao(async (trx) => {
         const { dados } = await exigirGestao(trx, escopo);
-        const c = await ws.convitePorId(trx, conviteId, true);
+        const c = UUID.test(conviteId) ? await ws.convitePorId(trx, conviteId, true) : null;
         if (!c || c.tenantId !== escopo.tenantId || c.tipo !== "email" || c.estado !== "aberto") throw naoEncontrado("convite");
         const expiraEm = d.agora() + VALIDADE_CONVITE_MS;
         await ws.renovarConvite(trx, c.id, hashDo(tokenDo(c.id, expiraEm)), expiraEm);
@@ -379,17 +379,18 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
         else email = { para: c.email!, link: linkDo(tokenDo(c.id, expiraEm)), expiraEm, quem: eu?.nome ?? "Alguém", workspace: dados.nome };
         return { id: c.id, email: c.email!, papel: c.papel, criadoEm: c.criadoEm, expiraEm, vencido: false, pedido: false, reenviadoEm: d.agora() };
       });
+      // O convite já foi renovado (token novo) no commit: a falha do e-mail volta como aviso na linha, não como erro.
       const e = email as typeof email;
-      if (e) await d.enviador.enviar(emailDeConvite(e) as never).catch(() => { throw estadoInvalido("nao_saiu"); });
+      const saiu = e ? await d.enviador.enviar(emailDeConvite(e) as never).then(() => true, () => false) : true;
       await avisarDepois(avisos);
-      return dto;
+      return { ...dto, ...(saiu ? {} : { naoSaiu: true }) };
     },
 
     /** Cancelar (250 J3-4) e desfazer o cancelamento na própria linha. */
     async cancelar(escopo: Escopo, conviteId: string, desfazer = false): Promise<{ ok: true }> {
       await d.transacao(async (trx) => {
         await exigirGestao(trx, escopo);
-        const c = await ws.convitePorId(trx, conviteId, true);
+        const c = UUID.test(conviteId) ? await ws.convitePorId(trx, conviteId, true) : null;
         if (!c || c.tenantId !== escopo.tenantId) throw naoEncontrado("convite");
         if (desfazer) {
           if (!(await ws.reabrirConvite(trx, c.id))) throw estadoInvalido("não dá para desfazer");
@@ -411,7 +412,9 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
         await exigirGestao(trx, escopo);
         const ja = await ws.linkAberto(trx, escopo.tenantId);
         const agora = d.agora();
-        if (ja && ja.expiraEm > agora && ja.usos < (ja.limite ?? 0)) return { id: ja.id, url: linkDo(tokenDo(ja.id, ja.expiraEm)), papel: ja.papel, expiraEm: ja.expiraEm, limite: ja.limite ?? 0, usos: ja.usos, vencido: false };
+        // Pedir de novo com o mesmo papel e limite devolve o link aberto; pedido diferente desliga o antigo e cria outro.
+        const mesmoPedido = ja && (e.papel === undefined || ja.papel === papel) && (e.limite === undefined || ja.limite === limite) && e.dias === undefined;
+        if (ja && mesmoPedido && ja.expiraEm > agora && ja.usos < (ja.limite ?? 0)) return { id: ja.id, url: linkDo(tokenDo(ja.id, ja.expiraEm)), papel: ja.papel, expiraEm: ja.expiraEm, limite: ja.limite ?? 0, usos: ja.usos, vencido: false };
         if (ja) await ws.resolverConvite(trx, ja.id, "cancelado");
         const id = crypto.randomUUID();
         const expiraEm = agora + dias * DIA_MS;
@@ -472,7 +475,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
         } else {
           let hash: Buffer;
           if (typeof e.token === "string" && /^[A-Za-z0-9_-]{20,100}$/.test(e.token)) hash = hashDo(e.token);
-          else if (typeof e.conviteId === "string" && /^[0-9a-f-]{36}$/i.test(e.conviteId)) {
+          else if (typeof e.conviteId === "string" && UUID.test(e.conviteId)) {
             // Pelo id, só o convite por e-mail (a mensagem do Nod e o seletor): o do link vale só com o token, senão
             // quem soubesse o id do link entraria sem ele.
             const c = await ws.convitePorId(trx, e.conviteId);
@@ -512,7 +515,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
     /** Recusar (251 J1-6): só o convite por e-mail da própria conta. A linha some do seletor e o ponto também. */
     async recusar(q: Quem, e: { conviteId?: unknown }): Promise<{ ok: true }> {
       const { escopo } = exigirSessao(q);
-      if (typeof e.conviteId !== "string" || !/^[0-9a-f-]{36}$/i.test(e.conviteId)) throw invalido("convite");
+      if (typeof e.conviteId !== "string" || !UUID.test(e.conviteId)) throw invalido("convite");
       const conviteId = e.conviteId;
       await d.transacao(async (trx) => {
         const conta = await contaDe(trx, escopo);
@@ -591,7 +594,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
     /** Sair (254 J3): o dono passa a posse a `sucessor`; leva os bots e abre o Pessoal neste aparelho. */
     async sair(q: Quem, e: { sucessor?: unknown }): Promise<ComSessao<{ bots: number }>> {
       const { escopo } = exigirSessao(q);
-      const sucessor = typeof e.sucessor === "string" && /^[0-9a-f-]{36}$/i.test(e.sucessor) ? e.sucessor : null;
+      const sucessor = typeof e.sucessor === "string" && UUID.test(e.sucessor) ? e.sucessor : null;
       const avisos: Aviso[] = [];
       const r = await d.transacao(async (trx) => {
         const dados = await ws.dadosDoWorkspace(trx, escopo.tenantId);

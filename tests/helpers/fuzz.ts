@@ -96,7 +96,9 @@ export const TABELAS_SEM_RLS_FORA_DO_RETRATO: Record<string, string> = {
   codigos_conta: "chaveado por e-mail/finalidade, não pela pessoa; o código errado incrementa `tentativas` por desenho",
   schema_migrations: "controle das migrações",
   tenants: "o tenant, não a pessoa: nenhuma ação de pessoa o muda",
-  dominios_admitidos: "configuração de admissão do tenant (feita pela operação, não por rota de pessoa)",
+  dominios_admitidos: "configuração de admissão do tenant (a operação, ou o admin do workspace pela ação workspace.dominio, ADA-252)",
+  convites: "convites do workspace (ADA-252): do tenant, não da pessoa; quem gere convida e cancela por desenho",
+  eventos_workspace: "histórico do workspace (ADA-252): do tenant, uma linha por ação de quem gere",
 };
 
 /**
@@ -285,6 +287,13 @@ export const CAMINHOS_DAS_ACOES_DE_CONTA: Record<string, RegExp> = {
   "conta.remover_google": /^\/conta\/eu\/google\/remover$/,
   "conta.exportar": /^\/conta\/eu\/exportacao/,
   "conta.excluir": /^\/conta\/eu\/excluir/,
+  // ADA-252 (ADR-200): o workspace do time nas rotas públicas que trocam o cookie.
+  "workspace.trocar": /^\/conta\/workspaces(\/(trocar|voltar|adicionar-conta|sair-da-conta|guardadas))?$/,
+  "workspace.criar": /^\/conta\/workspaces\/(criar|endereco)$/,
+  "workspace.entrar": /^\/conta\/convite(\/(aceitar|pedir-outro))?$/,
+  "workspace.recusar_convite": /^\/conta\/convite\/recusar$/,
+  "workspace.sair": /^\/conta\/workspaces\/sair$/,
+  "workspace.excluir": /^\/conta\/workspaces\/excluir$/,
 };
 
 const caminhoLegivel = (padrao: RegExp): string => padrao.source.replace(/\\\//g, "/");
