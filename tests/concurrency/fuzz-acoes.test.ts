@@ -110,6 +110,7 @@ const ISENCOES_DE_ACOES_NOVAS: Readonly<Record<string, string>> = {
   "workspace.remover_membro": "NOD-409",
   "workspace.entrar": "NOD-409",
   "workspace.trocar": "NOD-409",
+  "workspace.desligar_link": "NOD-409",
   // A main vermelha em c7d6bfdd e 43ef0804 (sementes 3466588689 e 1139738628): a chave do cofre é semeada (`itens`), mas
   // nessas sementes o plano não sorteia o id dela para `cofre.remover_chave` e a rota só leva o id. Semear a chave de um
   // jeito que toda semente alcance é da NOD-409 (as entidades do fuzz), como as do quadro abaixo.
