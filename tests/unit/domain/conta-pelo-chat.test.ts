@@ -4,6 +4,7 @@ import type { Turno } from "../../../src/contracts/turno.ts";
 import { FERRAMENTAS_NOD } from "../../../src/contracts/ferramentas-nod.ts";
 import { ETAPAS_PELO_CHAT, PEDIDOS_DE_CONTA, type SituacaoConta } from "../../../src/contracts/ferramentas-conta.ts";
 import { cartaoDoPedido, resultadoAbrirConta } from "../../../src/domain/conta-pelo-chat.ts";
+import { normalizarPedidoAcesso } from "../../../src/domain/pedido-acesso.ts";
 import { montarPlano, type EntradaPlano } from "../../../src/domain/plano-turno.ts";
 import { rotuloFerramenta } from "../../../src/domain/rotulo-ferramenta.ts";
 import { errosDoSchema } from "../../../src/domain/schema-args.ts";
@@ -71,7 +72,7 @@ describe("NOD-505: abrir_conta é só a conta do nod", () => {
     expect(conta).toContain("CONTA DO NOD");
     expect(conta).toMatch(/Nunca serve para conectar.*Gmail.*pedir_acesso/s);
     const acesso = FERRAMENTAS_NOD.pedir_acesso.description;
-    expect(acesso).toContain("outra conta (mais um login)");
+    expect(acesso).toContain("Outra conta (mais um login)");
     expect(acesso).toContain("gmail--pessoal");
     expect(acesso).toContain("nunca vai por abrir_conta");
   });
@@ -132,6 +133,20 @@ describe("catálogo e prompt (NOD_CONTAS)", () => {
     // NOD-505: o prompt diz que conta de app é pedir_acesso, nunca abrir_conta.
     expect(prompt).toContain("abrir_conta é só para a conta do nod");
     expect(prompt).toMatch(/mais um login do Gmail.*isso é pedir_acesso, nunca abrir_conta/);
+  });
+
+  it("revisão independente do PR #422: conta a mais de um app que ainda não está conectada não sai pelo pedir_acesso, e os textos não mandam o bot por esse caminho", () => {
+    // O servidor recusa o slug de uma conta a mais que ainda não existe (ADR-196: ela nasce no Marketplace; o
+    // apps.conectar no chat é a NOD-394). Mandar o bot chamar pedir_acesso("gmail--pessoal") para um login novo dava erro.
+    expect(() => normalizarPedidoAcesso({ pedido: { conector: "gmail--pessoal", capacidades: [], nivel: "leitura", nao_pedido: [] } as never, conector: null, emRotina: false })).toThrow(expect.objectContaining({ codigo: "entrada_invalida", cause: "conector gmail--pessoal não registrado" }));
+    const textos = {
+      pedir_acesso: FERRAMENTAS_NOD.pedir_acesso.description,
+      conector: FERRAMENTAS_NOD.pedir_acesso.properties.conector.description,
+      logado: resultadoAbrirConta({ etapa: "logado" }).instrucao,
+      prompt: montarPlano({ ...base, contas: true }).promptSistema,
+    };
+    for (const [nome, texto] of Object.entries(textos)) expect(texto, nome).toContain("Adicionar outra conta");
+    for (const nome of ["pedir_acesso", "conector", "logado"] as const) expect(textos[nome], nome).toMatch(/gmail--pessoal[^.]*já (está )?conectada|já (está )?conectada[^.]*gmail--pessoal/);
   });
 
   it("sem contas (padrão), não entra em modo nenhum e o prompt não fala dela", () => {

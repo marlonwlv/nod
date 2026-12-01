@@ -838,6 +838,22 @@ describe("NOD-505: cartão logado, molde e recolher", () => {
     expect(c.conversaSeguiu("conv-nod")).toBe(false);
   });
 
+  it("revisão independente do PR #422: o logado aponta o caminho que existe para uma conta a mais de um app (Marketplace, Adicionar outra conta)", () => {
+    const h = htmlEtapa({ tipo: "logado" }, { ...vista, email: "m@x.y" });
+    expect(h).toContain("Adicionar outra conta");
+    expect(h).not.toContain("cartão de Conectar do app");
+  });
+
+  it("revisão independente do PR #422: o pedido de outro computador esperando a resposta não ganha X que só fecha (ele ficaria esperando até vencer)", () => {
+    const pedido = { tipo: "parear-gerar" as const, codigo: "123456", expiraEm: 60_000, pedido: { aparelho: "MacBook", simbolos: ["sol", "lua", "estrela"] }, vencido: false };
+    const h = htmlEtapa(pedido, vista);
+    expect(h).not.toContain('class="cc-x"');
+    expect(h).toContain('data-confirmar="sim"');
+    expect(h).toContain('data-confirmar="nao"');
+    // Sem pedido, o código aberto segue com o X (fechar só esconde o código, ninguém espera).
+    expect(htmlEtapa({ ...pedido, pedido: null }, vista)).toContain('class="cc-x" data-act="conta-fechar"');
+  });
+
   it("o frame do servidor com a etapa logado é aceito pela lista do chat", async () => {
     const { c } = montar({});
     expect(await c.abrirPeloChat("logado", "conv-nod")).toBe(true);

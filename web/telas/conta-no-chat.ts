@@ -119,6 +119,9 @@ const cartao = (titulo: string, corpo: string, rotulo = titulo) => {
 function fecharDaEtapa(e: Etapa): string | null {
   if (e.tipo === "escolha") return e.semSessao ? "conta-fechar" : e.incerto ? null : "conta-cancelar";
   if (e.tipo === "google-app-esperando") return "conta-google-cancelar";
+  // Revisão independente do PR #422: o outro computador espera Sim ou Não; um X que só fechasse o deixaria esperando até
+  // o código vencer, sem resposta. As duas escolhas são as saídas (como antes do molde).
+  if (e.tipo === "parear-gerar" && e.pedido && !e.vencido) return null;
   return "conta-fechar";
 }
 
@@ -308,7 +311,7 @@ function htmlDaEtapa(e: Etapa, v: { ocupado: boolean; google: boolean; agora: nu
       const titulo = v.email ? `Você já está na sua conta como ${v.email}` : "Você já está na sua conta do nod";
       return cartao(
         titulo,
-        `<p class="cc-texto">Para conectar outra conta de um app, como o Gmail, use o cartão de Conectar do app.</p>
+        `<p class="cc-texto">Para conectar outra conta de um app, como o Gmail, abra o app no Marketplace e toque em Adicionar outra conta.</p>
         <div class="cc-acoes">${bt("conta-trocar", "Trocar de conta", { ocupado: o })}${bt("conta-sair", "Sair", { classe: "cc-link", ocupado: o })}${bt("conta-fechar", "Fechar", { classe: "cc-link", ocupado: o })}</div>`,
         v.email ? `Conta no nod: ${v.email}` : "Conta no nod",
       );
@@ -452,6 +455,11 @@ export function linhaDoGoogleApp(r: ResultadoGoogleConta): string | null {
     default: return "Não deu para ligar o Google agora. Tente de novo ou use o e-mail.";
   }
 }
+
+/** NOD-505: para onde vai o foco depois de uma troca de cartão feita pela pessoa (deps.focar, em web/main.ts). */
+// Revisão independente do PR #422: o primeiro campo; sem campo, o primeiro botão das ações que não é o verbo destrutivo
+// (no logado, Trocar de conta; na confirmação de sair, Cancelar). O X do cabeçalho fica fora (fecharia com Enter).
+export const FOCO_DO_CARTAO = ".cc-bloco .cc-conta input, .cc-bloco .cc-conta .cc-acoes button:not(.cp-perigo)";
 
 /** NOD-351: as etapas que o frame `conta.abrir` pode abrir. Record total no tipo: etapa nova no contrato não compila sem estar aqui. */
 const ETAPAS_PELO_CHAT: Record<EtapaPeloChat, true> = { inicio: true, entrar: true, senha: true, recuperar: true, sessoes: true, "parear-gerar": true, logado: true };

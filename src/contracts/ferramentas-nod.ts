@@ -65,9 +65,9 @@ export const FERRAMENTAS_NOD = {
   },
   pedir_acesso: {
     type: "object",
-    description: "Pede à pessoa acesso a capacidades de um conector (um app, como Gmail, Slack ou Notion). Vira um pedido com botão Conectar; nada é concedido aqui: diga que pediu e encerre o turno. É também o caminho para conectar outra conta (mais um login) de um app que já está conectado: use o slug <app>--<nome>, como gmail--pessoal. Conta de app nunca vai por abrir_conta, que é só a conta do próprio nod.",
+    description: "Pede à pessoa acesso a capacidades de um conector (um app, como Gmail, Slack ou Notion). Vira um pedido com botão (Conectar, se o app ainda não está conectado); nada é concedido aqui: diga que pediu e encerre o turno. Conta de app nunca vai por abrir_conta, que é só a conta do próprio nod. Outra conta (mais um login) de um app: se ela já está conectada, use o slug dela (<app>--<nome>, como gmail--pessoal, nas conexões); conta a mais que ainda não existe não sai por aqui: a pessoa adiciona no Marketplace, no app, em Adicionar outra conta, e depois você pede com o slug dela.",
     properties: {
-      conector: { type: "string", description: "Slug do conector registrado ou do marketplace. Para uma conta a mais do mesmo app, o slug do app, dois hífens e um nome curto da conta (gmail--pessoal, slack--cliente).", minLength: 1 },
+      conector: { type: "string", description: "Slug do conector registrado ou do marketplace. Uma conta a mais do mesmo app, já conectada, tem o slug do app, dois hífens e o nome da conta (gmail--pessoal, slack--cliente); a que ainda não existe não tem slug (a pessoa a adiciona no Marketplace, em Adicionar outra conta).", minLength: 1 },
       capacidades: { type: "array", items: { type: "string" }, description: "Nomes exatos das ferramentas do catálogo, ou [] para pedir pelo nível: leitura = as ferramentas de leitura do app; escrita = ler, criar, editar e comentar (apagar, desfazer e ações sem verbo claro ficam de fora). Nunca invente nomes." },
       nivel: { type: "string", enum: ["leitura", "escrita"] },
       para: { type: "string", description: "Para que você precisa do acesso, numa frase curta que começa com verbo no infinitivo, sem citar a pessoa. Ex.: \"Listar as tarefas atrasadas do time\"." },

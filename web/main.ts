@@ -108,7 +108,7 @@ import { mascararDormindo, RetryDoAcordar, type PassosDoRetry } from "./lib/retr
 import { contaApi, criarApi, minhaContaApi, ErroApi, observarRede, sessao as sessaoApi, type Api } from "./lib/api.ts";
 import { reagirACota } from "./lib/cota-provisorio.ts";
 import { resolverProvaNoNavegador } from "./lib/prova-trabalho.ts";
-import { abreProvisorio, CHAVE_EQUIPE, decidirPareamento, criarContaNoChat, equipeNoApp, fraseDoErro as fraseDoErroDeConta, linkDaEquipe, saidaParaConta, type PassoPareamento } from "./telas/conta-no-chat.ts";
+import { abreProvisorio, CHAVE_EQUIPE, decidirPareamento, criarContaNoChat, equipeNoApp, FOCO_DO_CARTAO, fraseDoErro as fraseDoErroDeConta, linkDaEquipe, saidaParaConta, type PassoPareamento } from "./telas/conta-no-chat.ts";
 import { etapaDaIntencao, htmlEntrarPrimeiro, intencaoDe, mostrarEntrarPrimeiro, type IntencaoEntrada } from "./telas/entrar-primeiro.ts";
 import { abrirCodigoGuardado, codigoDoLinkGuardado, guardarCodigoDoLink } from "./telas/parear-qr.ts";
 import { criarMinhaConta } from "./telas/minha-conta.ts";
@@ -2034,7 +2034,7 @@ const telaConta = criarContaNoChat({
   // NOD-505: quem já está numa conta (ou no login de antes) vê "Você já está na sua conta como…", nunca o formulário vazio.
   emailDaConta: () => contaAtual?.conta?.email ?? contaAtual?.legado?.email ?? null,
   sair: () => abrirDoMenuConta("sair"),
-  focar: () => requestAnimationFrame(() => document.querySelector<HTMLElement>(".cc-bloco .cc-conta input, .cc-bloco .cc-conta .cp-sim")?.focus()),
+  focar: () => requestAnimationFrame(() => document.querySelector<HTMLElement>(FOCO_DO_CARTAO)?.focus()),
 });
 /** NOD-346: Minha conta em Seu espaço (só com NOD_MINHA_CONTA: o modo da sessão diz `contas.minhaConta`). */
 const telaMinhaConta = criarMinhaConta({
