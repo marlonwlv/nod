@@ -6,6 +6,8 @@ import { criarSlackFalso, type SlackFalso } from "../../src/adapters/slack/falso
 import { vincularEscopo } from "../../src/db/tx.ts";
 import { criarRepos } from "../../src/repositories/index.ts";
 import { assinarSlackV0, cunharTokenSlack } from "../../src/services/token-slack.ts";
+import { POR_IP } from "../../src/adapters/http/rotas/webhook.ts";
+import { CORPO_MAX_WEBHOOK } from "../../src/domain/rotina-webhook.ts";
 import type { Escopo, Transacao, Tx } from "../../src/shared/types.ts";
 import { guardarBotToken, guardarCredenciaisDoApp } from "../../src/use-cases/slack/segredos.ts";
 import { depsSobre } from "../helpers/deps-l7.ts";
@@ -154,6 +156,82 @@ describeIntegracao("rota pública de eventos do Slack (ADR-200)", () => {
     });
   });
 
+  it("QA do PR: o desafio sem assinatura vale só para o app em criação; sem segredo em outro estado (erro), recusa", async () => {
+    await withRollback(MARLON, async (trx) => {
+      trxAtual = trx;
+      const { agenteId } = await agenteComConversa(trx, MARLON, { nome: "Falhou" });
+      const repos = criarRepos(trx, MARLON);
+      const id = crypto.randomUUID();
+      const c = cunharTokenSlack(MARLON, id);
+      await repos.slack.criarApp({ id, agenteId, prefixo: c.prefixo, hash: c.hash }, Date.now());
+      await repos.slack.mudarApp(id, { estado: "erro" });
+      const r = await fetch(`${srv.url}/api/slack/eventos/${c.token}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "url_verification", challenge: "abc123" }) });
+      expect(r.status).toBe(401);
+    });
+  });
+
+  it("QA do PR: com a flag desligada a menção válida num app conectado responde 200 sem efeito (nem dedupe, nem turno, nem aviso)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      trxAtual = trx;
+      slack.postadas.length = 0;
+      const m = await appConectado(trx);
+      ligado = false;
+      try {
+        const r = await post(m.token, mencao("Eoff", "oi"));
+        expect(r.status).toBe(200);
+        expect(await r.json()).toEqual({ codigo: "desligado" });
+      } finally {
+        ligado = true;
+      }
+      await esperar();
+      const [n] = await trx<{ n: number }[]>`select count(*)::int as n from slack_eventos where app_id = ${m.appId}`;
+      expect(n?.n).toBe(0);
+      expect(await m.repos.slack.threadsDoApp(m.appId)).toEqual([]);
+      expect(slack.postadas).toEqual([]);
+    });
+  });
+
+  it("QA do PR: seguir_thread responde sem menção só na thread que é do bot; quem não tem acesso ali não recebe o C1 a cada mensagem", async () => {
+    await withRollback(MARLON, async (trx) => {
+      trxAtual = trx;
+      slack.postadas.length = 0;
+      const m = await appConectado(trx, { quemFala: "so_eu", modo: "seguir_thread" });
+      const doDono = (id: string) => ({ ...mencao(id, "abre a thread"), event: { ...mencao(id, "abre a thread").event, user: DONO } });
+      const naThread = (id: string, user: string, thread: string, ts: string) => ({ type: "event_callback", team_id: "T0001", event_id: id, event: { type: "message", user, channel: "C1", channel_type: "channel", ts, thread_ts: thread, text: "e agora?" } });
+      expect(await (await post(m.token, doDono("Et1"))).json()).toEqual({ codigo: "aceito" });
+      await esperar();
+      // Sem menção, na thread que já é conversa do bot: responde (abre o segundo turno na mesma conversa).
+      expect(await (await post(m.token, naThread("Et2", DONO, "100.1", "100.2"))).json()).toEqual({ codigo: "aceito" });
+      await esperar();
+      // Sem menção, numa thread que o bot não conhece: nada.
+      expect(await (await post(m.token, naThread("Et3", DONO, "900.1", "900.2"))).json()).toEqual({ codigo: "ignorado" });
+      // Daniel conversa com a dona na thread do bot, sem falar com o bot: o bot não pede liberação nem avisa na thread.
+      expect(await (await post(m.token, naThread("Et4", "UDANIEL", "100.1", "100.3"))).json()).toEqual({ codigo: "ignorado" });
+      await esperar();
+      expect(slack.postadas).toEqual([]);
+      expect(await m.repos.slack.pedidosDeLiberacao(m.appId)).toEqual([]);
+      const threads = await m.repos.slack.threadsDoApp(m.appId);
+      expect(threads).toHaveLength(1);
+      const [n] = await trx<{ n: number }[]>`select count(*)::int as n from turnos where conversa_id = ${threads[0]?.conversaId ?? ""}`;
+      expect(n?.n).toBe(2);
+    });
+  });
+
+  it("QA do PR: em 'alguns canais', a menção fora da lista não responde nem pede nada (canal_fora)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      trxAtual = trx;
+      slack.postadas.length = 0;
+      const m = await appConectado(trx);
+      await m.repos.slack.mudarApp(m.appId, { ondeFala: "alguns_canais" });
+      expect(await (await post(m.token, mencao("Ec1", "oi"))).json()).toEqual({ codigo: "ignorado" });
+      await esperar();
+      const [ev] = await trx<{ desfecho: string }[]>`select desfecho from slack_eventos where app_id = ${m.appId} and event_id = 'Ec1'`;
+      expect(ev?.desfecho).toBe("canal_fora");
+      expect(slack.postadas).toEqual([]);
+      expect(await m.repos.slack.threadsDoApp(m.appId)).toEqual([]);
+    });
+  });
+
   it("quem não tem acesso recebe o aviso C1 na thread e nenhum turno abre", async () => {
     await withRollback(MARLON, async (trx) => {
       trxAtual = trx;
@@ -247,6 +325,22 @@ describeIntegracao("rota pública de eventos do Slack (ADR-200)", () => {
       const m = await appConectado(trx);
       const forjado = cunharTokenSlack({ tenantId: TENANT_PADRAO, pessoaId: PESSOA_ANA }, m.appId).token;
       expect((await post(forjado, mencao("Er1", "x"))).status).toBe(401);
+    });
+  });
+
+  it("QA do PR: corpo acima de 256 KB é 413 sem efeito; rajada de tokens malformados do mesmo IP vira 429 com Retry-After", async () => {
+    await withRollback(MARLON, async (trx) => {
+      trxAtual = trx;
+      const m = await appConectado(trx);
+      const grande = await post(m.token, mencao("Egrande", "x".repeat(CORPO_MAX_WEBHOOK)));
+      expect(grande.status).toBe(413);
+      const [n] = await trx<{ n: number }[]>`select count(*)::int as n from slack_eventos where app_id = ${m.appId}`;
+      expect(n?.n).toBe(0);
+      // Por último no arquivo: esgota o balde do IP para token malformado (o bem formado tem outro balde).
+      let ultimo: Response | null = null;
+      for (let i = 0; i <= POR_IP; i++) ultimo = await post(`sk_lixo${i}`, mencao(`El${i}`, "x"));
+      expect(ultimo?.status).toBe(429);
+      expect(ultimo?.headers.get("retry-after")).toBe("60");
     });
   });
 });

@@ -123,6 +123,64 @@ describeIntegracao("Levar ao Slack (ADR-200)", () => {
     });
   });
 
+  it("QA do PR: o retorno não instala com a flag desligada nem quando o código do Slack é de outro app", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const l = await levar(trx);
+      const state = new URL(l.url).searchParams.get("state") ?? "";
+      const repos = criarRepos(trx, MARLON);
+      const dc = { repos, escopo: MARLON, agora: () => Date.now() };
+      // A flag desligou entre o "Levar ao Slack" e a volta do consentimento: o interruptor vale também aqui.
+      ligado = false;
+      try {
+        expect((await retorno(`code=abc&state=${encodeURIComponent(state)}`, l.cookie)).headers.get("location")).toBe("/?slack=recusado");
+      } finally {
+        ligado = true;
+      }
+      expect(slack.chamadas.at(-1)).not.toBe("trocarCodigoOAuth");
+      // O oauth.v2.access devolve uma instalação de OUTRO app: não vira o token deste bot.
+      const original = slack.trocarCodigoOAuth.bind(slack);
+      slack.trocarCodigoOAuth = async (e) => ({ ...(await original(e)), appId: "A0OUTRO" });
+      try {
+        expect((await retorno(`code=abc&state=${encodeURIComponent(state)}`, l.cookie)).headers.get("location")).toBe(`/?bot=${l.agenteId}&slack=recusado`);
+      } finally {
+        slack.trocarCodigoOAuth = original;
+      }
+      expect(await repos.slack.appVivoDoAgente(l.agenteId)).toMatchObject({ estado: "aguardando_instalacao" });
+      expect(await botToken(dc, chaves, l.agenteId)).toBeNull();
+    });
+  });
+
+  it("QA do PR: 'Pedi ao admin' e 'Reenviar pedido' marcam pendente_admin com a data e devolvem um link novo que ainda instala", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const l = await levar(trx);
+      const repos = criarRepos(trx, MARLON);
+      const pedir = async () => {
+        const r = await srv.chamar(l.s, "POST", `/slack/bots/${l.agenteId}/pedido-admin`);
+        expect(r.status).toBe(200);
+        const corpo = (await r.json()) as { ids: { estado: string; url: string } };
+        return { ...corpo.ids, cookie: (r.headers.get("set-cookie") ?? "").split(";")[0] ?? "" };
+      };
+      const primeiro = await pedir();
+      expect(primeiro.estado).toBe("pendente_admin");
+      expect((await repos.slack.appVivoDoAgente(l.agenteId))?.pedidoAdminEm).toEqual(expect.any(Number));
+      const reenvio = await pedir();
+      expect(reenvio.estado).toBe("pendente_admin");
+      expect(new URL(reenvio.url).searchParams.get("state")).not.toBe(new URL(primeiro.url).searchParams.get("state"));
+      // Com a flag desligada, reenviar não muda nada.
+      ligado = false;
+      try {
+        expect((await srv.chamar(l.s, "POST", `/slack/bots/${l.agenteId}/pedido-admin`)).status).toBe(403);
+      } finally {
+        ligado = true;
+      }
+      // O admin aprovou: o link do reenvio (com o cookie dele) instala.
+      const state = new URL(reenvio.url).searchParams.get("state") ?? "";
+      expect((await retorno(`code=abc&state=${encodeURIComponent(state)}`, reenvio.cookie)).headers.get("location")).toBe(`/?bot=${l.agenteId}&slack=conectado`);
+      // Conectado, não há mais pedido a reenviar.
+      expect((await srv.chamar(l.s, "POST", `/slack/bots/${l.agenteId}/pedido-admin`)).status).toBe(409);
+    });
+  });
+
   it("D1 e C2: muda quem fala, os canais e libera uma pessoa; remover apaga no Slack e tira os segredos", async () => {
     await withRollback(MARLON, async (trx) => {
       const l = await levar(trx);

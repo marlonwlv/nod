@@ -101,6 +101,9 @@ export const receberEventoSlack: CasoDeUso<EntradaEventoSlack, SaidaEventoSlack>
   }
   // seguir_thread: a mensagem sem menção só vale dentro de uma thread que já é conversa do bot.
   if (r.exigeThreadConhecida && !(await deps.repos.slack.thread(app.id, r.canal, r.chaveThread))) return { data: IGNORADO };
+  // QA do PR: sem menção (seguir_thread), quem não tem acesso está falando com as pessoas da thread, não com o bot. Pedir
+  // liberação aqui postava o C1 na thread a cada mensagem dela; o pedido nasce quando ela mencionar o bot ou mandar DM.
+  if (acesso.tipo === "pedir_liberacao" && r.origem === "thread") return { data: IGNORADO };
 
   const tipo = acesso.tipo === "pode" ? "turno" : "pedir_liberacao";
   await deps.repos.slack.mudarDesfechoDoEvento(app.id, corpo.event_id, tipo === "turno" ? "rodou" : "pedir_liberacao", null, tipo === "turno" ? null : r.quem);
