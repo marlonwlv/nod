@@ -1378,7 +1378,7 @@ div.mac-medidor { padding-right: 36px; }
 .cl-nova.cl-nova-pag { flex: 1; margin: 0; padding: 0; gap: 14px; border: 0; background: none; box-shadow: none; }
 .cl-np-cab { display: flex; align-items: center; gap: 6px; }
 /* XUM-26: a seta e "Provedores de IA" são um botão só (web/lib/migalha.ts); o texto também volta, com a mãozinha. */
-.migalha-voltar { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 6px 0 0; border: 0; border-radius: 999px; background: transparent; color: var(--ink-3); font-size: 13px; line-height: 18px; cursor: pointer; }
+.migalha-voltar { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--ink-3); font-size: 13px; line-height: 18px; cursor: pointer; }
 .migalha-seta { flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; color: var(--ink-2); }
 .migalha-pai { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .migalha-voltar:hover { color: var(--ink-2); }
