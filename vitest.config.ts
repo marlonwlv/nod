@@ -28,7 +28,10 @@ apontarParaBancoDaWorktree();
 // o relatório do vitest marca o que passou na segunda ("retry"), e o que cair duas vezes na semana vira issue
 // (AGENTS.md, "Teste instável na CI"). Fora da CI continua 0, para quem desenvolve ver a instabilidade de perto.
 const RETRY_NA_CI = process.env.CI ? 1 : 0;
-const raiz = { exclude: ["node_modules", "dist", "prototypes", ".claude"], retry: RETRY_NA_CI };
+// definido em 2026-12-02 ("CI só no lançamento"): a quarentena (tests/quarentena.ts) pula na CI o teste instável da lista
+// nos passos obrigatórios e roda só ele no passo "Quarentena (não bloqueia)"; fora da CI não faz nada.
+const QUARENTENA = "tests/setup/quarentena.ts";
+const raiz = { exclude: ["node_modules", "dist", "prototypes", ".claude"], retry: RETRY_NA_CI, setupFiles: [QUARENTENA] };
 
 /**
  * testTimeout dos projetos que tocam o banco (EMENDA-L9 §11, opção b): `npx vitest run` roda os quatro
@@ -65,7 +68,7 @@ export default defineConfig({
       { test: { ...raiz, name: "unit", include: ["tests/unit/**/*.test.ts"] } },
       // ADR-179 (fase 1 do React): componentes React em happy-dom com Testing Library. Projeto à parte para o unit
       // seguir em node (mais rápido e sem DOM falso onde não precisa); `npm run test:unit` roda os dois.
-      { esbuild: { jsx: "automatic", jsxImportSource: "react" }, test: { ...raiz, name: "componentes", include: ["tests/unit/**/*.test.tsx"], environment: "happy-dom", setupFiles: ["tests/setup/componentes.ts"] } },
+      { esbuild: { jsx: "automatic", jsxImportSource: "react" }, test: { ...raiz, name: "componentes", include: ["tests/unit/**/*.test.tsx"], environment: "happy-dom", setupFiles: [QUARENTENA, "tests/setup/componentes.ts"] } },
       // ADA-11 (ADR-147): o smoke do Windows de verdade; só roda no job `windows` da CI (fora do win32 os testes pulam).
       { test: { ...raiz, name: "windows", include: ["tests/windows/**/*.test.ts"] } },
       { test: { ...raiz, ...BANCO, name: "integration", include: ["tests/integration/**/*.test.ts"] } },

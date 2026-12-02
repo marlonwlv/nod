@@ -5,6 +5,8 @@ import { devolverFocoQuandoPuder } from "./foco-de-volta.ts";
  * definido em 2026-10-16 (revisão do Gil no #335, A1): abre a pergunta do "Testar agora" (`htmlRodarMaisUma`).
  * true = "Rodar mais uma"; Esc, Cancelar e clique fora = false. Ao fechar, o foco volta para quem abriu, assim que
  * ele reabilitar (QA-162: o `ocupado` o desliga enquanto pergunta).
+ *
+ * @deprecated Design system antigo (<dialog> nativo; fica só como a volta ?dialogos-react=0 (ADR-179 item 4)). Use confirmarNoReact (web/react/dialogos/confirmar.tsx). Import novo é erro de lint; ver docs/design-system/componentes.md.
  */
 export function abrirRodarMaisUma(pergunta: string, origem?: HTMLElement | null): Promise<boolean> {
   return new Promise((resolver) => {

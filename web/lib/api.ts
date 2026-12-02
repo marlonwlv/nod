@@ -20,6 +20,7 @@ import { lerComputadorPessoa, type ComputadorPessoaDto, type OperacaoPessoa } fr
 import type { DisponibilidadeDitado } from "../../src/contracts/ditado.ts";
 import type { PreferenciaHarness } from "../../src/contracts/harness.ts";
 import type { Agente, FormaAgente, CorAgente, ModoAprovacao } from "../../src/contracts/agente.ts";
+import type { CABECALHO_ABERTURA } from "../../src/contracts/sessao-abertura.ts";
 import type { AmbienteBancoDto, ChaveEmitidaDto, ChaveMaquinaDto, FrotaDto, ModoSessaoDto, RespostaMutacao, RotinaDto, SuaVezDto } from "../../src/contracts/api.ts";
 import type { TokenMcpEmitidoDto, TokensMcpDto } from "../../src/contracts/mcp.ts";
 import type { Concessao } from "../../src/contracts/concessao.ts";
@@ -163,8 +164,8 @@ async function pedir<T>(metodo: string, url: string, corpo?: unknown, opcoesPedi
  */
 export const PRAZO_GET_MS = 10_000;
 
-function pedirDeNovoSeCair<T>(metodo: string, url: string, corpo?: unknown, chave?: string): Promise<T> {
-  const comPrazo = () => pedir<T>(metodo, url, corpo, metodo === "GET" && typeof AbortSignal.timeout === "function" ? { signal: AbortSignal.timeout(PRAZO_GET_MS) } : {});
+function pedirDeNovoSeCair<T>(metodo: string, url: string, corpo?: unknown, chave?: string, cabecalhos?: Record<string, string>): Promise<T> {
+  const comPrazo = () => pedir<T>(metodo, url, corpo, { ...(metodo === "GET" && typeof AbortSignal.timeout === "function" ? { signal: AbortSignal.timeout(PRAZO_GET_MS) } : {}), ...(cabecalhos ? { cabecalhos } : {}) });
   if (!podeRepetir(metodo, chave)) return comPrazo();
   return tentarDeNovo(comPrazo);
 }
@@ -836,8 +837,17 @@ export function criarApi(escopo: Escopo) {
  * desenha: `google` é um link de navegação para /api/sessao/google (o servidor redireciona); `entrar`
  * só existe no login de desenvolvimento (NOD_LOGIN=stub, 127.0.0.1).
  */
+/** NOD-511: o cabeçalho da leitura da abertura; o tipo amarra o texto ao do contrato (a web só importa tipos de lá). */
+const ABERTURA: typeof CABECALHO_ABERTURA = "x-nod-abertura";
+
 export const sessao = {
   atual: () => pedirDeNovoSeCair<Escopo>("GET", "/api/sessao"),
+  /**
+   * NOD-511: a leitura da ABERTURA do app (o boot), a única que renova o prazo do cookie (ADR-094, emenda de 2026-12-02).
+   * A sonda da rede e a conferência do canal usam `atual`: estão em voo a qualquer hora, e a resposta atrasada com o
+   * cookie renovado desfaria o cookie que um login acabou de pôr.
+   */
+  abertura: () => pedirDeNovoSeCair<Escopo>("GET", "/api/sessao", undefined, undefined, { [ABERTURA]: "1" }),
   modo: () => pedirDeNovoSeCair<ModoSessaoDto>("GET", "/api/sessao/modo"),
   entrar: (pessoaId: string) => pedir<Escopo>("POST", "/api/sessao/entrar", { pessoaId }),
   urlGoogle: "/api/sessao/google",

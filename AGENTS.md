@@ -40,7 +40,8 @@ prompt de sistema de cada cenário fixo com `__prompts__/<cenario>.txt` e falha 
 entraram, saíram ou mudaram de parte (estável × volátil) e o tamanho novo; atualizar a referência sem olhar é o que este
 teste existe para impedir.
 
-O pre-commit roda só `lint-staged` (eslint --fix nos .ts). O gate pesado é `npm run check`, antes do push.
+O pre-commit roda só `lint-staged` (eslint --fix nos .ts). O gate pesado é a CI do PR, no lançamento (docs/ci.md):
+na máquina, só os testes do que mudou e o typecheck; `npm run check` fica para mudança transversal ou investigação.
 O hook é instalado pelo `prepare` do `npm ci`/`npm install`; confira com `ls .git/hooks/pre-commit`
 (observado em 2026-09-16: o primeiro commit da fundação saiu SEM o hook porque ninguém tinha rodado
 `npm run prepare` — um `git commit` que não imprime a linha do lint-staged é sinal de hook ausente).
@@ -55,16 +56,23 @@ exemplo); commits com `-s` (DCO, CONTRIBUTING.md). Uma varredura agendada fora d
 abertos contra a lista de nomes internos e avisa o Marlon.
 
 **PR rascunho não roda CI** (2026-10-28; a fila do runner próprio tinha 63% de runs cancelados por push novo nas
-frentes). Enquanto o PR é rascunho, confira local com `npm run check` (ou os testes do que mudou) e faça quantos
-pushes quiser. Quando quiser a CI, uma vez, com o trabalho pronto: `gh pr ready <n>` e espere com
+frentes). Enquanto o PR é rascunho, confira local com os testes do que mudou e o typecheck e faça quantos pushes
+quiser. Quando quiser a CI, uma vez, com o trabalho pronto: `gh pr ready <n>` e espere com
 `gh pr checks <n> --watch`. Num rascunho esse comando volta na hora sem checks: não é falha nem CI verde. Falhou e
 precisa mexer de novo: `gh pr ready <n> --undo`, corrija e repita. PR só de documentação também roda a CI (NOD-485: a `main` exige os checks).
+
+**Uma CI por lançamento** (2026-12-02, docs/ci.md). Antes do `gh pr ready`, traga a `main` para o branch (merge, sem
+rebase). No push à `main`, o job `equivalente` do `ci.yml` (scripts/ci/ci-equivalente.ts) dispensa a suíte quando o
+commit é o squash de um PR com a MESMA árvore, head contendo a `main` de antes do merge e CI verde em todos os checks obrigatórios; o deploy segue em segundos. Sem
+essa prova, a suíte roda inteira na `main`, como antes. A suíte inteira na `main` roda também à mão (Run workflow) e
+toda noite, sem deploy.
 
 
 **Teste instável na CI** (2026-11-04; a CI foi para máquinas rápidas e quatro testes de tempo caíram no mesmo dia). Na
 CI cada teste que falha roda uma segunda vez antes de reprovar o job (`retry` do vitest, só com `CI=1`); o resumo do
 vitest marca o que passou na segunda. Isso evita o rerun manual e a main vermelha, não dispensa a correção: um teste
-que precisou do retry duas vezes na mesma semana vira issue e é corrigido ou tirado do bloqueio até lá. Localmente o
+que precisou do retry duas vezes na mesma semana vira issue e é corrigido ou vai para a quarentena até lá
+(`tests/quarentena.ts`, com a issue: pula nos passos obrigatórios e roda no passo "Quarentena (não bloqueia)"; docs/ci.md). Localmente o
 retry é 0: quem está mexendo no teste vê a instabilidade de perto. Um teste não pode depender de dois eventos caírem
 em milissegundos ou segundos diferentes (mtime, `criado_em` em ms, `Date.now()` entre duas gravações).
 
@@ -77,6 +85,11 @@ feature que estavam corretos (docs/praticas-herdadas.md §8). Se algo falhar sem
 `node --version` = 24.19.0 ou envelope com `mise exec -- npm run check`.
 
 ## Regras que o código trava (não são sugestão)
+
+- **Tela nova usa só componentes do design system atual.** Antes de desenhar, leia
+  [docs/design-system/componentes.md](docs/design-system/componentes.md): o que usar para botão, diálogo, menu, aviso e
+  card. Componente `@deprecated` (lista em `eslint/componentes-legados.mjs`) é erro de lint em import novo, e cor ou
+  fonte literal num `.ts`/`.tsx`/CSS do front também: use os tokens de `web/tokens.css`.
 
 - **Toda transação tem tenant E pessoa.** `abrirTxEscopada(db, {tenantId, pessoaId})` em produção;
   `withRollback(escopo, fn)` + `vincularEscopo` nos testes. Vazio lança `escopo_vazio`. Ler sem escopo

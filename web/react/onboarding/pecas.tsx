@@ -7,12 +7,20 @@ import { htmlMascote, type EstadoMascote, type TamanhoMascote } from "../../lib/
  * classes são as de web/onboarding.css (ob-*, ap-*, ec-*, cb-*), para a região trocar de motor sem trocar de cara.
  */
 
-/** A roda de "girando" ao lado de um rótulo (decorativa: o rótulo é o que se lê). */
+/**
+ * A roda de "girando" ao lado de um rótulo (decorativa: o rótulo é o que se lê).
+ *
+ * @deprecated Design system antigo (spinner ob-gira). Use .bt-girando (web/ds.css) no botão; .ds-esqueleto / .ds-shimmer para o carregando. Import novo é erro de lint; ver docs/design-system/componentes.md.
+ */
 export function Gira({ grande = false }: { grande?: boolean }) {
   return <span className={`ob-gira${grande ? " grande" : ""}`} aria-hidden="true" />;
 }
 
-/** A roda que é o próprio estado (sem botão ao lado): tem nome para o leitor de tela. */
+/**
+ * A roda que é o próprio estado (sem botão ao lado): tem nome para o leitor de tela.
+ *
+ * @deprecated Design system antigo (spinner ob-gira). Use .bt-girando (web/ds.css) no botão; .ds-esqueleto / .ds-shimmer para o carregando. Import novo é erro de lint; ver docs/design-system/componentes.md.
+ */
 export function Girando({ rotulo, classe = "grande" }: { rotulo: string; classe?: string }) {
   return <span className={`ob-gira ${classe}`} role="img" aria-label={rotulo} />;
 }

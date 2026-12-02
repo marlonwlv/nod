@@ -75,6 +75,19 @@ no toque, sem 🐞 fixo e sem •••.
    - o `nod_sessao` do login Google ganha `Max-Age` de 30 dias (`PERMANENCIA_SESSAO_S`). Sem isso, o iPhone apaga o
      cookie quando o sistema fecha o app instalado em segundo plano. O cookie assinado continua sem validade no servidor,
      antes e depois desta mudança. Isso só muda quanto o aparelho guarda o cookie.
+   - **Emenda de 2026-12-02 (NOD-511):** os 30 dias passam a contar da última abertura, e não mais do login. O `Max-Age`
+     só saía no login e nunca era renovado. Por isso o celular apagava o cookie 30 dias depois de entrar, mesmo com uso
+     diário, e pedia o login de novo com a sessão ainda viva no banco: em produção, a sessão do iPhone criada em 28/10 foi
+     usada até 27/11, três horas antes de completar os 30 dias. Agora o `GET /api/sessao` da abertura do app (o boot,
+     com o cabeçalho `x-nod-abertura: 1`) com uma sessão **web** viva devolve o mesmo cookie, com o mesmo valor e os
+     mesmos atributos, e o prazo cheio. Só a abertura renova: a sonda da rede e a conferência quando o canal cai também
+     leem `GET /api/sessao`, a qualquer hora, e a resposta atrasada de uma delas desfaria o cookie que um login acabou de
+     pôr (revisão do PR #430). O `Secure` da renovação nunca fica mais fraco que o de nenhum login: em modo google ele
+     sai sempre, como o do login da conta. Ficam de fora a sessão da máquina (o app do Mac/PC pela ponte, cookie sem
+     `Max-Age`), o cookie sem sid (de antes das contas) e o servidor sem `NOD_CONTAS`. Sem rotação: nenhuma aba com o
+     cookie anterior cai. O Sair e a revogação continuam derrubando a sessão no banco. Gatilho de reversão: se uma
+     auditoria exigir validade absoluta da sessão, a validade vai para o servidor (a linha de `sessoes`), e não para o
+     prazo do cookie.
 
 ## Alternativas rejeitadas
 

@@ -8,7 +8,11 @@ import { htmlFolhaDeAtalhos, htmlMenuConta, informacoesDaVersao, teclaDoMenuCont
 export type { AcaoGestao, BotGerido } from "./gestao.ts";
 export { textoDuplicar } from "./gestao.ts";
 
-/** `fechar`: como o clique fora fecha (o menu da conta fecha com o movimento de 100 ms); ausente = seco. */
+/**
+ * `fechar`: como o clique fora fecha (o menu da conta fecha com o movimento de 100 ms); ausente = seco.
+ *
+ * @deprecated Design system antigo (<dialog> nativo dos menus antigos; fora daqui só a volta ?dialogos-react=0). Use pedirConfirmacao (XUM-6) ou confirmarNoReact para confirmação; MenuAncorado / abrirMenuDeHtmlNoReact para menu. Import novo é erro de lint; ver docs/design-system/componentes.md.
+ */
 export function dialogo(html: string, menu = false, fechar?: (d: HTMLDialogElement) => void): HTMLDialogElement {
   document.getElementById("gestao-dialogo")?.remove();
   const d = document.createElement("dialog");
@@ -142,6 +146,8 @@ export function abrirMenuCompartilhar(a: BotGerido, ancora: HTMLElement, executa
  * NOD-370: `depois` roda logo depois de fechar, já fora do diálogo (ex.: pôr o foco na linha que ficou no lugar). Ele
  * recebe se o diálogo ainda estava aberto (a pessoa pode ter saído com Esc com o pedido em andamento); um erro nele não
  * vira o erro do salvar.
+ *
+ * @deprecated Design system antigo (diálogo de formulário com o botão cheio (.bt.pri) e o pé antigo). Use pedirConfirmacao (web/telas/gestao-agentes.ts, XUM-6: .dlg-ds, botão em pílula) ou confirmarNoReact (web/react/dialogos/confirmar.tsx). Import novo é erro de lint; ver docs/design-system/componentes.md.
  */
 export function pedirGestao(titulo: string, corpo: string, confirmar: string, salvar: (dados: FormData) => Promise<void>, perigo = false, depois?: (dialogoAindaAberto: boolean) => void): void {
   const d = dialogo(`<form><h2>${esc(titulo)}</h2>${corpo}<p class="dialogo-erro" role="alert"></p><div class="acoes"><button class="bt" type="button" data-cancelar>Cancelar</button><button class="bt ${perigo ? "danger" : "pri"}" type="submit">${esc(confirmar)}</button></div></form>`);

@@ -8,7 +8,7 @@
 
 <!-- Os testes novos e o que você rodou. -->
 
-- [ ] `npm run check` verde na minha máquina
+- [ ] Testes do que mudou e `npm run typecheck` verdes na minha máquina (a suíte completa roda na CI)
 - [ ] Teste novo cobre a mudança (ou explico abaixo por que não dá)
 
 ## Evidência visual

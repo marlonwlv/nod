@@ -1,7 +1,11 @@
 import type { IaDesktop } from "../../src/contracts/desktop.ts";
 import { htmlDoAvisoDosTermos, type ContaNoAviso } from "./aviso-termos.ts";
 
-/** Abre o aviso; true = "Ligar mesmo assim". Esc, Cancelar e fechar = false. */
+/**
+ * Abre o aviso; true = "Ligar mesmo assim". Esc, Cancelar e fechar = false.
+ *
+ * @deprecated Design system antigo (<dialog> nativo; fica só como a volta ?dialogos-react=0 (ADR-179 item 4)). Use avisarTermosNoReact (web/react/dialogos/aviso-termos.tsx). Import novo é erro de lint; ver docs/design-system/componentes.md.
+ */
 export function abrirAvisoDosTermos(ia: IaDesktop, conta?: ContaNoAviso): Promise<boolean> {
   return new Promise((resolver) => {
     const dialog = document.createElement("dialog");

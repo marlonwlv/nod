@@ -3,6 +3,8 @@ import { htmlDaPreviaDaTroca } from "./inteligencia.ts";
 /**
  * ADR-108 (R5, canvas D1): a prévia ao trocar a IA de um bot com tasks em andamento. true = "Levar as tasks também";
  * false = "Só daqui em diante" (o padrão, com o foco); null = fechou sem escolher (Esc): nada é gravado.
+ *
+ * @deprecated Design system antigo (<dialog> nativo sem versão React). Sem substituto ainda: não usar em código novo, falar com o Gil. Import novo é erro de lint; ver docs/design-system/componentes.md.
  */
 export function abrirPreviaDaTroca(p: { nomeDoBot: string; destino: string; tasks: number }): Promise<boolean | null> {
   return new Promise((resolver) => {

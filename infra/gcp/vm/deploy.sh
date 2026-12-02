@@ -108,6 +108,12 @@ fi
 umask 077
 mkdir -p estado
 chmod 0755 estado
+# ADR-170 (ADA-318): as regras das flags remotas moram em estado/flags.json (persistente, montado só-leitura nas duas
+# cores em /data/estado). O servidor relê o arquivo quando ele muda: ligar uma flag para alguém é editar o arquivo
+# (tmp + mv), sem deploy. Este script só cria a lista vazia na primeira vez e nunca reescreve o que já existe.
+if [ ! -f estado/flags.json ]; then
+  printf '[]\n' > estado/flags.json.novo && chmod 0644 estado/flags.json.novo && mv estado/flags.json.novo estado/flags.json
+fi
 
 # Todo `docker compose` lê as duas imagens de imagens.env (o compose exige as duas definidas) e nomeia a cor.
 dc() { docker compose --env-file imagens.env "$@"; }
@@ -337,6 +343,8 @@ NOD_EMAIL_REMETENTE=${NOD_CONTAS:+$NOD_EMAIL_REMETENTE}
 NOD_RESEND_API_KEY=$RESEND_CHAVE
 # ADA-242 (ADR-157): onboarding por texto, conta por código e Google no app. Vazio = desligado.
 NOD_ONBOARDING_TEXTO=$NOD_ONBOARDING_TEXTO
+# ADR-170 (ADA-318): as flags remotas vêm do arquivo do estado (criado acima), relido a cada mudança.
+NOD_FLAGS_ARQUIVO=/data/estado/flags.json
 EOF
 mv "nod-$NOVA.env.novo" "nod-$NOVA.env"
 if [ "$NOVA" = azul ]; then gravar_imagens "$IMAGEM" "$(imagem_de verde)"; else gravar_imagens "$(imagem_de azul)" "$IMAGEM"; fi
