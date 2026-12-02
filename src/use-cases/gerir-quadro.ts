@@ -3,11 +3,13 @@ import type { OpQuadro, QuadroDto, ResultadoGerirQuadro } from "../contracts/qua
 import { LIMITE_ACIONAMENTOS_HORA } from "../domain/freios-quadro.ts";
 import type { LinkDeTarefa } from "../contracts/quadro-pela-conversa.ts";
 import { ehOpDeTrabalho, lerOps } from "../domain/quadro.ts";
-import { citaTarefa, ERROS_FALA } from "../domain/fala-da-pessoa.ts";
+import { ERROS_FALA } from "../domain/fala-da-pessoa.ts";
 import { proporColunas } from "./colunas-do-quadro.ts";
 import type { IssueLinear } from "../contracts/quadro-importacao.ts";
 import { type BuscaDaPrevia, conferirImportacaoDoBot, type FalhaDaImportacao, proporImportacaoLinear } from "./importar-linear.ts";
 import { proporExclusaoDoQuadro } from "./quadro-exclusao.ts";
+import { proporExclusaoDeTarefas } from "./tarefas-exclusao.ts";
+import { JANELA_DO_CONTEXTO } from "../domain/contexto-da-conversa.ts";
 import { desfazerAssumir, proporAssumirQuadro } from "./assumir-quadro.ts";
 import { autoriaDoAgente } from "./registrar-negacao.ts";
 import { acharQuadro, agentesDaPessoa, aplicarLoteQuadro, experimentoLigado, falhaDoAchado, montarQuadro, type PedidoLote, resumoParaBot } from "./quadro.ts";
@@ -212,14 +214,12 @@ export const REGRA_QUADRO_RECUSOU = "regra:quadro_recusou" as const;
 export async function gerirQuadroEmFases(deps: Deps, input: EntradaGerirQuadro, modo: ModoImportacao): Promise<SaidaGerirQuadro | { buscarLinear: BuscaDaPrevia }> {
   const r = await decidirGerirQuadro(deps, input, modo);
   if ("buscarLinear" in r || r.data.ok) return r;
-  // Revisão do PR #8: a tarefa do passo recusado (não a do primeiro) e, se a fala da pessoa neste turno já a cita, a
-  // frase não manda pedir de novo citando o código. Só o código entra (ADR-047); a fala é lida, nunca devolvida.
+  // Revisão do PR #8: a tarefa do passo recusado (não a do primeiro). Só o código entra (ADR-047). NOD-516: a frase nunca
+  // manda a pessoa pedir de novo citando o código.
   const codigo = codigoDoPasso(input.acoes, indiceDaRecusa(r.data.instrucao));
   const achado = await deps.repos.turnos.buscar(input.turnoId);
   const turno = achado && achado.agenteId === input.agenteId ? achado : null;
-  const jaCitou = codigo !== null && turno !== null && naConversa(turno)
-    && (await deps.repos.mensagens.falasDaPessoaNoTurno(turno.id, turno.conversaId)).some((f) => citaTarefa(f.texto, { codigo, linearId: null }));
-  const frase = fraseParaPessoa(r.data.erro as ErroDoQuadro, codigo, jaCitou, faltouOBot(r.data.instrucao));
+  const frase = fraseParaPessoa(r.data.erro as ErroDoQuadro, codigo, faltouOBot(r.data.instrucao));
   if (turno) {
     await deps.repos.trilha.registrar({ agenteId: input.agenteId, turnoId: turno.id, conectorId: null, ferramenta: "gerir_quadro", kind: "negacao", motivo: "alcance_insuficiente", regra: REGRA_QUADRO_RECUSOU, regraVersao: 1, em: deps.agora() });
   }
@@ -262,7 +262,7 @@ async function decidirGerirQuadro(deps: Deps, input: EntradaGerirQuadro, modo: M
   if (comFala && (!naConversa(turno) || deOutroDono)) return recusa("nao_permitido", ERROS_FALA.semFala);
   if (ops.some((o) => o.tipo === "responder" && !o.pela_fala) && !(naConversa(turno) && limpo)) {
     return recusa("entrada_invalida", naConversa(turno)
-      ? "responder é a resposta da pessoa: sem pela_fala, só num turno limpo, e este leu algo de fora (o quadro, o Linear, uma página). Se a pessoa respondeu nesta conversa citando a tarefa, mande o mesmo passo com pela_fala: true; senão, pergunte a ela citando o código da tarefa"
+      ? "responder é a resposta da pessoa: sem pela_fala, só num turno limpo, e este leu algo de fora (o quadro, o Linear, uma página). Se a pessoa respondeu nesta conversa (citando a tarefa ou não, quando a tarefa está na conversa recente), mande o mesmo passo com pela_fala: true; se não der para saber qual tarefa, pergunte a ela qual, com as opções (pedir_a_pessoa)"
       : "responder é a resposta da pessoa: só num turno em que ela falou com você (não numa tarefa, rotina ou pedido de colega). Pergunte a ela na tarefa (mudar_tarefa só com a pergunta)");
   }
   // As colunas são da pessoa (ADR-140): o bot só mexe nelas a pedido dela, na conversa — não no turno de uma tarefa,
@@ -279,8 +279,36 @@ async function decidirGerirQuadro(deps: Deps, input: EntradaGerirQuadro, modo: M
   // turno dela, de primeira mão e limpo. Uma página lida no turno podia mandar repetir (gastar) ou cancelar o trabalho;
   // o recado entra no trabalho como a fala dela.
   const trabalhoOp = ops[0] && ehOpDeTrabalho(ops[0]) ? ops[0] : null;
-  if (trabalhoOp && !(naConversa(turno) && limpo)) {
-    return recusa("entrada_invalida", `${trabalhoOp.tipo} é pedido da pessoa: só num turno em que ela falou com você e nada de fora entrou (não numa tarefa, rotina, pedido de colega ou depois de ler uma página ou um e-mail)`);
+  // NOD-516: a pessoa que pediu na conversa não repete o pedido citando o código. Num turno dela que leu algo, a fala dela
+  // ainda autoriza o passo na tarefa que ela pediu (citada, ou pelo contexto da conversa sem conteúdo de fora além do
+  // próprio quadro); o servidor confere em trabalhoDaTarefa. Tarefa, rotina, colega e procuração seguem recusados.
+  const procuracaoCedo = await procuracaoDoTurno(deps, agente.ownerId, turno);
+  const daPessoaNaConversa = naConversa(turno) && !deOutroDono && !procuracaoCedo;
+  const trabalhoPelaFala = !!trabalhoOp && !limpo && daPessoaNaConversa;
+  if (trabalhoOp && !(naConversa(turno) && limpo) && !trabalhoPelaFala) {
+    return recusa("entrada_invalida", `${trabalhoOp.tipo} é pedido da pessoa: só num turno em que ela falou com você (não numa tarefa, rotina ou pedido de colega)`);
+  }
+  // NOD-516: o contexto da conversa (as tarefas citadas nas falas recentes dela e deste bot) só vale sem conteúdo de fora
+  // além do próprio quadro dela: depois de ler uma página, um e-mail ou o quadro de outra pessoa, só a fala que cita vale.
+  const contextoVale = daPessoaNaConversa && contaminacao !== "outra";
+  const falasDaConversa = async () => (contextoVale ? deps.repos.mensagens.falasRecentesDaConversa(turno.conversaId, input.agenteId, JANELA_DO_CONTEXTO.falas) : null);
+  // NOD-516: excluir não tem Desfazer: no turno da pessoa, vira o card com a lista das tarefas (um clique), nunca "me peça
+  // de novo". Fora do turno dela (tarefa, rotina, colega), o lote recusa como antes (o limite normal não exclui).
+  const exclui = ops.some((o) => o.tipo === "mudar_tarefa" && o.excluir === true);
+  if (exclui && daPessoaNaConversa) {
+    const soExcluir = ops.every((o) => o.tipo === "mudar_tarefa" && o.excluir === true && Object.keys(o).every((k) => k === "tipo" || k === "tarefa" || k === "excluir" || k === "pela_fala" || k === "mensagem_id"));
+    if (!soExcluir) return recusa("entrada_invalida", "excluir vai numa chamada só com passos {tipo: \"mudar_tarefa\", tarefa, excluir: true} (vira o cartão de confirmação com a lista); o resto vai em outra chamada");
+    const refs = ops.map((o) => (o as { tarefa: string }).tarefa);
+    const autorizacao = limpo ? { tipo: "limpo" as const } : { tipo: "fala" as const, falas: await deps.repos.mensagens.falasDaPessoaNoTurno(turno.id, turno.conversaId), falasDaConversa: await falasDaConversa() };
+    const ex = await proporExclusaoDeTarefas(deps, { agenteId: input.agenteId, conversaId: input.conversaId, turnoId: turno.id, plano: input.plano ?? null, executor: turno.executor, ...(input.quadro !== undefined ? { quadro: input.quadro } : {}), refs, autorizacao });
+    if (!ex.data.ok) return { data: { ok: false, erro: ex.data.erro, instrucao: `${ex.data.detalhe}. ${INSTRUCAO[ex.data.erro]}` }, events: ex.events };
+    const lista = ex.data.payload.tarefas.map((t) => t.codigo).join(", ");
+    const instrucao = ex.data.aplicada
+      ? `Excluí ${lista} (não tem Desfazer). Diga isso em uma frase.`
+      : ex.data.obsoleta
+        ? `Nada mudou: as tarefas (${lista}) mudaram enquanto o pedido saía. Diga isso e pergunte se ela ainda quer.`
+        : `Nada mudou ainda: excluir ${lista} espera a pessoa no card desta conversa (Excluir / Agora não; está também na Sua vez). Diga isso em uma frase e encerre.`;
+    return { data: { ok: true, quadro: null, lote_id: null, comecaram: [], proposta_id: ex.data.propostaId, instrucao, ...(ex.data.aplicada ? { aplicada: true } : {}) }, events: ex.events };
   }
   // ADA-18: o Exibir do quadro é preferência da pessoa (só a pedido dela, na conversa, sem Desfazer). O executor é o mesmo
   // caso de uso do PUT /preferencias/quadros/:id/exibir (exibirDoQuadro); o quadro é um dos dela (acharQuadro).
@@ -413,7 +441,10 @@ async function decidirGerirQuadro(deps: Deps, input: EntradaGerirQuadro, modo: M
     // NOD-430: controle total só a pedido da pessoa, na conversa e num turno limpo; senão o limite normal.
     limite: naConversa(turno) && pedidoDela ? "total" : "normal",
     // ADA-15: as falas da pessoa neste turno (a que o abriu e as que entraram nele), já filtradas no repositório.
-    ...(comFala ? { falas: await deps.repos.mensagens.falasDaPessoaNoTurno(turno.id, turno.conversaId) } : {}),
+    ...(comFala || trabalhoPelaFala ? { falas: await deps.repos.mensagens.falasDaPessoaNoTurno(turno.id, turno.conversaId) } : {}),
+    // NOD-516: as falas recentes da conversa, para o alvo pelo contexto (só sem conteúdo de fora além do próprio quadro).
+    ...((comFala || trabalhoPelaFala) && contextoVale ? { falasDaConversa: await falasDaConversa() } : {}),
+    ...(trabalhoPelaFala ? { trabalhoPelaFala: true } : {}),
   };
   // NOD-417: comentar numa tarefa do próprio quadro não é lote — grava o comentário e aciona o responsável e os @mencionados
   // (nunca o autor). A escolha entre ele e o comentário de quem participa (NOD-443, D7) é do aplicarLoteQuadro.

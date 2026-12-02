@@ -10,22 +10,26 @@ describe("recusa do quadro com caminho (ADA-26)", () => {
   it("cada recusa da regra tem uma frase só, sem jargão, citando o código quando o passo citou", () => {
     for (const e of ERROS) {
       for (const codigo of ["ADA-17", null]) {
-        for (const jaCitou of [false, true]) {
-          const f = fraseParaPessoa(e, codigo, jaCitou)!;
-          expect(f, e).toBeTruthy();
-          for (const j of JARGAO) expect(f, `${e}: ${j}`).not.toContain(j);
-          expect(f.split(/[.!?](\s|$)/).filter((x) => x.trim().length > 1).length, f).toBe(1);
-        }
+        const f = fraseParaPessoa(e, codigo)!;
+        expect(f, e).toBeTruthy();
+        for (const j of JARGAO) expect(f, `${e}: ${j}`).not.toContain(j);
+        expect(f.split(/[.!?](\s|$)/).filter((x) => x.trim().length > 1).length, f).toBe(1);
       }
     }
-    expect(fraseParaPessoa("entrada_invalida", "ADA-17")).toContain("cancela o ADA-17");
     expect(fraseParaPessoa("sem_conector", null)).toBeNull();
+  });
+
+  // NOD-516 (o print de 02/12): nenhuma recusa manda a pessoa repetir citando o código — ela já tinha pedido ("junta as
+  // duas"). Antes, entrada_invalida dizia "me peça aqui citando o código (ex.: \"cancela o ADA-17\")".
+  it("nenhuma recusa manda a pessoa repetir o pedido citando o código", () => {
+    for (const e of ERROS) for (const c of ["ADA-17", null]) expect(fraseParaPessoa(e, c) ?? "", `${e} ${c}`).not.toMatch(/citando o código|citando os códigos|me peça aqui/);
+    for (const t of [CAMINHO_DA_FALA, recusaDoLimite("x", true), ERRO_PEGAR_TAREFA]) expect(t).not.toMatch(/pergunte a ela citando o código/);
   });
 
   // Revisão do PR #8 (médio): a pessoa que já pediu citando o código não ouve "me peça citando o código" (o defeito de 03/11).
   it("quem já pediu citando o código ouve o caminho que sobra (o quadro), não \"me peça citando o código\"", () => {
     for (const e of ["entrada_invalida", "estado_invalido", "nao_permitido"] as const) {
-      const f = fraseParaPessoa(e, "ADA-17", true)!;
+      const f = fraseParaPessoa(e, "ADA-17")!;
       expect(f, e).toContain("ADA-17");
       expect(f, e).toContain("direto no quadro");
       expect(f, e).not.toMatch(/me peça|citando/);
