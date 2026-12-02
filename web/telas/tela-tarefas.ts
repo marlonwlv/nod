@@ -6,6 +6,7 @@ import { acaoLocal, comAcaoLocal, htmlDasAcoes } from "../lib/esperas-de-colega.
 import { conversaViva, esperaNaTela, grupoDaLinha, linhaDoDono, quemPediu, temDonos, type GrupoDoBot, type LinhaDoDono } from "../lib/dono.ts";
 import { avatarDoBot } from "../lib/mascote.ts";
 import { duracaoCurta } from "../lib/relogio.ts";
+import { switchLinha } from "../lib/linha-config.ts";
 import { esc, hora, horaSemZero, iconeAgente } from "../lib/render.ts";
 import { aberto, agrupar, trabalhosDaTela, dicaSemContato, emEspera, filtrar, meiaNoiteDe, naFilaDaCota, pilulaDaCota, situacaoDe, tempoDe, textoNaFilaDaCota, tituloCurto, type GruposTrabalhos } from "../lib/trabalhos.ts";
 import { iconeDaAba } from "./abas-de-tarefa.ts";
@@ -18,7 +19,8 @@ export { trabalhosDaTela };
 
 /**
  * A tela Tarefas (ADR-187 §8, lote B, passo 5, definido em 2026-11-18; Paper 5a "Por bot (abre nesta)", 5b "Por estado"
- * e 4e "Na tela Tarefas: onde você clica"). O topo: "Tarefas", o segmentado "Por bot | Por estado" colado no título e o
+ * e 4e "Na tela Tarefas: onde você clica"). O topo: "Tarefas", o switch "Por bot" colado no título (XUM, 02/12/2026: a
+ * tela abre Por estado; antes era o segmentado "Por bot | Por estado" abrindo Por bot) e o
  * "+ Nova tarefa" à direita; embaixo, os chips Abertas N / Feitas / Todas e "Todos os bots ▾". Por bot: um cartão por
  * grupo (Precisa de você, Trabalhando, Esperando) com uma linha por bot, que abre as tarefas dele; "Livres: …" no fim.
  * Por estado: uma linha por tarefa (ícone, título e passo, o bot, a origem e o tempo). Clicar numa tarefa abre a tarefa em
@@ -60,10 +62,19 @@ export function botsDaNovaTarefa(estado: Pick<Estado, "frota" | "sessao">): Agen
 
 // ---- o topo -------------------------------------------------------------------------------------------------------------
 
-/** O segmentado "Por bot | Por estado" (Paper 5a: 13/18, a escolhida em branco com o contorno de 0,5 px). */
+/**
+ * XUM (02/12/2026, pedido do Marlon): a tela abre Por estado e "Por bot" é a alternativa, num switch do design system
+ * (`switchLinha`, role=switch) no lugar do segmentado legado. O rótulo é um <label>: clicar no texto também alterna.
+ */
+export const ROTULO_DO_SWITCH_POR_BOT = "Por bot";
 function vista(porBot: boolean): string {
-  const op = (id: string, nome: string, ativa: boolean): string => `<button type="button" class="tf-vista-op" data-act="vista-tarefas" data-id="${id}" aria-pressed="${ativa}">${nome}</button>`;
-  return `<div class="tf-vista" role="group" aria-label="Ver as tarefas">${op("por-bot", "Por bot", porBot)}${op("por-estado", "Por estado", !porBot)}</div>`;
+  const sw = switchLinha({ tipo: "switch", ligado: porBot, acao: "vista-tarefas", dados: { id: porBot ? "por-estado" : "por-bot" } }, ROTULO_DO_SWITCH_POR_BOT);
+  return `<label class="tf-vista"><span class="tf-vista-rotulo">${ROTULO_DO_SWITCH_POR_BOT}</span>${sw}</label>`;
+}
+
+/** A vista da tela: Por bot só com o switch ligado, o dono de cada bot no servidor e sem `filtro`; senão Por estado. */
+export function vistaPorBot(estado: Pick<Estado, "trabalhos">, tela: TelaTarefas): boolean {
+  return tela.porBot === true && !tela.filtro && temDonos(estado);
 }
 
 /** Os chips do Paper 5a: Abertas N (o número só nela), Feitas, Todas, o traço e "Todos os bots ▾" (ou o bot escolhido). */
@@ -136,13 +147,13 @@ function topo(estado: Estado, tela: TelaTarefas, porBot: boolean, abertas: numbe
 }
 
 /**
- * A tela inteira. Por bot com o dono de cada bot no servidor e sem `filtro`; senão Por estado (o servidor anterior ao
- * dono só tem esta).
+ * A tela inteira. Por estado por padrão; Por bot com o switch ligado (`vistaPorBot`; o servidor anterior ao dono só tem
+ * Por estado, sem o switch).
  */
 export function renderTelaTarefas(estado: Estado, telaPedida: TelaTarefas = { tipo: "trabalhos" }): string {
   const tela = semBotQueSaiu(estado, telaPedida);
   if (!estado.trabalhos) return '<section class="tela-tarefas" aria-label="Tarefas"><p class="tf-vazio">carregando…</p></section>';
-  const porBot = temDonos(estado) && !tela.filtro;
+  const porBot = vistaPorBot(estado, tela);
   const todos = trabalhosDaTela(estado).filter((t) => !tela.bot || t.agenteId === tela.bot);
   const abertas = todos.filter(aberto).length;
   const cota = pilulaDaCota(estado.trabalhos.cota, estado.trabalhos.trabalhos, estado.agora, estado.trabalhos.pedidosNaFila);

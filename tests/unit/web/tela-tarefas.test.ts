@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { DonoDto, EstadoDoDono } from "../../../src/contracts/dono.ts";
 import type { TrabalhoDto } from "../../../src/contracts/trabalho.ts";
 import { estadoInicial, reduzir, type Estado } from "../../../web/estado/reducer.ts";
-import { botsDaNovaTarefa, htmlDoMenuDaNovaTarefa, htmlDoMenuDeBots, iconeDaTarefa, origemNaTela, renderTelaTarefas } from "../../../web/telas/tela-tarefas.ts";
+import { botsDaNovaTarefa, htmlDoMenuDaNovaTarefa, htmlDoMenuDeBots, iconeDaTarefa, origemNaTela, renderTelaTarefas, vistaPorBot, type TelaTarefas } from "../../../web/telas/tela-tarefas.ts";
 
 /**
  * A tela Tarefas (ADR-187 §8, lote B, passo 5, 2026-11-18; Paper 5a "Por bot", 5b "Por estado" e 4e "onde você clica"):
@@ -47,10 +47,37 @@ function estadoCom(extra: Partial<Estado> = {}, trabalhos: TrabalhoDto[] = TODOS
   };
 }
 
-describe("o topo (Paper 5a)", () => {
-  it("Tarefas, o segmentado colado no título, o espaço e o + Nova tarefa; os chips com o número só em Abertas", () => {
+const POR_BOT: TelaTarefas = { tipo: "trabalhos", porBot: true };
+
+describe("a vista padrão (XUM, 02/12/2026: Tarefas abre Por estado; Por bot é o switch)", () => {
+  it("sem escolha, abre Por estado, com o switch Por bot desligado (role=switch, aria-checked=false) que liga a Por bot", () => {
     const html = renderTelaTarefas(estadoCom());
-    expect(html).toContain('<header class="tf-cab"><h1>Tarefas</h1><div class="tf-vista" role="group" aria-label="Ver as tarefas">');
+    expect(html).toContain('data-vista="por-estado"');
+    expect(html).toContain('<label class="tf-vista"><span class="tf-vista-rotulo">Por bot</span><button type="button" class="lc-switch" role="switch" aria-checked="false" aria-label="Por bot" data-act="vista-tarefas" data-id="por-bot"><span></span></button></label>');
+    expect(html).toContain('<h2 class="tf-rotulo">Precisa de você · 1</h2>');
+    expect(html).not.toContain("tf-linha-bot");
+  });
+
+  it("com Por bot escolhido, o switch ligado; o filtro do estado (De você, Rotinas) é sempre Por estado", () => {
+    expect(vistaPorBot(estadoCom(), { tipo: "trabalhos" })).toBe(false);
+    expect(vistaPorBot(estadoCom(), POR_BOT)).toBe(true);
+    expect(vistaPorBot(estadoCom(), { ...POR_BOT, filtro: "rotinas" })).toBe(false);
+    expect(renderTelaTarefas(estadoCom(), POR_BOT)).toContain('data-vista="por-bot"');
+  });
+
+  it("os chips Abertas/Feitas/Todas e o Todos os bots seguem valendo na Por estado padrão", () => {
+    expect(renderTelaTarefas(estadoCom(), { tipo: "trabalhos", mostrar: "feitas" })).toContain('<h2 class="tf-rotulo">Feitas hoje · 3</h2>');
+    expect(renderTelaTarefas(estadoCom(), { tipo: "trabalhos", mostrar: "feitas" })).toContain('data-id="feitas" aria-pressed="true">Feitas</button>');
+    const soDavi = renderTelaTarefas(estadoCom(), { tipo: "trabalhos", bot: "davi" });
+    expect(soDavi).toContain('data-id="fila-email"');
+    expect(soDavi).not.toContain('data-id="pr821"');
+  });
+});
+
+describe("o topo (Paper 5a)", () => {
+  it("Tarefas, o switch Por bot colado no título, o espaço e o + Nova tarefa; os chips com o número só em Abertas", () => {
+    const html = renderTelaTarefas(estadoCom(), POR_BOT);
+    expect(html).toContain('<header class="tf-cab"><h1>Tarefas</h1><label class="tf-vista"><span class="tf-vista-rotulo">Por bot</span><button type="button" class="lc-switch" role="switch" aria-checked="true" aria-label="Por bot" data-act="vista-tarefas" data-id="por-estado"><span></span></button></label>');
     expect(html).toContain('<span class="tf-espaco"></span><button type="button" class="tf-nova" data-act="nova-tarefa" aria-haspopup="menu">+ Nova tarefa</button></header>');
     expect(html).toContain('data-act="mostrar-tarefas" data-id="abertas" aria-pressed="true">Abertas <span class="tf-chip-n">10</span></button>');
     expect(html).toContain('data-id="feitas" aria-pressed="false">Feitas</button>');
@@ -65,9 +92,9 @@ describe("o topo (Paper 5a)", () => {
     expect(html).toContain('Abertas <span class="tf-chip-n">1</span>');
   });
 
-  it("sem o dono no servidor, só Por estado (sem o segmentado); sem bot que aceite tarefa, sem o + Nova tarefa", () => {
+  it("sem o dono no servidor, só Por estado (sem o switch), mesmo com Por bot escolhido; sem bot que aceite tarefa, sem o + Nova tarefa", () => {
     const semDono = estadoCom();
-    const html = renderTelaTarefas({ ...semDono, trabalhos: { ...semDono.trabalhos!, donos: undefined } });
+    const html = renderTelaTarefas({ ...semDono, trabalhos: { ...semDono.trabalhos!, donos: undefined } }, POR_BOT);
     expect(html).not.toContain("tf-vista");
     expect(html).toContain('data-vista="por-estado"');
     expect(renderTelaTarefas({ ...semDono, frota: { agentes: AGENTES.filter((a) => a.id === "nod" || a.id === "alheio") } as never })).not.toContain("tf-nova");
@@ -92,7 +119,7 @@ describe("o topo (Paper 5a)", () => {
 
 describe("Por bot (Paper 5a)", () => {
   it("a Lia em Precisa de você (o pedido como título, as contas, o tempo), o Davi em Trabalhando; Livres no fim", () => {
-    const html = renderTelaTarefas(estadoCom());
+    const html = renderTelaTarefas(estadoCom(), POR_BOT);
     expect(html).toContain('<h2 class="tf-rotulo">Precisa de você · 1 bot</h2>');
     expect(html).toContain('<h2 class="tf-rotulo">Trabalhando · 1 bot</h2>');
     expect(html).toMatch(/data-agente="lia"[^>]*data-grupo="precisa">[^]*?<span class="tf-contas">1 precisa de você · 8 rodando · 3 prontas<\/span><span class="tf-tempo">há 9 min<\/span>/);
@@ -103,7 +130,7 @@ describe("Por bot (Paper 5a)", () => {
 
   it("a Lia aberta: quem pergunta primeiro, três à vista e \"+ N tarefas do mesmo pedido\" (que abre Por estado no bot)", () => {
     const e = reduzir(estadoCom(), { tipo: "bot-trabalhos", agenteId: "lia" });
-    const html = renderTelaTarefas(e);
+    const html = renderTelaTarefas(e, POR_BOT);
     const aberta = html.slice(html.indexOf('<div class="tf-tarefas-do-bot"'));
     expect(aberta.match(/class="tf-tarefa-bot"/g)).toHaveLength(3);
     expect(aberta).toMatch(/^<div class="tf-tarefas-do-bot" role="group" aria-label="Tarefas de Lia"><div class="tf-trilho"><button type="button" class="tf-tarefa-bot" data-act="abrir-trabalho" data-id="pr821" data-estado="precisa_de_voce"><span class="tf-ic"><svg class="pf-aba-ic pf-precisa"/);
@@ -111,11 +138,11 @@ describe("Por bot (Paper 5a)", () => {
     expect(aberta).toContain('<button type="button" class="tf-mais" data-act="vista-tarefas" data-id="por-estado" data-bot="lia">+ 6 tarefas do mesmo pedido</button>');
     expect(aberta).toContain(">Abrir a conversa com Lia ›</button>");
     // Com Todas, as prontas entram no fim (e o resto do pedido cresce).
-    expect(renderTelaTarefas(e, { tipo: "trabalhos", mostrar: "todas" })).toContain("+ 9 tarefas do mesmo pedido");
+    expect(renderTelaTarefas(e, { ...POR_BOT, mostrar: "todas" })).toContain("+ 9 tarefas do mesmo pedido");
   });
 
   it("Feitas: uma seção \"Feitas hoje\" com o bot que terminou algo, a hora da última e as prontas", () => {
-    const html = renderTelaTarefas(estadoCom(), { tipo: "trabalhos", mostrar: "feitas" });
+    const html = renderTelaTarefas(estadoCom(), { ...POR_BOT, mostrar: "feitas" });
     expect(html).not.toContain("Precisa de você ·");
     expect(html).toContain('<h2 class="tf-rotulo">Feitas hoje · 1 bot</h2>');
     expect(html).toMatch(/data-agente="lia"[^>]*data-grupo="feitas">[^]*?<span class="tf-titulo"[^>]*>PR #810<\/span><span class="tf-contas">3 prontas<\/span><span class="tf-tempo">14:59<\/span>/);
@@ -123,11 +150,11 @@ describe("Por bot (Paper 5a)", () => {
   });
 
   it("um bot escolhido: só ele, sem Livres; sem nada, a frase do vazio", () => {
-    const html = renderTelaTarefas(estadoCom(), { tipo: "trabalhos", bot: "davi" });
+    const html = renderTelaTarefas(estadoCom(), { ...POR_BOT, bot: "davi" });
     expect(html).not.toContain('data-agente="lia"');
     expect(html).toContain('data-agente="davi"');
     expect(html).not.toContain("tf-livres");
-    expect(renderTelaTarefas(estadoCom(), { tipo: "trabalhos", bot: "teo" })).toContain("Este bot não está com nada agora.");
+    expect(renderTelaTarefas(estadoCom(), { ...POR_BOT, bot: "teo" })).toContain("Este bot não está com nada agora.");
   });
 });
 
@@ -178,7 +205,7 @@ describe("no main (Paper 4e: o clique numa tarefa abre a tarefa em tela cheia)",
   it("a tela, a vista, os chips e o bot trocam a tela; o + Nova tarefa sem bot abre o menu \"Nova tarefa com\"", () => {
     // ADR-179: com as telas em React, a vaga; sem elas (?telas-react=0), o desenho por string.
     expect(main).toContain('corpo = moduloDasTelas && telasReact ? moduloDasTelas.vagaDaTela("trabalhos") : renderTelaTarefas(estado, t);');
-    expect(main).toContain('"vista-tarefas": (el) => {');
+    expect(main).toContain('"vista-tarefas": (el) => trocarVistaDasTarefas(el.dataset.id === "por-estado", el.dataset.bot),');
     expect(main).toContain('"mostrar-tarefas": (el) => {');
     expect(main).toContain('"bots-tarefas": (el) => abrirMenuDeBotsDasTarefas(el),');
     expect(main).toContain("abrirMenuDaBarra(htmlDoMenuDaNovaTarefa(bots), alvo");
