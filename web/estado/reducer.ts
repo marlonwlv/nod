@@ -1367,6 +1367,18 @@ const bastidoresDoFrame = (dados: Record<string, unknown>): boolean => !dados.tr
  * atividade: nada deles vai ao chat. O frame direto do plano chega antes do `turno.iniciado` (outbox), então vale a marca
  * do próprio frame além da do turno vivo.
  */
+/** O passo `acaoId` do turno nos detalhes de tarefa abertos, marcado como falho; a mesma referência se nenhum muda. */
+function comPassoQueFalhou(e: Estado, turnoId: string, acaoId: string): Estado {
+  let mudou = false;
+  const detalhes: Estado["trabalhoDetalhe"] = {};
+  for (const [id, d] of Object.entries(e.trabalhoDetalhe)) {
+    const alvo = d.passos?.some((p) => p.acaoId === acaoId && p.turnoId === turnoId && !p.falhou);
+    detalhes[id] = alvo ? { ...d, passos: d.passos!.map((p) => (p.acaoId === acaoId && p.turnoId === turnoId ? { ...p, falhou: true } : p)) } : d;
+    mudou ||= !!alvo;
+  }
+  return mudou ? { ...e, trabalhoDetalhe: detalhes } : e;
+}
+
 function deBastidores(e: Estado, dados: Record<string, unknown>, turnoId: string): boolean {
   const vivo = e.turnosVivos[turnoId];
   if (dados.trabalhoId || dados.trabalho_id || vivo?.trabalhoId) return false;
@@ -1533,10 +1545,15 @@ const POR_FRAME: Record<TipoFrame, Handler> = {
     const turnoId = texto(f.dados.turnoId);
     const conversaId = texto(f.dados.conversaId);
     const id = idDaAcao(f.dados.id);
-    if (!turnoId || !conversaId || !id || !guardaAoVivo(e, conversaId) || deBastidores(e, f.dados, turnoId)) return e;
-    const a = e.atividades[conversaId]?.[turnoId];
+    if (!turnoId || !conversaId || !id) return e;
+    // Revisão do PR 435 (2026-12-02): o passo é gravado no começo da chamada (ADR-165) e a tela da tarefa o mostra no
+    // histórico desde a releitura; a falha que chega depois pelo frame marca o passo lá também (a releitura seguinte só vem
+    // com a próxima fala), senão o passo que falhou seguia sem o "!" até o fim do turno.
+    const comFalha = f.dados.falhou === true ? comPassoQueFalhou(e, turnoId, id) : e;
+    if (!guardaAoVivo(comFalha, conversaId) || deBastidores(comFalha, f.dados, turnoId)) return comFalha;
+    const a = comFalha.atividades[conversaId]?.[turnoId];
     const nova = comFimDaAcao(a, id, f.dados.falhou === true);
-    return !nova || nova === a ? e : { ...e, atividades: { ...e.atividades, [conversaId]: { ...e.atividades[conversaId], [turnoId]: comCabecalho(nova, agora) } } };
+    return !nova || nova === a ? comFalha : { ...comFalha, atividades: { ...comFalha.atividades, [conversaId]: { ...comFalha.atividades[conversaId], [turnoId]: comCabecalho(nova, agora) } } };
   },
   "turno.tarefas": (e, f, agora) => {
     if (turnoDeLigacao(f.dados)) return e;

@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Mensagem } from "../../../src/contracts/mensagem.ts";
 import type { TrabalhoDetalheDto, TrabalhoDto } from "../../../src/contracts/trabalho.ts";
-import { estadoInicial, reduzir, type Estado } from "../../../web/estado/reducer.ts";
-import { ATIVIDADE_VAZIA, comFerramenta, comTexto } from "../../../web/lib/atividade.ts";
+import type { FrameSse } from "../../../src/contracts/frame.ts";
+import { aplicarFrame, estadoInicial, reduzir, type Estado } from "../../../web/estado/reducer.ts";
+import { ATIVIDADE_VAZIA, comFerramenta, comTexto, ETAPAS_GUARDADAS, type AtividadeTurno } from "../../../web/lib/atividade.ts";
 import { htmlDoMenuDaAba } from "../../../web/telas/abas-de-tarefa.ts";
 import { chipDaFalaNaFrente, htmlComposer } from "../../../web/telas/conversa.ts";
 import { campoDaTarefa, conversaDaTarefa, falaDoPedido, htmlEntrega, htmlPassos, htmlSaidaDaParada, itensDaVolta, linhaDoFim, PASSOS_A_VISTA, perguntaAberta, type PassoDaTarefa } from "../../../web/telas/tarefa-detalhada.ts";
@@ -123,6 +124,45 @@ describe("a conversa detalhada (Paper 4k)", () => {
     expect(itensDaVolta(a)[0]).toEqual({ tipo: "narracao", texto: "Leio o diff." });
   });
 
+  it("revisão do PR 435: as etapas casam com as ÚLTIMAS ferramentas — depois da fala do meio (soSubagentes) a narração nova não some", () => {
+    // A fala do bot zerou as etapas e as ações seguiram (x1, já gravada e relida com a fala); depois chega pelos frames uma
+    // narração nova com a ferramenta dela, ainda não gravada.
+    const depoisDaFala: AtividadeTurno = { ...ATIVIDADE_VAZIA, etapas: [{ texto: "Rodou um comando", ferramentas: 0 }], totalEtapas: 1, acoes: [{ id: "x1", rotulo: "Rodou um comando", estado: "feita", emUso: null, resumo: "npm test" }] };
+    let a = comFerramenta(comTexto(depoisDaFala, "Agora o comparativo."), "Abriu uma página", undefined, "y1", "Gravar o vídeo", "WebFetch");
+    a = comTexto(a, "E publico.");
+    expect(itensDaVolta(a, new Set(["x1"]))).toEqual([
+      { tipo: "narracao", texto: "Agora o comparativo." },
+      { tipo: "passos", passos: [{ rotulo: "Abriu uma página", resumo: "Gravar o vídeo", falhou: false, ferramenta: "WebFetch" }] },
+    ]);
+  });
+
+  it("revisão do PR 435: num turno com mais etapas que as guardadas, a última narração (não gravada) fica com a ferramenta dela", () => {
+    let a: AtividadeTurno = ATIVIDADE_VAZIA;
+    const total = ETAPAS_GUARDADAS + 5;
+    for (let i = 0; i < total; i++) a = comFerramenta(comTexto(a, `Etapa ${i}.`), "Rodou um comando", undefined, `z${i}`, `passo ${i}`);
+    a = comTexto(a, "Seguindo.");
+    const gravadas = new Set(Array.from({ length: total - 1 }, (_, i) => `z${i}`));
+    expect(itensDaVolta(a, gravadas)).toEqual([
+      { tipo: "narracao", texto: `Etapa ${total - 1}.` },
+      { tipo: "passos", passos: [{ rotulo: "Rodou um comando", resumo: `passo ${total - 1}`, falhou: false }] },
+    ]);
+  });
+
+  it("revisão do PR 435: a falha que chega pelo frame depois da releitura marca o passo já no histórico (critério 2)", () => {
+    const t = tarefa({ turnoVivoId: "tv2" });
+    // A releitura (o recado, a fala do meio) trouxe o passo a2 ainda rodando: gravado no começo da chamada, sem falha.
+    const e = estadoCom(t, { mensagens: [], passos: [passo(1, AGORA - 30 * SEG, "Rodou um comando", { resumo: "Derrubar o túnel", turnoId: "tv2" }), passo(2, AGORA - 20 * SEG, "Rodou um comando", { resumo: "Baixar as pranchetas", turnoId: "tv2" })] });
+    expect(html(blocosDoHistoricoDaTask(e, "t1"))).not.toContain("tk-passo falhou");
+    const fim = (dados: Record<string, unknown>): FrameSse => ({ streamId: "s", seq: 1, pessoaId: "p", tipo: "turno.acao_fim", dados: { conversaId: "c1", turnoId: "tv2", ...dados } });
+    const depois = aplicarFrame(e, fim({ id: "a2", falhou: true }), AGORA);
+    const h = html(blocosDoHistoricoDaTask(depois, "t1"));
+    expect(h.match(/tk-passo falhou/g)?.length).toBe(1);
+    expect(h).toMatch(/<details class="tk-passo falhou"[^]*?Baixar as pranchetas/);
+    // O fim sem falha (ou de outra chamada) não mexe no detalhe.
+    expect(aplicarFrame(e, fim({ id: "a2", falhou: false }), AGORA).trabalhoDetalhe).toBe(e.trabalhoDetalhe);
+    expect(aplicarFrame(e, fim({ id: "zz", falhou: true }), AGORA).trabalhoDetalhe).toBe(e.trabalhoDetalhe);
+  });
+
   it("NOD-515: o recado mandado no meio do trabalho fica DEPOIS dos passos que vieram antes dele, e antes dos que vieram depois", () => {
     const t = tarefa({ turnoVivoId: "tv2" });
     const recado = fala("r1", AGORA - 20 * SEG, "e ai ?", "pessoa");
@@ -193,14 +233,23 @@ describe("NOD-515: paridade com o chat principal", () => {
   it("o pedido do navegador e o da tela do computador mantêm o cartão próprio (com o botão que resolve), não o genérico", () => {
     const t = tarefa({ estado: "precisa_de_voce" });
     const navegador = fala("q1", AGORA - 5 * SEG, "Preciso de você no meu navegador: resolva o CAPTCHA da Receita", "agente", { payload: { kind: "pedido_a_pessoa", decisaoId: "d1", opcoes: ["Feito"] } as never });
-    const h = html(blocosDoHistoricoDaTask(estadoCom(t, { mensagens: [navegador] }), "t1"));
+    // Com o item aberto na Sua Vez, o cartão do navegador da renderMensagem, não o genérico.
+    const comItem = (e: Estado, decisaoId: string): Estado => ({ ...e, suaVez: { itens: [{ decisao: { id: decisaoId }, estadoColuna: "aberto" } as never], incidentes: [], foraDoAr: [], vazio: false, ultimaDecisaoEm: null } });
+    const h = html(blocosDoHistoricoDaTask(comItem(estadoCom(t, { mensagens: [navegador] }), "d1"), "t1"));
     expect(h).not.toContain('class="tk-precisa"');
-    // O cartão do navegador da renderMensagem (sem o item na Sua Vez, a linha "fechado"; com ele, "Abrir o navegador").
-    expect(h).toMatch(/nvc-linha|cc-cab/);
+    expect(h).not.toContain("Pedido do navegador fechado");
     const tela = fala("q2", AGORA - 4 * SEG, "Abra meu computador para concluir este passo: entrar no Drive. Abra a tela e clique nela para assumir; quando terminar, toque em Parar. Não envie senha ou código aqui.", "agente", { payload: { kind: "pedido_a_pessoa", decisaoId: "d2" } as never });
-    const h2 = html(blocosDoHistoricoDaTask(estadoCom(t, { mensagens: [tela] }), "t1"));
+    const h2 = html(blocosDoHistoricoDaTask(comItem(estadoCom(t, { mensagens: [tela] }), "d2"), "t1"));
     expect(h2).not.toContain('class="tk-precisa"');
+    expect(h2).toContain('data-act="abrir-computador"');
     expect(h2).toContain("entrar no Drive");
+    // Revisão do PR 435: sem o item (a Sua Vez ainda não releu, ou falhou), o cartão próprio diria "fechado"/"devolvida" com
+    // a tarefa esperando a pessoa e nada para clicar; fica o "precisa de você" da tarefa, com as opções.
+    const semItem = html(blocosDoHistoricoDaTask(estadoCom(t, { mensagens: [navegador] }), "t1"));
+    expect(semItem).not.toContain("Pedido do navegador fechado");
+    expect(semItem).toContain('class="tk-precisa"');
+    expect(semItem).toContain('data-act="responder-opcao" data-id="d1" data-texto="Feito"');
+    expect(html(blocosDoHistoricoDaTask(estadoCom(t, { mensagens: [tela] }), "t1"))).not.toContain("A tela voltou para o bot.");
     // A pergunta comum segue o cartão "precisa de você" da tarefa.
     const comum = fala("q3", AGORA - 3 * SEG, "Posso seguir?", "agente", { payload: { kind: "pedido_a_pessoa", decisaoId: "d3", opcoes: ["Sim"] } as never });
     expect(html(blocosDoHistoricoDaTask(estadoCom(t, { mensagens: [comum] }), "t1"))).toContain("Ada precisa de você");

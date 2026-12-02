@@ -5,6 +5,7 @@ import { linhaAtual, type AtividadeTurno, type SubagenteNaTela, type SubagentesD
 import { ICONE } from "../lib/icones.ts";
 import { motivoDoPedidoDeTela } from "../lib/computador.ts";
 import { pedidoDoNavegadorNaFala } from "../lib/navegador-cartoes.ts";
+import { estadoDaPergunta } from "../lib/perguntas.ts";
 import { botao, esc, hora, iconeAgente } from "../lib/render.ts";
 import { duracaoCurta } from "../lib/relogio.ts";
 import { textoFormatado } from "../lib/texto-formatado.ts";
@@ -354,17 +355,20 @@ export function blocosDoHistoricoDaTask(estado: Estado, id: string): BlocoDaTime
   const blocos = itens.map((i): BlocoDaTimeline => i.tipo === "passos"
     ? { chave: `passos:${i.passos[0]!.seq}`, html: htmlPassos(i.passos) }
     : i.tipo === "narracao" ? { chave: i.chave, html: htmlNarracao(i.texto, i.chave) }
-    : { chave: i.m.id, html: aberta?.m.id === i.m.id && !pedidoDeTelaOuNavegador(i.m) ? cartaoPrecisaDeVoce(i.m, bot, aberta.decisaoId, aberta.opcoes) : renderMensagem(i.m, estado, false, chip(i.m.id)) });
+    : { chave: i.m.id, html: aberta?.m.id === i.m.id && !cartaoProprioAberto(i.m, aberta.decisaoId, estado) ? cartaoPrecisaDeVoce(i.m, bot, aberta.decisaoId, aberta.opcoes) : renderMensagem(i.m, estado, false, chip(i.m.id)) });
   return [{ chave: "abertura", html: abertura }, ...(pedido ? [{ chave: "pedido", html: pedido }] : []), ...blocos];
 }
 
 /**
  * NOD-515 (paridade com a conversa): o pedido do navegador (login, código, ajuda) e o da tela do computador têm cartão
  * próprio na renderMensagem ("Abrir o navegador", "Abrir computador"); trocá-los pelo "precisa de você" genérico tirava
- * da tarefa o botão que resolve o pedido.
+ * da tarefa o botão que resolve o pedido. Revisão do PR 435 (2026-12-02): só quando o cartão próprio vai sair ABERTO — ele
+ * lê a pergunta pela Sua Vez e pela conversa do bot; sem elas (a Sua Vez ainda relendo ou com falha) diria "Pedido do
+ * navegador fechado" / "A tela voltou para o bot" com a tarefa esperando a pessoa, e nada para clicar.
  */
-function pedidoDeTelaOuNavegador(m: Mensagem): boolean {
-  return motivoDoPedidoDeTela(m.texto) !== null || pedidoDoNavegadorNaFala(m.texto) !== null;
+function cartaoProprioAberto(m: Mensagem, decisaoId: string, estado: Estado): boolean {
+  if (motivoDoPedidoDeTela(m.texto) === null && pedidoDoNavegadorNaFala(m.texto) === null) return false;
+  return estadoDaPergunta(estado, estado.conversas[m.conversaId]?.mensagens ?? [], decisaoId).tipo === "aberta";
 }
 
 /**

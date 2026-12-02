@@ -122,15 +122,21 @@ export type ItemDaVolta = { tipo: "narracao"; texto: string } | { tipo: "passos"
  */
 export function itensDaVolta(a: Pick<AtividadeTurno, "etapas" | "acoes">, gravadas: ReadonlySet<string> = new Set()): ItemDaVolta[] {
   const itens: ItemDaVolta[] = [];
-  const acoes = a.acoes.filter((x) => !x.frentes);
   const feitas = (delas: readonly AcaoDaVolta[]): void => {
-    const passos = delas.filter((x) => x.estado !== "rodando" && !(x.id && gravadas.has(x.id))).map((x): PassoNaVolta => ({ rotulo: x.rotulo, resumo: x.resumo ?? null, falhou: x.estado === "falhou", ...(x.ferramenta ? { ferramenta: x.ferramenta } : {}) }));
+    const passos = delas.filter((x) => !x.frentes && x.estado !== "rodando" && !(x.id && gravadas.has(x.id))).map((x): PassoNaVolta => ({ rotulo: x.rotulo, resumo: x.resumo ?? null, falhou: x.estado === "falhou", ...(x.ferramenta ? { ferramenta: x.ferramenta } : {}) }));
     if (passos.length) itens.push({ tipo: "passos", passos });
   };
-  let k = 0;
+  // Revisão do PR 435 (2026-12-02): as etapas contam as ÚLTIMAS ferramentas da volta, as de frentes inclusive. A fala do meio
+  // zera as etapas e as ações seguem (soSubagentes) e só as últimas ETAPAS_GUARDADAS etapas ficam; contar do começo das
+  // ações casava a narração nova com uma ferramenta antiga (já gravada) e a escondia. As que sobram na frente vêm antes.
+  const contadas = a.etapas.reduce((n, e) => n + e.ferramentas, 0);
+  let k = Math.max(0, a.acoes.length - contadas);
+  feitas(a.acoes.slice(0, k));
   a.etapas.forEach((etapa, i) => {
-    const delas = acoes.slice(k, k + etapa.ferramentas);
-    const soRotulo = i === 0 && acoes[0] !== undefined && etapa.texto === acoes[0].rotulo;
+    const delas = a.acoes.slice(k, k + etapa.ferramentas);
+    // A primeira etapa é só o rótulo quando a volta começou por uma ferramenta (a dela) ou depois da fala do meio (a última
+    // antes da fala, que o soSubagentes guarda como etapa sem ferramenta).
+    const soRotulo = i === 0 && etapa.texto === (delas[0] ?? a.acoes[k - 1])?.rotulo;
     // NOD-515: a etapa cuja primeira ferramenta já está gravada tem a narração gravada junto (o bloco de texto vira passo na
     // mesma transação da ferramenta seguinte, ADR-165): o histórico já a mostra, na hora dela.
     const primeira = delas[0]?.id;
@@ -139,8 +145,8 @@ export function itensDaVolta(a: Pick<AtividadeTurno, "etapas" | "acoes">, gravad
     feitas(delas);
     k += etapa.ferramentas;
   });
-  // O que as etapas não contam (a fala do bot zera as etapas e as ações seguem: soSubagentes) vai no fim, na ordem.
-  feitas(acoes.slice(k));
+  // Mais ferramentas contadas que guardadas (o teto de ACOES_GUARDADAS): o que sobrar, no fim.
+  feitas(a.acoes.slice(k));
   return itens;
 }
 
