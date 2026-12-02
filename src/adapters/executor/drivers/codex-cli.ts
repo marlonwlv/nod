@@ -1,3 +1,4 @@
+import { montarExecucao } from "../../../domain/raio-x.ts";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { PlanoTurno } from "../../../contracts/plano-turno.ts";
@@ -226,6 +227,8 @@ export function criarCodexCliDriver(lig: LigacaoClaudeCli): Driver {
             grupoDeProcessos: () => proc?.pid ?? null,
             async rodarTurno(sinks) {
               const eventos: EventoStream[] = [];
+              const momentos: number[] = [];
+              const inicio = Date.now();
               let sinais: SinaisTurno = { ...SINAIS_ZERADOS, attempted: true };
               await sinks.sinal("attempted");
               // NOD-171: a causa da sonda (`cli_antigo`, `sonda_lenta`) segue no erro, para o log dizer por que recusou.
@@ -283,7 +286,7 @@ export function criarCodexCliDriver(lig: LigacaoClaudeCli): Driver {
                 proc = iniciarProcesso({ bin, args, env, cwd: dir, sigtermParaSigkillMs: lig.sigtermParaSigkillMs, aoLinha(linha) {
                   ultimoErro = erroDoCodex(linha) ?? ultimoErro;
                   for (const ev of interpretarCodex(linha)) {
-                    eventos.push(ev); sinks.evento(ev);
+                    eventos.push(ev); momentos.push(Date.now() - inicio); sinks.evento(ev);
                     if (ev.tipo === "delta") sinks.delta(ev.texto);
                     const novos = reduzirSinais(sinais, ev);
                     for (const k of Object.keys(novos) as (keyof SinaisTurno)[]) if (novos[k] && !sinais[k]) pendentes.push(sinks.sinal(k));
@@ -302,7 +305,8 @@ export function criarCodexCliDriver(lig: LigacaoClaudeCli): Driver {
                 // do Codex, senão o último erro que ele emitiu, senão a última linha do stderr). Antes o `erro_cru`
                 // do Codex era sempre nulo e um turno que morria em 5 s não deixava pista.
                 const erroCru = r.desfecho === "sucesso" ? r.erroCru : r.erroCru ?? ultimoErro ?? ultimaLinhaUtil(fim.stderr);
-                return { ...r, erroCru, sessaoCli: null };
+                const execucao = montarExecucao(eventos, momentos, Date.now() - inicio);
+                return { ...r, ...(execucao ? { execucao: { ...execucao, modelo: plano.entrada.modelo } } : {}), erroCru, sessaoCli: null };
               } finally { if (proc) await proc.interromper(); proc = null; await rm(dir, { recursive: true, force: true }); }
             },
           };

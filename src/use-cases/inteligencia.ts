@@ -1,3 +1,4 @@
+import { previasIa } from "./previa-ia.ts";
 import type { Agente } from "../contracts/agente.ts";
 import type { IdHarness } from "../contracts/harness.ts";
 import type { IasDaPessoa, InteligenciaBot } from "../contracts/inteligencia.ts";
@@ -101,8 +102,10 @@ function separarLevarTasks(corpo: unknown): { levarTasks: boolean; pedido: unkno
  * máquinas vivas com o limite em vigor por cima, e os modelos com os níveis de raciocínio e o recomendado. O inventário
  * vem da composição (a ponte em memória); a ordem e os limites, do banco.
  */
-export const lerIasDaPessoa: CasoDeUso<{ inventarios: Partial<Record<IdHarness, Inventario>> }, IasDaPessoa> = async (deps, input) => {
+export const lerIasDaPessoa: CasoDeUso<{ inventarios: Partial<Record<IdHarness, Inventario>>; prontosPorMaquina?: Readonly<Record<string, readonly IdHarness[]>>; preferido?: IdHarness | null; maquinaLocal?: string | null }, IasDaPessoa> = async (deps, input) => {
   const agora = deps.agora();
   const p = await deps.repos.preferencias.buscar();
-  return { data: iasDaPessoa({ ordem: p.ordemIas ?? null, limites: p.iasNoLimite ?? {}, inventarios: input.inventarios, agora, semSonda: () => inventarioHarnessSemSonda(agora) }) };
+  return { data: { ...iasDaPessoa({ ordem: p.ordemIas ?? null, limites: p.iasNoLimite ?? {}, inventarios: input.inventarios, agora, semSonda: () => inventarioHarnessSemSonda(agora) }),
+    ...(input.prontosPorMaquina ? { previas: await previasIa(deps, input.prontosPorMaquina, input.preferido, input.maquinaLocal) } : {}),
+  } };
 };

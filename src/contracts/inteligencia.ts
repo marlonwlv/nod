@@ -68,4 +68,4 @@ export type IaDaPessoa = {
 };
 
 /** `GET /ias`: a ordem da pessoa (efetiva) e as IAs, na ordem dela. `ordemPadrao` = a pessoa nunca escolheu. */
-export type IasDaPessoa = { ordem: IdHarness[]; ordemPadrao: boolean; ias: IaDaPessoa[]; raciocinios: typeof RACIOCINIOS };
+export type IasDaPessoa = { ordem: IdHarness[]; ordemPadrao: boolean; ias: IaDaPessoa[]; raciocinios: typeof RACIOCINIOS; previas?: Record<string, { configuracao: string; escolha: { harness: IdHarness; modelo: string; raciocinio?: EsforcoAgente } | null }> };

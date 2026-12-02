@@ -55,6 +55,22 @@ async function despacharEmitindo(deps: ReturnType<typeof depsSobreTrx>, machineI
 }
 
 describeIntegracao("modo dev (0035 + 0036): o custo de cada turno e o Raio-X", () => {
+  it("XUM-28: turno GPT antigo sem custo nem execução aparece com modelo e sem métricas inventadas", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const deps = depsSobreTrx(trx, MARLON);
+      const { data: criado } = await executar(deps, criarAgente, { dono: "pessoa" });
+      await executar(deps, enviarMensagem, { conversaId: criado.conversa.id, texto: "teste", inventario: PRONTO });
+      const maquina = randomUUID();
+      const turnoId = await despacharEmitindo(deps, maquina);
+      await executar(deps, assentarTurno, { turnoId, machineId: maquina, seqLocal: 1, fala: { tipo: "texto", texto: "feito" }, resultado: resultado(0, "", { custoUsd: null }) });
+      await trx`update turnos set harness = 'codex-cli', modelo = 'gpt-5.6-sol' where id = ${turnoId}`;
+      const rx = await deps.repos.raioX.doTurno(turnoId);
+      await deps.repos.raioX.gravarComposicao(turnoId, { ...rx!.composicao!, harness: "codex-cli", modelo: "gpt-5.6-sol" });
+      const { data } = await executar(deps, raioXDaConversa, { conversaId: criado.conversa.id, desde: 0 });
+      expect(data.turnos).toEqual([{ turnoId, custoUsd: null, chamadas: 0, compactacoes: 0, picoContexto: null, janela: null, cachePct: null, modelo: "gpt-5.6-sol" }]);
+    });
+  });
+
   it("0035: numa sessão retomada, cada turno custa a diferença para o total que o anterior registrou", async () => {
     await withRollback(MARLON, async (trx) => {
       const deps = depsSobreTrx(trx, MARLON);
