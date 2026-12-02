@@ -97,8 +97,10 @@ function conectado(vista: VistaSlackDto, t: TelaSlack, bot: BotDaSecao): string 
     ? `<div class="slk-canais"><p class="mudo slk-nota">${vista.canais.length ? `Canais: ${esc(vista.canais.map((c) => `#${c.nome}`).join(", "))}.` : `Nenhum canal escolhido: ${esc(bot.nome)} só responde por mensagem direta.`}</p>${t.canais ? "" : botao("slack-canais-abrir", "Escolher canais", bot, { classe: "link" })}${escolhaDeCanais(t, vista, bot)}</div>`
     : "";
   // ADA-338: o app de antes do agente de IA. É convite: DM, menção e thread seguem iguais até a pessoa atualizar.
+  // Sem token de configuração (o Atualizar mexe no manifesto), o cartão de 3 passos abre aqui no lugar do botão; o
+  // Guardar retoma o Atualizar.
   const convite = vista.precisaAtualizar
-    ? `<div class="slk-convite" role="note"><p><b>Novo:</b> ${esc(bot.nome)} pode aparecer em Agentes do Slack e conversar no painel lateral. Para isso, atualize o app no Slack (o Slack pede para aprovar as permissões novas).</p><p class="slk-acoes">${botao("slack-atualizar", "Atualizar no Slack", bot, { ocupado: t.ocupado === "atualizar" ? "Abrindo o Slack…" : null, trava: t.ocupado !== null && t.ocupado !== "atualizar" })}</p>${t.link ? `<p class="mudo slk-nota">A aba do Slack não abriu? <a href="${esc(t.link)}" target="_blank" rel="noopener noreferrer">Abrir o Slack</a></p>` : ""}</div>`
+    ? `<div class="slk-convite" role="note"><p><b>Novo:</b> ${esc(bot.nome)} pode aparecer em Agentes do Slack e conversar no painel lateral. Para isso, atualize o app no Slack (o Slack pede para aprovar as permissões novas).</p>${t.pedirToken ? cartaoDoToken(t, bot) : `<p class="slk-acoes">${botao("slack-atualizar", "Atualizar no Slack", bot, { ocupado: t.ocupado === "atualizar" ? "Abrindo o Slack…" : null, trava: t.ocupado !== null && t.ocupado !== "atualizar" })}</p>`}${t.link ? `<p class="mudo slk-nota">A aba do Slack não abriu? <a href="${esc(t.link)}" target="_blank" rel="noopener noreferrer">Abrir o Slack</a></p>` : ""}</div>`
     : "";
   const remover = `<p class="slk-acoes slk-remover">${botao("slack-remover", "Tirar do Slack", bot, { classe: "perigo", ocupado: t.ocupado === "remover" ? "Tirando…" : null })}</p>`;
   return convite + cartao + pessoas + canais + pedidosDeLiberacao(vista, t, bot) + remover;

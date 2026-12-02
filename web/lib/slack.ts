@@ -303,6 +303,26 @@ function criarControlador(o: Opcoes) {
     return true;
   }
 
+  /**
+   * ADA-338 "Atualizar no Slack" (o convite do app de antes do agente de IA): soma o agente ao manifesto e abre a
+   * reinstalação, pelo app ou na aba reservada. `janela` já reservada no clique. Até reinstalar, nada muda no bot.
+   */
+  async function atualizarCom(id: string, janela: JanelaSlack | null): Promise<void> {
+    const api = o.api();
+    if (!api) { janela?.fechar(); return; }
+    if (await consentirPeloApp(id, "atualizar", (app) => api.atualizarNoSlack(id, app))) { janela?.fechar(); return; }
+    mudar(id, { ocupado: "atualizar", erro: null });
+    try {
+      const r = await api.atualizarNoSlack(id);
+      mudar(id, { ocupado: null });
+      seguirPara(id, janela, r.ids.url);
+      await reler(id);
+    } catch (e) {
+      janela?.fechar();
+      tratarErro(id, e);
+    }
+  }
+
   /** "Levar ao Slack", "Instalar no Slack", "Tentar de novo": o mesmo POST levar. `janela` já reservada no clique. */
   async function levarCom(id: string, janela: JanelaSlack | null): Promise<void> {
     const api = o.api();
@@ -371,7 +391,9 @@ function criarControlador(o: Opcoes) {
       }
       if (config) config = { ...config, temConfiguracao: true };
       mudar(id, { ocupado: null, pedirToken: false });
-      await levarCom(id, janela);
+      // No app conectado, quem pediu o token foi o "Atualizar no Slack" (o levar não faz nada nele): retoma o Atualizar.
+      if (tela(id).vista?.app?.estado === "conectado") await atualizarCom(id, janela);
+      else await levarCom(id, janela);
       return true;
     },
     fecharToken(id: string): void {
@@ -399,20 +421,8 @@ function criarControlador(o: Opcoes) {
      * reinstalação (pelo app ou na aba reservada). Até a pessoa reinstalar, nada muda no que o bot já faz.
      */
     async atualizar(id: string): Promise<void> {
-      const api = o.api();
-      if (!api || tela(id).ocupado) return;
-      if (await consentirPeloApp(id, "atualizar", (app) => api.atualizarNoSlack(id, app))) return;
-      const janela = o.abrirJanela();
-      mudar(id, { ocupado: "atualizar", erro: null });
-      try {
-        const r = await api.atualizarNoSlack(id);
-        mudar(id, { ocupado: null });
-        seguirPara(id, janela, r.ids.url);
-        await reler(id);
-      } catch (e) {
-        janela?.fechar();
-        tratarErro(id, e);
-      }
+      if (!o.api() || tela(id).ocupado) return;
+      return atualizarCom(id, reservarJanela());
     },
     async mudarAcesso(id: string, mudanca: MudancaAcessoSlack): Promise<void> {
       const api = o.api();

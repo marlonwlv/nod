@@ -265,6 +265,30 @@ describe("ADA-338: Levar ao Slack pelo app e o convite Atualizar no Slack", () =
     expect(avisos).toEqual([]);
   });
 
+  it("revisão: Atualizar sem token de configuração abre o cartão no app conectado e o Guardar retoma o Atualizar (não o Levar)", async () => {
+    let semToken = true;
+    const atualizarNoSlack = vi.fn(async () => {
+      if (semToken) throw new ErroApi(409, "slack_sem_config", "Falta o token de configuração do Slack.");
+      return { ok: true as const, ids: { slackAppId: "app-1", estado: "conectado", url: "https://slack.com/oauth/v2/authorize?x=3" } };
+    });
+    const api = falsaApi({
+      atualizarNoSlack,
+      slackDoBot: async () => vista({ app: app("conectado"), texto: "Elis está no Slack.", precisaAtualizar: true }),
+      guardarConfiguracaoSlack: async () => { semToken = false; return { ok: true as const, ids: {} }; },
+    });
+    const { ctl, janela } = montar(api);
+    await ctl.reler(BOT);
+    await ctl.atualizar(BOT);
+    const t = telaDoSlack(BOT)!;
+    expect(t.pedirToken).toBe(true);
+    // O cartão aparece na seção do app conectado (antes, o pedido de token ficava invisível e o botão parava sem dizer nada).
+    expect(secaoSlack(ligada, t, bot)).toContain(cartaoDoToken(t, bot));
+    expect(await ctl.guardarToken(BOT, "xoxe-1-novo-token-colado-pela-dona-0000")).toBe(true);
+    expect(atualizarNoSlack).toHaveBeenCalledTimes(2);
+    expect(api.chamadas).not.toContain("levar");
+    expect(janela!.ir).toHaveBeenCalledWith("https://slack.com/oauth/v2/authorize?x=3");
+  });
+
   it("o app conectado de antes mostra o convite Atualizar no Slack junto do resto (nada some nem trava)", () => {
     const html = secaoSlack(ligada, comApp("conectado", "Elis está no Slack.", { teamNome: "Acme" }, { precisaAtualizar: true }), bot);
     expect(botoes(html)).toEqual(expect.arrayContaining(["slack-atualizar:Atualizar no Slack", "slack-remover:Tirar do Slack"]));
