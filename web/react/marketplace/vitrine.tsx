@@ -57,7 +57,7 @@ export function Topo({ titulo, conectados, aoVerConectados, aoFechar, trilha }: 
     <div className="rx-mk-topo">
       {trilha ? (
         <div className="rx-mk-trilha">
-          <button type="button" className="rx-mk-trilha-voltar" onClick={trilha}><IconeVoltar />Apps</button>
+          <button type="button" className="rx-mk-trilha-voltar" aria-label="Voltar para Apps" onClick={trilha}><IconeVoltar />Apps</button>
           <span className="rx-mk-trilha-barra" aria-hidden="true">/</span>
           <h2 className="rx-mk-trilha-aqui" id="rx-mk-titulo">{titulo}</h2>
         </div>
