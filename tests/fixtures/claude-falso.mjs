@@ -3,6 +3,7 @@
 // --session-id/--resume, morre em SIGTERM sem `result` (exit 143, como a sonda s6 mediu), e sai 1
 // com "Session ID … is already in use" quando o mesmo --session-id é reutilizado (s2c).
 // Sem console.*: a saída é o protocolo, escrita direto em stdout/stderr.
+import { esperarFala } from "./portao-fala.mjs";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,6 +44,27 @@ if (args.includes("--version")) {
 // `--help` com as flags que o cenário quer anunciar (ADR-067: --input-format liga a sessão viva no driver).
 if (args.includes("--help") && process.env.NOD_FALSO_HELP) {
   process.stdout.write(`Usage: claude [options]\n${process.env.NOD_FALSO_HELP.split(" ").map((f) => `  ${f} <x>`).join("\n")}\n`);
+  process.exit(0);
+}
+
+if (process.env.NOD_FALSO_CENARIO === "falas-progressivas") {
+  const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
+  await new Promise((r) => process.stdin.once("data", r));
+  out({ type: "system", subtype: "init", session_id: "sessao-progressiva" });
+  for (const [i, text] of ["Encontrei duas opções.", "A segunda chega amanhã."].entries()) {
+    out({ type: "assistant", message: { content: [{ type: "text", text }] } });
+    out({ type: "assistant", message: { content: [{ type: "tool_use", id: `pausa-${i}`, name: "consultar", input: {} }] } });
+    await esperarFala(`${process.env.TESTE_NOD_FALAS}/${i}`);
+    out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: `pausa-${i}`, content: "ok" }] } });
+  }
+  if (process.env.TESTE_NOD_FALHAR) {
+    out({ type: "result", subtype: "error_during_execution", is_error: true, result: "Internal provider failure", usage: {} });
+    process.exit(1);
+  }
+  out({ type: "assistant", message: { content: [{ type: "text", text: "Consulta concluída." }] } });
+  out({ type: "result", subtype: "success", is_error: false, result: "Consulta concluída.", session_id: "sessao-progressiva", usage: {}, total_cost_usd: 0 });
+  process.stdin.resume();
+  await new Promise((r) => process.stdin.once("end", r));
   process.exit(0);
 }
 

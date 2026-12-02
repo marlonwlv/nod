@@ -207,3 +207,16 @@ comando do próprio trabalho (testes, build, QA). Para a CI, o deploy ou o proce
 na hora, e o fim do comando abre uma retomada na mesma sessão. O prompt do terminal deixou de citar a CI entre os comandos
 demorados que se rodam em segundo plano.
 
+## Emenda em 2026-12-02 — comunicação progressiva
+
+Na conversa, cada bloco público concluído pelo executor vira fala imediatamente, mesmo curto e antes de uma
+ferramenta. Não espera o próximo bloco nem o encerramento do turno. A regra substitui o filtro de narração por tamanho
+para esses blocos. Pensamento interno, deltas incompletos e saída de ferramentas não são mensagens.
+
+Claude, Codex app-server e Codex exec usam o mesmo publicador. Salas e rotinas de bastidores preservam a política de
+entrega existente. O laço mantém a sequência e a confirmação das falas; a entrega exclui blocos já publicados, inclusive
+quando o `result` os reúne ou os deltas anteriores eram parciais. O indicador continua vinculado ao turno vivo.
+
+Prova determinística: `falas-progressivas.test.ts` nos projetos integration e concurrency. Os CLIs falsos esperam
+barreiras após a primeira e segunda falas; o teste verifica as falas antes de liberar o término, inclusive em erro e
+cancelamento. O e2e usa servidor, Postgres, SSE e Chrome reais com executor controlado, sem chamada paga a modelos.

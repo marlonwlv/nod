@@ -1,3 +1,4 @@
+import { esperarFala } from "./portao-fala.mjs";
 import { spawn } from "node:child_process";
 import { setInterval, setTimeout } from "node:timers"; // usos comentados: `esperar` (20 s), `dormirMs` e o app-server calado
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, watch, writeFileSync } from "node:fs";
@@ -60,6 +61,21 @@ else {
   const registro = { args, env: process.env, cwd: process.cwd(), arquivos: readdirSync(process.cwd()), proxy: readFileSync(arquivo, "utf8"), modo: statSync(arquivo).mode & 0o777 };
   if (process.env.TESTE_NOD_REGISTRO) writeFileSync(process.env.TESTE_NOD_REGISTRO, JSON.stringify(registro));
   emit({ type: "thread.started", thread_id: "sessao-codex" });
+  if (prompt.includes("[[falas-progressivas]]")) {
+    for (const [i, text] of ["Encontrei duas opções.", "A segunda chega amanhã."].entries()) {
+      emit({ type: "item.completed", item: { type: "agent_message", text } });
+      emit({ type: "item.started", item: { id: `pausa-${i}`, type: "mcp_tool_call", server: "nod", tool: `pausa-${i}` } });
+      await esperarFala(`${process.env.TESTE_NOD_FALAS}/${i}`);
+      emit({ type: "item.completed", item: { id: `pausa-${i}`, type: "mcp_tool_call", server: "nod", tool: `pausa-${i}` } });
+    }
+    if (process.env.TESTE_NOD_FALHAR) {
+      emit({ type: "turn.failed", error: { message: "Internal provider failure" } });
+      process.exit(1);
+    }
+    emit({ type: "item.completed", item: { type: "agent_message", text: "Consulta concluída." } });
+    emit({ type: "turn.completed", usage: { input_tokens: 3, output_tokens: 3 } });
+    process.exit(0);
+  }
   // "esperar" imita um turno que não acaba sozinho: o teste sempre o encerra por interromper()/SIGTERM. Os 20 s só
   // garantem que o processo não fica órfão se o teste morrer antes; nenhuma asserção depende deles.
   if (prompt === "esperar") await new Promise((r) => setTimeout(r, 20_000));
@@ -255,6 +271,15 @@ async function appServer() {
       notificar("item/started", { threadId, turnId, item: { type: "mcpToolCall", id: `mcp_${turnId}`, server: "nod", tool: "lembrar", status: "inProgress", arguments: {} } });
       await dormirMs(5); // só espaça started → completed; nenhum teste manda nada no meio (ver acima)
       notificar("item/completed", { threadId, turnId, item: { type: "mcpToolCall", id: `mcp_${turnId}`, server: "nod", tool: "lembrar", status: "completed", arguments: {} } });
+    }
+    if (texto.includes("[[falas-progressivas]]")) {
+      for (const [i, text] of ["Encontrei duas opções.", "A segunda chega amanhã."].entries()) {
+        await falar(threadId, turnId, [text]);
+        await ferramenta(threadId, turnId, `pausa-${i}`, esperarFala(`${process.env.TESTE_NOD_FALAS}/${i}`));
+      }
+      if (process.env.TESTE_NOD_FALHAR) return concluir(threadId, turnId, "failed");
+      await falar(threadId, turnId, ["Consulta concluída."]);
+      return concluir(threadId, turnId, "completed");
     }
     if (texto.includes("[[chat-steer]]")) {
       const esperando = new Promise((r) => { ativo = { id: turnId, aoSteer: (t) => r({ steer: t }), aoInterromper: () => r({ interrompido: true }) }; });
