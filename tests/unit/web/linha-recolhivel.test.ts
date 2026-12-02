@@ -46,6 +46,16 @@ describe("linha recolhível do DS", () => {
     const html = renderCardArtefato(m, { kind: "artefato", artefatoId: "a1", versao: 1, titulo: "Painel" } as Parameters<typeof renderCardArtefato>[1], 2);
     expect(html).toContain(`<details class="ds-recolhivel artefato-anterior" data-disclosure="artefato-m1"><summary>${resumoRecolhivel("Versão anterior · a atual é a v2")}</summary>`);
   });
+
+  it("no cartão do artefato o anel de foco fica por dentro: o .artefato corta o que passa da borda (overflow: hidden)", () => {
+    // Medido em 2026-12-02 no Chromium: com o outline-offset 0 da .ds-recolhivel, a linha encosta nas bordas do cartão e só
+    // o traço de cima do anel aparecia (parecia a borda do cabeçalho). Por dentro, o anel inteiro aparece.
+    const iface = readFileSync("web/interface.css", "utf8");
+    expect(iface).toMatch(/\.artefato \{[^}]*overflow: hidden/);
+    const i = iface.indexOf(".ds-recolhivel.artefato-anterior > summary:focus-visible {");
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(iface.slice(i, iface.indexOf("}", i))).toMatch(/outline-offset: -2px/);
+  });
 });
 
 describe("linha recolhível no celular", () => {
@@ -53,5 +63,13 @@ describe("linha recolhível no celular", () => {
     const cel = readFileSync("web/celular-base.css", "utf8");
     expect(cel).toContain(".ds-recolhivel > summary { position: relative; }");
     expect(cel).toMatch(/\.ds-recolhivel > summary::after \{ content: ""; position: absolute; inset: -10px -2px; \}/);
+  });
+
+  it("no artefato a linha cresce para 44 px em vez da área invisível: aberta, ela não come o topo da versão anterior", () => {
+    // Revisão do PR #433 (2026-12-02): o summary do artefato não tem margem embaixo; com o ::after de -10 px, aberto, o
+    // toque nos ~9 px de cima do iframe da versão anterior caía no <summary> e fechava o <details>.
+    const cel = readFileSync("web/celular-base.css", "utf8");
+    expect(cel).toMatch(/\.ds-recolhivel\.artefato-anterior > summary \{[^}]*min-height: var\(--cel-alvo\)/);
+    expect(cel).toMatch(/\.ds-recolhivel\.artefato-anterior > summary::after \{[^}]*content: none/);
   });
 });

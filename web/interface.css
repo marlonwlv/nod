@@ -1274,6 +1274,9 @@ nod-mascote[data-aviso="pergunta"], nod-mascote[data-aviso="nao-lido"] { --nod-a
 .artefato-carregando, .artefato-bloqueado { margin: 0; padding: 14px; color: var(--ink-3); font-size: var(--fs-corpo-2); }
 /* A linha é a .ds-recolhivel (web/ds.css); no cartão ela ocupa a faixa toda, com o respiro de 9/14 e o rótulo de 12. */
 .ds-recolhivel.artefato-anterior > summary { width: auto; margin: 0; padding: 9px 14px; border-radius: 0; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); }
+/* Medido em 2026-12-02: o .artefato corta o que passa da borda (overflow: hidden) e a linha encosta nas bordas do cartão;
+   com o offset 0 da .ds-recolhivel só o traço de cima do anel aparecia. Por dentro, o anel aparece inteiro. */
+.ds-recolhivel.artefato-anterior > summary:focus-visible { outline-offset: -2px; }
 .artefato-anterior[open] > summary { border-bottom: 1px solid var(--line); }
 .artefato-dialogo { width: min(1100px, 96vw); height: 90vh; max-width: none; max-height: none; padding: 0; border: 1px solid var(--line); border-radius: var(--raio-16); background: var(--surface); overflow: hidden; }
 .artefato-dialogo[open] { display: flex; flex-direction: column; }
