@@ -100,6 +100,7 @@ describe("a conversa detalhada (Paper 4k)", () => {
     expect(itens.map((i) => (i.tipo === "fala" ? i.m.id : i.tipo === "passos" ? i.passos.map((p) => p.seq).join(",") : `narracao:${i.texto}`))).toEqual(["m1", "1,2", "narracao:Agora o rollback, antes da integração.", "m2", "5"]);
     const bloco = htmlPassos(passos.slice(0, 2));
     expect(bloco).toContain('<span class="tk-passo-rot">Rodou um comando</span><span class="tk-passo-res">npm test</span>');
+    expect(bloco).toContain('data-tipo="terminal"');
   });
 
   it("acima do teto, os passos mais antigos recolhem em \"mais N passos\"", () => {
@@ -107,7 +108,7 @@ describe("a conversa detalhada (Paper 4k)", () => {
     const bloco = htmlPassos(muitos);
     expect(bloco).toContain("<summary>mais 6 passos</summary>");
     expect(bloco.indexOf("Passo 10")).toBeGreaterThan(bloco.indexOf("</details>"));
-    expect(htmlPassos([passo(1, AGORA, "Um", { falhou: true })])).toContain('<div class="tk-passo falhou">');
+    expect(htmlPassos([passo(1, AGORA, "Um", { falhou: true })])).toContain('<details class="tk-passo falhou"');
   });
 
   it("a volta de agora pelos frames: narração, as ferramentas dela com o argumento, sem a gravada nem a que roda", () => {
@@ -132,7 +133,7 @@ describe("a conversa detalhada (Paper 4k)", () => {
     const e = estadoCom(t, { mensagens: [fala("m0", AGORA - 50 * SEG, "Começando pelo túnel.", "agente", { turnoId: "tv2" }), recado], passos });
     // Depois da leitura do detalhe, chega pelos frames uma ferramenta nova do mesmo turno (a gravada x2 não repete).
     let a = comFerramenta(ATIVIDADE_VAZIA, "Rodou um comando", undefined, "a2", "Baixar as 195 pranchetas");
-    a = comFerramenta(comTexto(a, "Agora o comparativo."), "Rodou um comando", undefined, "y1", "Gravar o vídeo");
+    a = comFerramenta(comTexto(a, "Agora o comparativo."), "Abriu uma página", undefined, "y1", "Gravar o vídeo", "WebFetch");
     a = comFerramenta(comTexto(a, "E publico."), "Rodou um comando", { texto: "Rodando um comando", frentes: false }, "y2", "Publicar");
     const vivo = { ...e, atividades: { c1: { tv2: a } } };
     const tela = html([...blocosDoHistoricoDaTask(vivo, "t1"), ...blocosAoVivoDaTask(vivo, "t1")]);
@@ -142,6 +143,8 @@ describe("a conversa detalhada (Paper 4k)", () => {
     expect(pos("e ai ?")).toBeLessThan(pos("Agora o comparativo."));
     expect(pos("e ai ?")).toBeLessThan(pos("Gravar o vídeo"));
     expect(tela.split("Baixar as 195 pranchetas").length).toBe(2);
+    // A ferramenta que chegou pelo frame leva o ícone do tipo dela.
+    expect(tela).toMatch(/data-tipo="web"[^]*?Gravar o vídeo/);
   });
 
   it("a tela: o pedido da pessoa num cartão (e não como balão), os passos entre as falas e o agora com o argumento", () => {

@@ -1,5 +1,4 @@
 import type { Mensagem } from "../../src/contracts/mensagem.ts";
-import type { PassoDoRun } from "../../src/contracts/quadro-comentarios.ts";
 import type { AtividadeTarefa, EstadoTarefa, TarefaNoTrabalho } from "../../src/contracts/tarefa.ts";
 import type { TrabalhoDetalheDto, TrabalhoDto } from "../../src/contracts/trabalho.ts";
 import type { AtividadeTurno } from "../lib/atividade.ts";
@@ -7,10 +6,13 @@ import { esc, hora } from "../lib/render.ts";
 import { textoFormatado } from "../lib/texto-formatado.ts";
 import { emEspera, situacaoDe } from "../lib/trabalhos.ts";
 import { ANEL_RODANDO } from "./icones-da-tarefa.ts";
+import { linhaDoPasso, type PassoNaLinha } from "./passo-da-tarefa.ts";
+
+export { linhaDoPasso } from "./passo-da-tarefa.ts";
 
 /**
  * Dentro da tarefa (ADR-187 §6, lote B, passo 4, definido em 2026-11-18; Paper 4k, 4l, 4m, 4n e 4s): a conversa detalhada
- * — o pedido num cartão, as falas e, entre elas, os passos com o que cada um fez ("Rodou um comando · npm test") — e o
+ * — o pedido num cartão, as falas e, entre elas, os passos com o que cada um fez (NOD-515: web/telas/passo-da-tarefa.ts) — e o
  * campo da tarefa, que muda com o estado: rodando (recado + Parar no lugar do enviar, Esc para), precisa de você (a
  * pergunta e as opções na própria conversa), parada ("Continuar de onde parou" e "Encerrar a tarefa") e feita (a entrega
  * à vista). Tudo puro, em string; web/telas/trabalhos.ts e main.ts põem nas regiões.
@@ -42,13 +44,8 @@ export function falaDoPedido(t: Pick<TrabalhoDto, "criadoEm">, mensagens: readon
   return primeira && primeira.autoria.autor_tipo === "pessoa" && primeira.kind === "texto" && primeira.criadoEm <= t.criadoEm + 5_000 ? primeira : null;
 }
 
-/** Um passo numa linha: o ✓ (ou o ! de quem falhou), o que fez e o resumo do argumento em cinza (Paper 4k). */
-export function linhaDoPasso(p: Pick<PassoDoRun, "rotulo" | "resumo" | "falhou">): string {
-  return `<div class="tk-passo${p.falhou ? " falhou" : ""}"><span class="tk-passo-ic">${p.falhou ? ICONE_FALHOU : ICONE_OK}</span><span class="tk-passo-rot">${esc(p.rotulo)}</span>${p.resumo ? `<span class="tk-passo-res">${esc(p.resumo)}</span>` : ""}${p.falhou ? '<span class="sr-only"> (falhou)</span>' : ""}</div>`;
-}
-
 /** Os passos seguidos: até PASSOS_A_VISTA abertos; acima disso, os últimos à vista e os antes num "mais N passos". */
-export function htmlPassos(passos: readonly Pick<PassoDoRun, "rotulo" | "resumo" | "falhou">[]): string {
+export function htmlPassos(passos: readonly PassoNaLinha[]): string {
   if (passos.length === 0) return "";
   const corte = passos.length > PASSOS_A_VISTA ? passos.length - (PASSOS_A_VISTA - 2) : 0;
   const antes = corte ? `<details class="tk-passos-antes"><summary>mais ${corte} passos</summary>${passos.slice(0, corte).map(linhaDoPasso).join("")}</details>` : "";
@@ -114,7 +111,7 @@ export function htmlNarracao(texto: string, chave: string): string {
   return texto.trim() ? `<div class="tk-narracao"><div class="tk-narracao-balao">${textoFormatado(texto, { chave })}</div></div>` : "";
 }
 
-type PassoNaVolta = Pick<PassoDoRun, "rotulo" | "resumo" | "falhou">;
+type PassoNaVolta = PassoNaLinha;
 type AcaoDaVolta = AtividadeTurno["acoes"][number];
 export type ItemDaVolta = { tipo: "narracao"; texto: string } | { tipo: "passos"; passos: PassoNaVolta[] };
 
@@ -127,7 +124,7 @@ export function itensDaVolta(a: Pick<AtividadeTurno, "etapas" | "acoes">, gravad
   const itens: ItemDaVolta[] = [];
   const acoes = a.acoes.filter((x) => !x.frentes);
   const feitas = (delas: readonly AcaoDaVolta[]): void => {
-    const passos = delas.filter((x) => x.estado !== "rodando" && !(x.id && gravadas.has(x.id))).map((x) => ({ rotulo: x.rotulo, resumo: x.resumo ?? null, falhou: x.estado === "falhou" }));
+    const passos = delas.filter((x) => x.estado !== "rodando" && !(x.id && gravadas.has(x.id))).map((x): PassoNaVolta => ({ rotulo: x.rotulo, resumo: x.resumo ?? null, falhou: x.estado === "falhou", ...(x.ferramenta ? { ferramenta: x.ferramenta } : {}) }));
     if (passos.length) itens.push({ tipo: "passos", passos });
   };
   let k = 0;

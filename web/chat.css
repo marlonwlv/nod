@@ -512,11 +512,30 @@
 .tk-timeline .tk-narracao-balao > :first-child { margin-top: 0; }
 .tk-timeline .tk-narracao-balao > :last-child { margin-bottom: 0; }
 .tk-timeline .tk-passos { display: flex; flex-direction: column; gap: 2px; margin: 0 0 14px; padding-left: 4px; }
-.tk-timeline .tk-passo { display: flex; align-items: center; gap: 10px; min-height: 28px; min-width: 0; }
+/* NOD-515: cada passo é um <details> no padrão da linha de ferramenta do chat principal (.pensar-ferr): o ícone do tipo em
+   tinta-3, o rótulo (a descrição humana, quando há) e a seta › que gira ao abrir; aberto, o detalhe técnico em mono. O
+   que falhou troca o ícone pelo "!" num disco vermelho e diz "falhou". */
+.tk-timeline .tk-passo { min-width: 0; }
+.tk-timeline .tk-passo-cab { display: flex; align-items: center; gap: 10px; min-height: 28px; min-width: 0; position: relative; left: -6px; padding: 0 6px; border-radius: 8px; list-style: none; cursor: pointer; }
+.tk-timeline .tk-passo-cab::-webkit-details-marker { display: none; }
+.tk-timeline .tk-passo-cab:hover { background: var(--chat-preenchido); }
+.tk-timeline .tk-passo-cab:hover .tk-passo-rot { color: var(--chat-tinta); }
+.tk-timeline .tk-passo-cab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
 .tk-timeline .tk-passo-ic { display: inline-flex; flex: none; width: 14px; height: 14px; color: var(--chat-tinta-3); }
 .tk-timeline .tk-passo.falhou .tk-passo-ic { color: var(--chat-critico-tinta); }
-.tk-timeline .tk-passo-rot { flex: none; font-size: 14px; line-height: 20px; color: var(--chat-tinta-passo); }
-.tk-timeline .tk-passo-res { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; line-height: 18px; color: var(--chat-tinta-3); }
+.tk-timeline .tk-passo-rot { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; line-height: 20px; color: var(--chat-tinta-passo); }
+.tk-timeline .tk-passo-res { flex: 0 10 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; line-height: 18px; color: var(--chat-tinta-3); }
+.tk-timeline .tk-passo-falhou { flex: none; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--chat-critico-tinta); }
+.tk-timeline .tk-passo-seta { flex: none; width: 12px; text-align: center; font-size: 14px; color: var(--chat-tinta-3); opacity: 0; transition: transform var(--dur-lento) ease, opacity var(--dur-normal) ease; }
+.tk-timeline .tk-passo-seta::before { content: "›"; }
+.tk-timeline .tk-passo-cab:is(:hover, :focus-visible) .tk-passo-seta, .tk-timeline .tk-passo[open] .tk-passo-seta { opacity: 1; }
+.tk-timeline .tk-passo[open] .tk-passo-seta { transform: rotate(90deg); }
+.tk-timeline .tk-passo-det { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 8px 24px; padding: 6px 0 6px 12px; border-left: 2px solid var(--chat-preenchido); font-size: 12px; line-height: 18px; color: var(--chat-tinta-3); }
+.tk-timeline .tk-passo-det code { font-family: var(--font-mono); font-size: 12px; }
+.tk-timeline .tk-passo-arg code { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--chat-tinta-2); }
+.tk-timeline .tk-passo-erro { color: var(--chat-critico-tinta); }
+@media (hover: none) { .tk-timeline .tk-passo-seta { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tk-timeline .tk-passo-seta { transition: none; } }
 .tk-timeline .tk-passos-antes > summary { display: flex; align-items: center; min-height: 28px; padding-left: 24px; font-size: 13px; line-height: 18px; color: var(--chat-tinta-3); cursor: pointer; list-style: none; }
 .tk-timeline .tk-passos-antes > summary::-webkit-details-marker { display: none; }
 .tk-timeline .tk-passos-antes > summary:hover { color: var(--chat-tinta); }
