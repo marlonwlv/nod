@@ -53,8 +53,12 @@ Decisões: [ADR-200](adr/adr-200-bot-no-slack.md).
 ## O que ainda não está provado (fica para depois do teste real)
 
 - ADA-338: `assistant_thread_context_changed` é aceito e não muda nada (o canal em foco ainda não entra no turno).
-- Foto do bot: o manifesto não define ícone. Se não der para pôr a foto pelo `apps.icon.set` com o
-  token de configuração, ligar `FOTO_POR_MENSAGEM` (`src/domain/slack/manifesto.ts`), que adiciona
-  `chat:write.customize` e manda `icon_url` em cada mensagem.
+- Foto do bot (ADA-341): o manifesto não define ícone; o servidor desenha o personagem do bot (forma e
+  cor, PNG 512 px, `src/domain/slack/icone.ts`) e manda pelo `apps.icon.set` com o token de configuração,
+  ao levar, ao atualizar, a cada troca de perfil e quando a dona abre o painel do Slack de um app que ainda
+  não tem a foto. A descrição curta do app é o título do bot; a frase de "Todos os agentes" é a descrição.
+  A conferir no primeiro teste real: se o Slack recusar o token de configuração no `apps.icon.set`
+  (`not_allowed_token_type`/`missing_scope`, no log `slack_icone_falhou`), ligar `FOTO_POR_MENSAGEM`
+  (`src/domain/slack/manifesto.ts`), que adiciona `chat:write.customize` e manda `icon_url` em cada mensagem.
 - O link da mensagem original (`chat.getPermalink`) ainda não entra no contexto do turno.
 - Evento perdido se o servidor cair entre o 200 e abrir o turno (o Slack não reenvia o que recebeu 200).

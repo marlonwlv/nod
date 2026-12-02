@@ -21,8 +21,9 @@ export const ESCOPOS_MINIMOS = [
 export const ESCOPO_AGENTE = "assistant:write";
 
 /**
- * Se o primeiro teste mostrar que nem o manifesto nem a API definem o ícone do app, ligar isto: a foto do bot vai em
- * cada mensagem (`icon_url`) e o `chat:write.customize` entra no mínimo. Uma linha e o teste.
+ * ADA-341: o ícone do app vai pelo `apps.icon.set` (src/adapters/slack/aparencia.ts). Se o teste real mostrar que o
+ * Slack recusa o token de configuração ali, ligar isto: a foto do bot vai em cada mensagem (`icon_url`) e o
+ * `chat:write.customize` entra no mínimo. Uma linha e o teste.
  */
 export const FOTO_POR_MENSAGEM = false;
 
