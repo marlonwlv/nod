@@ -94,9 +94,16 @@ describe("Atividade › Canais › Slack e a janela própria (ADR-200, Paper A1�
     expect(botoes(jan(ligada, comApp("negado", "O admin do Slack não aprovou o app.")))).toContain("slack-levar:Tentar de novo");
     expect(botoes(jan(ligada, comApp("removido_no_slack", "Elis foi removido do Slack. Leve de novo quando quiser.")))).toContain("slack-levar:Levar de novo");
     // A linha de cada estado (C3, C7) e o botão que abre a janela.
-    expect(secaoSlack(ligada, comApp("pendente_admin", "x"), bot)).toContain("<b>Esperando o admin do Slack da Acme</b><small>Elis segue funcionando no nod</small>");
+    // A linha de cada estado (Paper F1): a ação dos estados do meio roda direto da linha.
+    expect(secaoSlack(ligada, comApp("pendente_admin", "x", { pedidoAdminEm: new Date(2026, 11, 2, 10, 40).getTime() }), bot)).toContain("<b>Esperando o admin do Slack</b><small>Pedido enviado em 2/12 às 10:40</small>");
+    expect(botoes(secaoSlack(ligada, comApp("pendente_admin", "x"), bot))).toEqual(["slack-pedido-admin:Reenviar pedido"]);
     expect(botoes(secaoSlack(ligada, comApp("removido_no_slack", "x"), bot))).toEqual(["slack-janela-abrir:Levar de novo"]);
-    expect(botoes(secaoSlack(ligada, comApp("aguardando_instalacao", "x"), bot))).toEqual(["slack-janela-abrir:Continuar"]);
+    expect(botoes(secaoSlack(ligada, comApp("aguardando_instalacao", "x"), bot))).toEqual(["slack-pedido-admin:Pedi ao admin", "slack-levar:Instalar no Slack"]);
+    expect(botoes(secaoSlack(ligada, comApp("criando", "x"), bot))).toEqual([]);
+    const negado = secaoSlack(ligada, comApp("negado", "x"), bot);
+    expect(negado).toContain("O admin do Slack não aprovou o app");
+    expect(negado).toContain('class="slk-erro-ico"');
+    expect(botoes(negado)).toEqual(["slack-levar:Tentar de novo"]);
   });
 
   it("revisão: o app preso em 'criando' (o levar morreu no meio) oferece Tentar de novo, em vez de ficar parado", () => {
@@ -113,17 +120,20 @@ describe("Atividade › Canais › Slack e a janela própria (ADR-200, Paper A1�
   it("A3/D1 conectado: a linha com workspace, canais e como chamar; a janela com quem fala, onde, quando responde e 'Tirar Elis do Slack'", () => {
     const t = comApp("conectado", "Elis está no Slack. Chame com @Elis num canal ou por DM.", { quemFala: "escolhidas", modoResposta: "seguir_thread" }, { conversas: 3, pessoas: [{ slackUserId: "U0D", nome: "Daniel", pessoaNodId: null, liberadaEm: 0 }] });
     const linha = secaoSlack(ligada, t, bot);
-    expect(linha).toContain("<b>No Slack da Acme</b><small>Você e 1 pessoa podem falar com Elis</small>");
-    expect(linha).toContain("Canais em que Elis está</span><span class=\"gv-meta\">Todo o workspace</span>");
-    expect(linha).toContain("@Elis num canal, ou uma DM");
+    expect(linha).toContain("<b>No Slack da Acme</b><small>1 pessoa fala com Elis</small>");
+    expect(linha).toContain("Canais</span><span class=\"gv-meta\">Todo o workspace</span>");
+    expect(linha).toContain("@Elis num canal ou por DM");
     expect(botoes(linha)).toEqual(["slack-janela-abrir:Mudar"]);
     const html = jan(ligada, t);
     expect(html).toContain('<h2 id="slk-j-00000000-0000-4000-8000-0000000000e1">Elis no Slack</h2>');
     expect(html).toContain("Elis está no Slack. Chame com @Elis num canal ou por DM.");
     expect(html).toContain("<b>No Slack da Acme</b><small>3 conversas</small>");
     expect(html).toContain("Funcionando");
-    expect(html).toContain('aria-label="Quem fala com Elis no Slack" data-act-change="slack-quem" data-agente="00000000-0000-4000-8000-0000000000e1"');
-    expect(html).toMatch(/<option value="so_eu">Só eu<\/option><option value="escolhidas" selected>Pessoas escolhidas<\/option><option value="time">O time todo<\/option>/);
+    // D1b: quem fala é uma lista com rádio (o segmentado é legado).
+    expect(html).toContain('<legend class="slk-sub">Quem pode falar com Elis no Slack</legend>');
+    expect(html).toContain('value="escolhidas" data-act-change="slack-quem" data-agente="00000000-0000-4000-8000-0000000000e1" checked');
+    expect(html).toContain("<b>Pessoas e canais</b><small>Só quem você escolher e os canais abaixo. Os outros viram pedido para você.</small>");
+    expect(html).toContain('value="time" data-act-change="slack-quem"');
     expect(html).toMatch(/<option value="workspace" selected>Todo o workspace<\/option><option value="alguns_canais">Alguns canais<\/option>/);
     expect(html).toMatch(/<option value="so_mencoes">Só quando mencionado<\/option><option value="seguir_thread" selected>Segue a thread<\/option>/);
     expect(html).toContain("Também falam com Elis: Daniel.");

@@ -256,7 +256,7 @@ function criarControlador(o: Opcoes) {
 
   /** O erro de uma ação: o que é da seção fica nela; o resto vai ao aviso de erro de sempre. */
   function tratarErro(id: string, e: unknown): void {
-    if (e instanceof ErroApi && e.codigo === "slack_sem_config") { mudar(id, { ocupado: null, pedirToken: true, erroToken: null, erro: null }); return; }
+    if (e instanceof ErroApi && e.codigo === "slack_sem_config") { mudar(id, { ocupado: null, pedirToken: true, erroToken: null, erro: null, janela: true }); return; }
     if (e instanceof ErroApi && e.status === 403) { mudar(id, { ocupado: null }); desligar(); return; }
     if (e instanceof ErroApi && (e.codigo === "slack_so_compartilhado" || e.codigo === "slack_recusou")) { mudar(id, { ocupado: null, erro: e.message }); return; }
     mudar(id, { ocupado: null });
@@ -374,7 +374,7 @@ function criarControlador(o: Opcoes) {
       const t = tela(id);
       if (t.ocupado) return Promise.resolve();
       // Sem token de configuração, nem tenta: abre o cartão de 3 passos (o levar sai depois do Guardar).
-      if (config && !config.temConfiguracao) { mudar(id, { pedirToken: true, erroToken: null, erro: null }); return Promise.resolve(); }
+      if (config && !config.temConfiguracao) { mudar(id, { pedirToken: true, erroToken: null, erro: null, janela: true }); return Promise.resolve(); }
       return levarCom(id, reservarJanela());
     },
     /** O Guardar do cartão: guarda o token e, dando certo, leva de novo (a aba é reservada aqui, ainda no gesto). */

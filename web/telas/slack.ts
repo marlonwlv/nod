@@ -25,10 +25,19 @@ export const ROTULO_QUEM: Readonly<Record<QuemFala, string>> = { so_eu: "Só eu"
 export const ROTULO_ONDE: Readonly<Record<OndeFala, string>> = { workspace: "Todo o workspace", alguns_canais: "Alguns canais" };
 export const ROTULO_MODO: Readonly<Record<ModoResposta, string>> = { so_mencoes: "Só quando mencionado", seguir_thread: "Segue a thread" };
 
+/** D1b: o título e a linha de apoio de cada opção de quem fala. */
+const ROTULO_QUEM_D1B: Readonly<Record<QuemFala, (nome: string) => [string, string]>> = {
+  time: (nome) => ["O time todo", `Qualquer pessoa do workspace fala com ${nome}, por menção ou DM.`],
+  escolhidas: () => ["Pessoas e canais", "Só quem você escolher e os canais abaixo. Os outros viram pedido para você."],
+  so_eu: (nome) => ["Só eu", `Só você fala com ${nome} no Slack.`],
+};
+
 export const LINK_APPS_SLACK = "https://api.slack.com/apps";
 
-/** O "#" do Slack na linha e na janela (o mesmo traço dos ícones do painel). */
-const ICONE_SLACK = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5 4.8 13.5M11.2 2.5 10 13.5M2.8 5.8h11M2.2 10.2h11"/></svg>';
+/** O logo oficial do Slack no tile neutro (Paper A1b/F1); o Teams entra com o dele, no mesmo cartão (F2). */
+const LOGO_SLACK = '<img src="/logos/slack.svg" alt="" width="16" height="16" />';
+/** Erro e negado (F1, Regra E1): o "!" vermelho de 14 sobre o fundo neutro, o texto em tinta. */
+const ICONE_ERRO = '<span class="slk-erro-ico" aria-hidden="true">!</span>';
 
 const dados = (bot: BotDaSecao): string => `data-agente="${esc(bot.id)}"`;
 
@@ -83,13 +92,17 @@ export function pedidosDeLiberacao(vista: Pick<VistaSlackDto, "pedidos">, t: Pic
 const opcoes = <K extends string>(rotulos: Readonly<Record<K, string>>, atual: K) =>
   (Object.keys(rotulos) as K[]).map((valor) => ({ valor, rotulo: rotulos[valor], selecionado: valor === atual }));
 
-/** O resumo de quem fala, na linha e na identidade da janela (A3/D3). */
+/** O resumo de quem fala, na linha (A3b): "O time todo fala com <bot> · 14 conversas". */
 function resumoDeQuem(vista: VistaSlackDto, nome: string): string {
   const app = vista.app!;
-  if (app.quemFala === "time") return `O time todo pode falar com ${nome} · cada um com o próprio acesso`;
-  if (app.quemFala === "so_eu") return vista.pedidos.length ? `Só você · ${vista.pedidos.length} ${vista.pedidos.length === 1 ? "pedido" : "pedidos"} de acesso` : `Só você fala com ${nome} no Slack`;
-  const n = vista.pessoas.length;
-  return n ? `Você e ${n} ${n === 1 ? "pessoa" : "pessoas"} podem falar com ${nome}` : `Só as pessoas escolhidas falam com ${nome}`;
+  const n = vista.conversas;
+  const conversas = `${n} ${n === 1 ? "conversa" : "conversas"}`;
+  if (app.quemFala === "time") return `O time todo fala com ${nome} · ${conversas}`;
+  if (app.quemFala === "so_eu") return vista.pedidos.length ? `Só você · ${vista.pedidos.length} ${vista.pedidos.length === 1 ? "pedido" : "pedidos"} de acesso` : `Só você fala com ${nome} · ${conversas}`;
+  const p = vista.pessoas.length;
+  const c = app.ondeFala === "alguns_canais" ? vista.canais.length : 0;
+  const partes = [c ? `${c} ${c === 1 ? "canal" : "canais"}` : "", p ? `${p} ${p === 1 ? "pessoa" : "pessoas"}` : ""].filter(Boolean).join(" e ");
+  return partes ? `${partes} ${c + p === 1 ? "fala" : "falam"} com ${nome}` : `Só as pessoas escolhidas falam com ${nome}`;
 }
 
 /** O status ao lado do nome do workspace (D1/D3): o ponto de cor só com significado. */
@@ -122,11 +135,15 @@ function noSlack(bot: BotDaSecao): string {
 function conectado(vista: VistaSlackDto, t: TelaSlack, bot: BotDaSecao): string {
   const app = vista.app!;
   const linha = (titulo: string, direita: string) => `<div class="gv-linha slk-linha"><span class="gv-linha-txt">${esc(titulo)}</span>${direita}</div>`;
-  const quem = seletorLinha({ tipo: "seletor", acao: "slack-quem", rotulo: `Quem fala com ${bot.nome} no Slack`, opcoes: opcoes(ROTULO_QUEM, app.quemFala), dados: { agente: bot.id } });
   const onde = seletorLinha({ tipo: "seletor", acao: "slack-onde", rotulo: `Onde ${bot.nome} responde no Slack`, opcoes: opcoes(ROTULO_ONDE, app.ondeFala), dados: { agente: bot.id } });
   const modo = seletorLinha({ tipo: "seletor", acao: "slack-modo", rotulo: `Quando ${bot.nome} responde no Slack`, opcoes: opcoes(ROTULO_MODO, app.modoResposta), dados: { agente: bot.id } });
-  const cartao = `<h4 class="slk-sub">Quem pode falar com ${esc(bot.nome)} no Slack</h4><div class="gv-cartao slk-cartao">
-      ${linha("Quem fala", quem)}
+  // D1b: o segmentado virou a lista com rádio (o segmentado é legado e não tem padrão no DS).
+  const radios = (Object.keys(ROTULO_QUEM_D1B) as QuemFala[]).map((q) => {
+    const [titulo, detalhe] = ROTULO_QUEM_D1B[q](bot.nome);
+    const marcado = app.quemFala === q;
+    return `<label class="slk-radio${marcado ? " slk-radio-on" : ""}"><input type="radio" name="slk-quem-${esc(bot.id)}" value="${q}" data-act-change="slack-quem" ${dados(bot)}${marcado ? " checked" : ""}${t.ocupado ? " disabled" : ""} /><span class="slk-radio-txt"><b>${esc(titulo)}</b><small>${esc(detalhe)}</small></span></label>`;
+  }).join("");
+  const cartao = `<fieldset class="slk-quem"><legend class="slk-sub">Quem pode falar com ${esc(bot.nome)} no Slack</legend>${radios}</fieldset><div class="gv-cartao slk-cartao">
       ${linha("Onde", onde)}
       ${linha("Quando responde", modo)}
     </div>`;
@@ -156,22 +173,22 @@ function peDaJanela(vista: VistaSlackDto | null, t: TelaSlack, bot: BotDaSecao, 
   const seguro = `${ICONE_CADEADO}O Slack abre no navegador. O nod não guarda sua senha.`;
   if (!app || app.estado === "removido_no_slack") {
     if (t.pedirToken) return pe("", fechar("Cancelar"));
-    return pe(seguro, fechar("Cancelar") + botao("slack-levar", app ? "Levar de novo" : "Continuar no Slack", bot, { classe: `dlg-ds-primario ${PRIMARIO}`, ocupado: t.ocupado === "levar" ? "Levando ao Slack…" : null }));
+    return pe(seguro, fechar("Cancelar") + botao("slack-levar", app ? "Levar de novo" : "Continuar no Slack", bot, { classe: PRIMARIO, ocupado: t.ocupado === "levar" ? "Levando ao Slack…" : null }));
   }
   if (t.pedirToken && app.estado !== "conectado") return pe("", fechar("Cancelar"));
   switch (app.estado) {
     case "conectado":
-      return pe(botao("slack-remover", `Tirar ${bot.nome} do Slack`, bot, { classe: "slk-tirar", ocupado: t.ocupado === "remover" ? "Tirando…" : null }), botao("slack-janela-fechar", "Pronto", bot, { classe: `dlg-ds-primario ${PRIMARIO}` }));
+      return pe(botao("slack-remover", `Tirar ${bot.nome} do Slack`, bot, { classe: "slk-tirar", ocupado: t.ocupado === "remover" ? "Tirando…" : null }), botao("slack-janela-fechar", "Pronto", bot, { classe: PRIMARIO }));
     case "aguardando_instalacao":
-      return pe(seguro, botao("slack-pedido-admin", "Pedi ao admin", bot, { classe: "dlg-ds-cancelar", ocupado: pedindo, trava }) + botao("slack-levar", "Instalar no Slack", bot, { classe: `dlg-ds-primario ${PRIMARIO}`, ocupado: levando, trava }));
+      return pe(seguro, botao("slack-pedido-admin", "Pedi ao admin", bot, { classe: "dlg-ds-cancelar", ocupado: pedindo, trava }) + botao("slack-levar", "Instalar no Slack", bot, { classe: PRIMARIO, ocupado: levando, trava }));
     case "pendente_admin":
-      return pe("", fechar("Fechar") + botao("slack-pedido-admin", "Reenviar pedido", bot, { classe: `dlg-ds-primario ${PRIMARIO}`, ocupado: pedindo, trava }));
+      return pe("", fechar("Fechar") + botao("slack-pedido-admin", "Reenviar pedido", bot, { classe: PRIMARIO, ocupado: pedindo, trava }));
     case "criando":
       // O levar morreu no meio (o servidor caiu antes do Slack responder): levar de novo recomeça.
-      return pe("", fechar("Fechar") + (vista.criandoPreso ? botao("slack-levar", "Tentar de novo", bot, { classe: `dlg-ds-primario ${PRIMARIO}`, ocupado: levando, trava }) : ""));
+      return pe("", fechar("Fechar") + (vista.criandoPreso ? botao("slack-levar", "Tentar de novo", bot, { classe: PRIMARIO, ocupado: levando, trava }) : ""));
     case "erro":
     case "negado":
-      return pe("", fechar("Fechar") + botao("slack-levar", "Tentar de novo", bot, { classe: `dlg-ds-primario ${PRIMARIO}`, ocupado: levando, trava }));
+      return pe("", fechar("Fechar") + botao("slack-levar", "Tentar de novo", bot, { classe: PRIMARIO, ocupado: levando, trava }));
     default:
       return pe("", fechar("Fechar"));
   }
@@ -199,7 +216,7 @@ function corpoDaJanela(c: ConfigSlackDto, t: TelaSlack | null, bot: BotDaSecao):
   const estado = `<p class="slk-estado" role="status">${esc(vista.texto ?? "")}</p>`;
   if (app.estado === "conectado") return identidade(vista, bot) + estado + erro + conectado(vista, t, bot);
   const link = t.link ? `<p class="mudo slk-nota">A aba do Slack não abriu? <a href="${esc(t.link)}" target="_blank" rel="noopener noreferrer">Abrir o Slack</a></p>` : "";
-  return identidade(vista, bot) + estado + aviso + link + erro + token;
+  return identidade(vista, bot) + estado + link + erro + token;
 }
 
 /** O título da janela: "Levar <bot> ao Slack" antes de conectar (A2), "<bot> no Slack" depois (D1). */
@@ -220,39 +237,58 @@ export function janelaDoSlack(c: ConfigSlackDto | null, t: TelaSlack | null, bot
   </div>`;
 }
 
-/** A linha do Slack no cartão de Canais (A1/A3): o estado em uma frase e o que abre a janela. */
+/** "2/12 às 10:40": quando o pedido ao admin saiu (F1). */
+function quandoPediu(em: number | null): string {
+  if (!em) return "Pedido enviado ao admin";
+  const d = new Date(em);
+  return `Pedido enviado em ${d.getDate()}/${d.getMonth() + 1} às ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/**
+ * A linha do Slack no cartão de Canais (Paper A1b, A3b e F1): o logo no tile neutro, o estado em título + uma linha e a
+ * ação à direita (principal tinted, secundária ghost). Sem app, "Levar ao Slack" abre a janela A2; conectado, "Mudar"
+ * abre a D1b; nos estados do meio a ação roda direto da linha.
+ */
 function linhaDoSlack(c: ConfigSlackDto, t: TelaSlack | null, bot: BotDaSecao): string {
   const nome = esc(bot.nome);
-  const linha = (titulo: string, sub: string, direita: string, ok = false) =>
-    `<div class="gv-linha slk-linha-canal"><span class="slk-ico${ok ? " slk-ico-ok" : ""}">${ICONE_SLACK}</span><span class="gv-linha-txt"><b>${titulo}</b>${sub ? `<small>${sub}</small>` : ""}</span>${direita}</div>`;
-  const abrir = (rotulo: string, primario = false) => `<button type="button" class="bt slk-abrir${primario ? ` ${PRIMARIO}` : " link"}" data-act="slack-janela-abrir" ${dados(bot)} aria-haspopup="dialog">${esc(rotulo)}</button>`;
+  const linha = (titulo: string, sub: string, direita: string) =>
+    `<div class="gv-linha slk-linha-canal"><span class="slk-ico">${LOGO_SLACK}</span><span class="gv-linha-txt"><b>${titulo}</b>${sub ? `<small>${sub}</small>` : ""}</span>${direita ? `<span class="slk-linha-acoes">${direita}</span>` : ""}</div>`;
+  const abrir = (rotulo: string, principal = true) => `<button type="button" class="bt slk-abrir${principal ? ` ${PRIMARIO}` : " slk-ghost"}" data-act="slack-janela-abrir" ${dados(bot)} aria-haspopup="dialog">${esc(rotulo)}</button>`;
+  const erro = (texto: string) => `<span class="slk-sub-erro">${ICONE_ERRO}${esc(texto)}</span>`;
   // D2: no servidor local o Slack não alcança o nod; a frase diz o que fazer, sem botão.
   if (!c.disponivel || t?.vista?.disponivel === false) return linha("Slack", esc(TEXTO_SLACK_SO_COMPARTILHADO), "");
   if (!t?.vista) {
-    if (t?.erroLeitura) return linha("Slack", `Não deu para ler o Slack de ${nome}.`, botao("slack-reler", "Tentar de novo", bot, { classe: "link" }));
+    if (t?.erroLeitura) return linha("Slack", erro(`Não deu para ler o Slack de ${bot.nome}`), botao("slack-reler", "Tentar de novo", bot, { classe: "slk-ghost" }));
     return linha("Slack", '<span role="status">Carregando…</span>', "");
   }
   const vista = t.vista;
   const app = vista.app;
-  if (!app) return linha(`Levar ${nome} ao Slack`, `O time fala com ${nome} por menção ou DM`, abrir("Levar ao Slack", true));
+  const trava = t.ocupado !== null;
+  const levando = t.ocupado === "levar" ? "Abrindo o Slack…" : null;
+  const pedindo = t.ocupado === "admin" ? "Pedindo…" : null;
+  if (!app) return linha(`Levar ${nome} ao Slack`, `O time fala com ${nome} por menção ou DM`, abrir("Levar ao Slack"));
   const time = app.teamNome ? ` da ${esc(app.teamNome)}` : "";
   switch (app.estado) {
     case "conectado": {
       const canais = app.ondeFala === "alguns_canais" ? (vista.canais.length ? vista.canais.map((c2) => `#${c2.nome}`).join(" · ") : "Só mensagem direta") : "Todo o workspace";
-      return linha(`No Slack${time}`, esc(resumoDeQuem(vista, bot.nome)), abrir("Mudar"), true)
-        + `<div class="gv-linha slk-linha-info"><span class="gv-linha-txt">Canais em que ${nome} está</span><span class="gv-meta">${esc(canais)}</span></div>`
-        + `<div class="gv-linha slk-linha-info"><span class="gv-linha-txt">Para chamar</span><span class="gv-meta">@${nome} num canal, ou uma DM</span></div>`;
+      return linha(`No Slack${time}`, esc(resumoDeQuem(vista, bot.nome)), abrir("Mudar", false))
+        + `<div class="gv-linha slk-linha-info"><span class="gv-linha-txt">Canais</span><span class="gv-meta">${esc(canais)}</span></div>`
+        + `<div class="gv-linha slk-linha-info"><span class="gv-linha-txt">Para chamar</span><span class="gv-meta">@${nome} num canal ou por DM</span></div>`;
     }
     case "removido_no_slack":
-      return linha(`${nome} saiu do Slack${time}`, "Os canais não voltam sozinhos", abrir("Levar de novo", true));
+      return linha(`${nome} saiu do Slack${time}`, "Alguém removeu no Slack", abrir("Levar de novo"));
     case "pendente_admin":
-      return linha(`Esperando o admin do Slack${time}`, `${nome} segue funcionando no nod`, abrir("Ver"));
+      return linha("Esperando o admin do Slack", esc(quandoPediu(app.pedidoAdminEm)), botao("slack-pedido-admin", "Reenviar pedido", bot, { classe: "slk-ghost", ocupado: pedindo, trava }));
     case "aguardando_instalacao":
-      return linha(`Falta instalar ${nome} no Slack${time}`, "Termine no Slack ou peça ao admin", abrir("Continuar", true));
+      return linha("Falta instalar no Slack", "O app está pronto", botao("slack-pedido-admin", "Pedi ao admin", bot, { classe: "slk-ghost", ocupado: pedindo, trava }) + botao("slack-levar", "Instalar no Slack", bot, { classe: PRIMARIO, ocupado: levando, trava }));
     case "criando":
-      return linha(`Levando ${nome} ao Slack`, vista.criandoPreso ? "A criação parou no meio" : '<span role="status">Criando o app…</span>', abrir(vista.criandoPreso ? "Tentar de novo" : "Ver", vista.criandoPreso));
+      return vista.criandoPreso
+        ? linha(`${nome} ainda não está no Slack`, erro("A criação do app parou no meio"), botao("slack-levar", "Tentar de novo", bot, { classe: PRIMARIO, ocupado: levando, trava }))
+        : linha(`Levando ${nome} ao Slack`, `<span role="status">Criando o app de ${nome} no Slack…</span>`, "");
+    case "negado":
+      return linha(`${nome} ainda não está no Slack`, erro("O admin do Slack não aprovou o app"), botao("slack-levar", "Tentar de novo", bot, { classe: PRIMARIO, ocupado: levando, trava }));
     default:
-      return linha(`${nome} não entrou no Slack${time}`, esc(vista.texto ?? ""), abrir("Tentar de novo", true));
+      return linha(`${nome} ainda não está no Slack`, erro("O Slack recusou a última tentativa"), botao("slack-levar", "Tentar de novo", bot, { classe: PRIMARIO, ocupado: levando, trava }));
   }
 }
 

@@ -11358,6 +11358,8 @@ document.addEventListener("change", (ev) => {
   if (cb.dataset.actChange === "mc-foto-escolhida") { void telaMinhaConta.acoes["mc-foto-escolhida"]?.(cb); return; }
   // NOD-367: o seletor das Configurações (`select.lc-seletor`) troca pela ação de `data-act-change`, com o valor escolhido.
   if (cb instanceof HTMLSelectElement && cb.dataset.actChange) { void ACOES_CHANGE[cb.dataset.actChange]?.(cb.value, cb); return; }
+  // ADA-342 (Paper D1b): o "Quem pode falar" da janela do Slack é uma lista com rádio; troca pela mesma ação do seletor.
+  if (cb instanceof HTMLInputElement && cb.type === "radio" && cb.checked && cb.dataset.actChange === "slack-quem") { void slack.mudarAcesso(cb.dataset.agente ?? "", { quemFala: cb.value as QuemFala }); return; }
   if (cb.id === "composer-arquivos") {
     adicionarArquivos([...(cb.files ?? [])]);
     cb.value = "";
