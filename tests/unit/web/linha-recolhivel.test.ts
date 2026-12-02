@@ -22,7 +22,7 @@ describe("linha recolhível do DS", () => {
     const html = resumoRecolhivel("3 pedidos vencidos");
     expect(html).toBe(`<span class="ds-recolhivel-rotulo">3 pedidos vencidos</span><span class="ds-recolhivel-ic" aria-hidden="true">${ICONE.chevronRecolhivel}</span>`);
     expect(ICONE.chevronRecolhivel).toContain('stroke-width="1.7"');
-    expect(ICONE.chevronRecolhivel).toContain('width="12"');
+    expect(ICONE.chevronRecolhivel).toContain('width="14"');
     expect(html).not.toMatch(/[▸▶›]/);
   });
 
@@ -45,5 +45,13 @@ describe("linha recolhível do DS", () => {
     const m = { tenantId: "t", id: "m1", conversaId: "c", turnoId: null, kind: "artefato", texto: "", payload: null, confianca: "confiavel", parcial: false, criadoEm: 0 } as unknown as Mensagem;
     const html = renderCardArtefato(m, { kind: "artefato", artefatoId: "a1", versao: 1, titulo: "Painel" } as Parameters<typeof renderCardArtefato>[1], 2);
     expect(html).toContain(`<details class="ds-recolhivel artefato-anterior" data-disclosure="artefato-m1"><summary>${resumoRecolhivel("Versão anterior · a atual é a v2")}</summary>`);
+  });
+});
+
+describe("linha recolhível no celular", () => {
+  it("o toque pega 44 px sem empurrar a linha", () => {
+    const cel = readFileSync("web/celular-base.css", "utf8");
+    expect(cel).toContain(".ds-recolhivel > summary { position: relative; }");
+    expect(cel).toMatch(/\.ds-recolhivel > summary::after \{ content: ""; position: absolute; inset: -10px -2px; \}/);
   });
 });

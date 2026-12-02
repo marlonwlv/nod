@@ -183,6 +183,10 @@
   .bubble { font-size: var(--cel-corpo); }
   /* "Pensou por N s · M ações": o pronto (min-height 20 na interface.css, mais específico que o 44 da mobile.css) volta a 44. */
   .pensar > summary, .pensar[data-fase="pronto"] > summary { min-height: var(--cel-alvo); }
+  /* A linha recolhível do DS (.ds-recolhivel, web/ds.css): o toque pega 44 px de altura sem empurrar a linha (o "Limpar
+     vencidos" segue na mesma altura do rótulo). */
+  .ds-recolhivel > summary { position: relative; }
+  .ds-recolhivel > summary::after { content: ""; position: absolute; inset: -10px -2px; }
   /* O enviar (e o parar, no mesmo lugar): o círculo de 44 enche a caixa (46 com a borda), igual ao microfone. */
   .composer .box:not(.gravando) .send, .composer .box:not(.gravando) .parar-envio { width: var(--cel-alvo); min-width: var(--cel-alvo); height: var(--cel-alvo); min-height: var(--cel-alvo); margin: 0; }
   .composer .box:not(.gravando) .send::after, .composer .box:not(.gravando) .parar-envio::after { inset: 0; }

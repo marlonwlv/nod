@@ -101,7 +101,7 @@ body { font-size: var(--fs-corpo); line-height: var(--lh-corpo); }
 .aviso-estado-acoes .bt:disabled { opacity: .5; cursor: default; }
 /* ---- Linha recolhível da conversa (.ds-recolhivel, 2026-12-02) ----
    O <details> que guarda um grupo do chat ("N pedidos vencidos", "N avisos do sistema", a versão anterior do artefato):
-   rótulo cinza de 13 e o chevron do DS (o "›" de traço 1.7 de web/lib/icones.ts, 12 px) DEPOIS do texto, que gira 90° ao
+   rótulo cinza de 13 e o chevron do DS (o "›" de traço 1.7 de web/lib/icones.ts, 14 px como o abrir/recolher) DEPOIS do texto, que gira 90° ao
    abrir — o mesmo gesto da linha de ferramenta "Rodou um comando ›" (.pensar-ferr). No lugar do ▸ nativo do navegador, que
    não é do DS. O <summary> é o botão: o leitor de tela anuncia recolhido/expandido sozinho; foco visível no anel do DS. */
 .ds-recolhivel > summary { display: flex; align-items: center; gap: 4px; width: fit-content; max-width: 100%; min-height: 24px; box-sizing: border-box;
@@ -113,7 +113,7 @@ body { font-size: var(--fs-corpo); line-height: var(--lh-corpo); }
 .ds-recolhivel > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
 .ds-recolhivel-rotulo { min-width: 0; overflow-wrap: anywhere; }
 .ds-recolhivel-ic { display: inline-flex; flex: none; transition: transform var(--dur-lento) ease; }
-.ds-recolhivel-ic svg { width: 12px; height: 12px; }
+.ds-recolhivel-ic svg { width: 14px; height: 14px; }
 .ds-recolhivel[open] > summary .ds-recolhivel-ic { transform: rotate(90deg); }
 /* Centrada (os avisos do sistema): a linha fica no meio da coluna, o conteúdo aberto segue à esquerda. */
 .ds-recolhivel.ds-recolhivel-centro > summary { margin-inline: auto; }

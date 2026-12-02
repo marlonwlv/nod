@@ -36,7 +36,7 @@ export const ICONE = {
   abrir: svg('<path d="m6 9 6 6 6-6"/>', 14),
   recolher: svg('<path d="m18 15-6-6-6 6"/>', 14),
   /** 2026-12-02: o chevron da linha recolhível da conversa (.ds-recolhivel em web/ds.css), no lugar do ▸ nativo. */
-  chevronRecolhivel: svg('<path d="m9.5 6 6 6-6 6"/>', 12),
+  chevronRecolhivel: svg('<path d="m9.5 6 6 6-6 6"/>', 14),
   // ADR-102 (2026-10-13): a lista de contas de IA (Provedores de IA).
   alca: svg('<circle cx="9" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1" fill="currentColor" stroke="none"/>', 16),
   pessoa: svg('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.9-3.6 3.7-5.6 7-5.6s6.1 2 7 5.6"/>', 12),

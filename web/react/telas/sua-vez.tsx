@@ -60,7 +60,7 @@ export function TelaSuaVez({ loja, acoes }: { loja: Loja<Estado>; acoes: AcoesDe
 function ChevronRecolhivel() {
   return (
     <span className="ds-recolhivel-ic" aria-hidden="true">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6" /></svg>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6" /></svg>
     </span>
   );
 }
