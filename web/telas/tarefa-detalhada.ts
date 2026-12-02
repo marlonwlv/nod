@@ -86,13 +86,16 @@ export function itensDosPassos(passos: readonly PassoDaTarefa[], falas: readonly
 
 /**
  * As falas e os passos na ordem em que aconteceram (Paper 4k): os passos seguidos entre duas falas viram um bloco e o texto
- * do meio da volta, uma narração. Os do turno vivo ficam de fora — o ao vivo os mostra, com o que chega pelos frames.
+ * do meio da volta, uma narração. NOD-515 (2026-12-02): os passos JÁ GRAVADOS do turno vivo entram aqui também, na hora
+ * deles. Antes eles iam para a região ao vivo, desenhada sempre embaixo do histórico, e o recado que a pessoa mandava no
+ * meio do trabalho ficava ACIMA de passos que aconteceram antes dele (o "e ai ?" no meio da conversa, ou lá no topo num
+ * turno longo). O ao vivo fica só com o que chegou pelos frames depois da leitura do detalhe (itensDaVolta).
  */
-export function conversaDaTarefa(mensagens: readonly Mensagem[], passos: readonly PassoDaTarefa[], turnoVivoId: string | null): ItemDaConversa[] {
+export function conversaDaTarefa(mensagens: readonly Mensagem[], passos: readonly PassoDaTarefa[]): ItemDaConversa[] {
   type Evento = { em: number; ordem: number } & ({ tipo: "fala"; m: Mensagem } | { tipo: "passo"; p: PassoDaTarefa });
   const eventos: Evento[] = [
     ...mensagens.map((m, i): Evento => ({ em: m.criadoEm, ordem: i, tipo: "fala", m })),
-    ...passos.filter((p) => p.turnoId !== turnoVivoId).map((p): Evento => ({ em: p.em, ordem: p.seq, tipo: "passo", p })),
+    ...passos.map((p): Evento => ({ em: p.em, ordem: p.seq, tipo: "passo", p })),
   ].sort((a, b) => a.em - b.em || (a.tipo === b.tipo ? a.ordem - b.ordem : a.tipo === "fala" ? 1 : -1));
   const itens: ItemDaConversa[] = [];
   let corrida: PassoDaTarefa[] = [];
@@ -129,9 +132,14 @@ export function itensDaVolta(a: Pick<AtividadeTurno, "etapas" | "acoes">, gravad
   };
   let k = 0;
   a.etapas.forEach((etapa, i) => {
+    const delas = acoes.slice(k, k + etapa.ferramentas);
     const soRotulo = i === 0 && acoes[0] !== undefined && etapa.texto === acoes[0].rotulo;
-    if (!soRotulo && etapa.texto.trim()) itens.push({ tipo: "narracao", texto: etapa.texto });
-    feitas(acoes.slice(k, k + etapa.ferramentas));
+    // NOD-515: a etapa cuja primeira ferramenta já está gravada tem a narração gravada junto (o bloco de texto vira passo na
+    // mesma transação da ferramenta seguinte, ADR-165): o histórico já a mostra, na hora dela.
+    const primeira = delas[0]?.id;
+    const jaNoHistorico = primeira !== undefined && primeira !== null && gravadas.has(primeira);
+    if (!soRotulo && !jaNoHistorico && etapa.texto.trim()) itens.push({ tipo: "narracao", texto: etapa.texto });
+    feitas(delas);
     k += etapa.ferramentas;
   });
   // O que as etapas não contam (a fala do bot zera as etapas e as ações seguem: soSubagentes) vai no fim, na ordem.

@@ -87,7 +87,7 @@ describe("o campo da tarefa segue o estado dela (Paper 4k, 4l, 4m e 4n)", () => 
 });
 
 describe("a conversa detalhada (Paper 4k)", () => {
-  it("falas e passos na ordem; os passos seguidos num bloco, com o argumento; o texto já falado sai; o do turno vivo fica para o ao vivo", () => {
+  it("falas e passos na ordem; os passos seguidos num bloco, com o argumento; o texto já falado sai; o gravado do turno vivo entra na hora dele", () => {
     const mensagens = [fala("m1", AGORA - 50 * SEG, "Vou começar pelo diff."), fala("m2", AGORA - 20 * SEG, "Unidade ok.")];
     const passos = [
       passo(1, AGORA - 49 * SEG, "Leu o diff", { resumo: "3 arquivos" }),
@@ -96,8 +96,8 @@ describe("a conversa detalhada (Paper 4k)", () => {
       passo(4, AGORA - 29 * SEG, "Escreveu", { tipo: "texto", classe: "texto", ferramenta: null, resumo: "Agora o rollback, antes da integração." }),
       passo(5, AGORA - 10 * SEG, "Rodou um comando", { resumo: "npm run test:integration", turnoId: "tv2" }),
     ];
-    const itens = conversaDaTarefa(mensagens, passos, "tv2");
-    expect(itens.map((i) => (i.tipo === "fala" ? i.m.id : i.tipo === "passos" ? i.passos.map((p) => p.seq).join(",") : `narracao:${i.texto}`))).toEqual(["m1", "1,2", "narracao:Agora o rollback, antes da integração.", "m2"]);
+    const itens = conversaDaTarefa(mensagens, passos);
+    expect(itens.map((i) => (i.tipo === "fala" ? i.m.id : i.tipo === "passos" ? i.passos.map((p) => p.seq).join(",") : `narracao:${i.texto}`))).toEqual(["m1", "1,2", "narracao:Agora o rollback, antes da integração.", "m2", "5"]);
     const bloco = htmlPassos(passos.slice(0, 2));
     expect(bloco).toContain('<span class="tk-passo-rot">Rodou um comando</span><span class="tk-passo-res">npm test</span>');
   });
@@ -114,11 +114,34 @@ describe("a conversa detalhada (Paper 4k)", () => {
     let a = comFerramenta(comTexto(ATIVIDADE_VAZIA, "Leio o diff."), "Leu um arquivo", undefined, "x1", "src/a.ts");
     a = comFerramenta(a, "Leu um arquivo", undefined, "x2", "src/b.ts");
     a = comFerramenta(comTexto(a, "Agora os testes."), "Rodou um comando", undefined, "x3", "npm test");
+    // NOD-515: a narração da etapa cuja primeira ferramenta já foi gravada está no histórico (gravada junto dela).
     expect(itensDaVolta(a, new Set(["x1"]))).toEqual([
-      { tipo: "narracao", texto: "Leio o diff." },
       { tipo: "passos", passos: [{ rotulo: "Leu um arquivo", resumo: "src/b.ts", falhou: false }] },
       { tipo: "narracao", texto: "Agora os testes." },
     ]);
+    expect(itensDaVolta(a)[0]).toEqual({ tipo: "narracao", texto: "Leio o diff." });
+  });
+
+  it("NOD-515: o recado mandado no meio do trabalho fica DEPOIS dos passos que vieram antes dele, e antes dos que vieram depois", () => {
+    const t = tarefa({ turnoVivoId: "tv2" });
+    const recado = fala("r1", AGORA - 20 * SEG, "e ai ?", "pessoa");
+    const passos = [
+      passo(1, AGORA - 45 * SEG, "Rodou um comando", { resumo: "Derrubar o túnel", turnoId: "tv2" }),
+      passo(2, AGORA - 30 * SEG, "Rodou um comando", { resumo: "Baixar as 195 pranchetas", turnoId: "tv2" }),
+    ];
+    const e = estadoCom(t, { mensagens: [fala("m0", AGORA - 50 * SEG, "Começando pelo túnel.", "agente", { turnoId: "tv2" }), recado], passos });
+    // Depois da leitura do detalhe, chega pelos frames uma ferramenta nova do mesmo turno (a gravada x2 não repete).
+    let a = comFerramenta(ATIVIDADE_VAZIA, "Rodou um comando", undefined, "a2", "Baixar as 195 pranchetas");
+    a = comFerramenta(comTexto(a, "Agora o comparativo."), "Rodou um comando", undefined, "y1", "Gravar o vídeo");
+    a = comFerramenta(comTexto(a, "E publico."), "Rodou um comando", { texto: "Rodando um comando", frentes: false }, "y2", "Publicar");
+    const vivo = { ...e, atividades: { c1: { tv2: a } } };
+    const tela = html([...blocosDoHistoricoDaTask(vivo, "t1"), ...blocosAoVivoDaTask(vivo, "t1")]);
+    const pos = (s: string) => { const i = tela.indexOf(s); expect(i, s).toBeGreaterThanOrEqual(0); return i; };
+    expect(pos("Derrubar o túnel")).toBeLessThan(pos("e ai ?"));
+    expect(pos("Baixar as 195 pranchetas")).toBeLessThan(pos("e ai ?"));
+    expect(pos("e ai ?")).toBeLessThan(pos("Agora o comparativo."));
+    expect(pos("e ai ?")).toBeLessThan(pos("Gravar o vídeo"));
+    expect(tela.split("Baixar as 195 pranchetas").length).toBe(2);
   });
 
   it("a tela: o pedido da pessoa num cartão (e não como balão), os passos entre as falas e o agora com o argumento", () => {

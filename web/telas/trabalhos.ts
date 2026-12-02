@@ -11,7 +11,7 @@ import { chipDaFalaNaFrente, renderMensagem, type BlocoDaTimeline } from "./conv
 import { outraMaquinaDestaVez } from "../lib/rodar-desta-vez.ts";
 import { horariosDaRotina } from "./linhas-do-chat.ts";
 import { custoDaFrente } from "./modo-dev.ts";
-import { cartaoPrecisaDeVoce, conversaDaTarefa, falaDoPedido, htmlEntrega, htmlNarracao, htmlObjetivoDaTarefa, htmlPassos, htmlPedido, itensDaVolta, itensDosPassos, linhaDoAgora, linhaDoFim, perguntaAberta } from "./tarefa-detalhada.ts";
+import { cartaoPrecisaDeVoce, conversaDaTarefa, falaDoPedido, htmlEntrega, htmlNarracao, htmlObjetivoDaTarefa, htmlPassos, htmlPedido, itensDaVolta, linhaDoAgora, linhaDoFim, perguntaAberta } from "./tarefa-detalhada.ts";
 
 /**
  * As telas dos trabalhos (ADR-083, épico #188; protótipo "Chat limpo", pranchas K1–K9 e M1–M3): a faixa de Trabalhos em
@@ -348,7 +348,7 @@ export function blocosDoHistoricoDaTask(estado: Estado, id: string): BlocoDaTime
   const pedido = d.pedidoDoBot ? htmlPedido(d.pedidoDoBot, bot) : daPessoa ? htmlPedido(daPessoa.texto, "você") : "";
   const aberta = perguntaAberta(t, d.mensagens);
   const mensagens = [...d.mensagens].sort((a, b) => a.criadoEm - b.criadoEm).filter((m) => m.id !== daPessoa?.id);
-  const itens = conversaDaTarefa(mensagens, d.passos ?? [], t.turnoVivoId);
+  const itens = conversaDaTarefa(mensagens, d.passos ?? []);
   const blocos = itens.map((i): BlocoDaTimeline => i.tipo === "passos"
     ? { chave: `passos:${i.passos[0]!.seq}`, html: htmlPassos(i.passos) }
     : i.tipo === "narracao" ? { chave: i.chave, html: htmlNarracao(i.texto, i.chave) }
@@ -436,12 +436,13 @@ export function blocosAoVivoDaTask(estado: Estado, id: string): BlocoDaTimeline[
   // nem "Começando…" quando todos voltaram e o bot ainda não recomeçou.
   const soEles = !!a?.subagentes && !principalAtivo(a);
   const mascote = bot ? iconeAgente(bot, "sm", "trabalhando") : "";
-  // Os passos já gravados do turno que roda (a volta anterior, ou o começo desta para quem abriu a tela no meio) e a volta
-  // de agora pelos frames, na ordem, sem repetir a chamada que os dois têm.
+  // NOD-515: os passos já gravados do turno que roda estão no histórico, na hora deles (conversaDaTarefa); aqui fica só a
+  // volta de agora pelos frames, sem repetir a chamada que os dois têm. Assim o recado da pessoa nunca fica acima de um
+  // passo que aconteceu antes dele.
   const gravados = t.turnoVivoId ? (d?.passos ?? []).filter((p) => p.turnoId === t.turnoVivoId) : [];
   const ids = new Set(gravados.map((p) => p.acaoId).filter((x): x is string => x !== null));
   const daVolta = a ? itensDaVolta(a, ids) : [];
-  const feitos = [...itensDosPassos(gravados, d?.mensagens ?? []), ...daVolta]
+  const feitos = daVolta
     .map((i, n) => (i.tipo === "passos" ? htmlPassos(i.passos) : i.tipo === "narracao" ? htmlNarracao(i.texto, `volta:${t.id}:${n}`) : "")).join("");
   const rodando = a?.acoes.filter((x) => x.estado === "rodando" && !x.frentes).at(-1);
   // O texto do "agora" no presente ("Rodando um comando"), do frame; sem ele (app antigo), a narração ou a última ferramenta.
