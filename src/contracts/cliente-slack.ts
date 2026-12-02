@@ -26,6 +26,8 @@ export type InfoCanal = { nome: string; proposito: string; topico: string; priva
 export interface ClienteSlack {
   criarApp(tokenConfig: string, manifesto: Record<string, unknown>): Promise<AppCriado>;
   atualizarApp(tokenConfig: string, appId: string, manifesto: Record<string, unknown>): Promise<void>;
+  /** ADA-338: o manifesto atual do app (`apps.manifest.export`), para atualizar sem perder o endereço de eventos. */
+  exportarManifesto(tokenConfig: string, appId: string): Promise<Record<string, unknown>>;
   apagarApp(tokenConfig: string, appId: string): Promise<void>;
   rotacionarTokenDeConfiguracao(refreshToken: string, agora: number): Promise<TokenDeConfiguracao>;
   trocarCodigoOAuth(e: { clientId: string; clientSecret: string; code: string; redirectUri: string }): Promise<Instalacao>;
@@ -34,4 +36,8 @@ export interface ClienteSlack {
   nomeDoUsuario(botToken: string, userId: string): Promise<string>;
   infoDoCanal(botToken: string, canalId: string): Promise<InfoCanal>;
   listarCanais(botToken: string): Promise<{ id: string; nome: string; privado: boolean }[]>;
+  /** ADA-338 (agente de IA, `assistant:write`): os prompts do painel ao abrir uma conversa. */
+  definirPromptsSugeridos(botToken: string, p: { canal: string; threadTs: string; prompts: readonly { title: string; message: string }[] }): Promise<void>;
+  /** ADA-338: o "está pensando…" do painel; some sozinho quando o bot responde na thread. */
+  definirStatus(botToken: string, p: { canal: string; threadTs: string; status: string }): Promise<void>;
 }

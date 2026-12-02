@@ -14,7 +14,11 @@ export const ESCOPOS_MINIMOS = [
   "users:read", // nome de quem escreveu, para o contexto e a lista de pessoas (D1)
   "channels:read", // nome, propósito e tópico do canal público, para o contexto e o seletor (D1)
   "groups:read", // o mesmo para os privados
+  "assistant:write", // ADA-338: agente de IA (painel lateral e "Todos os agentes"): prompts sugeridos, título e status
 ] as const;
+
+/** ADA-338: o escopo que faz do app um agente de IA do Slack. Sem ele (app de antes), DM, menção e thread seguem iguais. */
+export const ESCOPO_AGENTE = "assistant:write";
 
 /**
  * Se o primeiro teste mostrar que nem o manifesto nem a API definem o ícone do app, ligar isto: a foto do bot vai em
@@ -22,7 +26,28 @@ export const ESCOPOS_MINIMOS = [
  */
 export const FOTO_POR_MENSAGEM = false;
 
-export const EVENTOS_DO_BOT = ["app_mention", "message.im", "message.channels", "message.groups", "app_uninstalled", "tokens_revoked"] as const;
+export const EVENTOS_DO_BOT = [
+  "app_mention", "message.im", "message.channels", "message.groups", "app_uninstalled", "tokens_revoked",
+  // ADA-338: o painel de agente. A mensagem do painel chega como message.im com thread_ts (a DM com thread de sempre).
+  "assistant_thread_started", "assistant_thread_context_changed",
+] as const;
+
+/** ADA-338: os prompts que o painel mostra ao abrir uma conversa com o bot (o Slack aceita até 4; título até 40). */
+export const PROMPTS_SUGERIDOS: readonly { title: string; message: string }[] = [
+  { title: "O que você faz?", message: "O que você sabe fazer e como posso te pedir?" },
+  { title: "Resumir uma conversa", message: "Me ajuda a resumir uma conversa: vou colar o texto aqui." },
+  { title: "Rascunhar uma resposta", message: "Me ajuda a escrever uma resposta curta e clara para esta mensagem:" },
+];
+
+/** O app instalado tem todos os escopos do manifesto atual? Os que faltam pedem reinstalação (o convite, nunca bloqueio). */
+export function escoposQueFaltam(instalados: readonly string[], fotoPorMensagem = FOTO_POR_MENSAGEM): string[] {
+  const tem = new Set(instalados);
+  return escoposDoApp(fotoPorMensagem).filter((e) => !tem.has(e));
+}
+
+export function ehAgente(instalados: readonly string[]): boolean {
+  return instalados.includes(ESCOPO_AGENTE);
+}
 
 export function escoposDoApp(fotoPorMensagem = FOTO_POR_MENSAGEM): string[] {
   return fotoPorMensagem ? [...ESCOPOS_MINIMOS, "chat:write.customize"] : [...ESCOPOS_MINIMOS];
@@ -57,6 +82,7 @@ export function montarManifesto(e: EntradaManifesto): Record<string, unknown> {
     features: {
       bot_user: { display_name: nome, always_online: true },
       app_home: { messages_tab_enabled: true, messages_tab_read_only_enabled: false, home_tab_enabled: false },
+      assistant_view: assistenteDo(descricao),
     },
     oauth_config: {
       redirect_urls: [e.urlRetornoOAuth],
@@ -68,5 +94,34 @@ export function montarManifesto(e: EntradaManifesto): Record<string, unknown> {
       socket_mode_enabled: false,
       token_rotation_enabled: false,
     },
+  };
+}
+
+/** ADA-338: o bloco que liga "Agents & AI Apps" no app (aparece em Todos os agentes e abre no painel lateral). */
+function assistenteDo(descricao: string): Record<string, unknown> {
+  return { assistant_description: descricao, suggested_prompts: PROMPTS_SUGERIDOS.map((p) => ({ ...p })) };
+}
+
+/**
+ * ADA-338: o manifesto de um app que já existe (o que o `apps.manifest.export` devolveu), atualizado para agente de IA:
+ * soma os escopos e os eventos que faltam e liga o `assistant_view`, sem tocar no resto (o endereço de eventos, que tem
+ * o token só nosso, o nome, a cor e a URL de retorno ficam como estão). Puro.
+ */
+export function manifestoComAgente(atual: Record<string, unknown>, fotoPorMensagem = FOTO_POR_MENSAGEM): Record<string, unknown> {
+  const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+  const lista = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  const juntar = (a: string[], b: readonly string[]) => [...a, ...b.filter((x) => !a.includes(x))];
+  const info = obj(atual.display_information);
+  const features = obj(atual.features);
+  const oauth = obj(atual.oauth_config);
+  const escopos = obj(oauth.scopes);
+  const settings = obj(atual.settings);
+  const eventos = obj(settings.event_subscriptions);
+  const descricao = typeof info.description === "string" && info.description.trim() ? info.description.trim().slice(0, LIMITE_DESCRICAO) : "Um bot do nod.";
+  return {
+    ...atual,
+    features: { ...features, assistant_view: assistenteDo(descricao) },
+    oauth_config: { ...oauth, scopes: { ...escopos, bot: juntar(lista(escopos.bot), escoposDoApp(fotoPorMensagem)) } },
+    settings: { ...settings, event_subscriptions: { ...eventos, bot_events: juntar(lista(eventos.bot_events), EVENTOS_DO_BOT) } },
   };
 }

@@ -3,7 +3,8 @@ import { redigirSegredos } from "../../domain/segredos.ts";
 import { decidirAcesso } from "../../domain/slack/acesso.ts";
 import { linhaDaConversa, regrasDoCanalSlack, type ContextoDoSlack } from "../../domain/slack/entrada-do-turno.ts";
 import { podePassar, recebeEventos } from "../../domain/slack/estado-instalacao.ts";
-import { rotearEvento, type EventoSlack, type Roteamento } from "../../domain/slack/rotear-evento.ts";
+import { ehAgente } from "../../domain/slack/manifesto.ts";
+import { EVENTOS_DO_PAINEL, fioDoPainel, rotearEvento, type EventoSlack, type Roteamento } from "../../domain/slack/rotear-evento.ts";
 import { conferirAssinaturaSlack } from "../../services/token-slack.ts";
 import { casaHashGatilho } from "../../services/token-gatilho.ts";
 import { autoriaPessoa, evento, PRAZO_DECISAO_MS } from "../apoio-l7.ts";
@@ -38,13 +39,19 @@ export type TrabalhoDoSlack = {
   eventId: string;
   teamId: string | null;
   roteamento: Extract<Roteamento, { tipo: "responder" }>;
+  /** ADA-338: o app tem `assistant:write` (é agente de IA): o painel mostra "pensando…" enquanto o turno roda. */
+  agente: boolean;
 };
+
+/** ADA-338: o painel de agente abriu um fio: os prompts sugeridos saem depois do 200. */
+export type FioDoPainel = { appId: string; agenteId: string; canal: string; threadTs: string };
 
 export type SaidaEventoSlack = {
   status: number;
   codigo: "desafio" | "aceito" | "duplicado" | "ignorado" | "nao_permitido";
   desafio?: string;
   trabalho?: TrabalhoDoSlack;
+  painel?: FioDoPainel;
 };
 
 const NEGADO: SaidaEventoSlack = { status: 401, codigo: "nao_permitido" };
@@ -86,6 +93,12 @@ export const receberEventoSlack: CasoDeUso<EntradaEventoSlack, SaidaEventoSlack>
     await deps.repos.slack.mudarDesfechoDoEvento(app.id, corpo.event_id, "desconectado", null);
     return { data: IGNORADO };
   }
+  // ADA-338: o painel de agente. Só o app que já tem `assistant:write` responde (o de antes segue só com DM, menção e
+  // thread); o fio aberto ganha os prompts sugeridos; a mudança de canal em foco não muda nada por enquanto.
+  if ((EVENTOS_DO_PAINEL as readonly string[]).includes(ev.type)) {
+    const fio = ev.type === "assistant_thread_started" && ehAgente(app.escopos) ? fioDoPainel(ev) : null;
+    return { data: fio ? { ...IGNORADO, painel: { appId: app.id, agenteId: app.agenteId, canal: fio.canal, threadTs: fio.threadTs } } : IGNORADO };
+  }
   const r = rotearEvento(ev, app.botUserId, app.modoResposta);
   if (r.tipo === "ignorar") return { data: IGNORADO };
 
@@ -107,7 +120,7 @@ export const receberEventoSlack: CasoDeUso<EntradaEventoSlack, SaidaEventoSlack>
 
   const tipo = acesso.tipo === "pode" ? "turno" : "pedir_liberacao";
   await deps.repos.slack.mudarDesfechoDoEvento(app.id, corpo.event_id, tipo === "turno" ? "rodou" : "pedir_liberacao", null, tipo === "turno" ? null : r.quem);
-  return { data: { status: 200, codigo: "aceito", trabalho: { tipo, appId: app.id, agenteId: app.agenteId, eventId: corpo.event_id, teamId: app.teamId, roteamento: r } } };
+  return { data: { status: 200, codigo: "aceito", trabalho: { tipo, appId: app.id, agenteId: app.agenteId, eventId: corpo.event_id, teamId: app.teamId, roteamento: r, agente: ehAgente(app.escopos) } } };
 };
 
 /** No máximo 3 turnos abertos por thread do Slack, como as rotinas por webhook (ADR-139). */

@@ -23,7 +23,26 @@ export type EventoSlack = {
   channel?: string;
   channel_type?: string;
   files?: unknown[];
+  /** ADA-338: os eventos do painel de agente (assistant_thread_started / _context_changed) trazem o fio aqui. */
+  assistant_thread?: { user_id?: unknown; channel_id?: unknown; thread_ts?: unknown; context?: unknown };
 };
+
+/** ADA-338: os dois eventos do painel de agente do Slack. Não abrem turno: a conversa chega depois como message.im. */
+export const EVENTOS_DO_PAINEL = ["assistant_thread_started", "assistant_thread_context_changed"] as const;
+
+const ID_SLACK = /^[A-Z0-9]{2,40}$/;
+const TS_SLACK = /^\d{1,12}\.\d{1,8}$/;
+
+/** O fio (DM + thread) que o painel abriu, ou null se o evento veio incompleto ou com ids fora do formato do Slack. */
+export function fioDoPainel(ev: EventoSlack): { canal: string; threadTs: string; quem: string } | null {
+  const a = ev.assistant_thread;
+  if (!a || typeof a !== "object") return null;
+  const { channel_id: canal, thread_ts: threadTs, user_id: quem } = a;
+  if (typeof canal !== "string" || !ID_SLACK.test(canal)) return null;
+  if (typeof threadTs !== "string" || !TS_SLACK.test(threadTs)) return null;
+  if (typeof quem !== "string" || !ID_SLACK.test(quem)) return null;
+  return { canal, threadTs, quem };
+}
 
 export type Roteamento =
   | { tipo: "ignorar"; motivo: "de_bot" | "proprio_bot" | "subtipo" | "incompleto" | "ja_vem_por_app_mention" | "nao_mencionado" | "modo_so_mencoes" | "tipo_desconhecido" }

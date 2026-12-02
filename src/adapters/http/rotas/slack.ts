@@ -8,7 +8,7 @@ import { log } from "../../../obs/log.ts";
 import type { Escopo } from "../../../shared/types.ts";
 import { hashDoToken } from "../../../services/token-gatilho.ts";
 import { tokenSlackAlegado } from "../../../services/token-slack.ts";
-import { abrirTurnoDoSlack, receberEventoSlack, type TrabalhoDoSlack } from "../../../use-cases/slack/receber-evento.ts";
+import { abrirTurnoDoSlack, receberEventoSlack, type FioDoPainel, type TrabalhoDoSlack } from "../../../use-cases/slack/receber-evento.ts";
 import { botToken, signingSecret } from "../../../use-cases/slack/segredos.ts";
 import { envolverNaoConfiavel } from "../../mcp-proxy/moldura.ts";
 import type { Ctx, CtxPublico, Rota } from "../roteador.ts";
@@ -20,11 +20,14 @@ import { randomBytes } from "node:crypto";
 import type { RespostaMutacao } from "../../../contracts/api.ts";
 import type { CanalSlack } from "../../../contracts/slack.ts";
 import { ErroDeDominio } from "../../../domain/erro.ts";
-import { escoposDoApp, montarManifesto } from "../../../domain/slack/manifesto.ts";
+import { escoposDoApp, manifestoComAgente, montarManifesto, PROMPTS_SUGERIDOS } from "../../../domain/slack/manifesto.ts";
 import type { ModoServidor } from "../../../domain/slack/onde-roda.ts";
-import { assinarEstadoOAuth, conferirEstadoOAuth, estadoOAuthAlegado, VALIDADE_ESTADO_MS } from "../../../services/token-slack.ts";
 import {
-  liberarNoSlack, marcarErroDoApp, marcarPedidoAoAdmin, mudarAcessoSlack, mudarModoSlack, registrarAppCriado, registrarInstalacao, removerDoSlack,
+  assinarEstadoOAuth, cifrarCodeOAuth, codigoDoAppAlegado, conferirEstadoOAuth, cunharCodigoDoApp, decifrarCodeOAuth, estadoOAuthAlegado, hashDoNonce,
+  loopbackValido, provaConfere, VALIDADE_CODIGO_APP_MS, VALIDADE_ESTADO_MS, type LoopbackDoApp,
+} from "../../../services/token-slack.ts";
+import {
+  appParaAtualizar, liberarNoSlack, marcarErroDoApp, marcarPedidoAoAdmin, mudarAcessoSlack, mudarModoSlack, registrarAppCriado, registrarInstalacao, removerDoSlack,
   reservarAppSlack, verSlackDoBot,
 } from "../../../use-cases/slack/levar.ts";
 import { clientSecret, guardarBotToken, guardarCredenciaisDoApp, guardarTokenDeConfiguracao, revogarSegredosDoBot, temTokenDeConfiguracao, tokenDeConfiguracao } from "../../../use-cases/slack/segredos.ts";
@@ -55,6 +58,8 @@ export type DepsRotasSlack = DepsRotasL7 & {
 };
 
 export const TEXTO_FILA_CHEIA = "Ainda estou na resposta anterior desta thread; te respondo logo depois.";
+/** ADA-338: o status do painel de agente enquanto o turno roda (some sozinho quando a resposta chega na thread). */
+export const STATUS_PENSANDO = "está pensando…";
 export const TEXTO_PEDI_LIBERACAO = "Ainda não posso falar com você por aqui. Pedi a liberação a quem cuida de mim e respondo nesta thread quando sair.";
 
 function cabecalho(ctx: CtxPublico, nome: string): string | undefined {
@@ -106,6 +111,11 @@ export function criarRotasSlack(deps: DepsRotasSlack): Rota[] {
       }
       const token = await executar(deps, escopo, async (d) => ({ data: await botToken(depsDoCofre(escopo)(d), deps.chaves, t.agenteId) }), undefined);
       if (!token) return;
+      // ADA-338: no painel de agente, o "pensando…" aparece já. É enfeite: falhou, o turno segue igual.
+      if (t.tipo === "turno" && t.agente && r.dm && r.responderEm) {
+        await deps.cliente.definirStatus(token, { canal: r.canal, threadTs: r.responderEm, status: STATUS_PENSANDO })
+          .catch((e: unknown) => log("aviso", "slack_status_falhou", { causa: e instanceof ErroSlack ? e.codigo : (e as Error).name }));
+      }
       const ctx = await contexto(token, t);
       const emoldurado = envolverNaoConfiavel(redigirSegredos(conteudoDeFora(ctx)), "slack", true);
       const saida = await executar(deps, escopo, abrirTurnoDoSlack, { trabalho: t, contexto: ctx, emoldurado, executor: deps.executor?.() ?? "catcher" });
@@ -113,6 +123,17 @@ export function criarRotasSlack(deps: DepsRotasSlack): Rota[] {
       log("info", "slack_evento_processado", { desfecho: saida.tipo });
     } catch (e) {
       log("aviso", "slack_evento_falhou", { causa: e instanceof ErroSlack ? e.codigo : (e as Error).name });
+    }
+  }
+
+  /** ADA-338: o painel de agente abriu um fio: os prompts sugeridos, depois do 200. Falha só vai ao log. */
+  async function mostrarPrompts(escopo: Escopo, fio: FioDoPainel): Promise<void> {
+    try {
+      const token = await executar(deps, escopo, async (d) => ({ data: await botToken(depsDoCofre(escopo)(d), deps.chaves, fio.agenteId) }), undefined);
+      if (!token) return;
+      await deps.cliente.definirPromptsSugeridos(token, { canal: fio.canal, threadTs: fio.threadTs, prompts: PROMPTS_SUGERIDOS });
+    } catch (e) {
+      log("aviso", "slack_prompts_falhou", { causa: e instanceof ErroSlack ? e.codigo : (e as Error).name });
     }
   }
 
@@ -160,6 +181,7 @@ export function criarRotasSlack(deps: DepsRotasSlack): Rota[] {
       const trabalho = processar(escopo, r.trabalho);
       deps.aoProcessar?.(trabalho);
     }
+    if (r.painel) deps.aoProcessar?.(mostrarPrompts(escopo, r.painel));
   }
 
   return [
@@ -190,20 +212,42 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
     if (o.precisaUrl !== false && deps.urlPublica === "") throw new ErroDeDominio("slack_sem_config", { cause: "NOD_URL_PUBLICA ausente" });
   }
 
-  /** O link de consentimento do Slack para este app, com o state assinado e o nonce no cookie. */
-  async function linkDeInstalacao(ctx: Ctx, agenteId: string, slackAppId: string, clientId: string): Promise<string> {
+  /**
+   * O link de consentimento do Slack para este app. O state assinado vale 10 min e uma vez só (o nonce vai ao banco,
+   * 0191). Na web, o nonce também vai num cookie; pelo app (ADA-338), o state leva o loopback do processo principal.
+   */
+  async function linkDeInstalacao(ctx: Ctx, agenteId: string, slackAppId: string, clientId: string, app: LoopbackDoApp | null): Promise<string> {
     const segredo = await executar(deps, ctx.escopo, async (d) => ({ data: await clientSecret(cofre(ctx.escopo, d), deps.chaves, agenteId) }), undefined);
     if (!segredo) throw new ErroDeDominio("slack_sem_config", { cause: "client secret ausente" });
     const nonce = randomBytes(18).toString("base64url");
-    const state = assinarEstadoOAuth(segredo, { escopo: ctx.escopo, slackAppId, nonce, expira: deps.agora() + VALIDADE_ESTADO_MS });
+    const expira = deps.agora() + VALIDADE_ESTADO_MS;
+    await executar(deps, ctx.escopo, async (d) => {
+      await d.repos.slack.registrarEstadoOAuth({ appId: slackAppId, nonceHash: hashDoNonce(nonce), modo: app ? "app" : "web", desafio: app?.desafio ?? null, expiraEm: expira }, deps.agora());
+      return { data: null };
+    }, undefined);
+    const state = assinarEstadoOAuth(segredo, { escopo: ctx.escopo, slackAppId, nonce, expira, ...(app ? { app } : {}) });
     const url = new URL("https://slack.com/oauth/v2/authorize");
     url.searchParams.set("client_id", clientId);
     url.searchParams.set("scope", escoposDoApp().join(","));
     url.searchParams.set("redirect_uri", redirectUri());
     url.searchParams.set("state", state);
-    ctx.res.setHeader("set-cookie", `${COOKIE_SLACK}=${nonce}; Max-Age=${VALIDADE_ESTADO_MS / 1000}; ${atributos}`);
+    if (!app) ctx.res.setHeader("set-cookie", `${COOKIE_SLACK}=${nonce}; Max-Age=${VALIDADE_ESTADO_MS / 1000}; ${atributos}`);
     ctx.res.setHeader("cache-control", "no-store");
     return url.toString();
+  }
+
+  /**
+   * ADA-338: o pedido veio do app do Mac/Windows? A página manda `{ app: { porta, estado } }` (o loopback que o processo
+   * principal abriu) e o desafio do segredo de troca no cabeçalho. Sem `app`, é a web de sempre (cookie).
+   */
+  async function loopbackDoPedido(ctx: Ctx): Promise<LoopbackDoApp | null> {
+    const corpo = corpoObjeto(await ctx.corpo().catch(() => ({})));
+    if (corpo.app === undefined || corpo.app === null) return null;
+    const a = corpoObjeto(corpo.app);
+    const h = ctx.req.headers["x-nod-app-desafio"];
+    const l = loopbackValido(a.porta, a.estado, Array.isArray(h) ? h[0] : h);
+    if (!l) throw new ErroDeDominio("entrada_invalida", { cause: "loopback do app" });
+    return l;
   }
 
   const bot = (ctx: Ctx) => uuid(ctx.params.id, "id");
@@ -264,6 +308,7 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
       async handler(ctx) {
         exigirDisponivel(ctx.escopo);
         const agenteId = bot(ctx);
+        const loopback = await loopbackDoPedido(ctx);
         const reserva = await executar(deps, ctx.escopo, reservarAppSlack, { agenteId, modo: deps.modo });
         let app = reserva.app;
         if (!reserva.jaExistia) {
@@ -290,7 +335,7 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
         }
         if (app.estado === "conectado" || app.estado === "criando") return ctx.json(200, { ok: true, ids: { slackAppId: app.id, estado: app.estado } });
         if (!app.clientId) throw new ErroDeDominio("estado_invalido");
-        const url = await linkDeInstalacao(ctx, agenteId, app.id, app.clientId);
+        const url = await linkDeInstalacao(ctx, agenteId, app.id, app.clientId, loopback);
         ctx.json(200, { ok: true, ids: { slackAppId: app.id, estado: app.estado, url } });
       },
     },
@@ -300,9 +345,31 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
       padrao: /^\/slack\/bots\/(?<id>[^/]+)\/pedido-admin$/,
       async handler(ctx) {
         exigirDisponivel(ctx.escopo);
+        const loopback = await loopbackDoPedido(ctx);
         const app = await executar(deps, ctx.escopo, marcarPedidoAoAdmin, { agenteId: bot(ctx) });
         if (!app.clientId) throw new ErroDeDominio("estado_invalido");
-        const url = await linkDeInstalacao(ctx, app.agenteId, app.id, app.clientId);
+        const url = await linkDeInstalacao(ctx, app.agenteId, app.id, app.clientId, loopback);
+        ctx.json(200, { ok: true, ids: { slackAppId: app.id, estado: app.estado, url } });
+      },
+    },
+    {
+      // ADA-338 "Atualizar no Slack" (o convite do app de antes do agente de IA): soma ao manifesto do Slack o painel de
+      // agente, o escopo e os eventos novos, sem mexer no endereço de eventos, e devolve o link de reinstalação. Até a
+      // pessoa reinstalar, o app segue como estava (DM, menção e thread): nada aqui muda o estado dele.
+      metodo: "POST", acao: "slack.atualizar_app",
+      padrao: /^\/slack\/bots\/(?<id>[^/]+)\/atualizar$/,
+      async handler(ctx) {
+        exigirDisponivel(ctx.escopo);
+        const loopback = await loopbackDoPedido(ctx);
+        const app = await executar(deps, ctx.escopo, appParaAtualizar, { agenteId: bot(ctx) });
+        const config = await executar(deps, ctx.escopo, async (d) => ({ data: await tokenDeConfiguracao(cofre(ctx.escopo, d), deps.chaves, deps.cliente) }), undefined);
+        try {
+          const atual = await deps.cliente.exportarManifesto(config, app.appId);
+          await deps.cliente.atualizarApp(config, app.appId, manifestoComAgente(atual));
+        } catch (e) {
+          throw new ErroDeDominio("slack_recusou", { cause: e });
+        }
+        const url = await linkDeInstalacao(ctx, app.agenteId, app.id, app.clientId, loopback);
         ctx.json(200, { ok: true, ids: { slackAppId: app.id, estado: app.estado, url } });
       },
     },
@@ -401,17 +468,29 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
     },
     {
       // O retorno do consentimento. Pública (o Slack redireciona o navegador; o escopo vem do state, provado pelo client
-      // secret do app e pelo cookie do navegador que começou). Termina sempre num redirect para a tela do bot.
+      // secret do app e consumido uma vez no banco). Web: o cookie do navegador que começou prende o retorno e ele termina
+      // num redirect para a tela do bot. App (ADA-338): não instala nada; entrega ao loopback do app um código de uso
+      // único, e só a troca com a prova (POST /slack/instalar/trocar) instala.
       metodo: "GET",
       padrao: /^\/slack\/instalar\/retorno$/,
       publica: true,
       async handler(ctx) {
         const q = new URL(ctx.req.url ?? "/", "http://127.0.0.1").searchParams;
         const alegado = estadoOAuthAlegado(q.get("state"));
-        const voltar = (resultado: string, agenteId?: string) => {
-          const destino = `/${agenteId ? `?bot=${agenteId}&` : "?"}slack=${resultado}`;
-          ctx.res.writeHead(302, { location: destino, "set-cookie": `${COOKIE_SLACK}=; Max-Age=0; ${atributos}`, "cache-control": "no-store" });
+        let loopback: LoopbackDoApp | null = null;
+        const redirecionar = (destino: string) => {
+          ctx.res.writeHead(302, { location: destino, "set-cookie": `${COOKIE_SLACK}=; Max-Age=0; ${atributos}`, "cache-control": "no-store", "referrer-policy": "no-referrer" });
           ctx.res.end();
+        };
+        const voltar = (resultado: string, agenteId?: string) => {
+          // Só depois de provado o state o loopback é de confiança: a porta e o estado vêm do state assinado.
+          if (loopback) {
+            const u = new URL(`http://127.0.0.1:${loopback.porta}/retorno`);
+            u.searchParams.set("estado", loopback.estado);
+            u.searchParams.set("erro", resultado);
+            return redirecionar(u.toString());
+          }
+          redirecionar(`/${agenteId ? `?bot=${agenteId}&` : "?"}slack=${resultado}`);
         };
         if (deps.modo !== "compartilhado" || !alegado || !deps.ligadoPara(alegado.escopo)) return voltar("recusado");
         const escopo = alegado.escopo;
@@ -423,11 +502,28 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
             const segredo = await clientSecret(cofre(escopo, d), deps.chaves, app.agenteId);
             return { data: segredo ? { app, segredo } : null };
           }, undefined);
-          if (!alvo || !conferirEstadoOAuth(alvo.segredo, q.get("state") ?? "", nonce, deps.agora())) return voltar("recusado");
+          const provado = alvo ? conferirEstadoOAuth(alvo.segredo, q.get("state") ?? "", nonce, deps.agora()) : null;
+          if (!alvo || !provado) return voltar("recusado");
+          loopback = provado.app ?? null;
+          // Uso único (ADA-338): o mesmo state, de novo (um link reaproveitado, o voltar do navegador), é recusado.
+          const consumido = await executar(deps, escopo, async (d) => ({ data: await d.repos.slack.consumirEstadoOAuth(alvo.app.id, hashDoNonce(provado.nonce), deps.agora()) }), undefined);
+          if (!consumido || consumido.modo !== (loopback ? "app" : "web")) return voltar("recusado");
           const agenteId = alvo.app.agenteId;
           if (q.has("error")) return voltar(q.get("error") === "access_denied" ? "cancelado" : "recusado", agenteId);
           const code = q.get("code") ?? "";
           if (code === "" || code.length > 512) return voltar("recusado", agenteId);
+          if (loopback) {
+            const c = cunharCodigoDoApp(escopo);
+            await executar(deps, escopo, async (d) => {
+              await d.repos.slack.guardarCodigoDoApp(consumido.id, { codigoHash: c.hash, codeCifrado: cifrarCodeOAuth(alvo.segredo, code), expiraEm: deps.agora() + VALIDADE_CODIGO_APP_MS });
+              return { data: null };
+            }, undefined);
+            const u = new URL(`http://127.0.0.1:${loopback.porta}/retorno`);
+            u.searchParams.set("estado", loopback.estado);
+            u.searchParams.set("codigo", c.codigo);
+            log("info", "slack_instalar_app_loopback", { slack_app_id: alvo.app.id });
+            return redirecionar(u.toString());
+          }
           const inst = await deps.cliente.trocarCodigoOAuth({ clientId: alvo.app.clientId ?? "", clientSecret: alvo.segredo, code, redirectUri: redirectUri() });
           if (inst.appId !== alvo.app.appId || !ID_SLACK.test(inst.teamId)) return voltar("recusado", agenteId);
           await executar(deps, escopo, async (d) => {
@@ -440,6 +536,46 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
           log("aviso", "slack_instalar_falhou", { causa: e instanceof ErroSlack ? e.codigo : e instanceof ErroDeDominio ? e.codigo : (e as Error).name });
           return voltar("recusado");
         }
+      },
+    },
+    {
+      // ADA-338: a troca do app (processo principal do Mac/Windows, sem Origin) do código do loopback pela instalação.
+      // O código é de uso único e alega o escopo; a PROVA tem de casar com o desafio que foi no state. Prova errada também
+      // queima o código (como a troca do Google, ADR-157 §3): um link com o state de outra pessoa não instala nada.
+      metodo: "POST",
+      padrao: /^\/slack\/instalar\/trocar$/,
+      publica: true,
+      async handler(ctx) {
+        ctx.res.setHeader("cache-control", "no-store");
+        if (ctx.req.headers.origin !== undefined) throw new ErroDeDominio("nao_permitido", { cause: "troca do Slack vinda de página" });
+        if (deps.modo !== "compartilhado") throw new ErroDeDominio("slack_so_compartilhado");
+        const corpo = corpoObjeto(await ctx.corpo());
+        const escopo = codigoDoAppAlegado(corpo.codigo);
+        if (!escopo || !deps.ligadoPara(escopo)) throw new ErroDeDominio("nao_permitido", { cause: "código do Slack do app inválido" });
+        const alvo = await executar(deps, escopo, async (d) => {
+          const c = await d.repos.slack.consumirCodigoDoApp(hashDoToken(String(corpo.codigo)), deps.agora());
+          if (!c || !provaConfere(c.desafio, corpo.prova)) return { data: null };
+          const app = await d.repos.slack.appVivoPorId(c.appId);
+          if (!app || !app.clientId) return { data: null };
+          const segredo = await clientSecret(cofre(escopo, d), deps.chaves, app.agenteId);
+          const code = segredo ? decifrarCodeOAuth(segredo, c.codeCifrado) : null;
+          return { data: segredo && code ? { app, segredo, code } : null };
+        }, undefined);
+        if (!alvo) throw new ErroDeDominio("nao_permitido", { cause: "código do Slack do app inválido" });
+        const agenteId = alvo.app.agenteId;
+        let inst;
+        try {
+          inst = await deps.cliente.trocarCodigoOAuth({ clientId: alvo.app.clientId ?? "", clientSecret: alvo.segredo, code: alvo.code, redirectUri: redirectUri() });
+        } catch (e) {
+          throw new ErroDeDominio("slack_recusou", { cause: e });
+        }
+        if (inst.appId !== alvo.app.appId || !ID_SLACK.test(inst.teamId)) throw new ErroDeDominio("slack_recusou", { cause: "instalação de outro app" });
+        await executar(deps, escopo, async (d) => {
+          await guardarBotToken(cofre(escopo, d), deps.chaves, agenteId, inst.botToken);
+          return registrarInstalacao(d, { slackAppId: alvo.app.id, teamId: inst.teamId, teamNome: inst.teamNome, botUserId: inst.botUserId, instaladoPor: inst.instaladoPor, escopos: inst.escopos });
+        }, undefined);
+        log("info", "slack_instalado", { slack_app_id: alvo.app.id, pelo: "app" });
+        ctx.json(200, { resultado: "conectado", agenteId });
       },
     },
   ];

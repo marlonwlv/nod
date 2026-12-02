@@ -15,13 +15,16 @@ type Banco = {
   pessoas: (PessoaSlack & Dono & { appId: string })[];
   threads: (ThreadSlack & Dono)[];
   eventos: (Dono & { appId: string; eventId: string; desfecho: DesfechoEventoSlack; em: number; turnoId: string | null; quem?: string | null })[];
+  /** ADA-338 (0191): os states de uso único e o código do loopback do app. */
+  estados: (Dono & { id: string; appId: string; nonceHash: Buffer; modo: "web" | "app"; desafio: string | null; expiraEm: number; usadoEm: number | null;
+    codigoHash: Buffer | null; codeCifrado: string | null; codigoExpiraEm: number | null; trocadoEm: number | null })[];
 };
 
 const BANCOS = new WeakMap<object, Banco>();
 const RETENCAO_EVENTOS_MS = 72 * 3_600_000;
 
 export function slackEmMemoria(b: object, escopo: Escopo): Repos["slack"] {
-  const banco = BANCOS.get(b) ?? { apps: [], canais: [], pessoas: [], threads: [], eventos: [] };
+  const banco = BANCOS.get(b) ?? { apps: [], canais: [], pessoas: [], threads: [], eventos: [], estados: [] };
   BANCOS.set(b, banco);
   const daDona = <T extends Dono>(xs: T[]) => xs.filter((x) => x.tenantId === escopo.tenantId && x.ownerId === escopo.pessoaId);
   const semHash = ({ hash: _h, tenantId: _t, ownerId: _o, removidoEm: _r, ...app }: Banco["apps"][number]): AppSlack => ({ ...app, escopos: [...app.escopos] });
@@ -128,6 +131,26 @@ export function slackEmMemoria(b: object, escopo: Escopo): Repos["slack"] {
         ultimo.set(e.quem, Math.max(ultimo.get(e.quem) ?? 0, e.em));
       }
       return [...ultimo].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([slackUserId, em]) => ({ slackUserId, em }));
+    },
+    async registrarEstadoOAuth(e) {
+      banco.estados.push({ ...dono, id: randomUUID(), appId: e.appId, nonceHash: e.nonceHash, modo: e.modo, desafio: e.desafio, expiraEm: e.expiraEm, usadoEm: null, codigoHash: null, codeCifrado: null, codigoExpiraEm: null, trocadoEm: null });
+    },
+    async consumirEstadoOAuth(appId, nonceHash, agora) {
+      const l = daDona(banco.estados).find((x) => x.appId === appId && x.nonceHash.equals(nonceHash) && x.usadoEm === null && x.expiraEm > agora);
+      if (!l) return null;
+      l.usadoEm = agora;
+      return { id: l.id, modo: l.modo, desafio: l.desafio };
+    },
+    async guardarCodigoDoApp(estadoId, e) {
+      const l = daDona(banco.estados).find((x) => x.id === estadoId && x.modo === "app" && x.codigoHash === null);
+      if (l) Object.assign(l, { codigoHash: e.codigoHash, codeCifrado: e.codeCifrado, codigoExpiraEm: e.expiraEm });
+    },
+    async consumirCodigoDoApp(codigoHash, agora) {
+      const l = daDona(banco.estados).find((x) => x.codigoHash?.equals(codigoHash) && x.trocadoEm === null && (x.codigoExpiraEm ?? 0) > agora && x.codeCifrado !== null);
+      if (!l || !l.desafio || !l.codeCifrado) return null;
+      const code = l.codeCifrado;
+      Object.assign(l, { trocadoEm: agora, codeCifrado: null });
+      return { appId: l.appId, desafio: l.desafio, codeCifrado: code };
     },
     async podarEventos(appId, agora) {
       const antes = banco.eventos.length;

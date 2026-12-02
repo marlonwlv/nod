@@ -77,7 +77,7 @@ export async function limparPessoaE2E(db: Db, dbDono: Db, escopo: Escopo, ids: {
     // 0039: o "lido até" aponta para a conversa — sai antes dela.
     await trx`delete from leituras where owner_id = ${p}`;
     // 0189 (ADR-200): as threads do Slack apontam para a conversa e o app para o bot — saem antes deles.
-    for (const t of ["slack_eventos", "slack_threads", "slack_pessoas", "slack_canais", "slack_apps"]) await trx`delete from ${trx(t)} where owner_id = ${p}`;
+    for (const t of ["slack_oauth_estados", "slack_eventos", "slack_threads", "slack_pessoas", "slack_canais", "slack_apps"]) await trx`delete from ${trx(t)} where owner_id = ${p}`;
     if (ids.conversas.length) await trx`delete from conversas where id in ${trx(ids.conversas)}`;
     await trx`delete from conversas where owner_id = ${p}`;
     if (ids.agentes.length) await trx`delete from agentes where id in ${trx(ids.agentes)}`;
