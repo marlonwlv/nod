@@ -8,7 +8,11 @@ import { htmlFolhaDeAtalhos, htmlMenuConta, informacoesDaVersao, teclaDoMenuCont
 export type { AcaoGestao, BotGerido } from "./gestao.ts";
 export { textoDuplicar } from "./gestao.ts";
 
-/** `fechar`: como o clique fora fecha (o menu da conta fecha com o movimento de 100 ms); ausente = seco. */
+/**
+ * `fechar`: como o clique fora fecha (o menu da conta fecha com o movimento de 100 ms); ausente = seco.
+ *
+ * @deprecated Design system antigo (<dialog> nativo dos menus antigos; fora daqui só a volta ?dialogos-react=0). Use pedirConfirmacao (XUM-6) ou confirmarNoReact para confirmação; MenuAncorado / abrirMenuDeHtmlNoReact para menu. Import novo é erro de lint; ver docs/design-system/componentes.md.
+ */
 export function dialogo(html: string, menu = false, fechar?: (d: HTMLDialogElement) => void): HTMLDialogElement {
   document.getElementById("gestao-dialogo")?.remove();
   const d = document.createElement("dialog");

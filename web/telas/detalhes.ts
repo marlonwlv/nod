@@ -481,6 +481,8 @@ export function linhaMaquinaDoBot(estado: Pick<Estado, "maquinas">, a: Pick<Bot,
 /**
  * NOD-382: o interruptor do celular (51 × 31 numa área de 52 × 44, ligado em --ink). `role="switch"` com o estado em
  * aria-checked; o rótulo diz o que ele liga.
+ *
+ * @deprecated Design system antigo (switch do celular duplicado). Use switchLinha (web/lib/linha-config.ts, NOD-367). Import novo é erro de lint; ver docs/design-system/componentes.md.
  */
 export function chaveCelular(ligada: boolean, acao: string, id: string, rotulo: string): string {
   return `<button type="button" class="pfc-chave" role="switch" aria-checked="${ligada}" data-act="${esc(acao)}" data-id="${esc(id)}" aria-label="${esc(rotulo)}"><span class="pfc-trilho" aria-hidden="true"></span></button>`;

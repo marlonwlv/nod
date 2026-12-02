@@ -25,7 +25,9 @@ const fronteira = (files, padroes, mensagem, opcoes = {}) => ({
 // da regra), um bloco com a lista SEM o que ele já usava — a mesma regra num bloco posterior substitui a anterior para
 // aquele arquivo. Não colide com o bloco de `conceder` (src/**) nem com as fronteiras (são do typescript-eslint).
 const padraoLegado = (c) => ({
-  group: [`**/${c.modulo.split("/").slice(-2).join("/")}`],
+  // `**/pasta/arquivo` pega o import de outra pasta; `./arquivo`, o da mesma pasta (nenhum nome legado se repete em
+  // arquivos homônimos de pastas diferentes, então o `./` não pega o vizinho errado).
+  group: [`**/${c.modulo.split("/").slice(-2).join("/")}`, `./${c.modulo.split("/").at(-1)}`],
   importNames: c.nomes,
   message: `componente do design system antigo (${c.motivo}). Use ${c.substituto}. Ver docs/design-system/componentes.md.`,
 });

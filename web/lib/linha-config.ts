@@ -76,6 +76,8 @@ export function switchLinha(c: Extract<ControleLinha, { tipo: "switch" }>, rotul
 /**
  * NOD-119: o seletor segmentado (radiogroup com foco itinerante). Só a opção marcada entra no Tab; setas, Home e End
  * mudam a escolha (proximoDoSegmentado); o clique vai em `data-act` com `data-valor`.
+ *
+ * @deprecated Design system antigo (segmentado por string sem importador; padrão ainda não definido). Sem substituto ainda: não usar em código novo, falar com o Gil. Import novo é erro de lint; ver docs/design-system/componentes.md.
  */
 export function segmentado(c: { acao: string; rotulo: string; opcoes: readonly OpcaoSeletor[]; descritoPor?: string }): string {
   const botoes = c.opcoes.map((o) => `<button type="button" role="radio" class="seg-opcao" aria-checked="${o.selecionado ? "true" : "false"}" tabindex="${o.selecionado ? "0" : "-1"}" data-act="${esc(c.acao)}" data-valor="${esc(o.valor)}">${esc(o.rotulo)}</button>`).join("");

@@ -37,13 +37,13 @@ atuais e a linha nas tabelas abaixo.
 | `linhaProposta` | `web/lib/card-proposta.ts` | O card depois de decidido, encolhido numa linha (confirmado, recusado, expirado, esperando). |
 | `avisoErro` | `web/lib/card-proposta.ts` | Erro na conversa: fundo neutro, "!" vermelho pequeno, uma frase e um botão normal. Nunca cartão vermelho. |
 | `AvisoDeErro` | `web/react/marketplace/pecas.tsx` | O mesmo `avisoErro`, em React. |
-| `botao` | `web/lib/render.ts` | Botão base (`.bt`) de UI desenhada por string. Sem `pri`: o único botão cheio do app é o Enviar. |
+| `botao` | `web/lib/render.ts` | Botão base (`.bt`) de UI desenhada por string. Sem `pri` (`.bt.pri` é legado): o único botão cheio do app é o Enviar. |
 | `.cc-molde` | `web/computador-cartoes.css` | Molde do cartão do Computador e dos pedidos no computador (sem borda, raio 24, sombra fina). |
 | `.dec-cartao` (`renderItem`) | `web/telas/sua-vez.ts`, `web/ds.css` (XUM-5) | Cartões de decisão na conversa e em Sua vez: mascote e nome no topo, ações em pílula. |
 | `linhaConfig` / `grupoConfig` / `switchLinha` | `web/lib/linha-config.ts` (NOD-367) | Linha de configuração: título, detalhe, status com ponto de cor e um controle (switch, select nativo, menu "…", link). |
-| `avisoDeEstado` | `web/lib/aviso-estado.ts` | Aviso de estado (alerta, ok, info) dentro de telas. Erro na conversa vai por `avisoErro`. |
+| `avisoDeEstado` | `web/lib/aviso-estado.ts` | Aviso de estado nos tons alerta, ok e info dentro de telas. O tom `erro` é legado (seção 2): erro vai por `avisoErro`. |
 | `pedirConfirmacao` | `web/telas/gestao-agentes.ts` (XUM-6, `.dlg-ds`) | Confirmação desenhada por string no visual atual: × no topo, Cancelar fantasma, botão em pílula, `perigo` em vermelho. |
-| `confirmarNoReact` | `web/react/dialogos/confirmar.tsx` | Confirmação em React (Dialog do Base UI). |
+| `confirmarNoReact` | `web/react/dialogos/confirmar.tsx` | Confirmação em React (Dialog do Base UI). O botão `bt pri` dele é legado (seção 2) e vai virar pílula. |
 | `MenuAncorado` / `montarMenu` | `web/react/dialogos/menu-ancorado.tsx` | Dropdown/menu ancorado num botão (Menu do Base UI). |
 | `abrirMenuDeHtmlNoReact` | `web/react/dialogos/menu-de-html.tsx` | Menu do Base UI a partir do HTML de menu que já existe (menus da barra, pílula, fala). |
 | `abrirHandoffNoReact`, `abrirLuzNoReact`, `abrirPareamentoNoReact`, `avisarTermosNoReact`, `criarPaletaNoReact`, `abrirMenuModoNoReact`, `abrirMenuIaNoReact` | `web/react/dialogos/*.tsx` | A versão React de cada diálogo e menu específico (ADR-179 item 4). |
@@ -54,7 +54,10 @@ atuais e a linha nas tabelas abaixo.
 
 ## 2. Legados e seus substitutos
 
-São 11 componentes marcados com `@deprecated` e barrados no lint.
+São 22 legados: os 11 da primeira leva e os 11 confirmados pelo Marlon em 02/12/2026 (a antiga lista "a confirmar"). Os
+exports levam `@deprecated` e são barrados no lint; o tom `erro` do `avisoDeEstado` e a classe `.bt.pri` não são um
+import e ficam barrados pelo teste `componentes-legados.test.ts` (listas `AVISO_DE_ESTADO_ERRO` e `BOTAO_CHEIO`).
+As imagens de cada par legado × substituto estão em [`imagens/`](imagens/).
 
 | Legado | Onde | Por que é legado | Substituto |
 |---|---|---|---|
@@ -69,31 +72,25 @@ São 11 componentes marcados com `@deprecated` e barrados no lint.
 | `abrirMenuIa` | `web/lib/menu-ia.ts` | Dropdown em `<dialog>` nativo; só a volta. | `abrirMenuIaNoReact` |
 | `abrirAvisoDosTermos` | `web/telas/aviso-termos-dialogo.ts` | `<dialog>` nativo; só a volta. | `avisarTermosNoReact` |
 | `criarPaleta` | `web/lib/paleta-na-tela.ts` | Paleta ⌘K desenhada por string; só a volta. | `criarPaletaNoReact` |
+| `dialogo` | `web/telas/gestao-agentes.ts` | `<dialog>` nativo dos menus antigos (`bot-menu`). Dentro de `gestao-agentes.ts` segue como base do `pedirConfirmacao`; fora dele, é legado. | `pedirConfirmacao` / `confirmarNoReact`; para menu, `MenuAncorado` / `abrirMenuDeHtmlNoReact` |
+| `pedirConsentimentoVoz` | `web/telas/consentimento-voz.ts` | Diálogo nativo com botão cheio, sem versão React. | sem substituto ainda: não usar em código novo, falar com o Gil (caminho provável: `confirmarNoReact` com corpo próprio) |
+| `chaveCelular` | `web/telas/detalhes.ts` | Switch do celular (NOD-382) duplicado do da linha de configuração. | `switchLinha` |
+| `segmentado` | `web/lib/linha-config.ts` | Segmentado por string (NOD-119), sem importador; o padrão de segmentado não foi definido. | sem substituto ainda: não usar em código novo, falar com o Gil |
+| `Segmentado` | `web/react/marketplace/pecas.tsx` | Segmentado só do Marketplace (`aria-pressed`). | sem substituto ainda: não usar em código novo, falar com o Gil |
+| `Icone*` (`IconeApps`, `IconePlugins`, `IconeBots`, `IconeAvancado`, `IconeBusca`, `IconeFechar`, `IconeVoltar`, `IconeSeguir`, `IconeAbaixo`, `IconeExterno`, `IconeCadeado`) | `web/react/marketplace/pecas.tsx` | Ícones desenhados só para o Marketplace. | `ICONE` (`web/lib/icones.ts`) |
+| `Gira`, `Girando` | `web/react/onboarding/pecas.tsx` | Spinner `ob-gira`, duplicado do design system. | `.bt-girando` no botão; `.ds-esqueleto` / `.ds-shimmer` no carregando |
+| `avisoDeEstado` (tom `erro`) | `web/lib/aviso-estado.ts` | Para erro, sobrepõe o `avisoErro`. Sobrecarga `@deprecated` só para `tom: "erro"`. | `avisoErro` / `AvisoDeErro` |
+| `renderPedidosIguais` | `web/telas/pedidos-iguais.ts` | `aprov-card` com o chip "Esc" e o botão cheio que o cartão atual tirou. | sem substituto ainda: não usar em código novo, falar com o Gil (o cartão atual é o `renderItem`/`.dec-cartao`) |
+| `abrirPreviaDaTroca` | `web/telas/previa-troca-dialogo.ts` | `<dialog>` nativo sem versão React. | sem substituto ainda: não usar em código novo, falar com o Gil |
+| `bt pri` do `confirmarNoReact` e a classe `.bt.pri` | `web/react/dialogos/confirmar.tsx`; `web/estilos.css`, `web/interface.css`, `web/ds.css` e outros | Botão cheio; o único do app é o Enviar. | `.bt` em pílula (o `.dlg-ds` do `pedirConfirmacao`, XUM-6) |
 
 Os sete "só a volta" continuam no `main.ts` de propósito enquanto existir a chave `?dialogos-react=0` (ADR-179): a
 migração deles é apagar o caminho nativo quando a chave sair.
 
-### A confirmar (não marcados)
-
-Precisam de decisão de design/produto antes de virar legado:
-
-| Componente | Onde | Dúvida |
-|---|---|---|
-| `dialogo` | `web/telas/gestao-agentes.ts` | Abre o `<dialog>` nativo dos menus antigos (`bot-menu`), mas também é a base do `pedirConfirmacao` atual. Legado só para menu? |
-| `pedirConsentimentoVoz` | `web/telas/consentimento-voz.ts` | Diálogo nativo com botão cheio, sem versão React própria; migrar para `confirmarNoReact` com corpo próprio? |
-| `chaveCelular` | `web/telas/detalhes.ts` | Switch do celular (NOD-382, alvo de 44 px) ao lado do `switchLinha` da NOD-367. Unificar? |
-| `segmentado` | `web/lib/linha-config.ts` | Segmentado por string (radiogroup, NOD-119) sem importador; e o `Segmentado` React do Marketplace usa `aria-pressed`. Qual é o padrão? |
-| `Segmentado`, `Icone*` | `web/react/marketplace/pecas.tsx` | Peças só do Marketplace: promover a peça comum ou trocar por `ICONE`? |
-| `Gira`, `Girando` | `web/react/onboarding/pecas.tsx` | Spinner `ob-gira` ao lado do `.bt-girando` do `ds.css`. |
-| `avisoDeEstado` (tom `erro`) | `web/lib/aviso-estado.ts` | Para erro, sobrepõe `avisoErro`; e ainda pinta `.bt.pri` cheio (`ds.css`). |
-| `renderPedidosIguais` | `web/telas/pedidos-iguais.ts` | `aprov-card` com o chip "Esc" que o cartão atual tirou. |
-| `abrirPreviaDaTroca` | `web/telas/previa-troca-dialogo.ts` | `<dialog>` nativo sem versão React ainda. |
-| `confirmarNoReact` (visual) | `web/react/dialogos/confirmar.tsx` | O comportamento é o atual, mas o botão ainda é `bt pri` cheio; o visual atual é o `.dlg-ds` do XUM-6. |
-| `.bt.pri` (classe) | `web/estilos.css`, `web/interface.css`, `web/ds.css` | Botão cheio usado em ~120 arquivos por classe, fora do alcance de um lint de import. |
-
 ## 3. Usos legados que faltam migrar
 
-13 usos em 5 arquivos (cada linha é um item de migração; linhas de import, chamada e tipo).
+Por import: 39 usos (arquivo × componente) em 25 arquivos; 13 da primeira leva e 26 dos confirmados em 02/12 (o tom
+`erro` do `avisoDeEstado` entra aqui com 5 arquivos). Cada linha é um item de migração (linhas de import, chamada e tipo).
 
 | Componente | Arquivo | Linhas |
 |---|---|---|
@@ -110,6 +107,36 @@ Precisam de decisão de design/produto antes de virar legado:
 | `abrirMenuIa` | `tests/unit/web/react/dialogos/menu-ia.test.tsx` | 5, 116 |
 | `abrirAvisoDosTermos` | `web/main.ts` | 54, 8165, 8191 |
 | `criarPaleta` | `web/main.ts` | 295, 361, 362 |
+| `dialogo` | `web/main.ts` | 72, 3895, 4734, 7458, 7482, 7642, 12284, 12734, 13590, 13612 |
+| `dialogo` | `web/lib/menu-ia.ts` | 1, 14 |
+| `dialogo` | `web/lib/menu-modo.ts` | 3, 13 |
+| `dialogo` | `web/telas/consentimento-voz.ts` | 2, 20 |
+| `dialogo` | `web/telas/ligacao-controle.ts` | 15, 406, 444 |
+| `pedirConsentimentoVoz` | `web/main.ts` | 270, 1839 |
+| `pedirConsentimentoVoz` | `web/telas/ditado-controle.ts` | 8, 270 |
+| `pedirConsentimentoVoz` | `web/telas/ligacao-controle.ts` | 14, 382 |
+| `chaveCelular` | `web/telas/perfil-celular.ts` | 11, 233 |
+| `Segmentado` | `web/react/marketplace/quem-pode-usar.tsx` | 6, 175, 224, 254 |
+| `Icone*` | `web/react/marketplace/conectar-com-chave.tsx` | 3, 121, 151 |
+| `Icone*` | `web/react/marketplace/contas-do-app.tsx` | 8, 160 |
+| `Icone*` | `web/react/marketplace/marketplace.tsx` | 5, 156, 157, 158, 160 |
+| `Icone*` | `web/react/marketplace/quem-pode-usar.tsx` | 6, 197, 230 |
+| `Icone*` | `web/react/marketplace/vitrine.tsx` | 3, 60, 70, 73, 98, 157 |
+| `Gira`, `Girando` | `web/react/onboarding/cartao-ia.tsx` | 6, 87, 117 |
+| `Gira`, `Girando` | `web/react/onboarding/executor.tsx` | 10, 41, 42, 114, 148, 168, 189, 212 |
+| `Gira` | `web/react/onboarding/ligacao.tsx` | 6, 72, 84 |
+| `renderPedidosIguais` | `web/telas/sua-vez.ts` | 5, 1218 |
+| `renderPedidosIguais` | `tests/unit/web/config-aprovacoes.test.ts` | 7, 127 |
+| `abrirPreviaDaTroca` | `web/main.ts` | 50, 2518 |
+| `avisoDeEstado` (tom `erro`) | `web/telas/conversa.ts` | 479, 512 |
+| `avisoDeEstado` (tom `erro`) | `web/telas/ditado-controle.ts` | 103 |
+| `avisoDeEstado` (tom `erro`) | `web/telas/ia-fora.ts` | 146, 190, 230 |
+| `avisoDeEstado` (tom `erro`) | `web/telas/ligacao.ts` | 152–169 (os tons do aviso da ligação), 264 |
+| `avisoDeEstado` (tom `erro`) | `tests/unit/web/design-system.test.ts` | 19 |
+
+Botão cheio (`.bt.pri`, inclusive o `bt pri` do `confirmarNoReact`): 62 arquivos de antes da regra, listados em
+`BOTAO_CHEIO` (`eslint/componentes-legados.mjs`). Arquivo novo com `bt pri`, `.bt.pri` ou `classe: "pri"` quebra o teste;
+ao migrar um arquivo, tire-o da lista.
 
 Cor e fonte literais de antes da regra (migrar para token): `web/lib/icones-arquivo.ts`, `web/telas/onboarding-logos.ts`,
 `web/lib/qr.ts`, `web/lib/diagrama-config.ts`, `web/telas/artefatos-vivos.ts`, `web/lib/canvas-motor.ts`,
