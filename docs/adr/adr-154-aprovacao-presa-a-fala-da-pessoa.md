@@ -86,8 +86,13 @@ recusas mandavam "pergunte a ela citando o código".
 1. **Contexto da conversa.** A fala que não cita o código vale para a tarefa que está no contexto: as citadas (pelo
    código ou pelo item do Linear) nas últimas 8 falas da conversa, em até 6 h, só as da pessoa dona (sem procuração,
    confiáveis) e as do próprio bot (`contexto-da-conversa.ts`, `mensagens.falasRecentesDaConversa`). O foco é a última
-   fala que cita tarefa. "Essa" (singular) com mais de uma no foco é ambígua: a recusa traz as opções (só códigos,
-   ADR-047) e manda perguntar qual com `pedir_a_pessoa`. Tarefa fora do contexto: a recusa traz as candidatas.
+   fala, antes da do turno, que cita tarefa. "Essa" (singular) com mais de uma no foco é ambígua: a recusa traz as opções
+   (só códigos, ADR-047) e manda perguntar qual com `pedir_a_pessoa`. Tarefa fora do contexto: a recusa traz as candidatas.
+   Revisão do PR #436: (a) a fala do turno tem de apontar tarefas sem citar ("essa", "dessa", "as duas", "a tarefa",
+   "numa só"); "obrigado" ou "cancela a ADA-5" não autorizam outra tarefa da conversa; (b) o alvo pelo contexto é sempre
+   do foco, nunca uma tarefa mais antiga da janela; (c) a fala do bot só entra se veio de um turno da pessoa, de primeira
+   mão, sem conteúdo de fora além do próprio quadro, e fora de um turno de trabalho. O quadro lido no turno pode trazer
+   descrição escrita de fora: sem (a) e (b), ela escolhia o alvo.
 2. **Corte.** O contexto só vale no turno da conversa com a pessoa, de primeira mão, sem procuração, e sem conteúdo de
    fora além do próprio quadro dela (contaminação "nenhuma" ou "quadro"). Depois de ler uma página, um e-mail ou o
    quadro de outra pessoa ("outra"), só a fala que cita vale, como antes. Turno de colega, tarefa ou rotina: recusa.
@@ -95,12 +100,14 @@ recusas mandavam "pergunte a ela citando o código".
    das outras no fim da descrição (texto que já estava no quadro, com a proveniência: o que era de fora deixa a que
    fica de fora); as outras vão para Cancelado com o motivo "juntada em X". Um lote, com Desfazer. Com `pela_fala`, a
    fala autoriza cada tarefa do passo.
-4. **Trabalho da tarefa.** Repetir, cancelar, recado e acordar num turno da pessoa que não é limpo valem se a fala dela
-   pede a tarefa (citada, ou pelo contexto no corte do item 2).
+4. **Trabalho da tarefa.** Repetir, cancelar e acordar num turno da pessoa que não é limpo valem se a fala dela pede a
+   tarefa (citada, ou pelo contexto no corte do item 2). O recado não (revisão do PR #436): o texto é do bot e entra no
+   trabalho como a fala da pessoa; num turno que leu algo, segue só no turno limpo, como antes.
 5. **Excluir vira cartão.** No turno da pessoa, `mudar_tarefa {excluir: true}` (só passos de excluir na chamada) vira o
    card `tarefas_exclusao` (proposta + decisão, migração 0191) com a lista das tarefas: Excluir / Agora não. No
-   automático/total o modo confirma na hora (`arriscada: true`), como o `quadro_exclusao`. Fora do turno dela, o limite
-   normal recusa como antes.
+   automático/total o modo confirma na hora (`arriscada: true`) só no turno limpo, como o `quadro_exclusao`; num turno
+   que leu algo (o quadro, uma página) é sempre o card (revisão do PR #436). Fora do turno dela, o limite normal recusa
+   como antes.
 6. **Recusas.** Nenhuma recusa manda a pessoa repetir citando o código: `CAMINHO_DA_FALA`, `ERROS_FALA.naoCita` e
    `fraseParaPessoa` dizem o que falta, perguntam qual (com opções) ou apontam o quadro.
 

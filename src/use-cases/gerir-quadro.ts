@@ -284,7 +284,12 @@ async function decidirGerirQuadro(deps: Deps, input: EntradaGerirQuadro, modo: M
   // próprio quadro); o servidor confere em trabalhoDaTarefa. Tarefa, rotina, colega e procuração seguem recusados.
   const procuracaoCedo = await procuracaoDoTurno(deps, agente.ownerId, turno);
   const daPessoaNaConversa = naConversa(turno) && !deOutroDono && !procuracaoCedo;
-  const trabalhoPelaFala = !!trabalhoOp && !limpo && daPessoaNaConversa;
+  // Revisão do PR #436: o recado fica no turno limpo. O texto dele é do bot e entra no trabalho como a fala da pessoa
+  // (molduraDoRecado): num turno que leu algo, a página ou a descrição de uma tarefa escreveria por ela.
+  const trabalhoPelaFala = !!trabalhoOp && trabalhoOp.tipo !== "recado" && !limpo && daPessoaNaConversa;
+  if (trabalhoOp?.tipo === "recado" && naConversa(turno) && !limpo) {
+    return recusa("entrada_invalida", "recado é pedido da pessoa e entra no trabalho como a fala dela: só num turno em que ela falou com você e nada de fora entrou (nem o quadro, nem uma página). Diga a ela, em uma frase, que o recado pode ir direto na tarefa, pelo comentário na tela do quadro");
+  }
   if (trabalhoOp && !(naConversa(turno) && limpo) && !trabalhoPelaFala) {
     return recusa("entrada_invalida", `${trabalhoOp.tipo} é pedido da pessoa: só num turno em que ela falou com você (não numa tarefa, rotina ou pedido de colega)`);
   }

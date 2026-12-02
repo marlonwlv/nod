@@ -436,6 +436,11 @@ export function mensagensRepo(conn: Conn, escopo: Escopo) {
      * NOD-516: as falas recentes da conversa que dizem quais tarefas estão em jogo (contexto-da-conversa.ts), em ordem de
      * criação: as da pessoa dona (texto dela, sem procuração, confiável) e as do próprio bot `agenteId` (o que ela viu na
      * tela). Fala de outro bot, de outra pessoa da sala, de sistema ou de outra conversa nunca entra.
+     *
+     * Revisão do PR #436: a fala do bot só entra se veio de um turno da pessoa, de primeira mão, que não leu nada de fora
+     * além do próprio quadro dela (o mesmo corte do contexto no gerir_quadro), escrita no escopo dela e fora de um turno
+     * de trabalho (essa mora na tela da tarefa, não no chat). Uma página lida antes não planta um código no contexto. Sem
+     * turno (o aviso que o próprio servidor escreve), vale, como na `confiancaEfetiva`.
      */
     async falasRecentesDaConversa(conversaId: string, agenteId: string, limite: number): Promise<{ autor: "pessoa" | "bot"; texto: string; criadoEm: number }[]> {
       const ls = await conn<{ autor_tipo: string; texto: string; criado_em: Date }[]>`
@@ -443,7 +448,11 @@ export function mensagensRepo(conn: Conn, escopo: Escopo) {
           select m.autor_tipo, m.texto, m.criado_em, m.id from mensagens m
           where m.tenant_id = ${escopo.tenantId} and m.conversa_id = ${conversaId} and m.kind = 'texto'
             and ((m.autor_tipo = 'pessoa' and m.autor_id = ${escopo.pessoaId} and m.sob_procuracao_de is null and m.confianca = 'confiavel')
-              or (m.autor_tipo = 'agente' and m.autor_id = ${agenteId}::uuid))
+              or (m.autor_tipo = 'agente' and m.autor_id = ${agenteId}::uuid and m.confianca = 'confiavel' and m.owner_id = ${escopo.pessoaId}::uuid
+                and (m.turno_id is null or exists (
+                  select 1 from turnos t where t.tenant_id = m.tenant_id and t.id = m.turno_id and t.entrada_confianca = 'confiavel'
+                    and t.trabalho_id is null and (t.sob_procuracao_de is null or t.sob_procuracao_de = ${escopo.pessoaId}::uuid)
+                    and (t.contaminado_em is null or t.contaminado_so_quadro)))))
           order by m.criado_em desc, m.id desc limit ${limite}
         ) recentes order by criado_em, id`;
       return ls.map((l) => ({ autor: l.autor_tipo === "pessoa" ? "pessoa" as const : "bot" as const, texto: l.texto, criadoEm: l.criado_em.getTime() }));

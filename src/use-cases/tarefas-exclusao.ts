@@ -81,7 +81,10 @@ export async function proporExclusaoDeTarefas(deps: Deps, p: {
   const autoria = autoriaDoAgente(deps.escopo, p.agenteId);
   const events: RuntimeEvent[] = [evento(deps.escopo, { kind: "proposta_criada", autoria, agora, conversaId: p.conversaId, turnoId: p.turnoId, dados: { proposta_id: proposta.id, kind: "tarefas_exclusao" } })];
   if (decisao) events.push(evento(deps.escopo, { kind: "decisao_criada", autoria, agora, conversaId: p.conversaId, turnoId: p.turnoId, dados: { decisao_id: decisao.id, tipo: "tarefas_exclusao" } }));
-  const porRegra = await confirmacaoPeloModo(deps, { agenteId: p.agenteId, turnoId: p.turnoId, plano: p.plano ?? null }, { arriscada: true });
+  // Revisão do PR #436: o modo só confirma no turno limpo (como o quadro_exclusao, que nem nasce fora dele). Num turno
+  // que leu algo (o quadro, com descrições que podem ter vindo de fora, ou uma página), é sempre o card: excluir não tem
+  // Desfazer, e o texto de fora não pode apagar tarefa sem a pessoa ver a lista.
+  const porRegra = p.autorizacao.tipo === "limpo" ? await confirmacaoPeloModo(deps, { agenteId: p.agenteId, turnoId: p.turnoId, plano: p.plano ?? null }, { arriscada: true }) : null;
   if (!porRegra) return { data: { ok: true, propostaId: proposta.id, payload, aplicada: false }, events };
   const r = await decidirExclusaoDeTarefas(deps, { decisaoId: proposta.id, recusar: false, executor: p.executor, porRegra, turnoId: p.turnoId, conversaId: p.conversaId });
   return { data: { ok: true, propostaId: proposta.id, payload, aplicada: r.data.aplicado, ...(r.data.obsoleta ? { obsoleta: true as const } : {}) }, events: [...semCard(events), ...(r.events ?? [])] };

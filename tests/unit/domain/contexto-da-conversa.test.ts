@@ -60,6 +60,41 @@ describe("contexto da conversa (NOD-516)", () => {
     for (const t of ["junta as duas em uma só", "Quero que junte as duas tarefas em uma só", "move as três para QA", "cancela todas", "exclui essas", "junta em uma só"]) expect(falaNoSingular(t), t).toBe(false);
   });
 
+  it("revisão do PR #436: \"dessa\", \"nessa\", \"daquela\" são singular; \"delas\" é plural", () => {
+    for (const t of ["para o trabalho dessa", "mexe nessa aí", "cancela daquela"]) expect(falaNoSingular(t), t).toBe(true);
+    for (const t of ["cancela o trabalho delas", "junta numa só"]) expect(falaNoSingular(t), t).toBe(false);
+  });
+
+  it("revisão do PR #436: a fala que não aponta tarefa (\"obrigado\", ou que cita OUTRA) não autoriza pelo contexto", () => {
+    // Uma descrição de tarefa lida no turno (contaminação "quadro") não escolhe o alvo: a fala da pessoa tem de apontar.
+    const obrigado = contextoDaConversa([bot("Criei ADA-338 e ADA-339.", T0), pessoa("obrigado, o que mais tem no quadro?", T0 + 5)], TAREFAS, T0 + 5);
+    const r = alvoPeloContexto("a", obrigado, CODIGOS);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.erro).toContain("pedir_a_pessoa");
+      expect(r.erro).not.toMatch(/citando o código/);
+    }
+    // Citou a ADA-12: a ADA-338 (que estava na conversa) não vale pela mesma fala.
+    const outra = contextoDaConversa([bot("Criei ADA-338 e ADA-339.", T0), pessoa("cancela a NOD-7", T0 + 5)], TAREFAS, T0 + 5);
+    expect(alvoPeloContexto("a", outra, CODIGOS).ok).toBe(false);
+    // "cita uma e aponta outra" ainda vale: "junta a ADA-12 com essa".
+    const ambas = contextoDaConversa([bot("Abri a ADA-338.", T0), pessoa("junta a NOD-7 com essa", T0 + 5)], TAREFAS, T0 + 5);
+    expect(alvoPeloContexto("a", ambas, CODIGOS)).toEqual({ ok: true });
+    // "junta numa só" logo depois de criar as duas: aponta (juntar é de várias).
+    const numaSo = contextoDaConversa([bot("Criei ADA-338 e ADA-339.", T0), pessoa("junta numa só", T0 + 5)], TAREFAS, T0 + 5);
+    expect(alvoPeloContexto("b", numaSo, CODIGOS)).toEqual({ ok: true });
+  });
+
+  it("revisão do PR #436: \"as duas\" vale para as da última fala que citou tarefas, não para uma mais antiga da janela", () => {
+    const falas = [bot("Antes: a NOD-7 está parada.", T0), bot("Criei ADA-338 e ADA-339.", T0 + 10), pessoa("junta as duas", T0 + 20)];
+    const ctx = contextoDaConversa(falas, TAREFAS, T0 + 20);
+    expect(alvoPeloContexto("a", ctx, CODIGOS)).toEqual({ ok: true });
+    expect(alvoPeloContexto("b", ctx, CODIGOS)).toEqual({ ok: true });
+    const velha = alvoPeloContexto("c", ctx, CODIGOS);
+    expect(velha.ok).toBe(false);
+    if (!velha.ok) expect(velha.opcoes).toEqual(["ADA-338", "ADA-339", "ADA-12"]);
+  });
+
   it("escolherFala: sem contexto, a fala que não cita recusa; com contexto, vale a mais recente; fora dele, o erro do contexto", () => {
     const falas = [fala("Quero que junte as duas tarefas em uma só", T0 + 1000)];
     const cit = { codigo: "ADA-338", linearId: null };
