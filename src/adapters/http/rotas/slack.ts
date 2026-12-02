@@ -218,7 +218,7 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
 
   /**
    * O link de consentimento do Slack para este app. O state assinado vale 10 min e uma vez só (o nonce vai ao banco,
-   * 0191). Na web, o nonce também vai num cookie; pelo app (ADA-338), o state leva o loopback do processo principal.
+   * 0192). Na web, o nonce também vai num cookie; pelo app (ADA-338), o state leva o loopback do processo principal.
    */
   async function linkDeInstalacao(ctx: Ctx, agenteId: string, slackAppId: string, clientId: string, app: LoopbackDoApp | null): Promise<string> {
     const segredo = await executar(deps, ctx.escopo, async (d) => ({ data: await clientSecret(cofre(ctx.escopo, d), deps.chaves, agenteId) }), undefined);

@@ -15,7 +15,7 @@ type Banco = {
   pessoas: (PessoaSlack & Dono & { appId: string })[];
   threads: (ThreadSlack & Dono)[];
   eventos: (Dono & { appId: string; eventId: string; desfecho: DesfechoEventoSlack; em: number; turnoId: string | null; quem?: string | null })[];
-  /** ADA-338 (0191): os states de uso único e o código do loopback do app. */
+  /** ADA-338 (0192): os states de uso único e o código do loopback do app. */
   estados: (Dono & { id: string; appId: string; nonceHash: Buffer; modo: "web" | "app"; desafio: string | null; expiraEm: number; usadoEm: number | null;
     codigoHash: Buffer | null; codeCifrado: string | null; codigoExpiraEm: number | null; trocadoEm: number | null })[];
 };

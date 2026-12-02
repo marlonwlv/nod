@@ -21,6 +21,7 @@ import { fecharPedidoDeCredencial } from "./guardar-credencial.ts";
 import { decidirAssumirQuadro } from "./assumir-quadro.ts";
 import { decidirColunasDoQuadro } from "./colunas-do-quadro.ts";
 import { decidirQuadroExclusao } from "./quadro-exclusao.ts";
+import { decidirExclusaoDeTarefas } from "./tarefas-exclusao.ts";
 import { decidirImportacaoLinear } from "./importar-linear.ts";
 
 export type EntradaDecidirAcesso = {
@@ -143,11 +144,12 @@ export const recusarPropostaPelaConversa: CasoDeUso<{ propostaId: string; execut
   // ficava aberta e o card pendente para sempre. Só a dona (a mesma regra da rota da decisão); quem não é dona segue o 409.
   // Revisão 7 do PR #630: a importação do Linear também (decidirImportacaoLinear com recusa fecha a decisão de mesmo id).
   const kind = lida?.payload.kind;
-  if ((kind === "quadro_exclusao" || kind === "colunas_quadro" || kind === "assumir_quadro" || kind === "importacao_linear") && lida?.estado === "pendente") {
+  if ((kind === "quadro_exclusao" || kind === "tarefas_exclusao" || kind === "colunas_quadro" || kind === "assumir_quadro" || kind === "importacao_linear") && lida?.estado === "pendente") {
     const aberta = await deps.repos.decisoes.buscar(lida.id);
     if (aberta && aberta.ownerId === deps.escopo.pessoaId && (aberta.estado === "pendente" || aberta.estado === "reaberta")) {
       const r = lida.payload.kind === "quadro_exclusao"
         ? await decidirQuadroExclusao(deps, { decisaoId: lida.id, recusar: true, executor: input.executor })
+        : lida.payload.kind === "tarefas_exclusao" ? await decidirExclusaoDeTarefas(deps, { decisaoId: lida.id, recusar: true, executor: input.executor })
         : lida.payload.kind === "assumir_quadro" ? await decidirAssumirQuadro(deps, { decisaoId: lida.id, recusar: true })
         : lida.payload.kind === "importacao_linear" ? await decidirImportacaoLinear(deps, { decisaoId: lida.id, recusar: true })
         : await decidirColunasDoQuadro(deps, { decisaoId: lida.id, recusar: true, executor: input.executor });

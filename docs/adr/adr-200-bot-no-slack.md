@@ -70,7 +70,7 @@ foto próprios.
     O processo principal troca o código em `POST /api/slack/instalar/trocar` (sem Origin) com a PROVA; só então o
     servidor troca o `code` no Slack e instala. Prova errada queima o código: um link com o state de outra pessoa não
     instala nada em lugar nenhum.
-15. **State de uso único** (0191, `slack_oauth_estados`), na web e no app: o nonce vai ao banco e o retorno o consome.
+15. **State de uso único** (0192, `slack_oauth_estados`), na web e no app: o nonce vai ao banco e o retorno o consome.
     Um state reaproveitado (o voltar do navegador, um link repetido) é recusado mesmo dentro dos 10 min.
 
 ### Pontos que são do Marlon (isolados para trocar sem retrabalho)

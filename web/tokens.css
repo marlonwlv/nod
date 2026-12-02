@@ -248,7 +248,6 @@
      5 % com o contorno a 25 %). */
   --chat-pedido-fundo: #1c1c1c08;
   --chat-pedido-contorno: #1c1c1c14;
-  --chat-tinta-passo: #1c1c1cd9;
   --chat-saida-contorno: #1c1c1c26;
   --chat-precisa-fundo: #2563eb0d;
   --chat-precisa-contorno: #2563eb40;
@@ -427,7 +426,6 @@
     --chat-tinta-4: #f5f5f559;
     --chat-pedido-fundo: #f5f5f508;
     --chat-pedido-contorno: #f5f5f514;
-    --chat-tinta-passo: #f5f5f5d9;
     --chat-saida-contorno: #f5f5f526;
     --chat-precisa-fundo: #60a5fa14;
     --chat-precisa-contorno: #60a5fa4d;
@@ -598,7 +596,6 @@
   --chat-tinta-4: #f5f5f559;
   --chat-pedido-fundo: #f5f5f508;
   --chat-pedido-contorno: #f5f5f514;
-  --chat-tinta-passo: #f5f5f5d9;
   --chat-saida-contorno: #f5f5f526;
   --chat-precisa-fundo: #60a5fa14;
   --chat-precisa-contorno: #60a5fa4d;

@@ -18,7 +18,7 @@ import { esc } from "./render.ts";
  */
 export const FECHA_AO_SEGUIR: Readonly<Record<TipoDecisao, boolean>> = {
   acesso: true, app: true, credencial: true, perfil: true, bot: true, lote_bots: true, rotina: true, rotina_atualizacao: true, rotina_exclusao: true,
-  rotina_execucao: true, colunas_quadro: true, quadro_exclusao: true, importacao_linear: true, assumir_quadro: true, retomar_turno: true, pergunta: true,
+  rotina_execucao: true, colunas_quadro: true, quadro_exclusao: true, tarefas_exclusao: true, importacao_linear: true, assumir_quadro: true, retomar_turno: true, pergunta: true,
   aprovacao: false, gate_rotina: false, decisoes_exportacao: false, falta_de_dado: false, permissao: false,
 };
 

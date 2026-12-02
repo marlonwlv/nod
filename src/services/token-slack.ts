@@ -65,7 +65,7 @@ export function conferirAssinaturaSlack(
  * O `state` do OAuth de instalação: escopo + app + nonce + validade, assinado com o client secret DO PRÓPRIO APP
  * (HMAC-SHA256, no cofre da dona). Como o token de eventos, o escopo viaja alegado: o retorno do Slack é público, a rota
  * procura o client secret no escopo alegado e só então confere a assinatura. Vale 10 min e uma vez só (ADA-338: o nonce
- * fica no banco, 0191, e o retorno o consome).
+ * fica no banco, 0192, e o retorno o consome).
  *
  * Quem começou a instalação prende o retorno de um de dois jeitos:
  * - web: o nonce também vai num cookie do navegador; o retorno num navegador que não começou é recusado;
@@ -122,7 +122,7 @@ export function estadoOAuthAlegado(estado: unknown): EstadoOAuth | null {
 
 /**
  * Confere a assinatura (tempo constante) e a validade. No state da web, o nonce também tem de casar com o cookie; no do
- * app, o cookie não existe (navegador do sistema) e quem prende é a prova na troca. O uso único é do banco (0191).
+ * app, o cookie não existe (navegador do sistema) e quem prende é a prova na troca. O uso único é do banco (0192).
  */
 export function conferirEstadoOAuth(chave: string, estado: string, nonceDoCookie: string | undefined, agoraMs: number): EstadoOAuth | null {
   const e = estadoOAuthAlegado(estado);

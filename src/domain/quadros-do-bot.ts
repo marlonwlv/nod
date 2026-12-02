@@ -1,4 +1,4 @@
-import type { PayloadPropostaQuadroExclusao } from "../contracts/quadro-exclusao.ts";
+import type { PayloadPropostaQuadroExclusao, PayloadPropostaTarefasExclusao } from "../contracts/quadro-exclusao.ts";
 import { LIMITES_QUADROS, NOME_QUADRO_PADRAO, type OpQuadrosDoBot } from "../contracts/quadros-do-bot.ts";
 
 /**
@@ -19,6 +19,13 @@ export function limparNome(nome: string): string {
 /** O título do card: "Excluir o quadro "Site" de Ana" (sem nome de quadro, "Excluir o quadro de Ana"); sem artigo antes do nome do bot (QA-185). */
 export function tituloDaExclusaoDoQuadro(c: Pick<PayloadPropostaQuadroExclusao, "anfitriaoNome" | "quadroNome">): string {
   return c.quadroNome ? `Excluir o quadro "${c.quadroNome}" de ${c.anfitriaoNome}` : `Excluir o quadro de ${c.anfitriaoNome}`;
+}
+
+/** NOD-516: o título do card de excluir tarefas ("Excluir ADA-3 e ADA-4"; com mais de 3, "Excluir 5 tarefas"). */
+export function tituloDaExclusaoDeTarefas(c: Pick<PayloadPropostaTarefasExclusao, "tarefas">): string {
+  const cods = c.tarefas.map((t) => t.codigo);
+  if (cods.length === 1) return `Excluir ${cods[0]}`;
+  return cods.length <= 3 ? `Excluir ${cods.slice(0, -1).join(", ")} e ${cods.at(-1)}` : `Excluir ${cods.length} tarefas`;
 }
 
 /** O nome que a tela e o chat mostram. */

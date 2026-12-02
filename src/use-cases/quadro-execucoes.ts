@@ -8,6 +8,8 @@ import { ehErroDeDominio, ErroDeDominio } from "../domain/erro.ts";
 import { log } from "../obs/log.ts";
 import { andando as andandoNoDominio, cercado, entradaDaTarefa, etapaDaTarefa, resolverTarefa, voltaDaResposta } from "../domain/quadro.ts";
 import { mudancaQuePrende } from "../domain/etapa-presa.ts";
+import { codigoDaTarefa } from "../domain/codigo-tarefa.ts";
+import { falaAutorizaTarefa } from "../domain/contexto-da-conversa.ts";
 import { cobraTurnoDeComentario, decidirAposTermino, entradaDoNovoTrabalho, entradaDoReacionamento, entradaDoRecado, saidaDoTurno, esperandoNaCadeia, estadoDaExecucao, molduraDoRecado, motivoDaFalha, recadosNaEntrada, type RecadoNaEntrada, tentativasAutomaticasSeguidas, terminada, voltaNaTela, voltaPorEventoPronta } from "../domain/quadro-execucoes.ts";
 import type { DesfechoComFrase } from "../repositories/quadro-execucoes.repo.ts";
 import { autoriaPessoa, evento } from "./autoria-evento.ts";
@@ -295,9 +297,17 @@ export async function trabalhoDaTarefa(deps: Deps, p: PedidoLote, op: OpTrabalho
   const q = await deps.repos.quadros.buscarTravado(achado.id);
   if (!q) return falha("sem_quadro", "o quadro sumiu");
   const tarefas = await deps.repos.quadros.tarefas(q.id);
-  const achada = resolverTarefa(tarefas.map((t) => ({ ...t, nova: false })), op.tarefa);
+  // NOD-516: pelo código também (ENG-12), como o lote: sem o prefixo, "repete a ENG-12" não achava a tarefa.
+  const achada = resolverTarefa(tarefas.map((t) => ({ ...t, nova: false })), op.tarefa, { prefixo: q.prefixo ?? null });
   if ("erro" in achada) return falha(achada.erro.includes("não está no quadro") ? "nao_encontrado" : "entrada_invalida", achada.erro);
   const t = tarefas.find((x) => x.id === achada.id)!;
+  // NOD-516: num turno da pessoa que leu algo (o próprio quadro, ou uma página), o trabalho sai se a fala dela pede esta
+  // tarefa: citando o código ou, sem conteúdo de fora além do quadro, pelo contexto da conversa ("repete essa").
+  if (p.trabalhoPelaFala) {
+    const codigo = (x: TarefaQuadro) => codigoDaTarefa(q.prefixo ?? null, x);
+    const r = falaAutorizaTarefa({ falas: p.falas ?? [], alvo: { id: t.id, codigo: codigo(t), linearId: t.linearId }, tarefas: tarefas.map((x) => ({ id: x.id, codigo: codigo(x), linearId: x.linearId })), falasDaConversa: p.falasDaConversa ?? null });
+    if (!r.ok) return falha("entrada_invalida", `${op.tipo} é pedido da pessoa: ${r.erro}`);
+  }
   const execs = await deps.repos.quadroExecucoes.daTarefa(t.id);
   const desfechos = await desfechosDe(deps, execs);
   const vivos = vivosDe(execs, desfechos);

@@ -75,7 +75,7 @@ const RETENCAO_EVENTOS_MS = 72 * 3_600_000;
 /** ADA-338: os states do OAuth vencem em 10 min; a linha fica 1 dia (para o log e o "já usado") e sai na poda. */
 const RETENCAO_ESTADOS_MS = 24 * 3_600_000;
 
-/** ADA-338 (0191): o state consumido no retorno do Slack. */
+/** ADA-338 (0192): o state consumido no retorno do Slack. */
 export type EstadoOAuthConsumido = { id: string; modo: "web" | "app"; desafio: string | null };
 /** ADA-338: o código do loopback trocado pelo app (o `code` do Slack continua cifrado). */
 export type CodigoDoAppConsumido = { appId: string; desafio: string; codeCifrado: string };

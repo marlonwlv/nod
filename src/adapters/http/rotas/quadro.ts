@@ -322,6 +322,11 @@ export function rotasQuadro(d: DepsRotas): Rota[] {
     { metodo: "POST", acao: "quadro.terminei", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas/${TID}/terminei$`), async handler(ctx) {
       ctx.json(200, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.terminei"], { ...base(ctx), tarefa: ctx.params.tid ?? "" }));
     } },
+    // NOD-516: juntar tarefas (a do caminho fica; as de `juntar` entram nela e vão para Cancelado).
+    { metodo: "POST", acao: "quadro.juntar_tarefas", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas/${TID}/juntar$`), async handler(ctx) {
+      const c = corpoObjeto(await ctx.corpo());
+      ctx.json(200, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.juntar_tarefas"], { ...base(ctx), tarefa: ctx.params.tid ?? "", juntar: c.juntar as string[] }));
+    } },
     // NOD-419: a trava da coluna e o Desfazer de um movimento.
     { metodo: "PATCH", acao: "quadro.travar_coluna", padrao: new RegExp(`^/agentes/${ID}/quadro/colunas/${CID}/trava$`), async handler(ctx) {
       const c = corpoObjeto(await ctx.corpo());

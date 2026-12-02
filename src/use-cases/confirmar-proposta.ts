@@ -115,6 +115,7 @@ export const confirmarProposta: CasoDeUso<{ propostaId: string; prazoMs?: number
   // NOD-422: a importação do Linear também (POST decisoes/:id/decidir → decidirImportacaoLinear).
   if (existente.payload.kind === "importacao_linear") throw new ErroDeDominio("estado_invalido", { cause: "a importação do Linear se decide pela decisão do card" });
   // NOD-430: excluir o quadro também (POST decisoes/:id/decidir → decidirQuadroExclusao).
+  if (existente.payload.kind === "tarefas_exclusao") throw new ErroDeDominio("estado_invalido", { cause: "excluir tarefas se decide pela decisão do card" });
   if (existente.payload.kind === "quadro_exclusao") throw new ErroDeDominio("estado_invalido", { cause: "excluir o quadro se decide pela decisão do card" });
   // NOD-422 (PR 2): o quadro assume a esteira também (POST decisoes/:id/decidir → decidirAssumirQuadro).
   if (existente.payload.kind === "assumir_quadro") throw new ErroDeDominio("estado_invalido", { cause: "assumir o quadro se decide pela decisão do card" });
@@ -163,7 +164,7 @@ export const confirmarProposta: CasoDeUso<{ propostaId: string; prazoMs?: number
     throw new ErroDeDominio("estado_invalido", { cause: "lote do Nod se decide pela decisão do card" });
   } else if (proposta.payload.kind === "credencial") {
     throw new ErroDeDominio("estado_invalido", { cause: "credencial se guarda pelo cartão" });
-  } else if (proposta.payload.kind === "colunas_quadro" || proposta.payload.kind === "quadro_exclusao" || proposta.payload.kind === "assumir_quadro") {
+  } else if (proposta.payload.kind === "colunas_quadro" || proposta.payload.kind === "quadro_exclusao" || proposta.payload.kind === "tarefas_exclusao" || proposta.payload.kind === "assumir_quadro") {
     throw new ErroDeDominio("estado_invalido", { cause: "o quadro se decide pela decisão do card" });
   } else if (proposta.payload.kind === "importacao_linear") {
     throw new ErroDeDominio("estado_invalido", { cause: "a importação do Linear se decide pela decisão do card" });

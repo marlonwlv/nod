@@ -41,7 +41,7 @@ import type { NivelPressao, TaxaDeAbertura, TrabalhoDetalheDto, TrabalhosDto } f
 import type { Escopo } from "../../src/shared/types.ts";
 import type { LeituraAtual } from "../lib/ouvir.ts";
 import { chaveDaFalaViva, FALA_ORFA_MS } from "../lib/fala-viva.ts";
-import { acoesFechadas, acoesSemNota, ATIVIDADE_VAZIA, linhasDoResumo, comFerramenta, comFimDaAcao, comSubagentes, comTarefas, comTexto, comVigia, SEM_NOME_DA_FERRAMENTA, semFerramentaAberta, soSubagentes, subagentesParados, textoDaFala, type AtividadeTurno, type FerramentaEmUso, type SubagentesDoTurno, type VigiaDaAtividade, comCabecalho, comFrentesEm } from "../lib/atividade.ts";
+import { acoesFechadas, acoesSemNota, ATIVIDADE_VAZIA, linhasDoResumo, comFerramenta, comFimDaAcao, comSubagentes, comTarefas, comTexto, comVigia, SEM_NOME_DA_FERRAMENTA, semFerramentaAberta, soSubagentes, subagentesParados, textoDaFala, type AtividadeTurno, type ClasseDoPasso, type FerramentaEmUso, type SubagentesDoTurno, type VigiaDaAtividade, comCabecalho, comFrentesEm } from "../lib/atividade.ts";
 import { chaveDaAtividade, diaLocal, vistaInicial, type VistaDaAtividade } from "../lib/atividade-do-bot.ts";
 import { chaveDasDecisoes, type PaginaDasDecisoes } from "../lib/decisoes-do-bot.ts";
 import type { DecisoesDto } from "../../src/contracts/decisoes-do-bot.ts";
@@ -1367,6 +1367,18 @@ const bastidoresDoFrame = (dados: Record<string, unknown>): boolean => !dados.tr
  * atividade: nada deles vai ao chat. O frame direto do plano chega antes do `turno.iniciado` (outbox), então vale a marca
  * do próprio frame além da do turno vivo.
  */
+/** O passo `acaoId` do turno nos detalhes de tarefa abertos, marcado como falho; a mesma referência se nenhum muda. */
+function comPassoQueFalhou(e: Estado, turnoId: string, acaoId: string): Estado {
+  let mudou = false;
+  const detalhes: Estado["trabalhoDetalhe"] = {};
+  for (const [id, d] of Object.entries(e.trabalhoDetalhe)) {
+    const alvo = d.passos?.some((p) => p.acaoId === acaoId && p.turnoId === turnoId && !p.falhou);
+    detalhes[id] = alvo ? { ...d, passos: d.passos!.map((p) => (p.acaoId === acaoId && p.turnoId === turnoId ? { ...p, falhou: true } : p)) } : d;
+    mudou ||= !!alvo;
+  }
+  return mudou ? { ...e, trabalhoDetalhe: detalhes } : e;
+}
+
 function deBastidores(e: Estado, dados: Record<string, unknown>, turnoId: string): boolean {
   const vivo = e.turnosVivos[turnoId];
   if (dados.trabalhoId || dados.trabalho_id || vivo?.trabalhoId) return false;
@@ -1452,6 +1464,11 @@ const trabalhosDoTurno = (f: FrameSse): Invalidacao[] => (turnoDeLigacao(f.dados
 const idDaAcao = (v: unknown): string | null => (typeof v === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(v) ? v : null);
 /** ADR-187 §6 (2026-11-18): o resumo de uma linha da ferramenta (RESUMO_DO_PASSO_MAX = 160, já redigido no servidor). */
 const resumoDoFrame = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim().slice(0, 160) : null);
+/** NOD-515: o nome curto da ferramenta do frame (o ícone do tipo na linha do passo); só nome de ferramenta, até 80. */
+const ferramentaDoFrame = (v: unknown): string | null => (typeof v === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(v) ? v : null);
+/** QA do PR 435: a classe do frame (src/domain/resumo-do-passo.ts), a mesma do passo gravado; fora da lista, nenhuma. */
+const CLASSES_DO_PASSO: ReadonlySet<string> = new Set<ClasseDoPasso>(["comando", "arquivo", "busca", "app", "texto", "erro", "outro"]);
+const classeDoFrame = (v: unknown): ClasseDoPasso | null => (typeof v === "string" && CLASSES_DO_PASSO.has(v) ? (v as ClasseDoPasso) : null);
 
 /** NOD-348: o `emUso` do frame, conferido; o servidor antigo não o manda e a fala diz "Usando uma ferramenta". */
 function emUsoDoFrame(v: unknown): FerramentaEmUso {
@@ -1523,7 +1540,7 @@ const POR_FRAME: Record<TipoFrame, Handler> = {
     if (e.turnosEncerrados.includes(turnoId) || (!e.turnosVivos[turnoId] && turnoId in e.turnosDesmentidos)) return e;
     const turnosVivos = confirmarProgresso(e, f, turnoId, conversaId, agora);
     if (deBastidores(e, f.dados, turnoId)) return turnosVivos === e.turnosVivos ? e : { ...e, turnosVivos };
-    return { ...e, turnosVivos, atividades: comAtividade(e, conversaId, turnoId, (a) => comFerramenta(a, rotulo, emUsoDoFrame(f.dados.emUso), idDaAcao(f.dados.id), resumoDoFrame(f.dados.resumo)), agora) };
+    return { ...e, turnosVivos, atividades: comAtividade(e, conversaId, turnoId, (a) => comFerramenta(a, rotulo, emUsoDoFrame(f.dados.emUso), idDaAcao(f.dados.id), resumoDoFrame(f.dados.resumo), ferramentaDoFrame(f.dados.ferramenta), classeDoFrame(f.dados.classe)), agora) };
   },
   // NOD-353: a chamada terminou (feita ou Falhou, de tool_result.isError); fim de turno ou id desconhecido não muda nada.
   "turno.acao_fim": (e, f, agora) => {
@@ -1531,10 +1548,15 @@ const POR_FRAME: Record<TipoFrame, Handler> = {
     const turnoId = texto(f.dados.turnoId);
     const conversaId = texto(f.dados.conversaId);
     const id = idDaAcao(f.dados.id);
-    if (!turnoId || !conversaId || !id || !guardaAoVivo(e, conversaId) || deBastidores(e, f.dados, turnoId)) return e;
-    const a = e.atividades[conversaId]?.[turnoId];
+    if (!turnoId || !conversaId || !id) return e;
+    // Revisão do PR 435 (2026-12-02): o passo é gravado no começo da chamada (ADR-165) e a tela da tarefa o mostra no
+    // histórico desde a releitura; a falha que chega depois pelo frame marca o passo lá também (a releitura seguinte só vem
+    // com a próxima fala), senão o passo que falhou seguia sem o "!" até o fim do turno.
+    const comFalha = f.dados.falhou === true ? comPassoQueFalhou(e, turnoId, id) : e;
+    if (!guardaAoVivo(comFalha, conversaId) || deBastidores(comFalha, f.dados, turnoId)) return comFalha;
+    const a = comFalha.atividades[conversaId]?.[turnoId];
     const nova = comFimDaAcao(a, id, f.dados.falhou === true);
-    return !nova || nova === a ? e : { ...e, atividades: { ...e.atividades, [conversaId]: { ...e.atividades[conversaId], [turnoId]: comCabecalho(nova, agora) } } };
+    return !nova || nova === a ? comFalha : { ...comFalha, atividades: { ...comFalha.atividades, [conversaId]: { ...comFalha.atividades[conversaId], [turnoId]: comCabecalho(nova, agora) } } };
   },
   "turno.tarefas": (e, f, agora) => {
     if (turnoDeLigacao(f.dados)) return e;

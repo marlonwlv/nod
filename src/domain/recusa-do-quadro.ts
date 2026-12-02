@@ -44,21 +44,19 @@ export function faltouOBot(instrucao: string): boolean {
 }
 
 /**
- * A frase para a pessoa; null = a recusa já tem instrução própria (a importação do Linear). `jaCitou` = a fala dela
- * neste turno já cita a tarefa (revisão do PR #8): pedir de novo citando o código não resolve, e era o defeito de 03/11
- * ("peça à pessoa na conversa" para quem já estava pedindo); o caminho que sobra é mudar direto no quadro.
+ * A frase para a pessoa; null = a recusa já tem instrução própria (a importação do Linear). NOD-516: nunca manda a pessoa
+ * repetir citando o código (o defeito de 03/11 e de 02/12: ela já tinha pedido); o caminho que sobra é mudar no quadro.
  */
-export function fraseParaPessoa(erro: ErroDoQuadro, codigo: string | null, jaCitou = false, semOBot = false): string | null {
+export function fraseParaPessoa(erro: ErroDoQuadro, codigo: string | null, semOBot = false): string | null {
   const alvo = codigo ? `o ${codigo}` : "isso";
   switch (erro) {
     case "nao_permitido":
       return `Não consigo mudar ${alvo} por aqui; dá para mudar direto no quadro.`;
+    // NOD-516: nunca "me peça de novo citando o código" — a pessoa já pediu. A frase diz o que deu errado e o caminho que
+    // sobra (o quadro); o bot que não sabe qual tarefa pergunta "qual delas?" com as opções, antes de chegar aqui.
     case "entrada_invalida":
     case "estado_invalido":
-      if (codigo && jaCitou) return `Não consegui mudar o ${codigo} por aqui; você pode mudar direto no quadro.`;
-      return codigo
-        ? `Para eu mudar o ${codigo}, me peça aqui citando o código (ex.: "cancela o ${codigo}"), ou mude direto no quadro.`
-        : "Para eu mudar o quadro, me peça aqui citando o código do card (ex.: \"cancela o ADA-17\"), ou mude direto no quadro.";
+      return codigo ? `Não consegui mudar o ${codigo} por aqui agora; dá para mudar direto no quadro.` : "Não consegui mudar o quadro por aqui agora; dá para mudar direto no quadro.";
     case "conflito":
       return "Alguém mudou o quadro ao mesmo tempo; confira o quadro e me peça de novo se ainda quiser.";
     case "experimento_desligado":

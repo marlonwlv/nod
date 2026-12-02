@@ -1083,6 +1083,19 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       async textosDaPessoa(conversaId, limite) {
         return doTenant(b.mensagens).filter((m) => m.conversaId === conversaId && m.autoria.autor_tipo === "pessoa" && m.autoria.autor_id === escopo.pessoaId && m.kind === "texto").sort((x, y) => y.criadoEm - x.criadoEm).slice(0, limite).map((m) => m.texto);
       },
+      async falasRecentesDaConversa(conversaId, agenteId, limite) {
+        // Revisão do PR #436: a fala do bot só de turno da pessoa, de primeira mão, sem nada de fora além do quadro dela.
+        const turnoLimpo = (id: string | null) => {
+          if (id === null) return true;
+          const t = doTenant(b.turnos).find((x) => x.id === id);
+          return !!t && t.entradaConfianca === "confiavel" && !t.trabalhoId && (!t.sobProcuracaoDe || t.sobProcuracaoDe === escopo.pessoaId)
+            && (!b.contaminados.has(t.id) || b.contaminadosSoQuadro.has(t.id));
+        };
+        return doTenant(b.mensagens)
+          .filter((m) => m.conversaId === conversaId && m.kind === "texto" && ((m.autoria.autor_tipo === "pessoa" && m.autoria.autor_id === escopo.pessoaId && m.autoria.sob_procuracao_de == null && m.confianca === "confiavel") || (m.autoria.autor_tipo === "agente" && m.autoria.autor_id === agenteId && m.confianca === "confiavel" && turnoLimpo(m.turnoId))))
+          .sort((x, y) => x.criadoEm - y.criadoEm).slice(-limite)
+          .map((m) => ({ autor: m.autoria.autor_tipo === "pessoa" ? "pessoa" as const : "bot" as const, texto: m.texto, criadoEm: m.criadoEm }));
+      },
       async falasDaPessoaNoTurno(turnoId, conversaId) {
         const ids = new Set(doTenant(b.turnos).filter((t) => t.conversaId === conversaId && t.mensagemOrigemId && (t.id === turnoId || t.absorvidoPor === turnoId)).map((t) => t.mensagemOrigemId));
         return doTenant(b.mensagens)

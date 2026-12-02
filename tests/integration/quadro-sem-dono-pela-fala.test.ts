@@ -132,7 +132,7 @@ describeIntegracao("tarefa sem dono pela fala da dona (ADA-26)", () => {
   });
 
   // Revisão do PR #8 (médio): no lote com dois passos, a frase cita a tarefa do passo recusado, não a do primeiro.
-  it("a frase para a pessoa cita a tarefa do passo recusado; sem a fala citando, pede o código", async () => {
+  it("a frase para a pessoa cita a tarefa do passo recusado e não manda repetir citando o código (NOD-516)", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);
       const daAda = await m.criar("Da Ada", m.ada.agenteId);
@@ -147,7 +147,8 @@ describeIntegracao("tarefa sem dono pela fala da dona (ADA-26)", () => {
       expect(data.ok).toBe(false);
       expect(data.para_pessoa).toContain(m.semDono.codigo);
       expect(data.para_pessoa).not.toContain(daAda.codigo);
-      expect(data.para_pessoa).toContain("citando o código");
+      expect(data.para_pessoa).not.toContain("citando o código");
+      expect(data.para_pessoa).toContain("direto no quadro");
     });
   });
 });
