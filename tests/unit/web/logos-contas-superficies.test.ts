@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { FrotaDto } from "../../../src/contracts/api.ts";
+import type { Proposta } from "../../../src/contracts/conversa.ts";
+import { renderCardAcesso } from "../../../web/telas/card-acesso.ts";
+import { linhasPrecisa } from "../../../web/telas/rotina-precisa.ts";
 import type { Conector } from "../../../src/contracts/conector.ts";
 import { estadoInicial, type Estado } from "../../../web/estado/reducer.ts";
 import { nivelAjustes, renderNivel } from "../../../web/telas/detalhes.ts";
@@ -32,4 +35,20 @@ describe("XUM-30: Ajustes e detalhe do acesso", () => {
     if (slug.startsWith("custom")) expect(html).not.toContain("<img");
     else expect(html).toContain(`marketplace/${slug.split("--")[0]}/logo`);
   });
+});
+
+
+it.each(slugs)("cartão de acesso e rotina preservam a conta %s", (slug) => {
+  const p: Proposta = { tenantId: "t", id: "pr", conversaId: "c", agenteId: "bot", kind: "acesso", estado: "pendente", criadoEm: 0,
+    payload: { kind: "acesso", conector: slug, conectar: true, nivel: "leitura", capacidades: [], naoPedido: [] } };
+  const semConexao = { ...estado, conectores: [] };
+  const acesso = renderCardAcesso(p, undefined, semConexao);
+  expect(acesso).toContain(`data-id="${slug}"`);
+  const rotina: Proposta = { ...p, kind: "rotina", payload: { kind: "rotina", cron: "0 8 * * *", fusoIana: "UTC", instrucao: "Ler", fonte: "App", entregavel: "Resumo", limitesAprovacao: "Leitura", politicaSemDado: "Avisar", proximaExecucao: 0, resumo: "Todo dia", acessos: [{ conector: slug, nivel: "leitura", capacidades: [], naoPedido: [] }] } };
+  const precisa = linhasPrecisa(rotina, estado);
+  expect(precisa).toContain(`data-app="${slug}"`);
+  for (const html of [acesso, precisa]) {
+    if (slug.startsWith("custom")) expect(html).not.toContain("<img");
+    else expect(html).toContain(`marketplace/${slug.split("--")[0]}/logo`);
+  }
 });
