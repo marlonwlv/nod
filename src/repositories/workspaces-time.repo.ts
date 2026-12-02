@@ -314,3 +314,31 @@ export async function convitesDaContaNoDia(conn: Conn, contaId: string): Promise
      where cp.conta_id = ${contaId} and e.tipo in ('convidou', 'convite_reenviado') and e.em > clock_timestamp() - interval '1 day'`;
   return l?.n ?? 0;
 }
+
+/**
+ * Quem já passou pela apresentação do nod não a vê de novo no workspace que nasce para a mesma conta (criar, entrar pelo
+ * convite, o Pessoal de quem sai ou é removido): o Paper mostra o workspace novo vazio, com o Nod (249 J1-6, 251 J1-2,
+ * 254 J1-6). `preferencias` tem RLS: a leitura vai no escopo de origem e a escrita no de destino, só se o destino ainda
+ * não começou a dele; o vínculo da transação volta ao que era. Precisa de uma transação.
+ */
+export async function herdarApresentacao(conn: Conn, de: Escopo, para: Escopo, agora: number): Promise<boolean> {
+  const [antes] = await conn<{ t: string | null; p: string | null }[]>`select current_setting('nod.tenant_id', true) as t, current_setting('nod.pessoa_id', true) as p`;
+  const vincular = async (e: { tenantId: string; pessoaId: string }) => {
+    await conn`select set_config('nod.tenant_id', ${e.tenantId}, true), set_config('nod.pessoa_id', ${e.pessoaId}, true)`;
+  };
+  try {
+    await vincular(de);
+    const [o] = await conn<{ feito: boolean }[]>`
+      select onboarding_concluido_em is not null as feito from preferencias where tenant_id = ${de.tenantId} and owner_id = ${de.pessoaId}`;
+    if (!o?.feito) return false;
+    await vincular(para);
+    const linhas = await conn`
+      insert into preferencias (tenant_id, owner_id, onboarding_etapa, onboarding_concluido_em) values (${para.tenantId}, ${para.pessoaId}, 'concluido', ${new Date(agora)})
+      on conflict (tenant_id, owner_id) do update set onboarding_etapa = 'concluido', onboarding_concluido_em = excluded.onboarding_concluido_em, atualizado_em = clock_timestamp()
+        where preferencias.onboarding_etapa is null
+      returning 1`;
+    return linhas.length > 0;
+  } finally {
+    await vincular({ tenantId: antes?.t ?? "", pessoaId: antes?.p ?? "" });
+  }
+}

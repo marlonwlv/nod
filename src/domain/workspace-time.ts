@@ -142,26 +142,37 @@ export function textoDoConviteNoChat(c: { quem: string; workspace: string; papel
 }
 
 export function textoDeQuemEntrou(c: { quem: string; workspace: string }): string {
-  return `${c.quem} entrou no ${c.workspace}.`;
+  return `${c.quem} entrou no ${c.workspace}`;
 }
 
+/**
+ * A primeira linha do Nod no workspace que acabou de abrir para a pessoa (Paper 249 J1-6 e 251 J1-2): quem criou lê que
+ * ele nasce vazio; quem entrou pelo convite lê como e por quem. Ela também faz o app abrir na conversa do Nod.
+ */
+export function textoDeBoasVindas(c: { workspace: string } & ({ criou: true } | { criou: false; papel: Papel; quem: string | null })): string {
+  if (c.criou) return `Pronto, o ${c.workspace} é seu. Ele nasce vazio, só comigo.`;
+  return `Você entrou no ${c.workspace} como ${c.papel}${c.quem ? ` · convite de ${c.quem}` : ""}`;
+}
+
+// As linhas do Nod sobre o que mudou (Paper 254 J2-3, J2-6, J1-6, J3-7, J4-5): uma frase com " · ", sem ponto no fim,
+// como as linhas de sistema da conversa.
 export function textoDoPapelNovo(c: { workspace: string; papel: PapelDeConvite; quem: string }): string {
   return c.papel === "admin"
-    ? `${c.quem} fez de você admin do ${c.workspace}. Agora você também convida, muda papéis e remove pessoas.`
-    : `${c.quem} mudou o seu papel no ${c.workspace} para membro.`;
+    ? `${c.quem} fez você admin do ${c.workspace} · agora você convida, muda papéis e remove pessoas`
+    : `${c.quem} fez você membro do ${c.workspace} · convidar, mudar papéis e remover pessoas fica com o dono e os admins`;
 }
 
 export function textoDaPosse(c: { workspace: string; quem: string }): string {
-  return `${c.quem} passou a posse do ${c.workspace} para você. Agora você é o dono.`;
+  return `${c.quem} passou o ${c.workspace} para você · agora o ${c.workspace} é seu`;
 }
 
 export function textoDeQuemSaiu(c: { workspace: string; removida: boolean; bots: number }): string {
-  const bots = c.bots === 0 ? "" : c.bots === 1 ? " O seu bot veio para cá." : ` Os seus ${c.bots} bots vieram para cá.`;
-  return c.removida ? `Você não faz mais parte do ${c.workspace}.${bots}` : `Você saiu do ${c.workspace}.${bots}`;
+  const bots = c.bots === 0 ? "" : c.bots === 1 ? " · o seu bot veio com você" : ` · os seus ${c.bots} bots vieram com você`;
+  return c.removida ? `Você não faz mais parte do ${c.workspace}${bots}` : `Você saiu do ${c.workspace}${bots}`;
 }
 
 export function textoDaExclusao(c: { workspace: string; quem: string }): string {
-  return `${c.quem} excluiu o ${c.workspace}. Ninguém mais entra nele.`;
+  return `${c.quem} excluiu o ${c.workspace} · ninguém mais entra nele`;
 }
 
 // ------------------------------------------------------------------------------------------- e-mails

@@ -1,4 +1,4 @@
-import type { ConviteDto, MembroDto, PapelDto, WorkspaceAtualDto } from "../../src/contracts/workspace-time.ts";
+import type { ConviteDto, LinkDto, MembroDto, PapelDto, WorkspaceAtualDto } from "../../src/contracts/workspace-time.ts";
 import { ICONE } from "../lib/icones.ts";
 import { grupoConfig, itemMenu, linhaConfig, menuLinha, seletorLinha } from "../lib/linha-config.ts";
 import type { TelaPessoas } from "../lib/pessoas-workspace.ts";
@@ -26,14 +26,20 @@ export function haQuantoTempo(ms: number, agora: number): string {
   if (dias === 1) return "ontem";
   return `há ${dias} dias`;
 }
-/** "entrou hoje", "entrou em 10 de novembro". */
+/**
+ * "entrou hoje", "entrou em 10 de novembro" — também do dono: o Paper (254 J1-1) diz "criou o Leapy em 3 nov", mas depois
+ * de passar a posse o dono pode não ter criado, e a data é de quando ele entrou.
+ */
 function quandoEntrou(ms: number, agora: number): string {
   const dias = Math.round((inicioDoDia(agora) - inicioDoDia(ms)) / DIA_MS);
   return dias <= 0 ? "entrou hoje" : dias === 1 ? "entrou ontem" : `entrou em ${diaPorExtenso(ms)}`;
 }
 
 const inicial = (texto: string): string => (texto.trim()[0] ?? "?").toUpperCase();
-const avatar = (m: MembroDto): string => `<span class="wsp-av" aria-hidden="true">${esc(m.iniciais.slice(0, 2) || inicial(m.nome))}</span>`;
+/** "Bia" de "Bia Souza": o botão diz quem sai (Paper 254 J1-4). */
+const primeiroNome = (nome: string): string => nome.trim().split(/\s+/)[0] || nome;
+/** O avatar da linha: uma letra, como no Paper (254 J1-1). */
+const avatar = (m: MembroDto): string => `<span class="wsp-av" aria-hidden="true">${esc(m.iniciais.slice(0, 1) || inicial(m.nome))}</span>`;
 const avatarConvite = (email: string): string => `<span class="wsp-av wsp-av-convite" aria-hidden="true">${esc(inicial(email))}</span>`;
 const botaoTexto = (acao: string, rotulo: string, extra: { dados?: Record<string, string>; classe?: string; desabilitado?: boolean; aria?: string } = {}): string =>
   `<button type="button" class="bt ${extra.classe ?? "sm"}" data-act="${acao}"${Object.entries(extra.dados ?? {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join("")}${extra.desabilitado ? " disabled" : ""}${extra.aria ? ` aria-label="${esc(extra.aria)}"` : ""}>${esc(rotulo)}</button>`;
@@ -77,6 +83,15 @@ function linhaCancelada(c: ConviteDto): string {
   return linhaConfig({ titulo: c.email, detalhe: "Convite cancelado", icone: avatarConvite(c.email), classe: "wsp-convite wsp-cancelado", controle: { tipo: "html", html: botaoTexto("wsp-desfazer-convite", "Desfazer", { dados: { id: c.id }, aria: `Desfazer o cancelamento do convite de ${c.email}` }) } });
 }
 
+const ICONE_COPIADO = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+
+/** "Ninguém entrou ainda · vale até 8 de dezembro" (Paper 250 J2-2); com gente, quantos de quantos. */
+export function detalheDoLink(l: Pick<LinkDto, "expiraEm" | "usos" | "limite">, agora: number): string {
+  const resta = Math.max(0, Math.ceil((l.expiraEm - agora) / DIA_MS));
+  const quem = l.usos === 0 ? "Ninguém entrou ainda" : `Entraram ${l.usos} de ${l.limite} ${l.limite === 1 ? "pessoa" : "pessoas"}`;
+  return `${quem} · vale até ${diaPorExtenso(l.expiraEm)}${resta <= 1 ? " (vence logo)" : ""}`;
+}
+
 /** O link de convite (250 J2): desligado → Criar link; o formulário (validade e limite); ligado → Copiar e Desligar. */
 function linhaDoLink(d: WorkspaceAtualDto, t: TelaPessoas, agora: number): string {
   const ic = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.8.8"/><path d="M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.8-.8"/></svg>';
@@ -94,20 +109,23 @@ function linhaDoLink(d: WorkspaceAtualDto, t: TelaPessoas, agora: number): strin
     const porque = l.vencido ? `Venceu em ${diaPorExtenso(l.expiraEm)}` : `Já entraram ${l.usos} de ${l.limite} pessoas`;
     return linhaConfig({ titulo: "Link de convite", detalhe: `${porque} · ninguém mais entra por ele`, icone: ic, controle: { tipo: "html", html: botaoTexto("wsp-link-abrir", "Criar outro") } });
   }
-  const resta = Math.max(0, Math.ceil((l.expiraEm - agora) / DIA_MS));
-  const detalhe = `Vale até ${diaPorExtenso(l.expiraEm)}${resta <= 1 ? " (vence logo)" : ""} · ${l.usos} de ${l.limite} ${l.limite === 1 ? "pessoa" : "pessoas"}`;
+  const detalhe = detalheDoLink(l, agora);
   const itens = itemMenu("wsp-link-desligar", ICONE.lixo, "Desligar o link", { perigo: true });
-  const copiar = `${botaoTexto("wsp-link-copiar", t.copiado ? "Copiado" : "Copiar link")}${menuLinha({ tipo: "menu", acao: "wsp-menu", aberto: t.menu === "link", rotulo: "o link de convite", itens, dados: { id: "link" } })}`;
+  // 250 J2-2: copiado, o botão vira "✓ Copiado" em verde, sem a caixa (um clique copia de novo).
+  const botaoCopiar = t.copiado
+    ? `<button type="button" class="bt sm wsp-copiado" data-act="wsp-link-copiar">${ICONE_COPIADO}Copiado</button>`
+    : botaoTexto("wsp-link-copiar", "Copiar link");
+  const copiar = `${botaoCopiar}${menuLinha({ tipo: "menu", acao: "wsp-menu", aberto: t.menu === "link", rotulo: "o link de convite", itens, dados: { id: "link" } })}`;
   return `${linhaConfig({ titulo: "Link de convite", detalhe, icone: ic, classe: "wsp-link", controle: { tipo: "html", html: copiar } })}<p class="wsp-link-url"><code>${esc(l.url)}</code></p>${t.copiado ? '<p class="sr-only" role="status">Link copiado</p>' : ""}`;
 }
 
 /** A linha de uma pessoa: o papel (seletor só para quem gere; ninguém muda o dono) e o "…" (Remover, Passar a posse). */
 function linhaDoMembro(m: MembroDto, d: WorkspaceAtualDto, t: TelaPessoas, agora: number): string {
   const gestao = gere(d.papel) && !d.pessoal;
-  const detalhe = [m.email, m.papel === "dono" && m.voce ? null : quandoEntrou(m.entrouEm, agora)].filter(Boolean).join(" · ");
+  const detalhe = [m.email, quandoEntrou(m.entrouEm, agora)].filter(Boolean).join(" · ");
   const base = { titulo: m.nome, ...(m.voce ? { selo: "você" } : {}), detalhe, icone: avatar(m), classe: `wsp-membro${m.voce ? " wsp-voce" : ""}` };
   if (t.removendo === m.pessoaId) {
-    return `<div class="lc-linha wsp-confirma" role="group" aria-label="Remover ${esc(m.nome)}"><span class="lc-ic" aria-hidden="true">${avatar(m)}</span><span class="lc-txt"><b>Remover ${esc(m.nome)}?</b><small>Os bots de ${esc(m.nome)} vão junto para o Pessoal dela. Dá para convidar de novo depois.</small></span><span class="lc-ctrl wsp-acoes-linha">${botaoTexto("wsp-remover-nao", "Cancelar", { classe: "sm fantasma" })}${botaoTexto("wsp-remover-sim", "Remover", { dados: { id: m.pessoaId }, classe: "sm perigo", desabilitado: t.ocupado })}</span></div>`;
+    return `<div class="lc-linha wsp-confirma" role="group" aria-label="Remover ${esc(m.nome)}"><span class="lc-ic" aria-hidden="true">${avatar(m)}</span><span class="lc-txt"><b>Remover ${esc(m.nome)} do ${esc(d.nome)}?</b><small>${esc(m.nome)} perde o acesso na hora; para voltar, precisa de um convite novo. Os bots vão junto para o Pessoal.</small></span><span class="lc-ctrl wsp-acoes-linha">${botaoTexto("wsp-remover-nao", "Cancelar", { classe: "sm fantasma" })}${botaoTexto("wsp-remover-sim", `Remover ${primeiroNome(m.nome)}`, { dados: { id: m.pessoaId }, classe: "sm perigo", desabilitado: t.ocupado })}</span></div>`;
   }
   if (t.posse === m.pessoaId) {
     return `<div class="lc-linha wsp-confirma" role="group" aria-label="Passar a posse para ${esc(m.nome)}"><span class="lc-ic" aria-hidden="true">${avatar(m)}</span><span class="lc-txt"><b>Passar a posse para ${esc(m.nome)}?</b><small>${esc(m.nome)} vira dono do ${esc(d.nome)} e você vira admin.</small></span><span class="lc-ctrl wsp-acoes-linha">${botaoTexto("wsp-posse-nao", "Cancelar", { classe: "sm fantasma" })}${botaoTexto("wsp-posse-sim", "Passar a posse", { dados: { id: m.pessoaId }, classe: "sm pri", desabilitado: t.ocupado })}</span></div>`;
@@ -208,7 +226,7 @@ export function renderWorkspace(t: TelaPessoas): string {
     : "";
   const excluir = d.papel === "dono"
     ? t.excluindo
-      ? grupoConfig(null, [`<form class="lc-linha lc-perigo wsp-confirma" data-form="wsp-excluir" novalidate><span class="lc-ic" aria-hidden="true">${ICONE.lixo}</span><span class="lc-txt"><b>Excluir o ${esc(d.nome)}?</b><small>Todas as pessoas saem e os bots daqui são apagados. Não dá para desfazer.</small><label class="wsp-confirmacao"><span>Digite <b>${esc(d.nome)}</b> para confirmar</span><input name="confirmacao" autocomplete="off" spellcheck="false" data-manter-foco="wsp-confirmacao" /></label>${erroCampo}<span class="wsp-acoes-linha">${botaoTexto("wsp-excluir-cancelar", "Cancelar", { classe: "sm fantasma" })}<button type="submit" class="bt sm perigo"${t.ocupado ? " disabled" : ""}>Excluir workspace</button></span></span></form>`])
+      ? grupoConfig(null, [`<form class="lc-linha lc-perigo wsp-confirma" data-form="wsp-excluir" novalidate><span class="lc-ic" aria-hidden="true">${ICONE.lixo}</span><span class="lc-txt"><b>Excluir o ${esc(d.nome)}?</b><small>Todas as pessoas saem e os bots daqui são apagados. Não dá para desfazer.</small><label class="wsp-confirmacao"><span>Digite <span class="wsp-nome-confirma">${esc(d.nome)}</span> para confirmar</span><input name="confirmacao" autocomplete="off" spellcheck="false" data-manter-foco="wsp-confirmacao" /></label>${erroCampo}<span class="wsp-acoes-linha">${botaoTexto("wsp-excluir-cancelar", "Cancelar", { classe: "sm fantasma" })}<button type="submit" class="bt sm perigo"${t.ocupado ? " disabled" : ""}>Excluir workspace</button></span></span></form>`])
       : grupoConfig(null, [linhaConfig({ titulo: "Excluir workspace", detalhe: "Todas as pessoas saem; não dá para desfazer", icone: ICONE.lixo, perigo: true, controle: { tipo: "link", acao: "wsp-excluir-abrir" } })])
     : "";
   return `<section class="espaco-secao cfg-secao wsp-secao wsp-workspace">

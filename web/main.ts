@@ -13303,8 +13303,8 @@ function dadosMenuConta(): DadosMenuConta {
     // NOD-345: com contas no servidor, Sair por último (ou o convite, no espaço provisório).
     ...(contas && contaAtual ? { conta: { email: contaAtual.conta?.email ?? contaAtual.legado?.email ?? null, senha: contaAtual.conta?.senha ?? false, legado: !contaAtual.conta && !!contaAtual.legado } } : {}),
     equipe: contas ? (linkEquipe() ?? (equipeDoApp() ? "app" : null)) : null,
-    // ADA-252 (255): com os workspaces, as outras contas deste navegador também saem de uma vez.
-    sairDeTodas: workspacesLigados(),
+    // ADA-252 (255 J3-1): com outra conta guardada neste navegador, "Sair de <e-mail>" e "Sair de todas as contas".
+    sairDeTodas: workspacesLigados() && (workspaces.estado().seletor?.contas.length ?? 0) > 1,
   };
 }
 

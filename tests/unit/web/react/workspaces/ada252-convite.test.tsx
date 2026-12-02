@@ -5,7 +5,7 @@ import { ErroApi } from "../../../../../web/lib/erro-api.ts";
 import { abrirPaginaDoConvite, CHAVE_CONVITE, conviteGuardado, guardarConvite, tokenDoCaminho } from "../../../../../web/lib/convite-na-tela.ts";
 import { htmlAvisoDoWorkspace, type PayloadDoWorkspace, type SituacaoDoConvite } from "../../../../../web/telas/aviso-workspace.ts";
 import { htmlPaginaDoConvite, type PaginaDoConvite } from "../../../../../web/telas/pagina-convite.ts";
-import { itensDoMenuConta } from "../../../../../web/telas/menu-conta.ts";
+import { htmlMenuConta, itensDoMenuConta } from "../../../../../web/telas/menu-conta.ts";
 
 /**
  * ADA-252: o convite no chat do Nod (Paper 251 J1-1, J1-8, J1-9), a página do link (`/c/<token>`, 251 J2, J4, J5) e o
@@ -24,13 +24,17 @@ describe("o convite no chat (251 J1)", () => {
     expect(h).toContain('data-act="ws-convite-recusar" data-convite="c1"');
     expect(h).toContain('data-act="ws-convite-entrar" data-convite="c1" data-nome="Leapy">Entrar no Leapy');
   });
-  it("vencido: \"o convite venceu\", sem botões (J1-9)", () => {
+  it("vencido: o balão fica e a linha diz quando venceu, sem botões (J1-9)", () => {
     const h = htmlAvisoDoWorkspace({ ...convite, expiraEm: AGORA - 1 }, TEXTO, situacao());
-    expect(h).toContain("O convite para o Leapy venceu");
+    expect(h).toContain("<p>Marlon convidou você para o Leapy.</p>");
+    expect(h).toMatch(/<p class="ws-aviso-linha">Este convite venceu em \d+ de \S+\. Peça outro a quem convidou\.<\/p>/);
     expect(h).not.toContain("<button");
   });
-  it("recusado vira linha; já no workspace, a linha com Abrir (J1-8)", () => {
-    expect(htmlAvisoDoWorkspace(convite, TEXTO, situacao({ resolvido: "recusado" }))).toBe('<p class="ws-aviso-linha">Você recusou o convite para o Leapy.</p>');
+  it("recusado: o balão fica e os botões viram linha; já no workspace, a linha com Abrir (J1-8)", () => {
+    const recusado = htmlAvisoDoWorkspace(convite, TEXTO, situacao({ resolvido: "recusado" }));
+    expect(recusado).toContain('<div class="ws-convite-balao"><p>Marlon convidou você para o Leapy.</p>');
+    expect(recusado).toContain('<p class="ws-aviso-linha">Você recusou o convite para o Leapy.</p></div>');
+    expect(recusado).not.toContain("<button");
     expect(htmlAvisoDoWorkspace(convite, TEXTO, situacao({ jaEsta: true }))).toContain('data-act="ws-abrir" data-tenant="t1"');
     expect(htmlAvisoDoWorkspace(convite, TEXTO, situacao({ jaEsta: true, atual: true }))).not.toContain("<button");
   });
@@ -108,5 +112,13 @@ describe("menu da conta (255)", () => {
     const conta = { email: "m@exemplo.com", senha: false };
     expect(itensDoMenuConta({ conta, sairDeTodas: true }).slice(-2)).toEqual(["sair", "sair-todas"]);
     expect(itensDoMenuConta({ conta })).not.toContain("sair-todas");
+  });
+  it("com outra conta guardada, o Sair diz de qual (J3-1); com uma só, Sair", () => {
+    const conta = { email: "marlon@gamefik.exemplo", senha: false };
+    const menu = (d: object) => htmlMenuConta(d as Parameters<typeof htmlMenuConta>[0]);
+    const sair = (h: string) => /data-conta="sair">.*?<span class="mc-nome">([^<]*)<\/span>/.exec(h)?.[1];
+    expect(sair(menu({ conta, sairDeTodas: true }))).toBe("Sair de marlon@gamefik.exemplo");
+    expect(menu({ conta, sairDeTodas: true })).toContain("Sair de todas as contas");
+    expect(sair(menu({ conta }))).toBe("Sair");
   });
 });

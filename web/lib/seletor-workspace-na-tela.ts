@@ -2,7 +2,7 @@ import { abrirFolha, folhaAberta, type FolhaAberta } from "./folha.ts";
 import { ErroApi } from "./erro-api.ts";
 import { esc } from "./render.ts";
 import type { Workspaces } from "./workspaces.ts";
-import { enderecoDoNome, FORM_CRIAR_VAZIO, fraseDoEndereco, htmlCriarWorkspace, htmlSeletor, htmlSeletorSemDados, type FormCriar } from "../telas/seletor-workspace.ts";
+import { enderecoDoNome, FORM_CRIAR_VAZIO, fraseDoEndereco, htmlCriarWorkspace, htmlFalhaDoCriar, htmlSeletor, htmlSeletorSemDados, rotuloDoCriar, type FormCriar } from "../telas/seletor-workspace.ts";
 
 /**
  * ADA-252: o seletor de workspace na tela. No computador, um `<dialog>` modal ancorado embaixo do nome do workspace (como
@@ -135,7 +135,10 @@ export function criarSeletorNaTela(d: DepsDoSeletor) {
     (volta && !(volta as HTMLButtonElement).disabled ? volta : alvo.querySelector<HTMLElement>(ITENS))?.focus({ preventScroll: true });
   }
 
-  /** Paper 252 J1-3: o anel no meio do palco, só depois de 80 ms de troca. */
+  /**
+   * Paper 252 J1-3: o anel no meio do palco, só depois de 80 ms de troca. É corte seco: o anel cobre o palco inteiro (a
+   * conversa do workspace de antes some), e a barra fica com o nome novo no topo.
+   */
   function sincronizarAnel(): void {
     const e = d.ws.estado();
     if (e.anel && e.trocando) {
@@ -143,6 +146,8 @@ export function criarSeletorNaTela(d: DepsDoSeletor) {
         anel = d.doc.createElement("div");
         anel.className = "ws-anel";
         anel.setAttribute("role", "status");
+        const palco = d.doc.querySelector<HTMLElement>("main.stage")?.getBoundingClientRect();
+        if (palco && palco.width > 0) Object.assign(anel.style, { left: `${palco.left}px`, top: `${palco.top}px`, width: `${palco.width}px`, height: `${palco.height}px` });
         d.doc.body.append(anel);
       }
       anel.innerHTML = `<span class="ws-anel-giro" aria-hidden="true"></span><span class="sr-only">Abrindo ${esc(e.trocando.nome || "o workspace")}…</span>`;
@@ -187,15 +192,12 @@ export function criarSeletorNaTela(d: DepsDoSeletor) {
       end?.setAttribute("aria-invalid", frase ? "true" : "false");
       if (frase) end?.setAttribute("aria-describedby", "ws-criar-endereco-erro");
       else end?.removeAttribute("aria-describedby");
-      const erro = caixa.querySelector<HTMLElement>(".ws-erro");
-      if (f.erro) {
-        if (erro) erro.textContent = f.erro;
-        else linha?.insertAdjacentHTML("afterend", `<p class="ws-erro" role="alert">${esc(f.erro)}</p>`);
-      } else erro?.remove();
+      const falhou = caixa.querySelector<HTMLElement>(".ws-criar-falhou");
+      if (falhou) falhou.innerHTML = htmlFalhaDoCriar(f.erro);
       const enviar = caixa.querySelector<HTMLButtonElement>('button[type="submit"]');
       if (enviar) {
         enviar.disabled = f.nome.trim() === "" || f.endereco === "" || problema !== null || f.criando;
-        enviar.textContent = f.criando ? "Criando…" : "Criar";
+        enviar.textContent = rotuloDoCriar(f);
       }
     };
     const conferir = (): void => {
@@ -240,14 +242,15 @@ export function criarSeletorNaTela(d: DepsDoSeletor) {
       void d.criar(f.nome.trim(), f.endereco).then(
         async (r) => {
           if (await d.depoisDaTroca(r.trocaApp)) return;
-          f = { ...f, criando: false, erro: "O workspace foi criado, mas o app não conseguiu abrir. Feche e abra o nod." };
+          f = { ...f, criando: false, erro: "Criado, mas o app não abriu. Feche e abra o nod." };
           atualizar();
         },
         (erro: unknown) => {
-          // Paper 249 J1-3/J1-4/J1-5: o endereço em uso volta na linha dele; o resto diz que nada foi criado.
+          // Paper 249 J1-3/J1-4/J1-5: o endereço em uso volta na linha dele; o resto diz no pé que não deu (a criação é uma
+          // transação só: nada fica pela metade) e o botão vira "Tentar de novo".
           if (erro instanceof ErroApi && erro.codigo === "estado_invalido") f = { ...f, criando: false, conferido: { endereco: f.endereco, problema: "em_uso" } };
           else if (erro instanceof ErroApi && erro.codigo === "entrada_invalida") { f = { ...f, criando: false }; conferir(); }
-          else f = { ...f, criando: false, erro: "Não deu para criar o workspace. Nada foi criado pela metade: tente de novo." };
+          else f = { ...f, criando: false, erro: "Não deu para criar." };
           atualizar();
         },
       );

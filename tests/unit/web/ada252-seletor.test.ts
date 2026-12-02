@@ -106,6 +106,10 @@ describe("criar e a tela de entrar", () => {
   it("Voltar para <e-mail> (255 J1-2)", () => {
     expect(htmlVoltarParaContas(["a@exemplo.com"], undefined)).toContain('data-act="ws-voltar-conta" data-conta="a@exemplo.com">Voltar para a@exemplo.com');
     expect(htmlVoltarParaContas([], undefined)).toBe("");
+    // Sem as classes do design system antigo (.mudo, .erro): a nota e o erro com as classes do workspace.
+    const h = htmlVoltarParaContas(["a@exemplo.com"], { conta: null, erro: "Não deu." });
+    expect(h).not.toMatch(/class="(mudo|erro)"/);
+    expect(h).toContain('<p class="ws-erro" role="alert">Não deu.</p><p class="ws-voltar-nota">Ou entre com outra conta:</p>');
   });
 
   it("lerEmails: vírgula, espaço, linha e <>; sem repetir", () => {

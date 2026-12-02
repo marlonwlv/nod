@@ -112,8 +112,14 @@ describe("Criar workspace (249)", () => {
     tela.abrirCriar();
     digitar('[data-ws-campo="nome"]', "Leapy");
     document.querySelector<HTMLFormElement>(".ws-criar")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    await vi.waitFor(() => expect(document.querySelector(".ws-erro")?.textContent).toContain("Nada foi criado pela metade"));
+    // O Paper põe a frase curta no pé, à esquerda dos botões, e o primário vira "Tentar de novo".
+    await vi.waitFor(() => expect(document.querySelector(".ws-criar-pe .ws-criar-falhou")?.textContent).toBe("Não deu para criar."));
+    expect(document.querySelector(".ws-criar-corpo .ws-erro")).toBeNull();
     expect(depois).not.toHaveBeenCalled();
+    expect(document.querySelector<HTMLButtonElement>('.ws-criar button[type="submit"]')!.textContent).toBe("Tentar de novo");
+    // Mexeu no nome: a frase sai e o botão volta a ser Criar.
+    digitar('[data-ws-campo="nome"]', "Leapy 2");
+    expect(document.querySelector(".ws-criar-falhou")?.textContent).toBe("");
     expect(document.querySelector<HTMLButtonElement>('.ws-criar button[type="submit"]')!.textContent).toBe("Criar");
   });
 });

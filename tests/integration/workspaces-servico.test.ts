@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { DIA_MS, LEMBRETE_MS } from "../../src/domain/workspace-time.ts";
 import * as repoContas from "../../src/repositories/contas.repo.ts";
+import { onboardingRepo } from "../../src/repositories/onboarding.repo.ts";
 import { vincularEscopo } from "../../src/db/tx.ts";
 import type { Tx } from "../../src/shared/types.ts";
 import type { Quem } from "../../src/use-cases/conta.ts";
@@ -196,6 +197,46 @@ describeIntegracao("workspace do time (ADA-252): serviço", () => {
       expect(e.membros.find((x) => x.voce)?.papel).toBe("admin");
       const h = await m.w.historico(leapy.sessao.escopo);
       expect(h.map((x) => x.frase).some((f) => / passou a posse para /.test(f))).toBe(true);
+    });
+  });
+
+  it("comparativo do Paper: quem já viu a apresentação não a vê de novo no workspace novo, no convite nem no Pessoal de quem sai", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = mundoWs(trx);
+      const etapa = async (e: { tenantId: string; pessoaId: string }) => {
+        await vincularEscopo(trx, e);
+        return (await onboardingRepo(trx, e).buscar()).etapa;
+      };
+      const concluir = async (e: { tenantId: string; pessoaId: string }) => {
+        await vincularEscopo(trx, e);
+        await onboardingRepo(trx, e).concluir(m.agora.t);
+      };
+      const marlon = await pessoaComConta(m, "Marlon");
+      await concluir(marlon.escopo!);
+      // 249 J1-6: o Leapy abre vazio, com o Nod, e não com o "olá" do começo.
+      const leapy = await criarLeapy(m, marlon);
+      expect(await etapa(leapy.sessao.escopo)).toBe("concluido");
+      // 251 J1-2: quem já usa o nod entra pelo convite direto no Leapy.
+      const token = (await m.w.criarLink(leapy.sessao.escopo, {})).url.split("/c/")[1]!;
+      const rafa = await pessoaComConta(m, "Rafa");
+      await concluir(rafa.escopo!);
+      const rafaNoLeapy = quemNo(rafa, await m.w.aceitar(rafa, { token }));
+      expect(await etapa(rafaNoLeapy.escopo!)).toBe("concluido");
+      // A primeira linha do Nod em cada um (e com ela o Nod já existe quando a web abre o workspace).
+      expect(m.avisos.find((a) => a.escopo.pessoaId === leapy.sessao.escopo.pessoaId && a.texto.startsWith("Pronto"))?.texto).toBe("Pronto, o Leapy é seu. Ele nasce vazio, só comigo.");
+      expect(m.avisos.find((a) => a.escopo.pessoaId === rafaNoLeapy.escopo!.pessoaId)?.texto).toMatch(/^Você entrou no Leapy como membro · convite de /);
+      await vincularEscopo(trx, rafaNoLeapy.escopo!);
+      const [nod] = await trx<{ n: number }[]>`select count(*)::int as n from agentes where tenant_id = ${rafaNoLeapy.escopo!.tenantId} and owner_id = ${rafaNoLeapy.escopo!.pessoaId} and papel = 'nod' and excluido_em is null`;
+      expect(nod?.n).toBe(1);
+      // Quem ainda não passou pela apresentação continua com ela por fazer no workspace novo.
+      const caio = await pessoaComConta(m, "Caio");
+      const caioNoLeapy = quemNo(caio, await m.w.aceitar(caio, { token }));
+      expect(await etapa(caioNoLeapy.escopo!)).toBeNull();
+      // 254 J1-6: removida, ela volta ao Pessoal dela sem a apresentação (a etapa já feita lá não muda).
+      await m.w.remover(leapy.sessao.escopo, rafaNoLeapy.escopo!.pessoaId);
+      expect(await etapa(rafa.escopo!)).toBe("concluido");
+      // A transação segue no escopo de quem chamou: o estado do Leapy ainda lê.
+      expect((await m.w.estado(leapy.sessao.escopo)).membros.map((x) => x.email)).toEqual([marlon.email, caio.email]);
     });
   });
 

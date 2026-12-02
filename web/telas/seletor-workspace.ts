@@ -111,7 +111,13 @@ export function enderecoDoNome(nome: string): string {
   return nome.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/g, "");
 }
 
-/** O formulário do Criar (03–06): Nome e Endereço, com o erro do endereço na linha e o da criação embaixo. */
+/** O rótulo do botão do Criar: "Criando…" em voo; depois de falhar, "Tentar de novo" (Paper 249 J1-5). */
+export const rotuloDoCriar = (f: Pick<FormCriar, "criando" | "erro">): string => (f.criando ? "Criando…" : f.erro ? "Tentar de novo" : "Criar");
+
+/** O que o pé diz quando a criação falhou (249 J1-5): o ⓘ vermelho e a frase curta, à esquerda dos botões. */
+export const htmlFalhaDoCriar = (erro: string | null): string => (erro ? `${ic('<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/>', 14)}<span>${esc(erro)}</span>` : "");
+
+/** O formulário do Criar (03–06): Nome e Endereço, com o erro do endereço na linha e o da criação no pé. */
 export function htmlCriarWorkspace(f: FormCriar): string {
   const problema = f.conferido && f.conferido.endereco === f.endereco ? f.conferido.problema : null;
   const fraseEnd = fraseDoEndereco(problema, f.endereco);
@@ -122,9 +128,8 @@ export function htmlCriarWorkspace(f: FormCriar): string {
       <label class="ws-campo"><span>Nome</span><input name="nome" data-ws-campo="nome" autocomplete="off" maxlength="60" value="${esc(f.nome)}" required /></label>
       <label class="ws-campo"><span>Endereço</span><span class="ws-endereco${fraseEnd ? " ws-com-erro" : ""}"><span class="ws-prefixo" aria-hidden="true">${esc(PREFIXO_ENDERECO)}</span><input name="endereco" data-ws-campo="endereco" autocomplete="off" spellcheck="false" maxlength="40" value="${esc(f.endereco)}" aria-label="Endereço: ${esc(PREFIXO_ENDERECO)}" aria-invalid="${fraseEnd ? "true" : "false"}"${fraseEnd ? ' aria-describedby="ws-criar-endereco-erro"' : ""} /></span></label>
       <p class="ws-erro-linha" id="ws-criar-endereco-erro" role="status">${fraseEnd ? esc(fraseEnd) : ""}</p>
-      ${f.erro ? `<p class="ws-erro" role="alert">${esc(f.erro)}</p>` : ""}
     </div>
-    <div class="ws-criar-pe"><button type="button" class="bt" data-ws="fechar">Cancelar</button><button type="submit" class="bt pri"${pronto ? "" : " disabled"}>${f.criando ? "Criando…" : "Criar"}</button></div>
+    <div class="ws-criar-pe"><p class="ws-criar-falhou" role="alert">${htmlFalhaDoCriar(f.erro)}</p><button type="button" class="bt" data-ws="fechar">Cancelar</button><button type="submit" class="bt pri"${pronto ? "" : " disabled"}>${rotuloDoCriar(f)}</button></div>
   </form>`;
 }
 
@@ -134,5 +139,5 @@ export function htmlCriarWorkspace(f: FormCriar): string {
 export function htmlVoltarParaContas(contas: readonly string[], voltando: { conta: string | null; erro: string | null } | undefined): string {
   if (!contas.length) return "";
   const botoes = contas.map((c) => `<button type="button" class="bt" data-act="ws-voltar-conta" data-conta="${esc(c)}"${voltando?.conta ? " disabled" : ""}>${voltando?.conta === c ? "Voltando…" : `Voltar para ${esc(c)}`}</button>`).join("");
-  return `<div class="ws-voltar-contas" role="group" aria-label="Contas neste navegador">${botoes}${voltando?.erro ? `<p class="erro" role="alert">${esc(voltando.erro)}</p>` : ""}<p class="mudo">Ou entre com outra conta:</p></div>`;
+  return `<div class="ws-voltar-contas" role="group" aria-label="Contas neste navegador">${botoes}${voltando?.erro ? `<p class="ws-erro" role="alert">${esc(voltando.erro)}</p>` : ""}<p class="ws-voltar-nota">Ou entre com outra conta:</p></div>`;
 }

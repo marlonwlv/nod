@@ -21,6 +21,7 @@ import {
   ROTULO_PAPEL,
   textoDaExclusao,
   textoDaPosse,
+  textoDeBoasVindas,
   textoDeQuemEntrou,
   textoDeQuemSaiu,
   textoDoConviteNoChat,
@@ -169,10 +170,11 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
     return alvo ? { tenantId: alvo.tenantId, pessoaId: alvo.pessoaId } : null;
   }
 
-  /** O Pessoal da conta (quem sai leva os bots para ele); sem Pessoal, nasce agora (ADR-201 §6). */
-  async function pessoalDa(trx: Tx, contaId: string, nome: string): Promise<Escopo> {
+  /** O Pessoal da conta (quem sai leva os bots para ele); sem Pessoal, nasce agora (ADR-201 §6), sem a apresentação de novo. */
+  async function pessoalDa(trx: Tx, contaId: string, nome: string, de: Escopo): Promise<Escopo> {
     const r = await ws.criarWorkspace(trx, { contaId, nome: "Pessoal", endereco: null, pessoaNome: nome.slice(0, 80) || "Você", pessoaIniciais: iniciaisDe(nome), pessoal: true });
     if (r.status !== "ok" || !r.escopo) throw estadoInvalido(`pessoal: ${r.status}`);
+    await ws.herdarApresentacao(trx, de, r.escopo, d.agora());
     return r.escopo;
   }
 
@@ -188,7 +190,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
       await contas.revogarChavesDoEspaco(trx, alvo);
       return { pessoal: null, bots: 0 };
     }
-    const pessoal = await pessoalDa(trx, contaId, nome);
+    const pessoal = await pessoalDa(trx, contaId, nome, alvo);
     const contagem = await importarEspaco(trx, alvo, pessoal);
     return { pessoal, bots: contagem.bots };
   }
@@ -277,15 +279,22 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
       const endereco = lerEndereco(e.endereco) ?? enderecoSugerido(nome);
       const p = problemaDoEndereco(endereco);
       if (p) throw invalido(p === "reservado" ? "endereco_reservado" : "endereco_formato");
-      return d.transacao(async (trx) => {
+      const avisos: Aviso[] = [];
+      const criado = await d.transacao(async (trx) => {
         const conta = await contaDe(trx, escopo);
         const eu = await ws.nomeDaPessoa(trx, escopo);
         const r = await ws.criarWorkspace(trx, { contaId: conta.id, nome, endereco, pessoaNome: eu?.nome ?? "Você", pessoaIniciais: eu?.iniciais ?? "VC", pessoal: false });
         if (r.status !== "ok" || !r.escopo) throw erroDoCodigo(r.status);
+        // 249 J1-6: o workspace novo abre vazio, com o Nod; a apresentação não volta para quem já a viu.
+        await ws.herdarApresentacao(trx, escopo, r.escopo, d.agora());
+        avisos.push({ escopo: r.escopo, texto: textoDeBoasVindas({ workspace: nome, criou: true }), payload: { kind: "workspace", tipo: "entrou", workspace: nome, tenantId: r.escopo.tenantId } });
         const s = await d.trocar(trx, q, r.escopo);
         log("info", "workspace_criado", { tenant_id: r.escopo.tenantId });
         return { tenantId: r.escopo.tenantId, nome, endereco, ...s };
       });
+      // A linha do Nod sai antes da resposta: quando a web recarrega no workspace novo, o Nod e a conversa já existem.
+      await avisarDepois(avisos);
+      return criado;
     },
 
     // ------------------------------------------------------------------------------------------ Ajustes › Pessoas
@@ -526,7 +535,13 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
           if (quemConvidou) avisar.add(quemConvidou);
           avisar.delete(destino.pessoaId);
           for (const p of avisar) avisos.push({ escopo: { tenantId: destino.tenantId, pessoaId: p }, texto: textoDeQuemEntrou({ quem: nome, workspace }), payload: { kind: "workspace", tipo: "entrou", workspace, tenantId: destino.tenantId } });
+          // 251 J1-2: quem entrou lê no Nod do workspace como e por quem (e o app abre nessa conversa).
+          const papel = membros.find((m) => m.pessoaId === destino.pessoaId)?.papel ?? "membro";
+          const quem = quemConvidou ? (membros.find((m) => m.pessoaId === quemConvidou)?.nome ?? null) : null;
+          avisos.push({ escopo: destino, texto: textoDeBoasVindas({ workspace, criou: false, papel, quem }), payload: { kind: "workspace", tipo: "entrou", workspace, tenantId: destino.tenantId } });
         }
+        // 251 J1-2: entrou e abre o workspace com o Nod dela, sem a apresentação de novo.
+        if (novo) await ws.herdarApresentacao(trx, escopo, destino, d.agora());
         await ws.marcarUso(trx, destino);
         const s = await d.trocar(trx, q, destino);
         return { tenantId: destino.tenantId, workspace, novo, ...s };
@@ -695,7 +710,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
           if (!m.contaId) continue;
           const nome = membros.find((p) => p.pessoaId === m.pessoaId)?.nome ?? "Você";
           // Ninguém fica sem workspace (ADR-201 §8): sem outro, nasce o Pessoal.
-          const onde = (await ondeAvisar(trx, m.contaId)) ?? (await pessoalDa(trx, m.contaId, nome));
+          const onde = (await ondeAvisar(trx, m.contaId)) ?? (await pessoalDa(trx, m.contaId, nome, alvo));
           if (m.pessoaId === escopo.pessoaId) meuDestino = onde;
           else avisos.push({ escopo: onde, texto: textoDaExclusao({ workspace: dados.nome, quem: eu?.nome ?? "O dono" }), payload: { kind: "workspace", tipo: "excluido", workspace: dados.nome, tenantId: escopo.tenantId } });
         }

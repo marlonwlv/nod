@@ -52,23 +52,38 @@ html[data-largura="recolhida"] #sidebar.sidebar .ws-topo { display: none; }
 .ws-seletor .ws-recusar { color: var(--ink-3); }
 
 /* ---- A folha do celular (Paper 00/24, 25): o mesmo conteúdo, alvos de 44. ---- */
-.ws-folha .ws-seletor .ws-item { min-height: 44px; padding: 10px 8px; }
-.ws-folha .ws-seletor .ws-convite-bt { min-height: 44px; padding: 10px 12px; }
+/* O texto das folhas do app no celular (16, como o menu da conta): o Paper 00/24 desenha os itens maiores que no menu. */
+.ws-folha .ws-seletor .ws-item { min-height: 48px; padding: 10px 8px; font-size: 16px; }
+.ws-folha .ws-seletor .ws-convite-bt { min-height: 44px; padding: 10px 12px; font-size: 15px; }
+.ws-folha .ws-seletor .ws-ic { width: 18px; height: 18px; }
+.ws-folha .ws-conta, .ws-folha .ws-convite-tit { font-size: var(--fs-corpo); }
+.ws-folha .ws-convite-tit { font-size: 16px; }
 .ws-folha .ws-criar-cab { display: none; }
+/* O Criar na folha (Paper 249 J3-2): os campos na largura da folha, sem o pé com divisória; o Criar ocupa a largura toda
+   (o Fechar da folha faz o Cancelar) e o texto dos campos tem 16 (abaixo disso o iOS dá zoom no foco). */
+.ws-folha .ws-criar-corpo { padding: 4px 0 0; }
+.ws-folha .ws-criar .ws-campo input, .ws-folha .ws-endereco input, .ws-folha .ws-endereco .ws-prefixo { font-size: 16px; }
+.ws-folha .ws-criar-pe { flex-wrap: wrap; padding: 16px 0 4px; border-top: 0; }
+.ws-folha .ws-criar-pe .bt:not(.pri) { display: none; }
+.ws-folha .ws-criar-pe .bt.pri { flex: 1 0 100%; height: 48px; font-size: 16px; }
+.ws-folha .ws-criar-falhou { flex-basis: 100%; }
 
 /* ---- O anel da troca (Paper 252 J1-3): no meio do palco, só depois de 80 ms. ---- */
-.ws-anel { position: fixed; inset: 0 0 0 var(--largura-barra, 0); z-index: 30; display: grid; place-items: center; pointer-events: none; }
+/* O anel cobre o palco (a posição vem do JS, pelo retângulo de main.stage): a conversa de antes não fica por baixo. */
+.ws-anel { position: fixed; inset: 0 0 0 var(--largura-barra, 0); z-index: 30; display: grid; place-items: center; background: var(--surface); pointer-events: none; }
 .ws-anel-giro { width: 28px; height: 28px; box-sizing: border-box; border: 2.5px solid var(--chat-spinner-trilho, var(--borda)); border-top-color: var(--ink-2); border-radius: var(--raio-full); animation: ws-gira 800ms linear infinite; }
 @keyframes ws-gira { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ws-anel-giro, .ws-anel-mini { animation-duration: 2400ms; } }
 
-/* ---- Criar workspace (Paper 249 J1-2..J1-5): diálogo de 480, cabeçalho e pé com divisória. ---- */
-.bot-dialogo.ws-criar-dialogo { width: min(480px, calc(100vw - 40px)); padding: 0; border-radius: var(--raio-16); }
-.ws-criar-cab { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 12px 22px; border-bottom: 1px solid var(--borda-sutil); }
+/* ---- Criar workspace (Paper 249 J1-2..J1-5): diálogo de 440, cabeçalho e pé com divisória; o véu do DS (sem o desfoque
+   do .bot-dialogo antigo) e os botões em pílula, como o diálogo de confirmar (ds.css, .dlg-ds). ---- */
+dialog.bot-dialogo.ws-criar-dialogo { box-sizing: border-box; width: min(440px, calc(100vw - 40px)); padding: 0; border: 0; border-radius: var(--raio-14); background: var(--surface-elevated); color: var(--ink); box-shadow: var(--sombra-modal); }
+dialog.bot-dialogo.ws-criar-dialogo::backdrop { background: var(--veu-modal); backdrop-filter: none; }
+.ws-criar-cab { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 12px 20px; border-bottom: 1px solid var(--borda-sutil); }
 .ws-criar-cab h2 { margin: 0; font-size: var(--fs-corpo); font-weight: 600; }
-.ws-fechar { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--raio-full); background: none; color: var(--ink-2); cursor: default; }
+.ws-fechar { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--raio-8); background: none; color: var(--ink-2); cursor: default; }
 .ws-fechar:hover { background: var(--hover); }
-.ws-criar-corpo { display: flex; flex-direction: column; gap: 4px; padding: 18px 22px 8px; }
+.ws-criar-corpo { display: flex; flex-direction: column; gap: 4px; padding: 16px 20px 20px; }
 .ws-campo { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-corpo-2); color: var(--ink-2); }
 .ws-campo + .ws-campo { margin-top: 12px; }
 .ws-criar .ws-campo input, .ws-endereco input {
@@ -82,9 +97,20 @@ html[data-largura="recolhida"] #sidebar.sidebar .ws-topo { display: none; }
 .ws-campo .ws-endereco input, .ws-endereco input { flex: 1; min-width: 0; padding-left: 0; border: 0; background: none; }
 .ws-endereco input:focus { outline: none; }
 .ws-erro-linha, .bot-dialogo p.ws-erro-linha { min-height: 18px; margin: 4px 0 0; color: var(--danger); font-size: var(--fs-corpo-2); line-height: 18px; }
-.ws-erro-linha:empty { visibility: hidden; }
+/* Vazia, a linha não ocupa lugar (o Paper 249 J1-2 não reserva espaço); continua no DOM para o leitor de tela. */
+:is(.ws-erro-linha, .bot-dialogo p.ws-erro-linha):empty { min-height: 0; margin: 0; visibility: hidden; }
 .ws-erro, .bot-dialogo p.ws-erro, .wsc-cartao p.ws-erro { margin: 8px 0 0; color: var(--danger); font-size: var(--fs-corpo-2); }
-.ws-criar-pe { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 22px 16px; border-top: 1px solid var(--borda-sutil); }
+.ws-criar-pe { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--borda-sutil); }
+.ws-criar-pe .bt { height: 30px; margin: 0; padding: 0 14px; border: 0; border-radius: var(--raio-full); box-shadow: none; font: inherit; font-size: var(--fs-corpo-2); font-weight: var(--peso-medio); }
+.ws-criar-pe .bt:not(.pri) { background: var(--hover); color: var(--ink); }
+.ws-criar-pe .bt:not(.pri):hover { background: var(--ativo); }
+.ws-criar-pe .bt.pri { background: var(--action); color: var(--on-action); }
+.ws-criar-pe .bt.pri:hover { opacity: .88; }
+.ws-criar-pe .bt:disabled { opacity: .5; }
+/* 249 J1-5: o que falhou fica no pé, à esquerda dos botões. */
+.ws-criar-falhou { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; margin: 0; color: var(--ink-2); font-size: var(--fs-corpo-2); }
+.ws-criar-falhou:empty { visibility: hidden; }
+.ws-criar-falhou .ws-ic { flex: none; color: var(--danger); }
 
 /* ---- O convite no chat (Paper 251 J1-1): o balão do Nod e, embaixo, Recusar (texto) e Entrar no X (cinza). ---- */
 .ws-convite-msg { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: min(560px, 100%); }
@@ -92,7 +118,16 @@ html[data-largura="recolhida"] #sidebar.sidebar .ws-topo { display: none; }
 .ws-convite-balao p { margin: 0; }
 .ws-convite-balao small { display: block; color: var(--ink-2); font-size: var(--fs-corpo-2); }
 .ws-convite-msg .ws-convite-acoes { display: flex; gap: 6px; padding: 0 4px; }
+/* O convite fala como o Nod: alinhado às falas dele, não no meio como as linhas de sistema (Paper 251 J1-1). */
+.timeline .msg-linha:has(> .ws-convite-msg) { max-width: none; margin-left: 0; margin-right: 0; }
+.ws-convite-msg .bt { height: 28px; margin: 0; padding: 0 10px; border: 0; border-radius: var(--raio-full); background: var(--hover); box-shadow: none; color: var(--ink); font: inherit; font-size: var(--fs-corpo-2); font-weight: var(--peso-medio); }
+.ws-convite-msg .bt:hover { background: var(--ativo); }
+.ws-convite-msg .bt.fantasma { color: var(--ink-2); font-weight: var(--peso-regular); }
+.ws-convite-msg .bt.fantasma:hover { background: var(--hover); color: var(--ink); }
+.ws-convite-msg > .ws-aviso-linha { padding: 0 10px; }
 .ws-aviso-linha { margin: 0; color: var(--ink-2); font-size: var(--fs-corpo-2); }
+/* Sozinha (papel novo, posse, saiu, entrou), a linha do Nod é uma linha de sistema: no meio e em cinza (Paper 254 J2-3). */
+.msg-linha > .ws-aviso-linha { color: var(--ink-3); text-align: center; line-height: var(--lh-corpo-2); }
 .ws-link { padding: 0; border: 0; background: none; color: var(--link, var(--ink)); font: inherit; text-decoration: underline; cursor: pointer; }
 
 /* ---- A página do convite (Paper 251 J4/J5, 23–29): o cartão no meio da tela. ---- */
@@ -104,10 +139,21 @@ html[data-largura="recolhida"] #sidebar.sidebar .ws-topo { display: none; }
 .wsc-cartao h1 { margin: 0; font-size: var(--fs-titulo-2); font-weight: 500; color: var(--ink); }
 .wsc-cartao p { margin: 0; color: var(--ink-2); line-height: 1.5; }
 .wsc-botoes { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; margin-top: 10px; }
-.wsc-botoes .bt { justify-content: center; text-align: center; }
+/* Os botões do cartão (Paper 251 J4-1): o primário em pílula preta na largura do cartão, o "Agora não" em texto e o
+   "Ir para o nod" em pílula cinza, sem a borda do .bt antigo. */
+.wsc-botoes .bt { display: inline-flex; align-items: center; justify-content: center; height: 36px; margin: 0; padding: 0 16px; border: 0; border-radius: var(--raio-full); background: var(--hover); box-shadow: none; color: var(--ink); font: inherit; font-size: var(--fs-corpo); font-weight: var(--peso-medio); text-align: center; }
+.wsc-botoes .bt:hover { background: var(--ativo); }
+.wsc-botoes .bt.pri { background: var(--action); color: var(--on-action); }
+.wsc-botoes .bt.pri:hover { background: var(--action); opacity: .88; }
+.wsc-botoes .bt.fantasma { background: none; color: var(--ink); font-weight: var(--peso-regular); }
+.wsc-botoes .bt:disabled { opacity: .5; }
 
 /* ---- Tela de entrar (255 J1-2): "Voltar para <e-mail>". ---- */
-.ws-voltar-contas { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: 12px 0; }
+/* As pílulas do DS (cinza, sem borda), não o .bt retangular da tela de entrar; a nota em ink-3 no lugar do .mudo antigo. */
+.ws-voltar-contas { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 12px 0; }
+.ws-voltar-contas .bt { display: inline-flex; align-items: center; justify-content: center; width: min(360px, 100%); height: 36px; margin: 0; padding: 0 16px; border: 0; border-radius: var(--raio-full); background: var(--hover); box-shadow: none; color: var(--ink); font: inherit; font-size: var(--fs-corpo); font-weight: var(--peso-medio); }
+.ws-voltar-contas .bt:hover { background: var(--ativo); }
+.ws-voltar-nota { margin: 4px 0 0; color: var(--ink-3); font-size: var(--fs-corpo-2); }
 
 /* ---- Configurações › Pessoas e Workspace (Paper 254 J1-1, 250 J1-2/J1-4/J2-1/J3-2) ---- */
 /* O × das Configurações fica no canto de cima: o Histórico não passa por baixo dele. */
@@ -139,6 +185,8 @@ html[data-largura="recolhida"] #sidebar.sidebar .ws-topo { display: none; }
 .wsp-link-form .lc-txt { display: flex; flex-direction: column; gap: 2px; flex: 1; }
 .wsp-link-escolhas { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--ink-2); font-size: var(--fs-corpo-2); }
 .wsp-link-url { margin: 4px 0 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-legenda); }
+/* O nome a digitar fica na frase, em negrito (o <b> da linha de Ajustes é o título e quebraria a frase em três). */
+.wsp-nome-confirma { color: var(--ink); font-weight: var(--peso-forte); }
 .wsp-sucessor, .wsp-confirmacao { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; color: var(--ink-2); font-size: var(--fs-corpo-2); }
 .wsp-confirmacao input, .wsp-editar label > input { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--campo-borda, var(--line-strong)); border-radius: var(--raio-10); background: var(--surface); color: var(--ink); font: inherit; }
 .wsp-editar .lc-txt { flex: 1; }
@@ -147,12 +195,24 @@ html[data-largura="recolhida"] #sidebar.sidebar .ws-topo { display: none; }
 .wsp-historico li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; font-size: var(--fs-corpo-2); color: var(--ink-2); }
 .wsp-historico time { flex: none; color: var(--ink-3); }
 .wsp-so-ler { margin: 8px 0; }
-.wsp-secao .bt.perigo { color: var(--danger); }
-:is(.wsp-secao, .ws-convite-msg, .wsc-botoes, .ws-criar-pe) .bt.fantasma { background: none; border-color: transparent; }
+/* Os botões das linhas de Pessoas e Workspace (Paper 250 J1-2, J2-2; 254 J1-4): pílula cinza sem borda; o primário
+   preto; o destrutivo vermelho no cinza. O :is() tem a força do `.espaco-conteudo .bt.sm` antigo (navegacao.css), que
+   desenhava a caixa com borda, e vence por vir depois. */
+:is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 30px; margin: 0; padding: 0 12px; border: 0; border-radius: var(--raio-full); background: var(--hover); box-shadow: none; color: var(--ink); font: inherit; font-size: var(--fs-corpo-2); font-weight: var(--peso-medio); white-space: nowrap; }
+:is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt:hover { background: var(--ativo); }
+:is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.pri { background: var(--action); color: var(--on-action); }
+:is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.pri:hover { background: var(--action); opacity: .88; }
+:is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt:disabled { opacity: .5; }
+:is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.perigo { background: var(--danger-soft); color: var(--danger); }
+/* Convidar fica apagado enquanto o campo está vazio (250 J1-2): o clique ainda chega e não faz nada. */
+.wsp-convidar:has(input:placeholder-shown) .bt.pri { background: var(--hover); color: var(--ink-3); opacity: 1; }
+/* Copiado (250 J2-2): verde, sem a pílula. */
+:is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.wsp-copiado, :is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.wsp-copiado:hover { padding: 0 4px; background: none; color: var(--success); }
+:is(.wsp-secao, .ws-convite-msg, .wsc-botoes) .bt.fantasma { background: none; border-color: transparent; }
 
 /* ---- Celular (CONSULTA_CELULAR, web/lib/celular.ts): alvos de 44, o campo dos e-mails em coluna. ---- */
 @media (hover: none) and (pointer: coarse) and (max-width: 600px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
-  .ws-topo { height: 44px; padding: 0 10px; }
+  .ws-topo { height: 44px; padding: 0 10px; font-size: 16px; }
   .ws-convite-msg .bt, .wsp-secao .bt, .wsc-botoes .bt, .ws-voltar-contas .bt { min-height: 44px; }
   .wsp-convidar { flex-direction: column; align-items: stretch; }
   .wsp-secao .lc-seletor { min-height: 44px; }

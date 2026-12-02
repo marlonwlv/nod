@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { MembroDto, WorkspaceAtualDto } from "../../../../../src/contracts/workspace-time.ts";
 import { ErroApi } from "../../../../../web/lib/erro-api.ts";
 import { criarTelaPessoas, TELA_PESSOAS_INICIAL, type ApiDePessoas, type TelaPessoas } from "../../../../../web/lib/pessoas-workspace.ts";
-import { renderPessoas, renderWorkspace } from "../../../../../web/telas/config-pessoas.ts";
+import { detalheDoLink, renderPessoas, renderWorkspace } from "../../../../../web/telas/config-pessoas.ts";
 
 /**
  * ADA-252: Configurações › Pessoas (Paper 254 J1-1; 250 J1-2, J1-4, J2-1, J3-2) e › Workspace (274).
@@ -72,8 +72,13 @@ describe("Pessoas, outras vistas", () => {
   });
   it("link ligado: Copiar e o ⋯ com Desligar; o formulário com validade e limite (J2-1)", () => {
     const comLink = renderPessoas(tela({ dados: dados({ link: { id: "l1", url: "https://nod.exemplo/c/abc", papel: "membro", expiraEm: AGORA + 7 * DIA, limite: 10, usos: 2, vencido: false } }) }), AGORA);
-    expect(comLink).toContain("2 de 10 pessoas");
+    expect(comLink).toContain("Entraram 2 de 10 pessoas · vale até");
     expect(comLink).toContain('data-act="wsp-link-copiar"');
+    // 250 J2-2: sem ninguém ainda, a frase do Paper; copiado, o botão vira "✓ Copiado" (verde, sem caixa).
+    const novo = { id: "l1", url: "https://nod.exemplo/c/abc", papel: "membro" as const, expiraEm: AGORA + 7 * DIA, limite: 10, usos: 0, vencido: false };
+    expect(detalheDoLink(novo, AGORA)).toMatch(/^Ninguém entrou ainda · vale até \d+ de \S+$/);
+    const copiado = renderPessoas(tela({ dados: dados({ link: novo }), copiado: true }), AGORA);
+    expect(copiado).toMatch(/class="bt sm wsp-copiado" data-act="wsp-link-copiar"><svg[^>]*>.*<\/svg>Copiado<\/button>/);
     const form = renderPessoas(tela({ linkForm: { dias: 7, limite: 10 } }), AGORA);
     expect(form).toContain('<option value="7" selected>7 dias</option>');
     expect(form).toContain('<option value="10" selected>10 pessoas</option>');
@@ -82,7 +87,10 @@ describe("Pessoas, outras vistas", () => {
   it("convite cancelado: Desfazer na própria linha (J3-4); remover pede confirmação na linha (254 J1-4)", () => {
     const c = dados().convites[0]!;
     expect(renderPessoas(tela({ dados: dados({ convites: [] }), cancelados: [c] }), AGORA)).toContain('data-act="wsp-desfazer-convite" data-id="c1"');
-    expect(renderPessoas(tela({ removendo: "p-Rafa" }), AGORA)).toContain("Remover Rafa?");
+    const removendo = renderPessoas(tela({ removendo: "p-Rafa" }), AGORA);
+    expect(removendo).toContain("Remover Rafa do Leapy?");
+    // O botão diz quem sai (Paper 254 J1-4).
+    expect(removendo).toMatch(/data-act="wsp-remover-sim"[^>]*>Remover Rafa<\/button>/);
   });
 });
 
@@ -94,7 +102,7 @@ describe("Workspace (274)", () => {
     expect(h).toContain('role="switch" aria-checked="false"');
     expect(h).toContain('data-act="wsp-excluir-abrir"');
     expect(renderWorkspace(tela({ dados: dados({ papel: "admin" }) }))).not.toContain("wsp-excluir-abrir");
-    expect(renderWorkspace(tela({ excluindo: true }))).toContain("Digite <b>Leapy</b> para confirmar");
+    expect(renderWorkspace(tela({ excluindo: true }))).toContain('Digite <span class="wsp-nome-confirma">Leapy</span> para confirmar');
   });
 });
 
