@@ -151,6 +151,13 @@ describeIntegracao("paridade tela × chat do piloto bots.* (NOD-391, ADR-135)", 
         // O computador: os dois caminhos pedem o desligamento do bot excluído, depois do commit (a diferença que a ADR-135 fechou).
         expect(efeitosDaRota).toEqual([{ escopo: expect.objectContaining({ tenantId: MARLON.tenantId, pessoaId: MARLON.pessoaId }), efeito: { tipo: "desligar_computador", agenteId: tela.agente.id } }]);
         expect(efeitosDoLote).toEqual([{ tipo: "desligar_computador", agenteId: chat.agente.id }]);
+      } else if (c.id === "bots.editar" || c.id === "bots.restaurar_versao") {
+        // ADA-341: mudar o perfil leva a aparência ao app do Slack do bot, depois do commit, pelos dois caminhos e igual.
+        const semId = (e: EfeitoAposCommit) => (e.tipo === "slack_aparencia" ? { ...e, agenteId: "" } : e);
+        expect(efeitosDaRota.map((x) => x.efeito.tipo)).toEqual(efeitosDoLote.map((e) => e.tipo));
+        expect(efeitosDaRota.map((x) => semId(x.efeito))).toEqual(efeitosDoLote.map(semId));
+        expect(efeitosDaRota.every((x) => x.efeito.tipo === "slack_aparencia" && x.efeito.agenteId === tela.agente.id)).toBe(true);
+        expect(efeitosDoLote.every((e) => e.tipo === "slack_aparencia" && e.agenteId === chat.agente.id)).toBe(true);
       } else {
         expect(efeitosDaRota).toEqual([]);
         expect(efeitosDoLote).toEqual([]);
