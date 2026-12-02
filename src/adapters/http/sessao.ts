@@ -1,5 +1,6 @@
 import type { IncomingMessage } from "node:http";
-import { CABECALHO_ABERTURA, type ModoSessaoDto } from "../../contracts/api.ts";
+import type { ModoSessaoDto } from "../../contracts/api.ts";
+import { CABECALHO_ABERTURA } from "../../contracts/sessao-abertura.ts";
 import { ErroDeDominio } from "../../domain/erro.ts";
 import type { Escopo } from "../../shared/types.ts";
 import type { Rota } from "./roteador.ts";

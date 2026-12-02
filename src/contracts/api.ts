@@ -20,12 +20,6 @@ export type RespostaMutacao = { ok: true; ids: Record<string, string> };
 
 /** Tela de entrada (ADR-030): `google` mostra "Entrar com Google"; `stub` (dev) lista as pessoas. `contas` (NOD-345) só com NOD_CONTAS. */
 export type ModoSessaoDto = ({ modo: "google" } | { modo: "stub"; pessoas: { id: string; nome: string }[] }) & { contas?: { google: boolean; bootstrap: boolean; minhaConta?: boolean; onboardingTexto?: boolean }; onboardingTexto?: true };
-/**
- * NOD-511 (ADR-094, emenda de 2026-12-02): o GET /api/sessao da ABERTURA do app manda este cabeçalho, e só ele renova o
- * prazo do cookie. As outras leituras de /api/sessao (a sonda da rede, a conferência quando o canal cai) podem estar em
- * voo enquanto um login troca o cookie, e uma resposta atrasada com Set-Cookie devolveria o cookie anterior ao aparelho.
- */
-export const CABECALHO_ABERTURA = "x-nod-abertura" as const;
 
 export type AmbienteBancoDto = { regime: "persistente" | "efemero" | "desconhecido"; porta: number | null };
 /** Chave de máquina como a dona a vê na lista (ADR-031): NUNCA traz a chave nem o hash. `papel` (NOD-94): PapelMaquina; ausente = motor. */

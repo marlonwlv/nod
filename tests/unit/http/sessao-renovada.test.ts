@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { listen } from "../../../src/adapters/http/server.ts";
 import { cunharCookie, PERMANENCIA_SESSAO_S } from "../../../src/adapters/http/sessao-cookie.ts";
-import { CABECALHO_ABERTURA } from "../../../src/contracts/api.ts";
+import { CABECALHO_ABERTURA } from "../../../src/contracts/sessao-abertura.ts";
 import type { GuardaSessao } from "../../../src/adapters/http/sessao-revogavel.ts";
 import type { OrigemSessao } from "../../../src/repositories/contas.repo.ts";
 import type { Escopo } from "../../../src/shared/types.ts";

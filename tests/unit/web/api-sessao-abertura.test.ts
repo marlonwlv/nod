@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CABECALHO_ABERTURA } from "../../../src/contracts/api.ts";
+import { CABECALHO_ABERTURA } from "../../../src/contracts/sessao-abertura.ts";
 
 /**
  * NOD-511 (revisão do PR #430): só a leitura da abertura do app pede a renovação do cookie. A sonda da rede e a
