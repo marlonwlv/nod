@@ -512,11 +512,28 @@
 .tk-timeline .tk-narracao-balao > :first-child { margin-top: 0; }
 .tk-timeline .tk-narracao-balao > :last-child { margin-bottom: 0; }
 .tk-timeline .tk-passos { display: flex; flex-direction: column; gap: 2px; margin: 0 0 14px; padding-left: 4px; }
-.tk-timeline .tk-passo { display: flex; align-items: center; gap: 10px; min-height: 28px; min-width: 0; }
-.tk-timeline .tk-passo-ic { display: inline-flex; flex: none; width: 14px; height: 14px; color: var(--chat-tinta-3); }
-.tk-timeline .tk-passo.falhou .tk-passo-ic { color: var(--chat-critico-tinta); }
-.tk-timeline .tk-passo-rot { flex: none; font-size: 14px; line-height: 20px; color: var(--chat-tinta-passo); }
-.tk-timeline .tk-passo-res { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; line-height: 18px; color: var(--chat-tinta-3); }
+/* NOD-515: cada passo é um <details> no padrão da linha de ferramenta do chat principal (.pensar-ferr). NOD-523 (Gil): o
+   ícone de 16, o rótulo em --fs-corpo 500 --ink-3 (--ink-2 no hover; tinta 1 é das falas), o resumo em --fs-corpo-2
+   --ink-3 e a seta › logo depois do rótulo (a linha com a largura do texto), girando 90° ao abrir. O erro: só o "!" e o
+   " · falhou" em --danger. Aberto, o detalhe técnico em mono --ink-3. */
+.tk-timeline .tk-passo { min-width: 0; }
+.tk-timeline .tk-passo-cab { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; min-height: 28px; box-sizing: border-box; position: relative; left: -6px; padding: 0 6px; border-radius: var(--raio-6); list-style: none; cursor: pointer; color: var(--ink-3); }
+.tk-timeline .tk-passo-cab::-webkit-details-marker { display: none; }
+.tk-timeline .tk-passo-cab:hover .tk-passo-rot { color: var(--ink-2); }
+.tk-timeline .tk-passo-cab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.tk-timeline .tk-passo-ic { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--ink-3); }
+.tk-timeline .tk-passo.falhou .tk-passo-ic { color: var(--danger); }
+.tk-timeline .tk-passo-rot { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-corpo); line-height: var(--lh-corpo); font-weight: 500; color: var(--ink-3); }
+.tk-timeline .tk-passo-res { flex: 0 10 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink-3); }
+.tk-timeline .tk-passo-falhou { flex: none; font-size: var(--fs-corpo); line-height: var(--lh-corpo); font-weight: 500; color: var(--danger); }
+.tk-timeline .tk-passo-seta { flex: none; width: 12px; text-align: center; font-size: var(--fs-corpo); color: var(--ink-3); transition: transform var(--dur-lento) ease; }
+.tk-timeline .tk-passo-seta::before { content: "›"; }
+.tk-timeline .tk-passo[open] .tk-passo-seta { transform: rotate(90deg); }
+.tk-timeline .tk-passo-det { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 8px 24px; padding: 6px 0 6px 12px; border-left: 2px solid var(--chat-preenchido); font-size: var(--fs-rotulo); line-height: 18px; color: var(--ink-3); }
+.tk-timeline .tk-passo-det code { font-family: var(--font-mono); font-size: var(--fs-rotulo); }
+.tk-timeline .tk-passo-arg code { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); }
+.tk-timeline .tk-passo-erro { color: var(--danger); }
+@media (prefers-reduced-motion: reduce) { .tk-timeline .tk-passo-seta { transition: none; } }
 .tk-timeline .tk-passos-antes > summary { display: flex; align-items: center; min-height: 28px; padding-left: 24px; font-size: 13px; line-height: 18px; color: var(--chat-tinta-3); cursor: pointer; list-style: none; }
 .tk-timeline .tk-passos-antes > summary::-webkit-details-marker { display: none; }
 .tk-timeline .tk-passos-antes > summary:hover { color: var(--chat-tinta); }

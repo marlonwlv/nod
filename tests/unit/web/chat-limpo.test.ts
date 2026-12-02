@@ -562,7 +562,7 @@ describe("chat limpo com destino (ADR-114, PR 2)", () => {
   const sistema = (id: string, criadoEm: number, texto: string, extra: Partial<Mensagem> = {}): Mensagem => msg(id, criadoEm, { kind: "sistema", texto, ...extra });
   const html = (c: ConversaEstado, e: Estado): string => itens(c, e).map((b) => b.html).join("");
 
-  it("avisos de Atividade somem; o que fica no chat continua; nada de 'N avisos do sistema · ver'", () => {
+  it("avisos de Atividade somem; o que fica no chat continua; nada de 'N avisos do sistema ›'", () => {
     const ms = comDestino([
       daPessoa("p1", t0), doBot("b1", t0 + MIN, "t1"),
       destino(sistema("s1", t0 + 2 * MIN, "Anotei uma preferência: em reais"), "atividade"),
@@ -583,7 +583,7 @@ describe("chat limpo com destino (ADR-114, PR 2)", () => {
   it("aba antiga / servidor sem destino: o desenho de antes, com o recolhimento dos avisos", () => {
     const ms = [daPessoa("p1", t0), sistema("s1", t0 + MIN, "Anotei uma preferência: em reais"), sistema("s2", t0 + 2 * MIN, "aviso 2"), sistema("s3", t0 + 3 * MIN, "aviso 3")];
     const { e, c } = cenario(ms);
-    expect(html(c, e)).toContain("3 avisos do sistema · ver");
+    expect(html(c, e)).toContain('<span class="ds-recolhivel-rotulo">3 avisos do sistema</span>');
   });
 
   it("o anexo não vira linha: sem 'Abriu a tarefa', sem 'terminou · 39 min', e o balão do resultado leva o título da task", () => {

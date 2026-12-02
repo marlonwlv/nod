@@ -68,7 +68,7 @@ describe("NOD-350: os subagentes na tela da task", () => {
 
     e = f(e, "turno.fala", {});
     html = ao(e);
-    expect(html).toMatch(/<div class="tk-passo"><span class="tk-passo-ic"><svg[^]*?<\/svg><\/span><span class="tk-passo-rot">Rodou um comando<\/span><\/div>/);
+    expect(html).toMatch(/<details class="tk-passo" data-tipo="terminal" role="listitem"><summary class="tk-passo-cab"><span class="tk-passo-ic"><svg[^]*?<\/svg><\/span><span class="tk-passo-rot">Rodou um comando<\/span><span class="tk-passo-seta"/);
     expect(html).not.toContain("Rodou um comando…");
     expect(html).toContain('<div class="passo passo-agora p350-cab"><span class="ponto-trabalho c-purple pulso-trab"');
     expect(pulsos(html)).toBe(1);

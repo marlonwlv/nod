@@ -19,7 +19,7 @@ import type { EstadoVivoBot } from "../../src/contracts/estado-vivo.ts";
 import type { ConversaEstado, Estado, FalaPendente, FalaSaindo, TurnoVivo } from "../estado/reducer.ts";
 import type { Cancelamento } from "../lib/cancelar-na-fila.ts";
 import { assinatura } from "../lib/assinatura.ts";
-import { ICONE } from "../lib/icones.ts";
+import { ICONE, resumoRecolhivel } from "../lib/icones.ts";
 import { botao, dataHora, esc, hora, iconeAgente, paragrafos } from "../lib/render.ts";
 import type { EstadoMascote } from "../lib/mascote.ts";
 import { iaDoBotAgora, maquinaDoBot, presencaPorMaquina } from "./maquinas.ts";
@@ -327,7 +327,7 @@ function corpoMensagem(m: Mensagem, estado: Estado): string {
   if (p?.kind === "consentimento") {
     // definido em 2026-09-24 (ADR-044): um consentimento cobre um LOTE; as mensagens anteriores têm uma capacidade só.
     const caps = "capacidades" in p ? p.capacidades : [p.capacidade];
-    return `<div class="msg-consentimento"><b>Acesso permitido · ${esc(p.slug)}</b><div>${caps.length === 1 ? esc(caps[0] ?? "") : `${caps.length} ações`}</div><details data-disclosure="consentimento-${esc(m.id)}"><summary>Ver registro de autorização</summary>${paragrafos(m.texto)}</details></div>`;
+    return `<div class="msg-consentimento"><b>Acesso permitido · ${esc(p.slug)}</b><div>${caps.length === 1 ? esc(caps[0] ?? "") : `${caps.length} ações`}</div><details class="ds-recolhivel" data-disclosure="consentimento-${esc(m.id)}"><summary>${resumoRecolhivel("Ver registro de autorização")}</summary>${paragrafos(m.texto)}</details></div>`;
   }
   if (p?.kind === "rotina_execucao") return `<div class="msg-rotina msg-rotina-${esc(p.desfecho)}">${paragrafos(m.texto)}</div>`;
   if (m.kind === "resultado_aprovacao") return reciboSemDetalhe(m);
@@ -1716,7 +1716,7 @@ function recolherAvisos(linhas: readonly LinhaDaConversa[]): BlocoDaTimeline[] {
     while (linhas[fim]?.sistema) fim++;
     if (fim - i >= AVISOS_PARA_RECOLHER) {
       const id = linhas[i]?.id ?? "";
-      saida.push({ chave: `avisos-${id}`, html: `<details class="avisos-sistema" data-disclosure="avisos-${esc(id)}"><summary>${fim - i} avisos do sistema · ver</summary>${linhas.slice(i, fim).map((l) => l.html).join("")}</details>`, tempo: tempoDoBloco(id, tempoDasLinhas(linhas.slice(i, fim))) });
+      saida.push({ chave: `avisos-${id}`, html: `<details class="avisos-sistema ds-recolhivel ds-recolhivel-centro" data-disclosure="avisos-${esc(id)}"><summary>${resumoRecolhivel(`${fim - i} avisos do sistema`)}</summary>${linhas.slice(i, fim).map((l) => l.html).join("")}</details>`, tempo: tempoDoBloco(id, tempoDasLinhas(linhas.slice(i, fim))) });
       i = fim;
     } else if (fim > i) {
       saida.push(...linhas.slice(i, fim).map(blocoDaLinha));

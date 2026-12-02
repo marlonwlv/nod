@@ -254,7 +254,7 @@ import { fraseDaContagemNoAviso, fraseDoAviso } from "./lib/frase-leitura.ts";
 import { frotaAoSoltar, ordemAoSoltar, velocidadeAutoRolagem, type Destino } from "./lib/arrastar.ts";
 import { bordasDaLista, rolagemDaBarra, type Faixa } from "./lib/rolagem-barra.ts";
 import { comandoNoTexto, recentesDaConversa } from "./lib/barra.ts";
-import { ajustarAltura, arquivosDaColagem, criarBarra, escolherMencao, htmlSugestoes, sugestoesDaMencao, teclaDoCampo, type ContextoDaBarra } from "./lib/composer.ts";
+import { ajustarAltura, arquivosDaColagem, criarBarra, escolherMencao, htmlSugestoes, sincronizarSugestoes, sugestoesDaMencao, teclaDoCampo, type ContextoDaBarra } from "./lib/composer.ts";
 import type { ComandosDto } from "../src/contracts/comandos.ts";
 import { destinoDoEnvio, ehAjudaDoComputador, enviarPeloComposer, idsDaResposta, modoDoComposer, type ResultadoEnvio, opcoesDaPergunta, proximaDoComposer, textoDaLetra } from "./lib/perguntas.ts";
 import { pedidosQueEsperam } from "./lib/pedidos-que-esperam.ts";
@@ -3987,7 +3987,9 @@ function renderPrincipal(): void {
       sincronizarAbas(t.id);
       // O bot vem da tarefa ou, enquanto ela carrega (recém-criada, recarregada), da aba guardada.
       const botDaAba = trabalhoPorId(estado, t.id)?.agenteId ?? abasDeTarefa.find((a) => a.id === t.id)?.agenteId;
-      cabecalho = renderTopoTrabalho(estado, t.id, botDaAba ? fileiraDeAbas(botDaAba, t.id) : undefined);
+      // NOD-515 (paridade com a conversa): o botão do navegador do bot no fim da fileira, como na conversa dele.
+      const cantoDaTarefa = botDaAba && !navegadorNaTela.abaAberta(botDaAba) ? cantoDoNavegador(botDaAba) : "";
+      cabecalho = renderTopoTrabalho(estado, t.id, botDaAba ? (fim) => fileiraDeAbas(botDaAba, t.id)(fim + cantoDaTarefa) : undefined);
       comAbas = !!botDaAba;
       // Por blocos como a conversa (definido em 2026-10-08, revisão W1, ADR-061): o texto ao vivo só mexe na parte ao vivo.
       partes = partesDaTask(t.id);
@@ -3998,7 +4000,8 @@ function renderPrincipal(): void {
       // as saídas da parada) o atualizarCampoDaTarefa troca sem regravar o campo.
       {
         const botDaTarefa = botDaAba ? botGerido(botDaAba) : undefined;
-        composer = { chave: `trabalho:${t.id}`, html: htmlComposer(campoDaTela(t.id).placeholder, [], { seletor: true, anexos: aceitaDo(botDaTarefa?.harness), bot: botDaTarefa?.nome, tarefa: t.id }) };
+        // NOD-515: as menções @ dos outros bots da pessoa, como no campo da conversa.
+        composer = { chave: `trabalho:${t.id}`, html: htmlComposer(campoDaTela(t.id).placeholder, colegasDaTarefa(botDaAba), { seletor: true, anexos: aceitaDo(botDaTarefa?.harness), bot: botDaTarefa?.nome, tarefa: t.id }) };
       }
       break;
     }
@@ -4053,7 +4056,10 @@ function renderPrincipal(): void {
   document.querySelector(".app")?.classList.toggle("detalhes-ocultos", painelOculto());
   const donoDaTela = t.tipo === "conversa" && botGerido(t.agenteId)?.ownerId === estado.sessao?.pessoaId;
   definirTelaDoBot(donoDaTela ? api : null, donoDaTela && t.tipo === "conversa" ? t.agenteId : null);
-  navegadorNaTela.sincronizar({ agenteId: donoDaTela && t.tipo === "conversa" ? t.agenteId : null, navegadores: estado.navegadores });
+  // NOD-515: na tarefa, o navegador é o do bot dela (o botão do canto, o painel e o cartão "Abrir o navegador" valem ali).
+  const botDaTarefaNaTela = t.tipo === "trabalho" ? trabalhoPorId(estado, t.id)?.agenteId ?? abasDeTarefa.find((a) => a.id === t.id)?.agenteId : undefined;
+  const navegadorDaTela = donoDaTela && t.tipo === "conversa" ? t.agenteId : botDaTarefaNaTela && botGerido(botDaTarefaNaTela)?.ownerId === estado.sessao?.pessoaId ? botDaTarefaNaTela : null;
+  navegadorNaTela.sincronizar({ agenteId: navegadorDaTela, navegadores: estado.navegadores });
   // ADR-094: um cabeçalho só. No celular o ☰ da gaveta de bots entra no próprio cabeçalho da tela; tela sem cabeçalho
   // ganha uma faixa só com ele (`so-menu`, que no computador não aparece).
   // NOD-42: a busca é da tela em que abriu (fecha ANTES do render: o "buscando" sai do cabeçalho junto). Aberta, o
@@ -4479,6 +4485,13 @@ function atualizarCampoDaTarefa(): void {
   const comObjetivo = !!(estado.trabalhoDetalhe[t.id]?.trabalho ?? trabalhoPorId(estado, t.id))?.tarefa;
   regiao("composer-pergunta", c.saida ? htmlSaidaDaParada(t.id, comObjetivo) : "");
   document.querySelector("#composer .composer .box")?.classList.toggle("tk-precisa-campo", c.precisa);
+  // QA do PR 435: a frota que chega depois do campo desenhado (a tarefa reaberta pelo recarregar) entra na menção @.
+  sincronizarSugestoes(ta, colegasDaTarefa(trabalhoPorId(estado, t.id)?.agenteId ?? abasDeTarefa.find((a) => a.id === t.id)?.agenteId));
+}
+
+/** NOD-515: os nomes da menção @ no campo da tarefa — os outros bots confirmados da pessoa, como no campo da conversa. */
+function colegasDaTarefa(botDaTarefa: string | undefined): string[] {
+  return (estado.frota?.agentes ?? []).filter((a) => a.id !== botDaTarefa && a.ownerId === estado.sessao?.pessoaId && a.confirmado).map((a) => a.nome);
 }
 
 /**
@@ -6499,9 +6512,11 @@ function botDoChip(el: HTMLElement): string | undefined {
   const t = estado.tela;
   const conversaId = t.tipo === "conversa" ? t.conversaId : undefined;
   const mensagemId = el.closest<HTMLElement>("[data-mensagem]")?.dataset.mensagem;
-  const m = conversaId && mensagemId ? estado.conversas[conversaId]?.mensagens.find((x) => x.id === mensagemId) : undefined;
+  // NOD-515: na tarefa, a mensagem mora no detalhe dela e o bot é o da tarefa (o chip nod-computador: não fazia nada ali).
+  const lista = conversaId ? estado.conversas[conversaId]?.mensagens : t.tipo === "trabalho" ? estado.trabalhoDetalhe[t.id]?.mensagens : undefined;
+  const m = mensagemId ? lista?.find((x) => x.id === mensagemId) : undefined;
   if (m?.autoria.autor_tipo === "agente") return m.autoria.autor_id;
-  return t.tipo === "conversa" ? t.agenteId : undefined;
+  return t.tipo === "conversa" ? t.agenteId : t.tipo === "trabalho" ? trabalhoPorId(estado, t.id)?.agenteId : undefined;
 }
 
 /** D · Computador do bot: abre o painel de detalhes do bot (só abre; se já está à vista, fica), pelo mesmo `alternar-detalhes`. */

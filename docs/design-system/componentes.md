@@ -49,6 +49,7 @@ atuais e a linha nas tabelas abaixo.
 | `abrirHandoffNoReact`, `abrirLuzNoReact`, `abrirPareamentoNoReact`, `avisarTermosNoReact`, `criarPaletaNoReact`, `abrirMenuModoNoReact`, `abrirMenuIaNoReact` | `web/react/dialogos/*.tsx` | A versão React de cada diálogo e menu específico (ADR-179 item 4). |
 | `htmlFormasDoDialogo` / `htmlCoresDoDialogo` | `web/telas/criar-bot.ts` (tela 09 do Paper) | Seletor de forma e de cor do bot. |
 | `ICONE` | `web/lib/icones.ts` | Ícones de traço de menus, gaveta e Configurações. |
+| `.ds-recolhivel` / `resumoRecolhivel` | `web/ds.css`, `web/lib/icones.ts` (02/12/2026, padrão do Gil) | Linha recolhível (`<details>`) na conversa: rótulo `--ink-3` e a `.pensar-seta` "›" da linha de ferramenta, que gira 90° ao abrir; nunca o ▸ nativo nem "· ver". `.ds-recolhivel-ferr` (14 px, peso 500, ícone de 16 na frente) ao lado da linha de ferramenta, como os pedidos vencidos; `.ds-recolhivel-centro` para linha centrada. |
 | `.ds-titulo-*`, `.ds-corpo*`, `.ds-rotulo`, `.ds-legenda`, `.ds-shimmer`, `.ds-esqueleto`, `.ds-kbd` | `web/ds.css` | Tipografia da escala, carregando e atalhos. |
 | Tokens (`--base`, `--ink-*`, `--borda-*`, `--fs-*`, `--raio-*`, `--sombra-*`, `--dur-*`, `--font-*`) | `web/tokens.css` | Toda cor, fonte, raio, sombra e duração. Nada literal num componente. |
 

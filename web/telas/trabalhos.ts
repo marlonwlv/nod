@@ -3,6 +3,9 @@ import type { TrabalhoDto } from "../../src/contracts/trabalho.ts";
 import type { Estado, Tela } from "../estado/reducer.ts";
 import { linhaAtual, type AtividadeTurno, type SubagenteNaTela, type SubagentesDoTurno } from "../lib/atividade.ts";
 import { ICONE } from "../lib/icones.ts";
+import { motivoDoPedidoDeTela } from "../lib/computador.ts";
+import { pedidoDoNavegadorNaFala } from "../lib/navegador-cartoes.ts";
+import { estadoDaPergunta } from "../lib/perguntas.ts";
 import { botao, esc, hora, iconeAgente } from "../lib/render.ts";
 import { duracaoCurta } from "../lib/relogio.ts";
 import { textoFormatado } from "../lib/texto-formatado.ts";
@@ -11,7 +14,7 @@ import { chipDaFalaNaFrente, renderMensagem, type BlocoDaTimeline } from "./conv
 import { outraMaquinaDestaVez } from "../lib/rodar-desta-vez.ts";
 import { horariosDaRotina } from "./linhas-do-chat.ts";
 import { custoDaFrente } from "./modo-dev.ts";
-import { cartaoPrecisaDeVoce, conversaDaTarefa, falaDoPedido, htmlEntrega, htmlNarracao, htmlObjetivoDaTarefa, htmlPassos, htmlPedido, itensDaVolta, itensDosPassos, linhaDoAgora, linhaDoFim, perguntaAberta } from "./tarefa-detalhada.ts";
+import { cartaoPrecisaDeVoce, conversaDaTarefa, falaDoPedido, htmlEntrega, htmlNarracao, htmlObjetivoDaTarefa, htmlPassos, htmlPedido, itensDaVolta, linhaDoAgora, linhaDoFim, perguntaAberta } from "./tarefa-detalhada.ts";
 
 /**
  * As telas dos trabalhos (ADR-083, épico #188; protótipo "Chat limpo", pranchas K1–K9 e M1–M3): a faixa de Trabalhos em
@@ -348,12 +351,24 @@ export function blocosDoHistoricoDaTask(estado: Estado, id: string): BlocoDaTime
   const pedido = d.pedidoDoBot ? htmlPedido(d.pedidoDoBot, bot) : daPessoa ? htmlPedido(daPessoa.texto, "você") : "";
   const aberta = perguntaAberta(t, d.mensagens);
   const mensagens = [...d.mensagens].sort((a, b) => a.criadoEm - b.criadoEm).filter((m) => m.id !== daPessoa?.id);
-  const itens = conversaDaTarefa(mensagens, d.passos ?? [], t.turnoVivoId);
+  const itens = conversaDaTarefa(mensagens, d.passos ?? []);
   const blocos = itens.map((i): BlocoDaTimeline => i.tipo === "passos"
     ? { chave: `passos:${i.passos[0]!.seq}`, html: htmlPassos(i.passos) }
     : i.tipo === "narracao" ? { chave: i.chave, html: htmlNarracao(i.texto, i.chave) }
-    : { chave: i.m.id, html: aberta?.m.id === i.m.id ? cartaoPrecisaDeVoce(i.m, bot, aberta.decisaoId, aberta.opcoes) : renderMensagem(i.m, estado, false, chip(i.m.id)) });
+    : { chave: i.m.id, html: aberta?.m.id === i.m.id && !cartaoProprioAberto(i.m, aberta.decisaoId, estado) ? cartaoPrecisaDeVoce(i.m, bot, aberta.decisaoId, aberta.opcoes) : renderMensagem(i.m, estado, false, chip(i.m.id)) });
   return [{ chave: "abertura", html: abertura }, ...(pedido ? [{ chave: "pedido", html: pedido }] : []), ...blocos];
+}
+
+/**
+ * NOD-515 (paridade com a conversa): o pedido do navegador (login, código, ajuda) e o da tela do computador têm cartão
+ * próprio na renderMensagem ("Abrir o navegador", "Abrir computador"); trocá-los pelo "precisa de você" genérico tirava
+ * da tarefa o botão que resolve o pedido. Revisão do PR 435 (2026-12-02): só quando o cartão próprio vai sair ABERTO — ele
+ * lê a pergunta pela Sua Vez e pela conversa do bot; sem elas (a Sua Vez ainda relendo ou com falha) diria "Pedido do
+ * navegador fechado" / "A tela voltou para o bot" com a tarefa esperando a pessoa, e nada para clicar.
+ */
+function cartaoProprioAberto(m: Mensagem, decisaoId: string, estado: Estado): boolean {
+  if (motivoDoPedidoDeTela(m.texto) === null && pedidoDoNavegadorNaFala(m.texto) === null) return false;
+  return estadoDaPergunta(estado, estado.conversas[m.conversaId]?.mensagens ?? [], decisaoId).tipo === "aberta";
 }
 
 /**
@@ -436,12 +451,13 @@ export function blocosAoVivoDaTask(estado: Estado, id: string): BlocoDaTimeline[
   // nem "Começando…" quando todos voltaram e o bot ainda não recomeçou.
   const soEles = !!a?.subagentes && !principalAtivo(a);
   const mascote = bot ? iconeAgente(bot, "sm", "trabalhando") : "";
-  // Os passos já gravados do turno que roda (a volta anterior, ou o começo desta para quem abriu a tela no meio) e a volta
-  // de agora pelos frames, na ordem, sem repetir a chamada que os dois têm.
+  // NOD-515: os passos já gravados do turno que roda estão no histórico, na hora deles (conversaDaTarefa); aqui fica só a
+  // volta de agora pelos frames, sem repetir a chamada que os dois têm. Assim o recado da pessoa nunca fica acima de um
+  // passo que aconteceu antes dele.
   const gravados = t.turnoVivoId ? (d?.passos ?? []).filter((p) => p.turnoId === t.turnoVivoId) : [];
   const ids = new Set(gravados.map((p) => p.acaoId).filter((x): x is string => x !== null));
   const daVolta = a ? itensDaVolta(a, ids) : [];
-  const feitos = [...itensDosPassos(gravados, d?.mensagens ?? []), ...daVolta]
+  const feitos = daVolta
     .map((i, n) => (i.tipo === "passos" ? htmlPassos(i.passos) : i.tipo === "narracao" ? htmlNarracao(i.texto, `volta:${t.id}:${n}`) : "")).join("");
   const rodando = a?.acoes.filter((x) => x.estado === "rodando" && !x.frentes).at(-1);
   // O texto do "agora" no presente ("Rodando um comando"), do frame; sem ele (app antigo), a narração ou a última ferramenta.

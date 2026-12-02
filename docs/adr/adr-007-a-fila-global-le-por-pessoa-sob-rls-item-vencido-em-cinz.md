@@ -52,3 +52,9 @@ Este ADR já se chamava 'lê por PESSOA' — estava certo por antecipação e a 
 - Na CONVERSA, a proposta cuja decisão venceu (`comDecisaoVencida`: mudança e exclusão de rotina, acesso e credencial) não vai mais para o `<details>` "N pedidos vencidos · ver": encolhe numa linha no lugar do card (critério 7 da NOD-399, protótipo v2) — "Excluir uma rotina de Ada · expirou sem resposta, nada mudou · Reabrir · Dispensar". Uma vez só: a proposta que já tem recibo de decidida não volta como linha.
 - Continua valendo "recolher não é suprimir": a linha tem o Reabrir e o Dispensar (que recusa a proposta junto, como no refinamento de 2026-09-24). Os outros vencidos (pergunta, falta de dado, aprovação, retomar) seguem no `<details>` e em "Limpar vencidos". "Sua vez" não muda.
 - Gatilho de reversão: se a conversa voltar a acumular linhas "expirado" no fim (o caso da Nina, cinco cartões fixos), as linhas entram no "Limpar vencidos (N)" ou voltam para o `<details>` a partir de duas.
+
+## Emenda (2026-12-02 — a linha recolhível do chat é a .ds-recolhivel do design system)
+
+- O "N pedidos vencidos · ver" e o "N avisos do sistema · ver" deixam de ter o ▸ nativo e o "· ver": são a `.ds-recolhivel` (`web/ds.css`), no padrão da linha de ferramenta "Rodou um comando ›" (a seta `›` depois do texto, que gira 90° ao abrir). Os vencidos levam o relógio de 16 px na frente (`.ds-recolhivel-ferr`, 14 px, peso 500); a versão anterior do artefato e o registro de autorização usam a mesma linha.
+- "Limpar vencidos (N)" (a partir de 2) é ghost (texto `--ink-3`, 13 px, sem borda), continua fora do `<summary>` e só aparece com a lista aberta (`:has(> details[open])`). O que não muda: nada some, o Reabrir e o Dispensar ficam dentro, e aberto fica aberto quando a conversa redesenha (`data-disclosure`).
+

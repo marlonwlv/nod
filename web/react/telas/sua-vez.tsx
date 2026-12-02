@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { Estado } from "../../estado/reducer.ts";
 import { contarFios } from "../../lib/perguntas.ts";
 import { foraDoArDesde, nadaEsperando } from "../../lib/relogio.ts";
-import { dispensavel, renderComIguais, renderItem } from "../../telas/sua-vez.ts";
+import { dispensavel, renderComIguais, renderItem, resumoDosVencidos } from "../../telas/sua-vez.ts";
 import { useFocoQueNaoCai } from "../use-foco-que-nao-cai.ts";
 import { criarConversor, type ConversorDeHtml } from "../html/html-em-react.tsx";
 import type { Loja } from "../loja.ts";
@@ -45,8 +45,9 @@ export function TelaSuaVez({ loja, acoes }: { loja: Loja<Estado>; acoes: AcoesDe
       </ul>
       {vencidos.length > 0 && (
         <div className="dec-vencidos">
-          <details className="dec-vencidos-lista" data-disclosure="vencidos-sua-vez">
-            <summary>{vencidos.length === 1 ? "1 pedido vencido" : `${vencidos.length} pedidos vencidos`} · ver</summary>
+          <details className="ds-recolhivel ds-recolhivel-ferr dec-vencidos-lista" data-disclosure="vencidos-sua-vez">
+            {/* O miolo é o mesmo HTML da tela por string (o relógio e a seta do DS; só número no rótulo, nada da pessoa). */}
+            <summary dangerouslySetInnerHTML={{ __html: resumoDosVencidos(vencidos.length) }} />
             <ul className="lista">{html(vencidos.map((i) => renderItem(i, estado, false)).join(""))}</ul>
           </details>
           {ids.length > 1 && <button type="button" className="bt sm dec-limpar" data-ids={ids.join(",")} onClick={() => acoes.limparVencidos(ids)}>{`Limpar vencidos (${ids.length})`}</button>}
