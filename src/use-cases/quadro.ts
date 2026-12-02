@@ -35,7 +35,7 @@ import { avisarNoLote } from "./avisos-quadro.ts";
 import { esperaPessoa } from "../domain/avisos-quadro.ts";
 import { eventoTrabalhoMudou, sincronizarDasDecisoes, sincronizarTrabalho } from "./trabalhos.ts";
 import { motivosDaFila } from "./fila-da-tarefa.ts";
-import { pastaDoTrabalho, tituloDoTrabalho } from "../domain/trabalho.ts";
+import { nomeDoTrabalho, pastaDoTrabalho } from "../domain/trabalho.ts";
 import { pastaDoBot } from "../domain/nativas.ts";
 import type { Trabalho } from "../contracts/trabalho.ts";
 import { fecharPedidosDeDone, gravarLinhaDaTarefa, pedirODone, responderPelaDecisao, textoDaLinha } from "./tarefa-casa.ts";
@@ -558,7 +558,9 @@ export type TarefaDoTurno = Pick<TarefaQuadro, "id" | "titulo">;
 async function trabalhoDaTarefa(deps: Deps, agente: Agente, conversaId: string, tarefa: TarefaDoTurno): Promise<{ trabalho: Trabalho; events: RuntimeEvent[] }> {
   const existente = await deps.repos.trabalhos.daTarefa(agente.id, tarefa.id, { travar: true });
   if (existente) return { trabalho: existente, events: [] };
-  const titulo = tituloDoTrabalho(tarefa.titulo);
+  // revisto em 2026-12-02 (nomes das tarefas): o card longo ("Épico 1: … (e depois do Teams)") dá um trabalho de nome curto;
+  // o título do card não muda.
+  const titulo = nomeDoTrabalho(tarefa.titulo);
   const id = randomUUID();
   const criado = await deps.repos.trabalhos.criar({ id, agenteId: agente.id, conversaId, titulo, origem: "quadro", tarefaId: tarefa.id, forma: "task", pasta: pastaDoTrabalho(pastaDoBot(agente.nome), titulo, id) });
   if (criado) return { trabalho: criado, events: [eventoTrabalhoMudou(deps, criado)] };

@@ -306,7 +306,7 @@ async function decidirGerirQuadro(deps: Deps, input: EntradaGerirQuadro, modo: M
     const soExcluir = ops.every((o) => o.tipo === "mudar_tarefa" && o.excluir === true && Object.keys(o).every((k) => k === "tipo" || k === "tarefa" || k === "excluir" || k === "pela_fala" || k === "mensagem_id"));
     if (!soExcluir) return recusa("entrada_invalida", "excluir vai numa chamada só com passos {tipo: \"mudar_tarefa\", tarefa, excluir: true} (vira o cartão de confirmação com a lista); o resto vai em outra chamada");
     const refs = ops.map((o) => (o as { tarefa: string }).tarefa);
-    const falasDoTurno = limpo ? [] : await deps.repos.mensagens.falasDaPessoaNoTurno(turno.id, turno.conversaId);
+    const falasDoTurno = limpo ? [] : await deps.repos.mensagens.falasDaPessoaNoTurno(turno.id, turno.conversaId, input.agenteId);
     // Sem fala da pessoa no turno (ele não nasceu da mensagem dela) e com algo de fora: a recusa de sempre do limite.
     if (!limpo && falasDoTurno.length === 0) return recusa("entrada_invalida", recusaDoLimite("excluir tarefa (para fechar uma duplicada, mude o status para cancelado, com o motivo)"));
     const autorizacao = limpo ? { tipo: "limpo" as const } : { tipo: "fala" as const, falas: falasDoTurno, falasDaConversa: await falasDaConversa() };
@@ -451,7 +451,7 @@ async function decidirGerirQuadro(deps: Deps, input: EntradaGerirQuadro, modo: M
     // NOD-430: controle total só a pedido da pessoa, na conversa e num turno limpo; senão o limite normal.
     limite: naConversa(turno) && pedidoDela ? "total" : "normal",
     // ADA-15: as falas da pessoa neste turno (a que o abriu e as que entraram nele), já filtradas no repositório.
-    ...(comFala || trabalhoPelaFala ? { falas: await deps.repos.mensagens.falasDaPessoaNoTurno(turno.id, turno.conversaId) } : {}),
+    ...(comFala || trabalhoPelaFala ? { falas: await deps.repos.mensagens.falasDaPessoaNoTurno(turno.id, turno.conversaId, input.agenteId) } : {}),
     // NOD-516: as falas recentes da conversa, para o alvo pelo contexto (só sem conteúdo de fora além do próprio quadro).
     ...((comFala || trabalhoPelaFala) && contextoVale ? { falasDaConversa: await falasDaConversa() } : {}),
     ...(trabalhoPelaFala ? { trabalhoPelaFala: true } : {}),

@@ -124,6 +124,16 @@
 /* Agrupamento: 4 px dentro do grupo, 16 px entre remetentes ou depois de um cartão; o canto do lado do remetente vira 6. */
 .timeline .message[data-grupo] { margin-top: 4px; }
 .timeline .message[data-group-start] { margin-top: 16px; }
+/* 02/12/2026 (pedido do Marlon: o cartão de login do navegador colado no cartão de baixo): a fala que é um cartão (o pedido
+   do navegador, a pergunta, a ajuda do computador) não entra no agrupamento dos balões e ficava com 0 px, a 4 px do balão
+   de cima. O cartão quebra o grupo: o respiro de uma fala. */
+.timeline .message.pergunta { margin-top: 16px; }
+/* A linha da proposta que venceu sem resposta ("Guardar a chave do Orgo · expirou sem resposta…", no fim da conversa)
+   subia 4 px (a margem do .cp-linha é a de quem vem logo abaixo de um balão) e encostava no cartão de cima. No fim da
+   conversa ela vem depois de qualquer coisa: o respiro de uma fala, e quem vem depois traz o seu. */
+.timeline .bloco > .cp-linha.cp-expirado[data-proposta] { margin: 16px 0 0 var(--cp-recuo); }
+/* A linha do navegador do bot ("Navegador do Nod · no seu Mac · Ver") logo depois: o mesmo respiro (tinha 8 px). */
+.timeline .nv-linha { margin: 16px 0 8px; }
 .timeline .message.bot[data-grupo="primeiro"] .bubble { border-radius: 18px 18px 18px 6px; }
 .timeline .message.bot[data-grupo="meio"] .bubble { border-radius: 6px 18px 18px 6px; }
 .timeline .message.bot[data-grupo="ultimo"] .bubble { border-radius: 6px 18px 18px 18px; }
@@ -598,10 +608,15 @@
 .tela-tarefas .tf-cab { display: flex; align-items: center; gap: 16px; }
 .tela-tarefas .tf-cab h1 { flex: none; margin: 0; font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
 .tela-tarefas .tf-espaco { flex: 1 1 0; }
-.tela-tarefas .tf-vista { display: flex; padding: 2px; border-radius: 8px; background: var(--chat-preenchido); }
-.tela-tarefas .tf-vista-op { padding: 4px 12px; border-radius: 6px; font-size: 13px; line-height: 18px; color: var(--chat-tinta-2); white-space: nowrap; }
-.tela-tarefas .tf-vista-op[aria-pressed="true"] { background: var(--chat-superficie); box-shadow: 0 0 0 0.5px var(--chat-aba-contorno); color: var(--chat-tinta); font-weight: 500; }
-.tela-tarefas .tf-vista-op:not([aria-pressed="true"]):hover { color: var(--chat-tinta); }
+/* XUM (02/12/2026): a vista é o switch "Agrupar por bot" do design system (.lc-switch, web/configuracoes.css); desligado
+   é a Por estado, o padrão. Revisão do Gil: o rótulo (corpo 2, tinta 2) é o <label> do switch e o nomeia
+   (aria-labelledby); o conjunto fica à direita, depois do espaço, a 12 px do "+ Nova tarefa". */
+.tela-tarefas .tf-vista { flex: none; display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink-2); white-space: nowrap; cursor: pointer; user-select: none; }
+.tela-tarefas .tf-vista + .tf-nova { margin-left: -4px; }
+/* O reset dos botões da tela (background: none) apagava o trilho do switch desligado: o switch volta a ser o do DS. */
+.tela-tarefas .tf-vista .lc-switch { background: var(--line-strong); border-radius: var(--raio-10); }
+.tela-tarefas .tf-vista .lc-switch[aria-checked="true"] { background: var(--action); }
+.tela-tarefas .tf-vista .lc-switch:focus-visible { border-radius: var(--raio-10); outline-offset: 3px; }
 .tela-tarefas .tf-nova { flex: none; padding: 8px 14px; border-radius: 999px; background: var(--chat-tinta); color: var(--chat-superficie); font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap; }
 .tela-tarefas .tf-nova:hover { background: color-mix(in srgb, var(--chat-tinta) 85%, transparent); }
 .tela-tarefas .tf-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 12px; }
@@ -673,6 +688,7 @@
 @media (max-width: 760px) {
   .tela-tarefas { padding: 20px 16px 24px; }
   .tela-tarefas .tf-cab { gap: 12px; }
+  .tela-tarefas .tf-vista + .tf-nova { margin-left: 0; }
   .tela-tarefas .tf-contas, .tela-tarefas .tf-origem { display: none; }
   .tela-tarefas .tf-nome { width: auto; max-width: 30%; }
   .tela-tarefas .tf-quem { width: auto; max-width: 30%; }
