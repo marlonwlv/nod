@@ -219,6 +219,9 @@ describe("no main (Paper 4e: o clique numa tarefa abre a tarefa em tela cheia)",
     const bloco = css.slice(css.indexOf(".timeline-wrap:has(> .tela-tarefas)"));
     expect(bloco).toContain(".tela-tarefas .tf-cab h1 { flex: none; margin: 0; font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }");
     expect(bloco).toContain(".tela-tarefas .tf-chip[aria-pressed=\"true\"] { background: var(--chat-tinta); color: var(--chat-superficie); }");
+    // XUM-20: o reset dos botões da tela (background: none) não apaga o trilho do switch Por bot desligado.
+    expect(bloco).toContain(".tela-tarefas .tf-vista .lc-switch { background: var(--line-strong); border-radius: var(--raio-10); }");
+    expect(bloco).toContain('.tela-tarefas .tf-vista .lc-switch[aria-checked="true"] { background: var(--action); }');
     expect(bloco).toContain(".tela-tarefas .tf-tarefa[data-grupo=\"precisa\"] { margin-bottom: 4px; border-bottom: 0; border-radius: 10px; background: var(--chat-precisa-fundo); }");
     expect(bloco).toMatch(/@media \(max-width: 760px\) \{\n {2}\.tela-tarefas \{ padding: 20px 16px 24px; \}/);
   });
