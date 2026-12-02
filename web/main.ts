@@ -216,7 +216,7 @@ import { faixaDeConectores, faixaDoUso, provedoresDoMenu, type AvisoDoUso, type 
 import { renderConectores } from "./telas/conectores.ts";
 import { umEnvioPorVez } from "./lib/envio-unico.ts";
 import { appsQueFaltam } from "./telas/rotina-precisa.ts";
-import { criarConexoes } from "./lib/conexao.ts";
+import { criarConexoes, precisaConfigurarComposio } from "./lib/conexao.ts";
 import type { Proposta } from "../src/contracts/conversa.ts";
 import { criarProgressoNaTela } from "./telas/progresso-na-fala.ts";
 import { blocosAoVivo, blocosDoHistorico, botaoDoPainel, pensarFechado, botoesDoCampo, htmlComposer, pararNoCampoDaTela, renderCabecalhoConversa, renderTimeline, rotuloDoParar, tituloDoParar, tomarTrocaDoIndicador, type BlocoDaTimeline } from "./telas/conversa.ts";
@@ -2036,7 +2036,7 @@ function desenharModalDoMarketplace(): void {
     api: () => api,
     // Sem a chave do Composio, o "Conectar" de sempre leva à tela avançada: o modal sai da frente antes.
     iniciarConexao: (slug, rotulo) => {
-      if (!estado.composioConfigurado && slug !== "github") fecharModalDoMarketplace();
+      if (precisaConfigurarComposio(slug, estado.composioConfigurado)) fecharModalDoMarketplace();
       if (rotulo) rotulosDeConta.set(slug, rotulo);
       iniciarConexao(slug);
     },
@@ -5693,8 +5693,8 @@ const conexoes = criarConexoes({
 /** Chamado DENTRO do clique (a janela de login só abre sem bloqueio no gesto da pessoa). `depois` morre com a tentativa. */
 function iniciarConexao(slug: string, depois: (() => Promise<void>) | null = null): void {
   if (!slug) return;
-  // O GitHub não depende do Composio (ADR-048): o servidor tenta o gh desta máquina e o token antes.
-  if (!estado.composioConfigurado && slug !== "github") {
+  // GitHub e Paper têm login nativo; o servidor decide como conectar.
+  if (precisaConfigurarComposio(slug, estado.composioConfigurado)) {
     abrirMarketplace(true);
     dispatch({ tipo: "aviso-conexao", texto: "Para conectar apps, adicione a chave do Composio do time abaixo." });
     return;

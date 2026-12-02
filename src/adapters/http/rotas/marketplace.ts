@@ -309,7 +309,7 @@ export function rotasMarketplace(op: OpcoesRotasMarketplace): Rota[] {
      */
     { metodo: "POST", acao: "apps.conectar_com_chave", padrao: /^\/marketplace\/(?<slug>[a-z0-9-]+)\/conectar-com-chave$/, async handler(ctx) {
       const app = acharApp(ctx.params.slug ?? "");
-      if (app.slug === SLUG_GITHUB) throw new ErroDeDominio("entrada_invalida");
+      if (app.slug === SLUG_GITHUB || app.slug === "paper") throw new ErroDeDominio("entrada_invalida");
       const body = await ctx.corpo() as { campos?: unknown } | null;
       const cifrada = await op.dentro(ctx.escopo, (d) => d.repos.composio.chave());
       if (!cifrada) throw new ErroDeDominio("integracao_nao_configurada");

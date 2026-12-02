@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConexaoApp } from "../../../web/estado/reducer.ts";
-import { criarConexoes, ERROS_SEGUIDOS_MAX, FALHA_APP, FALHA_COMPOSIO, FALHA_JANELA_FECHADA, FALHA_PRAZO, FALHA_SERVIDOR, INTERVALO_MS, PRAZO_MS, type DepsConexao, type JanelaLogin } from "../../../web/lib/conexao.ts";
+import { precisaConfigurarComposio, criarConexoes, ERROS_SEGUIDOS_MAX, FALHA_APP, FALHA_COMPOSIO, FALHA_JANELA_FECHADA, FALHA_PRAZO, FALHA_SERVIDOR, INTERVALO_MS, PRAZO_MS, type DepsConexao, type JanelaLogin } from "../../../web/lib/conexao.ts";
 
 /** Relógio falso: `esperar` avança o tempo na hora, sem timer de verdade. */
 function montar(p: { verificacoes: (boolean | "falhou" | "falhou_composio" | "erro")[]; url?: string; conectadoDireto?: boolean; janela?: JanelaLogin | null; conectarFalha?: boolean; conectar?: DepsConexao["conectar"]; abrirNoNavegador?: (url: string) => void }) {
@@ -360,4 +360,11 @@ describe("falha atribuída ao Composio (NOD-212)", () => {
     expect([m.conectou(), m.abriu()]).toEqual([2, 2]);
     expect(m.conectados).toEqual(["slack"]);
   });
+});
+
+
+it("Paper e suas contas não exigem Composio; apps do provedor continuam exigindo", () => {
+  for (const slug of ["paper", "paper--trabalho", "github"]) expect(precisaConfigurarComposio(slug, false)).toBe(false);
+  for (const slug of ["paperform", "paper--", "slack"]) expect(precisaConfigurarComposio(slug, false)).toBe(true);
+  expect(precisaConfigurarComposio("slack", true)).toBe(false);
 });

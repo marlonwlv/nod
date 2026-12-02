@@ -1,5 +1,10 @@
 import type { ConexaoApp } from "../estado/reducer.ts";
 
+/** O login nativo de GitHub e Paper não pede chave de outro provedor. */
+export function precisaConfigurarComposio(slug: string, configurado: boolean): boolean {
+  return !configurado && slug !== "github" && slug !== "paper" && !/^paper--[a-z0-9][a-z0-9-]*$/.test(slug);
+}
+
 /**
  * O login de um app sem "Verificar conexão" (definido em 2026-09-25, jornadas de conexão). O clique em
  * "Conectar" abre a janela de login NA HORA — a janela nasce vazia dentro do clique, senão o navegador a
