@@ -849,6 +849,30 @@ describe("operações da pessoa (POST /agentes/:id/navegador)", () => {
     expect(n.vista(MARLON, "00000000-0000-4000-8000-0000000000ee")).toBeNull();
   });
 
+  it("XUM-32: duas aberturas simultâneas esperam o mesmo Chrome ficar pronto", async () => {
+    let liberar!: () => void;
+    const espera = new Promise<void>((r) => { liberar = r; });
+    let abriu = 0;
+    const n = criar({ motor: () => new Proxy(motor, {
+      get(alvo, op, receptor) {
+        if (op === "abrir") return async (...args: Parameters<MotorNavegador["abrir"]>) => {
+          abriu++;
+          await espera;
+          return alvo.abrir(...args);
+        };
+        return Reflect.get(alvo, op, receptor);
+      },
+    }) });
+    const primeira = n.operar(MARLON, A, "ligar");
+    const segunda = n.operar(MARLON, A, "ligar");
+    liberar();
+    const resultados = await Promise.all([primeira, segunda]);
+    expect(abriu).toBe(1);
+    expect(resultados.every((r) => r.estado === "ao_vivo")).toBe(true);
+    expect(mensagens).toEqual([]);
+    expect(retomadas).toEqual([]);
+  });
+
   it("ligar abre o Chrome; encerrar fecha; pausa guarda as abas e retomar as reabre", async () => {
     const n = criar();
     expect(await n.operar(MARLON, A, "ligar")).toMatchObject({ estado: "ao_vivo", abas: [{ id: "t1" }] });

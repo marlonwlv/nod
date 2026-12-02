@@ -410,6 +410,28 @@ export function criarNavegadorNaTela(o: OpcoesNavegadorNaTela) {
     terminar();
   }
 
+  const abrindoParaPessoa = new Set<string>();
+
+  async function abrirParaPessoa(agenteId: string): Promise<void> {
+    abrirPainel(agenteId, "navegador");
+    if (abrindoParaPessoa.has(agenteId)) return;
+    abrindoParaPessoa.add(agenteId);
+    try {
+      const api = exigir();
+      let r = await api.navegador(agenteId);
+      if (["desligado", "pausa", "erro"].includes(r.vista.estado)) {
+        const ligada = await api.operarNavegador(agenteId, "ligar");
+        r = { ...r, vista: ligada.vista };
+      }
+      respostas.set(agenteId, r);
+      o.guardarVista(agenteId, r);
+      const v = vistaDe(agenteId);
+      v.atualizar(r);
+      await v.assumir();
+    } catch (e) { o.aoErro(e); }
+    finally { abrindoParaPessoa.delete(agenteId); }
+  }
+
   function alternar(agenteId: string): void {
     if (aberto?.agenteId === agenteId && aberto.modo !== "aba") fechar();
     else if (o.modoAbas(agenteId) && abasDeLugar.has(agenteId)) mostrarAba(agenteId);
@@ -1121,9 +1143,6 @@ export function criarNavegadorNaTela(o: OpcoesNavegadorNaTela) {
       return !!r && (r.disponivel || r.vista.estado !== "desligado");
     },
     htmlBotaoDoCanto(agenteId: string): string {
-      if (!this.tem(agenteId)) return "";
-      // C1 e 1a (Paper): com o painel aberto ao lado, o botão do canto sai; o painel tem o × e o ⌘\ fecha.
-      if (aberto?.agenteId === agenteId && aberto.modo === "painel") return "";
       return htmlBotaoDoCanto(agenteId, vistaAtual(agenteId), false);
     },
     /**
@@ -1203,6 +1222,7 @@ export function criarNavegadorNaTela(o: OpcoesNavegadorNaTela) {
     alternar,
     ver,
     abrirPainel,
+    abrirParaPessoa,
     abrirAba,
     mostrarAba,
     desativarAba,

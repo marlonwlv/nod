@@ -266,6 +266,8 @@ describe("a vista do navegador (D1–D4)", () => {
 describe("o painel, a aba e a tela cheia (D1, D1c, D4 E, D5, D7)", () => {
   let navegador: ReturnType<typeof criarNavegadorNaTela>;
   let operacoes: string[];
+  let apiDoPainel: ReturnType<typeof apiFalsa>["api"];
+  const erroDoPainel = vi.fn();
   let renders = 0;
   beforeEach(() => {
     Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true });
@@ -274,6 +276,8 @@ describe("o painel, a aba e a tela cheia (D1, D1c, D4 E, D5, D7)", () => {
     document.getElementById("sidebar")!.getBoundingClientRect = () => ({ left: 0, top: 0, width: 340, height: 900, right: 340, bottom: 900, x: 0, y: 0, toJSON: () => ({}) });
     const { api, ops } = apiFalsa();
     operacoes = ops;
+    apiDoPainel = api;
+    erroDoPainel.mockClear();
     renders = 0;
     let modoAbas = false;
     navegador = criarNavegadorNaTela({
@@ -287,7 +291,7 @@ describe("o painel, a aba e a tela cheia (D1, D1c, D4 E, D5, D7)", () => {
       mandarRecado: vi.fn(async () => undefined),
       abrirLogins: vi.fn(),
       abrirFora: vi.fn(),
-      aoErro: vi.fn(),
+      aoErro: erroDoPainel,
       modoAbas: () => modoAbas,
       ligarModoAbas: () => { modoAbas = true; },
       render: () => { renders++; },
@@ -300,6 +304,42 @@ describe("o painel, a aba e a tela cheia (D1, D1c, D4 E, D5, D7)", () => {
   afterEach(() => navegador.destruir());
   const painel = () => document.getElementById("navegador-painel")!;
   const app = () => document.querySelector<HTMLElement>(".app")!;
+
+  it("XUM-32: oferece o ícone antes da primeira leitura e com o motor indisponível", () => {
+    expect(navegador.htmlBotaoDoCanto("novo")).toContain('data-agente="novo"');
+    navegador.sincronizar({ agenteId: "a1", navegadores: { a1: { vista: vista({ estado: "desligado" }), disponivel: false } } });
+    expect(navegador.htmlBotaoDoCanto("a1")).toContain("Abrir a tela do navegador");
+  });
+
+  it("XUM-32: liga a sessão fria antes de assumir", async () => {
+    apiDoPainel.navegador.mockResolvedValueOnce(resposta({ estado: "desligado" }));
+    await navegador.abrirParaPessoa("a1");
+    expect(operacoes).toEqual(["ligar", "assumir"]);
+  });
+
+  it("XUM-32: motor offline mostra o erro e o mesmo ícone permite tentar novamente", async () => {
+    apiDoPainel.navegador.mockResolvedValue(resposta({ estado: "desligado" }));
+    apiDoPainel.operarNavegador.mockRejectedValueOnce(new Error("Motor fora do ar. Tente de novo."));
+    await navegador.abrirParaPessoa("a1");
+    expect(erroDoPainel).toHaveBeenCalledOnce();
+    expect(operacoes).toEqual([]);
+    expect(navegador.htmlBotaoDoCanto("a1")).toContain("Abrir a tela do navegador");
+    await navegador.abrirParaPessoa("a1");
+    expect(operacoes).toEqual(["ligar", "assumir"]);
+  });
+
+  it("XUM-32: reabrir com controle humano não devolve nem assume novamente", async () => {
+    apiDoPainel.navegador.mockResolvedValue(resposta({ controle: "pessoa" }));
+    await navegador.abrirParaPessoa("a1");
+    expect(operacoes).toEqual([]);
+  });
+
+  it("XUM-32: cliques repetidos abrem o painel e assumem uma única vez", async () => {
+    await Promise.all([navegador.abrirParaPessoa("a1"), navegador.abrirParaPessoa("a1")]);
+    expect(navegador.painelAberto("a1")).toBe(true);
+    expect(operacoes).toEqual(["assumir"]);
+    expect(painel().querySelectorAll(".nv-vista")).toHaveLength(1);
+  });
 
   it("com a folha do celular fechada nada casa com SELETOR_MODAL (senão os atalhos ⌘B e ⌘, param; CI de 2026-11-20)", () => {
     navegador.abrirPainel("a1");
@@ -342,7 +382,7 @@ describe("o painel, a aba e a tela cheia (D1, D1c, D4 E, D5, D7)", () => {
     for (const a of ["em-aba", "tela-cheia", "menu", "fechar"]) expect(painel().querySelector(`[data-nv-p="${a}"]`)).not.toBeNull();
     expect(painel().querySelector(".nv-vista")).not.toBeNull();
     // C1 e 1a (Paper): com o painel aberto o botão do canto sai do cabeçalho; fechado, ele volta.
-    expect(navegador.htmlBotaoDoCanto("a1")).toBe("");
+    expect(navegador.htmlBotaoDoCanto("a1")).toContain("Abrir a tela do navegador");
     navegador.fechar();
     expect(navegador.htmlBotaoDoCanto("a1")).toContain('aria-pressed="false"');
   });

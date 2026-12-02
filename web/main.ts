@@ -3997,7 +3997,7 @@ function renderPrincipal(): void {
       // O bot vem da tarefa ou, enquanto ela carrega (recém-criada, recarregada), da aba guardada.
       const botDaAba = trabalhoPorId(estado, t.id)?.agenteId ?? abasDeTarefa.find((a) => a.id === t.id)?.agenteId;
       // NOD-515 (paridade com a conversa): o botão do navegador do bot no fim da fileira, como na conversa dele.
-      const cantoDaTarefa = botDaAba && !navegadorNaTela.abaAberta(botDaAba) ? cantoDoNavegador(botDaAba) : "";
+      const cantoDaTarefa = botDaAba ? cantoDoNavegador(botDaAba) : "";
       cabecalho = renderTopoTrabalho(estado, t.id, botDaAba ? (fim) => fileiraDeAbas(botDaAba, t.id)(fim + cantoDaTarefa) : undefined);
       comAbas = !!botDaAba;
       // Por blocos como a conversa (definido em 2026-10-08, revisão W1, ADR-061): o texto ao vivo só mexe na parte ao vivo.
@@ -4021,7 +4021,7 @@ function renderPrincipal(): void {
     case "nova-tarefa":
       // ADR-187 §6 (Paper 4p): a tarefa nova entra na fileira como a aba "Nova tarefa", ativa, até a primeira mensagem.
       sincronizarAbas(null, t.agenteId);
-      cabecalho = `<div class="tk-topo tk-topo-abas">${fileiraDeAbas(t.agenteId, null)("")}</div>`;
+      cabecalho = `<div class="tk-topo tk-topo-abas">${fileiraDeAbas(t.agenteId, null)(cantoDoNavegador(t.agenteId))}</div>`;
       comAbas = true;
       corpo = renderNovaTarefa(estado, t.agenteId, levarContextoNaTarefa);
       // Validação de 2026-11-18: o campo da tarefa nova tem o clipe, como o da tarefa (a fila sobe na conversa do bot).
@@ -4033,7 +4033,7 @@ function renderPrincipal(): void {
       // sempre com o botão de abas ao lado (quando há tarefas). XUM-10: nas outras páginas (Quadro, Canvas, um app) a
       // fileira recolhe para a pílula sem desligar o modo abas; o aoTrocar do quadroNaTela regrava o topo na troca.
       if (topoDaConversa({ fileira: fileiraNaConversa(t.agenteId), pagina: quadroNaTela.modo() }) === "fileira") {
-        cabecalho = `<div class="tk-topo tk-topo-abas">${fileiraDeAbas(t.agenteId, null, true)((navegadorNaTela.abaAberta(t.agenteId) ? "" : cantoDoNavegador(t.agenteId)) + botaoDoPainel(botGerido(t.agenteId)?.nome ?? "agente"))}</div>`;
+        cabecalho = `<div class="tk-topo tk-topo-abas">${fileiraDeAbas(t.agenteId, null, true)(cantoDoNavegador(t.agenteId) + botaoDoPainel(botGerido(t.agenteId)?.nome ?? "agente"))}</div>`;
         comAbas = true;
       } else {
         if (!fileiraNaConversa(t.agenteId)) guardarModoAbas(t.agenteId, false);
@@ -9943,7 +9943,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   },
   // ADR-190: o navegador do bot — o "Ver" da linha de atividade, o botão do canto e a aba de lugar (D7).
   "navegador-ver": (el) => navegadorNaTela.ver(el.dataset.agente ?? ""),
-  "navegador-alternar": (el) => navegadorNaTela.alternar(el.dataset.agente ?? ""),
+  "navegador-alternar": (el) => navegadorNaTela.abrirParaPessoa(el.dataset.agente ?? ""),
   // ADR-190 (L1, L2): a escolha do cartão de login. Nenhum segredo passa aqui: só a fonte e a referência do item do cofre.
   "nv-login": (el) => agir(async () => {
     const agenteId = el.dataset.agente ?? "";
