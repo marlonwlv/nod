@@ -29,3 +29,11 @@ Os equivalentes compartilham fase e velocidade. Famílias com durações distint
 Entrega para avaliação, PR draft, sem merge/deploy. A CI de lançamento não foi acionada.
 
 Reprodução do vídeo: `mise exec -- node scripts/qa-spinners.ts ../evidencias 464`; depois `ffmpeg -f concat -safe 0 -i ../evidencias/frames.txt -vf fps=30 -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart ../evidencias/xum37-pr464-antes-depois.mp4`.
+
+## Prova complementar com a aplicação web
+
+[Aplicação web: antes/depois com ampliação 3×](app-antes-depois.mp4) · [24 quadros extraídos com ffmpeg](app-quadros.jpg).
+
+A aplicação inteira foi servida pelo Vite e aberta no Chromium, com respostas HTTP sintéticas (dois bots, quatro tarefas trabalhando, duas na fila). O clique em Tarefas e a troca do agrupamento usam os controles reais. Para reproduzir a diferença temporal de forma controlada, o primeiro spinner foi mantido e as outras três linhas foram removidas/reinseridas a intervalos de 239 ms. No antes somente o módulo sincronizador foi substituído por uma função vazia; no depois foi usado o módulo real, sem alteração. Não é prova de tarefas iniciadas por executores reais ou do backend/SSE; o aviso de conexão pertence à API simulada.
+
+O vídeo curto recorta a montagem espaçada e mostra uma ampliação da própria imagem, sem substituir os spinners. A primeira fileira da prancha contém 12 quadros do antes; a segunda contém 12 do depois. Depois que as quatro linhas aparecem, as orientações divergem no antes e coincidem no depois. O teste automatizado fornece a prova complementar de retorno à aba, filtros, remontagem e movimento reduzido.
