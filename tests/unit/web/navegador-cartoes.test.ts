@@ -260,3 +260,12 @@ describe("M4 e K3: o motivo da opção cinza", () => {
     expect(htmlDoMotivo("<b>")).toBe("&lt;b&gt;");
   });
 });
+
+it("XUM-34: o × de escolher e confirmar no aparelho usa dispensa, nunca aprovação ou resolver", () => {
+  for (const etapa of ["escolher", "confirme_no_mac"] as const) {
+    const h = htmlCartaoLogin(login({ etapa }), { nome: "Assistente", agenteId: "a1" });
+    expect(h).toContain('data-act="dispensar" data-id="d-1" aria-label="Cancelar pedido de login"');
+    expect(h).not.toContain('data-act="nv-resolver"');
+    expect(h).not.toContain('data-aprovar="1"');
+  }
+});

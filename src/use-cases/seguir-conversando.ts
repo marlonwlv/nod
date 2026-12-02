@@ -31,8 +31,9 @@ export type PedidoDispensado = { decisaoId: string; tipo: TipoDecisao; mensagemI
  * Ficam de fora: as perguntas que se respondem com texto (a mensagem é a resposta, EMENDA 16; a web as manda pela rota de
  * responder), o gate da rotina, o CSV das decisões, a aprovação (ADR-184 já a substitui por regra, antes daqui), a espera de
  * uma tarefa do quadro (`tarefaId`), o pedido dirigido a outra pessoa (decisora ≠ quem mandou), a decisão em revisão e a
- * vencida (as listas só trazem pendente/reaberta), e o pedido de um turno ainda vivo — esse turno lê a mensagem nova na
- * sessão (ADR-185) e decide o que fazer com o próprio pedido.
+ * vencida (as listas só trazem pendente/reaberta). Pedido de navegador é dispensado também com turno vivo: não é
+ * respondível por texto. Numa tarefa, só entram pedidos do navegador do próprio trabalho; na conversa, os das tarefas
+ * ficam de fora. Outros pedidos de turno vivo seguem com a sessão (ADR-185).
  *
  * Para cada um, uma mensagem `sistema` com payload `pedido_dispensado`: a web desenha a linha cinza no lugar do cartão e o
  * histórico do modelo lê o texto dela (a linha fixa de linhaDoPedidoDispensado). Roda na transação do envio, depois de
@@ -49,8 +50,8 @@ export async function dispensarAoSeguirConversando(deps: Pick<Deps, "repos" | "e
   ]);
   const turnosVivos = new Set(vivos.map((t) => t.id));
   const doTurnoVivo = (turnoId: string | null | undefined) => !!turnoId && turnosVivos.has(turnoId);
-  const elegiveis = abertas.filter((d) => DISPENSADOS.has(d.tipo) && d.ownerId === pessoa && d.decisorId === pessoa && d.tarefaId === undefined
-    && (d.estado === "pendente" || d.estado === "reaberta") && Date.parse(d.criadoEm) <= input.antesDe );
+  const elegiveis = abertas.filter((d) => DISPENSADOS.has(d.tipo) && d.ownerId === pessoa && d.decisorId === pessoa && (d.tarefaId === undefined || !!input.trabalhoId)
+    && (d.estado === "pendente" || d.estado === "reaberta") && Date.parse(d.criadoEm) <= input.antesDe);
   const { ajudas, doNavegador } = await ajudasDoComputador(deps, elegiveis);
   const candidatas: Decisao[] = [];
   for (const d of elegiveis) {
@@ -72,7 +73,8 @@ export async function dispensarAoSeguirConversando(deps: Pick<Deps, "repos" | "e
     // QA r175: a proposta de mesmo id é travada ANTES da decisão e sem esperar — a ordem de quem decide o card (proposta →
     // decisão); se alguém a decide agora (outra aba, o Enter logo depois do clique), o pedido fica para esse clique.
     if (propostas.some((p) => p.id === aberta.id) && !(await deps.repos.propostas.travarSeLivre(aberta.id))) continue;
-    const decisao = await deps.repos.decisoes.dispensarAoSeguir(aberta.id, { por: pessoa, agora, antes: aberta.estado });
+    const fechar = aberta.tarefaId ? deps.repos.decisoes.dispensar : deps.repos.decisoes.dispensarAoSeguir;
+    const decisao = await fechar(aberta.id, { por: pessoa, agora, antes: aberta.estado });
     if (!decisao) continue;
     feitas.add(decisao.id);
     const proposta = propostas.find((p) => p.id === decisao.id) ?? null;
@@ -85,7 +87,6 @@ export async function dispensarAoSeguirConversando(deps: Pick<Deps, "repos" | "e
     events.push(...recibo.events);
     dispensados.push({ decisaoId: decisao.id, tipo: decisao.tipo, mensagemId: recibo.mensagemId });
   }
-  // O navegador do bot guarda o pedido na vista (memória do portão): depois do commit, ela solta o pedido e o controle.
 
 
   // O card de conexão ("Conectar o Google Drive para a Frida") é só a proposta: sem decisão, sai recusado.

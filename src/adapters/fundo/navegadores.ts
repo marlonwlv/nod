@@ -849,6 +849,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     est.entradaPessoaEm = null;
     est.turnoEsperando = null;
     est.loginHost = null;
+    est.loginEmCurso = null;
     limparCaptura(est);
     mudar(est, { controle: "bot", pedido: null, devolveEm: null, atividadeEm: agora() });
   }
@@ -1846,7 +1847,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       // O navegador roda neste mesmo Mac: o segredo e os cookies não saem dele.
       const noMac = est.vista.lugar.tipo === "mac" && o.maquinaDoLugar?.(est.vista.lugar, escopo) === macId;
       mudar(est, { pedido: { ...pedido, etapa: "confirme_no_mac", erro: null } });
-      est.loginEmCurso = (async () => {
+      const tentativa = (async () => {
         try {
           if (escolha === "chrome") {
             let n = 0;
@@ -1876,10 +1877,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           const daMaquina = escolha === "chrome" && ehFalhaNavegador(e) && e.motivo === "indisponivel" && mac.maquina(escopo) ? fraseDaMaquina(e.detalhe) : undefined;
           erroNoLogin(est, decisaoId, ehFalhaNavegador(e) ? e.motivo : "acao_falhou", daMaquina);
           if (!ehFalhaNavegador(e)) log("aviso", "navegador_login_falhou", { agente_id: agenteId, erro: e instanceof Error ? e.name : "desconhecido" });
-        } finally {
-          est.loginEmCurso = null;
         }
       })();
+      est.loginEmCurso = tentativa;
+      void tentativa.finally(() => { if (est.loginEmCurso === tentativa) est.loginEmCurso = null; });
       return { vista: est.vista, aviso: textos(escopo).confirmeNoAparelho };
     },
     /**

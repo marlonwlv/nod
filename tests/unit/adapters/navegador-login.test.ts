@@ -611,6 +611,7 @@ describe("XUM-34: cancelamento do login", () => {
     await n.escolherLogin(MARLON, A, id, "chrome");
     decisoes.set(id, { estado: "decidida" });
     n.pedidosDispensados(MARLON, [id]);
+    await n.esperarLogin(A); // A espera foi encerrada, sem depender do aparelho responder.
     entregar([{ name: "session", value: "teste", domain: ".itau.com.br", path: "/", expires: -1, secure: true, httpOnly: true, sameSite: "Lax" }]);
     await vi.waitFor(() => expect(n.vista(MARLON, A)?.pedido).toBeNull());
     // A barreira do leitor termina antes da próxima volta do event loop.

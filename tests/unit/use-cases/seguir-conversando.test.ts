@@ -177,7 +177,7 @@ describe("a mensagem nova dispensa os pedidos abertos de antes dela (ADR-191)", 
   it("XUM-34: mensagem da conversa não dispensa login de tarefa; a tarefa só dispensa o próprio", async () => {
     const c = await cena();
     const fala = FALA_DO_LOGIN("example.com", "editar");
-    const login = await c.decidir("pergunta", fala);
+    const login = await c.decidir("pergunta", fala, { tarefaId: "00000000-0000-4000-8000-000000000001" });
     const t = c.d.banco.turnos.find((x) => x.id === c.turnoId)!;
     t.trabalhoId = "trabalho-a";
     await c.d.deps.repos.mensagens.criar({ conversaId: c.conversaId, turnoId: c.turnoId, autoria: { autor_tipo: "agente", autor_id: c.agenteId } as never, kind: "texto", texto: fala, payload: { kind: "pedido_a_pessoa", decisaoId: login!.id }, confianca: "confiavel" });
