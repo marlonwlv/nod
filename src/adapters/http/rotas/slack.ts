@@ -512,6 +512,8 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
           // Uso único (ADA-338): o mesmo state, de novo (um link reaproveitado, o voltar do navegador), é recusado.
           const consumido = await executar(deps, escopo, async (d) => ({ data: await d.repos.slack.consumirEstadoOAuth(alvo.app.id, hashDoNonce(provado.nonce), deps.agora()) }), undefined);
           if (!consumido || consumido.modo !== (loopback ? "app" : "web")) return voltar("recusado");
+          // Defesa em profundidade (revisão /codex): o desafio do state assinado tem de ser o que o banco guardou no link.
+          if (loopback && consumido.desafio !== loopback.desafio) return voltar("recusado");
           const agenteId = alvo.app.agenteId;
           if (q.has("error")) return voltar(q.get("error") === "access_denied" ? "cancelado" : "recusado", agenteId);
           const code = q.get("code") ?? "";

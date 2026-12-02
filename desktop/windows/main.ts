@@ -473,7 +473,6 @@ else {
     // ADA-338 (ADR-200 "OAuth no app"): Levar ao Slack pelo app, como no Mac.
     const slack = criarSlackNoApp({
       servidor: () => conexao?.url ?? null,
-      prova: troca.prova,
       abrirExterno: (u) => shell.openExternal(u),
       registrar: (evento, dados) => registrar(evento, dados),
     });

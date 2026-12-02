@@ -7,9 +7,9 @@ import { criarSlackFalso, type SlackFalso } from "../../src/adapters/slack/falso
 import { vincularEscopo } from "../../src/db/tx.ts";
 import { escoposDoApp, ESCOPOS_MINIMOS, EVENTOS_DO_BOT, PROMPTS_SUGERIDOS } from "../../src/domain/slack/manifesto.ts";
 import { criarRepos } from "../../src/repositories/index.ts";
-import { assinarSlackV0, cunharTokenSlack } from "../../src/services/token-slack.ts";
+import { assinarEstadoOAuth, assinarSlackV0, cunharTokenSlack, estadoOAuthAlegado } from "../../src/services/token-slack.ts";
 import type { Escopo, Transacao, Tx } from "../../src/shared/types.ts";
-import { botToken, guardarBotToken, guardarCredenciaisDoApp } from "../../src/use-cases/slack/segredos.ts";
+import { botToken, clientSecret, guardarBotToken, guardarCredenciaisDoApp } from "../../src/use-cases/slack/segredos.ts";
 import { depsSobre } from "../helpers/deps-l7.ts";
 import { agenteComConversa } from "../helpers/fabricas.ts";
 import { PESSOA_MARLON, TENANT_PADRAO } from "../helpers/ids.ts";
@@ -276,6 +276,21 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
       const cancelado = new URL((await retorno(`error=access_denied&state=${encodeURIComponent(stateAdmin)}`)).headers.get("location") ?? "");
       expect(cancelado.origin).toBe("http://127.0.0.1:51235");
       expect(cancelado.searchParams.get("erro")).toBe("cancelado");
+    });
+  });
+
+  it("revisão (/codex): state re-assinado com o client secret do app mas com outro desafio é recusado (o banco guarda o do link)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const par = parDeTroca();
+      const l = await levarPeloApp(trx, par.desafio);
+      const repos = criarRepos(trx, MARLON);
+      const segredo = await clientSecret({ repos, escopo: MARLON, agora: () => Date.now() }, chaves, l.agenteId);
+      const e = estadoOAuthAlegado(l.state)!;
+      const outro = parDeTroca();
+      const forjado = assinarEstadoOAuth(segredo!, { ...e, app: { ...e.app!, desafio: outro.desafio } });
+      const volta = new URL((await retorno(`code=abc&state=${encodeURIComponent(forjado)}`)).headers.get("location") ?? "");
+      expect(volta.searchParams.get("erro")).toBe("recusado");
+      expect(volta.searchParams.get("codigo")).toBeNull();
     });
   });
 

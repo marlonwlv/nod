@@ -252,7 +252,7 @@ export function criarApi(escopo: Escopo) {
   const patch = <T>(caminho: string, corpo: unknown) => pedir<T>("PATCH", url(caminho), corpo);
   const del = <T>(caminho: string) => pedir<T>("DELETE", url(caminho));
   const postSlack = async (caminho: string, app: LoopbackDoSlack | undefined) => app
-    ? pedir<RespostaLevarSlack>("POST", url(caminho), { app: { porta: app.porta, estado: app.estado } }, await cabecalhosDoGoogleApp(typeof window === "undefined" ? undefined : window.nodDesktop))
+    ? pedir<RespostaLevarSlack>("POST", url(caminho), { app: { porta: app.porta, estado: app.estado } }, { cabecalhos: { "x-nod-app-desafio": app.desafio } })
     : post<RespostaLevarSlack>(caminho);
   return {
     escopo,

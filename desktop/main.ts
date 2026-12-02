@@ -2070,10 +2070,9 @@ else {
     ipcMain.handle(CANAIS_DESKTOP.googleAbrir, (e) => { validarRemetenteWeb(e); return google.abrir(); });
     ipcMain.handle(CANAIS_DESKTOP.googleIr, (e, url: unknown) => { validarRemetenteWeb(e); return google.ir(url); });
     ipcMain.handle(CANAIS_DESKTOP.googleCancelar, (e) => { validarRemetenteWeb(e); google.cancelar(); });
-    // ADA-338 (ADR-200 "OAuth no app"): Levar ao Slack pelo app. A prova é a mesma do segredo de troca.
+    // ADA-338 (ADR-200 "OAuth no app"): Levar ao Slack pelo app. A prova é nova a cada pedido (slack-no-app.ts).
     const slack = criarSlackNoApp({
       servidor: () => configuracao?.url ?? null,
-      prova: troca.prova,
       abrirExterno: (u) => shell.openExternal(u),
       registrar: (evento, dados) => log("aviso", evento, dados),
     });

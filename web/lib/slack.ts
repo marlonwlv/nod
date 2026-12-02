@@ -38,8 +38,8 @@ export type VistaSlackDto = {
 export type CanalDoWorkspace = { id: string; nome: string; privado: boolean };
 /** POST levar / pedido-admin: `url` é o consentimento do Slack (abre em outra aba). */
 export type RespostaLevarSlack = { ok: true; ids: { slackAppId: string; estado: string; url?: string } };
-/** ADA-338: pelo app do Mac/Windows, o loopback que o processo principal abriu (o desafio vai no cabeçalho). */
-export type LoopbackDoSlack = { porta: number; estado: string };
+/** ADA-338: pelo app do Mac/Windows, o loopback que o processo principal abriu e o desafio da prova deste pedido. */
+export type LoopbackDoSlack = { porta: number; estado: string; desafio: string };
 export type MudancaAcessoSlack = { quemFala?: QuemFala; ondeFala?: OndeFala; canais?: CanalSlack[]; pessoas?: { slackUserId: string; nome: string }[] };
 export type LiberacaoSlack = { para: "time" } | { para: "pessoa"; slackUserId: string; nome: string };
 

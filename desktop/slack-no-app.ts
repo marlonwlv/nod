@@ -1,3 +1,4 @@
+import { segredoDeTroca } from "./conta-provisoria.ts";
 import { abrirLoopback, paginaDoLoopback, type Loopback } from "./loopback.ts";
 
 /**
@@ -9,6 +10,8 @@ import { abrirLoopback, paginaDoLoopback, type Loopback } from "./loopback.ts";
  *  3. a página passa o link a `ir()`: o processo principal confere que é o consentimento do Slack voltando ao servidor
  *     conectado, abre no navegador do sistema, espera o código no loopback e o troca em
  *     `POST /api/slack/instalar/trocar` (sem Origin) com a PROVA, que nunca saiu deste processo. Só aí o servidor instala.
+ * Revisão (/codex): cada `abrir()` gera um par prova/desafio NOVO, só deste pedido. O desafio passa pelo slack.com dentro
+ * do state; com o segredo de troca fixo do app, quem visse um link poderia montar outro state com o mesmo desafio.
  */
 export type ResultadoSlackApp = "conectado" | "cancelado" | "recusado" | "sem_resposta" | "falhou";
 
@@ -16,7 +19,7 @@ export type ResultadoSlackApp = "conectado" | "cancelado" | "recusado" | "sem_re
 export const PRAZO_SLACK_APP_MS = 10 * 60_000;
 
 export type PonteSlackApp = {
-  abrir(): Promise<{ porta: number; estado: string } | null>;
+  abrir(): Promise<{ porta: number; estado: string; desafio: string } | null>;
   ir(url: unknown): Promise<{ resultado: ResultadoSlackApp }>;
   cancelar(): void;
 };
@@ -34,7 +37,8 @@ export function urlDoSlackApp(servidor: string, url: unknown): string | null {
     const u = new URL(url);
     if (u.protocol !== "https:" || u.host !== "slack.com" || u.pathname !== "/oauth/v2/authorize" || u.username || u.password || u.hash) return null;
     const chaves = [...u.searchParams.keys()];
-    if (chaves.length !== PARAMS_DO_SLACK.size || chaves.some((k) => !PARAMS_DO_SLACK.has(k))) return null;
+    // Cada parâmetro uma vez só: com chave repetida, `get()` leria só a primeira (revisão /codex).
+    if (chaves.length !== PARAMS_DO_SLACK.size || new Set(chaves).size !== chaves.length || chaves.some((k) => !PARAMS_DO_SLACK.has(k))) return null;
     const volta = new URL(u.searchParams.get("redirect_uri") ?? "");
     if (volta.origin !== base.origin || volta.pathname !== "/api/slack/instalar/retorno" || volta.search) return null;
     if (!u.searchParams.get("state") || !u.searchParams.get("client_id")) return null;
@@ -48,31 +52,33 @@ const ERROS_DO_RETORNO = new Set<ResultadoSlackApp>(["cancelado", "recusado"]);
 
 export function criarSlackNoApp(o: {
   servidor(): string | null;
-  prova: string;
   abrirExterno(url: string): Promise<void>;
   fetchImpl?: typeof fetch;
   prazoMs?: number;
   registrar?(evento: string, dados: Record<string, string>): void;
 }): PonteSlackApp {
   let pendente: Loopback | null = null;
+  let par: { prova: string; desafio: string } | null = null;
   const registrar = o.registrar ?? (() => undefined);
   return {
     async abrir() {
       pendente?.fechar();
       pendente = null;
       if (!o.servidor()) return null;
+      par = segredoDeTroca();
       pendente = await abrirLoopback({
         prazoMs: o.prazoMs ?? PRAZO_SLACK_APP_MS,
         paginaOk: paginaDoLoopback("Pronto", "Pode fechar esta aba e voltar ao app do nod."),
         paginaErro: paginaDoLoopback("Pedido inválido", "Volte ao app do nod e clique em Levar ao Slack de novo."),
       });
-      return { porta: pendente.porta, estado: pendente.estado };
+      return { porta: pendente.porta, estado: pendente.estado, desafio: par.desafio };
     },
     async ir(url) {
       const l = pendente;
+      const prova = par?.prova ?? null;
       const servidor = o.servidor();
       const destino = servidor ? urlDoSlackApp(servidor, url) : null;
-      if (!l || !servidor || !destino) {
+      if (!l || !prova || !servidor || !destino) {
         registrar("slack_app_recusado", { motivo: !l ? "sem_loopback" : "url" });
         l?.fechar();
         if (pendente === l) pendente = null;
@@ -98,7 +104,7 @@ export function criarSlackNoApp(o: {
           method: "POST",
           redirect: "error",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ codigo, prova: o.prova }),
+          body: JSON.stringify({ codigo, prova }),
           signal: AbortSignal.timeout(20_000),
         });
       } catch {

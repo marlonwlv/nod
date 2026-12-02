@@ -235,7 +235,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 describe("ADA-338: Levar ao Slack pelo app e o convite Atualizar no Slack", () => {
   const ponte = (resultado: ResultadoSlackNoApp = "conectado"): PonteSlackNoApp & { ir: ReturnType<typeof vi.fn> } => ({
-    abrir: vi.fn(async () => ({ porta: 51234, estado: "estado-do-loopback-0001" })),
+    abrir: vi.fn(async () => ({ porta: 51234, estado: "estado-do-loopback-0001", desafio: "d".repeat(43) })),
     ir: vi.fn(async () => ({ resultado })),
     cancelar: vi.fn(async () => {}),
   });
@@ -248,7 +248,7 @@ describe("ADA-338: Levar ao Slack pelo app e o convite Atualizar no Slack", () =
     await ctl.reler(BOT);
     await ctl.levar(BOT);
     expect(abrirJanela).not.toHaveBeenCalled();
-    expect(levarAoSlack).toHaveBeenCalledWith(BOT, { porta: 51234, estado: "estado-do-loopback-0001" });
+    expect(levarAoSlack).toHaveBeenCalledWith(BOT, { porta: 51234, estado: "estado-do-loopback-0001", desafio: "d".repeat(43) });
     expect(p.ir).toHaveBeenCalledWith("https://slack.com/oauth/v2/authorize?x=1");
     expect(avisos).toContain("Elis está no Slack");
   });
