@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Mensagem } from "../../../src/contracts/mensagem.ts";
+import { estadoInicial } from "../../../web/estado/reducer.ts";
+import { renderMensagem } from "../../../web/telas/conversa.ts";
 import { ICONE_RELOGIO_LINHA, resumoRecolhivel } from "../../../web/lib/icones.ts";
 import { renderCardArtefato } from "../../../web/telas/card-artefato.ts";
 import { resumoDosVencidos, rotuloDosVencidos } from "../../../web/telas/sua-vez.ts";
@@ -111,5 +113,45 @@ describe("linha recolhível no celular", () => {
     expect(cel).toMatch(/\.dec-vencidos-lista > summary \{ min-height: var\(--cel-alvo\); \}/);
     expect(cel).toMatch(/\.dec-vencidos-lista > summary::after \{ content: none; \}/);
     expect(cel).toMatch(/\.dec-vencidos > \.dec-limpar \{ min-height: var\(--cel-alvo\); \}/);
+  });
+  it("em coluna estreita (320 e 360 px) o 'Limpar vencidos' sai de cima do rótulo: ganha a faixa de 44 px acima da linha", () => {
+    // Achado da QA do PR #433 (2026-12-02, Chromium com toque): o Limpar é absoluto à direita e o rótulo (relógio + "13 pedidos
+    // vencidos" + seta, ~179 px) não encolhe; a 360 px a seta encostava no botão e a 320 px o botão ficava POR CIMA do fim do
+    // rótulo e da seta — tocar para fechar a lista dispensava todos os vencidos. A 375 px (gap de 14 px) e a 390 px segue
+    // tudo na mesma linha; só abaixo disso o resumo desce uma faixa e o Limpar fica sozinho em cima, à direita.
+    const cel = readFileSync("web/celular-base.css", "utf8");
+    expect(cel).toMatch(/\.dec-vencidos \{ container-type: inline-size; \}/);
+    const i = cel.indexOf("@container (max-width: 321px) {");
+    expect(i).toBeGreaterThanOrEqual(0);
+    const bloco = cel.slice(i, cel.indexOf("}", cel.indexOf("}", i) + 1) + 1);
+    expect(bloco).toContain(".dec-vencidos-lista[open] { padding-top: var(--cel-alvo); }");
+  });
+});
+
+describe("as outras linhas recolhíveis: registro de autorização, avisos e o respiro dos vencidos (QA do PR #433, 2026-12-02)", () => {
+  it("o registro de autorização (consentimento sem cartão encolhido) é a .ds-recolhivel, com o rótulo e a seta do DS", () => {
+    // Mutante achado na QA: tirar a classe `ds-recolhivel` do <details> do registro não derrubava nenhum teste e a linha
+    // voltava ao ▸ nativo. Fora do "pessoa" (a aprovação automática) o consentimento não encolhe e cai nesta linha.
+    const autoria = { autor_tipo: "agente", autor_id: "a", sob_procuracao_de: null, conta_de_execucao: "p", executor: "catcher", locality: "local", locality_reason: "tudo_local_nesta_rodada", machine_id: null, decidido_por: "regra:modo_automatico", regra_versao: 1 };
+    const m = { tenantId: "t", id: "cs1", conversaId: "c", turnoId: null, autoria, kind: "consentimento", texto: "Concedido por regra.", payload: { kind: "consentimento", conectorId: "k", slug: "agenda", capacidades: ["ler eventos", "criar evento"], naoInclui: [] }, confianca: "confiavel", parcial: false, criadoEm: 1 } as unknown as Mensagem;
+    const html = renderMensagem(m, { ...estadoInicial, conectores: [] }, true);
+    expect(html).toContain(`<details class="ds-recolhivel" data-disclosure="consentimento-cs1"><summary>${resumoRecolhivel("Ver registro de autorização")}</summary>`);
+    expect(html).not.toMatch(/[▸▶]/);
+  });
+
+  it("a linha dos avisos do sistema é centrada e leva o rótulo de 12; a do registro, centrada na conversa limpa", () => {
+    const est = readFileSync("web/estilos.css", "utf8");
+    const i = est.indexOf(".ds-recolhivel.avisos-sistema > summary {");
+    expect(i).toBeGreaterThanOrEqual(0);
+    const r = est.slice(i, est.indexOf("}", i));
+    expect(r).toContain("font-size: var(--fs-rotulo)");
+    expect(r).toContain("line-height: var(--lh-rotulo)");
+    const iface = readFileSync("web/interface.css", "utf8");
+    expect(iface).toContain(".msg-linha > .msg-consentimento .ds-recolhivel > summary { margin-inline: auto; }");
+  });
+
+  it("aberta, a lista dos vencidos desce 8 px do resumo até os cartões", () => {
+    const est = readFileSync("web/estilos.css", "utf8");
+    expect(est).toContain(".dec-vencidos-lista[open] > summary { margin-bottom: 8px; }");
   });
 });

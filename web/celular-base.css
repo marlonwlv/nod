@@ -202,6 +202,14 @@
   .dec-vencidos-lista > summary { min-height: var(--cel-alvo); }
   .dec-vencidos-lista > summary::after { content: none; }
   .dec-vencidos > .dec-limpar { min-height: var(--cel-alvo); }
+  /* Coluna estreita (360 e 320 px; QA do PR 433, 2026-12-02): o "Limpar vencidos" é absoluto à direita e o rótulo (relógio +
+     "13 pedidos vencidos" + seta, ~179 px) não encolhe; a 360 px a seta encostava no botão e a 320 px o botão cobria o fim do
+     rótulo e a seta — tocar para fechar a lista dispensava todos os vencidos. Com a coluna abaixo de 322 px (375 e 390 px
+     seguem na mesma linha), o resumo desce a faixa de 44 px e o Limpar fica sozinho em cima, à direita. */
+  .dec-vencidos { container-type: inline-size; }
+  @container (max-width: 321px) {
+    .dec-vencidos-lista[open] { padding-top: var(--cel-alvo); }
+  }
   /* O enviar (e o parar, no mesmo lugar): o círculo de 44 enche a caixa (46 com a borda), igual ao microfone. */
   .composer .box:not(.gravando) .send, .composer .box:not(.gravando) .parar-envio { width: var(--cel-alvo); min-width: var(--cel-alvo); height: var(--cel-alvo); min-height: var(--cel-alvo); margin: 0; }
   .composer .box:not(.gravando) .send::after, .composer .box:not(.gravando) .parar-envio::after { inset: 0; }
