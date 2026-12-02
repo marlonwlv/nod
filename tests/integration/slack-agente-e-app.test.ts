@@ -12,7 +12,7 @@ import type { Escopo, Transacao, Tx } from "../../src/shared/types.ts";
 import { botToken, clientSecret, guardarBotToken, guardarCredenciaisDoApp } from "../../src/use-cases/slack/segredos.ts";
 import { depsSobre } from "../helpers/deps-l7.ts";
 import { agenteComConversa } from "../helpers/fabricas.ts";
-import { PESSOA_MARLON, TENANT_PADRAO } from "../helpers/ids.ts";
+import { PESSOA_ANA, TENANT_PADRAO } from "../helpers/ids.ts";
 import { describeIntegracao } from "../helpers/integracao.ts";
 import { servidorDeTeste, type ServidorDeTeste } from "../helpers/servidor-de-teste.ts";
 import { withRollback } from "../helpers/with-rollback.ts";
@@ -24,7 +24,11 @@ import { withRollback } from "../helpers/with-rollback.ts";
  * 2. "Atualizar no Slack": soma o agente ao manifesto sem trocar o endereço de eventos e devolve a reinstalação;
  * 3. OAuth no app (Mac/Windows): state de uso único, retorno que só entrega um código ao loopback e troca com a prova.
  */
-const MARLON = { tenantId: TENANT_PADRAO, pessoaId: PESSOA_MARLON };
+// QA do PR: a dona aqui é a Ana, não o Marlon. Guardar o token de configuração e o Levar pegam a trava advisory
+// `slack-config:<pessoa>` até o fim da transação (o withRollback do teste inteiro); com o Marlon, slack-levar e
+// slack-ponta-a-ponta (que rodam em paralelo com o Marlon) esperavam a trava, estouravam o lock_timeout (banco_ocupado)
+// e a falha injetada do criarApp vazava para o teste seguinte.
+const DONA = { tenantId: TENANT_PADRAO, pessoaId: PESSOA_ANA };
 const chaves = criarChavesDoTenant({ mestra: chaveMestraLocal("3d".repeat(32)) });
 const URL_PUBLICA = "https://nod.exemplo";
 const BOT = "U0BOT";
@@ -51,7 +55,7 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
 
   beforeAll(async () => {
     slack = criarSlackFalso();
-    const semTrx = depsSobre({} as never, MARLON);
+    const semTrx = depsSobre({} as never, DONA);
     const deps: DepsRotasSlack = {
       txPara, services: semTrx.deps.services, useCases: semTrx.deps.useCases, agora: () => Date.now(), chaves, cliente: slack,
       ligadoPara: () => ligado, modo: "compartilhado", urlPublica: URL_PUBLICA, aoProcessar: (p) => void pendentes.push(p),
@@ -67,13 +71,13 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
   /** Um app conectado à mão; `escopos` decide se é o app de antes (sem assistant:write) ou o de agora. */
   async function appConectado(trx: Tx, escopos: string[]) {
     trxAtual = trx;
-    const { agenteId } = await agenteComConversa(trx, MARLON, { nome: "Elis" });
-    const repos = criarRepos(trx, MARLON);
+    const { agenteId } = await agenteComConversa(trx, DONA, { nome: "Elis" });
+    const repos = criarRepos(trx, DONA);
     const id = crypto.randomUUID();
-    const c = cunharTokenSlack(MARLON, id);
+    const c = cunharTokenSlack(DONA, id);
     await repos.slack.criarApp({ id, agenteId, prefixo: c.prefixo, hash: c.hash }, Date.now());
     await repos.slack.mudarApp(id, { estado: "conectado", teamId: "T0001", botUserId: BOT, instaladoPor: "U0DONO", quemFala: "time", escopos });
-    const dc = { repos, escopo: MARLON, agora: () => Date.now() };
+    const dc = { repos, escopo: DONA, agora: () => Date.now() };
     await guardarCredenciaisDoApp(dc, chaves, agenteId, { clientId: "c", clientSecret: "cs", signingSecret: SEGREDO });
     await guardarBotToken(dc, chaves, agenteId, "xoxb-teste");
     return { repos, appId: id, agenteId, token: c.token };
@@ -98,7 +102,7 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
   });
 
   it("agente de IA: o painel aberto ganha os prompts sugeridos; a mensagem do painel vira turno com 'pensando…' na thread", async () => {
-    await withRollback(MARLON, async (trx) => {
+    await withRollback(DONA, async (trx) => {
       slack.doAgente.length = 0;
       const m = await appConectado(trx, escoposDoApp());
       expect((await evento(m.token, painelAbriu("EvP1"))).status).toBe(200);
@@ -123,13 +127,13 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
 
   it("revisão: em produção (sem aoProcessar) o painel aberto também ganha os prompts sugeridos", async () => {
     // compor.ts não passa `aoProcessar`: o trabalho depois do 200 tem de rodar mesmo assim, como o turno.
-    const semTrx = depsSobre({} as never, MARLON);
+    const semTrx = depsSobre({} as never, DONA);
     const prod = await servidorDeTeste(criarRotasSlack({
       txPara, services: semTrx.deps.services, useCases: semTrx.deps.useCases, agora: () => Date.now(), chaves, cliente: slack,
       ligadoPara: () => true, modo: "compartilhado", urlPublica: URL_PUBLICA,
     }));
     try {
-      await withRollback(MARLON, async (trx) => {
+      await withRollback(DONA, async (trx) => {
         slack.doAgente.length = 0;
         const m = await appConectado(trx, escoposDoApp());
         const cru = Buffer.from(JSON.stringify(painelAbriu("EvProd1")));
@@ -150,27 +154,31 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
   });
 
   it("regra do Marlon: o app de antes (sem assistant:write) segue respondendo DM, sem prompts nem status, e a vista só convida", async () => {
-    await withRollback(MARLON, async (trx) => {
+    await withRollback(DONA, async (trx) => {
       slack.doAgente.length = 0;
       const antigos = ESCOPOS_MINIMOS.filter((e) => e !== "assistant:write");
       const m = await appConectado(trx, [...antigos]);
       expect((await evento(m.token, painelAbriu("EvA1"))).status).toBe(200);
       const r = await evento(m.token, { type: "event_callback", team_id: "T0001", event_id: "EvA2", event: { type: "message", channel_type: "im", user: "UDANIEL", channel: "D0DM", ts: "1700000002.000300", text: "oi" } });
       expect(await r.json()).toEqual({ codigo: "aceito" });
+      // QA do PR: a DM com thread (o formato da mensagem do painel) também não ganha o "pensando…" no app de antes.
+      const naThread = await evento(m.token, noPainel("EvA3", "e numa thread?"));
+      expect(await naThread.json()).toEqual({ codigo: "aceito" });
       await esperar();
       expect(slack.doAgente).toEqual([]);
       expect(await m.repos.slack.thread(m.appId, "D0DM", "dm")).toMatchObject({ dm: true });
-      const s = await srv.entrar("marlon");
+      expect(await m.repos.slack.thread(m.appId, "D0PAINEL", "1700000000.000100")).toMatchObject({ dm: true });
+      const s = await srv.entrar("ana");
       const vista = (await (await srv.chamar(s, "GET", `/slack/bots/${m.agenteId}`)).json()) as { precisaAtualizar: boolean; app: { estado: string } };
       expect(vista).toMatchObject({ precisaAtualizar: true, app: { estado: "conectado" } });
     });
   });
 
   it("Atualizar no Slack: soma o agente ao manifesto sem trocar o endereço de eventos, devolve a reinstalação e o app segue conectado", async () => {
-    await withRollback(MARLON, async (trx) => {
+    await withRollback(DONA, async (trx) => {
       trxAtual = trx;
-      const { agenteId } = await agenteComConversa(trx, MARLON, { nome: "Elis" });
-      const s = await srv.entrar("marlon");
+      const { agenteId } = await agenteComConversa(trx, DONA, { nome: "Elis" });
+      const s = await srv.entrar("ana");
       expect((await srv.chamar(s, "POST", "/slack/configuracao", { refreshToken: "xoxe-1-colado-pela-dona" })).status).toBe(200);
       const levar = (await (await srv.chamar(s, "POST", `/slack/bots/${agenteId}/levar`)).json()) as { ids: { slackAppId: string; url: string } };
       const appSlack = [...slack.apps.entries()].at(-1)!;
@@ -180,7 +188,7 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
       antigo.oauth_config.scopes.bot = antigo.oauth_config.scopes.bot.filter((e) => e !== "assistant:write");
       antigo.settings.event_subscriptions.bot_events = antigo.settings.event_subscriptions.bot_events.filter((e) => !e.startsWith("assistant_"));
       appSlack[1].manifesto = antigo;
-      const repos = criarRepos(trx, MARLON);
+      const repos = criarRepos(trx, DONA);
       await repos.slack.mudarApp(levar.ids.slackAppId, { estado: "conectado", teamId: "T0001", botUserId: BOT, instaladoPor: "U0DONO", escopos: antigo.oauth_config.scopes.bot });
       const r = await srv.chamar(s, "POST", `/slack/bots/${agenteId}/atualizar`);
       expect(r.status).toBe(200);
@@ -210,8 +218,8 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
   /** "Levar ao Slack" pelo app: com o loopback e o desafio; devolve o state, a sessão e o bot. */
   async function levarPeloApp(trx: Tx, desafio: string) {
     trxAtual = trx;
-    const { agenteId } = await agenteComConversa(trx, MARLON, { nome: "Elis" });
-    const s = await srv.entrar("marlon");
+    const { agenteId } = await agenteComConversa(trx, DONA, { nome: "Elis" });
+    const s = await srv.entrar("ana");
     expect((await srv.chamar(s, "POST", "/slack/configuracao", { refreshToken: "xoxe-1-colado-pela-dona" })).status).toBe(200);
     const r = await srv.chamar(s, "POST", `/slack/bots/${agenteId}/levar`, { app: { porta: 51234, estado: "estado-do-loopback-0001" } }, { "x-nod-app-desafio": desafio });
     expect(r.status).toBe(200);
@@ -225,7 +233,7 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
     fetch(`${srv.url}/api/slack/instalar/trocar`, { method: "POST", headers: { "content-type": "application/json", ...h }, body: JSON.stringify(corpo) });
 
   it("OAuth no app: o retorno não instala, entrega um código de uso único ao loopback; só a troca com a prova instala", async () => {
-    await withRollback(MARLON, async (trx) => {
+    await withRollback(DONA, async (trx) => {
       const par = parDeTroca();
       const l = await levarPeloApp(trx, par.desafio);
       const volta = await retorno(`code=codigo-do-slack&state=${encodeURIComponent(l.state)}`);
@@ -236,7 +244,7 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
       expect(destino.searchParams.get("estado")).toBe("estado-do-loopback-0001");
       const codigo = destino.searchParams.get("codigo") ?? "";
       expect(codigo).toMatch(/^sa_/);
-      const repos = criarRepos(trx, MARLON);
+      const repos = criarRepos(trx, DONA);
       // Até aqui, nada instalado.
       expect(await repos.slack.appVivoDoAgente(l.agenteId)).toMatchObject({ estado: "aguardando_instalacao" });
       // Uma página não troca (Origin presente).
@@ -245,14 +253,14 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
       expect(ok.status).toBe(200);
       expect(await ok.json()).toEqual({ resultado: "conectado", agenteId: l.agenteId });
       expect(await repos.slack.appVivoDoAgente(l.agenteId)).toMatchObject({ estado: "conectado", teamId: "T0001" });
-      expect(await botToken({ repos, escopo: MARLON, agora: () => Date.now() }, chaves, l.agenteId)).toMatch(/^xoxb-falso-/);
+      expect(await botToken({ repos, escopo: DONA, agora: () => Date.now() }, chaves, l.agenteId)).toMatch(/^xoxb-falso-/);
       // O código é de uso único.
       expect((await trocar({ codigo, prova: par.prova })).status).toBe(403);
     });
   });
 
   it("aceite: state forjado ou reaproveitado é recusado; a prova errada queima o código; cancelar volta ao loopback", async () => {
-    await withRollback(MARLON, async (trx) => {
+    await withRollback(DONA, async (trx) => {
       const par = parDeTroca();
       const l = await levarPeloApp(trx, par.desafio);
       // Forjado (assinatura de outro segredo): recusado e SEM ir ao loopback (a porta não é de confiança).
@@ -268,7 +276,7 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
       const reuso = new URL((await retorno(`code=abc&state=${encodeURIComponent(l.state)}`)).headers.get("location") ?? "");
       expect(reuso.searchParams.get("erro")).toBe("recusado");
       expect(reuso.searchParams.get("codigo")).toBeNull();
-      expect(await criarRepos(trx, MARLON).slack.appVivoDoAgente(l.agenteId)).toMatchObject({ estado: "aguardando_instalacao" });
+      expect(await criarRepos(trx, DONA).slack.appVivoDoAgente(l.agenteId)).toMatchObject({ estado: "aguardando_instalacao" });
       // Pedido ao admin pelo app: link novo; cancelar no Slack volta ao loopback com erro=cancelado.
       const admin = await srv.chamar(l.s, "POST", `/slack/bots/${l.agenteId}/pedido-admin`, { app: { porta: 51235, estado: "estado-do-loopback-0002" } }, { "x-nod-app-desafio": par.desafio });
       expect(admin.status).toBe(200);
@@ -280,25 +288,35 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
   });
 
   it("revisão (/codex): state re-assinado com o client secret do app mas com outro desafio é recusado (o banco guarda o do link)", async () => {
-    await withRollback(MARLON, async (trx) => {
+    await withRollback(DONA, async (trx) => {
       const par = parDeTroca();
       const l = await levarPeloApp(trx, par.desafio);
-      const repos = criarRepos(trx, MARLON);
-      const segredo = await clientSecret({ repos, escopo: MARLON, agora: () => Date.now() }, chaves, l.agenteId);
+      const repos = criarRepos(trx, DONA);
+      const segredo = await clientSecret({ repos, escopo: DONA, agora: () => Date.now() }, chaves, l.agenteId);
       const e = estadoOAuthAlegado(l.state)!;
       const outro = parDeTroca();
       const forjado = assinarEstadoOAuth(segredo!, { ...e, app: { ...e.app!, desafio: outro.desafio } });
       const volta = new URL((await retorno(`code=abc&state=${encodeURIComponent(forjado)}`)).headers.get("location") ?? "");
       expect(volta.searchParams.get("erro")).toBe("recusado");
       expect(volta.searchParams.get("codigo")).toBeNull();
+      // QA do PR: o state do app re-assinado SEM o loopback (como se fosse da web, com o nonce no cookie) também não
+      // instala: o banco guardou que aquele link era do app.
+      const l2 = await levarPeloApp(trx, parDeTroca().desafio);
+      const e2 = estadoOAuthAlegado(l2.state)!;
+      const { app: _semApp, ...comoWeb } = e2;
+      const segredo2 = await clientSecret({ repos, escopo: DONA, agora: () => Date.now() }, chaves, l2.agenteId);
+      const daWeb = assinarEstadoOAuth(segredo2!, comoWeb);
+      const r = await fetch(`${srv.url}/api/slack/instalar/retorno?code=abc&state=${encodeURIComponent(daWeb)}`, { redirect: "manual", headers: { cookie: `nod_slack_oauth=${e2.nonce}` } });
+      expect(r.headers.get("location")).toBe("/?slack=recusado");
+      expect(await repos.slack.appVivoDoAgente(l2.agenteId)).toMatchObject({ estado: "aguardando_instalacao" });
     });
   });
 
   it("aceite: o state da web reaproveitado (mesmo com o cookie) é recusado; loopback inválido e flag desligada não passam", async () => {
-    await withRollback(MARLON, async (trx) => {
+    await withRollback(DONA, async (trx) => {
       trxAtual = trx;
-      const { agenteId } = await agenteComConversa(trx, MARLON, { nome: "Elis" });
-      const s = await srv.entrar("marlon");
+      const { agenteId } = await agenteComConversa(trx, DONA, { nome: "Elis" });
+      const s = await srv.entrar("ana");
       await srv.chamar(s, "POST", "/slack/configuracao", { refreshToken: "xoxe-1-colado-pela-dona" });
       const r = await srv.chamar(s, "POST", `/slack/bots/${agenteId}/levar`);
       const cookie = (r.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
@@ -314,7 +332,7 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
   });
 
   it("aceite (flag): com canal.slack desligada, um código válido com a prova certa não instala; religada, o mesmo código instala", async () => {
-    await withRollback(MARLON, async (trx) => {
+    await withRollback(DONA, async (trx) => {
       const par = parDeTroca();
       const l = await levarPeloApp(trx, par.desafio);
       const volta = new URL((await retorno(`code=abc&state=${encodeURIComponent(l.state)}`)).headers.get("location") ?? "");
@@ -326,7 +344,7 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
       } finally {
         ligado = true;
       }
-      expect(await criarRepos(trx, MARLON).slack.appVivoDoAgente(l.agenteId)).toMatchObject({ estado: "aguardando_instalacao" });
+      expect(await criarRepos(trx, DONA).slack.appVivoDoAgente(l.agenteId)).toMatchObject({ estado: "aguardando_instalacao" });
       // A recusa pela flag vem antes do banco: o código não foi gasto (prova de que foi a flag, e não o código, que barrou).
       expect((await trocar({ codigo, prova: par.prova })).status).toBe(200);
     });
