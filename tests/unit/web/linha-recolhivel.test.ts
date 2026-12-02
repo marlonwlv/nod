@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Mensagem } from "../../../src/contracts/mensagem.ts";
-import { ICONE, resumoRecolhivel } from "../../../web/lib/icones.ts";
+import { ICONE_RELOGIO_LINHA, resumoRecolhivel } from "../../../web/lib/icones.ts";
 import { renderCardArtefato } from "../../../web/telas/card-artefato.ts";
-import { rotuloDosVencidos } from "../../../web/telas/sua-vez.ts";
+import { resumoDosVencidos, rotuloDosVencidos } from "../../../web/telas/sua-vez.ts";
 
 /**
- * 2026-12-02 (pedido do dono: "esse toggle 'Pedido vencido' não está no design system"): as linhas recolhíveis da conversa
- * usam a .ds-recolhivel do DS — rótulo cinza e o chevron de traço depois dele, que gira 90° ao abrir — no lugar do ▸ nativo
- * do navegador e do "· ver".
+ * 2026-12-02 (pedido do dono: "esse toggle 'Pedido vencido' não está no design system"; padrão do Gil): as linhas
+ * recolhíveis da conversa usam a .ds-recolhivel do DS — o padrão da linha de ferramenta: rótulo cinza e a .pensar-seta "›"
+ * depois dele, que gira 90° ao abrir — no lugar do ▸ nativo do navegador e do "· ver".
  */
 const ds = readFileSync("web/ds.css", "utf8");
 const regra = (seletor: string): string => {
@@ -18,12 +18,18 @@ const regra = (seletor: string): string => {
 };
 
 describe("linha recolhível do DS", () => {
-  it("o resumo é o rótulo e o chevron do DS, escondido do leitor de tela", () => {
-    const html = resumoRecolhivel("3 pedidos vencidos");
-    expect(html).toBe(`<span class="ds-recolhivel-rotulo">3 pedidos vencidos</span><span class="ds-recolhivel-ic" aria-hidden="true">${ICONE.chevronRecolhivel}</span>`);
-    expect(ICONE.chevronRecolhivel).toContain('stroke-width="1.7"');
-    expect(ICONE.chevronRecolhivel).toContain('width="14"');
+  it("o resumo é o rótulo e a seta da linha de ferramenta (.pensar-seta), escondida do leitor de tela", () => {
+    const html = resumoRecolhivel("3 avisos do sistema");
+    expect(html).toBe('<span class="ds-recolhivel-rotulo">3 avisos do sistema</span><span class="pensar-seta" aria-hidden="true"></span>');
     expect(html).not.toMatch(/[▸▶›]/);
+  });
+
+  it("os vencidos levam o relógio de 16 px e traço 1.6 na frente (Gil), sem o '· ver'", () => {
+    expect(resumoDosVencidos(2)).toBe(`${ICONE_RELOGIO_LINHA}<span class="ds-recolhivel-rotulo">2 pedidos vencidos</span><span class="pensar-seta" aria-hidden="true"></span>`);
+    expect(ICONE_RELOGIO_LINHA).toContain('width="16"');
+    expect(ICONE_RELOGIO_LINHA).toContain('stroke-width="1.6"');
+    expect(ICONE_RELOGIO_LINHA).toContain('class="pensar-ferr-ic"');
+    expect(ICONE_RELOGIO_LINHA).toContain('aria-hidden="true"');
   });
 
   it("o rótulo dos vencidos não tem mais o '· ver'", () => {
@@ -35,7 +41,8 @@ describe("linha recolhível do DS", () => {
     expect(regra(".ds-recolhivel > summary")).toContain("list-style: none");
     expect(regra(".ds-recolhivel > summary::-webkit-details-marker")).toContain("display: none");
     expect(regra(".ds-recolhivel > summary::marker")).toContain('content: ""');
-    expect(regra(".ds-recolhivel[open] > summary .ds-recolhivel-ic")).toContain("rotate(90deg)");
+    expect(regra(".ds-recolhivel > summary .pensar-seta::before")).toContain('content: "›"');
+    expect(regra(".ds-recolhivel[open] > summary .pensar-seta")).toContain("rotate(90deg)");
     expect(regra(".ds-recolhivel > summary:focus-visible")).toContain("var(--focus-ring)");
     expect(regra(".ds-recolhivel > summary")).toContain("color: var(--ink-3)");
     expect(regra(".ds-recolhivel > summary:hover")).toContain("color: var(--ink-2)");
@@ -55,6 +62,23 @@ describe("linha recolhível do DS", () => {
     const i = iface.indexOf(".ds-recolhivel.artefato-anterior > summary:focus-visible {");
     expect(i).toBeGreaterThanOrEqual(0);
     expect(iface.slice(i, iface.indexOf("}", i))).toMatch(/outline-offset: -2px/);
+  });
+});
+
+describe("variante da linha de ferramenta e o Limpar vencidos (Gil)", () => {
+  it("os vencidos têm o corpo da .pensar-ferr: 14 px e peso 500", () => {
+    const r = regra(".ds-recolhivel.ds-recolhivel-ferr > summary");
+    expect(r).toContain("font-size: var(--fs-corpo)");
+    expect(r).toContain("font-weight: 500");
+  });
+
+  it("'Limpar vencidos' é ghost (ink-3, 13 px, sem borda nem fundo) e só aparece com a lista aberta", () => {
+    const est = readFileSync("web/estilos.css", "utf8");
+    const i = est.indexOf(".dec-vencidos > .bt.dec-limpar {");
+    expect(i).toBeGreaterThanOrEqual(0);
+    const r = est.slice(i, est.indexOf("}", i));
+    for (const d of ["border-color: transparent", "background: none", "color: var(--ink-3)", "font-size: var(--fs-corpo-2)"]) expect(r, d).toContain(d);
+    expect(est).toContain(".dec-vencidos:not(:has(> details[open])) > .dec-limpar { display: none; }");
   });
 });
 

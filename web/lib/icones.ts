@@ -35,8 +35,6 @@ export const ICONE = {
   proxima: svg('<path d="M4 12a8 8 0 0 1 13.7-5.6L20 8"/><path d="M20 3.5V8h-4.5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 16"/><path d="M4 20.5V16h4.5"/>', 12),
   abrir: svg('<path d="m6 9 6 6 6-6"/>', 14),
   recolher: svg('<path d="m18 15-6-6-6 6"/>', 14),
-  /** 2026-12-02: o chevron da linha recolhível da conversa (.ds-recolhivel em web/ds.css), no lugar do ▸ nativo. */
-  chevronRecolhivel: svg('<path d="m9.5 6 6 6-6 6"/>', 14),
   // ADR-102 (2026-10-13): a lista de contas de IA (Provedores de IA).
   alca: svg('<circle cx="9" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1" fill="currentColor" stroke="none"/>', 16),
   pessoa: svg('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.9-3.6 3.7-5.6 7-5.6s6.1 2 7 5.6"/>', 12),
@@ -54,9 +52,16 @@ export const ICONE = {
 };
 
 /**
- * O miolo do <summary> da linha recolhível da conversa (.ds-recolhivel, web/ds.css): o rótulo e o chevron do DS depois
- * dele, que gira 90° ao abrir. `rotuloHtml` já vem escapado por quem chama.
+ * O relógio da linha "N pedidos vencidos" (Gil, 2026-12-02): 16 px e traço 1.6, o mesmo desenho do ícone da linha de
+ * ferramenta (a chave inglesa de "Rodou um comando", web/telas/conversa.ts), para os textos das duas alinharem.
  */
-export function resumoRecolhivel(rotuloHtml: string): string {
-  return `<span class="ds-recolhivel-rotulo">${rotuloHtml}</span><span class="ds-recolhivel-ic" aria-hidden="true">${ICONE.chevronRecolhivel}</span>`;
+export const ICONE_RELOGIO_LINHA = `<svg class="pensar-ferr-ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>`;
+
+/**
+ * O miolo do <summary> da linha recolhível da conversa (.ds-recolhivel, web/ds.css): o ícone opcional, o rótulo e a seta
+ * da linha de ferramenta (a `.pensar-seta` "›", que gira 90° ao abrir — Gil, 2026-12-02: reaproveitar, não desenhar outra).
+ * `rotuloHtml` já vem escapado por quem chama; `iconeHtml` é um ícone fixo deste módulo.
+ */
+export function resumoRecolhivel(rotuloHtml: string, iconeHtml = ""): string {
+  return `${iconeHtml}<span class="ds-recolhivel-rotulo">${rotuloHtml}</span><span class="pensar-seta" aria-hidden="true"></span>`;
 }

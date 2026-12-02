@@ -399,7 +399,7 @@ const vencido = (id: string, desfecho: Item["decisao"]["desfecho"] = { tipo: "ex
   decisao: { ...item.decisao, id, tipo: "retomar_turno", estado: "vencida", prazoDecisaoEm: new Date(AGORA - 3 * H).toISOString(), frase: "Turno interrompido: seu Mac parou de responder", desfecho },
 });
 /** O trecho entre a abertura do <details> dos vencidos e o seu fechamento. */
-const dentroDosVencidos = (html: string): string => html.slice(html.indexOf('<details class="ds-recolhivel dec-vencidos-lista"'), html.indexOf("</details>", html.indexOf('<details class="ds-recolhivel dec-vencidos-lista"')));
+const dentroDosVencidos = (html: string): string => html.slice(html.indexOf('<details class="ds-recolhivel ds-recolhivel-ferr dec-vencidos-lista"'), html.indexOf("</details>", html.indexOf('<details class="ds-recolhivel ds-recolhivel-ferr dec-vencidos-lista"')));
 
 /**
  * Fila honesta (definido em 2026-09-24). medido em 2026-09-24 na tela do dono: uma conversa com 5
@@ -413,7 +413,7 @@ describe("fila honesta: vencidos recolhidos, ×N, prazo por tipo e rótulos em p
     const vencidos = Array.from({ length: 15 }, (_, i) => vencido(`v${i}`));
     const html = renderDecisoesDaConversa(comItens([...abertos, ...vencidos]), "c", new Set());
     expect(html.match(/<details/g)).toHaveLength(1);
-    expect(html).toContain('<summary><span class="ds-recolhivel-rotulo">15 pedidos vencidos</span><span class="ds-recolhivel-ic" aria-hidden="true"><svg');
+    expect(html).toContain('<span class="ds-recolhivel-rotulo">15 pedidos vencidos</span><span class="pensar-seta" aria-hidden="true"></span></summary>');
     // ADR-007: nenhum some — todos continuam lá dentro, cada um com o seu Reabrir.
     expect(dentroDosVencidos(html).match(/data-act="reabrir"/g)).toHaveLength(15);
     expect(html.match(/data-act="reabrir"/g)).toHaveLength(15);
@@ -432,13 +432,13 @@ describe("fila honesta: vencidos recolhidos, ×N, prazo por tipo e rótulos em p
     expect(html).not.toContain('data-act="dispensar" data-id="ap"');
     expect(html).toContain('data-ids="v1,v2"');
     expect(html).toContain("Limpar vencidos (2)");
-    expect(html).toContain('<summary><span class="ds-recolhivel-rotulo">3 pedidos vencidos</span>');
+    expect(html).toContain('</svg><span class="ds-recolhivel-rotulo">3 pedidos vencidos</span>');
   });
 
   it("'Sua vez' recolhe os vencidos do mesmo jeito e conta só os abertos no título", () => {
     const html = renderSuaVez(comItens([aberto("a1", "acesso"), vencido("v1"), vencido("v2")]));
     expect(html).toContain("<h1>Sua vez · 1</h1>");
-    expect(html.match(/<details class="ds-recolhivel dec-vencidos-lista"/g)).toHaveLength(1);
+    expect(html.match(/<details class="ds-recolhivel ds-recolhivel-ferr dec-vencidos-lista"/g)).toHaveLength(1);
     expect(html).toContain('data-disclosure="vencidos-sua-vez"');
     expect(dentroDosVencidos(html).match(/data-act="reabrir"/g)).toHaveLength(2);
   });

@@ -389,6 +389,11 @@ body.ocupado { cursor: progress; }
 /* A linha é a .ds-recolhivel (web/ds.css, 2026-12-02): rótulo de 13 em ink-3 e o chevron do DS; sem o ▸ nativo. */
 .dec-vencidos-lista[open] > summary { margin-bottom: 8px; }
 .dec-vencidos > .dec-limpar { position: absolute; top: 0; right: 0; }
+/* Gil (2026-12-02): o "Limpar vencidos (N)" é ghost — texto ink-3 de 13, sem borda nem fundo — e só aparece com a lista
+   aberta; continua fora do <summary>. */
+.dec-vencidos > .bt.dec-limpar { border-color: transparent; background: none; box-shadow: none; color: var(--ink-3); font-size: var(--fs-corpo-2); }
+.dec-vencidos > .bt.dec-limpar:hover { color: var(--ink-2); background: var(--hover); }
+.dec-vencidos:not(:has(> details[open])) > .dec-limpar { display: none; }
 /* Aprovação em duas densidades: o que vai acontecer em português, o nome técnico atrás do
    disclosure. Item sensível sai do modo enxuto — ver renderAprovacao em web/telas/sua-vez.ts. */
 .ap-lista { list-style: none; padding: 0; margin: 8px 0 0; }
