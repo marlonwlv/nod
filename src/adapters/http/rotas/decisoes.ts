@@ -4,6 +4,7 @@ import { decidirColunasDoQuadro } from "../../../use-cases/colunas-do-quadro.ts"
 import { decidirImportacaoLinear } from "../../../use-cases/importar-linear.ts";
 import { EXECUTORES_APPS, RecusaDasPaginas } from "../../../use-cases/acoes/apps.ts";
 import { decidirQuadroExclusao } from "../../../use-cases/quadro-exclusao.ts";
+import { decidirExclusaoDeTarefas } from "../../../use-cases/tarefas-exclusao.ts";
 import { randomUUID } from "node:crypto";
 import type { RespostaMutacao } from "../../../contracts/api.ts";
 import type { Decisao } from "../../../contracts/decisao.ts";
@@ -264,6 +265,17 @@ export function criarRotasDecisoes(d: DepsRotasDecisoes): Rota[] {
           }
           if (r.obsoleta) throw new ErroDeDominio("estado_invalido", { cause: "app_nao_cabe" });
           if (r.criado) ids.app = r.criado.id;
+          const resposta: RespostaMutacao = { ok: true, ids };
+          ctx.json(200, resposta);
+          return;
+        }
+
+        if (atual.tipo === "tarefas_exclusao") {
+          // NOD-516: excluir tarefas pela conversa (o card com a lista). Só a dona, como o quadro_exclusao (sem Desfazer);
+          // as tarefas que mudaram depois do card fecham como recusa e avisam sem lançar; o 409 sai DEPOIS do commit.
+          if (atual.ownerId !== ctx.escopo.pessoaId) throw new ErroDeDominio("nao_encontrado", { cause: "exclusão de tarefas de outra pessoa" });
+          const r = await comoDona(ctx.escopo, atual, (deps) => executar(deps, decidirExclusaoDeTarefas, { decisaoId: atual.id, recusar: recusada(corpo), executor: d.executor ?? "catcher" }));
+          if (r.obsoleta) throw new ErroDeDominio("estado_invalido", { cause: "tarefas_mudaram" });
           const resposta: RespostaMutacao = { ok: true, ids };
           ctx.json(200, resposta);
           return;

@@ -37,7 +37,7 @@ export type Conversa = {
   criadoEm: EpochMs;
 };
 
-export type KindProposta = "perfil" | "rotina" | "acesso" | "pasta" | "rotina_atualizacao" | "rotina_exclusao" | "bot" | "lote_bots" | "credencial" | "colunas_quadro" | "quadro_exclusao" | "app" | "importacao_linear" | "assumir_quadro" | "rotina_execucao" | "decisoes_exportacao";
+export type KindProposta = "perfil" | "rotina" | "acesso" | "pasta" | "rotina_atualizacao" | "rotina_exclusao" | "bot" | "lote_bots" | "credencial" | "colunas_quadro" | "quadro_exclusao" | "app" | "importacao_linear" | "assumir_quadro" | "rotina_execucao" | "decisoes_exportacao" | "tarefas_exclusao";
 export type EstadoProposta = "pendente" | "confirmada" | "recusada";
 
 /**

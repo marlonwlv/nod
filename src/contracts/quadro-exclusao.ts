@@ -25,5 +25,23 @@ export type PayloadPropostaQuadroExclusao = {
   pedidoPor?: string | null;
 };
 
+/**
+ * NOD-516 (definido em 2026-12-02): excluir tarefas pela conversa. Excluir não tem Desfazer: o bot não apaga na hora, vira
+ * o card 'tarefas_exclusao' com a lista das tarefas (um clique: Excluir / Agora não), o mesmo fluxo do quadro_exclusao —
+ * no automático/total o modo confirma sozinho (`arriscada: true`, só porque a pessoa pediu agora, na conversa).
+ */
+export type PayloadPropostaTarefasExclusao = {
+  kind: "tarefas_exclusao";
+  quadroId: string;
+  anfitriaoId: string;
+  anfitriaoNome: string;
+  /** As tarefas que saem, como o card lista (o código que a pessoa vê e o título). */
+  tarefas: { id: string; codigo: string; titulo: string }[];
+  /** A impressão das tarefas quando o card nasceu (id e mudado_em de cada uma): mudou depois, o card não vale mais. */
+  revisao: string;
+  turnoId?: string;
+  pedidoPor?: string | null;
+};
+
 /** As propostas do quadro num tipo só (colunas, NOD-448; importação e assumir, NOD-422; exclusão, NOD-430): o teto de linhas do conversa.ts. */
-export type PayloadPropostaDoQuadro = PayloadPropostaColunasQuadro | PayloadPropostaImportacaoLinear | PayloadPropostaQuadroExclusao | PayloadPropostaAssumirQuadro;
+export type PayloadPropostaDoQuadro = PayloadPropostaColunasQuadro | PayloadPropostaImportacaoLinear | PayloadPropostaQuadroExclusao | PayloadPropostaAssumirQuadro | PayloadPropostaTarefasExclusao;

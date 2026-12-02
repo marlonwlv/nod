@@ -50,6 +50,7 @@ const TIPO_HUMANO: Record<TipoDecisao, string> = {
   assumir_quadro: "o quadro assume",
   app: "app do bot",
   quadro_exclusao: "excluir quadro",
+  tarefas_exclusao: "excluir tarefas",
 };
 
 const recusaAutomatica = (em: string): string => `recusa automática ${em}`;
@@ -91,6 +92,7 @@ const PRAZO_POR_TIPO: Record<TipoDecisao, (em: string, item: Item) => string> = 
   assumir_quadro: nadaMudaSemVoce,
   app: nadaMudaSemVoce,
   quadro_exclusao: nadaMudaSemVoce,
+  tarefas_exclusao: nadaMudaSemVoce,
 };
 
 /** Regras que fecham decisão sem pessoa (ADR-042), em frase curta; regra sem tradução cai no genérico. */
@@ -587,6 +589,11 @@ function renderAcoes(item: Item, aberta: boolean, estado: Pick<Estado, "conector
     }
     // NOD-430: o mesmo verbo do card da conversa; não tem Desfazer. Sutil como ele (pedido da Ada, revisão 1 do PR #627):
     // botão neutro com só o verbo em vermelho (`danger`), sem o botão cheio (`pri`).
+    // NOD-516: excluir tarefas pela conversa: a lista do que sai e o mesmo verbo sutil do excluir quadro.
+    case "tarefas_exclusao": {
+      const p = item.proposta?.payload.kind === "tarefas_exclusao" ? item.proposta.payload : null;
+      return `${p ? `<p class="mini">${esc(p.tarefas.map((t) => `${t.codigo} ${t.titulo}`).join(" · "))}</p>` : ""}<p class="p50-para">Não dá para desfazer.</p>${fila(botao("decidir-proposta", "Excluir", { classe: "danger", id: d.id }), botao("recusar-decisao", "Agora não", { id: d.id }))}`;
+    }
     case "quadro_exclusao":
       return `<p class="p50-para">Não dá para desfazer.</p>${fila(botao("decidir-proposta", "Excluir", { classe: "danger", id: d.id }), botao("recusar-decisao", "Agora não", { id: d.id }))}`;
     // Verbo próprio: "Confirmar" não diz que o que se confirma é uma exclusão.

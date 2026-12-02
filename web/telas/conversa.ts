@@ -5,7 +5,7 @@ import { renderCardColunas } from "./card-colunas.ts";
 import { renderCardImportacao } from "./card-importacao.ts";
 import { renderCardAssumir } from "./card-assumir-quadro.ts";
 import { renderCardApp } from "./card-app.ts";
-import { renderCardQuadroExclusao } from "./card-quadro-exclusao.ts";
+import { renderCardQuadroExclusao, renderCardTarefasExclusao } from "./card-quadro-exclusao.ts";
 import { renderAnexosDaMensagem, type Aceita } from "../lib/anexos.ts";
 import { lembrancaDaMidia, linhaRecusas, renderMidiasDoBot } from "../lib/midia.ts";
 import type { FrotaDto, SuaVezDto } from "../../src/contracts/api.ts";
@@ -914,6 +914,7 @@ function renderProposta(p: Proposta, estado: Estado, propostas: readonly Propost
   if (p.payload.kind === "assumir_quadro") return renderCardAssumir(p, p.payload, p.estado === "pendente" && decisaoAbertaDoCard(p, estado) !== null);
   // NOD-445: o card Criar / Ajustar do app pedido pela conversa.
   if (p.payload.kind === "app") return renderCardApp(p, p.payload, p.estado === "pendente" && decisaoAbertaDoCard(p, estado) !== null);
+  if (p.payload.kind === "tarefas_exclusao") return renderCardTarefasExclusao(p, p.payload, p.estado === "pendente" && decisaoAbertaDoCard(p, estado) !== null);
   if (p.payload.kind === "quadro_exclusao") return renderCardQuadroExclusao(p, p.payload, p.estado === "pendente" && decisaoAbertaDoCard(p, estado) !== null);
   return cardDaProposta(p, estado, a);
 }
