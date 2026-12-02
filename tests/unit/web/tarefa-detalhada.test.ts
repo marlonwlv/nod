@@ -331,10 +331,15 @@ describe("o desenho (web/chat.css e web/tokens.css)", () => {
   const tokens = readFileSync(new URL("../../../web/tokens.css", import.meta.url), "utf8");
 
   it("os tokens novos existem no claro e nos dois escuros", () => {
-    for (const t of ["--chat-pedido-fundo", "--chat-pedido-contorno", "--chat-tinta-passo", "--chat-saida-contorno", "--chat-precisa-fundo", "--chat-precisa-contorno"]) {
+    for (const t of ["--chat-pedido-fundo", "--chat-pedido-contorno", "--chat-saida-contorno", "--chat-precisa-fundo", "--chat-precisa-contorno"]) {
       expect(tokens.split(`${t}:`).length - 1).toBe(3);
       expect(css).toContain(`var(${t})`);
     }
+  });
+
+  it("NOD-523: a linha do passo usa a tinta da linha de ferramenta (--ink-3), e o token próprio da tinta 1 saiu", () => {
+    expect(tokens).not.toContain("--chat-tinta-passo");
+    expect(css).toMatch(/\.tk-timeline \.tk-passo-rot \{[^}]*font-weight: 500; color: var\(--ink-3\)/);
   });
 
   it("o Parar da tarefa é a pílula de 32 com o rótulo; o campo que espera a pessoa tem o anel azul", () => {

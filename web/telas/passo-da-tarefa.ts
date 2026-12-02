@@ -20,9 +20,12 @@ export type TipoDoPasso = "terminal" | "leu" | "editou" | "busca" | "web" | "nav
 export type PassoNaLinha = Pick<PassoDoRun, "rotulo" | "resumo" | "falhou"> & Partial<Pick<PassoDoRun, "classe" | "ferramenta" | "em">>;
 
 const svg = (d: string): string =>
-  `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
+  `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
 
-/** Os ícones de 14 (caixa 24, traço 1,8 — o mesmo desenho dos ícones de web/lib/icones.ts, reduzido). */
+/**
+ * Os ícones de 16 com traço 1,6, como o .pensar-ferr-ic do chat principal (NOD-523, Gil). O lápis, o monitor, o balão e
+ * a grade de apps são os desenhos de web/lib/icones.ts; os outros não têm par lá.
+ */
 export const ICONE_DO_TIPO: Record<TipoDoPasso, string> = {
   terminal: svg('<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="m7.5 10 3 2.5-3 2.5M13 15.5h3.5"/>'),
   leu: svg('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>'),
@@ -42,7 +45,7 @@ export const ICONE_DO_TIPO: Record<TipoDoPasso, string> = {
 };
 
 /** O "!" num disco de 14: o passo que falhou (a cor é do CSS, --chat-critico-tinta). */
-const ICONE_FALHOU = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="6.5" fill="currentColor"/><path d="M7 3.6v4.1M7 10.1v.1" stroke="var(--chat-superficie)" stroke-width="1.7" stroke-linecap="round"/></svg>';
+const ICONE_FALHOU = '<svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="6.5" fill="currentColor"/><path d="M7 3.6v4.1M7 10.1v.1" stroke="var(--chat-superficie)" stroke-width="1.7" stroke-linecap="round"/></svg>';
 
 /** O nome técnico do tipo, no detalhe ("Comando no terminal · Bash"). */
 const NOME_DO_TIPO: Record<TipoDoPasso, string> = {
@@ -129,7 +132,8 @@ export function linhaDoPasso(p: PassoNaLinha): string {
   const principal = descricao ? p.resumo!.trim() : p.rotulo;
   const secundario = !descricao && p.resumo ? `<span class="tk-passo-res">${esc(p.resumo)}</span>` : "";
   const ic = p.falhou ? ICONE_FALHOU : ICONE_DO_TIPO[tipo];
-  const falhou = p.falhou ? '<span class="tk-passo-falhou">falhou</span>' : "";
+  // NOD-523 (Gil): no erro, só o " · falhou" e o "!" ficam em vermelho; o rótulo segue cinza. O leitor de tela ouve "(falhou)".
+  const falhou = p.falhou ? '<span class="tk-passo-falhou" aria-hidden="true">· falhou</span><span class="sr-only"> (falhou)</span>' : "";
   const meta = [esc(p.rotulo), p.ferramenta ? `<code>${esc(p.ferramenta)}</code>` : esc(NOME_DO_TIPO[tipo]), p.em ? esc(hora(p.em)) : ""].filter(Boolean).join(" · ");
   const arg = p.resumo && !descricao ? `<div class="tk-passo-arg"><code>${esc(p.resumo)}</code></div>` : "";
   const erro = p.falhou ? `<div class="tk-passo-erro">${esc(TEXTO_DO_ERRO)}</div>` : "";

@@ -55,7 +55,8 @@ describe("a linha do passo", () => {
   it("o que falhou: o \"!\" no lugar do ícone, \"falhou\" e a explicação ao abrir", () => {
     const h = linhaDoPasso({ rotulo: "Rodou um comando", resumo: "Derrubar o túnel e listar as pranchetas", falhou: true, ferramenta: "Bash" });
     expect(h).toContain('<details class="tk-passo falhou"');
-    expect(h).toContain('<span class="tk-passo-falhou">falhou</span>');
+    // NOD-523 (Gil): o " · falhou" em vermelho (escondido do leitor, que ouve o "(falhou)").
+    expect(h).toContain('<span class="tk-passo-falhou" aria-hidden="true">· falhou</span><span class="sr-only"> (falhou)</span>');
     expect(h).toContain(`<div class="tk-passo-erro">${TEXTO_DO_ERRO}</div>`);
     expect(h).not.toContain(ICONE_DO_TIPO.terminal);
   });
@@ -79,7 +80,12 @@ describe("a linha do passo", () => {
     expect(css).toContain('.tk-timeline .tk-passo-seta::before { content: "›"; }');
     expect(css).toContain(".tk-timeline .tk-passo[open] .tk-passo-seta { transform: rotate(90deg); }");
     expect(css).toContain(".tk-timeline .tk-passo-cab:focus-visible { outline: 2px solid var(--focus-ring);");
-    expect(css).toMatch(/\.tk-timeline \.tk-passo-falhou \{[^}]*color: var\(--chat-critico-tinta\)/);
+    expect(css).toMatch(/\.tk-timeline \.tk-passo-falhou \{[^}]*color: var\(--danger\)/);
+    // NOD-523 (Gil): ícone de 16 e traço 1,6 como o .pensar-ferr-ic; a linha com a largura do texto (a seta junto do rótulo);
+    // o rótulo de quem falhou continua cinza.
+    expect(ICONE_DO_TIPO.terminal).toMatch(/^<svg width="16" height="16" [^>]*stroke-width="1.6"/);
+    expect(css).toMatch(/\.tk-timeline \.tk-passo-cab \{[^}]*width: fit-content/);
+    expect(css).not.toMatch(/\.tk-passo\.falhou \.tk-passo-rot/);
   });
 
   it("revisão do PR 435: no celular a linha que abre tem o alvo de toque de 44 px, como o .pensar > summary", () => {
