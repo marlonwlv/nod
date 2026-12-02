@@ -300,6 +300,11 @@ só saía depois de o `assistir` novo abrir o WebSocket da máquina: eram duas i
   então os dois andam juntos. A fonte que abre depois não tira outro print se o da mesma aba já chegou.
 - **Quem chega com o stream já aberto recebe o print**, inclusive no "nod". Numa página parada, o stream não manda nada a
   quem entra depois.
+- **O print é adiantado nos pedidos.** Antes de trazer a aba para a ajuda, o login ou o CAPTCHA, o portão pede o print
+  da aba (`adiantarImagem` → `vivo.adiantar`, fora do "nod"). Ele fica guardado por até `ADIANTADO_MS` (20 s) e vira o
+  quadro no `renovar` que vem com o pedido, ou para quem abre a vista, só se a aba ativa ainda for a mesma. O pedido
+  continua depois de trazer a aba. Medido no ensaio do Mac (ponte de verdade, 1 s por ida): o painel deixa de ficar sem
+  imagem entre o pedido e o QR. O pedido aparece uma ida depois, porque o app atende os comandos de um bot em ordem.
 - **Um print por vez por bot.** O pedido que chega com um print a caminho só tira outro se esse for descartado, por
   exemplo porque a aba mudou.
 - **A web pede de novo sozinha antes de avisar.** Sem quadro em `MS_PEDIR_IMAGEM` (4 s), a vista chama o `focar` sem

@@ -93,6 +93,11 @@ export type OpcoesNavegadores = {
    * da página atual ao conectar). Ninguém assistindo: nada.
    */
   renovarVista?(escopo: Escopo, agenteId: string): void;
+  /**
+   * XUM-15: o print da aba de agora sai já, antes de trazer a aba e abrir o pedido (no Mac, as duas idas à fila andam
+   * juntas); a vista ao vivo o mostra quando o pedido chega. Ausente: nada.
+   */
+  adiantarImagem?(escopo: Escopo, agenteId: string): void;
   /** O executor vivo (o da retomada do turno e da mensagem "Ensinei: …"); ausente = catcher. */
   executor?: () => Executor;
   /** Costura de teste: fecha o pedido aberto com a frase e retoma o turno (padrão: fecharComResposta + retomarComResposta). */
@@ -722,6 +727,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   function renovarVista(est: Estado): void {
     try { o.renovarVista?.(est.escopo, est.vista.agenteId); } catch (e) { log("aviso", "navegador_renovar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }); }
   }
+  /** XUM-15: o print adiantado (antes de trazer a aba e do pedido); falhar não muda nada. */
+  function adiantarImagem(est: Estado): void {
+    try { o.adiantarImagem?.(est.escopo, est.vista.agenteId); } catch (e) { log("aviso", "navegador_adiantar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }); }
+  }
 
   /**
    * As abas de agora (do motor ou do stream ao vivo): a URL ativa mudou, as referências e o segredo na página caem (L3) e,
@@ -1270,6 +1279,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if (!botPodeAgir(c.est.vista.controle)) return;
     c.est.desafioEm = url || null;
     const host = hostDe(url) || "o site";
+    adiantarImagem(c.est);
     await focarAbaAtiva(c.est, c.motor);
     // NOD-507 (revisão): a aba veio do Mac (uma ida e volta); a pessoa pode ter parado o bot ou assumido no meio.
     const p = await o.dentro(c.escopo, async (d) => (botPodeAgir(c.est.vista.controle) && await turnoPermitido(d, c.plano.turnoId, c.plano.agenteId)
@@ -1287,6 +1297,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     // https://…/login". Com esquema ou caminho, o cartão e a fala ficam com o domínio; um nome solto ("Itaú") fica.
     site = /[:/]/.test(site) ? hostDoSite(site) || site : site;
     const motor = motorDe(est);
+    if (motor && est.vivo) adiantarImagem(est);
     // NOD-507: o painel que abre com o pedido mostra a aba em que o bot está, com quadro novo (renovarVista no fim).
     const [{ opcoes, podeTrazerDoChrome }] = await Promise.all([montarOpcoes(escopo, plano.agenteId, host), motor ? focarAbaAtiva(est, motor) : undefined]);
     const r = await o.dentro(escopo, async (d): Promise<ResultadoChamada> => {
@@ -1330,6 +1341,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    * e volta pela fila) e, com o pedido já na vista, pede o quadro novo.
    */
   async function pedirAjudaNaAba(escopo: Escopo, plano: PlanoTurno, nome: string, a: { est: Estado; motor: MotorNavegador; motivo: string; codigo: boolean }): Promise<ResultadoChamada> {
+    adiantarImagem(a.est);
     await focarAbaAtiva(a.est, a.motor);
     const r = await o.dentro(escopo, async (d): Promise<ResultadoChamada> => {
       const mudou = await conferirDeNovo(d, plano, a.est, nome);
