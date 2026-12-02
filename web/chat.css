@@ -124,6 +124,16 @@
 /* Agrupamento: 4 px dentro do grupo, 16 px entre remetentes ou depois de um cartão; o canto do lado do remetente vira 6. */
 .timeline .message[data-grupo] { margin-top: 4px; }
 .timeline .message[data-group-start] { margin-top: 16px; }
+/* 02/12/2026 (pedido do Marlon: o cartão de login do navegador colado no cartão de baixo): a fala que é um cartão (o pedido
+   do navegador, a pergunta, a ajuda do computador) não entra no agrupamento dos balões e ficava com 0 px, a 4 px do balão
+   de cima. O cartão quebra o grupo: o respiro de uma fala. */
+.timeline .message.pergunta { margin-top: 16px; }
+/* A linha da proposta que venceu sem resposta ("Guardar a chave do Orgo · expirou sem resposta…", no fim da conversa)
+   subia 4 px (a margem do .cp-linha é a de quem vem logo abaixo de um balão) e encostava no cartão de cima. No fim da
+   conversa ela vem depois de qualquer coisa: o respiro de uma fala, e quem vem depois traz o seu. */
+.timeline .bloco > .cp-linha.cp-expirado[data-proposta] { margin: 16px 0 0 var(--cp-recuo); }
+/* A linha do navegador do bot ("Navegador do Nod · no seu Mac · Ver") logo depois: o mesmo respiro (tinha 8 px). */
+.timeline .nv-linha { margin: 16px 0 8px; }
 .timeline .message.bot[data-grupo="primeiro"] .bubble { border-radius: 18px 18px 18px 6px; }
 .timeline .message.bot[data-grupo="meio"] .bubble { border-radius: 6px 18px 18px 6px; }
 .timeline .message.bot[data-grupo="ultimo"] .bubble { border-radius: 6px 18px 18px 18px; }
