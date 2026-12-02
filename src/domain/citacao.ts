@@ -28,11 +28,25 @@ export function trechoDaCitacao(texto: string, max = TRECHO_CITACAO_MAX): string
  * As aspas « » de dentro do trecho viram ‹ ›: um "»)" na fala citada fecharia a citação e o resto da linha pareceria
  * escrito pela pessoa (revisão do PR 392, 2026-10-18).
  */
-export function comCitacao(texto: string, trecho: string): string {
-  return `(respondendo a: «${trecho.replace(/«/g, "‹").replace(/»/g, "›")}»)\n${texto}`;
+export function comCitacao(texto: string, trecho: string, tarefas: readonly string[] = []): string {
+  const cita = tarefas.length ? `, que cita ${tarefas.join(", ")}` : "";
+  return `(respondendo a: «${trecho.replace(/«/g, "‹").replace(/»/g, "›")}»${cita})\n${texto}`;
 }
 
-const PREFIXO = /^\(respondendo a: «[^\n]*»\)\n/u;
+const PREFIXO = /^\(respondendo a: «[^\n]*»(?:, que cita [A-Za-z0-9, -]*)?\)\n/u;
+
+/** XUM-24: quantos códigos de tarefa a citação lista (a mensagem citada que lista mais é rara). */
+export const MAX_TAREFAS_DA_CITACAO = 5;
+const CODIGO_DE_TAREFA = /(?<![\p{L}\p{N}_-])[A-Z][A-Z0-9]{1,9}-\d{1,6}(?![\p{L}\p{N}_])/gu;
+
+/**
+ * XUM-24: os códigos de tarefa (XUM-16, ADA-338) da mensagem citada inteira, na ordem, sem repetir: o trecho de 120 letras
+ * pode cortá-los, e o bot precisa deles para mover a tarefa certa quando a pessoa responde "Aprovado". É só a dica do
+ * prompt; quem decide o alvo é a guarda do quadro (contexto-da-conversa.ts, alvoPelaResposta), que relê a mensagem.
+ */
+export function tarefasDaCitacao(texto: string): string[] {
+  return [...new Set(texto.match(CODIGO_DE_TAREFA) ?? [])].slice(0, MAX_TAREFAS_DA_CITACAO);
+}
 
 /**
  * O texto sem o prefixo da citação: o título de uma task que nasce da fala (a rede de 2 min usa a entrada do turno) não
@@ -44,7 +58,7 @@ export function semCitacao(texto: string): string {
 
 /** O texto de uma mensagem como o bot o lê no histórico: com a citação, quando a fala da pessoa respondeu a outra. */
 export function textoParaOBot(m: { texto: string; payload: PayloadMensagem | null }): string {
-  return m.payload?.kind === "resposta_a_fala" ? comCitacao(m.texto, m.payload.respondeA.trecho) : m.texto;
+  return m.payload?.kind === "resposta_a_fala" ? comCitacao(m.texto, m.payload.respondeA.trecho, m.payload.respondeA.tarefas ?? []) : m.texto;
 }
 
 /**

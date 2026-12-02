@@ -94,9 +94,10 @@ describeIntegracao("frentes: abrir em lote e devolver o resumo (ADR-099, I2)", (
       // Com título: espaço junto, gravado no lote, no payload e no DTO de cada frente.
       const com = await abrirFrentes(m.deps, { ...m.ctx((await m.turno())!.id), frentes: TRES, titulo_do_lote: "  frentes   de release " });
       if (!com.data.ok) throw new Error(com.data.instrucao);
-      expect((await m.repos.frentes.buscarLote(com.data.lote_id))?.titulo).toBe("frentes de release");
-      expect(await payloadDo(com.data.lote_id)).toMatchObject({ kind: "frentes_abertas", tituloDoLote: "frentes de release" });
-      expect(await dto(com.data.frentes[1]!.trabalho_id)).toMatchObject({ tituloDoLote: "frentes de release", lote: { id: com.data.lote_id, frentes: 3 } });
+      // revisto em 2026-12-02 (nomes das tarefas): o lote passa pela regra do nome (nomeDaTarefa), com a inicial maiúscula.
+      expect((await m.repos.frentes.buscarLote(com.data.lote_id))?.titulo).toBe("Frentes de release");
+      expect(await payloadDo(com.data.lote_id)).toMatchObject({ kind: "frentes_abertas", tituloDoLote: "Frentes de release" });
+      expect(await dto(com.data.frentes[1]!.trabalho_id)).toMatchObject({ tituloDoLote: "Frentes de release", lote: { id: com.data.lote_id, frentes: 3 } });
 
       // Sem título (ou vazio, ou "??"): o lote fica null e a tela diz "N frentes".
       for (const titulo_do_lote of [undefined, "", "??"]) {
@@ -118,7 +119,7 @@ describeIntegracao("frentes: abrir em lote e devolver o resumo (ADR-099, I2)", (
     });
   });
 
-  it("a abertura não falha com títulos longos (o teto continua 200): a frente fica com a linha curta e o lote, idem", async () => {
+  it("a abertura não falha com títulos longos (o teto continua 200): a frente fica com o nome curto e o lote, idem", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);
       const longo = `Refazer os roteiros de animação do hero com o tom novo ${"e mais detalhes ".repeat(12)}`.slice(0, 200);
@@ -126,8 +127,9 @@ describeIntegracao("frentes: abrir em lote e devolver o resumo (ADR-099, I2)", (
       const r = await abrirFrentes(m.deps, { ...m.ctx((await m.turno())!.id), frentes: [{ titulo: longo, pedido: "Refaça os roteiros." }, { titulo: "??", pedido: "Revise." }], titulo_do_lote: longo });
       if (!r.data.ok) throw new Error(`deveria abrir: ${r.data.instrucao}`);
       const [primeira, semLetra] = r.data.frentes;
-      expect(primeira!.titulo).toHaveLength(80);
-      expect(primeira!.titulo.endsWith("…")).toBe(true);
+      // revisto em 2026-12-02 (nomes das tarefas): até 40 caracteres, cortado na emenda ou na palavra, sem reticências.
+      expect(primeira!.titulo).toBe("Refazer os roteiros de animação do hero");
+      expect(primeira!.titulo.length).toBeLessThanOrEqual(40);
       // Título sem letra ("??") cai no reserva da frente.
       expect(semLetra!.titulo).toBe("Trabalho");
       expect((await m.repos.frentes.buscarLote(r.data.lote_id))?.titulo).toBe(primeira!.titulo);
@@ -137,7 +139,7 @@ describeIntegracao("frentes: abrir em lote e devolver o resumo (ADR-099, I2)", (
       const nul = await abrirFrentes(m.deps, { ...m.ctx((await m.turno())!.id), frentes: [{ titulo: "Roteiros\u0000novos", pedido: "Refaça." }], titulo_do_lote: "frentes\u0000de hero" });
       if (!nul.data.ok) throw new Error(`deveria abrir: ${nul.data.instrucao}`);
       expect(nul.data.frentes[0]!.titulo).toBe("Roteiros novos");
-      expect((await m.repos.frentes.buscarLote(nul.data.lote_id))?.titulo).toBe("frentes de hero");
+      expect((await m.repos.frentes.buscarLote(nul.data.lote_id))?.titulo).toBe("Frentes de hero");
     });
   });
 
