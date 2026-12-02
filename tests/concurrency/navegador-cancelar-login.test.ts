@@ -48,9 +48,12 @@ descrever("XUM-34: cancelar login na conversa (servidor, banco e Chrome reais)",
       return t;
     });
     await abrirTxEscopada(s.db, escopo())((tx) => tx`update turnos set estado = 'despachando' where id = ${turno.id}`);
+    // A pergunta será a primeira não lida: o divisor Novas exercita o caminho isolado do print.
+    await s.json("POST", `conversas/${conversaId}/lida`, {});
     const plano = { tenantId: s.pessoa.tenantId, turnoId: turno.id, agenteId, conversaId, expiraEm: Date.now() + 3600000, confiancaEntrada: "confiavel", autoria: autoriaDoAgente(escopo(), agenteId), catalogo: { ferramentas: Object.keys(FERRAMENTAS_NAVEGADOR_DIRETAS).map((nome) => ({ nome, origem: "navegador" })) } } as PlanoTurno;
     const r = await s.app.navegadores.chamar(escopo(), plano, "navegador_entrar", { site: "example.com", motivo: "editar o projeto" });
     expect(r).toMatchObject({ ok: true });
+    await abrirTxEscopada(s.db, escopo())((tx) => tx`update turnos set estado = 'concluido' where id = ${turno.id}`);
     await s.app.dentro(escopo(), (d) => d.repos.mensagens.criar({ conversaId, turnoId: turno.id, autoria: autoriaDoAgente(escopo(), agenteId), kind: "texto", texto: "Entre pelo cartão para continuar.", confianca: "confiavel" }));
     const id = s.app.navegadores.vista(escopo(), agenteId)?.pedido?.decisaoId;
     expect(id).toBeTruthy();
@@ -98,11 +101,11 @@ descrever("XUM-34: cancelar login na conversa (servidor, banco e Chrome reais)",
     rmSync(diretorio, { recursive: true, force: true });
   }, 30000);
 
-  it("mensagem nova fecha login do turno vivo; reload não o reabre; × também cancela e clique velho é recusado", async () => {
+  it("mensagem nova preserva o fechamento existente; reload não o reabre; × também cancela e clique velho é recusado", async () => {
     const id = await pedir();
     await abrirTela();
     await esperar("document.querySelector('#timeline .nvc-login')");
-    await legenda(antes ? "ANTES: sem ×; nova mensagem deixa o cartão aberto" : "DEPOIS: × acessível e cancelamento persistente");
+    await legenda(antes ? "ANTES: sem ×; aviso centralizado" : "DEPOIS: × acessível; avisos no eixo do bot");
     if (pasta) await pausa(2000); // Tempo de leitura da evidência, sem decidir a ordem do teste.
     const temX = await avaliar<boolean>(cdp, "!!document.querySelector('#timeline [aria-label=\"Cancelar pedido de login\"]')");
     expect(temX).toBe(!antes);
@@ -114,15 +117,19 @@ descrever("XUM-34: cancelar login na conversa (servidor, banco e Chrome reais)",
       const ms = await s.app.dentro(escopo(), (d) => d.repos.mensagens.listarDaConversa(conversaId));
       return ms.some((m) => m.texto === "Mudei de ideia: use o MCP");
     });
-    if (antes) {
-      expect((await decisao(id))?.estado).toBe("pendente");
-      expect(await avaliar(cdp, "!!document.querySelector('#timeline .nvc-login')")).toBe(true);
-      if (pasta) await pausa(2500);
-      return;
-    }
     await esperar("!document.querySelector('#timeline .nvc-login')");
     expect((await decisao(id))?.desfecho).toMatchObject({ tipo: "dispensada" });
     expect(s.app.navegadores.vista(escopo(), agenteId)?.pedido).toBeNull();
+    await esperar("document.querySelector('#timeline .pedido-dispensado')");
+    const geometria = await avaliar<{ bot: number; aviso: number; pessoa: number }>(cdp, `(() => {const rect=(s)=>document.querySelector(s).getBoundingClientRect();return {bot:rect('#timeline .message.bot .bubble').left,aviso:rect('#timeline .pedido-dispensado').left,pessoa:rect('#timeline .message.you .bubble').left};})()`);
+    expect(geometria.pessoa).toBeGreaterThan(geometria.bot + 20);
+    if (antes) {
+      expect(geometria.aviso).toBeGreaterThan(geometria.bot + 20);
+      if (pasta) await pausa(3000);
+      return;
+    }
+    expect(Math.abs(geometria.aviso - geometria.bot)).toBeLessThan(2);
+    if (pasta) await pausa(2000);
     await abrirTela();
     await legenda("DEPOIS: recarregar mantém o pedido encerrado");
     expect(await avaliar(cdp, "!!document.querySelector('#timeline .nvc-login')")).toBe(false);
@@ -147,4 +154,17 @@ descrever("XUM-34: cancelar login na conversa (servidor, banco e Chrome reais)",
     expect(await avaliar(cdp, "!!document.querySelector('#timeline .nvc-login')")).toBe(false);
     if (pasta) await pausa(2000);
   }, 120000);
+  it("devolução do navegador fica no eixo do bot, sem mover a mensagem da pessoa", async () => {
+    const pedido = await pedir();
+    await s.app.navegadores.escolherLogin(escopo(), agenteId, pedido, "eu_mesmo");
+    await s.app.navegadores.operar(escopo(), agenteId, "devolver");
+    await abrirTela();
+    await esperar("[...document.querySelectorAll('#timeline .nvc-linha')].some(e=>e.textContent.includes('Você devolveu o navegador'))");
+    await legenda(antes ? "ANTES: devolução centralizada" : "DEPOIS: devolução no eixo do bot");
+    const g = await avaliar<{ bot: number; aviso: number }>(cdp, `(() => {const e=[...document.querySelectorAll('#timeline .nvc-linha')].find(e=>e.textContent.includes('Você devolveu o navegador'));e.scrollIntoView({block:'center'});return {bot:document.querySelector('#timeline .message.bot .bubble').getBoundingClientRect().left,aviso:e.getBoundingClientRect().left};})()`);
+    if (antes) expect(g.aviso).toBeGreaterThan(g.bot + 20);
+    else expect(Math.abs(g.aviso - g.bot)).toBeLessThan(2);
+    if (pasta) await pausa(2500);
+  }, 60000);
+
 });

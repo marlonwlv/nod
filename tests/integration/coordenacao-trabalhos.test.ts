@@ -1,10 +1,8 @@
-import { FALA_DO_LOGIN } from "../../src/adapters/fundo/navegadores.ts";
-import { pedirAPessoa } from "../../src/use-cases/pedir-a-pessoa.ts";
 import { randomUUID } from "node:crypto";
 import { afterEach, expect, it } from "vitest";
 import { CAPACIDADES_HARNESS, type IdHarness } from "../../src/contracts/harness.ts";
 import { criarTokenTurno } from "../../src/services/token-turno.ts";
-import { absorverNoTrabalho, enfileirarNoTrabalho, fazerAqui, fazerDepois, mensagemParaTrabalho, promoverNaRede } from "../../src/use-cases/coordenar-trabalhos.ts";
+import { absorverNoTrabalho, fazerAqui, fazerDepois, mensagemParaTrabalho, promoverNaRede } from "../../src/use-cases/coordenar-trabalhos.ts";
 import { abrirTask, mandarParaTask } from "../../src/use-cases/frentes.ts";
 import { emitirPlanoTurno } from "../../src/use-cases/emitir-plano-turno.ts";
 import { lerConversa } from "../../src/use-cases/enviar-mensagem.ts";
@@ -36,25 +34,6 @@ async function montar(trx: Trx, agora = () => Date.now()) {
 }
 
 describeIntegracao("a conversa coordena (#193, ADR-083 §7)", () => {
-  it("XUM-34: a mensagem da tarefa dispensa só o login daquela faixa, sem responder por ela", async () => {
-    await withRollback(MARLON, async (trx) => {
-      const m = await montar(trx);
-      const a = (await criarTrabalho(m.deps, { agenteId: m.agenteId, conversaId: m.conversaId, titulo: "Projeto A", origem: "pessoa" })).trabalho;
-      const b = (await criarTrabalho(m.deps, { agenteId: m.agenteId, conversaId: m.conversaId, titulo: "Projeto B", origem: "pessoa" })).trabalho;
-      const ta = await m.turno({ trabalhoId: a.id });
-      const tb = await m.turno({ trabalhoId: b.id });
-      const pa = await pedirAPessoa(m.deps, { ...m.ctx(ta!.id), tipo: "pergunta", texto: FALA_DO_LOGIN("example.com", "editar projeto A") });
-      const pb = await pedirAPessoa(m.deps, { ...m.ctx(tb!.id), tipo: "pergunta", texto: FALA_DO_LOGIN("example.com", "editar projeto B") });
-      const efeitos: unknown[] = [];
-      m.deps.aposCommit = (e) => { efeitos.push(e); };
-      const r = await enfileirarNoTrabalho(m.deps, a, { deQuem: "pessoa", texto: "Use o MCP", entrada: "Use o MCP" });
-      expect(await m.repos.decisoes.buscar(pa.data.decisao_id)).toMatchObject({ desfecho: { tipo: "dispensada" } });
-      expect(await m.repos.decisoes.buscar(pb.data.decisao_id)).toMatchObject({ estado: "pendente" });
-      expect(r.turno).toMatchObject({ trabalhoId: a.id, entradaTexto: "Use o MCP" });
-      expect(efeitos).toContainEqual({ tipo: "pedidos_dispensados", decisaoIds: [pa.data.decisao_id] });
-    });
-  });
-
   it("abrir_task (sinônimo, ADR-099 I2): abre uma frente da pessoa num lote, a linha \"Começou a frente\" e o turno dela; a conversa recebe a seção Trabalhos em andamento", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);

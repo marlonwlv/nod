@@ -279,7 +279,7 @@ export function pedidoDoRecibo(m: Mensagem): string | null {
  * turno que pediu. Vale para o recibo `pedido_dispensado` e para a aprovação substituída (ADR-184), que fica "não pago".
  * null = o recibo não é desses (segue o cartão encolhido de sempre).
  */
-export type LinhaDispensada = { decisaoId: string; icone: "ponto" | "app" | "pagamento"; titulo: string; sufixo: string; acao: string; slug?: string };
+export type LinhaDispensada = { decisaoId: string; icone: "ponto" | "app" | "pagamento"; titulo: string; sufixo: string; acao: string; ajuda?: true; slug?: string };
 
 /** "Pagar R$ 249,90 na loja" → "não pago": o particípio do verbo do pedido; sem verbo conhecido, "nada rodou". */
 const NAO_FEITO: Readonly<Record<string, string>> = { pagar: "não pago", apagar: "não apagado", excluir: "não excluído", enviar: "não enviado", mandar: "não enviado", publicar: "não publicado", comprar: "não comprado", rodar: "não rodou", executar: "não rodou", criar: "não criado", gravar: "não gravado", salvar: "não salvo", atualizar: "não atualizado", agendar: "não agendado", mover: "não movido", transferir: "não transferido" };
@@ -307,7 +307,7 @@ export function linhaDispensada(m: Mensagem, estado: Estado): LinhaDispensada | 
   if (p?.kind !== "pedido_dispensado") return null;
   if (p.ajuda) {
     // O "Fazer agora" é o "Abrir computador" do cartão da ajuda: a tela do bot, já no controle da pessoa.
-    return { decisaoId: p.decisaoId, icone: "ponto", titulo: maiusculaInicial(p.frase), sufixo: "você seguiu sem entrar", acao: botao("abrir-computador", "Fazer agora", { classe: "pd-acao", id: p.agenteId, dados: { assumir: "1" } }) };
+    return { decisaoId: p.decisaoId, ajuda: true, icone: "ponto", titulo: maiusculaInicial(p.frase), sufixo: "você seguiu sem entrar", acao: botao("abrir-computador", "Fazer agora", { classe: "pd-acao", id: p.agenteId, dados: { assumir: "1" } }) };
   }
   if (p.conector) {
     const nome = nomeDoApp(estado, p.conector);

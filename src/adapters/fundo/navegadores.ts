@@ -1574,7 +1574,16 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const ids = new Set(decisaoIds);
       for (const est of estados.values()) {
         if (est.escopo.pessoaId !== escopo.pessoaId || est.escopo.tenantId !== escopo.tenantId || !est.vista.pedido || !ids.has(est.vista.pedido.decisaoId)) continue;
-        dispensarVista(est);
+        est.assumidoEm = null;
+        est.entradaPessoaEm = null;
+        est.turnoEsperando = null;
+        limparCaptura(est);
+        // Preserva o encerramento da vista utilizado pela dispensa ao seguir conversando.
+        const terminou = est.vivo && est.vista.estado === "ao_vivo" && !est.gravacao;
+        if (terminou) est.turnoId = null;
+        mudar(est, { controle: "bot", pedido: null, devolveEm: null, atividadeEm: agora(), ...(terminou ? { estado: "terminou" as const, passo: est.ultimoPasso } : {}) });
+        est.loginEmCurso = null;
+        est.loginHost = null;
       }
     },
     /**

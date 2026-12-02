@@ -102,17 +102,3 @@ aprovação mantém o placeholder dela.
   a dispensa não está fechando o que devia, e o caminho volta a recusar pelos casos de cada tipo.
 - Medir pela tabela: em 30 dias, mais de 20% das decisões `dispensada` com `antes` aberto seguidas, no mesmo turno do
   bot, de um pedido igual (mesmo tipo e frase) indica que a linha do bot não está segurando o pedido repetido.
-
-### Emenda de 2026-12-02 — XUM-34: cancelar o login também durante o turno
-
-O pedido do navegador não se responde por texto. A exceção de turno vivo da decisão A não vale para login, código ou
-ajuda do navegador: uma nova mensagem dispensa o pedido anterior da mesma faixa, mesmo antes do turno encerrar. No
-chat de uma tarefa, a dispensa só alcança os pedidos do navegador dos turnos daquele trabalho; na conversa principal,
-os pedidos de trabalhos ficam preservados. Perguntas comuns, aprovação e pedidos de outros donos/conversas continuam
-com suas regras anteriores.
-
-O × do login reutiliza `cartoes.dispensar`. Tanto ele quanto a mensagem nova persistem `dispensada`, nunca uma resposta
-de sucesso; depois do commit, o portão solta apenas a espera identificada por essa decisão e escopo. O perfil e os
-cookies já presentes permanecem. A leitura atrasada do Chrome/cofre é revalidada antes de aplicar dados e de retomar o
-bot. Um comando remoto que já foi enviado não pode ser desfeito; a resposta dele não reabre o pedido nem retoma o bot
-como se a pessoa tivesse concluído o login.

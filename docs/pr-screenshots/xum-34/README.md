@@ -1,23 +1,21 @@
-# XUM-34 — fechar pedido de login do navegador — PR #460
+# XUM-34 — × manual e alinhamento dos avisos — PR #460
 
-[Vídeo antes/depois](xum-34-antes-depois.mp4), revisado por quadros após codificação. App real local, HTTP e banco reais; autenticação de teste. O vídeo compara main e87fcf84 com a correção, mostra a mensagem “Mudei de ideia: use o MCP”, o × acionado por teclado e a persistência após reload. Não há substituição de respostas HTTP nem cartão desenhado para a gravação. A legenda identifica tarefa e PR.
+[Vídeo antes/depois](xum-34-antes-depois.mp4).
 
-## Causa e correção
+O envio de uma nova mensagem já fecha o pedido de login. Este PR preserva esse fluxo e adiciona o × manual acessível. O cancelamento manual reutiliza `cartoes.dispensar`, persiste a dispensa e libera a espera do navegador após commit. Não representa login concluído ou aprovação, não remove cookies e revalida respostas tardias antes dos próximos efeitos e da retomada.
 
-A dispensa ao seguir conversando excluía turnos vivos e não era chamada no envio para uma tarefa. O cartão de login também não tinha cancelar. Agora o × reutiliza `cartoes.dispensar`; a mensagem nova dispensa somente o pedido de navegador da mesma conversa/trabalho. A decisão é persistida e a espera em memória é solta depois do commit, sem registrar sucesso de login ou aprovação. As respostas tardias são revalidadas antes dos próximos efeitos e da retomada. Não limpa cookies nem revoga sessão autenticada.
+O aviso de pedido dispensado tinha dois caminhos: agrupado, com margem à esquerda, e isolado, herdando as margens automáticas de `.msg-linha`. O divisor “Novas” antes do aviso impedia o reconhecimento pelo agrupador (que verifica o início do HTML). Ambos os avisos de ajuda dispensada passam a ocupar o eixo do bot. As linhas relacionadas do navegador, inclusive “Você devolveu o navegador”, também ficam à esquerda. Mensagens da pessoa continuam à direita; os outros eventos de sistema mantêm sua apresentação.
 
-## Prova
+Não há alterações em `seguir-conversando.ts` nem no encaminhamento das mensagens de tarefas. Sem rota nova ou migração.
 
-- Duas regressões falharam antes da correção: pedido de turno vivo preservado após mensagem e cookies tardios aplicados após dispensa.
-- 214 testes unitários relacionados passaram; cobrem isolamento, UI acessível, dispensa explícita, cookies/credenciais tardios e devolução sem retomada indevida.
-- 11 testes de integração/concorrência passaram, incluindo mensagem na tarefa A preservando a tarefa B e a corrida entre confirmar e enviar mensagem.
-- E2E no Chrome real passou: envio no composer, decisão dispensada no banco, espera liberada, reload e tentativa antiga de login recusada com HTTP 409. A mesma sequência na main demonstra o defeito.
-- Typecheck completo, lint dos arquivos alterados e build web executados. Não foi rodada a suíte completa.
+## Validação
 
-O teste visual fica em `tests/concurrency/navegador-cancelar-login.test.ts`. Requer build web, URLs de banco de teste e `NOD_CHROME`; sem Chrome/build, fica explicitamente ignorado. `XUM34_VIDEO` grava quadros para o vídeo e `XUM34_ANTES=1` demonstra o defeito numa worktree da main.
+108 testes unitários do escopo corrigido: renderização de avisos isolados/agrupados, mensagens da pessoa, fechamento existente ao seguir conversando, cancelamento, respostas tardias e cartão acessível. E2E com app, banco, HTTP e Chrome reais locais: mensagem fecha o pedido antes e depois, medição do alinhamento, × por teclado, persistência após reload, clique antigo recusado e aviso de devolução. Typecheck completo, lint dos arquivos alterados e build web. Não foi rodada a suíte completa.
 
-## Limites e integração
+O teste visual está em `tests/concurrency/navegador-cancelar-login.test.ts`. Requer build web, URLs do banco de teste e `NOD_CHROME`. `XUM34_VIDEO` grava os quadros e `XUM34_ANTES=1` exercita o comportamento anterior numa worktree da main.
 
-Banco isolado local PostgreSQL 19; CI usa sua versão configurada. Não há prova de login num site externo nem confirmação num Mac físico: respostas do Chrome/cofre são exercitadas nos testes de adaptador. Um efeito remoto atômico já enviado não pode ser desfeito; sua conclusão tardia não retoma o bot nem encerra outro pedido. O encerramento impede os próximos efeitos e libera a espera local.
+## Limites
 
-PRs #443/XUM-22 e #444/XUM-23 foram consultados, sem incorporar commits. Há sobreposição visual com #443 em `navegador-cartoes.ts` a conciliar antes de lançar. PR em draft, entregue para avaliação, sem merge/deploy.
+Autenticação de teste e PostgreSQL 19 isolado local. Não prova login externo nem Mac físico. Um efeito remoto atômico já enviado não pode ser desfeito; sua resposta tardia não retoma o bot nem encerra outro pedido.
+
+PRs #443/XUM-22 e #444/XUM-23 consultados, sem incorporar commits. Há sobreposição visual com #443 a conciliar antes do lançamento. Draft entregue para avaliação, sem merge/deploy.

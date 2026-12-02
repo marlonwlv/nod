@@ -1,5 +1,3 @@
-import { dispensarDecisao } from "../../../src/use-cases/dispensar-decisao.ts";
-import { dispensarAoSeguirConversando } from "../../../src/use-cases/seguir-conversando.ts";
 import { describe, expect, it, vi } from "vitest";
 import { TIPOS_DISPENSADOS_AO_SEGUIR, type TipoDecisao } from "../../../src/contracts/decisao.ts";
 import { fraseCurtaDoPedido, linhaDoPedidoDispensado } from "../../../src/domain/pedido-dispensado.ts";
@@ -145,48 +143,8 @@ describe("a mensagem nova dispensa os pedidos abertos de antes dela (ADR-191)", 
     (c.d.deps as { aposCommit?: (e: unknown) => void }).aposCommit = (e) => void efeitos.push(e);
     await c.enviar("Deixa pra lá, não precisa mais.");
     for (const id of ids) expect(c.d.banco.decisoes.find((x) => x.id === id)?.desfecho).toMatchObject({ tipo: "dispensada" });
-    expect(efeitos).toEqual(ids.map((id) => ({ tipo: "pedidos_dispensados", decisaoIds: [id] })));
+    expect(efeitos).toEqual([{ tipo: "pedidos_dispensados", decisaoIds: expect.arrayContaining(ids) }]);
     expect(c.d.banco.turnos.filter((t) => t.origem === "retomada")).toHaveLength(0);
-  });
-
-  it("XUM-34: login de turno vivo fecha ao seguir; outras perguntas continuam abertas", async () => {
-    const c = await cena();
-    const t = c.d.banco.turnos.find((x) => x.id === c.turnoId)!;
-    t.estado = "despachando";
-    const fala = FALA_DO_LOGIN("example.com", "editar o projeto");
-    const login = await c.decidir("pergunta", fala);
-    const texto = await c.decidir("pergunta", "Qual projeto?");
-    await c.d.deps.repos.mensagens.criar({ conversaId: c.conversaId, turnoId: c.turnoId, autoria: { autor_tipo: "agente", autor_id: c.agenteId } as never, kind: "texto", texto: fala, payload: { kind: "pedido_a_pessoa", decisaoId: login!.id }, confianca: "confiavel" });
-    await c.enviar("Use o MCP agora");
-    expect(c.d.banco.decisoes.find((x) => x.id === login!.id)?.desfecho).toMatchObject({ tipo: "dispensada" });
-    expect(c.d.banco.decisoes.find((x) => x.id === texto!.id)?.estado).toBe("pendente");
-  });
-
-  it("XUM-34: o × persiste a dispensa e só libera a vista depois do commit, sem retomada", async () => {
-    const c = await cena();
-    const login = await c.decidir("pergunta", FALA_DO_LOGIN("example.com", "editar"));
-    const efeitos: unknown[] = [];
-    c.d.deps.aposCommit = (e) => { efeitos.push(e); };
-    await dispensarDecisao(c.d.deps, { decisaoId: login!.id });
-    expect(await c.d.deps.repos.decisoes.buscar(login!.id)).toMatchObject({ estado: "decidida", desfecho: { tipo: "dispensada" } });
-    expect(efeitos).toEqual([{ tipo: "pedidos_dispensados", decisaoIds: [login!.id] }]);
-    expect(c.d.banco.turnos.filter((t) => t.origem === "retomada")).toHaveLength(0);
-    await expect(dispensarDecisao(c.d.deps, { decisaoId: login!.id })).rejects.toMatchObject({ codigo: "estado_invalido" });
-  });
-
-  it("XUM-34: mensagem da conversa não dispensa login de tarefa; a tarefa só dispensa o próprio", async () => {
-    const c = await cena();
-    const fala = FALA_DO_LOGIN("example.com", "editar");
-    const login = await c.decidir("pergunta", fala, { tarefaId: "00000000-0000-4000-8000-000000000001" });
-    const t = c.d.banco.turnos.find((x) => x.id === c.turnoId)!;
-    t.trabalhoId = "trabalho-a";
-    await c.d.deps.repos.mensagens.criar({ conversaId: c.conversaId, turnoId: c.turnoId, autoria: { autor_tipo: "agente", autor_id: c.agenteId } as never, kind: "texto", texto: fala, payload: { kind: "pedido_a_pessoa", decisaoId: login!.id }, confianca: "confiavel" });
-    await c.enviar("Use o MCP");
-    expect((await c.d.deps.repos.decisoes.buscar(login!.id))?.estado).toBe("pendente");
-    await dispensarAoSeguirConversando(c.d.deps, { conversaId: c.conversaId, antesDe: Date.now(), trabalhoId: "trabalho-b" });
-    expect((await c.d.deps.repos.decisoes.buscar(login!.id))?.estado).toBe("pendente");
-    await dispensarAoSeguirConversando(c.d.deps, { conversaId: c.conversaId, antesDe: Date.now(), trabalhoId: "trabalho-a" });
-    expect((await c.d.deps.repos.decisoes.buscar(login!.id))?.desfecho).toMatchObject({ tipo: "dispensada" });
   });
 
   it("o bot fica sabendo: uma linha fixa por pedido, gravada antes do turno da mensagem nova", async () => {

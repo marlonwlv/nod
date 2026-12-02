@@ -110,6 +110,17 @@ describe("a linha cinza do pedido dispensado (item C)", () => {
     expect(html.indexOf("fala m1")).toBeLessThan(html.indexOf("pedido-dispensado"));
   });
 
+  it("XUM-34: ajuda isolada e agrupada identifica o mesmo eixo; eventos comuns não mudam", () => {
+    const recibo = dispensado("nav", t0 + 5 * MIN, { tipo: "pergunta", ajuda: true, frase: "entrar em example.com" });
+    const { e: isolado } = cenario([recibo]);
+    isolado.novasDesde[C] = { mensagemId: recibo.id, em: recibo.criadoEm, total: 1 };
+    expect(renderMensagem(recibo, isolado)).toContain('data-aviso-tela="1"');
+    const { e: agrupado, c } = cenario([fala("bot", t0 + MIN, "t1"), recibo]);
+    expect(blocosDoHistorico(c, agrupado).map((b) => b.html).join("")).toContain('data-aviso-tela="1"');
+    expect(renderMensagem(dispensado("comum", AGORA), e)).not.toContain('data-aviso-tela');
+    expect(renderMensagem(daPessoa("pessoa", AGORA), e)).toContain('message you');
+  });
+
   it("fica no lugar onde o cartão nasceu (a fala do turno que pediu), não depois da mensagem nova", () => {
     const { e: e2, c } = cenario([daPessoa("m1", t0), fala("m2", t0 + MIN, "t1"), daPessoa("m3", t0 + 5 * MIN), dispensado("r", t0 + 5 * MIN + 1)]);
     expect(chaves(c, e2)).toEqual(["m1", "m2", "encolhido:r", "m3"]);

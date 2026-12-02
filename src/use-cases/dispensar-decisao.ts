@@ -73,7 +73,7 @@ export const RECUSA_DA_AJUDA = "A pessoa respondeu \"Agora não\" ao seu pedido 
  */
 export async function depoisDeDispensar(deps: DepsSuaVez, input: { decisao: Decisao; semRetomada?: true }): Promise<{ data: SaidaDepoisDeDispensar; events: RuntimeEvent[] }> {
   const d = input.decisao;
-  if (d.tipo === "pergunta" && ehPedidoDoNavegador(d.frase)) deps.aposCommit?.({ tipo: "pedidos_dispensados", decisaoIds: [d.id] });
+  if (!input.semRetomada && d.tipo === "pergunta" && ehPedidoDoNavegador(d.frase)) deps.aposCommit?.({ tipo: "pedidos_dispensados", decisaoIds: [d.id] });
   const gemeas = await fecharGemeas(deps, d);
   const events = [...gemeas.events];
   let rotinaId: string | null = null;

@@ -819,3 +819,6 @@
 @media (min-width: 700px) and (max-width: 1000px) {
   .stage > .timeline-wrap { padding-left: 24px; padding-right: 24px; overflow-x: hidden; }
 }
+
+/* XUM-34: ajuda dispensada, agrupada ou isolada, continua no eixo do bot. */
+.timeline .msg-linha.msg-dispensado[data-aviso-tela] { margin-left: 0; margin-right: auto; width: min(560px, 100%); max-width: 100%; text-align: left; }

@@ -871,7 +871,7 @@ export function renderMensagem(m: Mensagem, estado: Estado, sala = false, opcoes
 
 /** A linha do pedido dispensado na timeline (ADR-191): o bloco `.msg-dispensado`, que a timeline junta com as vizinhas. */
 function linhaDoDispensadoHtml(mensagemId: string, l: NonNullable<ReturnType<typeof linhaDispensada>>, estado: Estado): string {
-  return `<div class="msg-linha msg-dispensado" data-mensagem="${esc(mensagemId)}">${renderLinhaDispensada(l, mensagemId, estado)}</div>`;
+  return `<div class="msg-linha msg-dispensado"${l.ajuda ? ' data-aviso-tela="1"' : ""} data-mensagem="${esc(mensagemId)}">${renderLinhaDispensada(l, mensagemId, estado)}</div>`;
 }
 
 /** Paper 15: o bloco "da frente" (from_frente do gerador): rótulo, a pergunta com o fio laranja e as opções em botões de 28 px. */

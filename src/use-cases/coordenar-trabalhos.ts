@@ -1,4 +1,3 @@
-import { dispensarAoSeguirConversando } from "./seguir-conversando.ts";
 import { excedeQuantidade } from "../domain/anexo.ts";
 import { semCitacao, textoParaOBot } from "../domain/citacao.ts";
 import type { Executor, RuntimeEvent } from "../contracts/evento.ts";
@@ -59,7 +58,6 @@ export async function enfileirarNoTrabalho(deps: Deps, t: Trabalho, p: { texto: 
   const anexoIds = p.deQuem === "pessoa" ? [...new Set(p.anexos ?? [])] : [];
   const anexos = anexoIds.length ? await deps.repos.anexos.prender(anexoIds, { conversaId: t.conversaId, mensagemId: mensagem.id }) : [];
   if (anexos.length !== anexoIds.length) throw new ErroDeDominio("entrada_invalida", { cause: "anexo de outra conversa, já enviado ou inexistente" });
-  const seguiu = p.deQuem === "pessoa" ? await dispensarAoSeguirConversando(deps, { conversaId: t.conversaId, antesDe: mensagem.criadoEm, trabalhoId: t.id }) : null;
   const agente = await deps.repos.agentes.buscar(t.agenteId);
   const turno = await deps.repos.turnos.enfileirar({
     conversaId: t.conversaId,
@@ -89,7 +87,6 @@ export async function enfileirarNoTrabalho(deps: Deps, t: Trabalho, p: { texto: 
   // que o escreveu, como o abrir_task faz — senão a página lida na conversa entrava limpa na task.
   if (p.deQuem !== "pessoa" && (p.deQuem.turno.entradaConfianca !== "confiavel" || (await deps.repos.turnos.contaminado(p.deQuem.turno.id)))) await deps.repos.turnos.contaminar(turno.id, agora);
   const events: RuntimeEvent[] = [
-    ...(seguiu?.events ?? []),
     ...devolvidos.map((v) => evento(deps.escopo, { kind: "turno_criado", autoria, agora, conversaId: v.conversaId, turnoId: v.id, dados: { origem: v.origem, agente_id: v.agenteId, trabalhoId: t.id, devolvido_ao_continuar: true } })),
     evento(deps.escopo, { kind: "mensagem_criada", autoria, agora, conversaId: t.conversaId, turnoId: turno.id, dados: { mensagem_id: mensagem.id, kind: "texto", trabalho_id: t.id } }),
     evento(deps.escopo, { kind: "turno_criado", autoria, agora, conversaId: t.conversaId, turnoId: turno.id, dados: { origem: turno.origem, agente_id: t.agenteId, trabalhoId: t.id } }),
