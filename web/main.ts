@@ -778,6 +778,8 @@ const slack = registrarSlack({
   abrirJanela: reservarAbaDoSlack,
   confirmar: (o, fazer) => { pedirConfirmacao({ titulo: o.titulo, corpo: `<p>${esc(o.corpo)}</p>`, confirmar: o.confirmar, perigo: true, salvar: fazer }); },
   nomeDoBot: (id) => botGerido(id)?.nome ?? null,
+  // ADA-338: no app do Mac/Windows, o Slack abre no navegador do sistema e volta pelo processo principal.
+  noApp: () => window.nodDesktop?.slackNoApp ?? null,
 });
 /** Os canais marcados na escolha (Onde › Alguns canais) do bot. */
 function canaisMarcadosNoSlack(agenteId: string): CanalSlack[] {
@@ -9990,6 +9992,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   "slack-reler": (el) => void slack.reler(el.dataset.agente ?? ""),
   "slack-levar": (el) => void slack.levar(el.dataset.agente ?? ""),
   "slack-pedido-admin": (el) => void slack.pedirAoAdmin(el.dataset.agente ?? ""),
+  "slack-atualizar": (el) => void slack.atualizar(el.dataset.agente ?? ""),
   "slack-token-fechar": (el) => {
     gavetaSuja = null;
     slack.fecharToken(el.dataset.agente ?? "");

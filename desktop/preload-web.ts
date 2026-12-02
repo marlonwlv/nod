@@ -123,6 +123,12 @@ const ponte: NodDesktop = {
     ir: (url: string) => ipcRenderer.invoke(CANAIS_DESKTOP.googleIr, url),
     cancelar: () => ipcRenderer.invoke(CANAIS_DESKTOP.googleCancelar),
   },
+  // ADA-338: Levar ao Slack pelo app (loopback + troca com prova); o processo principal valida o link e guarda a prova.
+  slackNoApp: {
+    abrir: () => ipcRenderer.invoke(CANAIS_DESKTOP.slackAbrir),
+    ir: (url: string) => ipcRenderer.invoke(CANAIS_DESKTOP.slackIr, url),
+    cancelar: () => ipcRenderer.invoke(CANAIS_DESKTOP.slackCancelar),
+  },
   esteComputador: {
     jaViu: () => ipcRenderer.invoke(CANAIS_DESKTOP.esteComputadorJaViu),
     marcar: () => ipcRenderer.invoke(CANAIS_DESKTOP.esteComputadorMarcar),

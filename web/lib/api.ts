@@ -74,7 +74,7 @@ import type { WorkspaceDto } from "../../src/contracts/workspace.ts";
 import type { EstadoOnboarding, PedidoEtapaOnboarding } from "../../src/contracts/onboarding.ts";
 import type { Escopo } from "../../src/shared/types.ts";
 import type { ModoResposta } from "../../src/contracts/slack.ts";
-import type { CanalDoWorkspace, ConfigSlackDto, LiberacaoSlack, MudancaAcessoSlack, RespostaLevarSlack, VistaSlackDto } from "./slack.ts";
+import type { CanalDoWorkspace, ConfigSlackDto, LiberacaoSlack, LoopbackDoSlack, MudancaAcessoSlack, RespostaLevarSlack, VistaSlackDto } from "./slack.ts";
 import { corpoDoEnvio } from "./envio-idempotente.ts";
 import { podeRepetir, tentarDeNovo } from "./tentar-de-novo.ts";
 import { ErroApi, ehAbort, erroDaResposta, falhaDeTransporte, rotaDe } from "./erro-api.ts";
@@ -251,6 +251,9 @@ export function criarApi(escopo: Escopo) {
   const post = <T>(caminho: string, corpo?: unknown) => pedir<T>("POST", url(caminho), corpo ?? {});
   const patch = <T>(caminho: string, corpo: unknown) => pedir<T>("PATCH", url(caminho), corpo);
   const del = <T>(caminho: string) => pedir<T>("DELETE", url(caminho));
+  const postSlack = async (caminho: string, app: LoopbackDoSlack | undefined) => app
+    ? pedir<RespostaLevarSlack>("POST", url(caminho), { app: { porta: app.porta, estado: app.estado } }, await cabecalhosDoGoogleApp(typeof window === "undefined" ? undefined : window.nodDesktop))
+    : post<RespostaLevarSlack>(caminho);
   return {
     escopo,
     /** ADA-14: escolhe o quadro que as rotas do bot usam (null volta ao padrão). */
@@ -654,8 +657,10 @@ export function criarApi(escopo: Escopo) {
     guardarConfiguracaoSlack: (refreshToken: string) => post<RespostaMutacao>("slack/configuracao", { refreshToken }),
     slackDoBot: (agenteId: string) => get<VistaSlackDto>(`slack/bots/${encodeURIComponent(agenteId)}`),
     /** `ids.url`: o consentimento do Slack (abre em outra aba). 409 slack_sem_config: falta o token de configuração. */
-    levarAoSlack: (agenteId: string) => post<RespostaLevarSlack>(`slack/bots/${encodeURIComponent(agenteId)}/levar`),
-    pedirAoAdminDoSlack: (agenteId: string) => post<RespostaLevarSlack>(`slack/bots/${encodeURIComponent(agenteId)}/pedido-admin`),
+    // ADA-338: pelo app, o link do Slack volta ao loopback do processo principal (porta, estado e o desafio do segredo de troca).
+    levarAoSlack: (agenteId: string, app?: LoopbackDoSlack) => postSlack(`slack/bots/${encodeURIComponent(agenteId)}/levar`, app),
+    pedirAoAdminDoSlack: (agenteId: string, app?: LoopbackDoSlack) => postSlack(`slack/bots/${encodeURIComponent(agenteId)}/pedido-admin`, app),
+    atualizarNoSlack: (agenteId: string, app?: LoopbackDoSlack) => postSlack(`slack/bots/${encodeURIComponent(agenteId)}/atualizar`, app),
     canaisDoSlack: (agenteId: string) => get<{ canais: CanalDoWorkspace[] }>(`slack/bots/${encodeURIComponent(agenteId)}/canais`),
     mudarAcessoSlack: (agenteId: string, mudanca: MudancaAcessoSlack) => patch<RespostaMutacao>(`slack/bots/${encodeURIComponent(agenteId)}/acesso`, mudanca),
     mudarModoSlack: (agenteId: string, modo: ModoResposta) => patch<RespostaMutacao>(`slack/bots/${encodeURIComponent(agenteId)}/modo`, { modo }),

@@ -1296,6 +1296,11 @@ div.mac-medidor { padding-right: 36px; }
 .slk-pedido { padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--raio-10); background: var(--surface); }
 .slk-pedido > p:first-child { margin: 0; font-size: var(--fs-corpo-2); color: var(--ink); }
 .slk-pedido .slk-acoes { margin: 8px 0 0; }
+/* ADA-338: o convite "Atualizar no Slack" do app de antes do agente de IA (o mesmo cartão do pedido C2: nada trava). */
+.slk-convite { margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--raio-10); background: var(--surface); }
+.slk-convite > p:first-child { margin: 0; font-size: var(--fs-corpo-2); color: var(--ink); }
+.slk-convite .slk-acoes { margin: 8px 0 0; }
+.slk-convite .slk-nota { margin: 6px 0 0; }
 .slk-remover { margin-top: 12px; }
 .slk-token { margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--raio-10); background: var(--surface); }
 .slk-token h4 { margin: 0 0 4px; font-size: var(--fs-corpo-2); font-weight: var(--peso-medio); color: var(--ink); }

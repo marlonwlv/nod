@@ -15,6 +15,7 @@ import { criarAtualizacaoDoApp, linhaDaAtualizacao, servidorDeAtualizacao, TEXTO
 import { pedirProvisorio, segredoDeTroca, servidorOfereceProvisorio, trocarChaveDoApp, verificadorNovo, verificadorValido } from "../conta-provisoria.ts";
 import { esteComputadorEm } from "../este-computador.ts";
 import { criarGoogleNoApp } from "../google-conta.ts";
+import { criarSlackNoApp } from "../slack-no-app.ts";
 import { lerIaDesktop } from "../ia-mac.ts";
 import { abreNoNavegador } from "../links-externos.ts";
 import { CANAIS_DESKTOP } from "../../src/contracts/desktop.ts";
@@ -469,6 +470,16 @@ else {
     ipcMain.handle(CANAIS_DESKTOP.googleAbrir, (e) => { if (!daJanela(e)) throw new Error("entrada_invalida"); return google.abrir(); });
     ipcMain.handle(CANAIS_DESKTOP.googleIr, (e, url: unknown) => { if (!daJanela(e)) throw new Error("entrada_invalida"); return google.ir(url); });
     ipcMain.handle(CANAIS_DESKTOP.googleCancelar, (e) => { if (daJanela(e)) google.cancelar(); });
+    // ADA-338 (ADR-200 "OAuth no app"): Levar ao Slack pelo app, como no Mac.
+    const slack = criarSlackNoApp({
+      servidor: () => conexao?.url ?? null,
+      prova: troca.prova,
+      abrirExterno: (u) => shell.openExternal(u),
+      registrar: (evento, dados) => registrar(evento, dados),
+    });
+    ipcMain.handle(CANAIS_DESKTOP.slackAbrir, (e) => { if (!daJanela(e)) throw new Error("entrada_invalida"); return slack.abrir(); });
+    ipcMain.handle(CANAIS_DESKTOP.slackIr, (e, url: unknown) => { if (!daJanela(e)) throw new Error("entrada_invalida"); return slack.ir(url); });
+    ipcMain.handle(CANAIS_DESKTOP.slackCancelar, (e) => { if (daJanela(e)) slack.cancelar(); });
     // ADA-242 (ADR-157 §4): o "já vi" da tela Este computador, nesta máquina. Mora com a conexão (%APPDATA%\nod-motor),
     // não no userData (%APPDATA%\nod, que a reinstalação limpa do aceite 6 não apaga).
     const esteComputador = esteComputadorEm(pastaMotor());
