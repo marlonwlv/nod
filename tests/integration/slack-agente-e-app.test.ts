@@ -4,6 +4,9 @@ import { chaveMestraLocal } from "../../src/adapters/cofre/chave-mestra.ts";
 import { criarChavesDoTenant } from "../../src/adapters/cofre/chaves-do-tenant.ts";
 import { criarRotasSlack, STATUS_PENSANDO, type DepsRotasSlack } from "../../src/adapters/http/rotas/slack.ts";
 import { criarSlackFalso, type SlackFalso } from "../../src/adapters/slack/falso.ts";
+import { criarAparenciaNoSlack, pngDoIcone } from "../../src/adapters/slack/aparencia.ts";
+import type { EfeitoAposCommit } from "../../src/contracts/acoes.ts";
+import { editarPerfil } from "../../src/use-cases/editar-perfil.ts";
 import { vincularEscopo } from "../../src/db/tx.ts";
 import { escoposDoApp, ESCOPOS_MINIMOS, EVENTOS_DO_BOT, PROMPTS_SUGERIDOS } from "../../src/domain/slack/manifesto.ts";
 import { criarRepos } from "../../src/repositories/index.ts";
@@ -23,6 +26,7 @@ import { withRollback } from "../helpers/with-rollback.ts";
  *    app com `assistant:write`; o app de antes segue respondendo DM sem nada disso (regra do Marlon);
  * 2. "Atualizar no Slack": soma o agente ao manifesto sem trocar o endereço de eventos e devolve a reinstalação;
  * 3. OAuth no app (Mac/Windows): state de uso único, retorno que só entrega um código ao loopback e troca com a prova.
+ * 4. ADA-341: a foto do bot (o personagem) vira o ícone do app e o título/descrição, os textos; trocar no nod atualiza.
  */
 // QA do PR: a dona aqui é a Ana, não o Marlon. Guardar o token de configuração e o Levar pegam a trava advisory
 // `slack-config:<pessoa>` até o fim da transação (o withRollback do teste inteiro); com o Marlon, slack-levar e
@@ -188,12 +192,15 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
       antigo.oauth_config.scopes.bot = antigo.oauth_config.scopes.bot.filter((e) => e !== "assistant:write");
       antigo.settings.event_subscriptions.bot_events = antigo.settings.event_subscriptions.bot_events.filter((e) => !e.startsWith("assistant_"));
       appSlack[1].manifesto = antigo;
+      slack.icones.delete(appSlack[0]);
       const repos = criarRepos(trx, DONA);
       await repos.slack.mudarApp(levar.ids.slackAppId, { estado: "conectado", teamId: "T0001", botUserId: BOT, instaladoPor: "U0DONO", escopos: antigo.oauth_config.scopes.bot });
       const r = await srv.chamar(s, "POST", `/slack/bots/${agenteId}/atualizar`);
       expect(r.status).toBe(200);
       const corpo = (await r.json()) as { ids: { url: string; estado: string } };
       expect(corpo.ids.estado).toBe("conectado");
+      // ADA-341: o atualizar também põe a foto do bot (o app de antes ficou com o caderno genérico).
+      expect(slack.icones.get(appSlack[0])).toEqual(pngDoIcone({ forma: "shape-hex", cor: "c-purple" }));
       const novo = appSlack[1].manifesto as typeof antigo;
       expect(novo.features.assistant_view).toBeTruthy();
       expect(novo.oauth_config.scopes.bot).toContain("assistant:write");
@@ -212,6 +219,91 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
       }
       const depois = (await (await srv.chamar(s, "GET", `/slack/bots/${agenteId}`)).json()) as { precisaAtualizar: boolean };
       expect(depois.precisaAtualizar).toBe(false);
+    });
+  });
+
+  type ManifestoComTextos = { display_information: { name: string; description: string; long_description?: string }; features: { assistant_view: { assistant_description: string } }; settings: { event_subscriptions: { request_url: string } } };
+  const DESCRICAO_ADA = "Sou a PM do projeto Nod do Marlon. Transformo ideias e pedidos em tarefas claras: título objetivo, contexto, critérios de aceite e prioridade. Respondo sempre em português do Brasil, curto e direto.";
+
+  it("ADA-341: o Levar põe a foto do bot como ícone do app e a descrição com frase (título curto, descrição no agente)", async () => {
+    await withRollback(DONA, async (trx) => {
+      trxAtual = trx;
+      const { agenteId } = await agenteComConversa(trx, DONA, { nome: "Ada" });
+      await editarPerfil(depsSobre(trx, DONA).deps, { agenteId, titulo: "Product Builder", descricao: DESCRICAO_ADA });
+      const s = await srv.entrar("ana");
+      expect((await srv.chamar(s, "POST", "/slack/configuracao", { refreshToken: "xoxe-1-colado-pela-dona" })).status).toBe(200);
+      expect((await srv.chamar(s, "POST", `/slack/bots/${agenteId}/levar`)).status).toBe(200);
+      const [appId, app] = [...slack.apps.entries()].at(-1)!;
+      const png = slack.icones.get(appId)!;
+      expect(png).toEqual(pngDoIcone({ forma: "shape-hex", cor: "c-purple" }));
+      expect(Buffer.from(png).subarray(1, 4).toString("ascii")).toBe("PNG");
+      expect([Buffer.from(png).readUInt32BE(16), Buffer.from(png).readUInt32BE(20)]).toEqual([512, 512]);
+      const m = app.manifesto as ManifestoComTextos;
+      expect(m.display_information.description).toBe("Product Builder");
+      expect(m.display_information.long_description).toBe(DESCRICAO_ADA);
+      expect(m.features.assistant_view.assistant_description).toBe(DESCRICAO_ADA);
+      expect(slack.chamadas.slice(-2)).toEqual(["criarApp", "definirIcone"]);
+    });
+  });
+
+  it("ADA-341: o Slack recusar o ícone não derruba o Levar (o app nasce, a foto fica no log)", async () => {
+    await withRollback(DONA, async (trx) => {
+      trxAtual = trx;
+      const { agenteId } = await agenteComConversa(trx, DONA, { nome: "Ada" });
+      const s = await srv.entrar("ana");
+      expect((await srv.chamar(s, "POST", "/slack/configuracao", { refreshToken: "xoxe-1-colado-pela-dona" })).status).toBe(200);
+      slack.falhar("definirIcone", "not_allowed_token_type");
+      const r = await srv.chamar(s, "POST", `/slack/bots/${agenteId}/levar`);
+      expect(r.status).toBe(200);
+      expect(((await r.json()) as { ids: { estado: string } }).ids.estado).toBe("aguardando_instalacao");
+      expect(slack.icones.has([...slack.apps.keys()].at(-1)!)).toBe(false);
+    });
+  });
+
+  it("ADA-341: trocar a foto, o título ou a descrição no nod atualiza o app conectado sozinho, sem reinstalar; flag desligada não mexe", async () => {
+    await withRollback(DONA, async (trx) => {
+      trxAtual = trx;
+      const { agenteId } = await agenteComConversa(trx, DONA, { nome: "Ada" });
+      const s = await srv.entrar("ana");
+      expect((await srv.chamar(s, "POST", "/slack/configuracao", { refreshToken: "xoxe-1-colado-pela-dona" })).status).toBe(200);
+      const levar = (await (await srv.chamar(s, "POST", `/slack/bots/${agenteId}/levar`)).json()) as { ids: { slackAppId: string } };
+      const repos = criarRepos(trx, DONA);
+      await repos.slack.mudarApp(levar.ids.slackAppId, { estado: "conectado", teamId: "T0001", botUserId: BOT, instaladoPor: "U0DONO", escopos: escoposDoApp() });
+      const [appId, app] = [...slack.apps.entries()].at(-1)!;
+      const endereco = (app.manifesto as ManifestoComTextos).settings.event_subscriptions.request_url;
+
+      // Todo caminho que muda o perfil passa por registrarVersaoDoPerfil, que agenda o efeito depois do commit.
+      const efeitos: EfeitoAposCommit[] = [];
+      const deps = { ...depsSobre(trx, DONA).deps, aposCommit: (e: EfeitoAposCommit) => void efeitos.push(e) };
+      await editarPerfil(deps, { agenteId, forma: "shape-heart", cor: "c-amber", titulo: "Product Builder", descricao: DESCRICAO_ADA });
+      expect(efeitos).toEqual([{ tipo: "slack_aparencia", agenteId, icone: true, textos: true }]);
+      await editarPerfil(deps, { agenteId, voz: null, vozVelocidade: 1.25 });
+      expect(efeitos).toHaveLength(1);
+
+      const sincronizar = criarAparenciaNoSlack({ dentro: async (escopo, fn) => fn(depsSobre(trx, escopo).deps), chaves, cliente: slack, agora: () => Date.now(), ligadoPara: () => ligado });
+      ligado = false;
+      try {
+        const antes = slack.chamadas.length;
+        await sincronizar(DONA, agenteId, { icone: true, textos: true });
+        expect(slack.chamadas.length).toBe(antes);
+      } finally {
+        ligado = true;
+      }
+      await sincronizar(DONA, agenteId, { icone: true, textos: true });
+      expect(slack.icones.get(appId)).toEqual(pngDoIcone({ forma: "shape-heart", cor: "c-amber" }));
+      const m = slack.apps.get(appId)!.manifesto as ManifestoComTextos;
+      expect(m.display_information.description).toBe("Product Builder");
+      expect(m.features.assistant_view.assistant_description).toBe(DESCRICAO_ADA);
+      expect(m.settings.event_subscriptions.request_url).toBe(endereco);
+      expect(await repos.slack.appVivoDoAgente(agenteId)).toMatchObject({ estado: "conectado" });
+
+      // Só a cor: só o ícone vai (nada de manifesto); o Slack recusar não estoura em quem salvou.
+      const chamadas = slack.chamadas.length;
+      await sincronizar(DONA, agenteId, { icone: true, textos: false });
+      expect(slack.chamadas.slice(chamadas)).toContain("definirIcone");
+      expect(slack.chamadas.slice(chamadas)).not.toContain("atualizarApp");
+      slack.falhar("definirIcone", "ratelimited", 30);
+      await expect(sincronizar(DONA, agenteId, { icone: true, textos: false })).resolves.toBeUndefined();
     });
   });
 

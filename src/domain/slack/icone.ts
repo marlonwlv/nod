@@ -1,5 +1,5 @@
 /**
- * ADA-339: o ícone do app do Slack a partir do avatar do bot no nod (o personagem, com a forma e a cor dele). Puro: devolve
+ * ADA-341: o ícone do app do Slack a partir do avatar do bot no nod (o personagem, com a forma e a cor dele). Puro: devolve
  * os pixels RGBA de um quadrado; quem codifica em PNG é src/services/png.ts. O Slack pede de 512 a 2000 px
  * (`apps.icon.set`, erro `invalid_icon_size`).
  *
@@ -32,13 +32,6 @@ export function fundoDoIcone(cor: CorAgente): string {
   return cor === "c-cream" ? FUNDO_GRAFITE : FUNDO_CLARO;
 }
 
-/**
- * A "aparência" do bot no Slack: o que, mudando, pede ícone novo. A rota compara com a do último envio para não
- * reenviar o mesmo ícone (o `apps.icon.set` é Tier 2).
- */
-export function chaveDoIcone(a: { forma: FormaAgente; cor: CorAgente }): string {
-  return `${a.forma}|${a.cor}|v1`;
-}
 
 type Ponto = [number, number];
 type Matriz = readonly [number, number, number, number, number, number];

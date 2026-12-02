@@ -1,4 +1,4 @@
-/** ADA-339: o repouso de cada forma, lido do motor da web (o mesmo quadro parado que o mascote pinta). */
+/** ADA-341: o repouso de cada forma, lido do motor da web (o mesmo quadro parado que o mascote pinta). */
 import { BotEngine } from "../../web/vendor/bloub/engine.ts";
 import { SHAPE_BY_ID } from "../../web/vendor/bloub/skins.ts";
 import { expressaoMascote } from "../../web/lib/mascote-pose.ts";

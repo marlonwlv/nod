@@ -20,7 +20,8 @@ import { randomBytes } from "node:crypto";
 import type { RespostaMutacao } from "../../../contracts/api.ts";
 import type { CanalSlack } from "../../../contracts/slack.ts";
 import { ErroDeDominio } from "../../../domain/erro.ts";
-import { escoposDoApp, manifestoComAgente, montarManifesto, PROMPTS_SUGERIDOS } from "../../../domain/slack/manifesto.ts";
+import { aparenciaNoSlack, escoposDoApp, manifestoComAgente, manifestoComAparencia, montarManifesto, PROMPTS_SUGERIDOS } from "../../../domain/slack/manifesto.ts";
+import { enviarIcone } from "../../slack/aparencia.ts";
 import type { ModoServidor } from "../../../domain/slack/onde-roda.ts";
 import {
   assinarEstadoOAuth, cifrarCodeOAuth, codigoDoAppAlegado, conferirEstadoOAuth, cunharCodigoDoApp, decifrarCodeOAuth, estadoOAuthAlegado, hashDoNonce,
@@ -323,7 +324,7 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
               throw e;
             });
           const manifesto = montarManifesto({
-            nome: agente.nome, descricao: agente.titulo ?? undefined, urlEventos: `${deps.urlPublica}/api/slack/eventos/${reserva.token}`, urlRetornoOAuth: redirectUri(),
+            nome: agente.nome, titulo: agente.titulo, descricao: agente.descricao, urlEventos: `${deps.urlPublica}/api/slack/eventos/${reserva.token}`, urlRetornoOAuth: redirectUri(),
           });
           let criado;
           try {
@@ -336,6 +337,8 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
             await guardarCredenciaisDoApp(cofre(ctx.escopo, d), deps.chaves, agenteId, criado.credenciais);
             return registrarAppCriado(d, { slackAppId: app.id, appId: criado.appId, clientId: criado.credenciais.clientId });
           }, undefined);
+          // ADA-341: o manifesto não define ícone; a foto do bot entra pelo apps.icon.set. Falhou, o app segue sem ela.
+          await enviarIcone(deps.cliente, config, criado.appId, agente);
         }
         if (app.estado === "conectado" || app.estado === "criando") return ctx.json(200, { ok: true, ids: { slackAppId: app.id, estado: app.estado } });
         if (!app.clientId) throw new ErroDeDominio("estado_invalido");
@@ -366,13 +369,16 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
         exigirDisponivel(ctx.escopo);
         const loopback = await loopbackDoPedido(ctx);
         const app = await executar(deps, ctx.escopo, appParaAtualizar, { agenteId: bot(ctx) });
+        const agente = await executar(deps, ctx.escopo, async (d) => ({ data: await agenteVisivel(d.repos, app.agenteId) }), undefined);
         const config = await executar(deps, ctx.escopo, async (d) => ({ data: await tokenDeConfiguracao(cofre(ctx.escopo, d), deps.chaves, deps.cliente) }), undefined);
         try {
           const atual = await deps.cliente.exportarManifesto(config, app.appId);
-          await deps.cliente.atualizarApp(config, app.appId, manifestoComAgente(atual));
+          // ADA-341: junto com o agente de IA, a cara de agora do bot (nome, título e descrição) e a foto.
+          await deps.cliente.atualizarApp(config, app.appId, manifestoComAparencia(manifestoComAgente(atual), aparenciaNoSlack(agente)));
         } catch (e) {
           throw new ErroDeDominio("slack_recusou", { cause: e });
         }
+        await enviarIcone(deps.cliente, config, app.appId, agente);
         const url = await linkDeInstalacao(ctx, app.agenteId, app.id, app.clientId, loopback);
         ctx.json(200, { ok: true, ids: { slackAppId: app.id, estado: app.estado, url } });
       },

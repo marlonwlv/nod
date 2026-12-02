@@ -1,5 +1,5 @@
 /**
- * ADA-339: gera src/domain/slack/formas-do-icone.ts, o personagem parado (repouso) de cada forma, para o servidor
+ * ADA-341: gera src/domain/slack/formas-do-icone.ts, o personagem parado (repouso) de cada forma, para o servidor
  * desenhar o ícone do app do Slack sem o motor da web. Rode de novo quando o motor (web/vendor/bloub) ou a pose de
  * repouso (web/lib/mascote-pose.ts) mudarem: `node scripts/slack/gerar-formas-do-icone.ts`. O teste
  * tests/unit/domain/slack/icone.test.ts falha se o arquivo gerado divergir do motor.

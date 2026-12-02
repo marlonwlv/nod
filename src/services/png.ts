@@ -1,7 +1,7 @@
 import { crc32, deflateSync } from "node:zlib";
 
 /**
- * ADA-339: PNG de pixels RGBA (8 bits, sem entrelaçar), para o ícone do app do Slack (src/domain/slack/icone.ts). Sem
+ * ADA-341: PNG de pixels RGBA (8 bits, sem entrelaçar), para o ícone do app do Slack (src/domain/slack/icone.ts). Sem
  * dependência: assinatura, IHDR, um IDAT com as linhas filtro 0 comprimidas e IEND.
  */
 export function codificarPng(rgba: Uint8Array, largura: number, altura: number): Uint8Array {
