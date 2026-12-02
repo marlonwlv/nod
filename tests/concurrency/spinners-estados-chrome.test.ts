@@ -193,8 +193,8 @@ descrever("XUM-7: spinners e ícones de estado (Chrome real)", () => {
         inicio: a.startTime, transform: getComputedStyle(a.effect.target, a.effect.pseudoElement).transform
       }));
     })()`);
-    // Um intervalo de vários frames permite o animationstart; a asserção compara relógios no MESMO frame.
-    const assentar = () => avaliar(cdp, `new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(ok))))`);
+    // Espera a prontidão real (inclui o compositor), depois o animationstart; mede todos no MESMO frame.
+    const assentar = () => avaliar(cdp, `(async () => { await Promise.all(document.getAnimations().map(a => a.ready)); await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))); })()`);
     await assentar();
     const inicio = await amostrar();
     await avaliar(cdp, 'new Promise(ok => setTimeout(ok, 237))');
@@ -246,6 +246,45 @@ descrever("XUM-7: spinners e ícones de estado (Chrome real)", () => {
     await cdp.enviar("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
     await assentar();
     { const amostra = await amostrar(); expect(amostra.every(a => a.inicio === 0), JSON.stringify(amostra)).toBe(true); }
+  });
+
+  it("XUM-37: controle negativo e consumidores compartilhados, sem alterar animações de entrada", async () => {
+    await medir(false);
+    await avaliar(cdp, "desligarSpinners()");
+    const classes = ["bt-girando", "giro", "giro-conversa", "nv-giro", "qc-giro", "cp-giro", "lote-gira", "atz-girando", "rx-mk-giro", "p50-gira", "ob-gira", "dft-gira", "ouvir-spin"];
+    const html = classes.map(c => `<i class="${c}" style="display:inline-block;width:20px;height:20px"></i>`).join("");
+    const montar = () => avaliar(cdp, `document.querySelector("main").insertAdjacentHTML("beforeend", ${JSON.stringify('<div data-giros>' + html + '</div>')})`);
+    const assentar = () => avaliar(cdp, `(async () => { await Promise.all(document.getAnimations().map(a => a.ready)); await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))); })()`);
+    await montar();
+    await assentar();
+    await avaliar(cdp, 'new Promise(ok => setTimeout(ok, 237))');
+    await montar();
+    await assentar();
+    const ler = () => avaliar<{ classe: string; inicio: number; fase: number; duracao: number; transform: string }[]>(cdp, `[...document.querySelectorAll('[data-giros] > i')].map(el => {
+      const a = el.getAnimations()[0]; return { classe:el.className, inicio:a.startTime, fase:a.effect.getComputedTiming().progress, duracao:a.effect.getTiming().duration, transform:getComputedStyle(el).transform };
+    })`);
+    const antes = await ler();
+    for (const classe of classes) {
+      const par = antes.filter(a => a.classe === classe);
+      expect(par[0]!.inicio).not.toBe(par[1]!.inicio);
+    }
+    await avaliar(cdp, `document.querySelector("main").insertAdjacentHTML("beforeend", '<div id="entrada" class="qd-col-nova" style="animation-duration:10s">Entrada</div>')`);
+    await assentar();
+    const entrada = await avaliar<number>(cdp, 'document.getElementById("entrada").getAnimations()[0].startTime');
+    await ligar();
+    await assentar();
+    const depois = await ler();
+    for (const classe of classes) {
+      const par = depois.filter(a => a.classe === classe);
+      expect(par[0]!.inicio).toBe(0);
+      expect(par[1]!.inicio).toBe(0);
+      expect(par[0]!.fase).toBe(par[1]!.fase);
+      expect(par[0]!.transform).toBe(par[1]!.transform);
+      expect(par[0]!.duracao).toBe(antes.find(a => a.classe === classe)!.duracao);
+    }
+    const entradaDepois = await avaliar<number | null>(cdp, 'document.getElementById("entrada").getAnimations()[0]?.startTime ?? null');
+    // A entrada pode já ter terminado; se viva, mantém a origem própria.
+    if (entradaDepois !== null) expect(entradaDepois).toBe(entrada);
   });
 
   it("com prefers-reduced-motion o anel não gira e vira uma marca estática clara (círculo inteiro e miolo), não um arco parado", async () => {
