@@ -12,6 +12,7 @@ import type { OrigemTurno } from "../../src/contracts/turno.ts";
 import { comentarTarefa, verComentarios } from "../../src/use-cases/comentar-tarefa.ts";
 import { gerirQuadro } from "../../src/use-cases/gerir-quadro.ts";
 import { decidirQuadroExclusao } from "../../src/use-cases/quadro-exclusao.ts";
+import { decidirExclusaoDeTarefas } from "../../src/use-cases/tarefas-exclusao.ts";
 import { aplicarLoteQuadro } from "../../src/use-cases/quadro.ts";
 import { codigoDaTarefa } from "../../src/domain/codigo-tarefa.ts";
 import { recusaDoLimite } from "../../src/domain/quadro.ts";
@@ -85,7 +86,12 @@ describeIntegracao("pedir a qualquer agente para mexer num quadro (NOD-430)", ()
       expect(JSON.stringify(q?.colunas)).toContain("Homologação");
       ok(await m.pela([{ tipo: "mudar_tarefa", tarefa: "A", status: "revisao", agente: m.nomeAda }]));
       expect((await m.tarefas()).find((t) => t.titulo === "A")).toMatchObject({ status: "revisao", agenteId: m.ada.agenteId });
-      ok(await m.pela([{ tipo: "mudar_tarefa", tarefa: "B", excluir: true }]));
+      // NOD-516: excluir não tem Desfazer: pela conversa vira o cartão com a lista, e o clique da pessoa exclui.
+      const ex = await m.pela([{ tipo: "mudar_tarefa", tarefa: "B", excluir: true }]);
+      expect(ex.data, texto(ex)).toMatchObject({ ok: true, proposta_id: expect.any(String) });
+      expect((await m.tarefas()).map((t) => t.titulo).sort()).toEqual(["A", "B"]);
+      const d = depsSobreTrx(trx, MARLON);
+      expect((await executar(d, decidirExclusaoDeTarefas, { decisaoId: (ex.data as { proposta_id: string }).proposta_id, recusar: false, executor: "catcher" })).data).toMatchObject({ aplicado: true });
       expect((await m.tarefas()).map((t) => t.titulo)).toEqual(["A"]);
     });
   });

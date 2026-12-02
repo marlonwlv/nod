@@ -297,7 +297,8 @@ export async function trabalhoDaTarefa(deps: Deps, p: PedidoLote, op: OpTrabalho
   const q = await deps.repos.quadros.buscarTravado(achado.id);
   if (!q) return falha("sem_quadro", "o quadro sumiu");
   const tarefas = await deps.repos.quadros.tarefas(q.id);
-  const achada = resolverTarefa(tarefas.map((t) => ({ ...t, nova: false })), op.tarefa);
+  // NOD-516: pelo código também (ENG-12), como o lote: sem o prefixo, "repete a ENG-12" não achava a tarefa.
+  const achada = resolverTarefa(tarefas.map((t) => ({ ...t, nova: false })), op.tarefa, { prefixo: q.prefixo ?? null });
   if ("erro" in achada) return falha(achada.erro.includes("não está no quadro") ? "nao_encontrado" : "entrada_invalida", achada.erro);
   const t = tarefas.find((x) => x.id === achada.id)!;
   // NOD-516: num turno da pessoa que leu algo (o próprio quadro, ou uma página), o trabalho sai se a fala dela pede esta

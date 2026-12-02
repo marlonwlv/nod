@@ -2,7 +2,7 @@ import type { CasoNod } from "../contracts/servicos.ts";
 import type { OpQuadro, QuadroDto, ResultadoGerirQuadro } from "../contracts/quadro.ts";
 import { LIMITE_ACIONAMENTOS_HORA } from "../domain/freios-quadro.ts";
 import type { LinkDeTarefa } from "../contracts/quadro-pela-conversa.ts";
-import { ehOpDeTrabalho, lerOps } from "../domain/quadro.ts";
+import { ehOpDeTrabalho, lerOps, recusaDoLimite } from "../domain/quadro.ts";
 import { ERROS_FALA } from "../domain/fala-da-pessoa.ts";
 import { proporColunas } from "./colunas-do-quadro.ts";
 import type { IssueLinear } from "../contracts/quadro-importacao.ts";
@@ -294,12 +294,17 @@ async function decidirGerirQuadro(deps: Deps, input: EntradaGerirQuadro, modo: M
   const falasDaConversa = async () => (contextoVale ? deps.repos.mensagens.falasRecentesDaConversa(turno.conversaId, input.agenteId, JANELA_DO_CONTEXTO.falas) : null);
   // NOD-516: excluir não tem Desfazer: no turno da pessoa, vira o card com a lista das tarefas (um clique), nunca "me peça
   // de novo". Fora do turno dela (tarefa, rotina, colega), o lote recusa como antes (o limite normal não exclui).
+  // O quadro de outra pessoa vai pela porta (aplicarLoteQuadro), com as regras de quem participa: o cartão é só no da dona.
   const exclui = ops.some((o) => o.tipo === "mudar_tarefa" && o.excluir === true);
-  if (exclui && daPessoaNaConversa) {
+  const noQuadroDela = exclui && daPessoaNaConversa && !(await vaiParaQuadroDeOutraPessoa(deps, { autor: { tipo: "agente", agenteId: input.agenteId }, ...(input.quadro !== undefined ? { quadro: input.quadro } : {}), ops, executor: turno.executor }));
+  if (noQuadroDela) {
     const soExcluir = ops.every((o) => o.tipo === "mudar_tarefa" && o.excluir === true && Object.keys(o).every((k) => k === "tipo" || k === "tarefa" || k === "excluir" || k === "pela_fala" || k === "mensagem_id"));
     if (!soExcluir) return recusa("entrada_invalida", "excluir vai numa chamada só com passos {tipo: \"mudar_tarefa\", tarefa, excluir: true} (vira o cartão de confirmação com a lista); o resto vai em outra chamada");
     const refs = ops.map((o) => (o as { tarefa: string }).tarefa);
-    const autorizacao = limpo ? { tipo: "limpo" as const } : { tipo: "fala" as const, falas: await deps.repos.mensagens.falasDaPessoaNoTurno(turno.id, turno.conversaId), falasDaConversa: await falasDaConversa() };
+    const falasDoTurno = limpo ? [] : await deps.repos.mensagens.falasDaPessoaNoTurno(turno.id, turno.conversaId);
+    // Sem fala da pessoa no turno (ele não nasceu da mensagem dela) e com algo de fora: a recusa de sempre do limite.
+    if (!limpo && falasDoTurno.length === 0) return recusa("entrada_invalida", recusaDoLimite("excluir tarefa (para fechar uma duplicada, mude o status para cancelado, com o motivo)"));
+    const autorizacao = limpo ? { tipo: "limpo" as const } : { tipo: "fala" as const, falas: falasDoTurno, falasDaConversa: await falasDaConversa() };
     const ex = await proporExclusaoDeTarefas(deps, { agenteId: input.agenteId, conversaId: input.conversaId, turnoId: turno.id, plano: input.plano ?? null, executor: turno.executor, ...(input.quadro !== undefined ? { quadro: input.quadro } : {}), refs, autorizacao });
     if (!ex.data.ok) return { data: { ok: false, erro: ex.data.erro, instrucao: `${ex.data.detalhe}. ${INSTRUCAO[ex.data.erro]}` }, events: ex.events };
     const lista = ex.data.payload.tarefas.map((t) => t.codigo).join(", ");
