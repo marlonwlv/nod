@@ -924,6 +924,11 @@
   .cabecalho.cabecalho-pilula .nv-canto .nv-canto-txt { display: none; }
   .cabecalho.cabecalho-pilula .nv-canto .nv-canto-ponto { position: absolute; top: 9px; right: 9px; }
   .cabecalho.buscando .nv-canto { display: none; }
+  /* QA do PR 435 (NOD-515, medido em 2026-12-02 a 390×844 com o navegador vivo): no fim da fileira de abas da tarefa o
+     botão vinha com o nome, 32 px de alto, e a borda da fileira o cortava em "● N"; aqui é o ícone de 44 px, como na conversa. */
+  .cabecalho-task .abas-tarefa .at-fim .nv-canto { position: relative; width: 44px; height: 44px; min-width: 44px; padding: 0; }
+  .cabecalho-task .abas-tarefa .at-fim .nv-canto .nv-canto-txt { display: none; }
+  .cabecalho-task .abas-tarefa .at-fim .nv-canto .nv-canto-ponto { position: absolute; top: 9px; right: 9px; }
   .nv-linha-ver { min-width: 44px; min-height: 44px; }
   /* Conferência de 2026-11-21 (K3): com a pílula larga ("Aguardando você") e o botão de abas ao lado, o meio invadia o
      botão da tela (fixo a 62 px da direita) e os dois ícones se sobrepunham. Com ele no cabeçalho, a direita reserva a

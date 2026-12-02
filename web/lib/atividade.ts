@@ -1,4 +1,5 @@
 import type { SubagenteVivo, TarefaDoBot } from "../../src/contracts/turno.ts";
+import type { PassoDoRun } from "../../src/contracts/quadro-comentarios.ts";
 
 /**
  * Turno vivo como cartão de atividade (definido em 2026-09-24): o balão é o que o agente DIZ, o cartão
@@ -70,8 +71,12 @@ export type CabecalhoDoPensamento = { id: string; texto: string; desde: number; 
  */
 export type EstadoDaAcao = "rodando" | "feita" | "falhou";
 /** `resumo` (ADR-187 §6, 2026-11-18): o argumento em uma linha que o frame traz (o arquivo, o comando), já redigido. */
-/** NOD-515: `ferramenta` = o nome curto (do frame), para o ícone do tipo na linha do passo da tarefa. */
-export type AcaoNaTela = { id: string | null; rotulo: string; estado: EstadoDaAcao; emUso: string | null; frentes?: true; nota?: number; resumo?: string; ferramenta?: string };
+/**
+ * NOD-515: `ferramenta` = o nome curto (do frame), para o ícone do tipo na linha do passo da tarefa; `classe` (QA do PR 435)
+ * = a do frame, a mesma que o passo gravado traz, para o ícone não trocar quando a releitura do detalhe chega.
+ */
+export type AcaoNaTela = { id: string | null; rotulo: string; estado: EstadoDaAcao; emUso: string | null; frentes?: true; nota?: number; resumo?: string; ferramenta?: string; classe?: ClasseDoPasso };
+export type ClasseDoPasso = PassoDoRun["classe"];
 /** Teto das chamadas guardadas por turno; o resumo mostra as primeiras `ACOES_DO_RESUMO_MAX` linhas (a regra da gravada). */
 export const ACOES_GUARDADAS = 2_000;
 export const ACOES_DO_RESUMO_MAX = 200;
@@ -157,7 +162,7 @@ export function comTexto(a: AtividadeTurno | undefined, trecho: string): Ativida
  * Narração antes da ferramenta vira etapa com 1 ferramenta; ferramentas seguidas sem narração somam na
  * última etapa; ferramenta sem etapa nenhuma antes abre uma etapa com o próprio rótulo.
  */
-export function comFerramenta(a: AtividadeTurno | undefined, rotulo: string, emUso: FerramentaEmUso = SEM_NOME_DA_FERRAMENTA, id: string | null = null, resumo: string | null = null, ferramenta: string | null = null): AtividadeTurno {
+export function comFerramenta(a: AtividadeTurno | undefined, rotulo: string, emUso: FerramentaEmUso = SEM_NOME_DA_FERRAMENTA, id: string | null = null, resumo: string | null = null, ferramenta: string | null = null, classe: ClasseDoPasso | null = null): AtividadeTurno {
   const base = a ?? ATIVIDADE_VAZIA;
   const narracao = base.atual.trim();
   const ultima = base.etapas[base.etapas.length - 1];
@@ -177,7 +182,7 @@ export function comFerramenta(a: AtividadeTurno | undefined, rotulo: string, emU
   const nota = (base.curtasDescartadas ?? 0) + (base.antes?.length ?? 0) + (narracao ? 1 : 0);
   // `cabecalho` segue (Parte 2): é o reducer quem o recalcula depois, com a permanência; perdê-lo aqui zeraria o tempo.
   // `frentesEm` também (Parte 3; revisão do PR, 27/10): a segunda frente aberta logo depois da primeira cortava o `comet`.
-  return { atual: "", etapas: etapas.slice(-ETAPAS_GUARDADAS), totalEtapas, ferramentas: base.ferramentas + 1, ultimaFerramenta: rotulo, tarefas: base.tarefas, vigia: base.vigia, emUso, subagentes: base.subagentes, ...depoisDaFerramenta(base, narracao !== ""), acoes: comAcao(narracao ? acoesFechadas(base.acoes) : base.acoes, rotulo, emUso, id, nota, resumo, ferramenta), ...(base.cabecalho ? { cabecalho: base.cabecalho } : {}), ...(base.frentesEm !== undefined ? { frentesEm: base.frentesEm } : {}) };
+  return { atual: "", etapas: etapas.slice(-ETAPAS_GUARDADAS), totalEtapas, ferramentas: base.ferramentas + 1, ultimaFerramenta: rotulo, tarefas: base.tarefas, vigia: base.vigia, emUso, subagentes: base.subagentes, ...depoisDaFerramenta(base, narracao !== ""), acoes: comAcao(narracao ? acoesFechadas(base.acoes) : base.acoes, rotulo, emUso, id, nota, resumo, ferramenta, classe), ...(base.cabecalho ? { cabecalho: base.cabecalho } : {}), ...(base.frentesEm !== undefined ? { frentesEm: base.frentesEm } : {}) };
 }
 
 /** As que rodavam viram feitas (o texto voltou, a volta acabou, o turno acabou); devolve a mesma lista se nada mudou. */
@@ -195,11 +200,11 @@ export function acoesSemNota(acoes: readonly AcaoNaTela[]): AcaoNaTela[] {
   return acoes.some((x) => x.nota !== undefined) ? acoes.map(({ nota: _nota, ...x }) => x) : [...acoes];
 }
 
-function comAcao(acoes: readonly AcaoNaTela[], rotulo: string, emUso: FerramentaEmUso, id: string | null, nota = 0, resumo: string | null = null, ferramenta: string | null = null): AcaoNaTela[] {
+function comAcao(acoes: readonly AcaoNaTela[], rotulo: string, emUso: FerramentaEmUso, id: string | null, nota = 0, resumo: string | null = null, ferramenta: string | null = null, classe: ClasseDoPasso | null = null): AcaoNaTela[] {
   // App antigo (sem id): não há fim por chamada; a ferramenta seguinte fecha as que estavam sem id.
   const base = id === null ? acoes.map((x) => (x.estado === "rodando" && x.id === null ? { ...x, estado: "feita" as const, emUso: null } : x)) : [...acoes];
   if (base.length >= ACOES_GUARDADAS) return base;
-  return [...base, { id, rotulo, estado: "rodando", emUso: emUso.texto, ...(emUso.frentes ? { frentes: true as const } : {}), ...(nota ? { nota } : {}), ...(resumo ? { resumo } : {}), ...(ferramenta ? { ferramenta } : {}) }];
+  return [...base, { id, rotulo, estado: "rodando", emUso: emUso.texto, ...(emUso.frentes ? { frentes: true as const } : {}), ...(nota ? { nota } : {}), ...(resumo ? { resumo } : {}), ...(ferramenta ? { ferramenta } : {}), ...(classe ? { classe } : {}) }];
 }
 
 /**

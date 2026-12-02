@@ -4,6 +4,7 @@ import type { Mensagem } from "../../../src/contracts/mensagem.ts";
 import type { TrabalhoDetalheDto, TrabalhoDto } from "../../../src/contracts/trabalho.ts";
 import type { FrameSse } from "../../../src/contracts/frame.ts";
 import { aplicarFrame, estadoInicial, reduzir, type Estado } from "../../../web/estado/reducer.ts";
+import { CONSULTA_CELULAR } from "../../../web/lib/celular.ts";
 import { ATIVIDADE_VAZIA, comFerramenta, comTexto, ETAPAS_GUARDADAS, type AtividadeTurno } from "../../../web/lib/atividade.ts";
 import { htmlDoMenuDaAba } from "../../../web/telas/abas-de-tarefa.ts";
 import { chipDaFalaNaFrente, htmlComposer } from "../../../web/telas/conversa.ts";
@@ -255,9 +256,34 @@ describe("NOD-515: paridade com o chat principal", () => {
     expect(html(blocosDoHistoricoDaTask(estadoCom(t, { mensagens: [comum] }), "t1"))).toContain("Ada precisa de você");
   });
 
+  it("QA do PR 435: no celular o botão do navegador na fileira da tarefa é o ícone de 44 px (com o nome, a fileira o cortava)", () => {
+    const mobile = readFileSync("web/mobile.css", "utf8");
+    const bloco = [...mobile.matchAll(new RegExp(`@media ${CONSULTA_CELULAR.replace(/[()]/g, "\\$&")} \\{([^]*?)\\n\\}`, "g"))].map((m) => m[1]).join("\n");
+    expect(bloco).toMatch(/\.cabecalho-task \.abas-tarefa \.at-fim \.nv-canto \{[^}]*width: 44px; height: 44px;/);
+    expect(bloco).toMatch(/\.cabecalho-task \.abas-tarefa \.at-fim \.nv-canto \.nv-canto-txt \{ display: none; \}/);
+  });
+
+  it("QA do PR 435: o passo que chega pelo frame leva a classe dele, e o ícone não troca quando a releitura do detalhe o traz", () => {
+    const t = tarefa({ turnoVivoId: "tv2" });
+    const e = { ...estadoCom(t, { mensagens: [], passos: [] }), conversas: { c1: { mensagens: [] } } as never };
+    const atividade: FrameSse = { streamId: "s", seq: 1, pessoaId: "p", tipo: "turno.atividade", dados: { conversaId: "c1", turnoId: "tv2", trabalhoId: "t1", id: "a7", rotulo: "Leu uma conversa passada", ferramenta: "ler_conversa", classe: "app" } };
+    const fim: FrameSse = { streamId: "s", seq: 2, pessoaId: "p", tipo: "turno.acao_fim", dados: { conversaId: "c1", turnoId: "tv2", trabalhoId: "t1", id: "a7", falhou: false } };
+    const vivo = aplicarFrame(aplicarFrame(e, atividade, AGORA), fim, AGORA);
+    const aoVivo = html(blocosAoVivoDaTask(vivo, "t1"));
+    expect(aoVivo).toContain('data-tipo="app"');
+    const relido = estadoCom(t, { mensagens: [], passos: [passo(7, AGORA - SEG, "Leu uma conversa passada", { classe: "app", ferramenta: "ler_conversa", acaoId: "a7", turnoId: "tv2" })] });
+    expect(html(blocosDoHistoricoDaTask(relido, "t1"))).toContain('data-tipo="app"');
+    // Classe fora da lista do contrato não entra.
+    const estranho = aplicarFrame(e, { ...atividade, dados: { ...atividade.dados, classe: "<x>" } }, AGORA);
+    expect(estranho.atividades.c1?.tv2?.acoes[0]?.classe).toBeUndefined();
+  });
+
   it("o campo da tarefa sugere os outros bots nas menções @, e a tela liga o navegador do bot da tarefa", () => {
     const main = readFileSync("web/main.ts", "utf8");
-    expect(main).toMatch(/htmlComposer\(campoDaTela\(t\.id\)\.placeholder, colegas,/);
+    expect(main).toMatch(/htmlComposer\(campoDaTela\(t\.id\)\.placeholder, colegasDaTarefa\(botDaAba\),/);
+    // QA do PR 435: a frota que chega depois do campo desenhado (a tarefa reaberta pelo recarregar) entra na menção @ sem
+    // regravar o campo (tests/concurrency/tarefa-recado-no-fim-chrome.test.ts prova no Chrome).
+    expect(main).toMatch(/function atualizarCampoDaTarefa\(\)[^]*?sincronizarSugestoes\(ta, colegasDaTarefa\(/);
     expect(main).toContain("navegadorNaTela.sincronizar({ agenteId: navegadorDaTela,");
     expect(main).toContain("fileiraDeAbas(botDaAba, t.id)(fim + cantoDaTarefa)");
   });

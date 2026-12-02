@@ -254,7 +254,7 @@ import { fraseDaContagemNoAviso, fraseDoAviso } from "./lib/frase-leitura.ts";
 import { frotaAoSoltar, ordemAoSoltar, velocidadeAutoRolagem, type Destino } from "./lib/arrastar.ts";
 import { bordasDaLista, rolagemDaBarra, type Faixa } from "./lib/rolagem-barra.ts";
 import { comandoNoTexto, recentesDaConversa } from "./lib/barra.ts";
-import { ajustarAltura, arquivosDaColagem, criarBarra, escolherMencao, htmlSugestoes, sugestoesDaMencao, teclaDoCampo, type ContextoDaBarra } from "./lib/composer.ts";
+import { ajustarAltura, arquivosDaColagem, criarBarra, escolherMencao, htmlSugestoes, sincronizarSugestoes, sugestoesDaMencao, teclaDoCampo, type ContextoDaBarra } from "./lib/composer.ts";
 import type { ComandosDto } from "../src/contracts/comandos.ts";
 import { destinoDoEnvio, ehAjudaDoComputador, enviarPeloComposer, idsDaResposta, modoDoComposer, type ResultadoEnvio, opcoesDaPergunta, proximaDoComposer, textoDaLetra } from "./lib/perguntas.ts";
 import { pedidosQueEsperam } from "./lib/pedidos-que-esperam.ts";
@@ -4001,8 +4001,7 @@ function renderPrincipal(): void {
       {
         const botDaTarefa = botDaAba ? botGerido(botDaAba) : undefined;
         // NOD-515: as menções @ dos outros bots da pessoa, como no campo da conversa.
-        const colegas = (estado.frota?.agentes ?? []).filter((a) => a.id !== botDaAba && a.ownerId === estado.sessao?.pessoaId && a.confirmado).map((a) => a.nome);
-        composer = { chave: `trabalho:${t.id}`, html: htmlComposer(campoDaTela(t.id).placeholder, colegas, { seletor: true, anexos: aceitaDo(botDaTarefa?.harness), bot: botDaTarefa?.nome, tarefa: t.id }) };
+        composer = { chave: `trabalho:${t.id}`, html: htmlComposer(campoDaTela(t.id).placeholder, colegasDaTarefa(botDaAba), { seletor: true, anexos: aceitaDo(botDaTarefa?.harness), bot: botDaTarefa?.nome, tarefa: t.id }) };
       }
       break;
     }
@@ -4486,6 +4485,13 @@ function atualizarCampoDaTarefa(): void {
   const comObjetivo = !!(estado.trabalhoDetalhe[t.id]?.trabalho ?? trabalhoPorId(estado, t.id))?.tarefa;
   regiao("composer-pergunta", c.saida ? htmlSaidaDaParada(t.id, comObjetivo) : "");
   document.querySelector("#composer .composer .box")?.classList.toggle("tk-precisa-campo", c.precisa);
+  // QA do PR 435: a frota que chega depois do campo desenhado (a tarefa reaberta pelo recarregar) entra na menção @.
+  sincronizarSugestoes(ta, colegasDaTarefa(trabalhoPorId(estado, t.id)?.agenteId ?? abasDeTarefa.find((a) => a.id === t.id)?.agenteId));
+}
+
+/** NOD-515: os nomes da menção @ no campo da tarefa — os outros bots confirmados da pessoa, como no campo da conversa. */
+function colegasDaTarefa(botDaTarefa: string | undefined): string[] {
+  return (estado.frota?.agentes ?? []).filter((a) => a.id !== botDaTarefa && a.ownerId === estado.sessao?.pessoaId && a.confirmado).map((a) => a.nome);
 }
 
 /**

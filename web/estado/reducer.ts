@@ -41,7 +41,7 @@ import type { NivelPressao, TaxaDeAbertura, TrabalhoDetalheDto, TrabalhosDto } f
 import type { Escopo } from "../../src/shared/types.ts";
 import type { LeituraAtual } from "../lib/ouvir.ts";
 import { chaveDaFalaViva, FALA_ORFA_MS } from "../lib/fala-viva.ts";
-import { acoesFechadas, acoesSemNota, ATIVIDADE_VAZIA, linhasDoResumo, comFerramenta, comFimDaAcao, comSubagentes, comTarefas, comTexto, comVigia, SEM_NOME_DA_FERRAMENTA, semFerramentaAberta, soSubagentes, subagentesParados, textoDaFala, type AtividadeTurno, type FerramentaEmUso, type SubagentesDoTurno, type VigiaDaAtividade, comCabecalho, comFrentesEm } from "../lib/atividade.ts";
+import { acoesFechadas, acoesSemNota, ATIVIDADE_VAZIA, linhasDoResumo, comFerramenta, comFimDaAcao, comSubagentes, comTarefas, comTexto, comVigia, SEM_NOME_DA_FERRAMENTA, semFerramentaAberta, soSubagentes, subagentesParados, textoDaFala, type AtividadeTurno, type ClasseDoPasso, type FerramentaEmUso, type SubagentesDoTurno, type VigiaDaAtividade, comCabecalho, comFrentesEm } from "../lib/atividade.ts";
 import { chaveDaAtividade, diaLocal, vistaInicial, type VistaDaAtividade } from "../lib/atividade-do-bot.ts";
 import { chaveDasDecisoes, type PaginaDasDecisoes } from "../lib/decisoes-do-bot.ts";
 import type { DecisoesDto } from "../../src/contracts/decisoes-do-bot.ts";
@@ -1466,6 +1466,9 @@ const idDaAcao = (v: unknown): string | null => (typeof v === "string" && /^[A-Z
 const resumoDoFrame = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim().slice(0, 160) : null);
 /** NOD-515: o nome curto da ferramenta do frame (o ícone do tipo na linha do passo); só nome de ferramenta, até 80. */
 const ferramentaDoFrame = (v: unknown): string | null => (typeof v === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(v) ? v : null);
+/** QA do PR 435: a classe do frame (src/domain/resumo-do-passo.ts), a mesma do passo gravado; fora da lista, nenhuma. */
+const CLASSES_DO_PASSO: ReadonlySet<string> = new Set<ClasseDoPasso>(["comando", "arquivo", "busca", "app", "texto", "erro", "outro"]);
+const classeDoFrame = (v: unknown): ClasseDoPasso | null => (typeof v === "string" && CLASSES_DO_PASSO.has(v) ? (v as ClasseDoPasso) : null);
 
 /** NOD-348: o `emUso` do frame, conferido; o servidor antigo não o manda e a fala diz "Usando uma ferramenta". */
 function emUsoDoFrame(v: unknown): FerramentaEmUso {
@@ -1537,7 +1540,7 @@ const POR_FRAME: Record<TipoFrame, Handler> = {
     if (e.turnosEncerrados.includes(turnoId) || (!e.turnosVivos[turnoId] && turnoId in e.turnosDesmentidos)) return e;
     const turnosVivos = confirmarProgresso(e, f, turnoId, conversaId, agora);
     if (deBastidores(e, f.dados, turnoId)) return turnosVivos === e.turnosVivos ? e : { ...e, turnosVivos };
-    return { ...e, turnosVivos, atividades: comAtividade(e, conversaId, turnoId, (a) => comFerramenta(a, rotulo, emUsoDoFrame(f.dados.emUso), idDaAcao(f.dados.id), resumoDoFrame(f.dados.resumo), ferramentaDoFrame(f.dados.ferramenta)), agora) };
+    return { ...e, turnosVivos, atividades: comAtividade(e, conversaId, turnoId, (a) => comFerramenta(a, rotulo, emUsoDoFrame(f.dados.emUso), idDaAcao(f.dados.id), resumoDoFrame(f.dados.resumo), ferramentaDoFrame(f.dados.ferramenta), classeDoFrame(f.dados.classe)), agora) };
   },
   // NOD-353: a chamada terminou (feita ou Falhou, de tool_result.isError); fim de turno ou id desconhecido não muda nada.
   "turno.acao_fim": (e, f, agora) => {

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarCatcherDriver } from "../../src/adapters/executor/drivers/catcher.ts";
 import { cookieDeSessao } from "../../src/adapters/http/rotas/tela.ts";
+import { abrirTxEscopada } from "../../src/db/tx.ts";
 import { acharChrome } from "../../src/adapters/tela/capturador-cdp.ts";
 import type { EstadoOnboarding } from "../../src/contracts/onboarding.ts";
 import { abrirChrome, avaliar, type Cdp } from "../../scripts/carga-tela/cdp.ts";
@@ -29,7 +30,7 @@ const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** O roteiro do catcher: narra, roda duas ferramentas e segura o turno vivo para o recado chegar com ele rodando. */
 const PEDIDO = [
   "Baixe as pranchetas e monte o comparativo.",
-  "[[delta: Começo pelo túnel.]]",
+  "[[delta: Começo pelo túnel. Acompanhe pelo [Computador](nod-computador:).]]",
   '[[tool: listar_rotinas {"descricao":"Derrubar o túnel e listar as pranchetas"}]]',
   "[[delta: Agora as pranchetas.]]",
   '[[tool: ver_colegas {"descricao":"Baixar as 195 pranchetas do Paper"}]]',
@@ -50,6 +51,10 @@ descrever("tarefa: o recado da pessoa vai para o fim (Chrome real)", () => {
     const onb = await srv.json<EstadoOnboarding>("GET", "onboarding");
     if (onb.guia) { agentes.push(onb.guia.id); conversas.push(onb.guia.conversaId); agenteId = onb.guia.id; }
     await srv.json("POST", "onboarding/concluir", {});
+    // Um colega confirmado para a menção @ no campo da tarefa (o POST cria o bot ainda sem o perfil confirmado).
+    const colega = await srv.json<{ agente: { id: string }; conversa: { id: string } }>("POST", "agentes", { dono: "pessoa", nome: "Elis" });
+    agentes.push(colega.agente.id); conversas.push(colega.conversa.id);
+    await abrirTxEscopada(srv.db, { tenantId: srv.pessoa.tenantId, pessoaId: srv.pessoa.pessoaId })(async (trx) => { await trx`update agentes set confirmado = true where id = ${colega.agente.id}`; });
     dir = mkdtempSync(join(tmpdir(), "tarefa-recado-"));
     process.env.CARGA_CHROME = chrome!;
     ({ cdp } = await abrirChrome(9750 + (process.pid % 100), join(dir, "perfil")));
@@ -81,8 +86,19 @@ descrever("tarefa: o recado da pessoa vai para o fim (Chrome real)", () => {
     expect(await avaliar<string>(cdp, `[...document.querySelectorAll(".tk-timeline .tk-passo-rot")].map((e) => e.textContent).join("|")`)).toContain("Baixar as 195 pranchetas do Paper");
     expect(await avaliar<boolean>(cdp, `[...document.querySelectorAll(".tk-timeline .tk-passo")].every((p) => p.dataset.tipo && p.querySelector(".tk-passo-ic svg"))`)).toBe(true);
 
-    // A pessoa manda o recado pelo campo da tarefa, com o turno ainda rodando.
+    // QA do PR 435: o chip [Computador](nod-computador:) na narração da tarefa abre o cartão do bot da tarefa.
+    await avaliar(cdp, `document.querySelector('.tk-timeline .tk-narracao [data-act="computador-chip"]')?.click()`);
+    expect(await esperarAte(`!!document.querySelector('.cc-destino [data-act="abrir-computador"][data-id=${JSON.stringify(agenteId)}]')`, 5_000)).toBe(true);
+    await avaliar(cdp, `document.querySelector(".tk-timeline").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))`);
+    expect(await esperarAte(`!document.querySelector(".cc-destino")`, 5_000)).toBe(true);
+
+    // QA do PR 435: a tarefa reaberta pelo recarregar desenha o campo antes da frota chegar; a menção @ sugere o colega mesmo assim.
     await avaliar(cdp, `document.getElementById("composer-texto").focus()`);
+    await cdp.enviar("Input.insertText", { text: "@" });
+    expect(await esperarAte(`(() => { const m = document.getElementById("autocomplete"); return !!m && !m.hidden && m.textContent.includes("@Elis"); })()`, 5_000)).toBe(true);
+    await avaliar(cdp, `(() => { const t = document.getElementById("composer-texto"); t.value = ""; t.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+
+    // A pessoa manda o recado pelo campo da tarefa, com o turno ainda rodando.
     await cdp.enviar("Input.insertText", { text: "e ai ?" });
     await cdp.enviar("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
     await cdp.enviar("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });

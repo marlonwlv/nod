@@ -123,7 +123,7 @@ export type ItemDaVolta = { tipo: "narracao"; texto: string } | { tipo: "passos"
 export function itensDaVolta(a: Pick<AtividadeTurno, "etapas" | "acoes">, gravadas: ReadonlySet<string> = new Set()): ItemDaVolta[] {
   const itens: ItemDaVolta[] = [];
   const feitas = (delas: readonly AcaoDaVolta[]): void => {
-    const passos = delas.filter((x) => !x.frentes && x.estado !== "rodando" && !(x.id && gravadas.has(x.id))).map((x): PassoNaVolta => ({ rotulo: x.rotulo, resumo: x.resumo ?? null, falhou: x.estado === "falhou", ...(x.ferramenta ? { ferramenta: x.ferramenta } : {}) }));
+    const passos = delas.filter((x) => !x.frentes && x.estado !== "rodando" && !(x.id && gravadas.has(x.id))).map((x): PassoNaVolta => ({ rotulo: x.rotulo, resumo: x.resumo ?? null, falhou: x.estado === "falhou", ...(x.ferramenta ? { ferramenta: x.ferramenta } : {}), ...(x.classe ? { classe: x.classe } : {}) }));
     if (passos.length) itens.push({ tipo: "passos", passos });
   };
   // Revisão do PR 435 (2026-12-02): as etapas contam as ÚLTIMAS ferramentas da volta, as de frentes inclusive. A fala do meio

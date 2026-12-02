@@ -37,6 +37,23 @@ export function htmlSugestoes(lista: readonly string[]): string {
   return lista.map((n) => `<button type="button" class="sug" data-nome="${esc(n)}">@${esc(n)}</button>`).join("");
 }
 
+/**
+ * Os nomes da menção @ de um campo já desenhado, sem regravá-lo (web/lib/regioes.ts). QA do PR 435 (NOD-515, medido em
+ * 2026-12-02 no Chrome): a tarefa reaberta pelo recarregar desenha o campo antes de a frota chegar, com a lista vazia e sem
+ * a caixa `#autocomplete`; como o campo não é regravado, o "@" nunca sugeria ninguém ali.
+ */
+type CampoComSugestoes = {
+  dataset: Record<string, string | undefined>;
+  ownerDocument: { getElementById(id: string): unknown };
+  closest(seletor: string): { insertAdjacentHTML(onde: "afterbegin", html: string): void } | null;
+};
+export function sincronizarSugestoes(ta: CampoComSugestoes, nomes: readonly string[]): void {
+  const json = JSON.stringify(nomes);
+  if (ta.dataset["sugestoes"] === json) return;
+  ta.dataset["sugestoes"] = json;
+  if (nomes.length && !ta.ownerDocument.getElementById("autocomplete")) ta.closest(".box")?.insertAdjacentHTML("afterbegin", '<div class="autocomplete" id="autocomplete" hidden></div>');
+}
+
 /** Troca o "@parcial" do cursor pelo nome escolhido, com um espaço depois, e deixa o cursor ali. */
 export function escolherMencao(ta: Campo, nome: string): void {
   const cursor = ta.selectionStart ?? ta.value.length;
