@@ -120,10 +120,20 @@ descrever("NOD-444: “+ Nova” rotina começa no chat (Chrome real)", () => {
   async function completarEEnviar(conversaId: string): Promise<void> {
     const resto = `mandar as pautas todo dia útil às 8 [[tool: criar_rotina ${JSON.stringify(ROTINA)}]] [[texto: Proposta de rotina enviada.]]`;
     await avaliar(cdp, `(() => { const ta = document.getElementById("composer-texto"); ta.setRangeText(${JSON.stringify(resto)}, ta.value.length, ta.value.length, "end"); ta.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    const enviado = await avaliar<string>(cdp, `document.getElementById("composer-texto").value`);
     await clicar('.composer [data-act="enviar"]');
     await ate(`[...document.querySelectorAll("#timeline .cp")].some((c) => c.textContent.includes("Criar uma rotina para"))`, "o card de proposta da rotina", 25_000);
-    const msgs = await mensagensDaConversa(conversaId);
-    expect(msgs.some((m) => m.kind === "texto" && m.autoria.autor_tipo === "pessoa" && m.texto.startsWith(`${FRASE}mandar as pautas`))).toBe(true);
+    // NOD-512 (quarentena): no 390 a CI viu o card sem a mensagem da pessoa nesta conversa. A leitura espera o evento (a
+    // mensagem gravada) em vez de ler uma vez, e a falha diz o que a caixa mandou, onde a tela estava e o que a conversa tem.
+    const daPessoa = (m: { kind: string; texto: string; autoria: { autor_tipo: string } }) => m.kind === "texto" && m.autoria.autor_tipo === "pessoa" && m.texto.startsWith(`${FRASE}mandar as pautas`);
+    let vistas: Awaited<ReturnType<typeof mensagensDaConversa>> = [];
+    const achou = await srv.esperar(async () => {
+      vistas = await mensagensDaConversa(conversaId);
+      return vistas.some(daPessoa) ? true : null;
+    }, { nome: "a mensagem da pessoa na conversa do bot", timeoutMs: 10_000 }).catch(() => false);
+    const tela = achou ? "" : await avaliar<string>(cdp, `location.pathname + location.hash`);
+    const diagnostico = `NOD-444 (diagnóstico): conversa=${conversaId} tela=${tela} caixa=${JSON.stringify(enviado.slice(0, 60))} mensagens=${JSON.stringify(vistas.map((m) => ({ kind: m.kind, autor: m.autoria.autor_tipo, texto: m.texto?.slice(0, 60) })))}`;
+    expect(achou, diagnostico).toBe(true);
   }
 
   it("1440 (claro): “+ Nova” foca a caixa com a frase e o cursor no fim, nada enviado, gaveta aberta; completar e enviar mostra o card", async () => {
