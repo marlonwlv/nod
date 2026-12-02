@@ -189,6 +189,31 @@ describe("a conversa detalhada (Paper 4k)", () => {
   });
 });
 
+describe("NOD-515: paridade com o chat principal", () => {
+  it("o pedido do navegador e o da tela do computador mantêm o cartão próprio (com o botão que resolve), não o genérico", () => {
+    const t = tarefa({ estado: "precisa_de_voce" });
+    const navegador = fala("q1", AGORA - 5 * SEG, "Preciso de você no meu navegador: resolva o CAPTCHA da Receita", "agente", { payload: { kind: "pedido_a_pessoa", decisaoId: "d1", opcoes: ["Feito"] } as never });
+    const h = html(blocosDoHistoricoDaTask(estadoCom(t, { mensagens: [navegador] }), "t1"));
+    expect(h).not.toContain('class="tk-precisa"');
+    // O cartão do navegador da renderMensagem (sem o item na Sua Vez, a linha "fechado"; com ele, "Abrir o navegador").
+    expect(h).toMatch(/nvc-linha|cc-cab/);
+    const tela = fala("q2", AGORA - 4 * SEG, "Abra meu computador para concluir este passo: entrar no Drive. Abra a tela e clique nela para assumir; quando terminar, toque em Parar. Não envie senha ou código aqui.", "agente", { payload: { kind: "pedido_a_pessoa", decisaoId: "d2" } as never });
+    const h2 = html(blocosDoHistoricoDaTask(estadoCom(t, { mensagens: [tela] }), "t1"));
+    expect(h2).not.toContain('class="tk-precisa"');
+    expect(h2).toContain("entrar no Drive");
+    // A pergunta comum segue o cartão "precisa de você" da tarefa.
+    const comum = fala("q3", AGORA - 3 * SEG, "Posso seguir?", "agente", { payload: { kind: "pedido_a_pessoa", decisaoId: "d3", opcoes: ["Sim"] } as never });
+    expect(html(blocosDoHistoricoDaTask(estadoCom(t, { mensagens: [comum] }), "t1"))).toContain("Ada precisa de você");
+  });
+
+  it("o campo da tarefa sugere os outros bots nas menções @, e a tela liga o navegador do bot da tarefa", () => {
+    const main = readFileSync("web/main.ts", "utf8");
+    expect(main).toMatch(/htmlComposer\(campoDaTela\(t\.id\)\.placeholder, colegas,/);
+    expect(main).toContain("navegadorNaTela.sincronizar({ agenteId: navegadorDaTela,");
+    expect(main).toContain("fileiraDeAbas(botDaAba, t.id)(fim + cantoDaTarefa)");
+  });
+});
+
 describe("o fim da tarefa (Paper 4l e 4m)", () => {
   it("parada: \"Você parou a tarefa\"; feita: a linha do feito e a entrega à vista (validação de 2026-11-18, observação (a))", () => {
     expect(linhaDoFim(tarefa({ estado: "parado", terminadoEm: AGORA }), "Ada")).toContain("Você parou a tarefa · 15:10");

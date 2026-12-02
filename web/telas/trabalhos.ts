@@ -3,6 +3,8 @@ import type { TrabalhoDto } from "../../src/contracts/trabalho.ts";
 import type { Estado, Tela } from "../estado/reducer.ts";
 import { linhaAtual, type AtividadeTurno, type SubagenteNaTela, type SubagentesDoTurno } from "../lib/atividade.ts";
 import { ICONE } from "../lib/icones.ts";
+import { motivoDoPedidoDeTela } from "../lib/computador.ts";
+import { pedidoDoNavegadorNaFala } from "../lib/navegador-cartoes.ts";
 import { botao, esc, hora, iconeAgente } from "../lib/render.ts";
 import { duracaoCurta } from "../lib/relogio.ts";
 import { textoFormatado } from "../lib/texto-formatado.ts";
@@ -352,8 +354,17 @@ export function blocosDoHistoricoDaTask(estado: Estado, id: string): BlocoDaTime
   const blocos = itens.map((i): BlocoDaTimeline => i.tipo === "passos"
     ? { chave: `passos:${i.passos[0]!.seq}`, html: htmlPassos(i.passos) }
     : i.tipo === "narracao" ? { chave: i.chave, html: htmlNarracao(i.texto, i.chave) }
-    : { chave: i.m.id, html: aberta?.m.id === i.m.id ? cartaoPrecisaDeVoce(i.m, bot, aberta.decisaoId, aberta.opcoes) : renderMensagem(i.m, estado, false, chip(i.m.id)) });
+    : { chave: i.m.id, html: aberta?.m.id === i.m.id && !pedidoDeTelaOuNavegador(i.m) ? cartaoPrecisaDeVoce(i.m, bot, aberta.decisaoId, aberta.opcoes) : renderMensagem(i.m, estado, false, chip(i.m.id)) });
   return [{ chave: "abertura", html: abertura }, ...(pedido ? [{ chave: "pedido", html: pedido }] : []), ...blocos];
+}
+
+/**
+ * NOD-515 (paridade com a conversa): o pedido do navegador (login, código, ajuda) e o da tela do computador têm cartão
+ * próprio na renderMensagem ("Abrir o navegador", "Abrir computador"); trocá-los pelo "precisa de você" genérico tirava
+ * da tarefa o botão que resolve o pedido.
+ */
+function pedidoDeTelaOuNavegador(m: Mensagem): boolean {
+  return motivoDoPedidoDeTela(m.texto) !== null || pedidoDoNavegadorNaFala(m.texto) !== null;
 }
 
 /**
