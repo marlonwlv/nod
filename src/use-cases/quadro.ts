@@ -1318,7 +1318,7 @@ async function aplicarNoQuadro(deps: Deps, p: PedidoLote, qSemPrefixo: Quadro, a
   const contexto = comFala && p.falasDaConversa && ultimaFala
     ? contextoDaConversa(p.falasDaConversa, tarefasAntes.map((t) => ({ id: t.id, codigo: codigoDaTarefa(q.prefixo ?? null, t), linearId: t.linearId })), ultimaFala)
     : null;
-  const falas = comFala ? { doTurno: p.falas ?? [], perguntaEm: await perguntasDoQuadro(deps, q.id, tarefasAntes), usadas: await falasUsadas(deps, tarefasAntes, p.falas ?? []), contexto } : null;
+  const falas = comFala ? { doTurno: p.falas ?? [], perguntaEm: await perguntasDoQuadro(deps, q.id, tarefasAntes), usadas: await falasUsadas(deps, tarefasAntes, p.falas ?? []), contexto, quadroColetivo: { nome: q.nome ?? "Tarefas", atualizadoEm: q.atualizadoEm, nomeUnico: (await repo.listar()).filter((x) => chaveDeBusca(x.nome ?? "Tarefas") === chaveDeBusca(q.nome ?? "Tarefas")).length === 1, padrao: autorAgenteId !== null && (await repo.doAgente(autorAgenteId))?.id === q.id } } : null;
   const comentarios = await comentariosDaJuncao(deps, p.ops, q, tarefasAntes);
   // 0161: os nomes de label viram ids do catálogo (o nome novo vira label, gravada só se o lote passar).
   const labels = await prepararLabels(deps, p, q.id);

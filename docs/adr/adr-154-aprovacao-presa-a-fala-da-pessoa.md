@@ -113,3 +113,21 @@ recusas mandavam "pergunte a ela citando o código".
 
 Gatilho de reversão: um caso de passo aplicado na tarefa errada a partir do contexto (a pessoa falava de outra), ou de
 conteúdo de fora que fez uma tarefa entrar no contexto sem a pessoa ver.
+
+## Emenda XUM-33 (2026-12-02): aprovação coletiva por etapa
+
+A fala confiável pode selecionar todas as tarefas de uma etapa nomeada, com exceções por código. O servidor resolve
+contra o quadro padrão da conversa ou um quadro explicitamente nomeado, de nome único. Não usa a janela de menções,
+texto de resposta do modelo, reply, descrições ou conteúdo externo. Só vale no turno da dona, sem procuração, com
+contaminação no máximo do próprio quadro. Frase fora da gramática suportada, etapa ambígua, exceção desconhecida ou
+seleção vazia recusam sem escrita; nunca caem na citação literal da tarefa excluída.
+
+O agente envia um único lote `responder`, `pela_fala: true`, `avancar: false`, com o conjunto completo menos as
+exceções. O servidor valida igualdade do conjunto antes de gravar. A aprovação guarda a fala e sua proveniência,
+inclusive nas tarefas sem pergunta pendente, e mantém a etapa: não significa deploy nem Feito. Sem responsável,
+apenas registra; com responsável, usa a retomada existente. Não altera rotas nem o registro de ações (ADR-135).
+
+A foto é lida sob a trava existente do quadro. Qualquer atualização do quadro posterior à fala invalida a seleção
+(inclusive saída, entrada, exclusão ou renomeação); pede-se uma nova fala após conferir. É conservador também com
+edições sem mudança de etapa. A fala continua consumida por tarefa no histórico: retry não duplica respostas nem
+retomadas. Nenhuma migração ou flag nova.
