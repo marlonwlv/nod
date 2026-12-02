@@ -1,6 +1,7 @@
 import type { PayloadPropostaColunasQuadro } from "./quadro.ts";
 import type { PayloadPropostaImportacaoLinear } from "./quadro-importacao.ts";
 import type { PayloadPropostaAssumirQuadro } from "./quadro-assumir.ts";
+import type { PelaFala } from "./quadro-bot.ts";
 
 /**
  * NOD-430 (definido em 2026-11-02): excluir o quadro de um bot pela conversa. O bot (o anfitrião ou qualquer outro, a
@@ -45,3 +46,6 @@ export type PayloadPropostaTarefasExclusao = {
 
 /** As propostas do quadro num tipo só (colunas, NOD-448; importação e assumir, NOD-422; exclusão, NOD-430): o teto de linhas do conversa.ts. */
 export type PayloadPropostaDoQuadro = PayloadPropostaColunasQuadro | PayloadPropostaImportacaoLinear | PayloadPropostaQuadroExclusao | PayloadPropostaAssumirQuadro | PayloadPropostaTarefasExclusao;
+
+/** NOD-516: junta as tarefas de `juntar` na `tarefa` (título, descrição e comentários entram na descrição dela) e cancela as outras com o motivo "juntada em X". Um lote, com Desfazer. Mora aqui pelo teto de linhas de quadro.ts. */
+export type OpJuntarTarefas = { tipo: "juntar_tarefas"; tarefa: string; juntar: string[] } & PelaFala;
