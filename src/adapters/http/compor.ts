@@ -1,3 +1,4 @@
+import { criarOAuthPaper, PAPER_COMANDO, PAPER_MCP, type CredencialPaper } from "../integracoes/paper.ts";
 import type { EfeitoAposCommit } from "../../contracts/acoes.ts";
 import { criarLoginsNaMaquina, PRAZO_DESCONEXAO_MS, PRAZO_REMOCAO_MS } from "../../services/logins-na-maquina.ts";
 import { anunciarContasDaMaquina } from "../../use-cases/contas-ia.ts";
@@ -610,6 +611,23 @@ export function comporApp(o: OpcoesCompor): App {
   // ADR-048: a marca `nod:github` vira o servidor stdio nativo com o jeito DO SERVIDOR escolhido agora
   // (token → Composio → App só em rotina); o resto dos conectores sai como foi registrado.
   async function configDe(conectorId: string, c: Pick<Conector, "slug" | "transporte" | "comando" | "args" | "url">, envDecifrado: Record<string, string>, escopo: Escopo, rotina: boolean): Promise<ConfigConectorVivo | null> {
+    if (c.comando === PAPER_COMANDO) {
+      if (env.NOD_PAPER_REMOTO !== "1" || c.url !== PAPER_MCP) throw new ErroDeDominio("integracao_nao_configurada");
+      // Serializa refresh rotativo entre processos e relê a credencial após obter a trava.
+      const cred = await txEscopadaOuDoContexto(db, escopo)(async (trx) => {
+        const repos = criarRepos(trx, escopo);
+        await repos.composio.travarApp("paper");
+        const atual = await repos.conectores.buscar(conectorId);
+        if (!atual?.envCifrado || atual.ownerId !== escopo.pessoaId || atual.comando !== PAPER_COMANDO || atual.removidoEm) throw new ErroDeDominio("integracao_autenticacao");
+        let token = JSON.parse(decifrar(atual.envCifrado, chave)) as CredencialPaper;
+        if (token.expiraEm <= relogio()) {
+          token = await criarOAuthPaper().renovar(token);
+          await repos.conectores.atualizarEnv(conectorId, { envCifrado: cifrar(JSON.stringify(token), chave), envChaves: ["OAuth"] });
+        }
+        return token;
+      });
+      return { nome: c.slug, transporte: "http", url: PAPER_MCP, env: { Authorization: `Bearer ${cred.accessToken}` }, expiraEm: cred.expiraEm };
+    }
     if (c.comando !== COMANDO_GITHUB_NATIVO) return { nome: c.slug, transporte: c.transporte, comando: c.comando, args: c.args, url: c.url, env: envDecifrado };
     const r = configGithubNativo({ envConector: envDecifrado, app: rotina ? await tokenDoApp(escopo) : null, rotina, ambiente: env });
     if (!r.ok) {
@@ -1822,7 +1840,7 @@ export function comporApp(o: OpcoesCompor): App {
     // serviço, que receberia o cookie da pessoa. Só liga quando o servidor escuta no loopback (ou em todas as interfaces).
     // Revisão 12: o boot passa o host EFETIVO do listen (`o.host` vence o env); flag ligada e host recusado deixam aviso.
     ...rotasTela({ capturador: capturaDeTelaLigada(env, compartilhado) ? (o.capturador ?? criarCapturadorCdp()) : null }),
-    ...rotasMarketplace({ dentro, cifrar: (t) => cifrar(t, chave), decifrar: (t) => decifrar(t, chave), admins: (env.NOD_ADMINS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean), aoTrocarApp: (t) => cofreDoApp.esquecer(t) }),
+    ...rotasMarketplace({ dentro, ...(env.NOD_PAPER_REMOTO === "1" ? { paperUrlPublica: env.NOD_URL_PUBLICA } : {}), cifrar: (t) => cifrar(t, chave), decifrar: (t) => decifrar(t, chave), admins: (env.NOD_ADMINS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean), aoTrocarApp: (t) => cofreDoApp.esquecer(t) }),
     ...rotasConectores({ dentro, cifrar: (t) => cifrar(t, chave), decifrar: (t) => decifrar(t, chave) }),
     ...rotasCredencial({ dentro, cifrar: (t) => cifrar(t, chave), decifrar: (t) => decifrar(t, chave) }, cofreEnvelope),
     ...rotasTrilha({ dentro }),

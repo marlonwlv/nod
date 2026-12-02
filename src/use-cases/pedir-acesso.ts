@@ -227,7 +227,9 @@ async function pedirAcessoParaBot(deps: Deps, input: ContextoFerramenta & ArgsPe
 async function recusaDaContaNova(deps: Deps, slug: string, conector: Pick<Conector, "slug"> | null): Promise<RecusaPedirAcesso | null> {
   const nova = conector ? null : contaNovaDoMarketplace(slug);
   if (!nova) return null;
-  const sessoes = await deps.repos.composio.sessoesDoApp(nova.app);
+  const sessoes = nova.app === "paper"
+    ? (await deps.repos.conectores.listar()).filter((c) => c.ownerId === deps.escopo.pessoaId && c.comando === "nod:paper" && !c.removidoEm).map((c) => ({ conta: c.slug === "paper" ? null : c.slug.slice(7) }))
+    : await deps.repos.composio.sessoesDoApp(nova.app);
   if (!sessoes.some((s) => !s.conta)) {
     return { estado: "recusado", erro: "conta_a_mais_indisponivel", instrucao: `A primeira conta do ${nova.app} ainda não está conectada: a conta a mais vem depois dela. Peça a primeira com pedir_acesso conector="${nova.app}". Nada foi pedido.` };
   }

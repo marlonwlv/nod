@@ -71,8 +71,8 @@ Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrat
 | `apps.sondar` | Testar um app de novo | muda | falta (NOD-394) | `POST ^\/conectores\/(?<id>[^/]+)\/sondar$` |
 | `apps.habilitar` | Ligar um app | muda | falta (NOD-394) | `POST ^\/conectores\/(?<id>[^/]+)\/habilitar$` |
 | `apps.desabilitar` | Desligar um app | muda | falta (NOD-394) | `POST ^\/conectores\/(?<id>[^/]+)\/desabilitar$` |
-| `apps.conectar` | Conectar um app do Marketplace | muda | falta (NOD-394) | `POST ^\/marketplace\/(?<slug>[a-z0-9-]+)\/conectar$` |
-| `apps.verificar` | Verificar a conexão de um app do Marketplace | leitura | falta (NOD-394) | `POST ^\/marketplace\/(?<slug>[a-z0-9-]+)\/verificar$` |
+| `apps.conectar` | Conectar um app do Marketplace | muda | falta (NOD-394) | `POST ^\/marketplace\/(?<slug>[a-z0-9-]+)\/conectar$`<br>`POST ^\/marketplace\/(?<slug>paper(?:--[a-z0-9-]+)?)\/conectar$` |
+| `apps.verificar` | Verificar a conexão de um app do Marketplace | leitura | falta (NOD-394) | `POST ^\/marketplace\/(?<slug>[a-z0-9-]+)\/verificar$`<br>`POST ^\/marketplace\/(?<slug>paper(?:--[a-z0-9-]+)?)\/verificar$` |
 | `apps.renomear_conta` | Trocar o nome que aparece de uma conta de um app | muda | falta (NOD-394) | `PATCH ^\/conectores\/(?<id>[^/]+)\/nome$` |
 | `apps.remover_conta` | Remover uma conta a mais de um app (os bots perdem o acesso a ela) | arriscada | falta (NOD-394) | `DELETE ^\/marketplace\/contas\/(?<id>[^/]+)$` |
 | `apps.conectar_com_chave` | Conectar um app com a chave de API da pessoa | pessoa_confirma | nunca: leva um segredo (token, chave ou credencial): só pelo campo seguro da tela, nunca pela conversa | `POST ^\/marketplace\/(?<slug>[a-z0-9-]+)\/conectar-com-chave$` |
