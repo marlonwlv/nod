@@ -7,9 +7,11 @@
  * A prova (todas as condições, pela API do GitHub, com o GITHUB_TOKEN só de leitura):
  *   1. o commit da `main` é o `merge_commit_sha` de UM PR mesclado na `main` (push direto, revert pela tela ou merge
  *      de fora do PR não passam);
- *   2. a árvore do commit é IGUAL à árvore do head do PR: o PR estava em dia com a `main` no merge, então o squash é
- *      byte a byte o código que a CI do PR testou (a CI do PR roda no merge do head com a base; com o head já contendo a
- *      base, os dois têm a mesma árvore). Se a `main` andou depois da CI do PR, as árvores diferem e a suíte roda;
+ *   2. a árvore do commit é IGUAL à árvore do head do PR E o head CONTÉM o pai do commit (a `main` de antes do merge):
+ *      o PR estava em dia com a `main` no merge, então o squash é byte a byte o código que a CI do PR testou (a CI do PR
+ *      roda no merge do head com a `main` da hora do run; com o head já contendo essa `main`, os dois têm a mesma
+ *      árvore). Se a `main` andou depois da CI do PR, a suíte roda. Só a árvore não basta: com um revert na `main` entre
+ *      o run e o merge, o squash tem a árvore do head, mas a CI testou o head junto com o que o revert tirou;
  *   3. um run do workflow `ci` (.github/workflows/ci.yml) de `pull_request` para esse head terminou `success`, com
  *      cada check obrigatório da proteção da `main` em `success` (não `skipped`: o run do PR rascunho pula tudo e também
  *      fecha `success`) e nenhum job fora de `success`/`skipped` (os filtrados, windows e desktop, podem pular).
@@ -33,6 +35,8 @@ export type Fatos = {
   arvoreDoCommit: string | null;
   prs: PrDoCommit[];
   arvoreDoHead: string | null;
+  /** O head do PR contém o pai do commit (compare pai...head = ahead/identical); null = não deu para saber. */
+  headContemPai: boolean | null;
   runs: RunDoCi[];
   jobs: Record<number, JobDoRun[]>;
 };
@@ -58,6 +62,7 @@ export function decidir(f: Fatos): Decisao {
   if (!pr) return { dispensar: false, motivo: "o commit não é o merge squash de um PR na main (push direto, revert ou PR não achado)" };
   if (!f.arvoreDoCommit || !f.arvoreDoHead) return { dispensar: false, motivo: `não li a árvore do commit ou do head do PR #${pr.number}`, pr: pr.number };
   if (f.arvoreDoCommit !== f.arvoreDoHead) return { dispensar: false, motivo: `a árvore do merge difere do head do PR #${pr.number}: o PR não estava em dia com a main`, pr: pr.number };
+  if (f.headContemPai !== true) return { dispensar: false, motivo: `o head do PR #${pr.number} não contém a main de antes do merge (ou não deu para conferir): a CI do PR testou outra base`, pr: pr.number };
   const run = f.runs.filter((r) => r.head_sha === pr.head.sha).find((r) => runCompleto(r, f.jobs[r.id]));
   if (!run) return { dispensar: false, motivo: `nenhum run do ci do PR #${pr.number} no head ${pr.head.sha.slice(0, 9)} passou com todos os obrigatórios`, pr: pr.number };
   return { dispensar: true, motivo: `o PR #${pr.number} passou na CI (run ${run.id}) com a mesma árvore deste commit`, pr: pr.number, run: run.id };
@@ -71,12 +76,18 @@ export async function lerFatos(repo: string, sha: string, token: string, buscar:
     });
     return r.ok ? ((await r.json()) as T) : null;
   };
-  const commit = await api<{ tree: { sha: string } }>(`git/commits/${sha}`);
+  const commit = await api<{ tree: { sha: string }; parents?: { sha: string }[] }>(`git/commits/${sha}`);
   const prs = (await api<PrDoCommit[]>(`commits/${sha}/pulls`)) ?? [];
   const pr = prDoMerge(sha, prs);
-  const fatos: Fatos = { sha, arvoreDoCommit: commit?.tree.sha ?? null, prs, arvoreDoHead: null, runs: [], jobs: {} };
+  const fatos: Fatos = { sha, arvoreDoCommit: commit?.tree.sha ?? null, prs, arvoreDoHead: null, headContemPai: null, runs: [], jobs: {} };
   if (!pr) return fatos;
   fatos.arvoreDoHead = (await api<{ tree: { sha: string } }>(`git/commits/${pr.head.sha}`))?.tree.sha ?? null;
+  // O primeiro pai do squash (ou do merge commit) é a main de antes do merge. "ahead"/"identical" = o head a contém.
+  const pai = commit?.parents?.[0]?.sha;
+  if (pai) {
+    const comparacao = await api<{ status: string }>(`compare/${pai}...${pr.head.sha}?per_page=1`);
+    fatos.headContemPai = comparacao ? comparacao.status === "ahead" || comparacao.status === "identical" : null;
+  }
   const runs = await api<{ workflow_runs: RunDoCi[] }>(`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${pr.head.sha}&per_page=20`);
   fatos.runs = runs?.workflow_runs ?? [];
   for (const run of fatos.runs.filter((r) => r.conclusion === "success")) {

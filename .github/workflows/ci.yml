@@ -8,7 +8,8 @@
 # roda depois deste, num push à main, no environment `producao`.
 # definido em 2026-12-02 ("CI só no lançamento", aprovado pelo Marlon): uma CI por lançamento. No push à main o job
 # `equivalente` (scripts/ci/ci-equivalente.ts) confere pela API se o commit é o merge squash de um PR em dia com a main
-# (árvore do merge == árvore do head do PR) cuja CI passou com todos os checks obrigatórios. Provado, a suíte pula, o run
+# (árvore do merge == árvore do head do PR, e o head contém a main de antes do merge) cuja CI passou com todos os checks
+# obrigatórios. Provado, a suíte pula, o run
 # fecha verde em segundos e o deploy segue; sem prova (push direto, a main andou, API fora), a suíte roda inteira aqui.
 # No PR a suíte roda SEMPRE (o `equivalente` nem roda). À mão: Actions → ci → Run workflow (sempre a suíte inteira); e
 # toda noite às 05:30 UTC a suíte inteira roda na main. Nenhum desses dois dispara deploy (o deploy.yml só aceita push).
@@ -377,7 +378,9 @@ jobs:
 
   desktop-smoke:
     needs: desktop-filtro
-    if: needs.desktop-filtro.outputs.roda == 'true'
+    # `!cancelled()` e o result do filtro: sem função de status o `if` ganha um success() implícito que olha a cadeia
+    # inteira, e o `equivalente` pulado (todo PR, o manual e o noturno) pulava este job mesmo com roda=true.
+    if: ${{ !cancelled() && needs.desktop-filtro.result == 'success' && needs.desktop-filtro.outputs.roda == 'true' }}
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -438,7 +441,9 @@ jobs:
 
   windows:
     needs: windows-filtro
-    if: needs.windows-filtro.outputs.roda == 'true'
+    # `!cancelled()` e o result do filtro: sem função de status o `if` ganha um success() implícito que olha a cadeia
+    # inteira, e o `equivalente` pulado (todo PR, o manual e o noturno) pulava este job mesmo com roda=true.
+    if: ${{ !cancelled() && needs.windows-filtro.result == 'success' && needs.windows-filtro.outputs.roda == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:

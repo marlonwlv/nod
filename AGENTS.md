@@ -63,7 +63,7 @@ precisa mexer de novo: `gh pr ready <n> --undo`, corrija e repita. PR só de doc
 
 **Uma CI por lançamento** (2026-12-02, docs/ci.md). Antes do `gh pr ready`, traga a `main` para o branch (merge, sem
 rebase). No push à `main`, o job `equivalente` do `ci.yml` (scripts/ci/ci-equivalente.ts) dispensa a suíte quando o
-commit é o squash de um PR com a MESMA árvore e CI verde em todos os checks obrigatórios; o deploy segue em segundos. Sem
+commit é o squash de um PR com a MESMA árvore, head contendo a `main` de antes do merge e CI verde em todos os checks obrigatórios; o deploy segue em segundos. Sem
 essa prova, a suíte roda inteira na `main`, como antes. A suíte inteira na `main` roda também à mão (Run workflow) e
 toda noite, sem deploy.
 

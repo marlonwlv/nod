@@ -21,6 +21,7 @@ function fatos(extra: Partial<Fatos> = {}): Fatos {
     arvoreDoCommit: "t1",
     prs: [{ number: 42, merged_at: "2026-12-02T03:00:00Z", merge_commit_sha: SHA, base: { ref: "main" }, head: { sha: HEAD } }],
     arvoreDoHead: "t1",
+    headContemPai: true,
     runs: [run()],
     jobs: { 7: jobsVerdes() },
     ...extra,
@@ -46,6 +47,13 @@ describe("ci-equivalente: a CI da main só pula com a CI do PR provando o mesmo 
     expect(decidir(fatos({ prs: [{ ...pr, base: { ref: "rebuild/x" } }] })).dispensar).toBe(false);
     // dois PRs dizendo que são este merge: ambíguo, roda
     expect(decidir(fatos({ prs: [pr, { ...pr, number: 43 }] })).dispensar).toBe(false);
+  });
+
+  it("a árvore bate mas o head não contém a main de antes do merge (a CI do PR testou outra base): roda", () => {
+    // O run de pull_request testa o merge do head com a main DA HORA do run. Com um revert na main entre o run e o merge,
+    // o squash pode ter a árvore do head sem que esse código, sozinho, tenha passado na CI.
+    expect(decidir(fatos({ headContemPai: false }))).toMatchObject({ dispensar: false, pr: 42 });
+    expect(decidir(fatos({ headContemPai: null })).dispensar).toBe(false);
   });
 
   it("o run do PR rascunho (tudo skipped, conclusão success) não vale", () => {
@@ -80,21 +88,33 @@ describe("ci-equivalente: a CI da main só pula com a CI do PR provando o mesmo 
 
   it("lerFatos: monta os fatos pelos endpoints certos", async () => {
     const pedidos: string[] = [];
+    const PAI = "e".repeat(40);
     const respostas: Record<string, unknown> = {
-      [`git/commits/${SHA}`]: { tree: { sha: "t1" } },
+      [`git/commits/${SHA}`]: { tree: { sha: "t1" }, parents: [{ sha: PAI }] },
       [`commits/${SHA}/pulls`]: fatos().prs,
       [`git/commits/${HEAD}`]: { tree: { sha: "t1" } },
+      [`compare/${PAI}...${HEAD}?per_page=1`]: { status: "ahead" },
       [`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${HEAD}&per_page=20`]: { workflow_runs: [run()] },
       "actions/runs/7/jobs?per_page=100": { jobs: jobsVerdes() },
     };
-    const buscar = (async (url: string) => {
-      const caminho = url.replace("https://api.github.com/repos/marlonwlv/nod/", "");
-      pedidos.push(caminho);
-      return caminho in respostas ? Response.json(respostas[caminho]) : new Response("{}", { status: 404 });
-    }) as unknown as typeof fetch;
-    const f = await lerFatos("marlonwlv/nod", SHA, "x", buscar);
+    const buscarCom = (r: Record<string, unknown>) =>
+      (async (url: string) => {
+        const caminho = url.replace("https://api.github.com/repos/marlonwlv/nod/", "");
+        pedidos.push(caminho);
+        return caminho in r ? Response.json(r[caminho]) : new Response("{}", { status: 404 });
+      }) as unknown as typeof fetch;
+    const f = await lerFatos("marlonwlv/nod", SHA, "x", buscarCom(respostas));
     expect(decidir(f)).toMatchObject({ dispensar: true, pr: 42, run: 7 });
     expect(pedidos).toEqual(Object.keys(respostas));
+    // O head que não contém o pai (a main andou, ou um revert) ou a comparação que falha: roda.
+    for (const status of ["diverged", "behind"]) {
+      const g = await lerFatos("marlonwlv/nod", SHA, "x", buscarCom({ ...respostas, [`compare/${PAI}...${HEAD}?per_page=1`]: { status } }));
+      expect(decidir(g).dispensar, status).toBe(false);
+    }
+    const semCompare = { ...respostas };
+    delete semCompare[`compare/${PAI}...${HEAD}?per_page=1`];
+    expect(decidir(await lerFatos("marlonwlv/nod", SHA, "x", buscarCom(semCompare))).dispensar).toBe(false);
+    expect(decidir(await lerFatos("marlonwlv/nod", SHA, "x", buscarCom({ ...respostas, [`git/commits/${SHA}`]: { tree: { sha: "t1" }, parents: [] } }))).dispensar).toBe(false);
   });
 
   it("os checks obrigatórios são jobs do ci.yml, e todo job da suíte depende do `equivalente`", () => {
@@ -114,6 +134,24 @@ describe("ci-equivalente: a CI da main só pula com a CI do PR provando o mesmo 
       if (dependeDeOutro) continue;
       expect(needs, j.id).toContain("equivalente");
       expect(j.corpo, j.id).toContain("needs.equivalente.outputs.dispensar != 'true'");
+    }
+  });
+
+  it("todo job com `needs` traz uma função de status no `if`: o `equivalente` pulado no PR não pode pular a cadeia", () => {
+    // No PR, no manual e no noturno o `equivalente` fica `skipped`. Sem `!cancelled()`/`always()` o `if` ganha um
+    // `success()` implícito, que olha a cadeia INTEIRA de `needs` (docs do Actions: "a failure or skip applies to all jobs
+    // in the dependency chain"; actions/runner#491): o desktop-smoke e o windows pulavam em todo PR, mesmo com o filtro
+    // dizendo roda=true. Quem depende de um job que pode pular confere o `result` dele.
+    const ci = readFileSync(`${raiz}/.github/workflows/ci.yml`, "utf8");
+    const jobs = [...ci.slice(ci.indexOf("\njobs:\n")).matchAll(/^ {2}([a-z-]+):\n((?: {4}.*\n|\n)*)/gm)].map((m) => ({ id: m[1]!, corpo: m[2]! }));
+    const comNeeds = jobs.filter((j) => /^ {4}needs: /m.test(j.corpo));
+    expect(comNeeds.map((j) => j.id)).toEqual(expect.arrayContaining(["desktop-smoke", "windows", "navegador"]));
+    for (const j of comNeeds) {
+      const se = /^ {4}if: (.*)$/m.exec(j.corpo)?.[1] ?? "";
+      expect(se, j.id).toMatch(/!cancelled\(\)|always\(\)/);
+      const deps = (/^ {4}needs: (.*)$/m.exec(j.corpo)?.[1] ?? "").replace(/[[\]]/g, "").split(",").map((d) => d.trim()).filter((d) => d && d !== "equivalente");
+      // Um `needs` além do equivalente: o `if` (ou um passo, como o `navegador`) tem de exigir o sucesso dele.
+      for (const d of deps) expect(j.corpo, `${j.id} → ${d}`).toContain(`needs.${d}.result`);
     }
   });
 });

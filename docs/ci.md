@@ -33,8 +33,10 @@ No push à `main`, o job `equivalente` do `ci.yml` (`scripts/ci/ci-equivalente.t
 token só de leitura:
 
 1. o commit é o merge squash de **um** PR mesclado na `main`;
-2. a **árvore** do commit é igual à árvore do head do PR. Isso só acontece quando o PR estava em dia com a `main` no
-   merge, e então o squash é byte a byte o código que a CI do PR testou;
+2. a **árvore** do commit é igual à árvore do head do PR, e o head **contém** a `main` de antes do merge (o pai do
+   commit). Isso só acontece quando o PR estava em dia com a `main` no merge, e então o squash é byte a byte o código
+   que a CI do PR testou. Só a árvore não basta: com um revert na `main` entre a CI e o merge, a árvore bate, mas a CI
+   do PR testou o head junto com o que o revert tirou;
 3. um run do `ci.yml` de `pull_request` nesse head terminou `success`, com cada check obrigatório da proteção da `main`
    (`lint-typecheck`, `unit`, `integracao`, `e2e 1/2`, `e2e 2/2`, `navegador`, `gitleaks`) em `success` e nenhum job
    falho ou cancelado. O run do PR rascunho, com tudo pulado, não conta.
