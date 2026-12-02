@@ -926,8 +926,12 @@ export function comporApp(o: OpcoesCompor): App {
   // ADR-190 (2026-11-20): o navegador do bot. O portão existe sempre; o motor no servidor só com NOD_NAVEGADOR_NO_SERVIDOR=1
   // (o e2-medium de produção não tem memória para Chromes). Sem motor, o plano sai sem navegador_* e a chamada que chegar
   // responde indisponível com o motivo. O perfil de cada bot mora em NOD_HOME/navegadores, cifrado pela chave do servidor.
+  // NOD_NAVEGADOR_OCIOSO_MS (só para teste e demonstração): quanto o daemon do agent-browser espera sem comando antes de
+  // fechar o Chrome (padrão 10 min, o do motor). O nod cutuca o Chrome de quem espera a pessoa antes disso (MANTER_VIVO_MS,
+  // ou 40% do ocioso, se menor): o bug do "Entrar eu mesmo" de 02/12 se reproduz em minutos.
+  const ociosoDoNavegador = numero(env.NOD_NAVEGADOR_OCIOSO_MS, 0) || null;
   const motorNoServidor = env.NOD_NAVEGADOR_NO_SERVIDOR === "1"
-    ? criarMotorAgentBrowser({ dados: join(expandirTil(env.NOD_HOME ?? "~/.nod", homedir()), "navegadores"), segredo: chave, chrome: env.NOD_NAVEGADOR_CHROME ?? null })
+    ? criarMotorAgentBrowser({ dados: join(expandirTil(env.NOD_HOME ?? "~/.nod", homedir()), "navegadores"), segredo: chave, chrome: env.NOD_NAVEGADOR_CHROME ?? null, ...(ociosoDoNavegador ? { ociosoMs: ociosoDoNavegador } : {}) })
     : null;
   // A vista que muda vai ao canal ao vivo (quem assiste) e ao SSE (`navegador.mudou`, ~4/s por bot; a web relê por REST).
   const avisoNavegador = criarAvisoNavegadorMudou({ publicar: (pessoaId, dados) => barramento.publicar(pessoaId, "navegador.mudou", dados) });
