@@ -84,6 +84,8 @@ export type TelaSlack = {
   /** A escolha de canais aberta: a lista do workspace (null = lendo) e se a leitura falhou. */
   canais: { lista: CanalDoWorkspace[] | null; erro: boolean } | null;
   lidoEm: number;
+  /** A janela própria do Slack (Opção A, Paper A2/D1) está aberta. */
+  janela?: boolean;
 };
 
 /** D2: a frase de src/domain/slack/onde-roda.ts (a web só importa tipos de src; o teste confere que é a mesma). */
@@ -365,6 +367,9 @@ function criarControlador(o: Opcoes) {
       queueMicrotask(() => void reler(id));
     },
     reler,
+    /** A linha de Atividade › Canais abre a janela do Slack; o ×, o fundo, Esc e Pronto fecham (a escolha de canais some). */
+    abrirJanela(id: string): void { mudar(id, { janela: true }); },
+    fecharJanela(id: string): void { mudar(id, { janela: false, canais: null, pedirToken: false, erroToken: null, erro: null }); },
     levar(id: string): Promise<void> {
       const t = tela(id);
       if (t.ocupado) return Promise.resolve();

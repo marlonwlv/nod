@@ -10,7 +10,7 @@ import {
   TEXTO_SLACK_SO_COMPARTILHADO, type ApiSlack, type ConfigSlackDto, type JanelaSlack, type LoopbackDoSlack, type TelaSlack, type VistaSlackDto,
 } from "../../../web/lib/slack.ts";
 import { renderDetalhes } from "../../../web/telas/detalhes.ts";
-import { cartaoDoToken, LINK_APPS_SLACK, secaoSlack } from "../../../web/telas/slack.ts";
+import { cartaoDoToken, janelaDoSlack, LINK_APPS_SLACK, secaoSlack } from "../../../web/telas/slack.ts";
 
 /**
  * ADR-200 (ADA-318): a seção "Slack" de Ajustes do bot. Some com a flag desligada, no servidor local só diz o que fazer,
@@ -29,102 +29,146 @@ const app = (estado: EstadoSlack, x: Partial<AppSlack> = {}): AppSlack => ({
 const vista = (x: Partial<VistaSlackDto> = {}): VistaSlackDto => ({ disponivel: true, aviso: AVISO_D8, app: null, texto: null, canais: [], pessoas: [], conversas: 0, pedidos: [], ligado: true, ...x });
 const tela = (x: Partial<TelaSlack> = {}): TelaSlack => ({ vista: vista(), erroLeitura: false, pedirToken: false, erroToken: null, erro: null, ocupado: null, link: null, canais: null, lidoEm: 1, ...x });
 const comApp = (estado: EstadoSlack, texto: string, x: Partial<AppSlack> = {}, v: Partial<VistaSlackDto> = {}) => tela({ vista: vista({ app: app(estado, x), texto, ...v }) });
+/** A janela própria (Opção A) aberta: o que antes era a seção inteira de Ajustes. */
+const jan = (c: ConfigSlackDto | null, t: TelaSlack | null, b = bot) => janelaDoSlack(c, t ? { ...t, janela: true } : { ...tela({ vista: null }), janela: true }, b);
 const botoes = (html: string) => [...html.matchAll(/<button[^>]*data-act="([^"]+)"[^>]*>([^<]*)<\/button>/g)].map((m) => `${m[1]}:${m[2]}`);
 
-describe("a seção Slack de Ajustes do bot (ADR-200)", () => {
-  it("flag desligada (na configuração ou na vista) ou configuração ainda não lida: nada do Slack", () => {
+describe("Atividade › Canais › Slack e a janela própria (ADR-200, Paper A1–D1)", () => {
+  const SEM_JANELA = (html: string) => expect(html).not.toContain("data-slk-janela");
+
+  it("flag desligada (na configuração ou na vista) ou configuração ainda não lida: nem a seção Canais", () => {
     expect(secaoSlack(null, tela(), bot)).toBe("");
     expect(secaoSlack({ ...ligada, ligado: false }, tela(), bot)).toBe("");
     expect(secaoSlack(ligada, tela({ vista: vista({ ligado: false }) }), bot)).toBe("");
+    expect(janelaDoSlack({ ...ligada, ligado: false }, { ...tela(), janela: true }, bot)).toBe("");
   });
 
-  it("servidor local (D2): só a frase do domínio, sem botão", () => {
+  it("a seção chama Canais e a linha do Slack fica num cartão (pronta para o Teams); fechada, sem janela", () => {
+    const html = secaoSlack(ligada, tela(), bot);
+    expect(html).toContain('<h3 id="slk-t-00000000-0000-4000-8000-0000000000e1">Canais</h3>');
+    expect(html).toContain('<div class="gv-cartao slk-canal">');
+    SEM_JANELA(html);
+    expect(secaoSlack(ligada, { ...tela(), janela: true }, bot)).toContain('data-slk-janela="00000000-0000-4000-8000-0000000000e1"');
+  });
+
+  it("servidor local (D2): só a frase do domínio, sem botão, na linha e na janela", () => {
     expect(TEXTO_SLACK_SO_COMPARTILHADO).toBe(TEXTO_DO_DOMINIO);
     expect(TABELA_ERROS.slack_so_compartilhado.mensagem).toBe(TEXTO_DO_DOMINIO);
     for (const html of [secaoSlack({ ...ligada, disponivel: false }, null, bot), secaoSlack(ligada, tela({ vista: vista({ disponivel: false }) }), bot)]) {
       expect(html).toContain(TEXTO_DO_DOMINIO);
       expect(html).not.toContain("<button");
-      expect(html).toContain('<h3 id="slk-t-00000000-0000-4000-8000-0000000000e1">Slack</h3>');
     }
+    expect(botoes(jan({ ...ligada, disponivel: false }, tela()))).toEqual(["slack-janela-fechar:Fechar"]);
   });
 
-  it("lendo, a seção diz Carregando; a leitura que falhou oferece Tentar de novo", () => {
+  it("lendo, a linha diz Carregando; a leitura que falhou oferece Tentar de novo", () => {
     expect(secaoSlack(ligada, null, bot)).toContain('role="status">Carregando…');
     expect(botoes(secaoSlack(ligada, tela({ vista: null, erroLeitura: true }), bot))).toEqual(["slack-reler:Tentar de novo"]);
   });
 
-  it("sem app: o aviso D8 e 'Levar ao Slack'; levando, o botão fica ocupado", () => {
-    const html = secaoSlack(ligada, tela(), bot);
+  it("A1/A2 sem app: a linha 'Levar Elis ao Slack' abre a janela; a janela tem o que ela faz, o aviso D8 e 'Continuar no Slack'", () => {
+    const linha = secaoSlack(ligada, tela(), bot);
+    expect(linha).toContain("<b>Levar Elis ao Slack</b><small>O time fala com Elis por menção ou DM</small>");
+    expect(botoes(linha)).toEqual(["slack-janela-abrir:Levar ao Slack"]);
+    const html = jan(ligada, tela());
+    expect(html).toContain('<h2 id="slk-j-00000000-0000-4000-8000-0000000000e1">Levar Elis ao Slack</h2>');
+    expect(html).toContain('role="dialog" aria-modal="true"');
+    expect(html).toContain("Entra no Slack com este nome e este rosto, como mais uma pessoa do time");
+    expect(html).toContain("No Slack, Elis</h4>");
     expect(html).toContain(AVISO_D8);
-    expect(botoes(html)).toEqual(["slack-levar:Levar ao Slack"]);
-    expect(html.indexOf(AVISO_D8)).toBeLessThan(html.indexOf("Levar ao Slack"));
-    const levando = secaoSlack(ligada, tela({ ocupado: "levar" }), bot);
-    expect(levando).toContain('disabled aria-busy="true">Levando ao Slack…');
+    expect(html).toContain("O Slack abre no navegador. O nod não guarda sua senha.");
+    expect(botoes(html)).toEqual(["slack-janela-fechar:Cancelar", "slack-levar:Continuar no Slack"]);
+    expect(jan(ligada, tela({ ocupado: "levar" }))).toContain('disabled aria-busy="true">Levando ao Slack…');
   });
 
-  it("cada estado do app: o texto do servidor e o que dá para fazer nele", () => {
-    const criando = secaoSlack(ligada, comApp("criando", "Criando o app de Elis no Slack…"), bot);
+  it("cada estado do app: a linha resume, a janela traz o texto do servidor e o que dá para fazer nele", () => {
+    const criando = jan(ligada, comApp("criando", "Criando o app de Elis no Slack…"));
     expect(criando).toContain('<p class="slk-estado" role="status">Criando o app de Elis no Slack…</p>');
-    expect(botoes(criando)).toEqual([]);
-    expect(botoes(secaoSlack(ligada, comApp("aguardando_instalacao", "Falta instalar Elis no workspace."), bot))).toEqual(["slack-levar:Instalar no Slack", "slack-pedido-admin:Pedi ao admin"]);
-    const pendente = secaoSlack(ligada, comApp("pendente_admin", "Pedido enviado ao admin do Slack em 01/12/2026."), bot);
+    expect(botoes(criando)).toEqual(["slack-janela-fechar:Fechar"]);
+    expect(botoes(jan(ligada, comApp("aguardando_instalacao", "Falta instalar Elis no workspace.")))).toEqual(["slack-pedido-admin:Pedi ao admin", "slack-levar:Instalar no Slack"]);
+    const pendente = jan(ligada, comApp("pendente_admin", "Pedido enviado ao admin do Slack em 01/12/2026."));
     expect(pendente).toContain("Pedido enviado ao admin do Slack em 01/12/2026.");
-    expect(botoes(pendente)).toEqual(["slack-pedido-admin:Reenviar pedido"]);
-    expect(botoes(secaoSlack(ligada, comApp("erro", "O Slack recusou a última tentativa. Tente de novo."), bot))).toEqual(["slack-levar:Tentar de novo"]);
-    expect(botoes(secaoSlack(ligada, comApp("negado", "O admin do Slack não aprovou o app."), bot))).toEqual(["slack-levar:Tentar de novo"]);
-    expect(botoes(secaoSlack(ligada, comApp("removido_no_slack", "Elis foi removido do Slack. Leve de novo quando quiser."), bot))).toEqual(["slack-levar:Levar de novo"]);
+    expect(pendente).toContain("Esperando o admin");
+    expect(botoes(pendente)).toEqual(["slack-janela-fechar:Fechar", "slack-pedido-admin:Reenviar pedido"]);
+    expect(botoes(jan(ligada, comApp("erro", "O Slack recusou a última tentativa. Tente de novo.")))).toContain("slack-levar:Tentar de novo");
+    expect(botoes(jan(ligada, comApp("negado", "O admin do Slack não aprovou o app.")))).toContain("slack-levar:Tentar de novo");
+    expect(botoes(jan(ligada, comApp("removido_no_slack", "Elis foi removido do Slack. Leve de novo quando quiser.")))).toContain("slack-levar:Levar de novo");
+    // A linha de cada estado (C3, C7) e o botão que abre a janela.
+    expect(secaoSlack(ligada, comApp("pendente_admin", "x"), bot)).toContain("<b>Esperando o admin do Slack da Acme</b><small>Elis segue funcionando no nod</small>");
+    expect(botoes(secaoSlack(ligada, comApp("removido_no_slack", "x"), bot))).toEqual(["slack-janela-abrir:Levar de novo"]);
+    expect(botoes(secaoSlack(ligada, comApp("aguardando_instalacao", "x"), bot))).toEqual(["slack-janela-abrir:Continuar"]);
   });
 
   it("revisão: o app preso em 'criando' (o levar morreu no meio) oferece Tentar de novo, em vez de ficar parado", () => {
-    const preso = secaoSlack(ligada, comApp("criando", "A criação do app no Slack parou no meio. Tente de novo.", {}, { criandoPreso: true }), bot);
+    const preso = jan(ligada, comApp("criando", "A criação do app no Slack parou no meio. Tente de novo.", {}, { criandoPreso: true }));
     expect(preso).toContain("parou no meio");
-    expect(botoes(preso)).toEqual(["slack-levar:Tentar de novo"]);
+    expect(botoes(preso)).toContain("slack-levar:Tentar de novo");
   });
 
   it("a aba do Slack que não abriu: o link para abrir, em outra aba e sem opener", () => {
     const t = { ...comApp("aguardando_instalacao", "Falta instalar Elis no workspace."), link: "https://slack.com/oauth/v2/authorize?client_id=1.2&state=x" };
-    expect(secaoSlack(ligada, t, bot)).toContain('<a href="https://slack.com/oauth/v2/authorize?client_id=1.2&amp;state=x" target="_blank" rel="noopener noreferrer">Abrir o Slack</a>');
+    expect(jan(ligada, t)).toContain('<a href="https://slack.com/oauth/v2/authorize?client_id=1.2&amp;state=x" target="_blank" rel="noopener noreferrer">Abrir o Slack</a>');
   });
 
-  it("conectado: workspace, quem fala, onde, quando responde, conversas e 'Tirar do Slack'", () => {
-    const html = secaoSlack(ligada, comApp("conectado", "Elis está no Slack. Chame com @Elis num canal ou por DM.", { quemFala: "escolhidas", modoResposta: "seguir_thread" }, { conversas: 3, pessoas: [{ slackUserId: "U0D", nome: "Daniel", pessoaNodId: null, liberadaEm: 0 }] }), bot);
+  it("A3/D1 conectado: a linha com workspace, canais e como chamar; a janela com quem fala, onde, quando responde e 'Tirar Elis do Slack'", () => {
+    const t = comApp("conectado", "Elis está no Slack. Chame com @Elis num canal ou por DM.", { quemFala: "escolhidas", modoResposta: "seguir_thread" }, { conversas: 3, pessoas: [{ slackUserId: "U0D", nome: "Daniel", pessoaNodId: null, liberadaEm: 0 }] });
+    const linha = secaoSlack(ligada, t, bot);
+    expect(linha).toContain("<b>No Slack da Acme</b><small>Você e 1 pessoa podem falar com Elis</small>");
+    expect(linha).toContain("Canais em que Elis está</span><span class=\"gv-meta\">Todo o workspace</span>");
+    expect(linha).toContain("@Elis num canal, ou uma DM");
+    expect(botoes(linha)).toEqual(["slack-janela-abrir:Mudar"]);
+    const html = jan(ligada, t);
+    expect(html).toContain('<h2 id="slk-j-00000000-0000-4000-8000-0000000000e1">Elis no Slack</h2>');
     expect(html).toContain("Elis está no Slack. Chame com @Elis num canal ou por DM.");
-    expect(html).toContain('<span class="gv-meta">Acme</span>');
+    expect(html).toContain("<b>No Slack da Acme</b><small>3 conversas</small>");
+    expect(html).toContain("Funcionando");
     expect(html).toContain('aria-label="Quem fala com Elis no Slack" data-act-change="slack-quem" data-agente="00000000-0000-4000-8000-0000000000e1"');
     expect(html).toMatch(/<option value="so_eu">Só eu<\/option><option value="escolhidas" selected>Pessoas escolhidas<\/option><option value="time">O time todo<\/option>/);
     expect(html).toMatch(/<option value="workspace" selected>Todo o workspace<\/option><option value="alguns_canais">Alguns canais<\/option>/);
     expect(html).toMatch(/<option value="so_mencoes">Só quando mencionado<\/option><option value="seguir_thread" selected>Segue a thread<\/option>/);
-    expect(html).toContain("3 conversas");
     expect(html).toContain("Também falam com Elis: Daniel.");
-    expect(botoes(html)).toEqual(["slack-remover:Tirar do Slack"]);
+    expect(html).toContain("Quem não está aqui e chamar Elis vira um pedido para você liberar.");
+    expect(botoes(html)).toEqual(["slack-remover:Tirar Elis do Slack", "slack-janela-fechar:Pronto"]);
   });
 
   it("alguns canais: os escolhidos, 'Escolher canais' e a lista do workspace com os que valem marcados", () => {
     const base = comApp("conectado", "Elis está no Slack.", { ondeFala: "alguns_canais" }, { canais: [{ canalId: "C01", nome: "vendas", privado: false }] });
-    const fechada = secaoSlack(ligada, base, bot);
+    expect(secaoSlack(ligada, base, bot)).toContain('<span class="gv-meta">#vendas</span>');
+    const fechada = jan(ligada, base);
     expect(fechada).toContain("Canais: #vendas.");
     expect(botoes(fechada)).toContain("slack-canais-abrir:Escolher canais");
-    expect(secaoSlack(ligada, comApp("conectado", "x", { ondeFala: "alguns_canais" }), bot)).toContain("Nenhum canal escolhido: Elis só responde por mensagem direta.");
-    expect(secaoSlack(ligada, { ...base, canais: { lista: null, erro: false } }, bot)).toContain('role="status">Lendo os canais…');
-    const aberta = secaoSlack(ligada, { ...base, canais: { lista: [{ id: "C01", nome: "vendas", privado: false }, { id: "G02", nome: "diretoria", privado: true }], erro: false } }, bot);
+    expect(jan(ligada, comApp("conectado", "x", { ondeFala: "alguns_canais" }))).toContain("Nenhum canal escolhido: Elis só responde por mensagem direta.");
+    expect(jan(ligada, { ...base, canais: { lista: null, erro: false } })).toContain('role="status">Lendo os canais…');
+    const aberta = jan(ligada, { ...base, canais: { lista: [{ id: "C01", nome: "vendas", privado: false }, { id: "G02", nome: "diretoria", privado: true }], erro: false } });
     expect(aberta).toContain("<legend>Canais em que Elis responde</legend>");
     expect(aberta).toContain('value="C01" data-nome="vendas" data-privado="false" checked /> #vendas');
     expect(aberta).toContain('value="G02" data-nome="diretoria" data-privado="true" /> #diretoria <small class="mudo">privado</small>');
     expect(botoes(aberta)).toEqual(expect.arrayContaining(["slack-canais-salvar:Salvar canais", "slack-canais-cancelar:Cancelar"]));
     expect(botoes(aberta)).not.toContain("slack-canais-abrir:Escolher canais");
-    expect(secaoSlack(ligada, { ...base, canais: { lista: null, erro: true } }, bot)).toContain('role="alert">Não deu para ler os canais do Slack.');
+    expect(jan(ligada, { ...base, canais: { lista: null, erro: true } })).toContain('role="alert">Não deu para ler os canais do Slack.');
   });
 
-  it("C2: '<nome> quer falar com <bot>', com 'Só para <nome>' e 'Liberar para o time'", () => {
-    const html = secaoSlack(ligada, comApp("conectado", "x", {}, { pedidos: [{ slackUserId: "U0DANIEL", nome: "Daniel", em: 1 }] }), bot);
+  it("C2: '<nome> quer falar com <bot>', com 'Só para <nome>' e 'Liberar para o time'; a linha conta o pedido", () => {
+    const t = comApp("conectado", "x", {}, { pedidos: [{ slackUserId: "U0DANIEL", nome: "Daniel", em: 1 }] });
+    expect(secaoSlack(ligada, t, bot)).toContain("Só você · 1 pedido de acesso");
+    const html = jan(ligada, t);
     expect(html).toContain('<ul class="slk-pedidos" aria-label="Pedidos para falar com Elis">');
     expect(html).toContain("<b>Daniel</b> quer falar com Elis");
     expect(html).toContain('data-act="slack-liberar" data-agente="00000000-0000-4000-8000-0000000000e1" data-para="pessoa" data-usuario="U0DANIEL" data-nome="Daniel">Só para Daniel</button>');
     expect(html).toContain('data-para="time">Liberar para o time</button>');
   });
 
-  it("o erro de uma ação fica na seção, como alerta", () => {
-    expect(secaoSlack(ligada, tela({ erro: "O Slack não aceitou o pedido. Tente de novo em instantes." }), bot)).toContain('<p class="slk-erro" role="alert">O Slack não aceitou o pedido. Tente de novo em instantes.</p>');
+  it("o erro de uma ação fica na janela, como alerta", () => {
+    expect(jan(ligada, tela({ erro: "O Slack não aceitou o pedido. Tente de novo em instantes." }))).toContain('<p class="slk-erro" role="alert">O Slack não aceitou o pedido. Tente de novo em instantes.</p>');
+  });
+
+  it("nenhum componente legado: sem botão cheio (.bt.pri) nem <dialog> nativo", () => {
+    const estados = [tela(), tela({ pedirToken: true }), comApp("aguardando_instalacao", "x"), comApp("conectado", "x", { ondeFala: "alguns_canais" }, { pedidos: [{ slackUserId: "U", nome: "D", em: 1 }], precisaAtualizar: true })];
+    for (const t of estados) {
+      const html = secaoSlack(ligada, { ...t, janela: true }, bot);
+      expect(html).not.toMatch(/\bbt pri\b/);
+      expect(html).not.toContain("<dialog");
+    }
   });
 
   it("o cartão do token: 3 passos, o link direto, campo de senha e Guardar; o erro descreve o campo", () => {
@@ -135,16 +179,16 @@ describe("a seção Slack de Ajustes do bot (ADR-200)", () => {
     expect(html).toContain("<li>Em <b>Your App Configuration Tokens</b>, clique em <b>Generate Token</b> e escolha o workspace</li>");
     expect(html).toContain('<label for="slk-token-v-00000000-0000-4000-8000-0000000000e1">Copie o <b>Refresh Token</b> e cole aqui</label>');
     expect(html).toContain('type="password" name="refreshToken" autocomplete="off"');
-    expect(html).toContain('<button type="submit" class="bt pri">Guardar</button>');
+    expect(html).toContain('<button type="submit" class="bt slk-primario">Guardar</button>');
     expect(html).toContain('data-form="slack-token"');
     const comErro = cartaoDoToken({ erroToken: "Cole o Refresh Token.", ocupado: null }, bot);
     expect(comErro).toContain('aria-describedby="slk-token-erro-00000000-0000-4000-8000-0000000000e1" aria-invalid="true"');
     expect(comErro).toContain('role="alert">Cole o Refresh Token.</p>');
     expect(cartaoDoToken({ erroToken: null, ocupado: "token" }, bot)).toContain('disabled aria-busy="true">Guardando…');
-    // Com o cartão aberto, o Levar some (o Guardar é quem leva).
-    const secao = secaoSlack(ligada, tela({ pedirToken: true }), bot);
-    expect(secao).toContain("Falta o token de configuração do Slack");
-    expect(botoes(secao)).toEqual(["slack-token-fechar:Cancelar"]);
+    // Com o cartão aberto, o Continuar some (o Guardar é quem leva) e o pé só cancela.
+    const janela = jan(ligada, tela({ pedirToken: true }));
+    expect(janela).toContain("Falta o token de configuração do Slack");
+    expect(botoes(janela)).toEqual(["slack-janela-fechar:Cancelar"]);
   });
 
   it("o formato do token: vazio, o Access Token no lugar do Refresh, outro texto", () => {
@@ -282,7 +326,7 @@ describe("ADA-338: Levar ao Slack pelo app e o convite Atualizar no Slack", () =
     const t = telaDoSlack(BOT)!;
     expect(t.pedirToken).toBe(true);
     // O cartão aparece na seção do app conectado (antes, o pedido de token ficava invisível e o botão parava sem dizer nada).
-    expect(secaoSlack(ligada, t, bot)).toContain(cartaoDoToken(t, bot));
+    expect(jan(ligada, t)).toContain(cartaoDoToken(t, bot));
     expect(await ctl.guardarToken(BOT, "xoxe-1-novo-token-colado-pela-dona-0000")).toBe(true);
     expect(atualizarNoSlack).toHaveBeenCalledTimes(2);
     expect(api.chamadas).not.toContain("levar");
@@ -290,10 +334,10 @@ describe("ADA-338: Levar ao Slack pelo app e o convite Atualizar no Slack", () =
   });
 
   it("o app conectado de antes mostra o convite Atualizar no Slack junto do resto (nada some nem trava)", () => {
-    const html = secaoSlack(ligada, comApp("conectado", "Elis está no Slack.", { teamNome: "Acme" }, { precisaAtualizar: true }), bot);
-    expect(botoes(html)).toEqual(expect.arrayContaining(["slack-atualizar:Atualizar no Slack", "slack-remover:Tirar do Slack"]));
+    const html = jan(ligada, comApp("conectado", "Elis está no Slack.", { teamNome: "Acme" }, { precisaAtualizar: true }));
+    expect(botoes(html)).toEqual(expect.arrayContaining(["slack-atualizar:Atualizar no Slack", "slack-remover:Tirar Elis do Slack"]));
     expect(html).toContain("Agentes do Slack");
-    const sem = secaoSlack(ligada, comApp("conectado", "Elis está no Slack.", { teamNome: "Acme" }), bot);
+    const sem = jan(ligada, comApp("conectado", "Elis está no Slack.", { teamNome: "Acme" }));
     expect(botoes(sem)).not.toContain("slack-atualizar:Atualizar no Slack");
   });
 });
@@ -305,7 +349,7 @@ describe("o controlador da seção Slack", () => {
     await ctl.reler(BOT);
     expect(api.chamadas).toEqual(["config"]);
     expect(configDoSlack()?.ligado).toBe(false);
-    expect(secaoSlack(configDoSlack(), telaDoSlack(BOT), bot)).toBe("");
+    expect(jan(configDoSlack(), telaDoSlack(BOT))).toBe("");
   });
 
   it("Levar: abre o consentimento na aba reservada no clique e relê a vista", async () => {
@@ -346,7 +390,7 @@ describe("o controlador da seção Slack", () => {
     await ctl.reler(BOT);
     await ctl.levar(BOT);
     expect(telaDoSlack(BOT)?.erro).toBe(frase);
-    expect(secaoSlack(configDoSlack(), telaDoSlack(BOT), bot)).toContain(`role="alert">${frase}`);
+    expect(jan(configDoSlack(), telaDoSlack(BOT))).toContain(`role="alert">${frase}`);
   });
 
   it("403 numa ação (flag desligada no meio do caminho): a seção some", async () => {
@@ -355,7 +399,7 @@ describe("o controlador da seção Slack", () => {
     await ctl.reler(BOT);
     await ctl.levar(BOT);
     expect(erros).toEqual([]);
-    expect(secaoSlack(configDoSlack(), telaDoSlack(BOT), bot)).toBe("");
+    expect(jan(configDoSlack(), telaDoSlack(BOT))).toBe("");
   });
 
   it("Guardar o token: guarda, leva de novo sozinho e o valor nunca fica no estado nem no console", async () => {
@@ -396,7 +440,7 @@ describe("o controlador da seção Slack", () => {
     await ctl.reler(BOT);
     await ctl.pedirAoAdmin(BOT);
     expect(api.chamadas).toContain("admin");
-    expect(secaoSlack(configDoSlack(), telaDoSlack(BOT), bot)).toContain('href="https://slack.com/oauth/v2/authorize?x=2"');
+    expect(jan(configDoSlack(), telaDoSlack(BOT))).toContain('href="https://slack.com/oauth/v2/authorize?x=2"');
   });
 
   it("C2 e Tirar do Slack: liberar avisa; tirar só depois da confirmação", async () => {
@@ -452,22 +496,26 @@ describe("o controlador da seção Slack", () => {
   });
 });
 
-describe("Ajustes do bot mostra a seção Slack só à dona", () => {
+describe("Atividade › Canais mostra o Slack só à dona, abaixo do Computador, e Ajustes não tem mais o Slack", () => {
   const agente = { id: BOT, tenantId: "t", ownerId: "p", nome: "Elis", titulo: "", descricao: "", descricaoEstado: "", cor: "c-black", forma: "quadrado", conversaId: "c1", confirmado: true, fixado: false, oculto: false, naoLido: false, secao: null } as never;
-  const ajustes = (pessoaId: string) => renderDetalhes({
+  const painel = (pessoaId: string, nivel: { tipo: "ajustes" } | null = null) => renderDetalhes({
     ...estadoInicial, agora: 1, sessao: { tenantId: "t", pessoaId }, tela: { tipo: "conversa", conversaId: "c1", agenteId: BOT },
-    frota: { agentes: [agente], negacoes: [] }, gaveta: { agenteId: BOT, nivel: { tipo: "ajustes" } },
+    frota: { agentes: [agente], negacoes: [] }, gaveta: nivel ? { agenteId: BOT, nivel } : null,
   } as never);
+  const ajustes = (pessoaId: string) => painel(pessoaId, { tipo: "ajustes" });
 
-  it("dona com a flag: a seção; outra pessoa: nada; flag desligada: nada", async () => {
+  it("dona com a flag: Canais na Atividade, depois do Computador; Ajustes sem Slack; outra pessoa e flag desligada: nada", async () => {
     const { ctl } = montar(falsaApi());
     await ctl.reler(BOT);
-    expect(ajustes("p")).toContain('<h3 id="slk-t-00000000-0000-4000-8000-0000000000e1">Slack</h3>');
-    expect(ajustes("p")).toContain("Levar ao Slack");
-    expect(ajustes("outra")).not.toContain("slk-t-");
+    const atividade = painel("p");
+    expect(atividade).toContain('<h3 id="slk-t-00000000-0000-4000-8000-0000000000e1">Canais</h3>');
+    expect(atividade).toContain("Levar ao Slack");
+    expect(atividade.indexOf("cpm-titulo")).toBeGreaterThan(-1);
+    expect(atividade.indexOf("cpm-titulo")).toBeLessThan(atividade.indexOf("slk-t-"));
+    expect(ajustes("p")).not.toContain("slk-t-");
+    expect(painel("outra")).not.toContain("slk-t-");
     const desligada = montar(falsaApi({ slackConfiguracao: async () => ({ ...ligada, ligado: false }) }));
     await desligada.ctl.reler(BOT);
-    expect(ajustes("p")).not.toContain("slk-t-");
-    expect(ajustes("p")).not.toContain("Slack");
+    expect(painel("p")).not.toContain("slk-t-");
   });
 });

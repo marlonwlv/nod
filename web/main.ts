@@ -781,6 +781,27 @@ const slack = registrarSlack({
   // ADA-338: no app do Mac/Windows, o Slack abre no navegador do sistema e volta pelo processo principal.
   noApp: () => window.nodDesktop?.slackNoApp ?? null,
 });
+/**
+ * Atividade › Canais (02/12/2026): a janela própria do Slack (Opção A, Paper A2/D1). Esc fecha antes de qualquer outro Esc
+ * (a gaveta, a busca) e o foco volta ao botão da linha que abriu; Tab fica dentro da janela.
+ */
+function fecharJanelaDoSlack(agenteId: string): void {
+  slack.fecharJanela(agenteId);
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`#detalhes [data-act="slack-janela-abrir"][data-agente="${CSS.escape(agenteId)}"]`)?.focus());
+}
+document.addEventListener("keydown", (ev) => {
+  const janela = document.querySelector<HTMLElement>("[data-slk-janela]");
+  if (!janela) return;
+  if (ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); fecharJanelaDoSlack(janela.dataset.slkJanela ?? ""); return; }
+  if (ev.key !== "Tab") return;
+  const focaveis = [...janela.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])')];
+  if (!focaveis.length) return;
+  const [primeiro, ultimo] = [focaveis[0]!, focaveis[focaveis.length - 1]!];
+  const dentro = janela.contains(document.activeElement);
+  if (ev.shiftKey && (document.activeElement === primeiro || !dentro)) { ev.preventDefault(); ultimo.focus(); }
+  else if (!ev.shiftKey && (document.activeElement === ultimo || !dentro)) { ev.preventDefault(); primeiro.focus(); }
+}, true);
+
 /** Os canais marcados na escolha (Onde › Alguns canais) do bot. */
 function canaisMarcadosNoSlack(agenteId: string): CanalSlack[] {
   const secao = document.querySelector(`#detalhes .slk [data-act="slack-canais-salvar"][data-agente="${CSS.escape(agenteId)}"]`)?.closest(".slk-escolha");
@@ -10005,6 +10026,12 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   // ADR-200 (ADA-318): Ajustes do bot › Slack. A escolha de canais e o cartão do token deixam a gaveta "suja" enquanto a
   // pessoa mexe (o redesenho não apaga o que ela marcou); sair deles a limpa.
   "slack-reler": (el) => void slack.reler(el.dataset.agente ?? ""),
+  "slack-janela-abrir": (el) => {
+    const agenteId = el.dataset.agente ?? "";
+    slack.abrirJanela(agenteId);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-slk-janela="${CSS.escape(agenteId)}"] .slk-pe .slk-primario:not([disabled]), [data-slk-janela="${CSS.escape(agenteId)}"] .dlg-ds-fechar`)?.focus());
+  },
+  "slack-janela-fechar": (el) => fecharJanelaDoSlack(el.dataset.agente ?? ""),
   "slack-levar": (el) => void slack.levar(el.dataset.agente ?? ""),
   "slack-pedido-admin": (el) => void slack.pedirAoAdmin(el.dataset.agente ?? ""),
   "slack-atualizar": (el) => void slack.atualizar(el.dataset.agente ?? ""),

@@ -253,7 +253,16 @@ function abaDetalhes(estado: Estado, a: Bot, dona: boolean): string {
   // ADR-167 (Paper 15): com duas ou mais frentes abertas, a Atividade é das frentes, por grupo.
   const porGrupo = frentesPorGrupo(estado, a);
   if (porGrupo) return onboarding + segundoPlano(estado, a, dona) + porGrupo;
-  return onboarding + segundoPlano(estado, a, dona) + rotinasHtml + blocoFrentes(estado, a) + (dona ? blocoComputador(estado, a) : "") + ajustes;
+  return onboarding + segundoPlano(estado, a, dona) + rotinasHtml + blocoFrentes(estado, a) + (dona ? blocoComputador(estado, a) + secaoCanais(a) : "") + ajustes;
+}
+
+/**
+ * ADR-200 (ADA-318) e decisão do Marlon de 02/12/2026: Atividade › Canais, logo abaixo do Computador, só da dona e só com
+ * a flag `canal.slack` ligada. Hoje só o Slack (web/telas/slack.ts); o Teams entra como mais uma linha do mesmo cartão.
+ */
+function secaoCanais(a: Bot): string {
+  pedirSlack(a.id);
+  return secaoSlack(configDoSlack(), telaDoSlack(a.id), { id: a.id, nome: a.nome, titulo: a.titulo || undefined, icone: iconeAgente(a, "md") });
 }
 
 /**
@@ -460,10 +469,7 @@ export function nivelAjustes(estado: Estado, a: Bot, dona: boolean, celular = fa
   // ADR-190 (T3): Habilidades — as tarefas que a dona ensinou no navegador do bot (Ver, Apagar com Desfazer).
   if (dona) pedirHabilidades(a.id);
   const habilidades = dona ? htmlHabilidades(telaDasHabilidades(a.id), { agenteId: a.id, nome: a.nome, temNavegador: estado.navegadores[a.id] != null }) : "";
-  // ADR-200 (ADA-318): o bot no Slack, só da dona e só com a flag `canal.slack` ligada (web/telas/slack.ts).
-  if (dona) pedirSlack(a.id);
-  const slack = dona ? secaoSlack(configDoSlack(), telaDoSlack(a.id), { id: a.id, nome: a.nome }) : "";
-  return { titulo: "Ajustes", corpo: atalhos + perfil + habilidades + naLista + acessosHtml + slack + ambienteHtml + dev };
+  return { titulo: "Ajustes", corpo: atalhos + perfil + habilidades + naLista + acessosHtml + ambienteHtml + dev };
 }
 
 /**
