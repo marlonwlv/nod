@@ -50,6 +50,8 @@ jobs:
   # nunca falha: na dúvida escreve dispensar=false. Se mesmo assim o passo cair, a saída fica vazia e a suíte roda.
   equivalente:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Se o job inteiro cair (checkout, setup-node), a saída fica vazia, a suíte roda e o run não fecha vermelho por isso.
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

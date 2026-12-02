@@ -38,6 +38,9 @@ describe("quarentena de testes instáveis", () => {
       // O título do it está no arquivo (o teste não foi renomeado sem atualizar a lista) e os describe também.
       const fonte = readFileSync(`${raiz}/${q.arquivo}`, "utf8");
       for (const parte of q.teste.split(" > ")) expect(fonte, parte).toContain(parte);
+      // Só pastas que têm o passo "Quarentena (não bloqueia)" na CI: noutra (conformidade, .tsx) o teste seria pulado e
+      // nunca rodaria.
+      expect(q.arquivo, q.arquivo).toMatch(/^tests\/(unit|integration|concurrency|windows)\/.+\.test\.ts$/);
       expect(q.issue).toMatch(/^NOD-\d+$/);
       expect(q.desde).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(q.motivo.length).toBeGreaterThan(20);
