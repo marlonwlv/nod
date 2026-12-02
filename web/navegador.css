@@ -364,15 +364,15 @@ dialog.nv-tc[open] { display: flex; flex-direction: column; }
    o mesmo entre dois balões (quem põe é a .bubble-wrap): o cartão não soma margem própria. */
 .nvc.cc-cartao { margin: 0; overflow-wrap: anywhere; }
 .nvc p { margin: 0; }
-/* 02/12/2026 (pedido do Marlon): o cartão de login no molde dos cartões do chat, o .cp do card-proposta (web/card-proposta.css,
-   como o cartão de conta da NOD-505): caixa de 440 px na coluna da fala do bot, sem recuo próprio (a .bubble-wrap já está
-   na coluna), a linha pequena "Navegador", o título com o verbo, as linhas, a nota, o aviso do erro e as ações à esquerda.
-   O respiro acima e abaixo é o de uma fala (chat.css, `.message.pergunta`). Só tokens. */
+/* 02/12/2026 (pedido do Marlon, revisão do Gil): o cartão de login no molde dos cartões do chat, o .cp do card-proposta
+   (web/card-proposta.css), com o cabeçalho do cartão de conta da NOD-505: o globo dentro do título. Caixa de 440 px na
+   coluna da fala do bot, sem recuo próprio (a .bubble-wrap já está na coluna). O respiro acima e abaixo é o de uma fala
+   (chat.css, `.message.pergunta`). Só tokens. */
 .nvc.cp { width: min(440px, 100%); margin: 0; overflow-wrap: anywhere; }
-.nvc-rotulo { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; color: var(--ink-3); font-size: 12.5px; line-height: 1.35; }
-.nvc-rotulo-ic { flex: none; }
 .nvc.cp .cp-titulo { margin: 0; }
-.nvc.cp .nvc-nota { margin: 6px 0 0; color: var(--ink-2); font-size: 12.5px; line-height: 1.45; }
+.nvc.cp .nvc-ic { flex: none; color: var(--ink-2); }
+.nvc.cp .nvc-site { color: var(--ink-3); }
+.nvc.cp .nvc-nota { margin: 6px 0 0; color: var(--ink-3); font-size: 12.5px; line-height: 1.45; }
 .nvc.cp .nvc-mac { margin: 8px 0 0; }
 .nvc.cp .nvc-aviso { margin: 8px 0 0; }
 .nvc.cp .nvc-op-indisponivel { cursor: default; }

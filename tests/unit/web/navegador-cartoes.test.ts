@@ -51,9 +51,11 @@ describe("L1, L2, M4, K3: o cartão de login", () => {
     // O título fala com a pessoa; o nome do bot com o artigo fica no rótulo do grupo.
     expect(html).toContain('aria-label="A Ada precisa entrar no Itaú"');
     expect(html).toContain('class="cp nvc nvc-login"');
-    expect(html).toMatch(/<p class="nvc-rotulo"><svg[^>]*>.*<\/svg><span>Navegador<\/span><\/p><p class="cp-titulo"><span>Entre no Itaú<\/span><\/p>/u);
-    // O porquê e o site, cada um numa linha.
-    expect(html).toContain('<ul class="cp-linhas"><li>Para baixar a fatura de novembro</li><li><span class="cp-rot">Site:</span> itau.com.br</li></ul>');
+    // O cabeçalho do cartão de conta (NOD-505, revisão do Gil): o globo dentro do título, sem a linha "Navegador".
+    expect(html).toMatch(/<p class="cp-titulo"><svg class="nvc-ic"[^>]*>.*?<\/svg><span>Entre no Itaú<\/span><\/p>/u);
+    expect(html).not.toContain(">Navegador<");
+    // O porquê e o site numa linha só, o domínio à parte (em --ink-3).
+    expect(html).toContain('<ul class="cp-linhas"><li>Para baixar a fatura de novembro · <span class="nvc-site">itau.com.br</span></li></ul>');
     expect(html).toContain("No 1Password: Itaú · marlon@…. A senha vai direto para a página; a Ada não vê.");
     // O verbo primeiro (cp-sim), os outros em contorno (cp-sec), à esquerda.
     expect(ordemDosBotoes(html)).toEqual(["Usar o 1Password", "Entrar eu mesmo", "Trazer do meu Chrome"]);
@@ -92,17 +94,18 @@ describe("L1, L2, M4, K3: o cartão de login", () => {
     expect(html).not.toContain('data-act="nv-login"');
     // O erro é o aviso do DS (o "!" pequeno e a frase), nunca texto vermelho solto.
     const comErro = htmlCartaoLogin(login({ erro: "Você não confirmou no Mac. Escolha de novo." }), { nome: "Ada", agenteId: "a1" });
-    expect(comErro).toMatch(/<div class="cp-erro cp-solto nvc-aviso" role="alert" id="nvc-erro-d-1"><i class="cp-erro-ic" aria-hidden="true">!<\/i><div class="cp-erro-corpo"><p class="cp-erro-frase"><span class="cp-sr">Erro: <\/span>Você não confirmou no Mac\. Escolha de novo\.<\/p><\/div><\/div>/u);
+    expect(comErro).toMatch(/<div class="cp-erro cp-solto nvc-aviso" role="alert"><i class="cp-erro-ic" aria-hidden="true">!<\/i><div class="cp-erro-corpo"><p class="cp-erro-frase"><span class="cp-sr">Erro: <\/span>Você não confirmou no Mac\. Escolha de novo\.<\/p><\/div><\/div>/u);
     expect(comErro).toContain('data-escolha="chrome">Trazer do meu Chrome');
   });
 
-  it("o Chrome sem a sessão do site: o aviso diz o que fazer e Trazer do meu Chrome fica desabilitado, apontando o motivo", () => {
+  it("o Chrome sem a sessão do site: o aviso diz o que fazer e Trazer do meu Chrome some (revisão do Gil: botão morto não leva a nada)", () => {
     expect(ERRO_CHROME_SEM_SESSAO).toBe(ERRO_LOGIN.sem_cookies);
     const html = htmlCartaoLogin(login({ site: "orgo.ai", opcoes: [], erro: ERRO_LOGIN.sem_cookies ?? "" }), { nome: "Chico", agenteId: "a1" });
     expect(html).toContain("O seu Chrome não tem uma sessão deste site.");
     expect(html).toContain('<p class="cp-erro-mais">Entre você mesmo, ou entre no Orgo no seu Chrome primeiro.</p>');
-    expect(html).toMatch(/<button type="button" class="cp-sec"[^>]*data-escolha="chrome" disabled aria-disabled="true" aria-describedby="nvc-erro-d-1">Trazer do meu Chrome</u);
-    expect(ordemDosBotoes(html)).toEqual(["Entrar eu mesmo", "Trazer do meu Chrome"]);
+    expect(html).not.toContain("Trazer do meu Chrome");
+    expect(ordemDosBotoes(html)).toEqual(["Entrar eu mesmo"]);
+    expect(html).toMatch(/class="cp-sim"[^>]*data-escolha="eu_mesmo">Entrar eu mesmo</u);
     expect(html).toContain("A senha vai direto para a página; o Chico não vê.");
   });
 

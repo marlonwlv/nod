@@ -154,14 +154,12 @@ descrever("conversa: o cartão de login do navegador não cola no cartão de bai
     expect(Math.abs((m.esqNav ?? 0) - m.esqLinha)).toBeLessThanOrEqual(1);
   }, 60_000);
 
-  it("no molde dos cartões do chat: o erro do Chrome é aviso, Entrar eu mesmo vem primeiro, o Chrome sem sessão fica desabilitado com o motivo, e Tab e Enter entram", async () => {
+  it("no molde dos cartões do chat: o erro do Chrome é aviso, Trazer do meu Chrome some sem a sessão, e Tab e Enter entram", async () => {
     const m = await medir();
     expect(m).toMatchObject({ noMolde: true, erroComoAviso: true });
-    const botoes = await avaliar<{ texto: string; desabilitado: boolean; motivo: string }[]>(cdp, `[...document.querySelectorAll('#timeline .nvc-login button')].map((b) => ({ texto: b.textContent.trim(), desabilitado: b.disabled, motivo: (b.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ") }))`);
-    expect(botoes.map((b) => b.texto)).toEqual(["Entrar eu mesmo", "Trazer do meu Chrome"]);
-    expect(botoes[0]?.desabilitado).toBe(false);
-    expect(botoes[1]?.desabilitado).toBe(true);
-    expect(botoes[1]?.motivo).toContain(ERRO.replace(/\.$/u, ""));
+    const botoes = await avaliar<string[]>(cdp, `[...document.querySelectorAll('#timeline .nvc-login button')].map((b) => b.textContent.trim())`);
+    expect(botoes).toEqual(["Entrar eu mesmo"]);
+    expect(await avaliar<string>(cdp, `document.querySelector('#timeline .nvc-login .nvc-aviso')?.textContent ?? ""`)).toContain(ERRO.replace(/\.$/u, ""));
     // Teclado: o primário recebe o foco com o anel visível, e o Enter nele é o clique (aqui só observado, sem ir ao servidor).
     await avaliar(cdp, `(() => { window.__escolha = ""; document.addEventListener("click", (e) => { const b = e.target.closest?.('[data-act="nv-login"]'); if (b) { window.__escolha = b.dataset.escolha; e.stopImmediatePropagation(); e.preventDefault(); } }, { capture: true, once: true }); document.querySelector('#timeline .nvc-login .cp-sim').focus(); })()`);
     await cdp.enviar("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });

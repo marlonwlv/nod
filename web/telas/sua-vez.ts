@@ -925,7 +925,8 @@ export function cartaoDoPedidoDoNavegador(m: Mensagem, estado: Estado): { html: 
     case "respondida":
       return linha(linhaDaRespostaDoNavegador(e.resposta.texto) ?? (p.tipo === "login" ? `Respondido · entrar ${noOuNa(site)} ${site}` : "Respondido"));
     case "deixada":
-      return linha(p.tipo === "login" ? `Você não entrou ${noOuNa(site)} ${site}` : "Você deixou este pedido para depois", "recusado");
+      // "Login no Orgo recusado" (revisão do Gil): uma escolha da pessoa, não uma falha.
+      return linha(p.tipo === "login" ? `Login ${noOuNa(site)} ${site} recusado` : "Você deixou este pedido para depois", "recusado");
     case "vencida":
       return linha(p.tipo === "login" ? `Sem resposta · entrar ${noOuNa(site)} ${site}` : "Sem resposta", "expirado");
     case "de_outra":

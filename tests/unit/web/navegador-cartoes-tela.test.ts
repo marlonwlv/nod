@@ -39,7 +39,7 @@ describe("o pedido do navegador na conversa (L1–L4)", () => {
     const comVista = cartaoDoPedidoDoNavegador(pergunta, estadoCom({ mensagens: [pergunta], fio: "esperando_voce", navegador: { vista: vista({ pedido: login }), disponivel: true } }));
     expect(comVista?.linha).toBe(false);
     expect(comVista?.html).toContain("Usar o cofre do nod");
-    expect(comVista?.html).toContain("<li>Para baixar a fatura de novembro</li><li><span class=\"cp-rot\">Site:</span> itau.com.br</li>");
+    expect(comVista?.html).toContain('<li>Para baixar a fatura de novembro · <span class="nvc-site">itau.com.br</span></li>');
     const semVista = cartaoDoPedidoDoNavegador(pergunta, estadoCom({ mensagens: [pergunta], fio: "esperando_voce" }));
     expect(semVista?.html).toContain("Abrir o navegador da Ada");
     const euMesmo = cartaoDoPedidoDoNavegador(pergunta, estadoCom({ mensagens: [pergunta], fio: "esperando_voce", navegador: { vista: vista({ pedido: { ...login, etapa: "eu_mesmo" } }), disponivel: true } }));
@@ -56,8 +56,8 @@ describe("o pedido do navegador na conversa (L1–L4)", () => {
     expect(enviado?.html).toMatch(/^<div class="cp-linha cp-ok nvc-linha" role="status">.*<span>Código enviado<\/span>/u);
   });
 
-  it("deixada vira 'Você não entrou no Itaú'; fala comum do bot não é pedido do navegador", () => {
-    expect(cartaoDoPedidoDoNavegador(pergunta, estadoCom({ mensagens: [pergunta], fio: "deixada_pra_la" }))?.html).toContain("Você não entrou no Itaú");
+  it("deixada vira 'Login no Itaú recusado'; fala comum do bot não é pedido do navegador", () => {
+    expect(cartaoDoPedidoDoNavegador(pergunta, estadoCom({ mensagens: [pergunta], fio: "deixada_pra_la" }))?.html).toContain("Login no Itaú recusado");
     expect(cartaoDoPedidoDoNavegador(pergunta, estadoCom({ mensagens: [pergunta], fio: "deixada_pra_la" }))?.html).toContain('class="cp-linha cp-recusado nvc-linha"');
     const comum = msg({ texto: "Posso seguir?", payload: { kind: "pedido_a_pessoa", decisaoId: "d-1" } as never });
     expect(cartaoDoPedidoDoNavegador(comum, estadoCom({ mensagens: [comum] }))).toBeNull();
