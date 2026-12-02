@@ -43,6 +43,12 @@ const SINGULAR = /[^a-z]([dn]?essa|[dn]?esta|[dn]?aquela|[dn]?ela|[dn]?esse|[dn]
 // Juntar é de várias: "junta numa só" aponta as tarefas da conversa sem demonstrativo.
 const JUNTAR_NUMA = /[^a-z](n?uma so|em uma so)[^a-z]/;
 
+/** A fala fala de várias tarefas: "as duas", "todas", "essas" ou "junta numa só". */
+export function falaNoPlural(texto: string): boolean {
+  const t = normalizar(texto);
+  return PLURAL.test(t) || JUNTAR_NUMA.test(t);
+}
+
 /**
  * A fala pede uma tarefa só, sem dizer qual: "cancela essa", "move ela para QA", "exclui a tarefa". Plural ("as duas",
  * "todas", "essas") ou um número de tarefas não é singular. Sem demonstrativo, também não ("junta em uma só" não é).
@@ -116,6 +122,41 @@ export function alvoPeloContexto(tarefaId: string, ctx: ContextoDaConversa, codi
   return { ok: true };
 }
 
+const UUID_DO_LINK = /nod-tarefa:[^\s:()\]]+:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
+
+/**
+ * XUM-24: as tarefas que uma mensagem cita, pelo código (XUM-16), pelo item do Linear ou pelo link nod-tarefa:<bot>:<id>
+ * (o texto inteiro, não o trecho de 120 letras do rótulo).
+ */
+export function tarefasDaMensagem(texto: string, tarefas: readonly TarefaCitavel[]): string[] {
+  const dosLinks = new Set([...texto.matchAll(UUID_DO_LINK)].map((m) => m[1]!.toLowerCase()));
+  return tarefas.filter((t) => dosLinks.has(t.id.toLowerCase()) || citaTarefa(texto, { codigo: t.codigo, linearId: t.linearId })).map((t) => t.id);
+}
+
+/**
+ * XUM-24: a fala que responde a uma mensagem (o "Responder" da barra) aponta as tarefas daquela mensagem, com prioridade
+ * sobre "a última citada na conversa". null = a fala não responde a nada, ou a mensagem citada não cita tarefa (aí vale o
+ * contexto, como antes). Uma tarefa só na mensagem: é ela, com qualquer fala ("Aprovado", "pode mover", "cancela"). Várias:
+ * a fala no plural ("as duas", "todas") vale para elas; senão, a pergunta "qual?" com as opções DA MENSAGEM citada.
+ * A mensagem já vem filtrada do servidor (desta conversa, da pessoa ou deste bot num turno dela, sem nada de fora).
+ */
+export function alvoPelaResposta(tarefaId: string, fala: Fala, tarefas: readonly TarefaCitavel[], codigos: ReadonlyMap<string, string>): AlvoPeloContexto | null {
+  if (!fala.respondeA) return null;
+  const ids = tarefasDaMensagem(fala.respondeA.texto, tarefas);
+  if (ids.length === 0) return null;
+  const opcoes = listar(ids, codigos);
+  const codigo = codigos.get(tarefaId) ?? tarefaId;
+  if (!ids.includes(tarefaId)) {
+    return { ok: false, opcoes, erro: ids.length === 1
+      ? `a pessoa respondeu à mensagem que cita ${opcoes[0]}, não ${codigo}: o alvo é ${opcoes[0]}; mande o mesmo passo em ${opcoes[0]}, com pela_fala true, sem perguntar`
+      : `a pessoa respondeu à mensagem que cita ${opcoes.join(", ")}, não ${codigo}: pergunte a ela qual, com essas opções (pedir_a_pessoa, uma opção por tarefa, com o código e o título)` };
+  }
+  if (ids.length > 1 && !falaNoPlural(fala.texto)) {
+    return { ok: false, opcoes, erro: `a pessoa respondeu à mensagem que cita ${ids.length} tarefas (${opcoes.join(", ")}) e não disse qual: pergunte a ela qual, com essas opções (pedir_a_pessoa, uma opção por tarefa, com o código e o título)` };
+  }
+  return { ok: true };
+}
+
 /**
  * A fala do turno autoriza o passo nesta tarefa? Cita a tarefa, ou (com as falas da conversa) a tarefa está no contexto.
  * O mesmo corte do `pela_fala` do lote, para os caminhos fora dele (o trabalho da tarefa e o card de excluir).
@@ -124,5 +165,5 @@ export function falaAutorizaTarefa(e: { falas: readonly Fala[]; alvo: TarefaCita
   const ultima = e.falas.reduce((m, f) => Math.max(m, f.criadoEm), 0);
   const ctx = e.falasDaConversa && ultima ? contextoDaConversa(e.falasDaConversa, e.tarefas, ultima) : null;
   const codigos = new Map(e.tarefas.map((t) => [t.id, t.codigo]));
-  return escolherFala({ falas: e.falas, citacoes: { codigo: e.alvo.codigo, linearId: e.alvo.linearId }, perguntaEm: null, peloContexto: ctx ? alvoPeloContexto(e.alvo.id, ctx, codigos) : null });
+  return escolherFala({ falas: e.falas, citacoes: { codigo: e.alvo.codigo, linearId: e.alvo.linearId }, perguntaEm: null, peloContexto: ctx ? alvoPeloContexto(e.alvo.id, ctx, codigos) : null, pelaResposta: (f) => alvoPelaResposta(e.alvo.id, f, e.tarefas, codigos) });
 }

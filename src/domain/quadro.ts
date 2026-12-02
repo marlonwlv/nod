@@ -12,7 +12,7 @@ import {
 import { conferirExclusao, conferirSaidaDaEspera, conferirTravas, type DadoDoMovimento, desfazerMovimento, esperar, frearDepois, limparPerguntaDoFreio, movimentosDoLote, nomeDaParada, paradaDaPessoa, recusarTarefa, travarColuna } from "./freios-quadro.ts";
 import { codigoDaTarefa, formatarCodigo, lerCodigo } from "./codigo-tarefa.ts";
 import { ERROS_FALA, escolherFala, type Fala } from "./fala-da-pessoa.ts";
-import { alvoPeloContexto, type ContextoDaConversa } from "./contexto-da-conversa.ts";
+import { alvoPelaResposta, alvoPeloContexto, type ContextoDaConversa } from "./contexto-da-conversa.ts";
 import { descricaoJuntada, motivoDaJuncao } from "./juntar-tarefas.ts";
 import { identificadorDaUrl } from "./importar-linear.ts";
 import { validarNomeQuadro } from "./quadros-do-bot.ts";
@@ -1128,6 +1128,7 @@ export function planejarLote(p: {
   const pelaFala = new Map<string, Fala>();
   // NOD-516: o código de cada tarefa (o que a pessoa vê), para o contexto da conversa e as opções da pergunta "qual?".
   const codigos = new Map(p.tarefas.map((t) => [t.id, codigoDaTarefa(p.quadro?.prefixo ?? null, t)]));
+  const citaveis = p.tarefas.map((t) => ({ id: t.id, codigo: codigos.get(t.id)!, linearId: t.linearId }));
   const fotoDaFala = new Map<string, string>();
   const ERRO_FALA_SOZINHA = (titulo: string) => `tarefa "${titulo}": o passo com pela_fala vai sozinho para ela neste lote (sem outro passo na mesma tarefa)`;
   const autorizarPelaFala = (t: TarefaPlanejada, passo: PelaFala): string | null => {
@@ -1137,7 +1138,9 @@ export function planejarLote(p: {
     if (tocadas.includes(t.id) || mexidas.has(t.id) || pelaFala.has(t.id)) return ERRO_FALA_SOZINHA(t.titulo);
     const ctx = p.falas.contexto ?? null;
     const peloContexto = ctx ? alvoPeloContexto(t.id, ctx, codigos) : null;
-    const r = escolherFala({ falas: p.falas.doTurno, citacoes: { codigo: codigoDaTarefa(p.quadro?.prefixo ?? null, t), linearId: t.linearId }, perguntaEm: p.falas.perguntaEm.get(t.id) ?? null, mensagemId: passo.mensagem_id ?? null, ...(p.falas.usadas?.get(t.id) ? { usadas: p.falas.usadas.get(t.id)! } : {}), peloContexto });
+    // XUM-24: a fala que responde a uma mensagem aponta as tarefas dela (antes do contexto da conversa).
+    const pelaResposta = (f: Fala) => alvoPelaResposta(t.id, f, citaveis, codigos);
+    const r = escolherFala({ falas: p.falas.doTurno, citacoes: { codigo: codigoDaTarefa(p.quadro?.prefixo ?? null, t), linearId: t.linearId }, perguntaEm: p.falas.perguntaEm.get(t.id) ?? null, mensagemId: passo.mensagem_id ?? null, ...(p.falas.usadas?.get(t.id) ? { usadas: p.falas.usadas.get(t.id)! } : {}), peloContexto, pelaResposta });
     if (!r.ok) return r.erro;
     pelaFala.set(t.id, r.fala);
     return null;

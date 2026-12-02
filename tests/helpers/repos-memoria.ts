@@ -313,6 +313,17 @@ const semDonoTrabalho = ({ ownerId: _dona, ...t }: Trabalho & { ownerId: string 
 
 function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
   const doTenant = <T extends { tenantId: string }>(lista: T[]) => lista.filter((x) => x.tenantId === escopo.tenantId);
+  /** NOD-516 / XUM-24: o corte do contexto (falaDoContexto do mensagens.repo): a fala da pessoa dona ou a do bot num turno dela, limpo (ou só o quadro). */
+  const falaDoContexto = (m: Mensagem, agenteId: string | null): boolean => {
+    const turnoLimpo = (id: string | null) => {
+      if (id === null) return true;
+      const t = doTenant(b.turnos).find((x) => x.id === id);
+      return !!t && t.entradaConfianca === "confiavel" && !t.trabalhoId && (!t.sobProcuracaoDe || t.sobProcuracaoDe === escopo.pessoaId)
+        && (!b.contaminados.has(t.id) || b.contaminadosSoQuadro.has(t.id));
+    };
+    if (m.autoria.autor_tipo === "pessoa") return m.autoria.autor_id === escopo.pessoaId && m.autoria.sob_procuracao_de == null && m.confianca === "confiavel";
+    return agenteId !== null && m.autoria.autor_tipo === "agente" && m.autoria.autor_id === agenteId && m.confianca === "confiavel" && turnoLimpo(m.turnoId);
+  };
   const daDona = <T extends { tenantId: string; ownerId: string }>(lista: T[]) => lista.filter((x) => x.tenantId === escopo.tenantId && x.ownerId === escopo.pessoaId);
   /** As execuções abertas da rotina, mais nova primeiro (a régua de turnoAberto; NOD-84 conta para o teto do webhook). */
   const abertasDaRotina = async (rotinaId: string, ref: number) => {
@@ -1084,24 +1095,24 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
         return doTenant(b.mensagens).filter((m) => m.conversaId === conversaId && m.autoria.autor_tipo === "pessoa" && m.autoria.autor_id === escopo.pessoaId && m.kind === "texto").sort((x, y) => y.criadoEm - x.criadoEm).slice(0, limite).map((m) => m.texto);
       },
       async falasRecentesDaConversa(conversaId, agenteId, limite) {
-        // Revisão do PR #436: a fala do bot só de turno da pessoa, de primeira mão, sem nada de fora além do quadro dela.
-        const turnoLimpo = (id: string | null) => {
-          if (id === null) return true;
-          const t = doTenant(b.turnos).find((x) => x.id === id);
-          return !!t && t.entradaConfianca === "confiavel" && !t.trabalhoId && (!t.sobProcuracaoDe || t.sobProcuracaoDe === escopo.pessoaId)
-            && (!b.contaminados.has(t.id) || b.contaminadosSoQuadro.has(t.id));
-        };
         return doTenant(b.mensagens)
-          .filter((m) => m.conversaId === conversaId && m.kind === "texto" && ((m.autoria.autor_tipo === "pessoa" && m.autoria.autor_id === escopo.pessoaId && m.autoria.sob_procuracao_de == null && m.confianca === "confiavel") || (m.autoria.autor_tipo === "agente" && m.autoria.autor_id === agenteId && m.confianca === "confiavel" && turnoLimpo(m.turnoId))))
+          .filter((m) => m.conversaId === conversaId && m.kind === "texto" && falaDoContexto(m, agenteId))
           .sort((x, y) => x.criadoEm - y.criadoEm).slice(-limite)
           .map((m) => ({ autor: m.autoria.autor_tipo === "pessoa" ? "pessoa" as const : "bot" as const, texto: m.texto, criadoEm: m.criadoEm }));
       },
-      async falasDaPessoaNoTurno(turnoId, conversaId) {
+      async falasDaPessoaNoTurno(turnoId, conversaId, agenteId) {
         const ids = new Set(doTenant(b.turnos).filter((t) => t.conversaId === conversaId && t.mensagemOrigemId && (t.id === turnoId || t.absorvidoPor === turnoId)).map((t) => t.mensagemOrigemId));
+        // XUM-24: a mensagem citada, desta conversa e no corte do contexto.
+        const citada = (m: Mensagem) => {
+          if (m.payload?.kind !== "resposta_a_fala") return null;
+          const id = m.payload.respondeA.mensagemId;
+          const c = doTenant(b.mensagens).find((x) => x.id === id && x.conversaId === m.conversaId && x.kind === "texto" && x.criadoEm <= m.criadoEm && falaDoContexto(x, agenteId ?? null));
+          return c ? { mensagemId: c.id, texto: c.texto } : null;
+        };
         return doTenant(b.mensagens)
           .filter((m) => ids.has(m.id) && m.conversaId === conversaId && m.autoria.autor_tipo === "pessoa" && m.autoria.autor_id === escopo.pessoaId && m.autoria.sob_procuracao_de == null && m.confianca === "confiavel" && m.kind === "texto")
           .sort((x, y) => x.criadoEm - y.criadoEm)
-          .map((m) => ({ id: m.id, conversaId: m.conversaId, texto: m.texto, criadoEm: m.criadoEm }));
+          .map((m) => ({ id: m.id, conversaId: m.conversaId, texto: m.texto, criadoEm: m.criadoEm, respondeA: citada(m) }));
       },
       async listarComTurno(conversaId, limite = 200) {
         const todas = doTenant(b.mensagens).filter((m) => m.conversaId === conversaId).sort((x, y) => x.criadoEm - y.criadoEm);

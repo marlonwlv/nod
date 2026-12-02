@@ -1,3 +1,4 @@
+import { REGRA_NOME_DA_TAREFA } from "./nome-da-tarefa.ts";
 import { TETO_TEXTO_RESUMO } from "./frente.ts";
 import type { JsonSchema } from "./json-schema.ts";
 import type { ArgsMandarParaTask, ResultadoMandarParaTask } from "./ferramentas-trabalho.ts";
@@ -18,7 +19,7 @@ import type { ArgsMandarParaTask, ResultadoMandarParaTask } from "./ferramentas-
 const FRENTE: JsonSchema = {
   type: "object",
   properties: {
-    titulo: { type: "string", description: "Título da frente em 2 a 5 palavras, como a pessoa diria (ex.: \"Roteiros de animação\"). Não repita o pedido.", minLength: 1, maxLength: 200 },
+    titulo: { type: "string", description: `O nome da tarefa na lista. ${REGRA_NOME_DA_TAREFA}`, minLength: 1, maxLength: 200 },
     pedido: { type: "string", description: "O que esta frente faz, autocontido: ela não vê esta conversa. Inclua nomes, links e o que a pessoa já disse.", minLength: 1, maxLength: 8000 },
     repo: { type: "string", description: "Opcional: o repositório em que ela trabalha (ex.: dono/repo).", minLength: 1, maxLength: 200 },
     branch_base: { type: "string", description: "Opcional: o branch de onde ela parte (padrão: origin/main).", minLength: 1, maxLength: 200 },
@@ -36,7 +37,7 @@ export const FERRAMENTAS_FRENTE = {
       "Abre frentes para UM pedido: cada frente é um trabalho que roda à parte, com sessão e pasta próprias, enquanto você segue livre. Use para o que leva mais que alguns minutos ou mexe em arquivos e código; partes independentes do mesmo pedido vão juntas, numa chamada só. Devolve na hora; cada frente devolve um resumo curto quando termina.",
     properties: {
       frentes: { type: "array", minItems: 1, items: FRENTE, description: "As frentes deste pedido, uma por parte independente." },
-      titulo_do_lote: { type: "string", description: "Opcional: o que este pedido faz, em 2 a 4 palavras (ex.: \"frentes de hero\"). Útil com mais de uma frente.", maxLength: 200 },
+      titulo_do_lote: { type: "string", description: "Opcional: o que este pedido faz, em 2 a 4 palavras, sem prefixo nem parênteses (ex.: \"Hero do site\"). Útil com mais de uma frente.", maxLength: 200 },
       avisar_a_cada_uma: { type: "boolean", description: "Opcional: true quando as frentes são independentes e você quer o resultado de cada uma quando ela termina; o padrão é voltarem juntas, quando a última termina." },
     },
     required: ["frentes"],
