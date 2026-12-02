@@ -121,6 +121,34 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
     });
   });
 
+  it("revisão: em produção (sem aoProcessar) o painel aberto também ganha os prompts sugeridos", async () => {
+    // compor.ts não passa `aoProcessar`: o trabalho depois do 200 tem de rodar mesmo assim, como o turno.
+    const semTrx = depsSobre({} as never, MARLON);
+    const prod = await servidorDeTeste(criarRotasSlack({
+      txPara, services: semTrx.deps.services, useCases: semTrx.deps.useCases, agora: () => Date.now(), chaves, cliente: slack,
+      ligadoPara: () => true, modo: "compartilhado", urlPublica: URL_PUBLICA,
+    }));
+    try {
+      await withRollback(MARLON, async (trx) => {
+        slack.doAgente.length = 0;
+        const m = await appConectado(trx, escoposDoApp());
+        const cru = Buffer.from(JSON.stringify(painelAbriu("EvProd1")));
+        const ts = String(Math.floor(Date.now() / 1000));
+        const r = await fetch(`${prod.url}/api/slack/eventos/${m.token}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-slack-request-timestamp": ts, "x-slack-signature": assinarSlackV0(SEGREDO, ts, cru) },
+          body: cru,
+        });
+        expect(r.status).toBe(200);
+        const prazo = Date.now() + 5_000;
+        while (slack.doAgente.length === 0 && Date.now() < prazo) await new Promise((ok) => setTimeout(ok, 20));
+        expect(slack.doAgente.map((x) => x.tipo)).toEqual(["prompts"]);
+      });
+    } finally {
+      await prod.close();
+    }
+  });
+
   it("regra do Marlon: o app de antes (sem assistant:write) segue respondendo DM, sem prompts nem status, e a vista só convida", async () => {
     await withRollback(MARLON, async (trx) => {
       slack.doAgente.length = 0;

@@ -181,7 +181,11 @@ export function criarRotasSlack(deps: DepsRotasSlack): Rota[] {
       const trabalho = processar(escopo, r.trabalho);
       deps.aoProcessar?.(trabalho);
     }
-    if (r.painel) deps.aoProcessar?.(mostrarPrompts(escopo, r.painel));
+    if (r.painel) {
+      // Fora do `?.()`: com `aoProcessar` ausente (produção), o argumento de `deps.aoProcessar?.(x())` nem é avaliado.
+      const prompts = mostrarPrompts(escopo, r.painel);
+      deps.aoProcessar?.(prompts);
+    }
   }
 
   return [
