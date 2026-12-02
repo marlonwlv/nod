@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { CONSULTA_CELULAR } from "../../../web/lib/celular.ts";
 import { ICONE_DO_TIPO, linhaDoPasso, resumoEhDescricao, TEXTO_DO_ERRO, tipoDoPasso } from "../../../web/telas/passo-da-tarefa.ts";
 
 /**
@@ -79,5 +80,11 @@ describe("a linha do passo", () => {
     expect(css).toContain(".tk-timeline .tk-passo[open] .tk-passo-seta { transform: rotate(90deg); }");
     expect(css).toContain(".tk-timeline .tk-passo-cab:focus-visible { outline: 2px solid var(--focus-ring);");
     expect(css).toMatch(/\.tk-timeline \.tk-passo-falhou \{[^}]*color: var\(--chat-critico-tinta\)/);
+  });
+
+  it("revisão do PR 435: no celular a linha que abre tem o alvo de toque de 44 px, como o .pensar > summary", () => {
+    const mobile = readFileSync("web/mobile.css", "utf8");
+    const bloco = [...mobile.matchAll(new RegExp(`@media ${CONSULTA_CELULAR.replace(/[()]/g, "\\$&")} \\{([^]*?)\\n\\}`, "g"))].map((m) => m[1]).join("\n");
+    expect(bloco).toMatch(/\.tk-timeline \.tk-passo-cab[^{]*\{[^}]*min-height: 44px/);
   });
 });
