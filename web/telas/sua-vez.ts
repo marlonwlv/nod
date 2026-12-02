@@ -1148,13 +1148,6 @@ export function renderIncidentes(estado: Estado): string {
 }
 
 /**
- * definido em 2026-09-24: vencidos recolhidos num <details> só, depois dos abertos. medido em
- * 2026-09-24 (tela do dono): uma conversa tinha 15 cards cinza de "turno interrompido" vencidos em
- * volta de 5 abertos. ADR-007 continua valendo: nenhum some — todos ficam lá dentro com o seu
- * Reabrir. "Limpar vencidos" (a partir de dois, #46) fica ao lado do resumo e FORA do <summary>,
- * senão o clique também abriria e fecharia a lista.
- */
-/**
  * 2026-12-02 (pedido do dono: "esse toggle não está no design system"; padrão do Gil): a linha é a .ds-recolhivel do DS
  * na variante da linha de ferramenta — o relógio, o rótulo e a seta "›" que gira —, sem o ▸ nativo nem o "· ver" (a seta
  * já diz que abre, como em "Rodou um comando ›").
@@ -1168,6 +1161,13 @@ export function resumoDosVencidos(n: number): string {
   return resumoRecolhivel(rotuloDosVencidos(n), ICONE_RELOGIO_LINHA);
 }
 
+/**
+ * definido em 2026-09-24: vencidos recolhidos num <details> só, depois dos abertos. medido em
+ * 2026-09-24 (tela do dono): uma conversa tinha 15 cards cinza de "turno interrompido" vencidos em
+ * volta de 5 abertos. ADR-007 continua valendo: nenhum some — todos ficam lá dentro com o seu
+ * Reabrir. "Limpar vencidos" (a partir de dois, #46) fica ao lado do resumo e FORA do <summary>,
+ * senão o clique também abriria e fecharia a lista.
+ */
 function renderVencidos(vencidos: readonly Item[], estado: Estado, naConversa: boolean, chave: string): string {
   const n = vencidos.length;
   if (n === 0) return "";
