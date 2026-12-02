@@ -86,7 +86,7 @@ const opcoes = <K extends string>(rotulos: Readonly<Record<K, string>>, atual: K
 /** O resumo de quem fala, na linha e na identidade da janela (A3/D3). */
 function resumoDeQuem(vista: VistaSlackDto, nome: string): string {
   const app = vista.app!;
-  if (app.quemFala === "time") return `O time todo pode falar com ${nome}`;
+  if (app.quemFala === "time") return `O time todo pode falar com ${nome} · cada um com o próprio acesso`;
   if (app.quemFala === "so_eu") return vista.pedidos.length ? `Só você · ${vista.pedidos.length} ${vista.pedidos.length === 1 ? "pedido" : "pedidos"} de acesso` : `Só você fala com ${nome} no Slack`;
   const n = vista.pessoas.length;
   return n ? `Você e ${n} ${n === 1 ? "pessoa" : "pessoas"} podem falar com ${nome}` : `Só as pessoas escolhidas falam com ${nome}`;

@@ -1287,7 +1287,8 @@ div.mac-medidor { padding-right: 36px; }
 .slk-ico { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: var(--raio-8); background: var(--hover); color: var(--ink-2); }
 .slk-ico-ok { background: var(--success-soft); color: var(--success); }
 .slk-linha-canal .gv-linha-txt b { font-weight: var(--peso-regular); }
-.slk-linha-info { min-height: 36px; border-top: 1px solid var(--line); }
+.detalhes .slk-canal .slk-linha-info { min-height: 36px; padding-top: 8px; padding-bottom: 8px; }
+.detalhes .slk-linha-canal .gv-linha-txt small { white-space: normal; }
 .slk-linha-info .gv-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
 .slk .bt, .slk-canal .bt { height: 30px; padding: 0 14px; border: 0; border-radius: var(--raio-full); background: var(--hover); color: var(--ink); font: inherit; font-size: var(--fs-corpo-2); font-weight: var(--peso-medio); cursor: pointer; }
 .slk .bt:hover, .slk-canal .bt:hover { background: var(--line); }
@@ -1299,7 +1300,7 @@ div.mac-medidor { padding-right: 36px; }
 .slk :is(.bt, .dlg-ds-fechar):focus-visible, .slk-canal .bt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .slk-fundo { background: var(--veu-modal); }
-.slk-janela { position: fixed; z-index: 41; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; box-sizing: border-box; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); border-radius: var(--raio-14); background: var(--surface-elevated); box-shadow: var(--sombra-modal); color: var(--ink); animation: ds-sobe var(--dur-normal) var(--curva) both; }
+.slk-janela { position: fixed; z-index: 41; inset: 0; height: fit-content; margin: auto; display: flex; flex-direction: column; box-sizing: border-box; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); border-radius: var(--raio-14); background: var(--surface-elevated); box-shadow: var(--sombra-modal); color: var(--ink); animation: ds-sobe var(--dur-normal) var(--curva) both; }
 .slk-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
 .slk-cab h2 { margin: 0; font-size: var(--fs-titulo-3); line-height: var(--lh-titulo-3); font-weight: var(--peso-medio); }
 .slk-corpo { flex: 1; overflow-y: auto; padding: 16px 20px 20px; }
