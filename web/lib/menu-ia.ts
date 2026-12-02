@@ -7,6 +7,8 @@ import { escolhaDoItem, type EscolhaSeletor } from "../telas/seletor-ia.ts";
  * então os cliques do menu — inclusive o link para Provedores de IA — passam por este listener, e não pelo `data-act`
  * global do main. Mora fora de telas/seletor-ia.ts para os testes da web (Node, sem DOM) importarem o render puro.
  * Devolve o `<dialog>` para o main fechá-lo quando a conversa troca com o menu aberto.
+ *
+ * @deprecated Design system antigo (dropdown em <dialog> nativo; fica só como a volta ?dialogos-react=0 (ADR-179 item 4)). Use abrirMenuIaNoReact (web/react/dialogos/menu-ia.tsx, Menu do Base UI). Import novo é erro de lint; ver docs/design-system/componentes.md.
  */
 export function abrirMenuIa(ancora: HTMLElement, html: string, escolher: (e: EscolhaSeletor) => void, aoMudar: () => void = () => undefined): HTMLDialogElement {
   const d = dialogo(html, true);

@@ -4,6 +4,7 @@
 // Mover um diretório sem atualizar este arquivo desliga a fronteira em silêncio (risco aceito, ADR-018).
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
+import { COMPONENTES_LEGADOS, COR_E_FONTE_LITERAIS_LEGADAS } from "./eslint/componentes-legados.mjs";
 
 /** Bloco de fronteira: `files` proíbe `padroes` com uma mensagem que ensina. */
 const fronteira = (files, padroes, mensagem, opcoes = {}) => ({
@@ -17,6 +18,51 @@ const fronteira = (files, padroes, mensagem, opcoes = {}) => ({
     ],
   },
 });
+
+// Componentes legados do design system (docs/design-system/componentes.md, eslint/componentes-legados.mjs). Regra do
+// núcleo `no-restricted-imports` com `importNames`: import novo de um componente antigo é erro, e a mensagem diz o
+// substituto. Um bloco com a lista inteira para o front e os testes e, para cada arquivo da allowlist (os usos de antes
+// da regra), um bloco com a lista SEM o que ele já usava — a mesma regra num bloco posterior substitui a anterior para
+// aquele arquivo. Não colide com o bloco de `conceder` (src/**) nem com as fronteiras (são do typescript-eslint).
+const padraoLegado = (c) => ({
+  group: [`**/${c.modulo.split("/").slice(-2).join("/")}`],
+  importNames: c.nomes,
+  message: `componente do design system antigo (${c.motivo}). Use ${c.substituto}. Ver docs/design-system/componentes.md.`,
+});
+const ARQUIVOS_DO_FRONT = ["web/**/*.ts", "web/**/*.tsx", "desktop/**/*.ts", "desktop/**/*.tsx", "tests/**/*.ts", "tests/**/*.tsx"];
+const legadosPermitidos = [...new Set(COMPONENTES_LEGADOS.flatMap((c) => c.usos))];
+const blocosDeComponentesLegados = [
+  { files: ARQUIVOS_DO_FRONT, rules: { "no-restricted-imports": ["error", { patterns: COMPONENTES_LEGADOS.map(padraoLegado) }] } },
+  ...legadosPermitidos.map((arquivo) => {
+    const restantes = COMPONENTES_LEGADOS.filter((c) => !c.usos.includes(arquivo));
+    return { files: [arquivo], rules: { "no-restricted-imports": restantes.length ? ["error", { patterns: restantes.map(padraoLegado) }] : "off" } };
+  }),
+];
+
+// Cor e fonte só por token (ADR-070/167): em .ts/.tsx do front, cor hex/rgb() num estilo (prop `style`, atributo
+// fill/stroke/color, ou `color: #…` dentro de uma string de HTML/CSS) e `font-family`/`fontFamily` escritas direto são
+// erro. Cor entra como token em web/tokens.css e se usa com var(--…); fonte, var(--font-…). Dado que não é estilo (a
+// cor de marca de um app no catálogo) não casa. Os CSS já têm cores-por-token.test.ts e fontes-por-token.test.ts.
+const COR_LITERAL = "(?:#[0-9a-fA-F]{3}(?:[0-9a-fA-F]|[0-9a-fA-F]{3}|[0-9a-fA-F]{5})?(?![0-9a-zA-Z_-])|\\b(?:rgba?|hsla?)\\()";
+const PROP_DE_COR = "(?:color|background(?:-color)?|border(?:-[a-z]+)?(?:-color)?|fill|stroke|outline(?:-color)?|box-shadow|stop-color)";
+const MSG_COR = "cor literal em componente: crie/ use um token de web/tokens.css e escreva var(--…) (ADR-070, docs/design-system/componentes.md).";
+const MSG_FONTE = "fonte literal em componente: use var(--font-…) de web/tokens.css ou herde (ADR-167, docs/design-system/componentes.md).";
+const blocoCorEFonte = {
+  files: ["web/**/*.ts", "web/**/*.tsx", "desktop/**/*.ts", "desktop/**/*.tsx"],
+  ignores: [...COR_E_FONTE_LITERAIS_LEGADAS, "web/vendor/**"],
+  rules: {
+    "no-restricted-syntax": [
+      "error",
+      { selector: `Property[key.name=/^(color|background|backgroundColor|borderColor|border|fill|stroke|outlineColor|boxShadow|stopColor)$/] > Literal[value=/${COR_LITERAL}/]`, message: MSG_COR },
+      { selector: `JSXAttribute[name.name=/^(fill|stroke|color|stopColor)$/] > Literal[value=/${COR_LITERAL}/]`, message: MSG_COR },
+      { selector: `TemplateElement[value.raw=/${PROP_DE_COR}\\s*[:=]\\s*["']?[^;"'>]*${COR_LITERAL}/i]`, message: MSG_COR },
+      { selector: `Literal[value=/${PROP_DE_COR}\\s*[:=]\\s*["']?[^;"'>]*${COR_LITERAL}/i]`, message: MSG_COR },
+      { selector: "Property[key.name='fontFamily']", message: MSG_FONTE },
+      { selector: "TemplateElement[value.raw=/font-family\\s*:/i]", message: MSG_FONTE },
+      { selector: "Literal[value=/font-family\\s*:/i]", message: MSG_FONTE },
+    ],
+  },
+};
 
 export default tseslint.config(
   {
@@ -136,4 +182,6 @@ export default tseslint.config(
       ],
     },
   },
+  ...blocosDeComponentesLegados,
+  blocoCorEFonte,
 );
