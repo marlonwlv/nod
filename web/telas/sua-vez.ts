@@ -16,6 +16,7 @@ import { chaveDoItem, contarFios, ehPergunta, estadoDaPergunta } from "../lib/pe
 import { motivoDoPedidoDeTela } from "../lib/computador.ts";
 import type { Mensagem } from "../../src/contracts/mensagem.ts";
 import { botao, esc, hora, iconeAgente } from "../lib/render.ts";
+import { resumoRecolhivel } from "../lib/icones.ts";
 import { renderCartaoPergunta } from "./cartao-pergunta.ts";
 import { emQuanto, foraDoArDesde, haQuanto, nadaEsperando } from "../lib/relogio.ts";
 import { acoesComAcesso, linhasPrecisa } from "./rotina-precisa.ts";
@@ -1153,12 +1154,20 @@ export function renderIncidentes(estado: Estado): string {
  * Reabrir. "Limpar vencidos" (a partir de dois, #46) fica ao lado do resumo e FORA do <summary>,
  * senão o clique também abriria e fecharia a lista.
  */
+/**
+ * 2026-12-02 (pedido do dono: "esse toggle não está no design system"): a linha é a .ds-recolhivel do DS — o rótulo e o
+ * chevron que gira —, sem o ▸ nativo nem o "· ver" (o chevron já diz que abre, como em "Rodou um comando ›").
+ */
+export function rotuloDosVencidos(n: number): string {
+  return n === 1 ? "1 pedido vencido" : `${n} pedidos vencidos`;
+}
+
 function renderVencidos(vencidos: readonly Item[], estado: Estado, naConversa: boolean, chave: string): string {
   const n = vencidos.length;
   if (n === 0) return "";
   const ids = vencidos.filter(dispensavel).map((i) => i.decisao.id);
   const limpar = ids.length > 1 ? botao("limpar-vencidos", `Limpar vencidos (${ids.length})`, { classe: "sm dec-limpar", dados: { ids: ids.join(",") } }) : "";
-  return `<div class="dec-vencidos"><details class="dec-vencidos-lista" data-disclosure="vencidos-${esc(chave)}"><summary>${n === 1 ? "1 pedido vencido" : `${n} pedidos vencidos`} · ver</summary><ul class="lista">${vencidos.map((i) => renderItem(i, estado, naConversa)).join("")}</ul></details>${limpar}</div>`;
+  return `<div class="dec-vencidos"><details class="ds-recolhivel dec-vencidos-lista" data-disclosure="vencidos-${esc(chave)}"><summary>${resumoRecolhivel(rotuloDosVencidos(n))}</summary><ul class="lista">${vencidos.map((i) => renderItem(i, estado, naConversa)).join("")}</ul></details>${limpar}</div>`;
 }
 
 /**

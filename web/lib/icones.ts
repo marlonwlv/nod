@@ -35,6 +35,8 @@ export const ICONE = {
   proxima: svg('<path d="M4 12a8 8 0 0 1 13.7-5.6L20 8"/><path d="M20 3.5V8h-4.5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 16"/><path d="M4 20.5V16h4.5"/>', 12),
   abrir: svg('<path d="m6 9 6 6 6-6"/>', 14),
   recolher: svg('<path d="m18 15-6-6-6 6"/>', 14),
+  /** 2026-12-02: o chevron da linha recolhível da conversa (.ds-recolhivel em web/ds.css), no lugar do ▸ nativo. */
+  chevronRecolhivel: svg('<path d="m9.5 6 6 6-6 6"/>', 12),
   // ADR-102 (2026-10-13): a lista de contas de IA (Provedores de IA).
   alca: svg('<circle cx="9" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1" fill="currentColor" stroke="none"/>', 16),
   pessoa: svg('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.9-3.6 3.7-5.6 7-5.6s6.1 2 7 5.6"/>', 12),
@@ -50,3 +52,11 @@ export const ICONE = {
   olho: svg('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12"/><circle cx="12" cy="12" r="3"/>'),
   lixo: svg('<path d="M4.5 7h15M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', 15),
 };
+
+/**
+ * O miolo do <summary> da linha recolhível da conversa (.ds-recolhivel, web/ds.css): o rótulo e o chevron do DS depois
+ * dele, que gira 90° ao abrir. `rotuloHtml` já vem escapado por quem chama.
+ */
+export function resumoRecolhivel(rotuloHtml: string): string {
+  return `<span class="ds-recolhivel-rotulo">${rotuloHtml}</span><span class="ds-recolhivel-ic" aria-hidden="true">${ICONE.chevronRecolhivel}</span>`;
+}

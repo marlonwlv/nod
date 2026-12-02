@@ -1,5 +1,6 @@
 import type { Mensagem } from "../../src/contracts/mensagem.ts";
 import { botao, esc } from "../lib/render.ts";
+import { resumoRecolhivel } from "../lib/icones.ts";
 
 export type PayloadArtefato = Extract<NonNullable<Mensagem["payload"]>, { kind: "artefato" }>;
 
@@ -30,6 +31,6 @@ export function renderCardArtefato(m: Mensagem, p: PayloadArtefato, versaoMaisRe
   const slot = `<div class="artefato-corpo" data-artefato-slot="${esc(m.id)}"></div>`;
   return `<section class="artefato" data-artefato="${esc(p.artefatoId)}" data-versao="${p.versao}" data-mensagem-artefato="${esc(m.id)}" data-titulo="${esc(p.titulo)}">
     <header class="artefato-cab"><span class="artefato-marca" aria-hidden="true">▣</span><b class="artefato-titulo">${esc(p.titulo)}</b><span class="artefato-meta">v${p.versao}</span>${naoConfiavel}<span class="artefato-status" role="status"></span><span class="artefato-acoes">${novaAba(dados)}${botao("artefato-tela-cheia", "Tela cheia", { classe: "link sm", dados })}${botao("artefato-baixar", "Baixar .html", { classe: "link sm", dados })}</span></header>
-    ${anterior ? `<details class="artefato-anterior" data-disclosure="artefato-${esc(m.id)}"><summary>Versão anterior · a atual é a v${versaoMaisRecente}</summary>${slot}</details>` : slot}
+    ${anterior ? `<details class="ds-recolhivel artefato-anterior" data-disclosure="artefato-${esc(m.id)}"><summary>${resumoRecolhivel(`Versão anterior · a atual é a v${versaoMaisRecente}`)}</summary>${slot}</details>` : slot}
   </section>`;
 }
