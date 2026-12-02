@@ -961,7 +961,7 @@ function fileiraNaConversa(agenteId: string): boolean {
   // ADR-190 (D7): a aba de lugar (o navegador do bot) também mantém a fileira.
   return modoAbas.has(agenteId) && (abasDeTarefa.some((a) => a.agenteId === agenteId) || navegadorNaTela.abaAberta(agenteId));
 }
-/** ADR-190 (1c, item 1): o botão da tela no canto do cabeçalho, só com o navegador do bot (e só da dona). */
+/** ADR-190 (1c, item 1): o botão da tela no canto do cabeçalho, para todo bot da dona. */
 function cantoDoNavegador(agenteId: string): string {
   return botGerido(agenteId)?.ownerId === estado.sessao?.pessoaId ? navegadorNaTela.htmlBotaoDoCanto(agenteId) : "";
 }

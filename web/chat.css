@@ -418,7 +418,7 @@
 .stage > .cabecalho-pilula.cabecalho-abas { height: auto; padding: 0; align-items: stretch; justify-content: flex-start; }
 /* O cabeçalho da conversa é uma coluna flutuante sem cliques (interface.css): a fileira, a linha pílula + abas e o botão
    recebem o clique de volta; a fileira tem o fundo da tela (por cima do véu). */
-.cabecalho-pilula :is(.abas-tarefa, .pilula-e-abas, .botao-abas, .painel-alternar, .nv-canto) { pointer-events: auto; }
+.cabecalho-pilula :is(.abas-tarefa, .pilula-e-abas, .botao-abas, .painel-alternar) { pointer-events: auto; }
 .cabecalho-pilula .abas-tarefa { background: var(--surface); }
 .pilula-e-abas { display: flex; align-items: center; }
 /* Validação de 2026-11-19: 56 px, a mesma altura do cabeçalho da pílula — com 52, a área da conversa mudava 4 px na troca

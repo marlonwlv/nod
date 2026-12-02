@@ -333,7 +333,7 @@ export function criarNavegadorNaTela(o: OpcoesNavegadorNaTela) {
   function abrirPainel(agenteId: string, lugar: LugarDaVista = "navegador"): void {
     recolhido = null;
     montar();
-    // C1 e 1a: com o painel aberto o botão do canto sai do cabeçalho; o foco que estava nele vai para o × do painel.
+    // Guarda o foco quando a montagem do painel troca o cabeçalho.
     const doCanto = !!(document.activeElement as HTMLElement | null)?.closest?.(".nv-canto");
     if (telaCheia) sairDaTelaCheia(false);
     if (o.celular()) { abrirFolha(agenteId, lugar); return; }
@@ -427,7 +427,10 @@ export function criarNavegadorNaTela(o: OpcoesNavegadorNaTela) {
       o.guardarVista(agenteId, r);
       const v = vistaDe(agenteId);
       v.atualizar(r);
+      // A pessoa pode fechar o painel ou trocar de bot enquanto o Chrome liga.
+      if (aberto?.agenteId !== agenteId || aberto.lugar !== "navegador") return;
       await v.assumir();
+      if (aberto?.agenteId !== agenteId && v.controleComPessoa()) await v.devolver();
     } catch (e) { o.aoErro(e); }
     finally { abrindoParaPessoa.delete(agenteId); }
   }

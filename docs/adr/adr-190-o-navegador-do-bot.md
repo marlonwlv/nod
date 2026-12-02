@@ -298,3 +298,10 @@ na decisão 4:
 - A classificação pelo rótulo erra um ponto sem volta em produção, deixando passar um pagamento ou envio: a classe
   passa a ser decidida também pelo formulário (método e destino da requisição) antes do clique.
 - A pessoa reclama de perguntas demais em pagamento repetido: o teto de antemão (A2) vira padrão por site.
+
+### XUM-32 — acesso direto pelo cabeçalho (2026-12-02)
+
+O ícone do navegador aparece para todo bot da dona, mesmo sem primeira leitura ou motor disponível. Clicar abre o
+painel lateral em Navegador e reutiliza `navegador.operar` para ligar e assumir, sem mensagem ou turno de IA. A
+visibilidade não concede acesso: o portão continua conferindo dona, escopo e lugar. Cliques repetidos compartilham
+uma abertura, e chamadas simultâneas de ligar compartilham o boot do Chrome. Falhas mantêm o ícone para nova tentativa.

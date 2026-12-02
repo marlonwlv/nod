@@ -334,6 +334,16 @@ describe("o painel, a aba e a tela cheia (D1, D1c, D4 E, D5, D7)", () => {
     expect(operacoes).toEqual([]);
   });
 
+  it("XUM-32: fechar durante a abertura não assume um navegador escondido", async () => {
+    let liberar!: (r: RespostaNavegador) => void;
+    apiDoPainel.navegador.mockImplementationOnce(() => new Promise((r) => { liberar = r; }));
+    const abrindo = navegador.abrirParaPessoa("a1");
+    navegador.fechar();
+    liberar(resposta());
+    await abrindo;
+    expect(operacoes).toEqual([]);
+  });
+
   it("XUM-32: cliques repetidos abrem o painel e assumem uma única vez", async () => {
     await Promise.all([navegador.abrirParaPessoa("a1"), navegador.abrirParaPessoa("a1")]);
     expect(navegador.painelAberto("a1")).toBe(true);
@@ -381,7 +391,7 @@ describe("o painel, a aba e a tela cheia (D1, D1c, D4 E, D5, D7)", () => {
     expect(painel().querySelector(".nv-lugares")?.textContent).toMatch(/Navegador.*Computador/);
     for (const a of ["em-aba", "tela-cheia", "menu", "fechar"]) expect(painel().querySelector(`[data-nv-p="${a}"]`)).not.toBeNull();
     expect(painel().querySelector(".nv-vista")).not.toBeNull();
-    // C1 e 1a (Paper): com o painel aberto o botão do canto sai do cabeçalho; fechado, ele volta.
+    // XUM-32: o botão continua acessível com o painel aberto.
     expect(navegador.htmlBotaoDoCanto("a1")).toContain("Abrir a tela do navegador");
     navegador.fechar();
     expect(navegador.htmlBotaoDoCanto("a1")).toContain('aria-pressed="false"');
