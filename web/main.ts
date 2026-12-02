@@ -5437,7 +5437,8 @@ async function boot(): Promise<void> {
     return render();
   }
   try {
-    await iniciarSessao(await sessaoApi.atual());
+    // NOD-511: a abertura renova o prazo do cookie da sessão web (as outras leituras de /api/sessao não).
+    await iniciarSessao(await sessaoApi.abertura());
     abrirCodigoDeMaquinaGuardado();
     abrirVoltaDaNuvemGuardada();
     void abrirVoltaDoSlackGuardada();
