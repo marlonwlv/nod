@@ -83,6 +83,14 @@ describe("L1, L2, M4, K3: o cartão de login", () => {
     expect(htmlCartaoLogin(p, { nome: "Ada", agenteId: "a1" })).toMatch(/cc-bt cc-uma pri" data-act="nv-login"[^>]*data-escolha="eu_mesmo"/);
   });
 
+  it("bug de 02/12: o Chrome sem a sessão do site põe Entrar eu mesmo como o preto, mesmo com cofre", () => {
+    const p = login({ podeTrazerDoChrome: true, erro: "O seu Chrome não tem uma sessão deste site.", chromeSemSessao: true, opcoes: [{ fonte: "nod", ref: "00000000-0000-4000-8000-000000000001", rotulo: "Itaú · m…", disponivel: true }] });
+    expect(botoesDoLogin(p).map((b) => [b.tipo, b.principal])).toEqual([["cofre", false], ["eu_mesmo", true], ["chrome", false]]);
+    const html = htmlCartaoLogin(p, { nome: "Ada", agenteId: "a1" });
+    expect(html).toMatch(/cc-bt cc-uma pri" data-act="nv-login"[^>]*data-escolha="eu_mesmo"/);
+    expect(ordemDosBotoes(html).at(-1)).toBe("Entrar eu mesmo");
+  });
+
   it("L2: confirme no Mac no lugar das opções (também no celular); o erro da última tentativa aparece", () => {
     const html = htmlCartaoLogin(login({ etapa: "confirme_no_mac" }), { nome: "Ada", agenteId: "a1", fonte: "1password" });
     expect(html).toContain("Confirme no seu Mac");

@@ -77,6 +77,8 @@ export type PedidoDaVistaNavegador =
     etapa: EtapaLogin;
     /** A última tentativa falhou (frase pronta, sem dado da pessoa). */
     erro: string | null;
+    /** Bug do "Entrar eu mesmo" (02/12): o Chrome da pessoa não tinha a sessão do site; "Entrar eu mesmo" vira o botão preto. */
+    chromeSemSessao?: boolean;
   }
   | { tipo: "ajuda"; decisaoId: string; motivo: string; codigo: boolean }
   | {
