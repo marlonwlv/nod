@@ -279,7 +279,7 @@ na decisão 4:
 
 - **O quadro vale para uma chave** (`chaveDaImagem`): o lugar, o Chrome ligado ou não, a aba ativa e o pedido de ajuda ou
   login que abre. Quando a chave muda, ou quando o painel reabre, o quadro sai, e a vista espera um novo. Sem quadro em
-  `MS_SEM_IMAGEM` (10 s), com o Chrome ligado, ela mostra "A imagem da tela não chegou" com Tentar de novo (estado
+  `MS_SEM_IMAGEM` (10 s; 15 s desde a XUM-15), com o Chrome ligado, ela mostra "A imagem da tela não chegou" com Tentar de novo (estado
   `sem_imagem`, operação `focar`). Navegar na mesma aba não muda a chave.
 - **O portão traz a aba e pede quadro novo.** `focarAbaAtiva` (`abas` + `abaTrocar`, que o app já tem) roda depois de
   abrir com `nova_aba` e de `navegador_abas`, e antes dos pedidos de ajuda, login e CAPTCHA. A conferência de turno e de
@@ -290,6 +290,20 @@ na decisão 4:
   servidor. A partir da rc.17 ele guarda esse quadro até o WebSocket abrir. Para o app de hoje, a cada fonte aberta numa
   máquina, o print da aba de agora vira o quadro, só se nenhum quadro do stream chegou e a aba não mudou. Nunca com
   segredo na página.
+
+## Revisão de 2026-12-02 (XUM-15): o QR aparece direto, sem o aviso no meio
+O Marlon viu o vídeo da NOD-507 e pediu que o QR aparecesse sem passar por "A imagem da tela não chegou". No Mac, o print
+só saía depois de o `assistir` novo abrir o WebSocket da máquina: eram duas idas à fila, uma depois da outra. Mudanças:
+
+- **O print sai junto com o `assistir`.** Fora do lugar "nod", o `renovar` põe o print na fila antes de reabrir o stream,
+  e quem abre a vista também pede o print logo, em vez de esperar a fonte. O app atende o `assistir` fora da fila do bot,
+  então os dois andam juntos. A fonte que abre depois não tira outro print se o da mesma aba já chegou.
+- **Quem chega com o stream já aberto recebe o print**, inclusive no "nod". Numa página parada, o stream não manda nada a
+  quem entra depois.
+- **Um print por vez por bot.** O pedido que chega com um print a caminho só tira outro se esse for descartado, por
+  exemplo porque a aba mudou.
+- **A web pede de novo sozinha antes de avisar.** Sem quadro em `MS_PEDIR_IMAGEM` (4 s), a vista chama o `focar` sem
+  mostrar nada, uma vez por chave. "A imagem da tela não chegou" passa de 10 s para `MS_SEM_IMAGEM` (15 s).
 
 ## Gatilhos de reversão
 
