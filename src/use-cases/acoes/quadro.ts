@@ -170,6 +170,7 @@ export const EXECUTORES_QUADRO = {
   "quadro.substituir_colunas": umaAcao<{ colunas: unknown; destinos?: unknown }>("substituir_colunas"),
   "quadro.definir_passagem": umaAcao<{ coluna: string; agente?: string | null; instrucoes?: string | null; proxima?: string | null; volta_para?: string | null }>("definir_passagem"),
   "quadro.terminei": umaAcao<{ tarefa: string }>("terminei"),
+  "quadro.juntar_tarefas": umaAcao<{ tarefa: string; juntar: string[] }>("juntar_tarefas"),
   "quadro.adicionar_pessoa": umaAcao<{ pessoa: string; modo?: string }>("adicionar_pessoa"),
   "quadro.tirar_pessoa": umaAcao<{ pessoa: string }>("tirar_pessoa"),
   "quadro.mudar_modo": umaAcao<{ modo: string }>("mudar_modo"),

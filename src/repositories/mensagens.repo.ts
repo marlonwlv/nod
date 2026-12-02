@@ -432,6 +432,23 @@ export function mensagensRepo(conn: Conn, escopo: Escopo) {
       return ls.map((l) => ({ id: l.id, conversaId: l.conversa_id, texto: l.texto, criadoEm: l.criado_em.getTime() }));
     },
 
+    /**
+     * NOD-516: as falas recentes da conversa que dizem quais tarefas estão em jogo (contexto-da-conversa.ts), em ordem de
+     * criação: as da pessoa dona (texto dela, sem procuração, confiável) e as do próprio bot `agenteId` (o que ela viu na
+     * tela). Fala de outro bot, de outra pessoa da sala, de sistema ou de outra conversa nunca entra.
+     */
+    async falasRecentesDaConversa(conversaId: string, agenteId: string, limite: number): Promise<{ autor: "pessoa" | "bot"; texto: string; criadoEm: number }[]> {
+      const ls = await conn<{ autor_tipo: string; texto: string; criado_em: Date }[]>`
+        select * from (
+          select m.autor_tipo, m.texto, m.criado_em, m.id from mensagens m
+          where m.tenant_id = ${escopo.tenantId} and m.conversa_id = ${conversaId} and m.kind = 'texto'
+            and ((m.autor_tipo = 'pessoa' and m.autor_id = ${escopo.pessoaId} and m.sob_procuracao_de is null and m.confianca = 'confiavel')
+              or (m.autor_tipo = 'agente' and m.autor_id = ${agenteId}::uuid))
+          order by m.criado_em desc, m.id desc limit ${limite}
+        ) recentes order by criado_em, id`;
+      return ls.map((l) => ({ autor: l.autor_tipo === "pessoa" ? "pessoa" as const : "bot" as const, texto: l.texto, criadoEm: l.criado_em.getTime() }));
+    },
+
     /** Em ordem de criação; `limite` corta pelas mais recentes (a resposta volta crescente). */
     async listarDaConversa(conversaId: string, limite = 200): Promise<Mensagem[]> {
       const linhas = await conn<LinhaMensagem[]>`

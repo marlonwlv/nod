@@ -13,6 +13,7 @@ import { type AgenteDoQuadro, chaveDeBusca, entradaDaResposta, entradaDaTarefa, 
 import { acionaNaColuna, colunaDeEspera, colunasDe, colunasDto, COLUNAS_PADRAO, grupoDe, papelDe, responsavelDe, colunaNaTela, esperandoPessoa, NOME_DA_ESPERA } from "../domain/colunas.ts";
 import { TAREFA_PASSOU_A_VOCE } from "../domain/comentarios-quadro.ts";
 import { ERROS_FALA, type Fala } from "../domain/fala-da-pessoa.ts";
+import { contextoDaConversa, type FalaDaConversa } from "../domain/contexto-da-conversa.ts";
 import { ERRO_IMPORTACAO_PARADA, identificadorDaUrl, importacaoParada } from "../domain/importar-linear.ts";
 import { resumoDoPr } from "../domain/prs-da-tarefa.ts";
 import type { FotoLote } from "../repositories/quadros.repo.ts";
@@ -113,6 +114,17 @@ export type PedidoLote = {
    * `pela_fala`. Só o gerir_quadro põe, e só num turno da conversa com a pessoa; ausente = nenhum `pela_fala` vale.
    */
   falas?: readonly Fala[] | null;
+  /**
+   * NOD-516: as falas recentes da conversa (da pessoa e deste bot), para o `pela_fala` resolver a tarefa pelo contexto
+   * quando a fala não cita o código. Só o gerir_quadro põe, e só num turno da pessoa sem conteúdo de fora além do próprio
+   * quadro; ausente = só vale a fala que cita a tarefa.
+   */
+  falasDaConversa?: readonly FalaDaConversa[] | null;
+  /**
+   * NOD-516: o trabalho da tarefa (repetir, cancelar, recado, acordar) num turno da pessoa que não é limpo: vale se a fala
+   * dela (`falas`) pede a tarefa — citada ou pelo contexto (`falasDaConversa`). Só o gerir_quadro põe.
+   */
+  trabalhoPelaFala?: boolean;
 };
 
 /** `entregue`: o recado entra no próximo passo (agora), quando o trabalho da fila começar, ou virou um trabalho novo. */
@@ -1285,12 +1297,12 @@ async function aplicarNoQuadro(deps: Deps, p: PedidoLote, qSemPrefixo: Quadro, a
   const codigosAntigos = await codigosAntigosDaqui(deps, p.ops, q, tarefasAntes);
   // 2026-11-10 (ADR-142, o `stepMoved` do Multica): o trabalho cuja tarefa foi movida por outro enquanto ele rodava fica
   // na etapa dele: não muda mais a coluna. Só consulta quando o lote de um turno de bot mexe em coluna.
-  const mexeEmColuna = p.ops.some((o) => o.tipo === "terminei" || o.tipo === "devolver" || o.tipo === "nao_e_comigo" || (o.tipo === "mudar_tarefa" && o.status !== undefined));
+  const mexeEmColuna = p.ops.some((o) => o.tipo === "terminei" || o.tipo === "devolver" || o.tipo === "nao_e_comigo" || o.tipo === "juntar_tarefas" || (o.tipo === "mudar_tarefa" && o.status !== undefined));
   const presa = autorAgenteId && p.turnoId && mexeEmColuna ? await etapaPresaDoTurno(deps, p.turnoId, autorAgenteId) : null;
   if (presa) {
     const daqui = tarefasAntes.map((x) => ({ ...x, nova: false }));
     const ehAPresa = (ref: string | undefined) => { if (ref === undefined) return true; const r = resolverTarefa(daqui, ref); return !("erro" in r) && r.id === presa.tarefaId; };
-    const mexe = p.ops.some((o) => ((o.tipo === "terminei" || o.tipo === "devolver") && ehAPresa(o.tarefa)) || ((o.tipo === "nao_e_comigo" || (o.tipo === "mudar_tarefa" && o.status !== undefined)) && ehAPresa(o.tarefa)));
+    const mexe = p.ops.some((o) => ((o.tipo === "terminei" || o.tipo === "devolver") && ehAPresa(o.tarefa)) || ((o.tipo === "nao_e_comigo" || (o.tipo === "mudar_tarefa" && o.status !== undefined)) && ehAPresa(o.tarefa)) || (o.tipo === "juntar_tarefas" && o.juntar.some((j) => ehAPresa(j))));
     if (mexe) return falha("nao_permitido", recusaDaEtapaMovida(presa.quem, presa.coluna));
   }
   const tarefaDoTurno = autorAgenteId && p.turnoId && p.ops.some((o) => (o.tipo === "terminei" || o.tipo === "devolver") && !o.tarefa) ? await tarefaDoTurnoDe(deps, tarefasAntes, autorAgenteId, p.turnoId) : null;
@@ -1300,14 +1312,21 @@ async function aplicarNoQuadro(deps: Deps, p: PedidoLote, qSemPrefixo: Quadro, a
   // ou pela tela). A hora da pergunta de cada tarefa que espera é o movimento que a pôs lá (o mudado_em, sem movimento).
   const comFala = p.ops.some((o) => "pela_fala" in o && o.pela_fala === true);
   if (comFala && (p.autor.tipo !== "agente" || !p.autorNaConversa || p.pedidoPor || p.porProcuracao || !p.falas)) return falha("nao_permitido", ERROS_FALA.semFala);
-  const falas = comFala ? { doTurno: p.falas ?? [], perguntaEm: await perguntasDoQuadro(deps, q.id, tarefasAntes), usadas: await falasUsadas(deps, tarefasAntes, p.falas ?? []) } : null;
+  // NOD-516: o contexto da conversa (as tarefas citadas nas falas recentes dela e deste bot) resolve o alvo da fala que
+  // não cita o código ("junta as duas", "cancela essa"). Só vem quando o gerir_quadro mandou as falas da conversa.
+  const ultimaFala = (p.falas ?? []).reduce((m, f) => Math.max(m, f.criadoEm), 0);
+  const contexto = comFala && p.falasDaConversa && ultimaFala
+    ? contextoDaConversa(p.falasDaConversa, tarefasAntes.map((t) => ({ id: t.id, codigo: codigoDaTarefa(q.prefixo ?? null, t), linearId: t.linearId })), ultimaFala)
+    : null;
+  const falas = comFala ? { doTurno: p.falas ?? [], perguntaEm: await perguntasDoQuadro(deps, q.id, tarefasAntes), usadas: await falasUsadas(deps, tarefasAntes, p.falas ?? []), contexto } : null;
+  const comentarios = await comentariosDaJuncao(deps, p.ops, q, tarefasAntes);
   // 0161: os nomes de label viram ids do catálogo (o nome novo vira label, gravada só se o lote passar).
   const labels = await prepararLabels(deps, p, q.id);
   if ("erro" in labels) {
     if (nasceuAgora) await repo.apagar(q.id);
     return falha("entrada_invalida", labels.indice >= 0 ? `ação ${labels.indice + 1}: ${labels.erro}` : labels.erro);
   }
-  const plano = planejarLote({ quadro: { meta: q.meta, prazo: q.prazo, colunas: q.colunas, prefixo: q.prefixo, ...(q.quemFecha ? { quemFecha: q.quemFecha } : {}) }, quadroId: q.id, tarefas: tarefasAntes, agentes: agentes.map(paraAgenteDoQuadro), autorAgenteId, ops: labels.ops, agora, podeComecar, vivas, origemConfiavel, turnoConfiavel: p.origemConfiavel !== false, autorNaConversa: p.autorNaConversa === true, codigosAntigos, limite: limiteDe(p), tarefaDoTurno, historico, acionamentosNaHora, falas });
+  const plano = planejarLote({ quadro: { meta: q.meta, prazo: q.prazo, colunas: q.colunas, prefixo: q.prefixo, ...(q.quemFecha ? { quemFecha: q.quemFecha } : {}) }, quadroId: q.id, tarefas: tarefasAntes, agentes: agentes.map(paraAgenteDoQuadro), autorAgenteId, ops: labels.ops, agora, podeComecar, vivas, origemConfiavel, turnoConfiavel: p.origemConfiavel !== false, autorNaConversa: p.autorNaConversa === true, codigosAntigos, limite: limiteDe(p), tarefaDoTurno, historico, acionamentosNaHora, falas, comentarios });
   if ("erro" in plano) {
     // O quadro que nasceu neste lote não fica de pé sem o resto (tudo ou nada). Não acontece: criarComLote já planejou.
     if (nasceuAgora) await repo.apagar(q.id);
@@ -1824,3 +1843,21 @@ export const listarQuadros: CasoDeUso<Record<string, never>, { quadros: QuadroDa
   const quadros: QuadroDaPessoaDto[] = (await deps.repos.quadros.listar()).map((q) => ({ id: q.id, agenteId: q.agenteId, agenteNome: nomes.get(q.agenteId) ?? "", prefixo: q.prefixo }));
   return { data: { quadros } };
 };
+
+/**
+ * NOD-516: os comentários das tarefas que um juntar_tarefas leva para dentro da que fica (o planejarLote os põe na
+ * descrição dela). Só as tarefas que o passo cita e que existem; a que não resolve fica para o planejarLote recusar.
+ */
+async function comentariosDaJuncao(deps: Deps, ops: readonly OpQuadro[], q: Quadro, tarefas: readonly TarefaQuadro[]): Promise<Map<string, { autor: string | null; texto: string; deFora: boolean }[]>> {
+  const refs = ops.flatMap((o) => (o.tipo === "juntar_tarefas" ? o.juntar : []));
+  const mapa = new Map<string, { autor: string | null; texto: string; deFora: boolean }[]>();
+  if (refs.length === 0) return mapa;
+  const daqui = tarefas.map((x) => ({ ...x, nova: false }));
+  for (const ref of refs) {
+    const t = resolverTarefa(daqui, ref, { prefixo: q.prefixo ?? null });
+    if ("erro" in t || mapa.has(t.id)) continue;
+    const coms = await deps.repos.quadroComentarios.daTarefa(t.id);
+    mapa.set(t.id, coms.filter((c) => !c.apagado && c.texto.trim()).map((c) => ({ autor: c.autorNome, texto: c.texto, deFora: c.deFora })));
+  }
+  return mapa;
+}

@@ -199,6 +199,16 @@ export const ACOES_QUADRO = [
     chat: vivo,
     casoDeUso: "quadro.definir_passagem",
   },
+  // NOD-516: juntar tarefas ("junta as duas em uma só"): um lote com Desfazer, como o mudar_tarefa.
+  {
+    id: "quadro.juntar_tarefas",
+    titulo: "Juntar tarefas numa só (as outras entram na descrição dela e vão para Cancelado)",
+    schema: objeto({ tarefa: P.tarefa, juntar: P.juntar, pela_fala: P.pela_fala, mensagem_id: P.mensagem_id }, ["tarefa", "juntar"]),
+    risco: "muda",
+    cartaoNoChat: false,
+    chat: vivo,
+    casoDeUso: "quadro.juntar_tarefas",
+  },
   {
     id: "quadro.terminei",
     titulo: "Terminar a etapa (a tarefa vai para a próxima coluna)",

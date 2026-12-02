@@ -182,6 +182,8 @@ export type OpQuadro =
   | { tipo: "mover_coluna"; coluna: string; antes_de?: string; depois_de?: string }
   | { tipo: "remover_coluna"; coluna: string; destino?: string }
   | { tipo: "definir_passagem"; coluna: string; agente?: string | null; instrucoes?: string | null; proxima?: string | null; volta_para?: string | null } // proxima/volta_para: as saídas da etapa (null = padrão)
+  /** NOD-516: junta as tarefas de `juntar` na `tarefa` (título, descrição e comentários entram na descrição dela) e cancela as outras com o motivo "juntada em X". Um lote, com Desfazer. */
+  | ({ tipo: "juntar_tarefas"; tarefa: string; juntar: string[] } & PelaFala)
   | ({ tipo: "terminei"; tarefa?: string } & PelaFala) | { tipo: "devolver"; tarefa?: string; motivo: string } | OpFreio // devolver (2026-11-10): a saída "precisa de ajustes"; OpFreio (NOD-419)
   | { tipo: "substituir_colunas"; colunas: { id?: string; nome: string; grupo: GrupoColuna }[]; destinos?: { de: string; para: string }[] }
   /* NOD-443 (ADR-143): pessoas e modo (só a dona) e o comentário, sozinhos. Um só comentar: no próprio quadro, numa tarefa, aciona (NOD-417); de quem participa ou sem tarefa, fica para a dona (D7). */

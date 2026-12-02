@@ -1083,6 +1083,12 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       async textosDaPessoa(conversaId, limite) {
         return doTenant(b.mensagens).filter((m) => m.conversaId === conversaId && m.autoria.autor_tipo === "pessoa" && m.autoria.autor_id === escopo.pessoaId && m.kind === "texto").sort((x, y) => y.criadoEm - x.criadoEm).slice(0, limite).map((m) => m.texto);
       },
+      async falasRecentesDaConversa(conversaId, agenteId, limite) {
+        return doTenant(b.mensagens)
+          .filter((m) => m.conversaId === conversaId && m.kind === "texto" && ((m.autoria.autor_tipo === "pessoa" && m.autoria.autor_id === escopo.pessoaId && m.autoria.sob_procuracao_de == null && m.confianca === "confiavel") || (m.autoria.autor_tipo === "agente" && m.autoria.autor_id === agenteId)))
+          .sort((x, y) => x.criadoEm - y.criadoEm).slice(-limite)
+          .map((m) => ({ autor: m.autoria.autor_tipo === "pessoa" ? "pessoa" as const : "bot" as const, texto: m.texto, criadoEm: m.criadoEm }));
+      },
       async falasDaPessoaNoTurno(turnoId, conversaId) {
         const ids = new Set(doTenant(b.turnos).filter((t) => t.conversaId === conversaId && t.mensagemOrigemId && (t.id === turnoId || t.absorvidoPor === turnoId)).map((t) => t.mensagemOrigemId));
         return doTenant(b.mensagens)
