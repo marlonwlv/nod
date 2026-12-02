@@ -62,6 +62,8 @@ export function lerCookieSessao(valor: string | undefined, segredo: string): Esc
  * do navegador, e o iPhone apaga esse tipo quando o sistema fecha o app instalado em segundo plano: a pessoa voltava ao
  * Nod e caía no login do Google de novo. Isto só muda quanto o APARELHO guarda; o cookie assinado não tem validade
  * própria no servidor, nem antes nem depois.
+ * revisto em 2026-12-02 (NOD-511): o prazo conta da última abertura, não do login. GET /sessao devolve o mesmo cookie da
+ * sessão web com o prazo cheio (sessao.ts); antes o celular perdia o cookie 30 dias depois de entrar, mesmo usando todo dia.
  */
 export const PERMANENCIA_SESSAO_S = 30 * 24 * 60 * 60;
 

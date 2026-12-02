@@ -1066,6 +1066,19 @@ describeIntegracao("conta (NOD-345): provisório, cadastro, escolha, recuperaç�
       expect(await m.s.trocarGoogleApp(de(ip()), { codigo, prova: APP.prova })).toEqual({ resultado: "convertida" });
     });
   });
+
+  it("NOD-511: a sessão viva diz de onde veio (web ou máquina), e a revogada não diz nada", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const escopo = (await comConta(mundo(trx))).escopo!;
+      await vincularEscopo(trx, escopo);
+      const web = await repoContas.criarSessaoConta(trx, { ...escopo, origem: "web", aparelho: "iOS · Safari" });
+      const mac = await repoContas.criarSessaoConta(trx, { ...escopo, origem: "maquina", aparelho: "MacBook" });
+      expect(await repoContas.sessaoViva(trx, web, escopo)).toMatchObject({ origem: "web" });
+      expect(await repoContas.sessaoViva(trx, mac, escopo)).toMatchObject({ origem: "maquina" });
+      expect(await repoContas.revogarSessao(trx, escopo, web)).toBe(true);
+      expect(await repoContas.sessaoViva(trx, web, escopo)).toBeNull();
+    });
+  });
 });
 
 function tokenDoEmail(m: Mundo): string {
