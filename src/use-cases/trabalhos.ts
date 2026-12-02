@@ -23,7 +23,7 @@ import { pastaDoBot } from "../domain/nativas.ts";
 import { nomeDaMaquina, semContatoDesde as semContatoDaMaquina } from "../domain/presenca-da-maquina.ts";
 import { ehFrente, pedidoDoDono, tituloDoLote } from "../domain/frente.ts";
 import { atividadeDaTarefa, atividadeNoObjetivo, divergenciaDaAtividade } from "../domain/atividade-da-tarefa.ts";
-import { estadoDoTrabalho, linhaCurta, linhaDaFala, pastaDoTrabalho, textoTrabalhoAberto, tituloDoTrabalho, tituloOuNada, trabalhoAberto, trabalhoFinal } from "../domain/trabalho.ts";
+import { estadoDoTrabalho, linhaCurta, linhaDaFala, nomeDoTrabalho, pastaDoTrabalho, textoTrabalhoAberto, tituloOuNada, trabalhoAberto, trabalhoFinal } from "../domain/trabalho.ts";
 import type { ExtrasTrabalho, NovoTrabalho } from "../repositories/trabalhos.repo.ts";
 import { autoriaAgente, autoriaPessoa, evento } from "./autoria-evento.ts";
 import { colegaComCota } from "./cota-do-colega.ts";
@@ -63,7 +63,8 @@ export function eventoTrabalhoMudou(deps: DepsTrabalho, t: Pick<Trabalho, "id" |
  * 2026-10-08 (revisão do épico, S13): toda origem ganha a sua — rotina e rede também. `pasta: null` = a pasta do bot.
  */
 export async function criarTrabalho(deps: DepsTrabalho, n: Omit<NovoTrabalho, "titulo"> & { titulo: string }): Promise<{ trabalho: Trabalho; events: RuntimeEvent[] }> {
-  const titulo = tituloDoTrabalho(n.titulo);
+  // revisto em 2026-12-02 (nomes das tarefas): o nome passa pela regra curta (`nomeDoTrabalho`), não só pela primeira linha.
+  const titulo = nomeDoTrabalho(n.titulo);
   const id = n.id ?? randomUUID();
   let pasta = n.pasta;
   if (pasta === undefined) {

@@ -1,3 +1,4 @@
+import { REGRA_NOME_DA_TAREFA } from "./nome-da-tarefa.ts";
 import type { JsonSchema } from "./json-schema.ts";
 import { LIMITES_QUADROS, OPS_QUADROS_DO_BOT } from "./quadros-do-bot.ts";
 import { VISOES_DO_QUADRO } from "./raio-x.ts";
@@ -26,7 +27,7 @@ const AGENTE = { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }], de
 export const PROPRIEDADES_QUADRO = {
   meta: ouNull({ type: "string", maxLength: LIMITES_QUADRO.meta }, "Opcional: a meta em uma frase (o que é 'pronto'). Sem meta é o fluxo contínuo (sem progresso nem risco de prazo); null tira."),
   prazo: ouNull({ type: "string" }, "O prazo, AAAA-MM-DD; null tira."),
-  titulo: { type: "string", minLength: 1, maxLength: LIMITES_QUADRO.titulo },
+  titulo: { type: "string", minLength: 1, maxLength: LIMITES_QUADRO.titulo, description: `criar_tarefa e mudar_tarefa: o título do card. ${REGRA_NOME_DA_TAREFA} Os detalhes vão na descricao.` },
   descricao: { type: "string", maxLength: LIMITES_QUADRO.descricao },
   status: STATUS,
   agente: AGENTE,
