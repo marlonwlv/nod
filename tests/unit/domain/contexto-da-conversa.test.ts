@@ -121,7 +121,7 @@ describe("contexto da conversa (NOD-516)", () => {
 describe("juntar tarefas (NOD-516)", () => {
   it("a descrição da que fica ganha o título, a descrição e os comentários das outras, nessa ordem", () => {
     const d = descricaoJuntada("Original", [{ codigo: "ADA-339", titulo: "Mac e Windows", descricao: "Testar nos dois", comentarios: [{ autor: "Marlon", texto: "Vale\no Linux?" }, { autor: null, texto: "  " }] }], 4000);
-    expect(d).toBe("Original\n\n---\n**Juntada de ADA-339: Mac e Windows**\n\nTestar nos dois\n\nComentários de ADA-339:\n- Marlon: Vale o Linux?");
+    expect(d).toBe("Original\n\n---\nJuntada de ADA-339: Mac e Windows\n\nTestar nos dois\n\nComentários de ADA-339:\n- Marlon: Vale o Linux?");
     expect(motivoDaJuncao("ADA-338")).toBe("juntada em ADA-338");
   });
 

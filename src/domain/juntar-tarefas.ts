@@ -26,7 +26,8 @@ export const motivoDaJuncao = (codigoQueFica: string) => `juntada em ${codigoQue
  */
 export function descricaoJuntada(principal: string, outras: readonly TarefaQueEntra[], max: number): string {
   const blocos = outras.map((o) => {
-    const linhas = [`**Juntada de ${o.codigo}: ${o.titulo}**`];
+    // Texto puro: a descrição da tarefa é texto na tela (contenteditable plaintext), o "**" do markdown aparecia literal.
+    const linhas = [`Juntada de ${o.codigo}: ${o.titulo}`];
     if (o.descricao.trim()) linhas.push("", o.descricao.trim());
     const coms = o.comentarios.filter((c) => c.texto.trim()).slice(-LIMITES_DA_JUNCAO.comentarios);
     if (coms.length) {
