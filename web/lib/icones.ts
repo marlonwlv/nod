@@ -50,3 +50,18 @@ export const ICONE = {
   olho: svg('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12"/><circle cx="12" cy="12" r="3"/>'),
   lixo: svg('<path d="M4.5 7h15M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', 15),
 };
+
+/**
+ * O relógio da linha "N pedidos vencidos" (Gil, 2026-12-02): 16 px e traço 1.6, o mesmo desenho do ícone da linha de
+ * ferramenta (a chave inglesa de "Rodou um comando", web/telas/conversa.ts), para os textos das duas alinharem.
+ */
+export const ICONE_RELOGIO_LINHA = `<svg class="pensar-ferr-ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>`;
+
+/**
+ * O miolo do <summary> da linha recolhível da conversa (.ds-recolhivel, web/ds.css): o ícone opcional, o rótulo e a seta
+ * da linha de ferramenta (a `.pensar-seta` "›", que gira 90° ao abrir — Gil, 2026-12-02: reaproveitar, não desenhar outra).
+ * `rotuloHtml` já vem escapado por quem chama; `iconeHtml` é um ícone fixo deste módulo.
+ */
+export function resumoRecolhivel(rotuloHtml: string, iconeHtml = ""): string {
+  return `${iconeHtml}<span class="ds-recolhivel-rotulo">${rotuloHtml}</span><span class="pensar-seta" aria-hidden="true"></span>`;
+}

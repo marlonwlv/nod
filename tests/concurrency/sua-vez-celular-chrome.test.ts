@@ -56,6 +56,10 @@ descrever("Sua vez no celular (Chrome real, 320×568)", () => {
       const { data } = await cdp.enviar<{ data: string }>("Page.captureScreenshot", { format: "png" });
       writeFileSync(join(process.env.NOD_PRINTS, `${process.env.NOD_PRINT_NOME ?? "sua-vez-mobile"}.png`), Buffer.from(data, "base64"));
     }
+    // Os vencidos abertos (Gil, 2026-12-02: o "Limpar vencidos" só aparece com a lista aberta): mede cada alvo como a
+    // pessoa o toca, e o "Limpar" fechado (display: none) não conta como alvo de 0 px.
+    await avaliar(cdp, `document.querySelectorAll(".tela-sua-vez details").forEach((d) => { d.open = true; })`);
+    expect(await avaliar<string>(cdp, `getComputedStyle(document.querySelector(".tela-sua-vez .dec-limpar")).display`)).not.toBe("none");
     const medidas = await avaliar<{ texto: string; largura: number; altura: number }[]>(cdp, `[...document.querySelectorAll(".tela-sua-vez button, .tela-sua-vez summary")].map((el) => { const r = el.getBoundingClientRect(); return { texto: el.textContent.trim(), largura: r.width, altura: r.height }; })`);
     expect(medidas).not.toHaveLength(0);
     for (const medida of medidas) {
