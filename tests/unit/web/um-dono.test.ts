@@ -146,7 +146,7 @@ describe("Tarefas com uma linha por bot (quadro 05, Paper 5a)", () => {
     expect(html).toContain('<p class="tf-livres">Livres: Nod, Eng 1</p>');
     // Uma linha por bot, não por tarefa.
     expect(html.match(/class="tf-linha-bot"/g)).toHaveLength(3);
-    expect(html).toContain('role="switch" aria-checked="true" aria-label="Por bot" data-act="vista-tarefas" data-id="por-estado"');
+    expect(html).toContain('role="switch" aria-checked="true" aria-labelledby="tf-vista-rotulo" data-act="vista-tarefas" data-id="por-estado"');
     expect(html).not.toContain("bot trabalhando ·");
   });
 

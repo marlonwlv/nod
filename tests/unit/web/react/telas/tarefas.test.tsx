@@ -91,7 +91,8 @@ describe("a tela Tarefas em React", () => {
     expect(container.querySelector(".tela-tarefas")?.getAttribute("data-vista")).toBe("por-estado");
     const sw = container.querySelector<HTMLElement>('.tf-vista [role="switch"]')!;
     expect(sw.getAttribute("aria-checked")).toBe("false");
-    expect(sw.getAttribute("aria-label")).toBe("Por bot");
+    expect(sw.getAttribute("aria-labelledby")).toBe("tf-vista-rotulo");
+    expect(container.querySelector("#tf-vista-rotulo")?.textContent).toBe("Agrupar por bot");
     fireEvent.click(sw);
     expect(acoes.vista).toHaveBeenLastCalledWith(false);
     fireEvent.click(container.querySelector(".tf-vista-rotulo")!);

@@ -19,8 +19,8 @@ export { trabalhosDaTela };
 
 /**
  * A tela Tarefas (ADR-187 §8, lote B, passo 5, definido em 2026-11-18; Paper 5a "Por bot (abre nesta)", 5b "Por estado"
- * e 4e "Na tela Tarefas: onde você clica"). O topo: "Tarefas", o switch "Por bot" colado no título (XUM, 02/12/2026: a
- * tela abre Por estado; antes era o segmentado "Por bot | Por estado" abrindo Por bot) e o
+ * e 4e "Na tela Tarefas: onde você clica"). O topo: "Tarefas" e, à direita, o switch "Agrupar por bot" (XUM, 02/12/2026:
+ * a tela abre Por estado; antes era o segmentado "Por bot | Por estado" colado no título, abrindo Por bot) e o
  * "+ Nova tarefa" à direita; embaixo, os chips Abertas N / Feitas / Todas e "Todos os bots ▾". Por bot: um cartão por
  * grupo (Precisa de você, Trabalhando, Esperando) com uma linha por bot, que abre as tarefas dele; "Livres: …" no fim.
  * Por estado: uma linha por tarefa (ícone, título e passo, o bot, a origem e o tempo). Clicar numa tarefa abre a tarefa em
@@ -65,11 +65,15 @@ export function botsDaNovaTarefa(estado: Pick<Estado, "frota" | "sessao">): Agen
 /**
  * XUM (02/12/2026, pedido do Marlon): a tela abre Por estado e "Por bot" é a alternativa, num switch do design system
  * (`switchLinha`, role=switch) no lugar do segmentado legado. O rótulo é um <label>: clicar no texto também alterna.
+ * Revisão do Gil: o rótulo é "Agrupar por bot" (só um lado: dois rótulos deixam ambíguo para onde o switch está) e o
+ * conjunto vai à direita, antes do "+ Nova tarefa", por ser uma opção de visualização e não parte do título.
  */
-export const ROTULO_DO_SWITCH_POR_BOT = "Por bot";
+export const ROTULO_DO_SWITCH_POR_BOT = "Agrupar por bot";
+/** O id do rótulo visível, que nomeia o switch (aria-labelledby; revisão do Gil, 02/12/2026). */
+export const ID_DO_ROTULO_POR_BOT = "tf-vista-rotulo";
 function vista(porBot: boolean): string {
-  const sw = switchLinha({ tipo: "switch", ligado: porBot, acao: "vista-tarefas", dados: { id: porBot ? "por-estado" : "por-bot" } }, ROTULO_DO_SWITCH_POR_BOT);
-  return `<label class="tf-vista"><span class="tf-vista-rotulo">${ROTULO_DO_SWITCH_POR_BOT}</span>${sw}</label>`;
+  const sw = switchLinha({ tipo: "switch", ligado: porBot, acao: "vista-tarefas", dados: { id: porBot ? "por-estado" : "por-bot" }, rotuladoPor: ID_DO_ROTULO_POR_BOT }, ROTULO_DO_SWITCH_POR_BOT);
+  return `<label class="tf-vista"><span class="tf-vista-rotulo" id="${ID_DO_ROTULO_POR_BOT}">${ROTULO_DO_SWITCH_POR_BOT}</span>${sw}</label>`;
 }
 
 /** A vista da tela: Por bot só com o switch ligado, o dono de cada bot no servidor e sem `filtro`; senão Por estado. */
@@ -143,7 +147,7 @@ export function htmlDoMenuDaNovaTarefa(bots: readonly Agente[]): string {
 
 function topo(estado: Estado, tela: TelaTarefas, porBot: boolean, abertas: number): string {
   const nova = botsDaNovaTarefa(estado).length ? '<button type="button" class="tf-nova" data-act="nova-tarefa" aria-haspopup="menu">+ Nova tarefa</button>' : "";
-  return `<header class="tf-cab"><h1>Tarefas</h1>${temDonos(estado) ? vista(porBot) : ""}<span class="tf-espaco"></span>${nova}</header>${filtros(estado, tela, abertas)}`;
+  return `<header class="tf-cab"><h1>Tarefas</h1><span class="tf-espaco"></span>${temDonos(estado) ? vista(porBot) : ""}${nova}</header>${filtros(estado, tela, abertas)}`;
 }
 
 /**

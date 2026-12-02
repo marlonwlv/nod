@@ -50,10 +50,10 @@ function estadoCom(extra: Partial<Estado> = {}, trabalhos: TrabalhoDto[] = TODOS
 const POR_BOT: TelaTarefas = { tipo: "trabalhos", porBot: true };
 
 describe("a vista padrão (XUM, 02/12/2026: Tarefas abre Por estado; Por bot é o switch)", () => {
-  it("sem escolha, abre Por estado, com o switch Por bot desligado (role=switch, aria-checked=false) que liga a Por bot", () => {
+  it("sem escolha, abre Por estado, com o switch Agrupar por bot desligado (role=switch, aria-checked=false, nomeado pelo rótulo) que liga a Por bot", () => {
     const html = renderTelaTarefas(estadoCom());
     expect(html).toContain('data-vista="por-estado"');
-    expect(html).toContain('<label class="tf-vista"><span class="tf-vista-rotulo">Por bot</span><button type="button" class="lc-switch" role="switch" aria-checked="false" aria-label="Por bot" data-act="vista-tarefas" data-id="por-bot"><span></span></button></label>');
+    expect(html).toContain('<label class="tf-vista"><span class="tf-vista-rotulo" id="tf-vista-rotulo">Agrupar por bot</span><button type="button" class="lc-switch" role="switch" aria-checked="false" aria-labelledby="tf-vista-rotulo" data-act="vista-tarefas" data-id="por-bot"><span></span></button></label>');
     expect(html).toContain('<h2 class="tf-rotulo">Precisa de você · 1</h2>');
     expect(html).not.toContain("tf-linha-bot");
   });
@@ -75,10 +75,10 @@ describe("a vista padrão (XUM, 02/12/2026: Tarefas abre Por estado; Por bot é 
 });
 
 describe("o topo (Paper 5a)", () => {
-  it("Tarefas, o switch Por bot colado no título, o espaço e o + Nova tarefa; os chips com o número só em Abertas", () => {
+  it("Tarefas, o espaço, o switch Agrupar por bot e o + Nova tarefa à direita; os chips com o número só em Abertas", () => {
     const html = renderTelaTarefas(estadoCom(), POR_BOT);
-    expect(html).toContain('<header class="tf-cab"><h1>Tarefas</h1><label class="tf-vista"><span class="tf-vista-rotulo">Por bot</span><button type="button" class="lc-switch" role="switch" aria-checked="true" aria-label="Por bot" data-act="vista-tarefas" data-id="por-estado"><span></span></button></label>');
-    expect(html).toContain('<span class="tf-espaco"></span><button type="button" class="tf-nova" data-act="nova-tarefa" aria-haspopup="menu">+ Nova tarefa</button></header>');
+    expect(html).toContain('<header class="tf-cab"><h1>Tarefas</h1><span class="tf-espaco"></span><label class="tf-vista"><span class="tf-vista-rotulo" id="tf-vista-rotulo">Agrupar por bot</span><button type="button" class="lc-switch" role="switch" aria-checked="true" aria-labelledby="tf-vista-rotulo" data-act="vista-tarefas" data-id="por-estado"><span></span></button></label><button type="button" class="tf-nova"');
+    expect(html).toContain('<button type="button" class="tf-nova" data-act="nova-tarefa" aria-haspopup="menu">+ Nova tarefa</button></header>');
     expect(html).toContain('data-act="mostrar-tarefas" data-id="abertas" aria-pressed="true">Abertas <span class="tf-chip-n">10</span></button>');
     expect(html).toContain('data-id="feitas" aria-pressed="false">Feitas</button>');
     expect(html).toContain('data-id="todas" aria-pressed="false">Todas</button><span class="tf-traco" aria-hidden="true"></span>');

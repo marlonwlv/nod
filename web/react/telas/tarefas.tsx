@@ -10,7 +10,7 @@ import { quemPediu } from "../../lib/dono.ts";
 import { agente } from "../../telas/trabalhos.ts";
 import {
   botsDaNovaTarefa, contasDoBot, esperasDaConversa, GRUPOS_DO_BOT, GRUPOS_DO_ESTADO, ICONE_DO_GRUPO, iconeDaTarefa, linhasDosBots, origemNaTela,
-  comArquivadas, htmlDasArquivadas, passoDaTarefa, plural, prontas, semBotQueSaiu, trabalhosDaTela, vistaPorBot, ROTULO_DO_SWITCH_POR_BOT, SETA_CIMA, SETA_DIREITA, SETA_MENU, TAREFAS_A_VISTA, tarefasDoBot, tempoDaTarefa, tempoDoBot, tituloDoBot, type LinhaDoBot, type TelaTarefas,
+  comArquivadas, htmlDasArquivadas, passoDaTarefa, plural, prontas, semBotQueSaiu, trabalhosDaTela, vistaPorBot, ID_DO_ROTULO_POR_BOT, ROTULO_DO_SWITCH_POR_BOT, SETA_CIMA, SETA_DIREITA, SETA_MENU, TAREFAS_A_VISTA, tarefasDoBot, tempoDaTarefa, tempoDoBot, tituloDoBot, type LinhaDoBot, type TelaTarefas,
 } from "../../telas/tela-tarefas.ts";
 import { useFocoQueNaoCai } from "../use-foco-que-nao-cai.ts";
 import { criarConversor, type ConversorDeHtml } from "../html/html-em-react.tsx";
@@ -61,14 +61,14 @@ export function TelaTarefas({ loja, acoes }: { loja: Loja<Estado>; acoes: AcoesD
     <section ref={raiz} className="tela-tarefas" aria-label="Tarefas" data-vista={porBot ? "por-bot" : "por-estado"}>
       <header className="tf-cab">
         <h1>Tarefas</h1>
+        <span className="tf-espaco" />
         {temDonos(estado) && (
-          // XUM (02/12/2026): a tela abre Por estado; "Por bot" é o switch do design system (o .lc-switch do switchLinha).
+          // XUM (02/12/2026): a tela abre Por estado; "Agrupar por bot" é o switch do design system (o .lc-switch do switchLinha).
           <label className="tf-vista">
-            <span className="tf-vista-rotulo">{ROTULO_DO_SWITCH_POR_BOT}</span>
-            <button type="button" className="lc-switch" role="switch" aria-checked={porBot} aria-label={ROTULO_DO_SWITCH_POR_BOT} onClick={() => acoes.vista(porBot)}><span /></button>
+            <span className="tf-vista-rotulo" id={ID_DO_ROTULO_POR_BOT}>{ROTULO_DO_SWITCH_POR_BOT}</span>
+            <button type="button" className="lc-switch" role="switch" aria-checked={porBot} aria-labelledby={ID_DO_ROTULO_POR_BOT} onClick={() => acoes.vista(porBot)}><span /></button>
           </label>
         )}
-        <span className="tf-espaco" />
         {botsDaNovaTarefa(estado).length > 0 && <button type="button" className="tf-nova" aria-haspopup="menu" onClick={(e) => acoes.novaTarefa(e.currentTarget)}>+ Nova tarefa</button>}
       </header>
       <div className="tf-filtros" role="group" aria-label="Filtrar tarefas">

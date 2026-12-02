@@ -598,10 +598,11 @@
 .tela-tarefas .tf-cab { display: flex; align-items: center; gap: 16px; }
 .tela-tarefas .tf-cab h1 { flex: none; margin: 0; font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
 .tela-tarefas .tf-espaco { flex: 1 1 0; }
-/* XUM (02/12/2026): a vista é o switch "Por bot" do design system (.lc-switch, web/configuracoes.css); desligado é a
-   Por estado, o padrão. O rótulo à esquerda (13/18, tinta 2) é o <label> do switch: clicar nele também alterna. */
-.tela-tarefas .tf-vista { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; line-height: 18px; color: var(--chat-tinta-2); white-space: nowrap; cursor: pointer; user-select: none; }
-.tela-tarefas .tf-vista:hover { color: var(--chat-tinta); }
+/* XUM (02/12/2026): a vista é o switch "Agrupar por bot" do design system (.lc-switch, web/configuracoes.css); desligado
+   é a Por estado, o padrão. Revisão do Gil: o rótulo (corpo 2, tinta 2) é o <label> do switch e o nomeia
+   (aria-labelledby); o conjunto fica à direita, depois do espaço, a 12 px do "+ Nova tarefa". */
+.tela-tarefas .tf-vista { flex: none; display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink-2); white-space: nowrap; cursor: pointer; user-select: none; }
+.tela-tarefas .tf-vista + .tf-nova { margin-left: -4px; }
 /* O reset dos botões da tela (background: none) apagava o trilho do switch desligado: o switch volta a ser o do DS. */
 .tela-tarefas .tf-vista .lc-switch { background: var(--line-strong); border-radius: var(--raio-10); }
 .tela-tarefas .tf-vista .lc-switch[aria-checked="true"] { background: var(--action); }
@@ -677,6 +678,7 @@
 @media (max-width: 760px) {
   .tela-tarefas { padding: 20px 16px 24px; }
   .tela-tarefas .tf-cab { gap: 12px; }
+  .tela-tarefas .tf-vista + .tf-nova { margin-left: 0; }
   .tela-tarefas .tf-contas, .tela-tarefas .tf-origem { display: none; }
   .tela-tarefas .tf-nome { width: auto; max-width: 30%; }
   .tela-tarefas .tf-quem { width: auto; max-width: 30%; }
