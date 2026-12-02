@@ -295,13 +295,25 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
       // Loopback inválido (porta privilegiada, desafio fora do formato): 400 sem efeito.
       expect((await srv.chamar(s, "POST", `/slack/bots/${agenteId}/levar`, { app: { porta: 80, estado: "estado-do-loopback-0001" } }, { "x-nod-app-desafio": parDeTroca().desafio })).status).toBe(400);
       expect((await srv.chamar(s, "POST", `/slack/bots/${agenteId}/levar`, { app: { porta: 51234, estado: "estado-do-loopback-0001" } }, { "x-nod-app-desafio": "curto" })).status).toBe(400);
-      // Flag desligada: a troca não instala.
+    });
+  });
+
+  it("aceite (flag): com canal.slack desligada, um código válido com a prova certa não instala; religada, o mesmo código instala", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const par = parDeTroca();
+      const l = await levarPeloApp(trx, par.desafio);
+      const volta = new URL((await retorno(`code=abc&state=${encodeURIComponent(l.state)}`)).headers.get("location") ?? "");
+      const codigo = volta.searchParams.get("codigo") ?? "";
+      expect(codigo).toMatch(/^sa_/);
       ligado = false;
       try {
-        expect((await trocar({ codigo: `sa_${Buffer.from(JSON.stringify({ t: MARLON.tenantId, p: MARLON.pessoaId })).toString("base64url")}.${"x".repeat(43)}`, prova: parDeTroca().prova })).status).toBe(403);
+        expect((await trocar({ codigo, prova: par.prova })).status).toBe(403);
       } finally {
         ligado = true;
       }
+      expect(await criarRepos(trx, MARLON).slack.appVivoDoAgente(l.agenteId)).toMatchObject({ estado: "aguardando_instalacao" });
+      // A recusa pela flag vem antes do banco: o código não foi gasto (prova de que foi a flag, e não o código, que barrou).
+      expect((await trocar({ codigo, prova: par.prova })).status).toBe(200);
     });
   });
 });
