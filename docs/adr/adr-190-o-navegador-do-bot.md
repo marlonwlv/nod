@@ -298,3 +298,20 @@ na decisão 4:
 - A classificação pelo rótulo erra um ponto sem volta em produção, deixando passar um pagamento ou envio: a classe
   passa a ser decidida também pelo formulário (método e destino da requisição) antes do clique.
 - A pessoa reclama de perguntas demais em pagamento repetido: o teto de antemão (A2) vira padrão por site.
+
+### Emenda de 2026-12-02 — pixels e coordenadas na ajuda (XUM-29)
+
+Medido com agent-browser 0.43.0 e Chrome real, pelo relay da máquina (o mesmo caminho do app, executado no Linux):
+`set viewport 800 1000` resulta em `innerWidth=800`, `innerHeight=1000`, mas `status.viewport*` e
+`frame.metadata.device*` continuam em 1280×720. O JPEG chega em 576×720. No painel, o clique sobre
+"Recarregar QR" erra o botão porque a imagem e as coordenadas têm proporções diferentes.
+
+O tamanho confirmado pelo motor prevalece sobre o status do stream até o próximo boot. Os quadros enviados à web
+levam esse viewport CSS para o cálculo do clique. O daemon recebe limites de stream 1440×2400 (os tetos do viewport
+do nod), qualidade JPEG 95 no stream e no print. Na mesma prova, o JPEG passou a 800×1000, o QR de teste foi
+decodificado e o clique renovou o código. Isso não comprova um login real nem a execução do binário no macOS.
+A mudança de resolução exige o motor/app atualizado e um daemon novo; coordenadas e interface são do servidor/web.
+
+Com ajuda e controle entregue, a pílula diz "Você está no controle" e oferece "Já resolvi · devolver". Se ainda está
+em `precisa_de_voce`, oferece Assumir e o primeiro toque assume antes de repassar o clique. Aprovação e login mantêm
+suas decisões próprias. Não há rota nem ação nova: assumir, recarregar e devolver usam as ações já registradas.

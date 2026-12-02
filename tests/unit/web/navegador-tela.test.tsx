@@ -167,6 +167,20 @@ describe("a vista do navegador (D1–D4)", () => {
     await vi.waitFor(() => expect(ops).toEqual(["resolver"]));
   });
 
+  it("ajuda ainda sem controle: oferece assumir e o toque renova o QR na página", async () => {
+    const { v, ops } = montar(resposta({ controle: "precisa_de_voce", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "Escaneie o QR", codigo: false } }));
+    expect(v.el.querySelector('[data-nv="assumir"]')).not.toBeNull();
+    sockets[0]!.chega({ t: "quadro", seq: 1, jpeg: "QUJD", w: 800, h: 1000 });
+    palcoEm(v.el, 400, 500).dispatchEvent(ponteiro("pointerdown", 200, 175));
+    await vi.waitFor(() => expect(sockets[0]!.enviados).toHaveLength(2));
+    expect(ops).toEqual(["assumir"]);
+    expect(sockets[0]!.enviados).toEqual([
+      { t: "mouse", evento: "mousePressed", x: 400, y: 350, botao: "left", cliques: 1, modificadores: 0 },
+      { t: "mouse", evento: "mouseReleased", x: 400, y: 350, botao: "left", cliques: 1, modificadores: 0 },
+    ]);
+    v.destruir();
+  });
+
   it("a aprovação no ponto sem volta (A1) responde pela mesma decisão; o botão do site em azul", async () => {
     const decidir = vi.fn(async () => undefined);
     const { v } = montar(resposta({ controle: "precisa_de_voce", pedido: { tipo: "aprovacao", decisaoId: "d9", pergunta: "Pagar R$ 3.780 na TAP?", botao: "pagar", classe: "pagar", touchId: true, avisoTouchId: null, caixa: { x: 100, y: 100, w: 200, h: 40 }, lembrar: null } }), { decidir });
@@ -252,12 +266,12 @@ describe("a vista do navegador (D1–D4)", () => {
 
   it("achado 10: o pedido de ajuda vira a faixa só com o motivo; a ação é a da pílula", () => {
     // O pedido de ajuda já entrega o navegador (2026-11-21): controle "pessoa", a faixa com o motivo e a pílula
-    // "Precisa de você · Já resolvi", sem "Assumir".
+    // "Você está no controle · Já resolvi", sem "Assumir".
     const { v } = montar(resposta({ controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "O site quer provar que é uma pessoa (CAPTCHA)", codigo: false } }));
     const faixa = v.el.querySelector(".nv-aviso-site")!;
     expect(faixa.textContent).toContain("O site quer provar que é uma pessoa (CAPTCHA)");
     expect(faixa.querySelector("button")).toBeNull();
-    expect(v.el.querySelector(".nv-pilula")?.textContent).toContain("Precisa de você");
+    expect(v.el.querySelector(".nv-pilula")?.textContent).toContain("Você está no controle");
     expect(v.el.querySelector(".nv-pilula")?.textContent).toContain("Já resolvi");
     expect(v.el.querySelector(".nv-pilula")?.textContent).not.toContain("Assumir o controle");
   });

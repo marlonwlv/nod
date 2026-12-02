@@ -324,6 +324,16 @@ describe("ler → agir por referência", () => {
     expect(await n.operar(MARLON, A, "devolver")).toMatchObject({ controle: "bot", estado: "ao_vivo" });
   });
 
+  it("o status antigo do stream não desfaz o viewport que o motor já aplicou", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    n.tamanho(MARLON, A, { w: 500, h: 625 });
+    await n.esperarTamanho(A);
+    n.doStream(MARLON, A, { viewport: { w: 1280, h: 720 } });
+    expect(n.vista(MARLON, A)?.viewport).toEqual({ w: 800, h: 1000 });
+    expect(await n.quadroAgora(MARLON, A)).toMatchObject({ w: 800, h: 1000 });
+  });
+
   it("sem Chrome vivo, o tamanho pedido espera e vale quando ele liga", async () => {
     const n = criar();
     n.tamanho(MARLON, A, { w: 560, h: 700 });

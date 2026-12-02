@@ -85,9 +85,9 @@ export const MS_DICA_ASSUMIR = 2_000;
 export function estadoDaPilula(v: Pick<VistaNavegador, "controle" | "pedido">, assumindoDesde: number | null, agora: number): EstadoPilula {
   if (v.pedido?.tipo === "aprovacao") return "aprovacao";
   if (v.pedido?.tipo === "login") return "login";
-  // definido em 2026-11-21: o pedido de ajuda já entrega o navegador (controle "pessoa"), mas a pílula segue dizendo que a
-  // Ada espera — "Precisa de você · Já resolvi", como o login ("espera você entrar · Pronto, pode seguir").
-  if (v.pedido?.tipo === "ajuda") return "precisa";
+  // definido em 2026-12-02: ajuda com controle entregue diz explicitamente que a pessoa pode mexer.
+  // Se o controle ainda não chegou, mantém o pedido e oferece Assumir; o pedido nunca é resolvido ao assumir.
+  if (v.pedido?.tipo === "ajuda" && v.controle !== "pessoa") return "precisa";
   if (v.controle === "pessoa") return "controle";
   if (assumindoDesde !== null && agora - assumindoDesde >= MS_ASSUMINDO_VISIVEL) return "assumindo";
   if (v.controle === "soltando") return "assumindo";
@@ -162,13 +162,13 @@ export function htmlPilula(nome: string, estado: EstadoPilula, pedido: PedidoDaV
   switch (estado) {
     case "controle":
       // 2026-11-22: parado há 4 min, o controle está para voltar sozinho (DEVOLVE_SOZINHO_MS no servidor).
-      corpo = `<span class="ctc-estado"${devolveEm ? ' role="status"' : ""}>${CURSOR_NA_JANELA}<span>${devolveEm ? `Volta ${esc(aoNome(nome))} em 1 min` : "Você está no controle"}</span></span><button type="button" class="ctc-bt ctc-parar nv-devolver" data-nv="devolver" aria-keyshortcuts="${ariaTecla("Meta+Shift+A")}" title="${quem} espera · ${tecla("⌘⇧A")} devolve">Devolver ${esc(aoNome(nome))}</button>`;
+      corpo = `<span class="ctc-estado"${devolveEm ? ' role="status"' : ""}>${CURSOR_NA_JANELA}<span>${devolveEm ? `Volta ${esc(aoNome(nome))} em 1 min` : "Você está no controle"}</span></span><button type="button" class="ctc-bt ctc-parar nv-devolver" data-nv="devolver" aria-keyshortcuts="${ariaTecla("Meta+Shift+A")}" title="${quem} espera · ${tecla("⌘⇧A")} devolve">${pedido?.tipo === "ajuda" ? "Já resolvi · devolver" : "Devolver"} ${esc(aoNome(nome))}</button>`;
       break;
     case "assumindo":
       corpo = `<span class="ctc-estado" role="status">${GIRO}<span>Assumindo…</span><span class="sr-only"> ${quem} está terminando um clique…</span></span>${assumir(true)}`;
       break;
     case "precisa":
-      corpo = `<span class="ctc-estado nv-precisa-txt"><i class="ctc-ponto nv-ponto-precisa" aria-hidden="true"></i><span>Precisa de você</span></span><span class="ctc-acoes"><button type="button" class="ctc-bt ctc-parar" data-nv="resolver">Já resolvi</button>${pedido?.tipo === "ajuda" ? "" : assumir()}</span>`;
+      corpo = `<span class="ctc-estado nv-precisa-txt"><i class="ctc-ponto nv-ponto-precisa" aria-hidden="true"></i><span>Precisa de você</span></span><span class="ctc-acoes"><button type="button" class="ctc-bt ctc-parar" data-nv="resolver">Já resolvi</button>${assumir()}</span>`;
       break;
     case "login":
       corpo = `<span class="ctc-estado nv-precisa-txt"><span>${quem} espera você entrar</span></span><button type="button" class="ctc-bt nv-pronto" data-nv="resolver">Pronto, pode seguir</button>`;

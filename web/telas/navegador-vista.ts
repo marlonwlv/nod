@@ -237,7 +237,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     el.dataset.estado = e;
     const pilula: EstadoPilula | null = v ? estadoDaPilula(v, assumindoDesde, agora()) : null;
     // D3, 8 e 9: a moldura preta de 2 px no controle, azul em "precisa de você" (login e aprovação contam).
-    moldura.dataset.controle = !v ? "" : v.controle === "pessoa" && !v.pedido ? "pessoa" : (v.controle === "precisa_de_voce" || v.pedido) ? "precisa" : "bot";
+    moldura.dataset.controle = !v ? "" : v.controle === "pessoa" && (!v.pedido || v.pedido.tipo === "ajuda") ? "pessoa" : (v.controle === "precisa_de_voce" || v.pedido) ? "precisa" : "bot";
     // A legenda do passo sai da vista (D1d): só na aba, na linha acima da vista.
     legenda.textContent = host === "aba" ? legendaDoPasso(nome, v, "aba") : "";
     legenda.hidden = host !== "aba";
@@ -502,7 +502,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     const v = vista();
     if (!v || v.controle === "pessoa") return false;
     if (v.pedido?.tipo === "login") return v.pedido.etapa !== "confirme_no_mac" && !!o.entrarEuMesmo;
-    return v.controle === "precisa_de_voce" && !v.pedido;
+    return v.controle === "precisa_de_voce" && (!v.pedido || v.pedido.tipo === "ajuda");
   }
 
   let assumindoPeloToque = false;

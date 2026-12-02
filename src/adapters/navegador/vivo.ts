@@ -172,7 +172,9 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     if (!m) return;
     if (m.type === "frame") {
       const q = lerQuadroDoStream(m);
-      if (q) quadro(bot, q);
+      // deviceWidth/Height são o screen do Chrome, não o viewport emulado (800×1000 chega como
+      // 1280×720 no 0.43.0, medido em 2026-12-02). As coordenadas da entrada seguem a página.
+      if (q) quadro(bot, { jpeg: q.jpeg, ...o.portao.vistaDe(bot.escopo, bot.agenteId).viewport });
     } else if (m.type === "tabs") {
       const abas = lerAbasDoStream(m);
       if (abas) o.portao.doStream(bot.escopo, bot.agenteId, { abas });
