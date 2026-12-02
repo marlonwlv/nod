@@ -30,6 +30,16 @@ describe("urlDoSlackApp: só abre o consentimento do Slack voltando ao servidor 
     ["parâmetro repetido (dois redirect_uri, sem scope)", consentimento().replace(/scope=[^&]+/, `redirect_uri=${encodeURIComponent("https://evil.io/x")}`)],
     ["http", consentimento().replace("https://", "http://")],
     ["não é texto", 42],
+    // QA do PR (mutantes): cada conferência de urlDoSlackApp tem a sua linha.
+    ["parâmetro repetido com o certo primeiro (o Slack poderia ler o segundo)", (() => {
+      const u = new URL("https://slack.com/oauth/v2/authorize");
+      u.search = new URLSearchParams([["client_id", "123.456"], ["redirect_uri", `${SERVIDOR}/api/slack/instalar/retorno`], ["redirect_uri", "https://evil.io/x"], ["state", "corpo.assinatura"]]).toString();
+      return u.toString();
+    })()],
+    ["outro caminho no slack.com", consentimento().replace("/oauth/v2/authorize", "/oauth/authorize")],
+    ["volta com consulta", consentimento({ volta: `${SERVIDOR}/api/slack/instalar/retorno?para=evil` })],
+    ["usuário no link", consentimento().replace("https://slack.com", "https://x@slack.com")],
+    ["fragmento no link", `${consentimento()}#x`],
   ])("recusa %s", (_n, url) => {
     expect(urlDoSlackApp(SERVIDOR, url)).toBeNull();
   });
