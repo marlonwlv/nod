@@ -153,6 +153,9 @@ describe("deploy.sh azul/verde (NOD-218)", () => {
     const envNova = await ler(`nod-${nova}.env`);
     expect(envNova).toMatch(/^NOD_MODO=compartilhado$/m);
     expect(envNova).toMatch(/^NOD_DRENAGEM_MAX_MS=600000$/m);
+    // ADR-170 (ADA-318): as flags remotas vêm do arquivo persistente do estado, que nasce vazio e legível pela cor.
+    expect(envNova).toMatch(/^NOD_FLAGS_ARQUIVO=\/data\/estado\/flags\.json$/m);
+    expect(await ler("estado/flags.json")).toBe("[]\n");
 
     // Ordem: pull e migração antes do up; up antes da troca; a velha só para depois da confirmação, e as órfãs depois.
     const log = await chamadas();
@@ -177,6 +180,16 @@ describe("deploy.sh azul/verde (NOD-218)", () => {
     const curl = (await ler("curl.log")).split("\n").filter((l) => l.includes("/api/saude/lb"));
     expect(curl).toHaveLength(3);
     expect(curl[0]).toContain("--resolve teste.local:443:127.0.0.1 https://teste.local/api/saude/lb");
+  });
+
+  it("ADR-170 (ADA-318): o arquivo de flags que já existe atravessa o deploy sem mudar", async () => {
+    await noAr("azul");
+    await mkdir(join(dir, "estado"), { recursive: true });
+    const regras = '[{"flag":"canal.slack","valor":true,"pessoas":["pessoa-de-teste"]}]\n';
+    await writeFile(join(dir, "estado/flags.json"), regras);
+    const r = deploy();
+    expect(r.status).toBe(0);
+    expect(await ler("estado/flags.json")).toBe(regras);
   });
 
   it("o aviso do total falha (PR 6): o deploy segue, diz no log e a velha drena", async () => {
