@@ -216,8 +216,13 @@ describe("o comando reescrito num shell de verdade, com o script do hook (ADR-09
       const vezes = await Promise.all(nomes.map(async (n) => JSON.parse(await readFile(join(dir, "com-a-vez", n), "utf8").catch(() => "{}")) as { usadoMb?: number }));
       return vezes.some((v) => (v.usadoMb ?? 0) > 250) ? true : null;
     };
-    await ate(usadoMb, 40_000);
-    await writeFile(sinal, "");
+    // O sinal sai também quando a espera estoura: senão o node de 300 MB fica órfão esperando para sempre (o timeout do
+    // execFile mata só o bash, e o afterEach apaga a pasta onde o sinal nasceria).
+    try {
+      await ate(usadoMb, 40_000);
+    } finally {
+      await writeFile(sinal, "");
+    }
     const r = await rodando;
     expect(r.stdout).toContain("alocou");
     expect(r.stdout).toContain("status=7 pasta=sub x=42");
