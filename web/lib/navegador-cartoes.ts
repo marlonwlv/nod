@@ -125,7 +125,8 @@ export function htmlCartaoLogin(p: PedidoLogin, o: { nome: string; agenteId: str
   const motivo = semWww(p.motivo.trim().replace(/\.$/u, ""));
   const sub = [motivo ? frase(motivo) : "", host].filter(Boolean).join(" · ");
   const dados = `data-agente="${esc(o.agenteId)}" data-decisao="${esc(p.decisaoId)}"`;
-  const cab = `${cabecalho()}<p class="cc-titulo">${esc(titulo)}</p>${sub ? `<p class="cc-texto">${esc(sub)}</p>` : ""}`;
+  const fechar = `<button type="button" class="cc-x" data-act="dispensar" data-id="${esc(p.decisaoId)}" aria-label="Cancelar pedido de login" title="Cancelar pedido de login">${ICONE_X}</button>`;
+  const cab = `${cabecalho(fechar)}<p class="cc-titulo">${esc(titulo)}</p>${sub ? `<p class="cc-texto">${esc(sub)}</p>` : ""}`;
   const erro = p.erro ? `<p class="nvc-erro" role="alert">${esc(p.erro)}</p>` : "";
   if (p.etapa === "confirme_no_mac") {
     const com = o.fonte ? ` · entrando com ${NOME_DA_FONTE[o.fonte]}` : "";

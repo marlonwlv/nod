@@ -39,7 +39,7 @@ export type PedidoDispensado = { decisaoId: string; tipo: TipoDecisao; mensagemI
  * gravar a mensagem da pessoa e ANTES do turno novo: `criado_em` é clock_timestamp(), então a linha entra no "desde a sua
  * última vez" (sessão retomada) ou no histórico do turno que a mensagem cria.
  */
-export async function dispensarAoSeguirConversando(deps: Pick<Deps, "repos" | "escopo" | "agora" | "tx" | "aposCommit">, input: { conversaId: string; antesDe: number }): Promise<{ dispensados: PedidoDispensado[]; events: RuntimeEvent[] }> {
+export async function dispensarAoSeguirConversando(deps: Pick<Deps, "repos" | "escopo" | "agora" | "tx" | "aposCommit">, input: { conversaId: string; antesDe: number; trabalhoId?: string }): Promise<{ dispensados: PedidoDispensado[]; events: RuntimeEvent[] }> {
   const agora = deps.agora();
   const pessoa = deps.escopo.pessoaId;
   const [abertas, propostas, vivos] = await Promise.all([
@@ -49,9 +49,18 @@ export async function dispensarAoSeguirConversando(deps: Pick<Deps, "repos" | "e
   ]);
   const turnosVivos = new Set(vivos.map((t) => t.id));
   const doTurnoVivo = (turnoId: string | null | undefined) => !!turnoId && turnosVivos.has(turnoId);
-  const candidatas = abertas.filter((d) => DISPENSADOS.has(d.tipo) && d.ownerId === pessoa && d.decisorId === pessoa && d.tarefaId === undefined
-    && (d.estado === "pendente" || d.estado === "reaberta") && Date.parse(d.criadoEm) <= input.antesDe && !doTurnoVivo(d.turnoId));
-  const { ajudas, doNavegador } = await ajudasDoComputador(deps, candidatas);
+  const elegiveis = abertas.filter((d) => DISPENSADOS.has(d.tipo) && d.ownerId === pessoa && d.decisorId === pessoa && d.tarefaId === undefined
+    && (d.estado === "pendente" || d.estado === "reaberta") && Date.parse(d.criadoEm) <= input.antesDe );
+  const { ajudas, doNavegador } = await ajudasDoComputador(deps, elegiveis);
+  const candidatas: Decisao[] = [];
+  for (const d of elegiveis) {
+    const turno = d.turnoId ? await deps.repos.turnos.buscar(d.turnoId) : null;
+    if ((turno?.trabalhoId ?? null) !== (input.trabalhoId ?? null)) continue;
+    if (input.trabalhoId && !doNavegador.has(d.id)) continue;
+    // O login espera um gesto na tela; a mensagem nova não é a resposta desse gesto, mesmo com o turno vivo.
+    if (doTurnoVivo(d.turnoId) && !doNavegador.has(d.id)) continue;
+    candidatas.push(d);
+  }
   const events: RuntimeEvent[] = [];
   const dispensados: PedidoDispensado[] = [];
   const feitas = new Set<string>();
@@ -77,12 +86,11 @@ export async function dispensarAoSeguirConversando(deps: Pick<Deps, "repos" | "e
     dispensados.push({ decisaoId: decisao.id, tipo: decisao.tipo, mensagemId: recibo.mensagemId });
   }
   // O navegador do bot guarda o pedido na vista (memória do portão): depois do commit, ela solta o pedido e o controle.
-  const doNavegadorFeitos = [...feitas].filter((id) => doNavegador.has(id));
-  if (doNavegadorFeitos.length) deps.aposCommit?.({ tipo: "pedidos_dispensados", decisaoIds: doNavegadorFeitos });
+
 
   // O card de conexão ("Conectar o Google Drive para a Frida") é só a proposta: sem decisão, sai recusado.
   for (const p of propostas) {
-    if (feitas.has(p.id) || p.payload.kind !== "acesso" || p.payload.conectar !== true || p.criadoEm > input.antesDe || doTurnoVivo(p.payload.turnoId)) continue;
+    if (input.trabalhoId || feitas.has(p.id) || p.payload.kind !== "acesso" || p.payload.conectar !== true || p.criadoEm > input.antesDe || doTurnoVivo(p.payload.turnoId)) continue;
     if (!(await deps.repos.propostas.travarSeLivre(p.id))) continue;
     const recusada = await deps.repos.propostas.decidir(p.id, "recusada");
     if (!recusada) continue;
