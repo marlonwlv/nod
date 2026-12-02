@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ACESSO_PADRAO, decidirAcesso, type RegrasDeAcesso } from "../../../src/domain/slack/acesso.ts";
 import { ESTADOS_SLACK, podePassar, recebeEventos, textoDoEstado } from "../../../src/domain/slack/estado-instalacao.ts";
-import { ESCOPOS_MINIMOS, EVENTOS_DO_BOT, escoposDoApp, montarManifesto } from "../../../src/domain/slack/manifesto.ts";
+import { ehAgente, ESCOPOS_MINIMOS, EVENTOS_DO_BOT, escoposDoApp, escoposQueFaltam, manifestoComAgente, montarManifesto, PROMPTS_SUGERIDOS } from "../../../src/domain/slack/manifesto.ts";
 import { dividirEmPartes, paraMrkdwn } from "../../../src/domain/slack/mrkdwn.ts";
 import { slackDisponivel, TEXTO_SLACK_SO_COMPARTILHADO } from "../../../src/domain/slack/onde-roda.ts";
 import { avisoDoPerfilSlack, PERFIL_TURNO_SLACK, recursoLiberadoNoSlack } from "../../../src/domain/slack/perfil-do-turno.ts";
-import { limparMencao, rotearEvento, type EventoSlack } from "../../../src/domain/slack/rotear-evento.ts";
+import { fioDoPainel, limparMencao, rotearEvento, type EventoSlack } from "../../../src/domain/slack/rotear-evento.ts";
 import { avaliarFlags } from "../../../src/domain/flags-remotas.ts";
 import { conteudoDeFora, linhaDaConversa, regrasDoCanalSlack } from "../../../src/domain/slack/entrada-do-turno.ts";
 
@@ -52,6 +52,42 @@ describe("ADR-200 · manifesto", () => {
     expect(longo.display_information.background_color).toBe("#2f2f33");
     const cor = montarManifesto({ ...base, cor: "#AA00FF" }) as { display_information: { background_color: string } };
     expect(cor.display_information.background_color).toBe("#aa00ff");
+  });
+
+  it("ADA-338: declara o app como agente de IA (assistant_view, assistant:write e os eventos do painel)", () => {
+    const m = montarManifesto({ ...base, descricao: "Cuida do produto" }) as { features: { assistant_view: { assistant_description: string; suggested_prompts: unknown[] } }; oauth_config: { scopes: { bot: string[] } }; settings: { event_subscriptions: { bot_events: string[] } } };
+    expect(m.features.assistant_view.assistant_description).toBe("Cuida do produto");
+    expect(m.features.assistant_view.suggested_prompts).toHaveLength(PROMPTS_SUGERIDOS.length);
+    expect(PROMPTS_SUGERIDOS.every((p) => p.title.length <= 40)).toBe(true);
+    expect(m.oauth_config.scopes.bot).toContain("assistant:write");
+    expect(m.settings.event_subscriptions.bot_events).toEqual(expect.arrayContaining(["assistant_thread_started", "assistant_thread_context_changed"]));
+  });
+
+  it("ADA-338: o manifesto antigo ganha o agente sem perder o endereço de eventos, o nome nem escopos que já tinha", () => {
+    const antigo = { display_information: { name: "Elis", description: "Bot do produto" }, features: { bot_user: { display_name: "Elis" } }, oauth_config: { redirect_urls: ["r"], scopes: { bot: ["chat:write", "extra:read"] } }, settings: { event_subscriptions: { request_url: "https://nod/api/slack/eventos/sk_x", bot_events: ["app_mention"] } } };
+    const m = manifestoComAgente(antigo) as typeof antigo & { features: { assistant_view: { assistant_description: string } } };
+    expect(m.settings.event_subscriptions.request_url).toBe("https://nod/api/slack/eventos/sk_x");
+    expect(m.display_information.name).toBe("Elis");
+    expect(m.features.bot_user.display_name).toBe("Elis");
+    expect(m.features.assistant_view.assistant_description).toBe("Bot do produto");
+    expect(m.oauth_config.scopes.bot).toEqual(expect.arrayContaining(["extra:read", ...ESCOPOS_MINIMOS]));
+    expect(new Set(m.oauth_config.scopes.bot).size).toBe(m.oauth_config.scopes.bot.length);
+    expect(m.settings.event_subscriptions.bot_events).toEqual(expect.arrayContaining([...EVENTOS_DO_BOT]));
+  });
+
+  it("ADA-338: escopos que faltam (o convite) e ehAgente", () => {
+    expect(escoposQueFaltam(escoposDoApp())).toEqual([]);
+    expect(escoposQueFaltam(["chat:write"])).toContain("assistant:write");
+    expect(ehAgente(["assistant:write"])).toBe(true);
+    expect(ehAgente(["chat:write"])).toBe(false);
+  });
+
+  it("ADA-338: o fio do painel só com ids no formato do Slack", () => {
+    const ev = (a: Record<string, unknown>): EventoSlack => ({ type: "assistant_thread_started", assistant_thread: a });
+    expect(fioDoPainel(ev({ user_id: "U1", channel_id: "D1", thread_ts: "1700000000.000100" }))).toEqual({ quem: "U1", canal: "D1", threadTs: "1700000000.000100" });
+    expect(fioDoPainel(ev({ user_id: "U1", channel_id: "<script>", thread_ts: "1700000000.000100" }))).toBeNull();
+    expect(fioDoPainel(ev({ user_id: "U1", channel_id: "D1" }))).toBeNull();
+    expect(fioDoPainel({ type: "assistant_thread_started" })).toBeNull();
   });
 
   it("FOTO_POR_MENSAGEM liga o chat:write.customize", () => {

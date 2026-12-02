@@ -44,6 +44,35 @@ foto próprios.
 9. **Tudo atrás da flag `canal.slack`**, desligada por padrão.
 10. **O Teams fica fora.** O código separa o que é do canal para o Teams entrar depois como outro adapter.
 
+### Agente de IA do Slack (ADA-338, 2026-12-02)
+
+11. **O app se declara agente de IA**: o manifesto liga `features.assistant_view` (descrição e prompts sugeridos), o
+    escopo `assistant:write` e os eventos `assistant_thread_started` e `assistant_thread_context_changed`. Assim o bot
+    aparece em *Agentes e ferramentas › Todos os agentes* e abre no painel lateral. A mensagem do painel chega como
+    `message.im` com `thread_ts`: segue o caminho da DM com thread (decisão 4), sem rota nova.
+12. **O painel**: `assistant_thread_started` recebe os prompts sugeridos (`assistant.threads.setSuggestedPrompts`) e o
+    turno mostra "está pensando…" (`setStatus`, que some quando a resposta chega). Os dois só no app que tem
+    `assistant:write`, e falha deles só vai ao log. `context_changed` é aceito e por ora não muda nada.
+13. **Apps já instalados viram convite, nunca bloqueio**: a vista calcula `precisaAtualizar` (faltam escopos). "Atualizar
+    no Slack" (`slack.atualizar_app`) exporta o manifesto atual (`apps.manifest.export`), soma o agente sem tocar no
+    endereço de eventos (o token `sk_` só existe no Slack e como hash aqui) e devolve o link de reinstalação. Até a
+    pessoa reinstalar, DM, menção e thread seguem como antes. Reinstalar passa `conectado → conectado`, só no mesmo
+    workspace.
+
+### OAuth no app do Mac e do Windows (ADA-338, 2026-12-02)
+
+14. **Loopback + troca com prova, o desenho do Google no app (ADR-157 §3).** O consentimento abre no navegador do sistema,
+    que não tem o cookie do app; o anti-CSRF por cookie continua valendo na web e **não** foi afrouxado. Pelo app, o
+    processo principal abre `127.0.0.1:<porta>` com um estado aleatório; a página pede o link com `{app: {porta, estado}}`
+    e o desafio (SHA-256) do segredo de troca no `x-nod-app-desafio`; o state assinado leva os três. Na volta, o servidor
+    **não instala nada**: guarda o `code` do Slack cifrado (AES-256-GCM com chave derivada do client secret do app) atrás
+    de um código nosso de uso único (60 s) e redireciona só ao loopback (a porta vem do state assinado, nunca da URL).
+    O processo principal troca o código em `POST /api/slack/instalar/trocar` (sem Origin) com a PROVA; só então o
+    servidor troca o `code` no Slack e instala. Prova errada queima o código: um link com o state de outra pessoa não
+    instala nada em lugar nenhum.
+15. **State de uso único** (0191, `slack_oauth_estados`), na web e no app: o nonce vai ao banco e o retorno o consome.
+    Um state reaproveitado (o voltar do navegador, um link repetido) é recusado mesmo dentro dos 10 min.
+
 ### Pontos que são do Marlon (isolados para trocar sem retrabalho)
 
 - **D2 — só no modo compartilhado** (`src/domain/slack/onde-roda.ts`). A recusa `slack_so_compartilhado` diz o que fazer.
@@ -64,6 +93,11 @@ foto próprios.
   mas o bot não aparece como membro próprio no Slack (não dá para @mencionar cada bot), contra a decisão do Marlon.
 - **Socket Mode.** Funcionaria sem endereço público (inclusive no Mac), mas o token `xapp-` não sai por API: cada bot
   pediria um passo manual na tela do Slack.
+- **OAuth no app por uma janela do próprio app (webview)** (ADA-338): o login do Slack e o SSO do Google não funcionam
+  bem em webview embutida (o Google bloqueia), e a pessoa teria de entrar no Slack de novo dentro do app.
+- **OAuth no app por deep link `nod://`** (ADA-338): o esquema não está registrado no Windows (só no Mac), e qualquer
+  página pode disparar um `nod://`; o loopback já existe e vale igual nos dois.
+- **Afrouxar o cookie (`SameSite=None`) ou dispensar o nonce** (ADA-338): abriria o OAuth CSRF que o cookie fecha.
 - **Reaproveitar o conector Slack do Composio.** Ele é por pessoa e só de saída; não recebe eventos nem tem identidade de
   bot.
 
@@ -73,4 +107,6 @@ foto próprios.
   por mensagem.
 - Se o perfil restrito do turno (D8) deixar o bot inútil no canal, abrir os conectores por escolha explícita do dono
   (Épico 3) em vez de liberar tudo.
+- Se o loopback do app falhar em mais de 5% das tentativas de "Levar ao Slack" (firewall, antivírus no Windows), trocar
+  só no Windows para uma janela do app com a sessão dele.
 - Retirar = desligar `canal.slack`. As tabelas ficam (migração só adiciona).
