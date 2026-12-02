@@ -1,10 +1,11 @@
 import type { IncomingMessage } from "node:http";
 import type { ModoSessaoDto } from "../../contracts/api.ts";
+import { CABECALHO_ABERTURA } from "../../contracts/sessao-abertura.ts";
 import { ErroDeDominio } from "../../domain/erro.ts";
 import type { Escopo } from "../../shared/types.ts";
 import type { Rota } from "./roteador.ts";
 import { rotasGoogle, type ConfigGoogle } from "./sessao-google.ts";
-import { cabecalhoApagarSessao, cabecalhoCookieSessao, COOKIE_SESSAO, lerSessaoDoCookie } from "./sessao-cookie.ts";
+import { cabecalhoApagarSessao, cabecalhoCookieSessao, COOKIE_SESSAO, lerSessaoDoCookie, PERMANENCIA_SESSAO_S } from "./sessao-cookie.ts";
 import type { GuardaSessao } from "./sessao-revogavel.ts";
 import { rotuloDoAparelho } from "../../domain/conta.ts";
 import { lerCookies } from "./util.ts";
@@ -107,6 +108,7 @@ export type SessaoMontada = {
 };
 
 export function criarSessao(segredo: string, opcoes: OpcoesSessao = { modo: "stub" }, contas?: ContasNaSessao): SessaoMontada {
+  const seguro = opcoes.modo === "google" && opcoes.google.redirectUri.startsWith("https://");
   const comuns: Rota[] = [
     {
       metodo: "GET",
@@ -117,13 +119,34 @@ export function criarSessao(segredo: string, opcoes: OpcoesSessao = { modo: "stu
           ctx.json(401, { codigo: "nao_permitido", mensagem: "Sua sessão terminou. Entre de novo para continuar." });
           return;
         }
+        const abertura = ctx.req.headers[CABECALHO_ABERTURA] === "1";
+        const renovado = contas && abertura ? await renovarCookieDaWeb(ctx.req, ctx.escopo, contas.guarda) : null;
+        if (renovado) ctx.res.setHeader("set-cookie", renovado);
         ctx.json(200, { tenantId: ctx.escopo.tenantId, pessoaId: ctx.escopo.pessoaId });
       },
     },
   ];
+  /**
+   * NOD-511 (ADR-094, emenda de 2026-12-02): o `Max-Age` de 30 dias saía só no login e nunca era renovado, então o
+   * celular apagava o cookie 30 dias depois de entrar mesmo com uso diário (a sessão no banco seguia viva) e pedia o login
+   * de novo. Cada abertura do app (o boot lê GET /sessao com CABECALHO_ABERTURA) devolve o MESMO cookie com o prazo
+   * cheio. Só a abertura: a sonda da rede e a conferência do canal leem GET /sessao a qualquer hora, e a resposta atrasada
+   * de uma delas desfaria o cookie que um login acabou de pôr (revisão do PR #430). Só a sessão web com sid: a da máquina
+   * (app do Mac/PC, cookie sem Max-Age pela ponte) e o cookie sem sid ficam como estão. O valor não muda (sem rotação:
+   * nenhuma aba com o cookie anterior cai). Os atributos são os do login, e o Secure nunca fica mais fraco que o de
+   * nenhum login: o da conta (compor-contas.ts) sai com Secure em todo o modo google, mesmo com o redirect do Google em
+   * http (localhost), então a renovação também.
+   */
+  async function renovarCookieDaWeb(req: IncomingMessage, escopo: Escopo, guarda: GuardaSessao): Promise<string | null> {
+    if (!guarda.origem) return null;
+    const lido = lerSessaoDoCookie(lerCookies(req)[COOKIE_SESSAO], segredo);
+    if (!lido?.sid || lido.escopo.tenantId !== escopo.tenantId || lido.escopo.pessoaId !== escopo.pessoaId) return null;
+    // A renovação é melhor esforço: o banco fora não derruba a resposta da sessão que o roteador já conferiu.
+    const origem = await guarda.origem(lido.escopo, lido.sid).catch(() => null);
+    return origem === "web" ? cabecalhoCookieSessao(lido.escopo, segredo, seguro || opcoes.modo === "google", PERMANENCIA_SESSAO_S, lido.sid) : null;
+  }
   // ADA-245: NOD_ONBOARDING_TEXTO=1 liga as telas novas do onboarding (Computadores, Remover o nod deste computador).
   const extraModo = { ...(contas ? { contas: { google: contas.google, bootstrap: contas.bootstrap, ...(contas.minhaConta ? { minhaConta: true } : {}), ...(contas.onboardingTexto ? { onboardingTexto: true } : {}) } } : {}), ...(opcoes.onboardingTexto ?? process.env.NOD_ONBOARDING_TEXTO === "1" ? { onboardingTexto: true as const } : {}) };
-  const seguro = opcoes.modo === "google" && opcoes.google.redirectUri.startsWith("https://");
   /** Cunha o cookie da pessoa: com contas, cria a sessão no banco e põe o sid. */
   const cookiePara = async (escopo: Escopo, req: IncomingMessage, maxAgeS?: number): Promise<string> => {
     const sid = contas ? await contas.guarda.criar(escopo, "web", rotuloDoAparelho(req.headers["user-agent"])) : null;

@@ -59,7 +59,11 @@ type Dialogo = {
 };
 type DocDoDialogo = { body: { append(el: unknown): void }; createElement(tag: "dialog"): unknown; getElementById(id: string): { remove(): void } | null };
 
-/** Abre o diálogo e responde a escolha: null = Cancelar (Esc, fora); senão mover, com ou sem parar o anterior. */
+/**
+ * Abre o diálogo e responde a escolha: null = Cancelar (Esc, fora); senão mover, com ou sem parar o anterior.
+ *
+ * @deprecated Design system antigo (<dialog> nativo; fica só como a volta ?dialogos-react=0 (ADR-179 item 4)). Use abrirHandoffNoReact (web/react/dialogos/handoff.tsx, Dialog do Base UI). Import novo é erro de lint; ver docs/design-system/componentes.md.
+ */
 export function abrirDialogoDeHandoff(doc: DocDoDialogo, d: DadosDoHandoff, agora = Date.now()): Promise<{ parar: boolean } | null> {
   doc.getElementById("qd-handoff")?.remove();
   const dlg = doc.createElement("dialog") as Dialogo;

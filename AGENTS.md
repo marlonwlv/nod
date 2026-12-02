@@ -86,6 +86,11 @@ feature que estavam corretos (docs/praticas-herdadas.md §8). Se algo falhar sem
 
 ## Regras que o código trava (não são sugestão)
 
+- **Tela nova usa só componentes do design system atual.** Antes de desenhar, leia
+  [docs/design-system/componentes.md](docs/design-system/componentes.md): o que usar para botão, diálogo, menu, aviso e
+  card. Componente `@deprecated` (lista em `eslint/componentes-legados.mjs`) é erro de lint em import novo, e cor ou
+  fonte literal num `.ts`/`.tsx`/CSS do front também: use os tokens de `web/tokens.css`.
+
 - **Toda transação tem tenant E pessoa.** `abrirTxEscopada(db, {tenantId, pessoaId})` em produção;
   `withRollback(escopo, fn)` + `vincularEscopo` nos testes. Vazio lança `escopo_vazio`. Ler sem escopo
   falha fechado no Postgres ("unrecognized configuration parameter"), nunca devolve zero linhas.

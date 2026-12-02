@@ -39,11 +39,11 @@ export async function criarSessaoConta(conn: Conn, e: Escopo & { origem: OrigemS
 }
 
 /** A sessão do cookie: viva e da MESMA pessoa que o cookie diz. null = revogada, de outra pessoa ou inexistente. */
-export async function sessaoViva(conn: Conn, sid: string, escopo: Escopo): Promise<{ ultimoUsoEm: number } | null> {
-  const [l] = await conn<{ ultimo_uso_em: Date }[]>`
-    select ultimo_uso_em from sessoes
+export async function sessaoViva(conn: Conn, sid: string, escopo: Escopo): Promise<{ ultimoUsoEm: number; origem: OrigemSessao } | null> {
+  const [l] = await conn<{ ultimo_uso_em: Date; origem: OrigemSessao }[]>`
+    select ultimo_uso_em, origem from sessoes
     where id = ${sid} and tenant_id = ${escopo.tenantId} and pessoa_id = ${escopo.pessoaId} and revogada_em is null`;
-  return l ? { ultimoUsoEm: ms(l.ultimo_uso_em) } : null;
+  return l ? { ultimoUsoEm: ms(l.ultimo_uso_em), origem: l.origem } : null;
 }
 
 /** Marca o uso no máximo a cada `aCadaMs` (a lista de sessões mostra "usada há X"): sem escrita a cada pedido. */

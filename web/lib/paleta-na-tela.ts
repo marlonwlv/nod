@@ -14,6 +14,9 @@ export type DepsPaleta = {
   executar: (item: ItemPaleta) => void;
 };
 
+/**
+ * @deprecated Design system antigo (paleta ⌘K desenhada por string; fica só como a volta ?dialogos-react=0 (ADR-179 item 4)). Use criarPaletaNoReact (web/react/dialogos/paleta.tsx). Import novo é erro de lint; ver docs/design-system/componentes.md.
+ */
 export function criarPaleta(deps: DepsPaleta): { abrir(): void; fechar(): void; aberta(): boolean } {
   let raiz: HTMLElement | null = null;
   let todos: ItemPaleta[] = [];

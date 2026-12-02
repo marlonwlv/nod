@@ -52,6 +52,21 @@ describe("guarda da sessão: promessa em voo (ADR-183)", () => {
     expect(await guarda.conferir(escopo, "sid-2")).toBe(true);
   });
 
+  it("NOD-511: a origem da sessão sai da mesma consulta do conferir (sem ir ao banco de novo) e some quando ela morre", async () => {
+    let agora = 20_000_000;
+    sessaoViva.mockResolvedValue({ ultimoUsoEm: agora, origem: "web" });
+    const guarda = criarGuardaSessao(db, () => agora);
+    expect(await guarda.conferir(escopo, "sid-4")).toBe(true);
+    expect(await guarda.origem!(escopo, "sid-4")).toBe("web");
+    expect(sessaoViva).toHaveBeenCalledTimes(1);
+    agora += 3_000;
+    sessaoViva.mockResolvedValue(null);
+    expect(await guarda.origem!(escopo, "sid-4")).toBeNull();
+    agora += 3_000;
+    sessaoViva.mockResolvedValue({ ultimoUsoEm: agora, origem: "maquina" });
+    expect(await guarda.origem!(escopo, "sid-5")).toBe("maquina");
+  });
+
   it("a consulta que falha não fica no cache: o pedido seguinte consulta de novo", async () => {
     sessaoViva.mockRejectedValueOnce(new Error("banco fora")).mockResolvedValueOnce({ ultimoUsoEm: 5_000_000 });
     const guarda = criarGuardaSessao(db, () => 5_000_000);

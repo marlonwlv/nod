@@ -52,7 +52,11 @@ export function agruparIguais(itens: readonly Item[]): (Item | Item[])[] {
   return saida;
 }
 
-/** O cartão do grupo. `nomeDaAcao`: "Criar issue no Linear" (acaoHumana); `onde`: "Linear". */
+/**
+ * O cartão do grupo. `nomeDaAcao`: "Criar issue no Linear" (acaoHumana); `onde`: "Linear".
+ *
+ * @deprecated Design system antigo (aprov-card com o chip Esc e o botão cheio). Sem substituto ainda: não usar em código novo, falar com o Gil (o cartão de decisão atual é o renderItem/.dec-cartao de sua-vez.ts). Import novo é erro de lint; ver docs/design-system/componentes.md.
+ */
 export function renderPedidosIguais(grupo: readonly Item[], nomeDaAcao: string, onde: string, avatar = ""): string {
   const primeiro = grupo[0];
   if (!primeiro) return "";

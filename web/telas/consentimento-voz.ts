@@ -13,6 +13,7 @@ import { TEXTO_CONSENTIMENTO } from "./ligacao.ts";
  */
 export type PedidoConsentimentoVoz = { titulo: string; confirmar: string; aoConcordar?: () => void };
 
+/** @deprecated Design system antigo (diálogo nativo com o botão cheio, sem versão React). Sem substituto ainda: não usar em código novo, falar com o Gil (caminho provável: confirmarNoReact com corpo próprio). Import novo é erro de lint; ver docs/design-system/componentes.md. */
 export function pedirConsentimentoVoz(p: PedidoConsentimentoVoz): Promise<boolean> {
   return new Promise((resolver) => {
     let decidido = false;

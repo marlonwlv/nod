@@ -6,6 +6,8 @@ import { dialogo } from "../telas/gestao-agentes.ts";
  * A metade com DOM do botão de aprovações (ADR-059): o menu que abre acima do botão e a confirmação do total dentro
  * dele. Mora fora de telas/aprovacoes.ts para os testes da web (Node, sem DOM) importarem o render e a regra
  * (`reagirMenuModo`) sem puxar `document`.
+ *
+ * @deprecated Design system antigo (dropdown em <dialog> nativo; fica só como a volta ?dialogos-react=0 (ADR-179 item 4)). Use abrirMenuModoNoReact (web/react/dialogos/menu-modo.tsx, Menu do Base UI). Import novo é erro de lint; ver docs/design-system/componentes.md.
  */
 export function abrirMenuModo(ancora: HTMLElement, nome: string, atual: ModoAprovacao, escolher: (modo: ModoAprovacao, confirmado: boolean) => void, revisor = false): void {
   const d = dialogo(renderMenuModo(nome, atual, revisor), true);

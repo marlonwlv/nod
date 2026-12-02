@@ -35,7 +35,11 @@ export const reencontrarMidia = (doc: Document, casa: string, anexoId: string): 
   doc.querySelector<HTMLElement>(`${casa} [data-act="midia-abrir"][data-anexo-id="${CSS.escape(anexoId)}"]`)
   ?? doc.querySelector<HTMLElement>(`${casa} [data-act="midia-abrir"]`);
 
-/** Abre a tela cheia na mídia em que a pessoa clicou (o botão tem data-i; a lista vem do data-luz do grupo). */
+/**
+ * Abre a tela cheia na mídia em que a pessoa clicou (o botão tem data-i; a lista vem do data-luz do grupo).
+ *
+ * @deprecated Design system antigo (tela cheia da mídia em <dialog> nativo; fica só como a volta ?dialogos-react=0 (ADR-179 item 4)). Use abrirLuzNoReact (web/react/dialogos/luz.tsx). Import novo é erro de lint; ver docs/design-system/componentes.md.
+ */
 export function abrirLuz(origem: HTMLElement, o: OpcoesLuz = {}): HTMLDialogElement | null {
   const lida = lerLuz(origem, o.indice);
   if (!lida) return null;
