@@ -54,6 +54,11 @@ export type DepsRotasSlack = DepsRotasL7 & {
   modo: ModoServidor;
   /** `NOD_URL_PUBLICA` sem a barra final: o endereço de eventos e o de retorno do OAuth nascem dele. */
   urlPublica: string;
+  /**
+   * ADA-341: a dona abriu o painel do Slack do bot conectado; o app recebe a foto e os textos de agora se ainda não os
+   * tem (em segundo plano, src/adapters/slack/aparencia.ts). Ausente = não confere.
+   */
+  aparencia?(escopo: Escopo, agenteId: string): void;
   /** Os testes esperam o trabalho que roda depois do 200 (em produção ninguém espera). */
   aoProcessar?(trabalho: Promise<void>): void;
 };
@@ -302,7 +307,9 @@ function rotasDaDona(deps: DepsRotasSlack): Rota[] {
           ...p, nome: token ? await deps.cliente.nomeDoUsuario(token, p.slackUserId).catch(() => p.slackUserId) : p.slackUserId,
         })));
         ctx.res.setHeader("cache-control", "no-store");
-        ctx.json(200, { ...vista, pedidos, ligado: deps.ligadoPara(ctx.escopo) });
+        const ligado = deps.ligadoPara(ctx.escopo);
+        if (ligado && vista.app?.estado === "conectado") deps.aparencia?.(ctx.escopo, agenteId);
+        ctx.json(200, { ...vista, pedidos, ligado });
       },
     },
     {

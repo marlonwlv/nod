@@ -1007,7 +1007,7 @@ export function comporApp(o: OpcoesCompor): App {
     if (efeito.tipo === "remover_computador") return removerDepoisDoCommit(escopo, efeito);
     if (efeito.tipo === "pedidos_dispensados") { navegadores.pedidosDispensados(escopo, efeito.decisaoIds); return; }
     // ADA-341: o app do Slack segue o perfil do bot em segundo plano (quem salvou não espera o Slack).
-    if (efeito.tipo === "slack_aparencia") { void aparenciaNoSlack(escopo, efeito.agenteId, efeito); return; }
+    if (efeito.tipo === "slack_aparencia") { void aparenciaNoSlack.sincronizar(escopo, efeito.agenteId, efeito); return; }
     // NOD-422: a busca do Linear roda em segundo plano (minutos, com progresso); quem confirmou não espera por ela.
     const rodar: RodarNaTx = (fn) => dentro(escopo, async (d) => executar(d, (dd) => fn(dd), undefined));
     void trazerImportacao(rodar, efeito.importacaoId).catch((erro: unknown) => log("erro", "importar_linear_falhou", { importacao_id: efeito.importacaoId, erro: erro instanceof Error ? erro.message : String(erro) }));
@@ -1859,6 +1859,7 @@ export function comporApp(o: OpcoesCompor): App {
     // modos para o local poder explicar o que fazer. Tudo atrás da flag canal.slack.
     ...criarRotasSlack({
       ...depsL7, chaves: cofreEnvelope.chaves, cliente: clienteSlack, ligadoPara: (escopo) => fonteFlags.avaliar(escopo)["canal.slack"] === true,
+      aparencia: (escopo, agenteId) => void aparenciaNoSlack.garantir(escopo, agenteId),
       modo: compartilhado ? "compartilhado" : "local", urlPublica: env.NOD_URL_PUBLICA?.trim().replace(/\/$/, "") ?? "",
     }),
     ...criarRotasSalas(depsL7),

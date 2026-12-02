@@ -24,4 +24,4 @@ export const FORMAS_DO_ICONE: Record<FormaAgente, FormaDoIcone> = {
 ${linhas.join("\n")}
 };
 `);
-console.log(`gravado ${destino}`);
+process.stdout.write(`gravado ${destino}\n`);

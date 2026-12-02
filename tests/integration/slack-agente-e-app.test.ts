@@ -56,6 +56,7 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
   let slack: SlackFalso;
   let ligado = true;
   const pendentes: Promise<void>[] = [];
+  const painelAberto: string[] = [];
 
   beforeAll(async () => {
     slack = criarSlackFalso();
@@ -63,6 +64,7 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
     const deps: DepsRotasSlack = {
       txPara, services: semTrx.deps.services, useCases: semTrx.deps.useCases, agora: () => Date.now(), chaves, cliente: slack,
       ligadoPara: () => ligado, modo: "compartilhado", urlPublica: URL_PUBLICA, aoProcessar: (p) => void pendentes.push(p),
+      aparencia: (_escopo, agenteId) => void painelAberto.push(agenteId),
     };
     srv = await servidorDeTeste(criarRotasSlack(deps));
   });
@@ -280,7 +282,8 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
       await editarPerfil(deps, { agenteId, voz: null, vozVelocidade: 1.25 });
       expect(efeitos).toHaveLength(1);
 
-      const sincronizar = criarAparenciaNoSlack({ dentro: async (escopo, fn) => fn(depsSobre(trx, escopo).deps), chaves, cliente: slack, agora: () => Date.now(), ligadoPara: () => ligado });
+      const aparencia = criarAparenciaNoSlack({ dentro: async (escopo, fn) => fn(depsSobre(trx, escopo).deps), chaves, cliente: slack, agora: () => Date.now(), ligadoPara: () => ligado });
+      const sincronizar = aparencia.sincronizar;
       ligado = false;
       try {
         const antes = slack.chamadas.length;
@@ -304,6 +307,30 @@ describeIntegracao("ADA-338: agente de IA no Slack e Levar ao Slack pelo app", (
       expect(slack.chamadas.slice(chamadas)).not.toContain("atualizarApp");
       slack.falhar("definirIcone", "ratelimited", 30);
       await expect(sincronizar(DONA, agenteId, { icone: true, textos: false })).resolves.toBeUndefined();
+
+      // O app instalado antes (a Ada de hoje): abrir o painel manda a foto e os textos uma vez; a segunda abertura não repete.
+      slack.icones.delete(appId);
+      await aparencia.garantir(DONA, agenteId);
+      expect(slack.icones.get(appId)).toEqual(pngDoIcone({ forma: "shape-heart", cor: "c-amber" }));
+      const depoisDaPrimeira = slack.chamadas.length;
+      await aparencia.garantir(DONA, agenteId);
+      expect(slack.chamadas.length).toBe(depoisDaPrimeira);
+      // Mudou a aparência (outra cor): a próxima abertura manda de novo.
+      await editarPerfil(deps, { agenteId, cor: "c-teal" });
+      await aparencia.garantir(DONA, agenteId);
+      expect(slack.icones.get(appId)).toEqual(pngDoIcone({ forma: "shape-heart", cor: "c-teal" }));
+
+      // A rota do painel chama o garantir só para o app conectado, com a flag ligada.
+      expect((await srv.chamar(s, "GET", `/slack/bots/${agenteId}`)).status).toBe(200);
+      expect(painelAberto.at(-1)).toBe(agenteId);
+      ligado = false;
+      try {
+        const n = painelAberto.length;
+        await srv.chamar(s, "GET", `/slack/bots/${agenteId}`);
+        expect(painelAberto.length).toBe(n);
+      } finally {
+        ligado = true;
+      }
     });
   });
 

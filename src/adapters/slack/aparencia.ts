@@ -16,7 +16,9 @@ import { tokenDeConfiguracao } from "../../use-cases/slack/segredos.ts";
  * derruba quem chamou: falhou, fica no log e o app segue como estava.
  *
  * Quem chama: o "Levar ao Slack" logo depois de criar o app, o "Atualizar no Slack" e o efeito depois do commit de toda
- * mudança de perfil (`slack_aparencia`, de registrarVersaoDoPerfil), atrás da flag `canal.slack`.
+ * mudança de perfil (`slack_aparencia`, de registrarVersaoDoPerfil), atrás da flag `canal.slack`. E o `garantir`, quando
+ * a dona abre o painel do Slack do bot: o app instalado antes desta mudança (ou cujo envio falhou) recebe a foto e os
+ * textos sem reinstalar; uma vez por aparência por processo (o `apps.icon.set` é Tier 2).
  */
 export type DepsAparencia = {
   dentro<T>(escopo: Escopo, fn: (d: Deps) => Promise<T>): Promise<T>;
@@ -41,8 +43,16 @@ export async function enviarIcone(cliente: ClienteSlack, tokenConfig: string, ap
   }
 }
 
+/** O que, mudando, pede reenvio: a foto (forma e cor) e os textos. */
+function chaveDaAparencia(a: Pick<Agente, "forma" | "cor" | "nome" | "titulo" | "descricao">): string {
+  return JSON.stringify([a.forma, a.cor, a.nome, a.titulo, a.descricao]);
+}
+
 export function criarAparenciaNoSlack(deps: DepsAparencia) {
-  async function sincronizar(escopo: Escopo, agenteId: string, mudou: { icone: boolean; textos: boolean }): Promise<void> {
+  /** Por app do Slack: a aparência que já foi inteira (ícone e textos) neste processo. */
+  const enviadas = new Map<string, string>();
+
+  async function sincronizar(escopo: Escopo, agenteId: string, mudou: { icone: boolean; textos: boolean }, soSeMudou = false): Promise<void> {
     if (!deps.ligadoPara(escopo) || (!mudou.icone && !mudou.textos)) return;
     const alvo = await deps.dentro(escopo, async (d) => {
       const agente = await d.repos.agentes.buscar(agenteId);
@@ -50,20 +60,33 @@ export function criarAparenciaNoSlack(deps: DepsAparencia) {
       const app = await d.repos.slack.appVivoDoAgente(agenteId);
       // Só o app que existe no Slack (tem appId) e não está sendo criado nem removido.
       if (!app?.appId || app.estado === "criando" || app.estado === "removido_no_slack") return null;
+      if (soSeMudou && enviadas.get(app.appId) === chaveDaAparencia(agente)) return null;
       const config = await tokenDeConfiguracao({ repos: d.repos, escopo, agora: deps.agora }, deps.chaves, deps.cliente);
       return { agente, appId: app.appId, config };
     });
     if (!alvo) return;
     const { agente, appId, config } = alvo;
+    const chave = chaveDaAparencia(agente);
+    if (soSeMudou && enviadas.get(appId) === chave) return;
     if (mudou.textos) {
       const atual = await deps.cliente.exportarManifesto(config, appId);
       await deps.cliente.atualizarApp(config, appId, manifestoComAparencia(atual, aparenciaNoSlack(agente)));
     }
-    if (mudou.icone) await enviarIcone(deps.cliente, config, appId, agente);
+    const iconeFoi = mudou.icone ? await enviarIcone(deps.cliente, config, appId, agente) : true;
+    if (mudou.textos && mudou.icone && iconeFoi) enviadas.set(appId, chave);
+    else enviadas.delete(appId);
   }
 
-  return (escopo: Escopo, agenteId: string, mudou: { icone: boolean; textos: boolean }): Promise<void> =>
-    sincronizar(escopo, agenteId, mudou).catch((e: unknown) => {
-      log("aviso", "slack_aparencia_falhou", { agente_id: agenteId, causa: e instanceof ErroSlack ? e.codigo : (e as Error).name });
-    });
+  const registrarFalha = (agenteId: string) => (e: unknown) => {
+    log("aviso", "slack_aparencia_falhou", { agente_id: agenteId, causa: e instanceof ErroSlack ? e.codigo : (e as Error).name });
+  };
+
+  return {
+    /** O perfil mudou: manda o que mudou. */
+    sincronizar: (escopo: Escopo, agenteId: string, mudou: { icone: boolean; textos: boolean }): Promise<void> =>
+      sincronizar(escopo, agenteId, mudou).catch(registrarFalha(agenteId)),
+    /** A dona abriu o painel: manda tudo, a não ser que esta aparência já tenha ido neste processo. */
+    garantir: (escopo: Escopo, agenteId: string): Promise<void> =>
+      sincronizar(escopo, agenteId, { icone: true, textos: true }, true).catch(registrarFalha(agenteId)),
+  };
 }
