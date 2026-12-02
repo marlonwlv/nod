@@ -260,4 +260,20 @@ describeIntegracao("NOD-376: conversar dentro de uma frente", () => {
       expect(await m.repos.frentes.consumirResumoAnterior(m.trabalhoId)).toEqual({ anterior: resumo, atual: resumo });
     });
   });
+
+  it("XUM-19: o detalhe da frente traz a mídia que o bot anexou (anexar_midia) presa à fala, como a leitura da conversa", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const bytes = Buffer.from("%PDF-1.4\n%%EOF\n");
+      const subiu = await m.repos.anexos.criarDoBot({ conversaId: m.conversaId, turnoId: m.daFrente.id, machineId: null, nome: "roteiro.pdf", mime: "application/pdf", conteudo: bytes, tamanho: bytes.length, semBytes: false, caminhoRelativo: "Faustino/roteiro.pdf", sha256: "b".repeat(64) });
+      const fala = (await m.falaDoBot(m.daFrente.id, ""))!;
+      expect(await m.repos.anexos.prenderDoTurno(m.daFrente.id, fala.id)).toEqual([subiu!.anexo.id]);
+
+      const naTarefa = (await m.detalhe()).mensagens.find((x) => x.id === fala.id);
+      expect(naTarefa?.anexos).toEqual([expect.objectContaining({ id: subiu!.anexo.id, nome: "roteiro.pdf", mime: "application/pdf", origem: "bot" })]);
+      // A mesma fala, lida pela conversa (o chat principal), traz os mesmos anexos.
+      const naConversa = (await lerConversa(m.deps, { conversaId: m.conversaId })).data.mensagens.find((x) => x.id === fala.id);
+      expect(naTarefa?.anexos).toEqual(naConversa?.anexos);
+    });
+  });
 });

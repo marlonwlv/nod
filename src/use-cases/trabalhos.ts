@@ -440,6 +440,18 @@ function maquinasDaPessoa(deps: Pick<Deps, "escopo">, servico: ServicoDasMaquina
 export const PASSOS_DA_TAREFA = 200;
 
 /**
+ * XUM-19 (2026-12-02): as falas da tarefa com os anexos, pelo mesmo critério da leitura da conversa (enviar-mensagem.ts):
+ * os da pessoa e os das falas de texto do bot (a mídia do `anexar_midia`, ADR-126, e a captura do turno). Sem isso a fala
+ * que só levava a mídia chegava à tela da tarefa vazia — um balão em branco no lugar do vídeo.
+ */
+async function comAnexos(deps: Deps, mensagens: Mensagem[]): Promise<Mensagem[]> {
+  const ids = mensagens.filter((m) => m.autoria.autor_tipo === "pessoa" || m.kind === "texto").map((m) => m.id);
+  if (!ids.length) return mensagens;
+  const anexos = await deps.repos.anexos.daConversa(ids);
+  return anexos.size === 0 ? mensagens : mensagens.map((m) => (anexos.has(m.id) ? { ...m, anexos: anexos.get(m.id) } : m));
+}
+
+/**
  * GET trabalhos/:id (a tela da task): o trabalho e as mensagens dele — as falas dos turnos dele (inclui as do meio) e
  * as falas da pessoa que abriram um turno dele (`mensagem_origem_id`).
  */
@@ -451,7 +463,7 @@ export const detalharTrabalho: CasoDeUso<{ trabalhoId: string }, TrabalhoDetalhe
   const usoDoMac = servico ? (deps.services.trabalhosVivos?.memoria(deps.escopo.pessoaId) ? (await deps.repos.preferencias.buscar()).usoDoMac ?? USO_DO_MAC_PADRAO : "livre") : "livre";
   const onde = servico ? (await maquinaDosTrabalhos(deps, servico, usoDoMac)).ondeRoda : undefined;
   const [dto] = await trabalhosParaDto(deps, [t], onde);
-  const mensagens: Mensagem[] = await deps.repos.mensagens.doTrabalho(t.id);
+  const mensagens = await comAnexos(deps, await deps.repos.mensagens.doTrabalho(t.id));
   const turnos = await deps.repos.turnos.doTrabalho(t.id);
   // NOD-376: o estado de cada fala da pessoa ainda sem resposta ("na fila" → "entregue" → some), do que o servidor sabe.
   const falasNaFila = situacaoDasFalasNaFrente(turnos, mensagens);

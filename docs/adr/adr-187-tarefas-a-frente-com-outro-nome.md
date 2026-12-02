@@ -61,7 +61,8 @@ tem visualizador.
    forma de ver, guardados só no navegador (como as abas antes); não ganham ação no registro nem caminho pelo chat.
 7. **Nova tarefa pela pessoa:** ⌘N (Alt+N fora do Mac; Ctrl+N no navegador do Mac) abre uma tarefa com o chat limpo;
    novo bot passa para ⌘⇧N. "Levar o contexto da conversa" é opcional.
-8. **Tela Tarefas:** abre em "Por bot"; "Por estado" é a outra visão.
+8. **Tela Tarefas:** abre em "Por estado"; "Por bot" é a outra visão, num switch que fica lembrado no navegador.
+   (Emenda de 02/12/2026, pedido do Marlon: antes abria em "Por bot", com o segmentado "Por bot | Por estado".)
 9. **Arquivos:** imagem e vídeo abrem em tela cheia, como hoje; os outros tipos abrem num painel ao lado (Markdown,
    código, tabela, PDF, Word, HTML isolado; o resto, "Abrir no app" e "Baixar"). Texto que é o produto (artigo,
    relatório, roteiro) chega como .md; resposta fica na mensagem.

@@ -48,7 +48,7 @@ function normalizar(el: Element): string {
     if (!ACOES.has(act)) continue;
     n.removeAttribute("data-act");
     // Os ids que só serviam à delegação (a vista e o chip); os das linhas (data-id da tarefa, data-agente) ficam.
-    if ((act === "vista-tarefas" && n.classList.contains("tf-vista-op")) || act === "mostrar-tarefas") n.removeAttribute("data-id");
+    if ((act === "vista-tarefas" && n.classList.contains("lc-switch")) || act === "mostrar-tarefas") n.removeAttribute("data-id");
   }
   const ordenar = (e: Element): void => {
     const attrs = [...e.attributes].map((a) => [a.name, a.value] as const).sort(([a], [b]) => a.localeCompare(b));
@@ -66,11 +66,12 @@ const acoesFalsas = (): { [K in keyof AcoesDasTarefasDosBots]: ReturnType<typeof
 describe("a tela Tarefas em React", () => {
   const casos: [string, Estado][] = [
     ["carregando", estadoCom({ tipo: "trabalhos" }, { trabalhos: null })],
-    ["Por bot", estadoCom({ tipo: "trabalhos" })],
-    ["Por bot com um bot aberto (a fila, o + N tarefas)", estadoCom({ tipo: "trabalhos" }, { botAbertoEmTrabalhos: "ze1" })],
-    ["Por bot, Feitas, bot aberto", estadoCom({ tipo: "trabalhos", mostrar: "feitas" }, { botAbertoEmTrabalhos: "leo" })],
-    ["Por bot, Todas", estadoCom({ tipo: "trabalhos", mostrar: "todas" })],
-    ["Por bot, um bot escolhido", estadoCom({ tipo: "trabalhos", bot: "ze2" })],
+    ["Por estado (o padrão, sem escolha)", estadoCom({ tipo: "trabalhos" })],
+    ["Por bot", estadoCom({ tipo: "trabalhos", porBot: true })],
+    ["Por bot com um bot aberto (a fila, o + N tarefas)", estadoCom({ tipo: "trabalhos", porBot: true }, { botAbertoEmTrabalhos: "ze1" })],
+    ["Por bot, Feitas, bot aberto", estadoCom({ tipo: "trabalhos", porBot: true, mostrar: "feitas" }, { botAbertoEmTrabalhos: "leo" })],
+    ["Por bot, Todas", estadoCom({ tipo: "trabalhos", porBot: true, mostrar: "todas" })],
+    ["Por bot, um bot escolhido", estadoCom({ tipo: "trabalhos", porBot: true, bot: "ze2" })],
     ["Por estado, Todas", estadoCom({ tipo: "trabalhos", filtro: "todos", mostrar: "todas" })],
     ["Por estado, vazio", estadoCom({ tipo: "trabalhos", filtro: "todos", mostrar: "feitas", bot: "ze2" })],
     ["sem donos (só Por estado)", estadoCom({ tipo: "trabalhos" }, { trabalhos: { trabalhos: TRABALHOS, pressao: null, memoriaTotalMb: null } })],
@@ -83,11 +84,28 @@ describe("a tela Tarefas em React", () => {
     });
   }
 
+  it("abre Por estado com o switch Por bot desligado; ligar pede a Por bot, e o clique no rótulo também alterna", () => {
+    const acoes = acoesFalsas();
+    const e = estadoCom({ tipo: "trabalhos" });
+    const { container } = render(<TelaTarefas loja={criarLoja(() => e)} acoes={acoes} />);
+    expect(container.querySelector(".tela-tarefas")?.getAttribute("data-vista")).toBe("por-estado");
+    const sw = container.querySelector<HTMLElement>('.tf-vista [role="switch"]')!;
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(sw.getAttribute("aria-labelledby")).toBe("tf-vista-rotulo");
+    expect(container.querySelector("#tf-vista-rotulo")?.textContent).toBe("Agrupar por bot");
+    fireEvent.click(sw);
+    expect(acoes.vista).toHaveBeenLastCalledWith(false);
+    fireEvent.click(container.querySelector(".tf-vista-rotulo")!);
+    expect(acoes.vista).toHaveBeenCalledTimes(2);
+  });
+
   it("as ações chegam por prop", () => {
     const acoes = acoesFalsas();
-    const e = estadoCom({ tipo: "trabalhos" }, { botAbertoEmTrabalhos: "ze1" });
+    const e = estadoCom({ tipo: "trabalhos", porBot: true }, { botAbertoEmTrabalhos: "ze1" });
     const { container } = render(<TelaTarefas loja={criarLoja(() => e)} acoes={acoes} />);
-    fireEvent.click(container.querySelectorAll(".tf-vista-op")[1]!);
+    const sw = container.querySelector<HTMLElement>('.tf-vista [role="switch"]')!;
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(sw);
     expect(acoes.vista).toHaveBeenCalledWith(true);
     fireEvent.click(container.querySelectorAll(".tf-chip")[1]!);
     expect(acoes.mostrar).toHaveBeenCalledWith("feitas");
