@@ -196,3 +196,24 @@ describe("no main (Paper 4e: o clique numa tarefa abre a tarefa em tela cheia)",
     expect(bloco).toMatch(/@media \(max-width: 760px\) \{\n {2}\.tela-tarefas \{ padding: 20px 16px 24px; \}/);
   });
 });
+
+describe("XUM-25: o tempo abaixo de 1 min é \"agora\", curto como \"7 min\", \"3h\" e \"22 d\"", () => {
+  it("a linha da tarefa (Por estado e Por bot) diz \"agora\" e não \"menos de 1 min\"; de 1 min em diante, os minutos", () => {
+    const recem = trabalho("recem", { titulo: "Recém-aberta", iniciadoEm: AGORA - 30_000 });
+    const umMin = trabalho("um-min", { titulo: "Um minuto", iniciadoEm: AGORA - MIN });
+    const porEstado = renderTelaTarefas(estadoCom({ tela: { tipo: "trabalhos", filtro: "todos" } }, [recem, umMin]), { tipo: "trabalhos", filtro: "todos" });
+    expect(porEstado).toMatch(/data-id="recem"[^]*?<span class="tf-tempo">agora<\/span>/);
+    expect(porEstado).toMatch(/data-id="um-min"[^]*?<span class="tf-tempo">1 min<\/span>/);
+    expect(porEstado).not.toContain("menos de 1 min");
+    const porBot = renderTelaTarefas({ ...estadoCom({}, [recem, umMin]), botAbertoEmTrabalhos: "lia" });
+    expect(porBot).toMatch(/class="tf-tarefa-bot" data-act="abrir-trabalho" data-id="recem"[^]*?<span class="tf-tempo">agora<\/span>/);
+    expect(porBot).not.toContain("menos de 1 min");
+  });
+
+  it("a linha do bot diz \"agora\" (não \"há agora\" nem \"há menos de 1 min\") quando começou há menos de 1 min", () => {
+    const e = estadoCom();
+    const html = renderTelaTarefas({ ...e, trabalhos: { ...e.trabalhos!, donos: [dono({ agenteId: "davi", principal: "trabalhando", frentes: 1, desde: AGORA - 20_000 })] } });
+    expect(html).toMatch(/data-agente="davi"[^]*?<span class="tf-tempo">agora<\/span>/);
+    expect(html).not.toMatch(/há agora|menos de 1 min/);
+  });
+});

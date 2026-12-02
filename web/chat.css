@@ -614,8 +614,11 @@
 .tela-tarefas .tf-rotulo { margin: 0; padding: 22px 12px 10px; font-size: 11px; line-height: 14px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; color: var(--chat-tinta-2); }
 .tela-tarefas .tf-grupo:first-child .tf-rotulo { padding-top: 8px; }
 .tela-tarefas .tf-ic { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; }
-/* min-width, não width (2026-11-18): "há menos de 1 min" não cabia em 60 px e vazava da borda do cartão e da linha. */
+/* min-width, não width (2026-11-18): na linha do bot o tempo é "desde 9:14" ou "sem resposta há 26h" e não cabe em 60 px. */
 .tela-tarefas .tf-tempo { flex: none; min-width: 60px; font-size: 12px; line-height: 16px; color: var(--chat-tinta-2); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* XUM-25 (print do Marlon, 2026-12-02): na linha da tarefa o tempo é curto ("agora", "7 min", "22 d", "13:05") e a coluna
+   tem largura fixa. Com min-width, um texto mais largo empurrava o bot e a origem para a esquerda e a linha desalinhava. */
+.tela-tarefas :is(.tf-tarefa, .tf-tarefa-bot) .tf-tempo { width: 60px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Por bot: o cartão do grupo e a linha de cada bot. */
 .tela-tarefas .tf-cartao { display: flex; flex-direction: column; padding: 4px 0; border-radius: 14px; background: var(--chat-superficie); box-shadow: 0 0 0 0.5px var(--chat-aba-contorno); }
 .tela-tarefas .tf-bot + .tf-bot { border-top: 0.5px solid var(--chat-spinner-trilho); }
@@ -674,8 +677,9 @@
   .tela-tarefas { padding: 20px 16px 24px; }
   .tela-tarefas .tf-cab { gap: 12px; }
   .tela-tarefas .tf-contas, .tela-tarefas .tf-origem { display: none; }
-  .tela-tarefas .tf-nome { width: auto; max-width: 30%; }
-  .tela-tarefas .tf-quem { width: auto; max-width: 30%; }
+  /* XUM-25: largura fixa também no celular; com width: auto, o nome do bot de cada linha mudava o x das outras colunas. */
+  .tela-tarefas .tf-nome { width: 72px; }
+  .tela-tarefas .tf-quem { width: 88px; }
   .tela-tarefas .tf-tarefas-do-bot { padding-left: 24px; }
   .tela-tarefas .tf-tarefa-bot .tf-t-titulo { width: auto; flex: 1 1 0; min-width: 0; }
   .tela-tarefas .tf-tarefa-bot .tf-t-passo { display: none; }
