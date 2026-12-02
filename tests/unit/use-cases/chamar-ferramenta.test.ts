@@ -518,9 +518,10 @@ describe("abrir_frentes: o título pede 2 a 5 palavras, mas o teto continua 200 
     expect(validarArgsNod("abrir_frentes", { frentes: [frente("Roteiros")], titulo_do_lote: "x".repeat(201) })).toMatchObject({ ok: false, erros: ["$.titulo_do_lote: máximo 200 caracteres"] });
     expect(validarArgsNod("abrir_frentes", { frentes: [frente("")] })).toMatchObject({ ok: false });
   });
-  it("as descrições pedem o título como a pessoa diria e o lote em poucas palavras", () => {
+  it("as descrições pedem o título curto que diz o resultado e o lote em poucas palavras (revisto em 2026-12-02: a regra do nome)", () => {
     const schema = FERRAMENTAS_NOD.abrir_frentes;
-    expect(schema.properties.frentes.items.properties?.titulo?.description).toContain("2 a 5 palavras");
+    expect(schema.properties.frentes.items.properties?.titulo?.description).toContain("2 a 6 palavras, até 40 caracteres");
+    expect(schema.properties.frentes.items.properties?.titulo?.description).toContain("Você poderia investigar");
     expect(schema.properties.titulo_do_lote.description).toContain("2 a 4 palavras");
     expect(schema.required).toEqual(["frentes"]);
   });

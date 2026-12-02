@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PRAZO_GUARDA, RAZAO_MAXIMA_LINEAR, razaoDeCrescimento } from "../../helpers/crescimento.ts";
 import { CAPACIDADES_HARNESS, SEM_CAPACIDADES } from "../../../src/contracts/harness.ts";
 import { seguimentoNaRede } from "../../../src/domain/frente.ts";
-import { avisoDasFalasDevolvidas, CARACTERES_TITULO_PROVISORIO, esperaDoTrabalho, estadoDoTrabalho, linhaCurta, linhaDaFala, PALAVRAS_TITULO_PROVISORIO, pastaDoTrabalho, pastaRelativa, podeAbrirTask, podeMandarParaTask, promoveNaRede, REDE_MS, REDE_NAO_LIDA_MS, slugDoTrabalho, TITULO_PROVISORIO_RESERVA, tituloDoTrabalho, tituloOuNada, tituloProvisorio, type FatosTrabalho } from "../../../src/domain/trabalho.ts";
+import { avisoDasFalasDevolvidas, CARACTERES_TITULO_PROVISORIO, esperaDoTrabalho, estadoDoTrabalho, linhaCurta, linhaDaFala, PALAVRAS_TITULO_PROVISORIO, pastaDoTrabalho, pastaRelativa, podeAbrirTask, podeMandarParaTask, promoveNaRede, REDE_MS, REDE_NAO_LIDA_MS, slugDoTrabalho, TITULO_PROVISORIO_RESERVA, CARACTERES_NOME_DA_TAREFA, nomeDaTarefa, nomeDoTrabalho, tituloDoTrabalho, tituloOuNada, tituloProvisorio, type FatosTrabalho } from "../../../src/domain/trabalho.ts";
 
 const base: FatosTrabalho = { estadoAtual: "na_fila", iniciado: false, parando: 0, despachando: 0, pendentes: 0, esperandoOutro: false, decisaoPendente: false, aguardandoColega: false, ultimo: null };
 
@@ -72,15 +72,15 @@ describe("título provisório da frente da rede (plano chat limpo, PR 5)", () =>
     ["Os resultados estão ficando muito bons, mas preciso que você refaça os roteiros de animação do hero com mais calma", "Os resultados estão ficando muito bons"],
     ["levante os números do trimestre", "Levante os números do trimestre"],
     // Sem a saudação e o vocativo; a oração acaba no "?".
-    ["Bom dia, Nina! Pode refazer os roteiros de animação do hero? Obrigado", "Pode refazer os roteiros de animação"],
-    ["Oi, tudo bem? Preciso que você revise o contrato da Acme hoje", "Preciso que você revise o contrato"],
-    ["e aí Nina, bora fechar a versão 1.2 do app?", "Bora fechar a versão 1.2"],
+    ["Bom dia, Nina! Pode refazer os roteiros de animação do hero? Obrigado", "Refazer os roteiros de animação"],
+    ["Oi, tudo bem? Preciso que você revise o contrato da Acme hoje", "Revise o contrato da Acme hoje"],
+    ["e aí Nina, bora fechar a versão 1.2 do app?", "Fechar a versão 1.2 do app"],
     // A vírgula fecha a oração com 3 palavras ou mais antes dela; antes disso fica.
     ["Faz o deploy, depois roda os testes e me avisa", "Faz o deploy"],
     ["Hoje, refaça os roteiros", "Hoje, refaça os roteiros"],
     // "v1.2" e "12:30" não fecham a oração; o ponto com espaço fecha.
-    ["Preciso que vc veja o v1.2 às 12:30 sem falta", "Preciso que vc veja o v1.2"],
-    ["revise o PR #845 e veja se a CI passou. depois me fala", "Revise o PR #845 e veja"],
+    ["Preciso que vc veja o v1.2 às 12:30 sem falta", "Veja o v1.2 às 12:30"],
+    ["revise o PR #845 e veja se a CI passou. depois me fala", "Revise o PR #845"],
     // O link sai; o que sobra vira o título.
     ["olha isso https://github.com/gamefik/nod/pull/391", "Olha isso"],
     ["?? refaz os roteiros", "Refaz os roteiros"],
@@ -92,7 +92,7 @@ describe("título provisório da frente da rede (plano chat limpo, PR 5)", () =>
     ["Fala sobre o projeto X no README", "Fala sobre o projeto X"],
     ["Hello world em Rust", "Hello world em Rust"],
     ["Fala Nina, refaz o hero", "Refaz o hero"],
-    ["Fala, Nina! Pode refazer os roteiros?", "Pode refazer os roteiros"],
+    ["Fala, Nina! Pode refazer os roteiros?", "Refazer os roteiros"],
     ["Oi, as planilhas de setembro estão erradas", "As planilhas de setembro estão erradas"],
     // O rótulo curto antes de dois-pontos fica com o que vem depois.
     ["Bug: o login quebra no Safari", "Bug: o login quebra no Safari"],
@@ -108,7 +108,7 @@ describe("título provisório da frente da rede (plano chat limpo, PR 5)", () =>
     ["> Os resultados estão ruins", "Os resultados estão ruins"],
     // Outras línguas: a pontuação de largura cheia fecha a oração; a ligação do espanhol e do inglês não fecha título.
     ["请帮我修复登录页面的错误。谢谢", "请帮我修复登录页面的错误"],
-    ["Por favor, arregla el login y despliega", "Por favor, arregla el login"],
+    ["Por favor, arregla el login y despliega", "Arregla el login y despliega"],
     ["Hi team, can you fix the flaky test?", "Can you fix the flaky test"],
     // Regressão (QA do PR 5, 2026-10-18): a saudação do espanhol sai, com o "¿"/"¡" de abertura.
     ["Hola, ¿puedes arreglar el login y revisar los textos de la página de precios?", "Puedes arreglar el login y revisar"],
@@ -133,7 +133,7 @@ describe("título provisório da frente da rede (plano chat limpo, PR 5)", () =>
   it("nunca passa de 6 palavras nem de 40 caracteres, nem é a mensagem crua de uma mensagem longa", () => {
     const longa = "Quero que você pesquise todos os concorrentes diretos da Acme no Brasil e monte uma tabela comparativa com preços";
     const t = tituloProvisorio(longa);
-    expect(t).toBe("Quero que você pesquise todos"); // o "os" do fim é palavra de ligação e sai
+    expect(t).toBe("Pesquise todos os concorrentes diretos"); // sem o "Quero que você"; o "da" do fim é ligação e sai
     expect(t.split(" ").length).toBeLessThanOrEqual(PALAVRAS_TITULO_PROVISORIO);
     expect(t.length).toBeLessThanOrEqual(CARACTERES_TITULO_PROVISORIO);
     expect(tituloProvisorio("Supercalifragilisticexpialidocious".repeat(3))).toHaveLength(CARACTERES_TITULO_PROVISORIO);
@@ -169,6 +169,99 @@ describe("título provisório da frente da rede (plano chat limpo, PR 5)", () =>
     expect(slugDoTrabalho("!!!", "c0ffee99")).toBe("task-c0ffee");
     expect(pastaRelativa("~/nod/Ada/login-111111")).toBe("Ada/login-111111");
     expect(pastaRelativa("/tmp/x")).toBeNull();
+  });
+});
+
+// Nomes das tarefas (2026-12-02, pedido com o print da tela Tarefas): casos tirados dos títulos reais.
+describe("título da fala sem rodeio (nomes das tarefas)", () => {
+  it.each([
+    // A muleta e o nome chamado com reticências saem; a oração seguinte é o título.
+    ["Ta...faça isso acontecer", "Faça isso acontecer"],
+    ["Boa....crie um card para cada com as devidas referencias", "Crie um card para cada"],
+    ["Bot...onde estão os vídeos do workspace", "Onde estão os vídeos do workspace"],
+    ["Olá Chefe...fizemos uma besteira ...a vm já é a do servidor", "Fizemos uma besteira"],
+    ["Desculpa…mas precisa acrescentar 1000 reais por mês de IPTU", "Precisa acrescentar 1000 reais por mês"],
+    ["Cara, eu estou bem decepcionado com o, assim, eu não testei", "Eu estou bem decepcionado"],
+    ["1- Em algum lugar no drive deve ter o CNPJ", "Em algum lugar no drive deve"],
+    // O pedido educado sai; fica o que fazer.
+    ["Você poderia investigar o que que aconteceu aqui nesse caso?", "Investigar o que que aconteceu aqui"],
+    ["Consegue fazer uma release nova ? Tem uma feature nova", "Fazer uma release nova"],
+    ["Bora me ajudar a planejar as duas próximas semanas ?", "Planejar as duas próximas semanas"],
+    ["Assistente...me ajuda a tirar uma dúvida.\n\nJá tem algum tempo", "Tirar uma dúvida"],
+    ["E aí, Bot, tudo bem? Eh, eu quero que você crie uma rotina para rodar de hora em hora", "Crie uma rotina para rodar"],
+    ["Acho que agora pode criar a visao completa e marque pra mim os gastos", "Criar a visao completa"],
+    // O anúncio de que vem um pedido é pulado quando há outra oração.
+    ["É, tem uma tarefa para você. Corrige o login no Safari", "Corrige o login no Safari"],
+    ["Quero fazer uma mudança importante aqui: o quadro abre por estado", "O quadro abre por estado"],
+    // As reticências coladas fecham a oração; o parêntese sai.
+    ["Senti falta do link do drive...e tb achei que as respostas", "Senti falta do link do drive"],
+    ["Faça um orçamento atualizado (puxar os dados dos últimos dias)", "Faça um orçamento atualizado"],
+    // Sozinha, a muleta fica (não há outra coisa para nomear), e "Boa parte" não é muleta.
+    ["ok", "Ok"],
+    ["Pronto...", "Pronto"],
+    ["Boa parte do texto está errada", "Boa parte do texto está errada"],
+    ["Hoje, refaça os roteiros", "Hoje, refaça os roteiros"],
+  ])("%j → %j", (texto, esperado) => {
+    expect(tituloProvisorio(texto)).toBe(esperado);
+  });
+});
+
+describe("nome da tarefa que o bot dá (nomes das tarefas)", () => {
+  it.each([
+    // Os títulos reais do print da tela Tarefas.
+    ["Slack: bot do nod aparece como agente de IA (em \"Todos os agentes\")", "Slack: bot do nod aparece como agente"],
+    ["Tarefas abre por estado por padrão e o seletor Por bot / Por estado vira switch", "Tarefas abre por estado por padrão"],
+    ["Épico: Workspace para times (outra empresa no mesmo workspace)", "Workspace para times"],
+    ["Épico 1: Bot do time dentro do Slack (e depois do Teams)", "Bot do time dentro do Slack"],
+    ["Chat da tarefa: anexos (vídeo, imagem, arquivo) não aparecem e conferir o navegador", "Chat da tarefa: anexos não aparecem"],
+    // O código do começo, o colchete de etiqueta, as aspas e a crase saem.
+    ["NOD-252 Workspace para times", "Workspace para times"],
+    ["NOD-502: navegador do bot", "Navegador do bot"],
+    ["[ENG · em revisão] [ALTA] Anexo no desligamento — paridade upload", "Anexo no desligamento — paridade upload"],
+    ["Toggle \"pedido vencido\" no `DS`", "Toggle pedido vencido no DS"],
+    ["Bug: chat diz que já mandou uma mensagem que não aparece na conversa", "Chat diz que já mandou uma mensagem"],
+    // O pedido educado e a saudação saem; o link de markdown vira o texto.
+    ["Oi! Você poderia investigar o login no celular", "Investigar o login no celular"],
+    ["[Anexos no chat](https://x.y/z) da tarefa", "Anexos no chat da tarefa"],
+    // Até 40 caracteres: a emenda que já diz algo (20 caracteres ou mais) ganha da palavra.
+    ["Canvas abre sem as abas: recolher para a pílula e o menu fica por cima", "Canvas abre sem as abas"],
+    ["Painel de vendas: histórico de presença no perfil do aluno", "Painel de vendas: histórico de presença"],
+    ["Quadro pelo chat sem pedir o código da tarefa", "Quadro pelo chat sem pedir o código"],
+    // O que já é bom fica igual; o código no meio e a conjunção depois do código ficam.
+    ["Login pedido toda hora no celular", "Login pedido toda hora no celular"],
+    ["CN-36 e CN-15 Cenário D", "CN-36 e CN-15 Cenário D"],
+    ["Fix build main #869", "Fix build main #869"],
+    ["Tarefa da conversa", "Tarefa da conversa"],
+    ["Recado depois da dona à mão…", "Recado depois da dona à mão"],
+  ])("%j → %j", (texto, esperado) => {
+    const n = nomeDaTarefa(texto);
+    expect(n).toBe(esperado);
+    expect(n!.length).toBeLessThanOrEqual(CARACTERES_NOME_DA_TAREFA);
+  });
+
+  it("sem letra depois de limpar é null; o nome do trabalho cai no reserva", () => {
+    expect(nomeDaTarefa("(só parênteses)")).toBeNull();
+    expect(nomeDaTarefa("ADA-12")).toBe("ADA-12"); // o código sozinho é o nome: só sai quando vem algo depois
+    expect(nomeDaTarefa("🎉 ??")).toBeNull();
+    expect(nomeDoTrabalho("??")).toBe("Trabalho");
+    expect(nomeDoTrabalho("Épico 2: (tudo)", "Reserva")).toBe("Épico 2");
+  });
+
+  it("nunca passa de 40 caracteres, não acaba em ligação nem em reticências e não parte letra ao meio", () => {
+    for (const t of ["Migrar cards e componentes do design system antigo para o atual", `x${"𝐀".repeat(40)}`, "Supercalifragilisticexpialidocious espetacularmente grandioso", "a ".repeat(100)]) {
+      const n = nomeDaTarefa(t)!;
+      expect(n.length).toBeLessThanOrEqual(CARACTERES_NOME_DA_TAREFA);
+      expect(n).not.toMatch(/(?:\s(?:de|do|da|e|o|a|para))$|…$|\.{2,}$/u);
+      expect(n).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+    }
+  });
+
+  it("é linear no tamanho do título, também com parênteses, colchetes e espaços sem par", PRAZO_GUARDA, () => {
+    expect(razaoDeCrescimento((n) => `${"1. ".repeat(n / 3)}fim`, nomeDaTarefa, 4000)).toBeLessThan(RAZAO_MAXIMA_LINEAR);
+    expect(razaoDeCrescimento((n) => `Oi ${"[".repeat(n)}](x`, nomeDaTarefa, 4000)).toBeLessThan(RAZAO_MAXIMA_LINEAR);
+    expect(razaoDeCrescimento((n) => `a${" ".repeat(n)}(b`, nomeDaTarefa, 4000)).toBeLessThan(RAZAO_MAXIMA_LINEAR);
+    expect(razaoDeCrescimento((n) => `a${" ".repeat(n)}(b`, tituloProvisorio, 4000)).toBeLessThan(RAZAO_MAXIMA_LINEAR);
+    expect(razaoDeCrescimento((n) => `${"palavra ".repeat(n / 8)}`, nomeDaTarefa, 4000)).toBeLessThan(RAZAO_MAXIMA_LINEAR);
   });
 });
 

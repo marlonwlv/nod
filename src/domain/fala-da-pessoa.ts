@@ -6,7 +6,11 @@
 
 import type { AlvoPeloContexto } from "./contexto-da-conversa.ts";
 
-export type Fala = { id: string; conversaId: string; texto: string; criadoEm: number };
+/**
+ * XUM-24: `respondeA` = a mensagem que a fala citou (o "Responder" da barra), já filtrada pelo servidor (desta conversa,
+ * da pessoa ou deste bot num turno dela sem nada de fora). As tarefas dela são o alvo da fala que não cita o código.
+ */
+export type Fala = { id: string; conversaId: string; texto: string; criadoEm: number; respondeA?: { mensagemId: string; texto: string } | null };
 
 /** NOD-516: a fala do turno que autoriza pelo contexto: a mais recente (é ela que pede; as de antes já tiveram resposta). */
 export const falaMaisRecente = (falas: readonly Fala[]): Fala | null => falas.reduce<Fala | null>((m, f) => (!m || f.criadoEm >= m.criadoEm ? f : m), null);
@@ -45,7 +49,7 @@ export type EscolhaDaFala = { ok: true; fala: Fala } | { ok: false; erro: string
  * do PR #696). Sem isso, depois de a tarefa sair da espera (`perguntaEm` null), a mesma fala autorizaria passos
  * repetidos e contraditórios, no mesmo turno ou num turno re-enfileirado com a mesma mensagem de origem.
  */
-export function escolherFala(e: { falas: readonly Fala[]; citacoes: CitacoesDaTarefa; perguntaEm: number | null; mensagemId?: string | null; usadas?: ReadonlySet<string>; peloContexto?: AlvoPeloContexto | null }): EscolhaDaFala {
+export function escolherFala(e: { falas: readonly Fala[]; citacoes: CitacoesDaTarefa; perguntaEm: number | null; mensagemId?: string | null; usadas?: ReadonlySet<string>; peloContexto?: AlvoPeloContexto | null; pelaResposta?: ((f: Fala) => AlvoPeloContexto | null) | null }): EscolhaDaFala {
   if (e.falas.length === 0) return { ok: false, erro: ERROS_FALA.semFala };
   const depois = (f: Fala) => e.perguntaEm === null || f.criadoEm > e.perguntaEm;
   const cita = (f: Fala) => citaTarefa(f.texto, e.citacoes);
@@ -53,6 +57,18 @@ export function escolherFala(e: { falas: readonly Fala[]; citacoes: CitacoesDaTa
   // NOD-516: nenhuma fala cita a tarefa, mas ela está no contexto da conversa ("cancela essa" logo depois de o bot citar
   // a tarefa): vale a fala mais recente da pessoa no turno. Fora do contexto (ou ambígua), o erro traz as opções.
   const semCitar = (candidatas: readonly Fala[]): EscolhaDaFala => {
+    // XUM-24: a fala que responde a uma mensagem aponta as tarefas dela, antes de "a última citada na conversa": "Aprovado"
+    // em resposta ao "Gravei o vídeo da XUM-16" é a XUM-16. Vale a resposta mais recente cuja mensagem cita tarefas.
+    if (e.pelaResposta) {
+      const porResposta = [...candidatas].sort((a, b) => b.criadoEm - a.criadoEm).map((f) => ({ f, r: e.pelaResposta!(f) })).find((x) => x.r !== null);
+      if (porResposta) {
+        if (!porResposta.r!.ok) return { ok: false, erro: porResposta.r!.erro };
+        const f = porResposta.f;
+        if (!depois(f)) return { ok: false, erro: ERROS_FALA.anterior };
+        if (usada(f)) return { ok: false, erro: ERROS_FALA.jaUsada(e.citacoes.codigo) };
+        return { ok: true, fala: f };
+      }
+    }
     if (!e.peloContexto) return { ok: false, erro: ERROS_FALA.naoCita(e.citacoes.codigo) };
     if (!e.peloContexto.ok) return { ok: false, erro: e.peloContexto.erro };
     const f = falaMaisRecente(candidatas);

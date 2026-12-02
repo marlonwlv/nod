@@ -62,6 +62,7 @@ import type { Mensagem } from "../src/contracts/mensagem.ts";
 import type { EscolhaLoginNavegador, FonteCofre, MudancaLugarNavegador, VistaNavegador } from "../src/contracts/navegador-do-bot.ts";
 import { lembrarFonteDoLogin, NOME_DA_FONTE } from "./lib/navegador-cartoes.ts";
 import { barraSoComAvatares, comArtigo } from "./lib/navegador-vista.ts";
+import { gravarVistaDasTarefas, telaDasTarefas } from "./lib/vista-das-tarefas.ts";
 import { registrarHabilidades } from "./lib/habilidades.ts";
 import { lerRetornoDoSlack, limparRetornoDoSlack, registrarSlack, retornoComoConsulta, type JanelaSlack, type RetornoSlack } from "./lib/slack.ts";
 import type { CanalSlack, ModoResposta, OndeFala, QuemFala } from "../src/contracts/slack.ts";
@@ -413,7 +414,7 @@ function executarDaPaleta(item: ItemPaleta): void {
     case "nova-sala": navegar({ tipo: "nova-sala" }); return;
     case "barra": executarAtalho({ tipo: "barra" }); return;
     case "ajustes": abrirEspaco(secaoInicialDasConfiguracoes(estado)); return;
-    case "trabalhos": navegar({ tipo: "trabalhos" }); return;
+    case "trabalhos": navegar(telaDasTarefas(guardadoDoNavegador())); return;
     case "tarefas": navegar({ tipo: "tarefas" }); return;
     case "sua-vez": navegar({ tipo: "sua-vez" }); return;
     case "nao-lidos": navegar({ tipo: "nao-lidos" }); return;
@@ -576,6 +577,16 @@ const REGIOES_NO_REACT: readonly (readonly [string, RegiaoReact])[] = [["sidebar
 function guardadoDoNavegador(): Storage | null {
   try { return window.localStorage; } catch { return null; }
 }
+/**
+ * XUM (02/12/2026): a vista da tela Tarefas. O switch "Por bot" (sem `bot`) guarda a escolha neste navegador; o
+ * "+ N tarefas" de um bot (com `bot`) só leva à Por estado dele, sem mudar a vista com que a tela abre.
+ */
+function trocarVistaDasTarefas(porEstado: boolean, botEscolhido?: string): void {
+  const t = estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" as const };
+  const bot = botEscolhido ?? t.bot;
+  if (!botEscolhido) gravarVistaDasTarefas(guardadoDoNavegador(), porEstado ? "por-estado" : "por-bot");
+  navegar({ tipo: "trabalhos", ...(porEstado ? {} : { porBot: true as const }), ...(t.mostrar ? { mostrar: t.mostrar } : {}), ...(bot ? { bot } : {}) });
+}
 const regioesLigadas = new Set(REGIOES_NO_REACT.filter(([, nome]) => reactNaRegiao(nome, window.location.href, guardadoDoNavegador())).map(([id]) => id));
 let moduloDoHtml: typeof import("./react/html/regiao-por-html.tsx") | null = null;
 
@@ -662,11 +673,7 @@ if (telasNoReact) {
       },
       tarefas: { fonte: tarefasDeTodos, avatar: depsDasTarefas.avatar, voce: depsDasTarefas.voce, abrirTarefa: depsDasTarefas.abrirTarefa, abrirPagina: depsDasTarefas.abrirPagina },
       trabalhos: {
-        vista: (porEstado, botEscolhido) => {
-          const t = estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" as const };
-          const bot = botEscolhido ?? t.bot;
-          navegar({ tipo: "trabalhos", ...(porEstado ? { filtro: "todos" as const } : {}), ...(t.mostrar ? { mostrar: t.mostrar } : {}), ...(bot ? { bot } : {}) });
-        },
+        vista: (porEstado, botEscolhido) => trocarVistaDasTarefas(porEstado, botEscolhido),
         mostrar: (m) => { const t = estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" as const }; navegar({ ...t, mostrar: m }); if (m === "arquivadas") void carregarArquivadas(); },
         menuDeBots: (botao) => abrirMenuDeBotsDasTarefas(botao),
         novaTarefa: (botao) => abrirNovaTarefa(botao),
@@ -982,7 +989,7 @@ function taskLembrada(): Extract<Tela, { tipo: "trabalho" }> | null {
     const v = JSON.parse(window.sessionStorage.getItem(CHAVE_TASK_ABERTA) ?? "null") as { id?: unknown; voltar?: { tipo?: unknown; conversaId?: unknown; agenteId?: unknown } } | null;
     if (!v || typeof v.id !== "string") return null;
     const w = v.voltar;
-    const voltar: Tela = w?.tipo === "conversa" && typeof w.conversaId === "string" && typeof w.agenteId === "string" ? { tipo: "conversa", conversaId: w.conversaId, agenteId: w.agenteId } : w?.tipo === "trabalhos" ? { tipo: "trabalhos" } : { tipo: "inicio" };
+    const voltar: Tela = w?.tipo === "conversa" && typeof w.conversaId === "string" && typeof w.agenteId === "string" ? { tipo: "conversa", conversaId: w.conversaId, agenteId: w.agenteId } : w?.tipo === "trabalhos" ? telaDasTarefas(guardadoDoNavegador()) : { tipo: "inicio" };
     return { tipo: "trabalho", id: v.id, voltar };
   } catch {
     return null;
@@ -3981,7 +3988,7 @@ function renderPrincipal(): void {
       break;
     // ADR-083 (#195/#196): "Todos os trabalhos", a tela da task e a tela provisória de uma linha do chat.
     case "trabalhos":
-      // ADR-187 §8 (Paper 5a e 5b): abre em "Por bot" (com o dono de cada bot no servidor); "Por estado" é a outra vista.
+      // ADR-187 §8 (emenda XUM, 02/12/2026): abre em "Por estado"; "Por bot" é o switch (lembrado em web/lib/vista-das-tarefas.ts).
       corpo = moduloDasTelas && telasReact ? moduloDasTelas.vagaDaTela("trabalhos") : renderTelaTarefas(estado, t);
       break;
     case "trabalho": {
@@ -6213,7 +6220,7 @@ function abrirMenuDaAba(id: string, ancora: HTMLElement, ponto?: { x: number; y:
       dispatch({ tipo: "invalidar", quais: ["trabalhos", `trabalho:${id}`] });
       if (tr) voltarParaAConversa(tr.agenteId);
     });
-    else if (acao === "tarefas") navegar({ tipo: "trabalhos" });
+    else if (acao === "tarefas") navegar(telaDasTarefas(guardadoDoNavegador()));
     else if (acao === "fechar") fecharAbaDeTarefa(id);
     else if (acao === "parar") void agir(async () => {
       await api!.pararTrabalho(id);
@@ -6272,7 +6279,7 @@ function abrirMenuDasOutras(agenteId: string, ancora: HTMLElement): void {
   menuDasOutras = aberto;
   abrirMenuDaBarra(html, ancora, { x: r.left - 4, y: r.bottom }, (b) => {
     if (b.dataset.lugarAgente) navegadorNaTela.reabrirFechada(b.dataset.lugarAgente);
-    else if (b.hasAttribute("data-tela-tarefas")) navegar({ tipo: "trabalhos" });
+    else if (b.hasAttribute("data-tela-tarefas")) navegar(telaDasTarefas(guardadoDoNavegador()));
     else if (b.hasAttribute("data-tirar-feitas")) tirarAsFeitas(agenteId, aberto.feitas);
     else if (b.dataset.id) abrirTrabalho(b.dataset.id);
   }, false, () => { if (menuDasOutras === aberto) menuDasOutras = null; }, controle);
@@ -8920,7 +8927,8 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     const tela = el.dataset.tela;
     if (tela === "conectores") abrirMarketplace();
     else if (tela === "rotinas") abrirRotinas();
-    else if (tela === "sua-vez" || tela === "nao-lidos" || tela === "nova-sala" || tela === "novo-bot" || tela === "nova-rotina" || tela === "trabalhos" || tela === "tarefas") navegar({ tipo: tela });
+    else if (tela === "trabalhos") navegar(telaDasTarefas(guardadoDoNavegador()));
+    else if (tela === "sua-vez" || tela === "nao-lidos" || tela === "nova-sala" || tela === "novo-bot" || tela === "nova-rotina" || tela === "tarefas") navegar({ tipo: tela });
     // As antigas telas da conta são seções de Seu espaço desde 2026-09-30.
     else if (tela === "chaves") abrirEspaco("computadores");
     else if (tela === "relatos") abrirEspaco("relatos");
@@ -10161,11 +10169,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   // "Esperando você" leva à mensagem do bot com a pergunta (a decisão fica na conversa, nunca acima do campo).
   "ir-a-pergunta": (el) => irAoQueEsperaVoce(el.dataset.id ?? null),
   // ADR-187 §8 (Paper 5a e 5b): a vista, os chips e o bot da tela Tarefas trocam a tela e guardam o resto da escolha.
-  "vista-tarefas": (el) => {
-    const t = estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" as const };
-    const bot = el.dataset.bot ?? t.bot;
-    navegar({ tipo: "trabalhos", ...(el.dataset.id === "por-estado" ? { filtro: "todos" as const } : {}), ...(t.mostrar ? { mostrar: t.mostrar } : {}), ...(bot ? { bot } : {}) });
-  },
+  "vista-tarefas": (el) => trocarVistaDasTarefas(el.dataset.id === "por-estado", el.dataset.bot),
   "mostrar-tarefas": (el) => {
     const t = estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" as const };
     const m = el.dataset.id;
