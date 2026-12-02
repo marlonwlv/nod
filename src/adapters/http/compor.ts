@@ -540,9 +540,9 @@ export function comporApp(o: OpcoesCompor): App {
   const contasLigadas = env.NOD_CONTAS === "1";
   // Jornada A/C do onboarding (ADR-153): o onboarding por texto e o "sem IA, o bot responde e guarda". Desligada por padrão.
   const onboardingTexto = env.NOD_ONBOARDING_TEXTO === "1";
-  // NOD-415 (ADR-141): NOD_QUADROS libera os quadros (desligado | admins | todos; produção = admins).
+  // NOD-415 (ADR-141): NOD_QUADROS libera os quadros (desligado | admins | todos; padrão = todos).
   configurarLiberacaoQuadros(lerLiberacaoQuadros(env));
-  // ADA-14 (ADR-153): NOD_QUADROS_N libera o 2º quadro num bot (mesma regra; produção = admins).
+  // ADA-14 (ADR-153): NOD_QUADROS_N libera o 2º quadro num bot (mesma regra; padrão = todos).
   configurarLiberacaoQuadrosN(lerLiberacaoQuadrosN(env));
   // NOD-422 (PR 2): as rotinas que o "quadro assume" nunca pausa (padrão: a bc381ef2).
   configurarRotinasFora(lerRotinasFora(env));

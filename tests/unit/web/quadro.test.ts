@@ -101,13 +101,13 @@ describe("NOD-429 · vocabulário (web/lib/quadro.ts)", () => {
     expect(ehChaveDeExperimento(undefined)).toBe(false);
   });
 
-  it("o Quadro é um experimento das Configurações: nasce desligado e o switch só aparece com o Modo dev (decisão do Marlon, 30/10)", () => {
+  it("o Quadro pode ser ativado por qualquer pessoa liberada, sem Modo dev", () => {
     expect(EXPERIMENTOS_DESLIGADOS.quadro).toBe(false);
     expect(EXPERIMENTOS.map((e) => e.chave)).toContain("quadro");
     const ui = { ...CONFIG_UI_INICIAL, abertos: ["avancado"] };
     const d: DadosGeral = { tema: "claro", avisos: { onde: "mac", situacao: "ligados", som: true }, modoDev: false, experimentos: { ...EXPERIMENTOS_DESLIGADOS }, quadroLiberado: true };
     const botao = (html: string) => html.match(/<button[^>]*data-experimento="quadro"[^>]*>/)?.[0];
-    expect(botao(renderGeral(d, ui, false))).toBeUndefined();
+    expect(botao(renderGeral(d, ui, false))).toContain('aria-checked="false"');
     expect(renderGeral(d, ui, false)).toContain('data-experimento="whatsapp"');
     const dev = botao(renderGeral({ ...d, modoDev: true }, ui, false));
     expect(dev).toContain('aria-checked="false"');
