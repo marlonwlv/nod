@@ -28,3 +28,9 @@ Pendências OAuth ficam em memória, com prazo e teto. Reiniciar ou trocar de in
 ## Ações
 
 Reutiliza `apps.conectar`, `apps.verificar` e `apps.remover_conta`; não introduz ação nem ferramenta do bot. No chat, `pedir_acesso` com `conector="paper"`, `capacidades=[]` e o nível desejado cria o cartão existente. A conclusão passa por `aoConectarApp`; descoberta e chamadas posteriores usam o catálogo MCP e o gateway de permissões existentes. Conteúdo do Paper é externo, e capacidades sem anotação explícita de leitura permanecem escrita.
+
+## Reabertura da evidência
+
+A primeira evidência foi reprovada: faltavam marca, autorização real e gestão pós-conexão. Não representa aceite concluído. O logo oficial foi obtido sem alterações de `https://paper.design/logos/app-icons/Paper%20App%20Icon%20512.png`, indicado pela página oficial como marca do produto, e é servido localmente também para contas adicionais e cartões de acesso.
+
+Continuam obrigatórias as provas reais de autorização/retorno, listagem e chamada somente de leitura, identidade da conta, concessão a bot, segunda conta sem sobrescrever a primeira, seleção, reconexão e desconexão. A identidade Paper ainda não preenche o campo `contaEmail` usado pela interface; isso permanece uma lacuna a corrigir, não uma prova concluída. O endpoint `userinfo` consta dos metadados OpenID oficiais, mas não foi chamado com autorização real. Desconexão local e revogação no provedor são ações diferentes. Nenhum arquivo externo deve ser criado para a prova sem autorização.

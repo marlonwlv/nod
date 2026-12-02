@@ -34,6 +34,7 @@ export function logoApp(ctx: Pick<Estado, "marketplace"> & Partial<Pick<Estado, 
 /** A URL do logo do app (a da marca guardada aqui ou a que o servidor busca no provedor), ou null: fica a inicial. */
 export function fonteDoLogo(ctx: Pick<Estado, "marketplace"> & Partial<Pick<Estado, "sessao">>, slug: string): string | null {
   const tenant = ctx.sessao?.tenantId;
+  if (slug === "paper" || /^paper--[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return "/logos/paper.png";
   if (LOGOS_OFICIAIS.has(slug)) return `/logos/${slug}.svg`;
   return tenant && ctx.marketplace.some((a) => a.slug === slug && a.logo) ? `/api/t/${encodeURIComponent(tenant)}/marketplace/${encodeURIComponent(slug)}/logo` : null;
 }

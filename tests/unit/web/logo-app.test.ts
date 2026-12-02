@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { AppComLogo } from "../../../src/contracts/marketplace.ts";
-import { logoApp } from "../../../web/telas/marketplace.ts";
+import { fonteDoLogo, logoApp } from "../../../web/telas/marketplace.ts";
 
 const app = (slug: string, logo: string | null): AppComLogo => ({ slug, nome: slug, descricao: "", categoria: "", logo });
 const sessao = { tenantId: "t-1", pessoaId: "p-1" };
@@ -30,4 +30,14 @@ describe("logo do app (revisto em 2026-09-29)", () => {
     expect(logoApp({ sessao, marketplace: [app("slack", null)] }, "slack", "Slack")).toBe('<span class="app-logo app-slack" aria-hidden="true">S</span>');
     expect(logoApp({ marketplace: [app("github", "https://logos.composio.dev/api/github")] }, "github", "GitHub")).toBe('<span class="app-logo app-github" aria-hidden="true">G</span>');
   });
+});
+
+// Paper é nativo: a marca não depende de Composio, inclusive nos acessos da conta adicional.
+it("Paper tem marca oficial no app e nas contas, sem confundir Paperform", () => {
+  for (const slug of ["paper", "paper--trabalho", "paper--pessoal"]) {
+    expect(fonteDoLogo({ marketplace: [] }, slug)).toBe("/logos/paper.png");
+    expect(logoApp({ marketplace: [] }, slug, "Paper")).toContain('src="/logos/paper.png"');
+  }
+  expect(fonteDoLogo({ marketplace: [] }, "paperform")).toBeNull();
+  expect(existsSync(new URL("../../../web/public/logos/paper.png", import.meta.url))).toBe(true);
 });
