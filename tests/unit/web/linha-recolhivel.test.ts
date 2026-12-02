@@ -96,4 +96,20 @@ describe("linha recolhível no celular", () => {
     expect(cel).toMatch(/\.ds-recolhivel\.artefato-anterior > summary \{[^}]*min-height: var\(--cel-alvo\)/);
     expect(cel).toMatch(/\.ds-recolhivel\.artefato-anterior > summary::after \{[^}]*content: none/);
   });
+
+  it("no registro de autorização aberto o texto começa depois da área de toque: tocar na primeira linha dele não fecha o <details>", () => {
+    // Revisão do PR #433 (2026-12-02, medido no Chromium a 390 px): o texto vem colado no <summary> (sem margem), e o ::after
+    // de -10 px comia a primeira linha do registro; o toque nela fechava o <details>. A margem de 10 px = a área invisível.
+    const cel = readFileSync("web/celular-base.css", "utf8");
+    expect(cel).toMatch(/\.msg-consentimento \.ds-recolhivel\[open\] > summary \{[^}]*margin-bottom: 10px/);
+  });
+
+  it("os pedidos vencidos na conversa: o rótulo e o 'Limpar vencidos' crescem para 44 px juntos, sem a área invisível por cima", () => {
+    // Revisão do PR #433 (2026-12-02, medido a 390 px): em Sua vez o mobile.css já põe 44 nos dois; na conversa o rótulo
+    // tinha 24 e o ghost 28 px (a área invisível do ::after chegava a 41 e esbarrava no × do cartão de baixo).
+    const cel = readFileSync("web/celular-base.css", "utf8");
+    expect(cel).toMatch(/\.dec-vencidos-lista > summary \{ min-height: var\(--cel-alvo\); \}/);
+    expect(cel).toMatch(/\.dec-vencidos-lista > summary::after \{ content: none; \}/);
+    expect(cel).toMatch(/\.dec-vencidos > \.dec-limpar \{ min-height: var\(--cel-alvo\); \}/);
+  });
 });
