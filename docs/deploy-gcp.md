@@ -21,7 +21,7 @@ estão em [`infra/gcp/`](../infra/gcp/) e a configuração não secreta em
 | Segredos | Secret Manager (`nod-*`) | Senhas do banco, segredo da sessão, chave do cofre (ADR-015, ADR-031) e o cliente OAuth |
 | Imagens | Artifact Registry `nod` | Cada deploy publica `nod:<sha do commit>` |
 | Rede | VPC `nod-vpc`; 80/443 abertas; SSH só pelo IAP | A VM não aceita SSH da internet |
-| Deploy | `.github/workflows/deploy.yml` | Depois do `ci` verde num push ao `main`; autenticação por Workload Identity Federation |
+| Deploy | `.github/workflows/deploy.yml` | Depois do `ci` verde num push ao `main` (que dispensa a suíte quando o PR mesclado passou com a mesma árvore, docs/ci.md); autenticação por Workload Identity Federation |
 
 Contas de serviço: `nod-vm` (lê segredos e imagens, escreve logs), `nod-deploy` (publica imagens e
 entra na VM pelo IAP) e `nod-ensaio` (clona o banco e apaga só as cópias `nod-pg-ensaio-*`, para o
