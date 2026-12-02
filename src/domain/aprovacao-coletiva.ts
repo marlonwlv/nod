@@ -18,7 +18,7 @@ export function aprovacaoColetiva(e: {
   if (!f) return null;
   const texto = normalizar(f.texto);
   // Mesmo uma frase incompleta/negativa não pode cair no caminho de citação da exceção.
-  const coletiva = (t: string) => /\b(todas|todos)\b/.test(t) && /\b(etapa|coluna)\b/.test(t);
+  const coletiva = (t: string) => /\b(todas|todos|tudo|exceto|menos|excecao)\b/.test(t) && /\b(aprov[a-z]*|etapa|coluna)\b/.test(t);
   if (!coletiva(texto)) return e.falas.some((x) => coletiva(normalizar(x.texto))) ? { erro: "há uma fala posterior à seleção coletiva; confirme qual pedido vale antes de aprovar" } : null;
   if (!e.permitida) return { erro: "a seleção por etapa só vale na conversa da pessoa sem conteúdo externo além do próprio quadro" };
   const m = /^(?:pode |podem |quero que voce )?(?:aprovar|aprove|aprova|aprovo) (?:todas|todos)(?: as tarefas| os cards)?(?: que estao| que est[aã]o)? (?:na|da) (?:etapa|coluna)(?: de)? (.+?)(?:\s*,?\s+(?:exceto|menos|com excecao d[ae])\s+(.+))?[.!]?$/.exec(texto);
@@ -26,13 +26,13 @@ export function aprovacaoColetiva(e: {
   const local = m[1]!.split(" do quadro ");
   if (local.length > 2) return { erro: AMBIGUA };
   if (e.quadro && (local[1] ? (e.quadro.nomeUnico === false || normalizar(local[1]) !== normalizar(e.quadro.nome)) : !e.quadro.padrao)) return { erro: "a fala não identifica este quadro; pergunte em qual quadro aprovar a etapa" };
-  if (e.quadro?.atualizadoEm !== undefined && e.quadro.atualizadoEm > f.criadoEm) return { erro: "o quadro mudou depois da fala; confira a seleção com a pessoa antes de aprovar" };
+  if (e.quadro?.atualizadoEm !== undefined && e.quadro.atualizadoEm >= f.criadoEm) return { erro: "o quadro mudou depois da fala; confira a seleção com a pessoa antes de aprovar" };
   const cols = e.colunas.filter((c) => nomeEtapa(c.nome) === nomeEtapa(local[0]!));
   if (cols.length !== 1 || cols[0]!.grupo === "feito" || cols[0]!.grupo === "fechado") return { erro: AMBIGUA };
   const excluidas = new Set<string>();
   if (m[2]) {
-    // O parêntese é só a justificativa da exclusão; nunca amplia o conjunto.
-    const lista = m[2].replace(/\s*\([^()]*\)\s*$/, "").replace(/[.!]$/, "").trim();
+    // Só a justificativa conhecida é neutra. Outro parêntese pode conter uma restrição adicional.
+    const lista = m[2].replace(/\s*\(ainda nao vi (?:a evidencia|o video)\)\s*$/, "").replace(/[.!]$/, "").trim();
     if (!/^#?[a-z][a-z0-9]*-\d+(?:(?:\s*,\s*|\s+e\s+)#?[a-z][a-z0-9]*-\d+)*$/.test(lista)) return { erro: AMBIGUA };
     for (const codigo of lista.match(/#?[a-z][a-z0-9]*-\d+/g) ?? []) {
       const matches = e.tarefas.filter((t) => normalizar(e.codigos.get(t.id) ?? "") === codigo.replace(/^#/, "") || (t.linearId && normalizar(t.linearId) === codigo.replace(/^#/, "")));
@@ -43,7 +43,7 @@ export function aprovacaoColetiva(e: {
   const selecionadas = e.tarefas.filter((t) => (t.status === "voce" ? t.voltarPara : t.status) === cols[0]!.id && !excluidas.has(t.id));
   if (!selecionadas.length) return { erro: "nenhuma tarefa corresponde à etapa e às exceções; nada foi aprovado" };
   // Conservador: qualquer edição posterior, mesmo sem mudar coluna, pede uma fala nova. Não incorpora entradas novas.
-  if (selecionadas.some((t) => t.criadoEm > f.criadoEm || t.mudadoEm > f.criadoEm)) return { erro: "o conjunto da etapa mudou depois da fala; confira o quadro com a pessoa antes de aprovar" };
+  if (selecionadas.some((t) => t.criadoEm >= f.criadoEm || t.mudadoEm >= f.criadoEm)) return { erro: "o conjunto da etapa mudou depois da fala; confira o quadro com a pessoa antes de aprovar" };
   const ids = new Set(selecionadas.map((t) => t.id));
   const recebidas = new Set<string>();
   for (const op of e.ops) {

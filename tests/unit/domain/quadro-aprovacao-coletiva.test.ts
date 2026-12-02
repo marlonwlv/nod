@@ -84,4 +84,17 @@ describe("aprovação coletiva por etapa", () => {
     } })).toHaveProperty("erro");
   });
 
+  it.each([
+    "Pode aprovar todas na etapa Evidência, exceto DEM-23 (e DEM-32)",
+    "Pode aprovar todas na etapa Evidência, exceto DEM-23 (mas não aprove nenhuma ainda)",
+  ])("revisão: não descarta restrição entre parênteses: %s", (texto) => {
+    expect(plano({ falas: { doTurno: [{ ...fala, texto }], perguntaEm: new Map(), contexto: { tarefas: [], foco: [], aponta: true, singular: false } } })).toHaveProperty("erro");
+  });
+  it("revisão: seleção sem palavra etapa não aprova a citação da exceção", () => {
+    expect(plano({ ops: [{ tipo: "responder", tarefa: "DEM-23", resposta: "", pela_fala: true }], falas: {
+      doTurno: [{ ...fala, texto: "Pode aprovar todas em Evidência, exceto DEM-23" }], perguntaEm: new Map(),
+      contexto: { tarefas: [], foco: [], aponta: true, singular: false },
+    } })).toHaveProperty("erro");
+  });
+
 });
