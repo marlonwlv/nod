@@ -243,12 +243,7 @@ img.conta-avatar, img.foto-avatar { object-fit: cover; }
 .cc-conta .cc-codigo { font-size: var(--fs-titulo-3); }
 .cc-conta .cc-acoes, .cc-conta .cc-acoes.cc-coluna { flex-direction: row; justify-content: flex-start; align-items: center; gap: 6px; margin-top: 2px; }
 .cc-conta .cc-rodape { justify-content: flex-start; gap: 2px 4px; margin: 0 0 0 -10px; }
-.cc-conta .cp-sec {
-  display: inline-flex; align-items: center; justify-content: center; min-height: 30px; margin: 0; padding: 5px 12px;
-  border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink);
-  font: inherit; font-size: 13px; font-weight: 500; line-height: 1.2; cursor: pointer;
-}
-.cc-conta .cp-sec:hover { background: var(--surface-raised); }
+/* O .cp-sec (o secundário em contorno) é peça do componente: web/card-proposta.css. */
 .cc-conta .cp-sec:disabled, .cc-conta .cp-nao:disabled { opacity: .6; cursor: default; }
 .cc-conta a.cp-nao { text-decoration: none; }
 .cc-conta .cc-sessoes li { font-size: 13px; padding: 6px 10px; }

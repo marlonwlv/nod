@@ -143,7 +143,7 @@ descrever("tela Tarefas: as colunas não andam com o texto do tempo (Chrome real
 
   for (const largura of [1440, 390]) {
     it(`Por bot: o título de cada bot começa no mesmo x e as tarefas do bot aberto alinham o tempo (${largura} px)`, async () => {
-      await montar(estadoCom({ tipo: "trabalhos" }, "ada"), largura);
+      await montar(estadoCom({ tipo: "trabalhos", porBot: true }, "ada"), largura);
       const bots = await avaliar<Linha[]>(cdp, MEDIR(".tela-tarefas .tf-linha-bot", { nome: ".tf-nome", titulo: ".tf-titulo", tempo: ".tf-tempo" }));
       expect(bots.length).toBeGreaterThanOrEqual(3);
       mesmoX(bots, "nome", "l");

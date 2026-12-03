@@ -27,7 +27,7 @@ function montar(tela: Tela, extra: Partial<Estado> = {}) {
     trabalhos: { trabalhos: TRABALHOS, pressao: null, memoriaTotalMb: null, donos: [DONO] }, tela, ...extra } as Estado;
   const loja = criarLoja(() => e);
   const mudar = (f: (e: Estado) => Estado) => act(() => { e = f(e); loja.avisar(); });
-  const acoes = { vista: vi.fn((porEstado: boolean, bot?: string) => mudar((x) => ({ ...x, tela: { tipo: "trabalhos", ...(porEstado ? { filtro: "todos" } : {}), ...(bot ? { bot } : {}) } as Tela }))),
+  const acoes = { vista: vi.fn((porEstado: boolean, bot?: string) => mudar((x) => ({ ...x, tela: { tipo: "trabalhos", ...(porEstado ? {} : { porBot: true }), ...(bot ? { bot } : {}) } as Tela }))),
     mostrar: vi.fn(), menuDeBots: vi.fn(), novaTarefa: vi.fn(), alternarBot: vi.fn(), abrirTrabalho: vi.fn(), abrirConversa: vi.fn() };
   const t = render(<TelaTarefas loja={loja} acoes={acoes} />, { container: document.body.appendChild(document.createElement("div")) });
   desmontar = t.unmount;
@@ -36,7 +36,7 @@ function montar(tela: Tela, extra: Partial<Estado> = {}) {
 
 describe("QA-160: o foco na tela Tarefas quando o elemento focado sai", () => {
   it("o + N tarefas pelo teclado leva à vista Por estado com o foco no título, não no <body>", () => {
-    const t = montar({ tipo: "trabalhos" }, { botAbertoEmTrabalhos: "ze1" });
+    const t = montar({ tipo: "trabalhos", porBot: true }, { botAbertoEmTrabalhos: "ze1" });
     const mais = t.container.querySelector<HTMLElement>(".tf-mais")!;
     mais.focus();
     mais.click();

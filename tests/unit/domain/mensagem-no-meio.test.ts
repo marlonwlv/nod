@@ -115,8 +115,9 @@ describe("primeira fala depois de uma mensagem absorvida (stream-json gravado)",
       { tipo: "result", sucesso: true, subtype: "success", sessaoCli: "s", texto: "4", custoUsd: 0, tokens: { entrada: 0, saida: 0, cacheLeitura: 0, cacheCriacao: 0 }, numTurnos: 1, negacoesPermissao: [], erroCru: null },
     ];
     expect(classificarResultado({ eventos, exitCode: 0, signal: null, stderr: "", falaDoMeio: meio }).texto).toBe("");
-    // Os outros deltas (sem bloco, como no catcher) continuam.
-    const comOutro: EventoStream[] = [eventos[0]!, { tipo: "delta", texto: "passo 1. " }, ...eventos.slice(1, 3), { ...(eventos[3] as Extract<EventoStream, { tipo: "result" }>), texto: "" }];
+    // Os deltas que não fecharam bloco nenhum (o catcher, depois do último bloco) continuam. XUM-35: os deltas de antes
+    // de um bloco fechado são o próprio bloco (que já saiu como fala) e não voltam.
+    const comOutro: EventoStream[] = [...eventos.slice(0, 3), { tipo: "delta", texto: "passo 1. " }, { ...(eventos[3] as Extract<EventoStream, { tipo: "result" }>), texto: "" }];
     expect(classificarResultado({ eventos: comOutro, exitCode: 0, signal: null, stderr: "", falaDoMeio: meio }).texto).toBe("passo 1. ");
   });
 
