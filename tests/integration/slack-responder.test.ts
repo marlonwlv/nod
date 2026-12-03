@@ -1,9 +1,11 @@
 import { expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { chaveMestraLocal } from "../../src/adapters/cofre/chave-mestra.ts";
 import { criarChavesDoTenant } from "../../src/adapters/cofre/chaves-do-tenant.ts";
 import { criarSlackFalso } from "../../src/adapters/slack/falso.ts";
 import { criarRespostaNoSlack, TEXTO_NAO_TERMINOU, textoDaResposta } from "../../src/adapters/slack/responder.ts";
 import { vincularEscopo } from "../../src/db/tx.ts";
+import { definirDestinoDoLog } from "../../src/obs/log.ts";
 import { criarRepos } from "../../src/repositories/index.ts";
 import { autoriaAgente } from "../../src/use-cases/autoria-evento.ts";
 import type { Escopo, Tx } from "../../src/shared/types.ts";
@@ -18,14 +20,15 @@ import { withRollback } from "../helpers/with-rollback.ts";
 /** ADR-200: a fala final do turno de uma conversa do Slack sai na thread certa, em mrkdwn, em partes, com o 429 tratado. */
 const MARLON = { tenantId: TENANT_PADRAO, pessoaId: PESSOA_MARLON };
 const chaves = criarChavesDoTenant({ mestra: chaveMestraLocal("9a".repeat(32)) });
+const MAQUINA = "00000000-0000-4000-8000-000000000001";
 
-async function montar(trx: Tx, chaveThread: string, dm = false) {
+async function montar(trx: Tx, chaveThread: string, dm = false, comToken = true) {
   const { agenteId } = await agenteComConversa(trx, MARLON, { nome: "Elis" });
   const repos = criarRepos(trx, MARLON);
-  const app = await repos.slack.criarApp({ agenteId, prefixo: "abcdefgh", hash: Buffer.alloc(32, 7) }, Date.now());
+  const app = await repos.slack.criarApp({ agenteId, prefixo: chaveThread.padEnd(8, "0").slice(0, 8), hash: createHash("sha256").update(chaveThread).digest() }, Date.now());
   if (!app) throw new Error("app");
   await repos.slack.mudarApp(app.id, { estado: "conectado", botUserId: "UB", teamId: "T1" });
-  await guardarBotToken({ repos, escopo: MARLON, agora: () => Date.now() }, chaves, agenteId, "xoxb-elis");
+  if (comToken) await guardarBotToken({ repos, escopo: MARLON, agora: () => Date.now() }, chaves, agenteId, "xoxb-elis");
   const conversa = await repos.conversas.criar({ tipo: "propria", agenteId });
   if (!conversa) throw new Error("conversa");
   await repos.slack.ligarThread({ appId: app.id, canalId: dm ? "D1" : "C1", chaveThread, conversaId: conversa.id, dm, canalNome: dm ? null : "produto" });
@@ -34,7 +37,7 @@ async function montar(trx: Tx, chaveThread: string, dm = false) {
 
 const saida = (conversaId: string, estado: "concluido" | "interrompido" = "concluido") =>
   ({ turno: { id: "t1", conversaId, estado }, tardia: false }) as unknown as SaidaAssentarTurno;
-const entrega = (texto: string) => ({ turnoId: "t1", machineId: "m", seqLocal: 1, fala: { tipo: "texto" as const, texto }, resultado: {} as never });
+const entrega = (texto: string) => ({ turnoId: "t1", machineId: MAQUINA, seqLocal: 1, fala: { tipo: "texto" as const, texto }, resultado: {} as never });
 
 describeIntegracao("bot no Slack: resposta na thread (ADR-200)", () => {
   it("a fala vira mrkdwn na thread do pedido, com o token do bot", async () => {
@@ -70,21 +73,48 @@ describeIntegracao("bot no Slack: resposta na thread (ADR-200)", () => {
     });
   });
 
-  it("conversa que não é do Slack, app desconectado ou turno tardio não postam nada", async () => {
+  it("cada saída sem resposta registra o motivo específico e não posta nada", async () => {
     await withRollback(MARLON, async (trx) => {
       const slack = criarSlackFalso();
       const m = await montar(trx, "200.2");
+      const removido = await montar(trx, "201.2");
+      const desconectado = await montar(trx, "202.2");
+      const semToken = await montar(trx, "203.2", false, false);
+      const semFala = await montar(trx, "204.2");
       const outra = await agenteComConversa(trx, MARLON, { nome: "Vera" });
       const dentro = async <T,>(escopo: Escopo, fn: (d: ReturnType<typeof depsSobre>["deps"]) => Promise<T>) => {
         await vincularEscopo(trx, escopo);
         return fn(depsSobre(trx, escopo).deps);
       };
       const responder = criarRespostaNoSlack({ dentro, chaves, cliente: slack, agora: () => Date.now() });
-      await responder(MARLON, { entrega: entrega("oi"), saida: saida(outra.conversaId) });
-      await responder(MARLON, { entrega: entrega("oi"), saida: { ...saida(m.conversaId), tardia: true } as SaidaAssentarTurno });
-      await m.repos.slack.mudarApp(m.app.id, { estado: "removido_no_slack" });
-      await responder(MARLON, { entrega: entrega("oi"), saida: saida(m.conversaId) });
+      const turnoSemFala = await semFala.repos.turnos.enfileirar({
+        executor: "local", conversaId: semFala.conversaId, agenteId: semFala.app.agenteId, origem: "conversa",
+        prazoEm: Date.now() + 60_000, profundidade: 0, entradaTexto: "responda", entradaConfianca: "nao_confiavel",
+        modelo: "auto", harness: "claude-cli",
+      });
+      expect(turnoSemFala).not.toBeNull();
+      await removido.repos.slack.removerApp(removido.app.id, Date.now());
+      await desconectado.repos.slack.mudarApp(desconectado.app.id, { estado: "removido_no_slack" });
+      const linhas: string[] = [];
+      definirDestinoDoLog((linha) => linhas.push(linha));
+      try {
+        await responder(MARLON, { entrega: entrega("oi"), saida: { ...saida(m.conversaId), turno: null } as SaidaAssentarTurno });
+        await responder(MARLON, { entrega: entrega("oi"), saida: saida(outra.conversaId) });
+        await responder(MARLON, { entrega: entrega("oi"), saida: { ...saida(m.conversaId), tardia: true } as SaidaAssentarTurno });
+        await responder(MARLON, { entrega: entrega("oi"), saida: saida(removido.conversaId) });
+        await responder(MARLON, { entrega: entrega("oi"), saida: saida(desconectado.conversaId) });
+        await responder(MARLON, { entrega: entrega("oi"), saida: saida(semToken.conversaId) });
+        await responder(MARLON, {
+          entrega: { ...entrega(""), turnoId: turnoSemFala!.id },
+          saida: { turno: { ...turnoSemFala!, estado: "concluido" }, mensagem: null, tardia: false, duplicada: false },
+        });
+      } finally {
+        definirDestinoDoLog(null);
+      }
       expect(slack.postadas).toEqual([]);
+      expect(linhas.map((linha) => JSON.parse(linha).motivo)).toEqual([
+        "turno_ausente", "conversa_sem_thread", "entrega_tardia", "app_ausente", "app_desconectado", "token_ausente", "sem_texto",
+      ]);
     });
   });
 
@@ -100,7 +130,7 @@ describeIntegracao("bot no Slack: resposta na thread (ADR-200)", () => {
       expect(turno).not.toBeNull();
       await m.repos.mensagens.criar({
         conversaId: m.conversaId, turnoId: turno!.id,
-        autoria: autoriaAgente({ agenteId: m.app.agenteId, contaDeExecucao: MARLON.pessoaId, executor: "local", machineId: "m" }),
+        autoria: autoriaAgente({ agenteId: m.app.agenteId, contaDeExecucao: MARLON.pessoaId, executor: "local", machineId: MAQUINA }),
         kind: "texto", texto: "Resposta que saiu na renovação", confianca: "nao_confiavel",
       });
       const dentro = async <T,>(escopo: Escopo, fn: (d: ReturnType<typeof depsSobre>["deps"]) => Promise<T>) => {
