@@ -1,3 +1,4 @@
+import type { AnexoDaTarefa } from "../../src/contracts/anexo.ts";
 import type { ComentarioDto, QuadroDto, TarefaDto } from "../../src/contracts/quadro.ts";
 import type { ModoAcionar, PreviaComentarioDto, RunDaTarefa } from "../../src/contracts/quadro-comentarios.ts";
 import type { AtividadeTarefa } from "../../src/contracts/quadro-pela-conversa.ts";
@@ -14,7 +15,9 @@ import { PRAZO_DO_ENVIO_MS, comPrazo } from "./com-prazo.ts";
  * tarefa e a cada `quadro.mudou` dela, e manda o comentário novo. Uma leitura velha (outra tarefa, outro bot) é descartada.
  */
 export interface ApiDosComentarios {
-  comentariosDaTarefa?(agenteId: string, tarefaId: string): Promise<{ comentarios: ComentarioDto[]; atividade?: AtividadeTarefa[]; criadaPor?: string | null; runs?: RunDaTarefa[] }>;
+  comentariosDaTarefa?(agenteId: string, tarefaId: string): Promise<{ comentarios: ComentarioDto[]; atividade?: AtividadeTarefa[]; criadaPor?: string | null; runs?: RunDaTarefa[]; entregas?: AnexoDaTarefa[] }>;
+  /** XUM-40: a URL dos bytes de um arquivo entregue no card (a rota confere a tarefa). */
+  urlEntrega?(agenteId: string, tarefaId: string, anexoId: string): string;
   comentarTarefa?(agenteId: string, tarefaId: string, texto: string, extra?: { responderA?: string | null; acionar?: { agente: string; modo: ModoAcionar }[] }): Promise<{ quadro: QuadroDto | null }>;
   /** 2026-11-10: os chips antes de enviar e editar/apagar o próprio comentário. */
   previaComentario?(agenteId: string, tarefaId: string, texto: string, responderA: string | null): Promise<PreviaComentarioDto>;
@@ -68,7 +71,7 @@ export function criarComentariosNaTela(o: {
   carregarPassos?: (raiz: string) => void;
 }) {
   /** ADA-4: `pendente` é o comentário que foi e ainda não voltou na lista (ou que não saiu: `falhou`). */
-  let estado: { agenteId: string; tarefaId: string; lista: ComentarioDto[]; carga: CargaDosComentarios; atividade?: AtividadeTarefa[]; criadaPor?: string | null; pendente?: Pendente | null; runs?: RunDaTarefa[] } | null = null;
+  let estado: { agenteId: string; tarefaId: string; lista: ComentarioDto[]; carga: CargaDosComentarios; atividade?: AtividadeTarefa[]; criadaPor?: string | null; pendente?: Pendente | null; runs?: RunDaTarefa[]; entregas?: AnexoDaTarefa[] } | null = null;
   /** 2026-11-10: o estado da interface da tarefa aberta (thread aberta, edição, chips…), por tarefa. */
   let ui: Interface = interfaceNova();
   /** O avatar de cada agente, guardado no último desenho (os chips se redesenham sozinhos). */
@@ -95,7 +98,7 @@ export function criarComentariosNaTela(o: {
       if (n !== leitura || estado !== e) return;
       const p = e.pendente;
       const chegou = !!p && ((!p.falhou && (jaFoi || chegouNaLista(p, r.comentarios))) || (p.falhou && p.duvida === true && chegouNaLista(p, r.comentarios)));
-      estado = { ...e, lista: r.comentarios, carga: "ok", atividade: r.atividade ?? [], criadaPor: r.criadaPor ?? null, runs: r.runs ?? [], ...(chegou ? { pendente: null } : {}) };
+      estado = { ...e, lista: r.comentarios, carga: "ok", atividade: r.atividade ?? [], criadaPor: r.criadaPor ?? null, runs: r.runs ?? [], entregas: r.entregas ?? [], ...(chegou ? { pendente: null } : {}) };
       // Revisão 9 do #646 (M2): o comentário em dúvida chegou: o texto que voltou ao campo sai (um Enter o gravaria de novo).
       if (chegou && p.falhou && p.noCampo) {
         const campo = docDoCampo?.getElementById(`qd-com-${e.tarefaId}`) as HTMLTextAreaElement | null | undefined;
@@ -190,18 +193,22 @@ export function criarComentariosNaTela(o: {
         return p ? chipsDoCampo({ chave, previa: p.dto, escolhas: p.escolhas, aberto: p.aberto, agente: o2.agente }) : "";
       };
       const recolhidas = new Set([...["prs", "reg", "ent", "hist"]].filter((k) => RECOLHIDAS_DE_INICIO.has(k) !== ui.alternadas.has(k)));
+      // XUM-40: a URL dos arquivos entregues no card (só com a tarefa lida e a API que sabe montá-la).
+      const api = o.api();
+      const urlEntrega = e && api?.urlEntrega ? (id: string) => api.urlEntrega!(e.agenteId, e.tarefaId, id) : undefined;
       return {
         linha: linhaDoTempo({
           t, colunas: o2.colunas, comentarios: e?.lista ?? [], runs, ...(o2.runsNaLinha ? { runsNaLinha: true } : {}), agente: o2.agente, agora, nomes: o2.nomes, respondendo: ui.respondendo, editando: ui.editando,
           // Tela 18b do Paper: no computador a pergunta tem o cartão em cima; o reply da linha do tempo não abre sozinho.
           abertos: ui.abertos, passos: o2.passos, todosPassos: ui.todosPassos, parando: ui.parando, chips, pendente: e?.pendente ?? null, fechouPergunta: true, criadaPor: e?.criadaPor ?? null, criadaEm: primeiro?.criadoEm ?? null, criadaResumo: primeiro?.resumo ?? null, voceIniciais: o2.voceIniciais ?? null, carga: e?.carga ?? "carregando",
           atividade: e?.atividade ?? [], labels: o2.quadro?.labels ?? [], pedidos: (o2.quadro?.comentarios ?? []).filter((c) => c.tarefaId === t.id), atividadesAbertas: ui.atividadesAbertas,
+          ...(urlEntrega ? { urlEntrega } : {}),
         }),
         // O chip único de espera (você, a CI, a hora) e o chip de quem trabalha, com o popover por run.
         topo: chipDaEspera(t, runs, agora) + chipTrabalhando(runs, o2.agente, { aberto: ui.chipAberto, parando: ui.parando, agora }),
         // O bloco antigo de Execuções não entra mais no Registro (um lugar só para os runs).
         registro: registroDeExecucao({ runs, agente: o2.agente, agora, motivoFila: t.motivoFila ?? null, comentarios: e?.lista ?? [], aberto: !recolhidas.has("reg") }),
-        entregas: entregas({ comentarios: e?.lista ?? [], todas: ui.entregasTodas, aberto: !recolhidas.has("ent") }),
+        entregas: entregas({ comentarios: e?.lista ?? [], todas: ui.entregasTodas, aberto: !recolhidas.has("ent"), arquivos: e?.entregas ?? [], ...(urlEntrega ? { url: urlEntrega } : {}), tarefaId: t.id }),
         dialogo: dialogoDosRuns({ runs, agente: o2.agente, agora }) + dialogoDaTranscricao(transcricao(t, o2.agente, o2.passos, agora, o2.maquina ?? null)),
         recolhidas,
         // Rodada 4 (tela 18b do Paper): o "Pedida por … pela <bot>" da lateral.
@@ -501,7 +508,7 @@ export function criarComentariosNaTela(o: {
           if (estado?.tarefaId !== e.tarefaId || estado.agenteId !== e.agenteId) return perdeu();
           if (chegouNaLista(e.pendente, lida.comentarios)) {
             leitura++;
-            estado = { ...estado, lista: lida.comentarios, carga: "ok", atividade: lida.atividade ?? [], criadaPor: lida.criadaPor ?? null, pendente: null };
+            estado = { ...estado, lista: lida.comentarios, carga: "ok", atividade: lida.atividade ?? [], criadaPor: lida.criadaPor ?? null, entregas: lida.entregas ?? estado.entregas ?? [], pendente: null };
             o.redesenhar();
             return null;
           }

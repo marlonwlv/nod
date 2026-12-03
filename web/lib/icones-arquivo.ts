@@ -44,16 +44,19 @@ export function familiaDoArquivo(mime: string, nome: string): FamiliaArquivo {
 }
 
 /** A prévia que existe hoje (PR A0): CSV e PDF. O resto fica como card com Baixar. */
-export type FormatoPrevia = "csv" | "pdf";
+/** XUM-40: `markdown` = o relatório que o bot entrega na tarefa, renderizado pelo formatador do chat. */
+export type FormatoPrevia = "csv" | "pdf" | "markdown";
 
 export function formatoDaPrevia(mime: string, nome: string): FormatoPrevia | null {
   const m = mime.split(";")[0]?.trim().toLowerCase() ?? "";
   if (m === "application/pdf") return "pdf";
   if (m === "text/csv") return "csv";
+  if (m === "text/markdown") return "markdown";
   if (m === "" || m === "application/octet-stream") {
     const ext = nome.split(".").pop()?.toLowerCase();
     if (ext === "pdf") return "pdf";
     if (ext === "csv") return "csv";
+    if (ext === "md" || ext === "markdown") return "markdown";
   }
   return null;
 }

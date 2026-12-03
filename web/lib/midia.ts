@@ -16,6 +16,15 @@ export type FamiliaWeb = "imagem" | "gif" | "video" | "audio" | "arquivo";
 
 const MIB = 1024 * 1024;
 export const LIMITE_WEB: Record<"imagem" | "video" | "audio" | "arquivo", number> = { imagem: 20 * MIB, video: 50 * MIB, audio: 25 * MIB, arquivo: 20 * MIB };
+/** XUM-40: o relatório markdown tem limite próprio (LIMITE_POR_FAMILIA.markdown), menor que o dos outros arquivos. */
+export const LIMITE_WEB_MARKDOWN = 2 * MIB;
+
+/** O limite que o cartão "grande demais" cita, pelo tipo do arquivo. */
+export function limiteWebDe(mime: string): number {
+  if (mime === "text/markdown") return LIMITE_WEB_MARKDOWN;
+  const fam = familiaWeb(mime);
+  return LIMITE_WEB[fam === "gif" ? "imagem" : fam];
+}
 
 export function familiaWeb(mime: string): FamiliaWeb {
   if (mime === "image/gif") return "gif";
@@ -162,7 +171,7 @@ const ROTULO_FAMILIA: Record<FamiliaWeb, string> = { imagem: "imagem", gif: "ima
 function cartaoGrande(a: AnexoDaConversa, o: OpcoesMidia): string {
   if (o.sumiram?.has(a.id)) return cartaoSumiu(a.nome, o.bot);
   const fam = familiaWeb(a.mime);
-  const limite = LIMITE_WEB[fam === "gif" ? "imagem" : fam];
+  const limite = limiteWebDe(a.mime);
   const icone = iconeDoArquivo(fam === "arquivo" ? familiaDoArquivo(a.mime, a.nome) : fam === "imagem" || fam === "gif" ? "imagem" : "outro");
   const detalhe = `${tamanhoHumano(a.tamanho)} · passa do limite de ${Math.round(limite / MIB)} MB para ${ROTULO_FAMILIA[fam]} no chat`;
   const doBot = o.bot ? `do ${o.bot}` : "do bot";

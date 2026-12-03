@@ -100,6 +100,8 @@ export type BancoMemoria = {
     tenantId: string; ownerId: string; id: string; conversaId: string; mensagemId: string | null; nome: string; mime: MimeAnexo; bytes: Buffer; criadoEm: number;
     // NOD-323: a mídia do bot.
     origem?: "bot"; turnoId?: string | null; sha256?: string; semBytes?: boolean; caminhoRelativo?: string; machineId?: string | null; tamanho?: number; largura?: number; altura?: number; duracaoMs?: number;
+    // XUM-40: a entrega no card.
+    quadroTarefaId?: string | null; quadroComentarioId?: string | null; entregueEm?: number;
   }[];
   midiaRecusas: Map<string, { motivo: string; n: number }[]>;
   /** ADR-051 (0031): artefato, versões e o estado por pessoa (UNIQUE tenant+artefato+owner reproduzido). */
@@ -313,6 +315,17 @@ const semDonoTrabalho = ({ ownerId: _dona, ...t }: Trabalho & { ownerId: string 
 
 function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
   const doTenant = <T extends { tenantId: string }>(lista: T[]) => lista.filter((x) => x.tenantId === escopo.tenantId);
+  /** NOD-516 / XUM-24: o corte do contexto (falaDoContexto do mensagens.repo): a fala da pessoa dona ou a do bot num turno dela, limpo (ou só o quadro). */
+  const falaDoContexto = (m: Mensagem, agenteId: string | null): boolean => {
+    const turnoLimpo = (id: string | null) => {
+      if (id === null) return true;
+      const t = doTenant(b.turnos).find((x) => x.id === id);
+      return !!t && t.entradaConfianca === "confiavel" && !t.trabalhoId && (!t.sobProcuracaoDe || t.sobProcuracaoDe === escopo.pessoaId)
+        && (!b.contaminados.has(t.id) || b.contaminadosSoQuadro.has(t.id));
+    };
+    if (m.autoria.autor_tipo === "pessoa") return m.autoria.autor_id === escopo.pessoaId && m.autoria.sob_procuracao_de == null && m.confianca === "confiavel";
+    return agenteId !== null && m.autoria.autor_tipo === "agente" && m.autoria.autor_id === agenteId && m.confianca === "confiavel" && turnoLimpo(m.turnoId);
+  };
   const daDona = <T extends { tenantId: string; ownerId: string }>(lista: T[]) => lista.filter((x) => x.tenantId === escopo.tenantId && x.ownerId === escopo.pessoaId);
   /** As execuções abertas da rotina, mais nova primeiro (a régua de turnoAberto; NOD-84 conta para o teto do webhook). */
   const abertasDaRotina = async (rotinaId: string, ref: number) => {
@@ -888,11 +901,11 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       },
       async buscar(id) {
         const l = doTenant(b.anexos).find((x) => x.id === id);
-        return l ? { id: l.id, nome: l.nome, mime: l.mime, tamanho: l.bytes.byteLength, conversaId: l.conversaId, mensagemId: l.mensagemId } : null;
+        return l ? { id: l.id, nome: l.nome, mime: l.mime, tamanho: l.bytes.byteLength, conversaId: l.conversaId, mensagemId: l.mensagemId, quadroTarefaId: l.quadroTarefaId ?? null, ...(l.origem ? { origem: l.origem } : {}), semBytes: !!l.semBytes } : null;
       },
       async conteudo(id) {
         const l = doTenant(b.anexos).find((x) => x.id === id);
-        return l ? { meta: { id: l.id, nome: l.nome, mime: l.mime, tamanho: l.bytes.byteLength, conversaId: l.conversaId, mensagemId: l.mensagemId }, bytes: l.bytes } : null;
+        return l ? { meta: { id: l.id, nome: l.nome, mime: l.mime, tamanho: l.bytes.byteLength, conversaId: l.conversaId, mensagemId: l.mensagemId, quadroTarefaId: l.quadroTarefaId ?? null, ...(l.origem ? { origem: l.origem } : {}), semBytes: !!l.semBytes }, bytes: l.bytes } : null;
       },
       async prender(ids, p) {
         return ids.flatMap((id) => {
@@ -909,6 +922,31 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
           saida.set(l.mensagemId, [...(saida.get(l.mensagemId) ?? []), { id: l.id, nome: l.nome, mime: l.mime, tamanho: l.bytes.byteLength }]);
         }
         return saida;
+      },
+      // XUM-40: o espelho do Postgres (o nome repetido pega o mais novo; só os do bot desta conversa e da dona).
+      async entregarNaTarefa(p) {
+        const ehId = (r: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(r);
+        const candidatos = doTenant(b.anexos).filter((x) => x.ownerId === escopo.pessoaId && x.conversaId === p.conversaId && x.origem === "bot" && (!x.quadroTarefaId || x.quadroTarefaId === p.tarefaId)).sort((x, y) => y.criadoEm - x.criadoEm);
+        const escolha = new Map<string, typeof candidatos[number]>();
+        for (const r of p.refs) {
+          const c = ehId(r) ? candidatos.find((x) => x.id === r.toLowerCase()) : candidatos.find((x) => x.nome === r);
+          if (c) escolha.set(r, c);
+        }
+        const alvo = [...new Set(escolha.values())];
+        const agora = Date.now();
+        for (const [k, l] of alvo.entries()) Object.assign(l, { quadroTarefaId: p.tarefaId, quadroComentarioId: p.comentarioId, entregueEm: agora - (k + 1) / 1000 });
+        return { ids: alvo.map((l) => l.id), faltando: p.refs.filter((r) => !escolha.has(r)) };
+      },
+      async daTarefa(tarefaId) {
+        return doTenant(b.anexos).filter((l) => l.quadroTarefaId === tarefaId).sort((x, y) => (y.entregueEm ?? 0) - (x.entregueEm ?? 0)).map((l) => ({
+          id: l.id, nome: l.nome, mime: l.mime, tamanho: l.tamanho ?? l.bytes.byteLength, origem: "bot" as const,
+          ...(l.largura !== undefined ? { largura: l.largura } : {}),
+          ...(l.altura !== undefined ? { altura: l.altura } : {}),
+          ...(l.duracaoMs !== undefined ? { duracaoMs: l.duracaoMs } : {}),
+          ...(l.semBytes ? { semBytes: true as const } : {}),
+          comentarioId: l.quadroComentarioId ?? null, entregueEm: l.entregueEm ?? l.criadoEm,
+          autorNome: doTenant(b.agentes).find((a) => a.id === doTenant(b.turnos).find((t) => t.id === l.turnoId)?.agenteId)?.nome ?? null,
+        }));
       },
       async metas(ids) {
         return ids.flatMap((id) => {
@@ -985,7 +1023,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       async apagarSoltosDoBot(antesDe) {
         const antes = b.anexos.length;
         const vivo = (turnoId: string | null | undefined) => doTenant(b.turnos).some((t) => t.id === turnoId && (t.estado === "pendente" || t.estado === "despachando"));
-        b.anexos = b.anexos.filter((x) => !(x.tenantId === escopo.tenantId && x.origem === "bot" && x.mensagemId === null && x.criadoEm < antesDe.getTime() && !vivo(x.turnoId)));
+        b.anexos = b.anexos.filter((x) => !(x.tenantId === escopo.tenantId && x.origem === "bot" && x.mensagemId === null && !x.quadroTarefaId && x.criadoEm < antesDe.getTime() && !vivo(x.turnoId)));
         return antes - b.anexos.length;
       },
     },
@@ -1084,24 +1122,24 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
         return doTenant(b.mensagens).filter((m) => m.conversaId === conversaId && m.autoria.autor_tipo === "pessoa" && m.autoria.autor_id === escopo.pessoaId && m.kind === "texto").sort((x, y) => y.criadoEm - x.criadoEm).slice(0, limite).map((m) => m.texto);
       },
       async falasRecentesDaConversa(conversaId, agenteId, limite) {
-        // Revisão do PR #436: a fala do bot só de turno da pessoa, de primeira mão, sem nada de fora além do quadro dela.
-        const turnoLimpo = (id: string | null) => {
-          if (id === null) return true;
-          const t = doTenant(b.turnos).find((x) => x.id === id);
-          return !!t && t.entradaConfianca === "confiavel" && !t.trabalhoId && (!t.sobProcuracaoDe || t.sobProcuracaoDe === escopo.pessoaId)
-            && (!b.contaminados.has(t.id) || b.contaminadosSoQuadro.has(t.id));
-        };
         return doTenant(b.mensagens)
-          .filter((m) => m.conversaId === conversaId && m.kind === "texto" && ((m.autoria.autor_tipo === "pessoa" && m.autoria.autor_id === escopo.pessoaId && m.autoria.sob_procuracao_de == null && m.confianca === "confiavel") || (m.autoria.autor_tipo === "agente" && m.autoria.autor_id === agenteId && m.confianca === "confiavel" && turnoLimpo(m.turnoId))))
+          .filter((m) => m.conversaId === conversaId && m.kind === "texto" && falaDoContexto(m, agenteId))
           .sort((x, y) => x.criadoEm - y.criadoEm).slice(-limite)
           .map((m) => ({ autor: m.autoria.autor_tipo === "pessoa" ? "pessoa" as const : "bot" as const, texto: m.texto, criadoEm: m.criadoEm }));
       },
-      async falasDaPessoaNoTurno(turnoId, conversaId) {
+      async falasDaPessoaNoTurno(turnoId, conversaId, agenteId) {
         const ids = new Set(doTenant(b.turnos).filter((t) => t.conversaId === conversaId && t.mensagemOrigemId && (t.id === turnoId || t.absorvidoPor === turnoId)).map((t) => t.mensagemOrigemId));
+        // XUM-24: a mensagem citada, desta conversa e no corte do contexto.
+        const citada = (m: Mensagem) => {
+          if (m.payload?.kind !== "resposta_a_fala") return null;
+          const id = m.payload.respondeA.mensagemId;
+          const c = doTenant(b.mensagens).find((x) => x.id === id && x.conversaId === m.conversaId && x.kind === "texto" && x.criadoEm <= m.criadoEm && falaDoContexto(x, agenteId ?? null));
+          return c ? { mensagemId: c.id, texto: c.texto } : null;
+        };
         return doTenant(b.mensagens)
           .filter((m) => ids.has(m.id) && m.conversaId === conversaId && m.autoria.autor_tipo === "pessoa" && m.autoria.autor_id === escopo.pessoaId && m.autoria.sob_procuracao_de == null && m.confianca === "confiavel" && m.kind === "texto")
           .sort((x, y) => x.criadoEm - y.criadoEm)
-          .map((m) => ({ id: m.id, conversaId: m.conversaId, texto: m.texto, criadoEm: m.criadoEm }));
+          .map((m) => ({ id: m.id, conversaId: m.conversaId, texto: m.texto, criadoEm: m.criadoEm, respondeA: citada(m) }));
       },
       async listarComTurno(conversaId, limite = 200) {
         const todas = doTenant(b.mensagens).filter((m) => m.conversaId === conversaId).sort((x, y) => x.criadoEm - y.criadoEm);
