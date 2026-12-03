@@ -298,6 +298,24 @@ function pedirDeNovo(decisaoId: string, frase: string): string {
 
 const minusculaDaFrase = (s: string): string => s.charAt(0).toLocaleLowerCase("pt-BR") + s.slice(1);
 
+/**
+ * XUM-43 (pedido do Marlon, 03/12/2026: "entender como fica o design de outros cards quando eles são fechados"): o pedido
+ * que a pessoa fechou pelo × vira a MESMA linha do pedido dispensado ao seguir conversando (ADR-191, C), no lugar da fala:
+ * "Entrar no Rh · você fechou · Pedir de novo". A ajuda do computador mantém o "Fazer agora" (a tela do bot) da ADR-191.
+ */
+export function linhaFechadaPelaPessoa(o: { decisaoId: string; frase: string; telaDoBot?: string }): LinhaDispensada {
+  const titulo = maiusculaInicial(o.frase);
+  const acao = o.telaDoBot
+    ? botao("abrir-computador", "Fazer agora", { classe: "pd-acao", id: o.telaDoBot, dados: { assumir: "1" } })
+    : pedirDeNovo(o.decisaoId, titulo);
+  return { decisaoId: o.decisaoId, ajuda: true, icone: "ponto", titulo, sufixo: "você fechou", acao };
+}
+
+/** O recibo do pedido do navegador dispensado ao seguir conversando: "Pedir de novo" (a vista já soltou o pedido), não a tela do computador. */
+export function comPedirDeNovo(l: LinhaDispensada): LinhaDispensada {
+  return { ...l, acao: pedirDeNovo(l.decisaoId, l.titulo) };
+}
+
 export function linhaDispensada(m: Mensagem, estado: Estado): LinhaDispensada | null {
   const p = m.payload;
   if (p?.kind === "resultado_aprovacao" && p.substituida) {

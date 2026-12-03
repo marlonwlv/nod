@@ -110,6 +110,50 @@ describe("a linha cinza do pedido dispensado (item C)", () => {
     expect(html.indexOf("fala m1")).toBeLessThan(html.indexOf("pedido-dispensado"));
   });
 
+  /**
+   * XUM-43 (o Marlon reprovou a 1ª versão em 03/12: "entender como fica o design de outros cards quando eles são
+   * fechados"): o pedido fechado pelo × vira a MESMA linha do dispensado ao seguir conversando, no lugar da fala, com o
+   * nome do pedido, "você fechou" e a ação. Antes era uma linha solta "Pedido fechado por você", sem dizer qual pedido.
+   */
+  describe("XUM-43: o pedido fechado pelo × tem o desenho do pedido dispensado", () => {
+    const fechado = (balao: Mensagem) => {
+      const decisaoId = balao.payload?.kind === "pedido_a_pessoa" ? balao.payload.decisaoId : "";
+      const { e: e2, c } = cenario([daPessoa("m1", t0), balao], [], { fios: [{ estado: "deixada_pra_la", decisoes: [decisaoId] }] as never });
+      return blocosDoHistorico(c, e2).map((b) => b.html).join("");
+    };
+    it("login do navegador (o caso do print): 'Entrar no Rh · você fechou · Pedir de novo' no lugar da fala", () => {
+      const html = fechado(msg("lg", t0 + MIN, { turnoId: "t1", texto: "Preciso entrar em Rh no meu navegador para continuar: preciso de uma sessão de admin. A senha vai do cofre direto para a página; ela não passa por mim.", payload: { kind: "pedido_a_pessoa", decisaoId: "d-lg" } }));
+      expect(html.match(/class="pedido-dispensado"/gu)).toHaveLength(1);
+      expect(html).toContain('>Entrar no Rh <span class="pd-sufixo">· você fechou</span>');
+      expect(html).toContain('data-act="pedir-de-novo"');
+      expect(html).toContain('data-aviso-tela="1"');
+      expect(html).not.toContain("Pedido fechado por você");
+      expect(html).not.toContain("Preciso entrar em Rh");
+    });
+    it("ajuda do navegador (CAPTCHA) e pergunta: o nome do pedido e 'você fechou'", () => {
+      expect(fechado(msg("cp", t0 + MIN, { turnoId: "t1", texto: "Preciso de você no meu navegador: resolver o CAPTCHA da página de login", payload: { kind: "pedido_a_pessoa", decisaoId: "d-cp" } })))
+        .toContain('>Resolver o CAPTCHA da página de login <span class="pd-sufixo">· você fechou</span>');
+      expect(fechado(msg("pq", t0 + MIN, { turnoId: "t1", texto: "Qual planilha eu uso?", payload: { kind: "pedido_a_pessoa", decisaoId: "d-pq" } })))
+        .toContain('>Qual planilha eu uso? <span class="pd-sufixo">· você fechou</span>');
+    });
+    it("ajuda do computador fechada: 'Fazer agora' abre a tela do bot, como na ADR-191", () => {
+      const html = fechado(msg("pc", t0 + MIN, { turnoId: "t1", texto: "Abra meu computador para concluir este passo: entrar no Drive. Abra a tela e clique nela para assumir; quando terminar, toque em Parar. Não envie senha ou código aqui.", payload: { kind: "pedido_a_pessoa", decisaoId: "d-pc", ajudaDoComputador: true } }));
+      expect(html).toContain('>Entrar no Drive <span class="pd-sufixo">· você fechou</span>');
+      expect(html).toContain('data-act="abrir-computador"');
+    });
+    it("pedido do navegador dispensado ao seguir conversando: a linha no lugar da fala, uma vez, com 'Pedir de novo'", () => {
+      const balao = msg("nv", t0 + MIN, { turnoId: "t1", texto: "Preciso de você no meu navegador: resolver o CAPTCHA", payload: { kind: "pedido_a_pessoa", decisaoId: "d-nv" } });
+      const recibo = dispensado("r", t0 + 5 * MIN, { tipo: "pergunta", decisaoId: "d-nv", frase: "resolver o CAPTCHA", ajuda: true });
+      const { e: e2, c } = cenario([daPessoa("m1", t0), balao, daPessoa("m3", t0 + 4 * MIN), recibo]);
+      const html = blocosDoHistorico(c, e2).map((b) => b.html).join("");
+      expect(html.match(/class="pedido-dispensado"/gu)).toHaveLength(1);
+      expect(html).toContain('>Resolver o CAPTCHA <span class="pd-sufixo">· você seguiu sem entrar</span>');
+      expect(html).toContain('data-act="pedir-de-novo"');
+      expect(html).not.toContain('data-act="abrir-computador"');
+      expect(html.indexOf("pedido-dispensado")).toBeLessThan(html.indexOf("fala m3"));
+    });
+  });
+
   it("XUM-34: ajuda isolada e agrupada identifica o mesmo eixo; eventos comuns não mudam", () => {
     const recibo = dispensado("nav", t0 + 5 * MIN, { tipo: "pergunta", ajuda: true, frase: "entrar em example.com" });
     const { e: isolado } = cenario([recibo]);

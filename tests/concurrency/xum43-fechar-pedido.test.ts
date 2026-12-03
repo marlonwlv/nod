@@ -6,7 +6,6 @@ import { abrirChrome, avaliar, type Cdp } from "../../scripts/carga-tela/cdp.ts"
 import { FALA_DA_AJUDA, FALA_DO_LOGIN } from "../../src/adapters/fundo/navegadores.ts";
 import { cookieDeSessao } from "../../src/adapters/http/rotas/tela.ts";
 import { abrirTxEscopada } from "../../src/db/tx.ts";
-import { fecharPedido } from "../../src/use-cases/fechar-pedido.ts";
 import { autoriaDaPessoa, autoriaDoAgente } from "../../src/use-cases/registrar-negacao.ts";
 import { describeIntegracao } from "../helpers/integracao.ts";
 import { servidorCompleto, type ServidorCompleto } from "../helpers/servidor-completo.ts";
@@ -59,7 +58,23 @@ descrever("XUM-43: fechar pedido que espera a pessoa (servidor, banco e Chrome r
     // conversa. Ela fica encurtada a uma linha (a legenda avisa); é a prova de que o bot foi acordado, não o produto.
     if (pasta) await avaliar(cdp, `(() => { if (window.__xum43) return; window.__xum43 = 1; const st=document.createElement('style'); st.textContent='.xum43-catcher .bubble, .xum43-catcher .bubble *{max-height:24px;overflow:hidden}.xum43-catcher{opacity:.55}'; document.head.append(st); const marcar=()=>document.querySelectorAll('#timeline .message.bot').forEach(m=>{ if((m.textContent||'').includes('catcher: recebi')) m.classList.add('xum43-catcher'); }); marcar(); new MutationObserver(marcar).observe(document.body,{childList:true,subtree:true}); })()`);
   }
-  const verLinhaFechada = () => avaliar(cdp, "[...document.querySelectorAll('#timeline .nvc-linha')].filter(e => e.textContent.includes('Pedido fechado por você')).pop()?.scrollIntoView({block:'center'})");
+  const verLinhaFechada = () => avaliar(cdp, "[...document.querySelectorAll('#timeline .pedido-dispensado')].filter(e => e.textContent.includes('você fechou')).pop()?.scrollIntoView({block:'center'})");
+  /**
+   * A referência de desenho (ADR-191): um pedido que a pessoa deixou para trás ao seguir conversando já vira a linha cinza
+   * "Entrar no portal de vendas · você seguiu sem entrar · Fazer agora". O pedido fechado pelo × tem de ficar igual.
+   */
+  async function referenciaDispensada() {
+    await s.app.dentro(escopo(), async (d) => {
+      const t = await d.repos.turnos.enfileirar({ executor: "catcher", conversaId, agenteId, origem: "conversa", prazoEm: Date.now() + 3600000, profundidade: 0, entradaTexto: "entre no portal", entradaConfianca: "confiavel", modelo: "auto" });
+      if (!t) throw new Error("sem turno");
+      await d.repos.turnos.assentar(t.id, { estado: "concluido" });
+      const frase = "Abra meu computador para concluir este passo: Entrar no portal de vendas. Abra a tela e clique nela para assumir; quando terminar, toque em Parar. Não envie senha ou código aqui.";
+      const dec = await d.repos.decisoes.criar({ tipo: "pergunta", agenteId, conversaId, turnoId: t.id, prazoDecisaoEm: Date.now() + 86_400_000, frase });
+      if (!dec) throw new Error("sem decisão");
+      await d.repos.mensagens.criar({ conversaId, turnoId: t.id, autoria: autoriaDoAgente(escopo(), agenteId), kind: "texto", texto: frase, payload: { kind: "pedido_a_pessoa", decisaoId: dec.id, ajudaDoComputador: true }, confianca: "confiavel" });
+    });
+    await s.json("POST", `conversas/${conversaId}/mensagens`, { texto: "deixa o portal pra depois" });
+  }
   /** Um pedido do navegador como o do print: a fala do portão, a decisão aberta e nenhuma vista do navegador à mão. */
   async function pedir(fala: string, antesDisso: string) {
     return s.app.dentro(escopo(), async (d) => {
@@ -126,6 +141,7 @@ descrever("XUM-43: fechar pedido que espera a pessoa (servidor, banco e Chrome r
   }, 30000);
 
   it("o pedido do print ganha o Fechar: sai de Aguardando você, recolhe e avisa o bot", async () => {
+    await referenciaDispensada();
     const login = await pedir(FALA_DO_LOGIN("Rh", "preciso de uma sessão Backoffice/admin em produção para gravar o vídeo da feature já publicada (task 86akr76av)"), "Vou gravar o vídeo da feature no Rh.");
     await abrirTela();
     await esperar("document.querySelector('#timeline .nvc-espera')");
@@ -134,7 +150,7 @@ descrever("XUM-43: fechar pedido que espera a pessoa (servidor, banco e Chrome r
     const temX = await avaliar<boolean>(cdp, "!!document.querySelector('#timeline .nvc-espera [data-act=\"dispensar\"]')");
     if (antes) {
       expect(temX).toBe(false);
-      await legenda("ANTES: o cartão \"Entre no Rh\" só tem \"Abrir o navegador do Milton\". Não há como fechar o pedido; a barra segue em \"Aguardando você\".");
+      await legenda("ANTES: o cartão \"Entre no Rh\" só tem \"Abrir o navegador do Milton\". Não há como fechar o pedido; a barra segue em \"Aguardando você\". (Acima, a referência: um pedido dispensado ao seguir conversando vira a linha cinza.)");
       await avaliar(cdp, "document.querySelector('#timeline .nvc-espera').scrollIntoView({block:'center'})");
       await pausa(6000);
       return;
@@ -156,17 +172,17 @@ descrever("XUM-43: fechar pedido que espera a pessoa (servidor, banco e Chrome r
     await cdp.enviar("Input.dispatchMouseEvent", { type: "mousePressed", x: alvo.x, y: alvo.y, button: "left", clickCount: 1 });
     await cdp.enviar("Input.dispatchMouseEvent", { type: "mouseReleased", x: alvo.x, y: alvo.y, button: "left", clickCount: 1 });
     await esperar("!document.querySelector('#timeline .nvc-espera')");
-    await esperar("[...document.querySelectorAll('#timeline .nvc-linha')].some(e => e.textContent.includes('Pedido fechado por você'))");
+    await esperar("[...document.querySelectorAll('#timeline .pedido-dispensado')].some(e => e.textContent.includes('você fechou'))");
     await esperar(`!document.querySelector('[data-bot-contexto="${agenteId}"][data-aguardando]')`);
     expect((await decisao(login.decisaoId))?.desfecho).toMatchObject({ tipo: "dispensada" });
     expect((await retomadas(login.turnoId)).join("\n")).toContain(FRASE_FECHADO);
     await verLinhaFechada();
-    await legenda("DEPOIS: o cartão recolheu em \"Pedido fechado por você\", o \"Aguardando você\" saiu da barra e o Milton foi avisado (turno de retomada: \"A pessoa fechou o seu pedido…\"; a resposta do executor de teste aparece encurtada).");
+    await legenda("DEPOIS: o cartão vira a mesma linha dos pedidos dispensados (como \"Entrar no portal de vendas · você seguiu sem entrar\", acima): \"Entrar no Rh · você fechou · Pedir de novo\". O \"Aguardando você\" saiu da barra e o Milton foi avisado (a resposta do executor de teste aparece encurtada).");
     await pausa(5000);
 
     // Recarregar mantém fechado.
     await abrirTela();
-    await esperar("[...document.querySelectorAll('#timeline .nvc-linha')].some(e => e.textContent.includes('Pedido fechado por você'))");
+    await esperar("[...document.querySelectorAll('#timeline .pedido-dispensado')].some(e => e.textContent.includes('você fechou'))");
     expect(await avaliar(cdp, "!!document.querySelector('#timeline .nvc-espera')")).toBe(false);
     await verLinhaFechada();
     await legenda("DEPOIS: depois de recarregar, o pedido continua fechado.");
@@ -195,6 +211,8 @@ descrever("XUM-43: fechar pedido que espera a pessoa (servidor, banco e Chrome r
     await legenda("DEPOIS: pelo chat. A pessoa escreve \"fecha esse pedido\" e o Milton fecha com a ferramenta fechar_pedido.");
     await avaliar(cdp, "document.querySelector('#timeline .nvc-espera').scrollIntoView({block:'center'})");
     await pausa(2500);
+    // Import tardio: o mesmo arquivo roda o ANTES numa worktree da main, onde a ferramenta ainda não existe.
+    const { fecharPedido } = await import("../../src/use-cases/fechar-pedido.ts");
     const peloChat = await s.app.dentro(escopo(), async (d) => {
       await d.repos.mensagens.criar({ conversaId, autoria: autoriaDaPessoa(escopo()), kind: "texto", texto: "fecha esse pedido, não faz mais sentido", confianca: "confiavel" });
       const t = await d.repos.turnos.enfileirar({ executor: "catcher", conversaId, agenteId, origem: "conversa", prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "fecha esse pedido, não faz mais sentido", entradaConfianca: "confiavel", modelo: "auto" });
@@ -210,7 +228,7 @@ descrever("XUM-43: fechar pedido que espera a pessoa (servidor, banco e Chrome r
     await esperar("!document.querySelector('#timeline .nvc-espera')");
     await esperar(`!document.querySelector('[data-bot-contexto="${agenteId}"][data-aguardando]')`);
     await verLinhaFechada();
-    await legenda("DEPOIS: pelo chat também. O cartão recolheu em \"Pedido fechado por você\" e a barra não mostra mais \"Aguardando você\".");
+    await legenda("DEPOIS: pelo chat também. O cartão vira a linha \"… · você fechou · Pedir de novo\" e a barra não mostra mais \"Aguardando você\".");
     await pausa(4500);
   }, 240000);
 });

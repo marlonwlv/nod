@@ -217,7 +217,7 @@ describe("depois de responder (tela S1)", () => {
     expect(timeline(viaTexto)).not.toContain("pq-escolhida");
   });
 
-  it("vencida: 'Sem resposta · …' com Reabrir, apagada; deixada pra lá: 'Pedido fechado por você' (XUM-43); nenhuma opção clicável fora de aberta", () => {
+  it("vencida: 'Sem resposta · …' com Reabrir, apagada; deixada pra lá: a linha do pedido fechado (XUM-43); nenhuma opção clicável fora de aberta", () => {
     const vencida = timeline(cenario([fala("m1", "d1", PERGUNTA, OPCOES)], [item("d1", { vencido: true })]));
     expect(vencida).toContain('class="cartao-pergunta vencida"');
     expect(vencida).toContain("Sem resposta · venceu há 3h · ninguém chegou a ver");
@@ -230,8 +230,10 @@ describe("depois de responder (tela S1)", () => {
     expect(reaberta).toContain('class="cartao-pergunta aberta"');
     expect(reaberta).not.toContain('data-act="reabrir"');
     const deixada = timeline(cenario([fala("m1", "d1", PERGUNTA, OPCOES)], [], [fio("d1", "deixada_pra_la", ["m1"])]));
-    expect(deixada).toContain('class="cartao-pergunta deixada"');
-    expect(deixada).toContain('<p class="pq-estado">Pedido fechado por você</p>');
+    // XUM-43: fechada pelo ×, a pergunta vira a linha do pedido dispensado (ADR-191), com "você fechou" e "Pedir de novo".
+    expect(deixada).toContain('class="pedido-dispensado"');
+    expect(deixada).toContain('<span class="pd-sufixo">· você fechou</span>');
+    expect(deixada).not.toContain('class="cartao-pergunta');
     expect(deixada).not.toContain("pq-opcao");
   });
 });
