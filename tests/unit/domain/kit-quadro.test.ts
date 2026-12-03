@@ -24,7 +24,7 @@ describe("kits do gerir_quadro por contexto", () => {
     expect(tipos(ferramenta.schema)).toEqual(TIPOS_DA_TAREFA);
     expect(tipos(ferramenta.schema)).toEqual(["terminei", "mudar_tarefa", "comentar", "nao_e_comigo"]);
     expect(Object.keys(ferramenta.schema.properties!)).toEqual(["acoes"]);
-    expect(propriedades(ferramenta.schema)).toEqual(["tipo", "tarefa", "pr_url", "pergunta", "status", "texto", "responder_a", "motivo"]);
+    expect(propriedades(ferramenta.schema)).toEqual(["tipo", "tarefa", "pr_url", "pergunta", "status", "texto", "responder_a", "anexos", "motivo"]);
     for (const acao of [
       { tipo: "terminei" },
       { tipo: "mudar_tarefa", tarefa: "T1", pr_url: "https://github.com/marlonwlv/nod/pull/35" },

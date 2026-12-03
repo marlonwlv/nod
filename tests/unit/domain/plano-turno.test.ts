@@ -438,6 +438,14 @@ describe("montarPlano: o onboarding por ligação (ADR-077)", () => {
     // Na sala a fala vai por postarNaSala, que não prende a mídia: a ferramenta não entra (o bot não diria "Anexei abaixo.").
     expect(nomes(montarPlano({ ...base, modo: "sala", terminal: true }))).not.toContain("anexar_midia");
   });
+
+  it("XUM-40: com anexar_midia e o quadro, o prompt manda a evidência para o card (anexos), não para link do GitHub", () => {
+    expect(montarPlano({ ...base, terminal: true }).promptSistema).not.toContain("Entrega numa tarefa do quadro");
+    expect(montarPlano({ ...base, quadro: true }).promptSistema).not.toContain("Entrega numa tarefa do quadro");
+    const ambos = montarPlano({ ...base, terminal: true, quadro: true }).promptSistema;
+    expect(ambos).toContain("gerir_quadro comentar {tarefa, texto, anexos: os ids que ele devolveu}");
+    expect(ambos).toContain("não mande link raw ou blob do GitHub");
+  });
 });
 
 describe("ADR-196: duas contas do mesmo app no plano", () => {
