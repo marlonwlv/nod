@@ -385,7 +385,7 @@
 .ta-pr-chip.ta-pr-falhou { background: var(--danger-soft); color: var(--danger); }
 .ta-pr-chip.ta-pr-ok { background: var(--success-soft); color: var(--success); }
 .ta .ta-regs { gap: 0; }
-.ta .ta-reg { height: 30px; gap: 8px; font-size: 13px; }
+.ta .ta-reg { font-size: 13px; }
 .ta .ta-reg .ta-reg-nome { flex: 1; font-weight: 400; }
 .ta .ta-reg-av .icon.mascote, .ta .ta-reg-av .qd-anel { width: 16px !important; height: 16px !important; min-width: 16px; }
 .ta .ta-reg-ic { flex: none; color: var(--success); }
@@ -453,7 +453,6 @@
 .qd-trab-recado-pilula:not(:focus-within):not(:has(.qd-com-in:not(:placeholder-shown))) .qd-com-in { width: 130px; }
 /* Rodada 3 (tela 18b do Paper): as Propriedades em linhas de 38 e os runs em 34; a pílula do recado com 24. */
 .ta .qd-props dt, .ta .qd-props dd { min-height: 38px; }
-.ta .ta-reg { height: 34px; }
 .qd-trab-recado-pilula:not(:focus-within):not(:has(.qd-com-in:not(:placeholder-shown))) .qd-com-in { height: 24px; min-height: 24px; padding: 3px 8px; font-size: 12px; line-height: 18px; width: 120px; }
 .ta .ta-reg-trab { margin-top: 8px; }
 @media (forced-colors: active) { .ta-menu-it:focus-visible { outline: 2px solid CanvasText; outline-offset: -2px; } }
@@ -553,7 +552,7 @@
 .ta .ta-com-corpo { display: flex; flex-direction: column; gap: 2px; }
 .ta .ta-com-txt { margin: 0; font-size: 13px; line-height: 18px; color: var(--ink); }
 .ta .ta-men { padding: 0; border-radius: 0; background: none; font-weight: inherit; color: inherit; }
-.ta .ta-reg { height: 30px; min-height: 30px; }
+
 .ta .ta-pe { padding: 0; }
 .ta .ta-st-campo .qd-sel, .ta .ta-resp-campo .qd-sel { field-sizing: content; }
 .ta .qd-lado .ta-pr, .ta .qd-props .qd-label { align-items: center; }
@@ -565,4 +564,30 @@
   .ta .qd-t-corpo, .ta.qd-com-lado .qd-t-corpo { grid-template-columns: minmax(0, 1fr); gap: 18px; margin-inline: 0; }
   .ta .qd-t-principal { padding: 8px 0 16px; }
   .ta .qd-lado { padding: 16px 0 0; border-left: 0; border-top: 1px solid var(--divisoria); }
+}
+
+/* XUM-38: os registros têm conteúdo variável; cada item reserva a altura inteira no fluxo. */
+.ta .ta-reg, .ta-dialogo .ta-reg { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: start; gap: 6px 8px; height: auto; min-height: 0; padding: 12px 0; line-height: 1.5; }
+.ta .ta-reg + .ta-reg, .ta-dialogo .ta-reg + .ta-reg { border-top: 1px solid var(--divisoria); }
+.ta-reg > .ta-reg-av { grid-column: 1; grid-row: 1; padding-top: 2px; }
+.ta-reg > .ta-reg-txt { grid-column: 2 / -1; gap: 4px; }
+.ta-reg > .ta-reg-hora { grid-column: 2; align-self: center; }
+.ta-reg > .ta-reg-ac { grid-column: 3; align-self: center; }
+.ta-reg .ta-reg-nome { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.ta-reg .ta-reg-meta, .ta-reg-detalhe { overflow-wrap: anywhere; }
+.ta-reg-detalhe { font-size: var(--fs-legenda); min-width: 0; }
+.ta-reg-detalhe p { margin: 6px 0 0; white-space: pre-wrap; color: var(--ink-2); }
+.ta .qd-lado-sec { gap: 10px; }
+.ta .ta-regs { gap: 0; }
+.ta .ta-ents { display: flex; flex-direction: column; gap: 12px; }
+.ta .ta-ents li { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.5; }
+.ta .ta-ent-de { display: block; font-size: var(--fs-legenda); }
+.ta .ta-pr { flex-wrap: wrap; }
+.ta .ta-pr-link { min-width: 0; overflow-wrap: anywhere; flex: 1; }
+.ta .qd-props dd { overflow-wrap: anywhere; }
+.ta .qd-props .qd-sel { max-width: 100%; min-width: 0; }
+.ta .ta-resp-campo, .ta .ta-st-campo { max-width: 100%; }
+.ta-reg-ac .qd-link, .ta-reg-detalhe > summary { min-height: 28px; }
+@media (hover: none) and (pointer: coarse) and (max-width: 600px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
+  .ta-reg-ac .qd-link, .ta-reg-detalhe > summary, .ta-sec-tg, .ta-lado-mais { min-height: 44px; }
 }
