@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TarefaQuadro } from "../../../src/contracts/quadro.ts";
-import { citaTarefa, ERROS_FALA, escolherFala, type Fala } from "../../../src/domain/fala-da-pessoa.ts";
+import { citaTarefa, ERROS_FALA, escolherFala, type Fala, numerosCitados } from "../../../src/domain/fala-da-pessoa.ts";
 import { lerOps, planejarLote } from "../../../src/domain/quadro.ts";
 
 const c = { codigo: "ADA-2", linearId: "NOD-12" };
@@ -18,13 +18,53 @@ describe("citaTarefa (ADA-15)", () => {
     ["XADA-2 aprovado", false],
     ["ADA-2a aprovado", false],
     ["aprovado", false],
-    ["ADA 2 aprovado", false],
+    // 2026-12-03: como a pessoa escreve ("xum 35"), o código sem hífen também cita (prefixo de 3 letras ou mais).
+    ["ADA 2 aprovado", true],
+    ["ada2 aprovado", true],
+    ["ADA 21 aprovado", false],
+    ["NADA 2 a fazer", false],
   ])("%s → %s", (texto, esperado) => {
     expect(citaTarefa(texto, c)).toBe(esperado);
   });
 
   it("código que é o de antes (#abcd) não serve de citação", () => {
     expect(citaTarefa("#AB12 ok", { codigo: "#AB12", linearId: null })).toBe(false);
+  });
+});
+
+/**
+ * Quadro aceita pedido feito na tarefa (03/12): "Aprovar xum 35,38 e 40" não citava a XUM-38 nem a XUM-40, e o bot
+ * pedia a frase com os códigos. A lista abreviada cita cada número; nada além dela.
+ */
+describe("numerosCitados: a lista como a pessoa escreve", () => {
+  it.each([
+    ["Aprovar xum 35,38 e 40", [35, 38, 40]],
+    ["aprovar XUM-35, 38 e 40", [35, 38, 40]],
+    ["XUM-35, XUM-38 e XUM-40 aprovadas", [35, 38, 40]],
+    ["xum 35, 38, e 40", [35, 38, 40]],
+    ["XUM-35/38 & 40", [35, 38, 40]],
+    ["XUM-35 + 38", [35, 38]],
+    ["xum35 e xum 36", [35, 36]],
+    ["move a XUM-5 e a XUM-6", [5, 6]],
+    ["a XUM-5 em 2 dias", [5]],
+    ["XUM-5, NOD-9 e 10", [5]],
+    ["axum 3, xumbrega 4", []],
+    ["aprovado", []],
+  ])("%s → %j", (texto, esperado) => {
+    expect([...numerosCitados(texto, "XUM")].sort((a, b) => a - b)).toEqual(esperado);
+  });
+
+  it("prefixo curto (ZE) só com hífen: \"ze 1\" e \"de 3\" são palavras; \"ZE-1, 2 e 3\" é lista", () => {
+    expect([...numerosCitados("o ze 1 já viu", "ZE")]).toEqual([]);
+    expect([...numerosCitados("ZE-1, 2 e 3", "ZE")]).toEqual([1, 2, 3]);
+  });
+
+  it("citaTarefa usa a lista: XUM-38 é citada por \"xum 35,38 e 40\"; XUM-3 e XUM-39 não", () => {
+    const texto = "Aprovar xum 35,38 e 40";
+    expect(citaTarefa(texto, { codigo: "XUM-38", linearId: null })).toBe(true);
+    expect(citaTarefa(texto, { codigo: "XUM-40", linearId: null })).toBe(true);
+    expect(citaTarefa(texto, { codigo: "XUM-3", linearId: null })).toBe(false);
+    expect(citaTarefa(texto, { codigo: "XUM-39", linearId: null })).toBe(false);
   });
 });
 

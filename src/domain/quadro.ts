@@ -984,7 +984,7 @@ export function colunaDoBacklog(colunas: readonly ColunaQuadro[]): IdColuna {
  */
 // NOD-516: a pessoa não precisa citar o código: "cancela essa" logo depois de você citar a tarefa também vale (o servidor
 // acha a tarefa pelo contexto da conversa). Se não der para saber qual, a pergunta é "qual delas?", com as opções.
-export const CAMINHO_DA_FALA = "se a pessoa pediu isso nesta conversa (citando a tarefa ou não: 'cancela essa', 'junta as duas', logo depois de você citar as tarefas), mande o mesmo passo com pela_fala: true (vale para o status, para juntar_tarefas e, na tarefa sem responsável, para atribuir); se não der para saber qual tarefa, pergunte a ela qual, com as opções (pedir_a_pessoa). Não peça que ela repita citando o código";
+export const CAMINHO_DA_FALA = "se a pessoa pediu isso nesta conversa ou escrevendo na tela da tarefa (citando a tarefa ou não: 'cancela essa', 'junta as duas', logo depois de você citar as tarefas), mande o mesmo passo com pela_fala: true (vale para o status, para juntar_tarefas e, na tarefa sem responsável, para atribuir); se não der para saber qual tarefa, pergunte a ela qual, com as opções (pedir_a_pessoa). Não peça que ela repita citando o código";
 /**
  * Revisão do PR #8: o pela_fala só existe no mudar_tarefa (status; agente na tarefa sem dono), no terminei e no responder.
  * As outras recusas (colunas, quadro, criar, excluir, devolver, labels, desfazer) não apontam um caminho que não existe:
@@ -1050,7 +1050,11 @@ export function planejarLote(p: {
    * NOD-516: `contexto` = as tarefas citadas nas falas recentes desta conversa (contexto-da-conversa.ts). Com ele, a fala
    * que não cita o código vale para a tarefa que está no contexto; null = só a fala que cita (o turno leu conteúdo de fora).
    */
-  falas?: { doTurno: readonly Fala[]; perguntaEm: ReadonlyMap<string, number>; usadas?: ReadonlyMap<string, ReadonlySet<string>>; contexto?: ContextoDaConversa | null } | null;
+  /**
+   * 2026-12-03: `criadasNoTurno` = as tarefas que este bot criou depois da fala do turno (o card que ela acabou de pedir):
+   * valem como alvo da fala que não cita o código, mesmo antes de a resposta do bot citá-las na conversa.
+   */
+  falas?: { doTurno: readonly Fala[]; perguntaEm: ReadonlyMap<string, number>; usadas?: ReadonlyMap<string, ReadonlySet<string>>; contexto?: ContextoDaConversa | null; criadasNoTurno?: ReadonlySet<string> } | null;
   /** NOD-516: os comentários das tarefas que um juntar_tarefas leva para dentro da que fica (id da tarefa → comentários). */
   comentarios?: ReadonlyMap<string, readonly { autor: string | null; texto: string; deFora: boolean }[]>;
 }): PlanoLote | (ErroOp & { indice: number }) {
@@ -1153,9 +1157,11 @@ export function planejarLote(p: {
     if (t.nova) return "pela_fala só numa tarefa que já existe";
     if (tocadas.includes(t.id) || mexidas.has(t.id) || pelaFala.has(t.id)) return ERRO_FALA_SOZINHA(t.titulo);
     const ctx = p.falas.contexto ?? null;
-    const peloContexto = ctx ? alvoPeloContexto(t.id, ctx, codigos) : null;
+    // 2026-12-03: o card que o bot acabou de criar a pedido dela é o alvo da fala do turno (ainda não está na conversa).
+    const criadaAgora = p.falas.criadasNoTurno?.has(t.id) === true;
+    const peloContexto = criadaAgora ? { ok: true as const } : ctx ? alvoPeloContexto(t.id, ctx, codigos) : null;
     // XUM-24: a fala que responde a uma mensagem aponta as tarefas dela (antes do contexto da conversa).
-    const pelaResposta = (f: Fala) => alvoPelaResposta(t.id, f, citaveis, codigos);
+    const pelaResposta = criadaAgora ? null : (f: Fala) => alvoPelaResposta(t.id, f, citaveis, codigos);
     const r = escolherFala({ falas: p.falas.doTurno, citacoes: { codigo: codigoDaTarefa(p.quadro?.prefixo ?? null, t), linearId: t.linearId }, perguntaEm: p.falas.perguntaEm.get(t.id) ?? null, mensagemId: passo.mensagem_id ?? null, ...(p.falas.usadas?.get(t.id) ? { usadas: p.falas.usadas.get(t.id)! } : {}), peloContexto, pelaResposta });
     if (!r.ok) return r.erro;
     pelaFala.set(t.id, r.fala);

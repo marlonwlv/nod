@@ -440,12 +440,26 @@ export function mensagensRepo(conn: Conn, escopo: Escopo) {
      * ADA-15 (ADR-154): as falas da pessoa que valem como aprovação neste turno, na ordem: a que abriu o turno
      * (`mensagem_origem_id`) e as que entraram nele enquanto rodava (turnos absorvidos por ele). Só texto da própria pessoa,
      * sem procuração, confiável e na conversa do turno: fala de outro bot, de página ou de outra conversa nunca aparece.
+     *
+     * 2026-12-03 (quadro aceita pedido feito na tarefa): a volta (esperar_comando, me_chame_as, cartão) é um turno novo,
+     * sem fala, que retoma o do pedido. Ela continua o mesmo pedido: sobe pela cadeia de retomadas (`retoma_turno_id`) até
+     * o turno que abriu o trecho — o primeiro com mensagem de origem, ou que não é retomada — e as falas valem as desse
+     * trecho. Antes, a volta da CI não tinha fala nenhuma e o pedido "aprovar xum 35,38 e 40" deixava de valer. O trecho
+     * que começa numa delegação, rotina ou recado de bot não tem fala da pessoa (o filtro de autor abaixo).
      */
     async falasDaPessoaNoTurno(turnoId: string, conversaId: string, agenteId?: string): Promise<FalaDaPessoa[]> {
       // XUM-24: a mensagem citada (payload resposta_a_fala) entra só se é desta conversa e do corte do contexto (a fala
       // da pessoa dona ou a deste bot num turno dela, de primeira mão, sem nada de fora além do quadro). Sem agenteId, só
       // a da pessoa.
       const ls = await conn<{ id: string; conversa_id: string; texto: string; criado_em: Date; c_id: string | null; c_texto: string | null }[]>`
+        with recursive trecho(id, retoma, origem, msg, n) as (
+          select id, retoma_turno_id, origem, mensagem_origem_id, 0 from turnos
+          where tenant_id = ${escopo.tenantId} and id = ${turnoId} and conversa_id = ${conversaId}
+          union all
+          select t.id, t.retoma_turno_id, t.origem, t.mensagem_origem_id, s.n + 1 from turnos t
+          join trecho s on t.tenant_id = ${escopo.tenantId} and t.id = s.retoma and t.conversa_id = ${conversaId}
+          where s.n < 50 and s.msg is null and s.origem = 'retomada'
+        )
         select m.id, m.conversa_id, m.texto, m.criado_em, c.id as c_id, c.texto as c_texto from mensagens m
         left join mensagens c on m.payload->>'kind' = 'resposta_a_fala'
           and c.tenant_id = m.tenant_id and c.conversa_id = m.conversa_id and c.criado_em <= m.criado_em
@@ -456,7 +470,7 @@ export function mensagensRepo(conn: Conn, escopo: Escopo) {
           and m.confianca = 'confiavel' and m.kind = 'texto'
           and m.id in (select t.mensagem_origem_id from turnos t
                         where t.tenant_id = ${escopo.tenantId} and t.mensagem_origem_id is not null and t.conversa_id = ${conversaId}
-                          and (t.id = ${turnoId} or t.absorvido_por = ${turnoId}))
+                          and (t.id in (select id from trecho) or t.absorvido_por in (select id from trecho)))
         order by m.criado_em, m.id`;
       return ls.map((l) => ({ id: l.id, conversaId: l.conversa_id, texto: l.texto, criadoEm: l.criado_em.getTime(), respondeA: l.c_id && l.c_texto !== null ? { mensagemId: l.c_id, texto: l.c_texto } : null }));
     },

@@ -20,17 +20,47 @@ export type CitacoesDaTarefa = { codigo: string; linearId: string | null };
 
 const escapar = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** O código com a forma PREFIXO-NÚMERO (ADA-2, NOD-12): o que a fala pode citar abreviado ou numa lista. */
+const FORMA_PREFIXO_NUMERO = /^([\p{L}]{1,10})-(\d{1,7})$/u;
+/** Entre um número e o seguinte de uma lista: vírgula, "e", "/", "&" ou "+" ("35, 38 e 40", "35/38", "35 & 38"). */
+const SEPARADOR_DA_LISTA = String.raw`\s*(?:,\s*(?:e\s+)?|\s+e\s+|\s*[/&+]\s*)`;
+
+/**
+ * definido em 2026-12-03 (quadro aceita pedido feito na tarefa): os números que a fala cita para um prefixo, como a pessoa
+ * escreve. `XUM-35`, `xum 35`, `xum35` e as listas `xum 35,38 e 40`, `XUM-35/38`, `XUM-35, XUM-38 e 40` citam 35, 38 e
+ * 40. O prefixo tem fronteira (`AXUM 3` não é XUM-3) e o número também (`xum 35` não cita XUM-3). Sem o hífen (`xum 35`),
+ * só o prefixo de 3 letras ou mais: o curto confunde com palavra ("de 3", "ze 1"); com ele, `ZE-1, 2 e 3` vale. Puro.
+ */
+export function numerosCitados(texto: string, prefixo: string): Set<number> {
+  const p = escapar(prefixo.trim());
+  const junto = [...prefixo.trim()].length >= 3 ? String.raw`[-\s]?` : "-";
+  const numeros = new Set<number>();
+  const mencao = new RegExp(String.raw`(?<![\p{L}\p{N}_-])${p}${junto}(\d{1,7})(?![\p{N}\p{L}_])((?:${SEPARADOR_DA_LISTA}(?:${p}${junto})?\d{1,7}(?![\p{N}\p{L}_]))*)`, "giu");
+  for (const m of texto.matchAll(mencao)) {
+    numeros.add(Number(m[1]));
+    for (const n of (m[2] ?? "").matchAll(/\d{1,7}/g)) numeros.add(Number(n[0]));
+  }
+  return numeros;
+}
+
 /**
  * A fala cita a tarefa pelo código ou pelo item do Linear, sem diferenciar caixa e com fronteira: `ADA-21` não casa
- * `ADA-2`, e `XADA-2` também não. O `#` da frente (`#ADA-2`) vale.
+ * `ADA-2`, e `XADA-2` também não. O `#` da frente (`#ADA-2`) vale. 2026-12-03: o código PREFIXO-NÚMERO vale também
+ * abreviado e em lista, como a pessoa escreve ("aprovar xum 35,38 e 40" cita XUM-35, XUM-38 e XUM-40; numerosCitados).
  */
 export function citaTarefa(texto: string, c: CitacoesDaTarefa): boolean {
   const alvos = [c.codigo, c.linearId].filter((x): x is string => typeof x === "string" && x.trim() !== "" && !x.startsWith("#"));
-  return alvos.some((a) => new RegExp(`(?<![\\p{L}\\p{N}_-])${escapar(a.trim())}(?![\\p{N}\\p{L}_])`, "iu").test(texto));
+  return alvos.some((a) => {
+    const forma = FORMA_PREFIXO_NUMERO.exec(a.trim());
+    if (forma) return numerosCitados(texto, forma[1]!).has(Number(forma[2]));
+    return new RegExp(`(?<![\\p{L}\\p{N}_-])${escapar(a.trim())}(?![\\p{N}\\p{L}_])`, "iu").test(texto);
+  });
 }
 
 export const ERROS_FALA = {
-  semFala: "pela_fala só vale no turno em que a pessoa falou com você, na conversa com ela",
+  // 2026-12-03: a fala na tela da tarefa (e a volta marcada que continua o pedido dela) também vale; o bot nunca pede uma
+  // frase pronta na conversa principal.
+  semFala: "pela_fala só vale no turno em que a pessoa falou com você (na conversa ou escrevendo na tarefa), e este turno não tem fala dela. Não peça que ela mande uma frase pronta: diga o que sugere e faça quando ela pedir",
   naoEDaPessoa: "a fala não é da pessoa nesta conversa (mensagem_id de outra conversa, de outro turno ou de outro autor)",
   anterior: "a fala da pessoa é anterior à pergunta do card: ela ainda não respondeu",
   // NOD-516: a fala que não cita a tarefa vale pelo contexto da conversa (contexto-da-conversa.ts); este erro só sai
