@@ -26,6 +26,11 @@ export type TelaPessoas = {
   /** Os e-mails que acabaram de ir (o ponto azul "enviado agora", J1-4). */
   novos: string[];
   enviando: boolean;
+  /**
+   * A260 (A04, Paper 254 J1-1 × 250 J1-2): o campo dos e-mails e o link só aparecem depois do Convidar do cabeçalho (ou do
+   * "Convidar pessoas" do seletor). Enviado sem nada para corrigir, a tela volta à lista enxuta.
+   */
+  convidando: boolean;
   /** O "…" aberto: `convite:<id>`, `membro:<pessoaId>` ou `link`. */
   menu: string | null;
   /** Os convites cancelados agora, com Desfazer na própria linha (J3-4). */
@@ -52,7 +57,7 @@ export type TelaPessoas = {
 };
 
 export const TELA_PESSOAS_INICIAL: TelaPessoas = {
-  dados: null, carregando: false, erro: null, aviso: null, papelConvite: "membro", campo: "", resultados: [], novos: [], enviando: false,
+  dados: null, carregando: false, erro: null, aviso: null, papelConvite: "membro", campo: "", resultados: [], novos: [], enviando: false, convidando: false,
   menu: null, cancelados: [], removendo: null, posse: null, linkForm: null, copiado: false, historico: null, sair: null, ocupado: false,
   editando: null, endereco: null, excluindo: false, erroCampo: null,
 };
@@ -153,7 +158,9 @@ export function criarTelaPessoas(d: DepsDePessoas) {
       ];
       // O que precisa de correção (inválido ou não saiu) volta ao campo; o resto só fica dito na linha.
       const voltam = [...r.invalidos, ...naoForam.filter((x) => x.resultado === "nao_saiu").map((x) => x.email)];
-      t = { ...t, enviando: false, resultados, novos: r.envios.filter((x) => x.resultado === "enviado").map((x) => x.email), campo: voltam.join(", ") };
+      // Tudo foi: volta à lista, com os enviados em Convites (250 J1-4). Algo para corrigir: o campo fica aberto com ele.
+      const limpo = !resultados.length;
+      t = { ...t, enviando: false, resultados, novos: r.envios.filter((x) => x.resultado === "enviado").map((x) => x.email), campo: voltam.join(", "), convidando: !limpo, linkForm: limpo ? null : t.linkForm };
       d.campoDeEmails?.(t.campo);
       await carregar();
     } catch (e) {
@@ -236,6 +243,8 @@ export function criarTelaPessoas(d: DepsDePessoas) {
       const id = dado(el, "id");
       void gravar((api) => api.cancelar(id, true), { cancelados: t.cancelados.filter((x) => x.id !== id) }, { estado_invalido: "Não dá mais para desfazer esse cancelamento." });
     },
+    "wsp-convidar-abrir": () => mudar({ convidando: true, menu: null, removendo: null, posse: null, historico: null }),
+    "wsp-convidar-fechar": () => mudar({ convidando: false, resultados: [], campo: "", linkForm: null }),
     "wsp-tirar-resultado": (el) => mudar({ resultados: t.resultados.filter((r) => r.email !== dado(el, "email")) }),
     "wsp-link-abrir": () => mudar({ linkForm: { dias: 7, limite: 10 }, menu: null }),
     "wsp-link-cancelar": () => mudar({ linkForm: null }),
@@ -299,9 +308,9 @@ export function criarTelaPessoas(d: DepsDePessoas) {
 
   return {
     estado: (): TelaPessoas => t,
-    /** Abrir a seção relê (Pessoas e Workspace dividem o mesmo estado); o que estava pela metade fecha. */
-    abrir(): void {
-      t = { ...TELA_PESSOAS_INICIAL, dados: t.dados, papelConvite: t.papelConvite };
+    /** Abrir a seção relê (Pessoas e Workspace dividem o mesmo estado); o que estava pela metade fecha. `convidar`: já no campo. */
+    abrir(convidar = false): void {
+      t = { ...TELA_PESSOAS_INICIAL, dados: t.dados, papelConvite: t.papelConvite, convidando: convidar };
       void carregar();
     },
     carregar,

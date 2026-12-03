@@ -69,7 +69,7 @@ export const SECOES_ESPACO: readonly { id: SecaoEspaco; nome: string; icone: str
  * (`extras.workspaceTime` diz). No topo da navegação.
  */
 export const SECOES_DO_WORKSPACE_TIME: readonly { id: SecaoEspaco; nome: string; icone: string }[] = [
-  { id: "workspace", nome: "Workspace", icone: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M2.5 6.5h11"/></svg>' },
+  { id: "workspace", nome: "Geral", icone: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M2.5 6.5h11"/></svg>' },
   { id: "pessoas", nome: "Pessoas", icone: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5.5" r="2.3"/><path d="M2 13c.4-2.3 2-3.6 4-3.6s3.6 1.3 4 3.6"/><path d="M10.6 3.4a2.2 2.2 0 0 1 0 4.2M12 9.6c1.1.5 1.8 1.6 2 3.4"/></svg>' },
 ];
 const TODAS_AS_SECOES = [...SECOES_ESPACO, ...SECOES_DO_WORKSPACE_TIME];
@@ -124,8 +124,12 @@ export type ExtrasEspaco = {
   permissoesSeuComputador?: PermissoesDoMac | null;
   /** ADR-188: Configurações › Sobre o nod (a versão e a atualização do app). */
   sobre?: () => string;
-  /** ADA-252: Workspace e Pessoas já desenhadas; ausente = flag desligada ou no Pessoal (as seções nem aparecem). */
-  workspaceTime?: { workspace: () => string; pessoas: () => string } | null;
+  /**
+   * ADA-252: Workspace e Pessoas já desenhadas; ausente = flag desligada ou no Pessoal (as seções nem aparecem). `casca`:
+   * os Ajustes do workspace abertos pelo seletor (B02, Paper 254 J1-1 / 250 J1-2, K5-b): a navegação tem só Geral, Pessoas,
+   * Aprovações e Apps, sem a busca; as Configurações pessoais (menu da conta) seguem com a navegação inteira.
+   */
+  workspaceTime?: { workspace: () => string; pessoas: () => string; casca?: boolean } | null;
 };
 
 /**
@@ -178,17 +182,21 @@ export function renderEspaco(estado: Estado, avisos: EstadoAvisos, volta: Volta,
   const noMenu = new Set(GRUPOS_DO_MENU.flat());
   // Decisão do Marlon (rodada 2): Agentes, Rotinas, Sobre e Feedback ficam no fim, depois do divisor.
   const resto = SECOES_ESPACO.filter((s) => !noMenu.has(s.id)).map(item).join("");
-  // ADA-252 (Paper 254 J1-1): Workspace e Pessoas abrem a navegação, quando existem.
-  const doWorkspace = extras.workspaceTime ? grupo(["workspace", "pessoas"]) : "";
-  const grupos = [doWorkspace, ...GRUPOS_DO_MENU.map(grupo)].filter(Boolean);
-  const nav = `${grupos.join('<span class="espaco-nav-espaco" aria-hidden="true"></span>')}<span class="espaco-nav-sep" role="separator"></span>${resto}`;
-  return `<div class="espaco cfg-espaco cfg-modal" role="dialog" aria-modal="true" aria-labelledby="espaco-titulo">
-    <nav class="espaco-nav" aria-label="Seções das Configurações">
-      <h1 id="espaco-titulo" class="sr-only">Configurações</h1>
-      <label class="cfg-busca"><span aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg></span><input id="busca-ajustes" type="search" data-manter-foco="busca-ajustes" placeholder="Buscar ajustes" aria-label="Buscar ajustes" autocomplete="off" spellcheck="false" value="${esc(extras.buscaAjustes ?? "")}" /></label>
+    const casca = !!extras.workspaceTime?.casca;
+  // As seções do workspace moram só na casca dele (o seletor abre): nas Configurações pessoais elas não aparecem.
+  const grupos = GRUPOS_DO_MENU.map(grupo).filter(Boolean);
+  // B02 (Paper 254 J1-1): a casca do workspace tem quatro destinos e nenhuma busca; "Geral" é Ajustes › Workspace.
+  const nav = casca
+    ? grupo(["workspace", "pessoas", "aprovacoes", "apps"])
+    : `${grupos.join('<span class="espaco-nav-espaco" aria-hidden="true"></span>')}<span class="espaco-nav-sep" role="separator"></span>${resto}`;
+  const busca = casca ? "" : `<label class="cfg-busca"><span aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg></span><input id="busca-ajustes" type="search" data-manter-foco="busca-ajustes" placeholder="Buscar ajustes" aria-label="Buscar ajustes" autocomplete="off" spellcheck="false" value="${esc(extras.buscaAjustes ?? "")}" /></label>`;
+  return `<div class="espaco cfg-espaco cfg-modal${casca ? " wsp-casca" : ""}" role="dialog" aria-modal="true" aria-labelledby="espaco-titulo">
+    <nav class="espaco-nav" aria-label="${casca ? "Seções dos ajustes do workspace" : "Seções das Configurações"}">
+      <h1 id="espaco-titulo" class="sr-only">${casca ? "Ajustes do workspace" : "Configurações"}</h1>
+      ${busca}
       <div class="espaco-itens">${nav}</div>
     </nav>
-    <main class="espaco-conteudo"><div class="cfg-modal-topo"><button type="button" class="espaco-voltar cfg-fechar" data-act="fechar-espaco" aria-keyshortcuts="Escape" aria-label="Fechar as Configurações e voltar para ${esc(volta.rotulo)}" title="Fechar (Esc)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>${extras.buscaAjustes?.trim() ? renderBuscaAjustes(extras.buscaAjustes) : conteudo(estado, secao, avisos, extras)}</main>
+    <main class="espaco-conteudo"><div class="cfg-modal-topo"><button type="button" class="espaco-voltar cfg-fechar" data-act="fechar-espaco" aria-keyshortcuts="Escape" aria-label="Fechar as Configurações e voltar para ${esc(volta.rotulo)}" title="Fechar (Esc)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>${extras.buscaAjustes?.trim() && !casca ? renderBuscaAjustes(extras.buscaAjustes) : conteudo(estado, secao, avisos, extras)}</main>
   </div>`;
 }
 
@@ -232,8 +240,12 @@ function listaDeSecoes(estado: Estado, extras: ExtrasEspaco): string {
   // Feedback sozinho embaixo, as outras no meio, na ordem do desktop.
   const valores: Partial<Record<SecaoEspaco, string>> = { conexao: extras.conexao ?? "", maquinas, agentes, rotinas: valorDaAgenda(estado) };
   const meio = SECOES_ESPACO.filter((s) => s.id !== "conta" && s.id !== "feedback").map((s) => linha(s, valores[s.id])).join("");
-  const doWorkspace = extras.workspaceTime ? grupo(linha(secao("workspace")) + linha(secao("pessoas"))) : "";
-  return `<nav aria-label="Seções das Configurações">${grupo(conta)}${doWorkspace}${grupo(meio)}${grupo(linha(secao("feedback")))}</nav>`;
+  // B02 no celular: a casca do workspace lista só as quatro seções dele (Apps abre a tela dos apps, como no computador).
+  if (extras.workspaceTime?.casca) {
+    const apps = `<button type="button" class="cfg-item" data-act="navegar" data-tela="conectores"><span class="cfg-item-ic" aria-hidden="true">${ICONE_APPS}</span><span class="cfg-item-nome">Apps</span><span class="cfg-item-seta" aria-hidden="true">${ICONE.seta}</span></button>`;
+    return `<nav aria-label="Seções dos ajustes do workspace">${grupo(linha(secao("workspace")) + linha(secao("pessoas")) + linha(secao("aprovacoes")) + apps)}</nav>`;
+  }
+  return `<nav aria-label="Seções das Configurações">${grupo(conta)}${grupo(meio)}${grupo(linha(secao("feedback")))}</nav>`;
 }
 
 function conteudo(estado: Estado, secao: SecaoEspaco, avisos: EstadoAvisos, extras: ExtrasEspaco, celular = false): string {

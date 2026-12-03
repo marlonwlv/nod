@@ -1,6 +1,6 @@
 import type { SeletorDto } from "../../src/contracts/workspace-time.ts";
 import { esc } from "../lib/render.ts";
-import { contaAtual, conviteVale, gere, PREFIXO_ENDERECO, textoDosPedidos, workspaceAtual } from "../lib/workspaces.ts";
+import { contaAtual, conviteVale, gere, nomeDoWorkspace, PREFIXO_ENDERECO, textoDosPedidos, workspaceAtual } from "../lib/workspaces.ts";
 
 /**
  * ADA-252 (ADR-201, Paper 00-componentes 05–09, 11, 13, 15, 21–25): o topo da barra com o nome do workspace e o seletor.
@@ -56,13 +56,14 @@ export function htmlSeletor(s: SeletorDto, o: OpcoesDoSeletor): string {
       return `${cab}<button type="button" role="menuitem" class="ws-item ws-vazio" data-ws="criar"><span class="ws-item-nome">Nenhum workspace ainda</span><span class="ws-item-fim">Criar</span></button>`;
     }
     const linhas = c.workspaces.map((w) => {
+      const nome = nomeDoWorkspace(w);
       const marcado = c.atual && w.atual;
       const indo = o.trocando === w.tenantId;
       const pedidos = w.pedidos > 0 ? `<span class="ws-item-fim ws-pedidos">${esc(textoDosPedidos(w.pedidos))}</span>` : "";
       const fim = `${pedidos}${marcado ? ICONES_WS.marca : indo ? '<span class="ws-anel-mini" aria-hidden="true"></span>' : ""}`;
       const conta = c.atual ? "" : ` data-conta="${esc(c.email)}"`;
       const extra = w.pedidos > 0 ? `, ${textoDosPedidos(w.pedidos)}` : "";
-      return `<button type="button" role="menuitemradio" aria-checked="${marcado}" class="ws-item ws-workspace" data-ws="trocar" data-tenant="${esc(w.tenantId)}" data-nome="${esc(w.nome)}"${conta} aria-label="${esc(`${w.nome}${c.atual ? "" : ` (${c.email})`}${extra}`)}"><span class="ws-item-nome">${esc(w.nome)}</span>${fim}</button>`;
+      return `<button type="button" role="menuitemradio" aria-checked="${marcado}" class="ws-item ws-workspace" data-ws="trocar" data-tenant="${esc(w.tenantId)}" data-nome="${esc(nome)}"${conta} aria-label="${esc(`${nome}${c.atual ? "" : ` (${c.email})`}${extra}`)}"><span class="ws-item-nome">${esc(nome)}</span>${fim}</button>`;
     }).join("");
     return `${cab}${linhas}`;
   }).join('<hr class="ws-sep">');

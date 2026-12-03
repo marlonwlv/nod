@@ -17,6 +17,42 @@ export const PREFIXO_ENDERECO = "nodbot.ai/w/";
 
 export const gere = (p: PapelDto | null | undefined): boolean => p === "dono" || p === "admin";
 
+/**
+ * O nome que a tela mostra (Paper 00/06–09): o Pessoal se chama sempre "Pessoal", mesmo quando o tenant nasceu com o nome
+ * antigo do espaço provisório ("Espaço de Você"); os outros, o nome que o dono deu.
+ */
+export const nomeDoWorkspace = (w: Pick<WorkspaceNoSeletorDto, "nome" | "pessoal">): string => (w.pessoal ? "Pessoal" : w.nome);
+
+/** As cores das pessoas (Paper 254 J1-1: M violeta, R laranja, B rosa): as do design system para avatar, sem o preto e o creme. */
+export const CORES_DE_PESSOA = ["#8B5CF6", "#F08A24", "#E152B0", "#3B93F0", "#2FBFA0", "#E8483F", "#10AB61", "#8B5E3C"] as const;
+
+/** "Você" (o nome provisório de quem ainda não disse o nome) nunca vira avatar nem título: vale o e-mail. */
+const nomeProvisorio = (nome: string | null | undefined): boolean => !nome || !nome.trim() || /^voc[eê]$/i.test(nome.trim());
+
+/** O nome de uma pessoa na tela: o dela; sem nome (ou "Você"), a parte do e-mail antes do @, com a inicial maiúscula. */
+export function nomeDaPessoa(nome: string | null | undefined, email: string | null | undefined): string {
+  if (!nomeProvisorio(nome)) return nome!.trim();
+  const local = (email ?? "").split("@")[0]?.trim() ?? "";
+  return local ? local[0]!.toUpperCase() + local.slice(1) : "Sem nome";
+}
+
+/** A inicial do avatar (uma letra, Paper 254 J1-1), do nome real ou do e-mail; nunca do "Você". */
+export const inicialDaPessoa = (nome: string | null | undefined, email: string | null | undefined): string => (nomeDaPessoa(nome, email)[0] ?? "?").toUpperCase();
+
+/** O índice da cor do avatar, o mesmo em toda tela para a mesma pessoa: um hash estável da chave (o id da pessoa ou o e-mail). */
+export function indiceDaCorDaPessoa(chave: string): number {
+  let h = 0;
+  for (const c of chave) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h % CORES_DE_PESSOA.length;
+}
+
+/** A cor do avatar (o CSS usa a classe `wsp-av-c<i>`, sem estilo inline). */
+export const corDaPessoa = (chave: string): string => CORES_DE_PESSOA[indiceDaCorDaPessoa(chave)]!;
+
+/** O avatar redondo de uma pessoa: a inicial real em branco na cor dela (Paper 254 J1-1, 00/02 rodapé, 00/23 topo). */
+export const htmlAvatarDaPessoa = (o: { nome: string | null | undefined; email: string | null | undefined; chave: string; classe?: string }): string =>
+  `<span class="wsp-av wsp-av-c${indiceDaCorDaPessoa(o.chave)}${o.classe ? ` ${o.classe}` : ""}" aria-hidden="true">${inicialDaPessoa(o.nome, o.email).replace(/[&<>"']/g, "")}</span>`;
+
 export function contaAtual(s: SeletorDto | null): ContaNoSeletorDto | null {
   return s?.contas.find((c) => c.atual) ?? null;
 }
@@ -146,7 +182,8 @@ export function criarWorkspaces(d: DepsDosWorkspaces) {
     ler,
     /** O nome no topo: o de destino durante a troca (corte seco), senão o atual. */
     nomeNoTopo(): string | null {
-      return e.trocando?.nome ?? workspaceAtual(e.seletor)?.nome ?? null;
+      const atual = workspaceAtual(e.seletor);
+      return e.trocando?.nome ?? (atual ? nomeDoWorkspace(atual) : null);
     },
 
     /** Paper 252 J1: trocar de workspace (de outra conta do navegador, com `conta`). Falhou: aviso curto e fica onde estava. */
@@ -161,7 +198,7 @@ export function criarWorkspaces(d: DepsDosWorkspaces) {
         await seguir(r.trocaApp);
       } catch (erro) {
         terminarTroca();
-        const fica = atual ? ` Você continua no ${atual.nome}.` : "";
+        const fica = atual ? ` Você continua no ${nomeDoWorkspace(atual)}.` : "";
         const frase = erro instanceof AppDesatualizado ? fraseDoErroDoWorkspace(erro) : erro instanceof ErroApi && erro.codigo === "nao_permitido" && t.conta ? `A sessão de ${t.conta} expirou. Use "Entrar de novo".` : `Não deu para abrir o ${t.nome}.${fica}`;
         d.avisar(frase);
         if (t.conta) void ler();

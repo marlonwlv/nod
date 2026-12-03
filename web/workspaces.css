@@ -228,3 +228,183 @@ dialog.bot-dialogo.ws-criar-dialogo::backdrop { background: var(--veu-modal); ba
     outline-offset: 2px;
   }
 }
+
+/* =====================================================================================
+   ADA-252 · fidelidade ao Paper (auditoria visual de 02/12, itens B01–M04). As medidas vêm do JSX das pranchetas
+   "nod · Workspace e contas" (00-componentes, 249, 250, 254); o que o Paper não cobre segue o design system.
+   ===================================================================================== */
+
+/* ---- A01: o avatar de pessoa — a inicial real, branca, na cor da pessoa (254 J1-1: 28 px, 11/500). ---- */
+.wsp-av { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: var(--raio-full); color: #fff; font-size: 11px; font-weight: 500; line-height: 16px; background: var(--ink-3); }
+/* A cor vence o cinza do .av-me de sempre (interface.css, casca.css), que tem a força do #sidebar. */
+:is(#sidebar, body) .wsp-av.wsp-av-c0 { background: #8B5CF6; } :is(#sidebar, body) .wsp-av.wsp-av-c1 { background: #F08A24; }
+:is(#sidebar, body) .wsp-av.wsp-av-c2 { background: #E152B0; } :is(#sidebar, body) .wsp-av.wsp-av-c3 { background: #3B93F0; }
+:is(#sidebar, body) .wsp-av.wsp-av-c4 { background: #2FBFA0; } :is(#sidebar, body) .wsp-av.wsp-av-c5 { background: #E8483F; }
+:is(#sidebar, body) .wsp-av.wsp-av-c6 { background: #10AB61; } :is(#sidebar, body) .wsp-av.wsp-av-c7 { background: #8B5E3C; }
+.wsp-av.wsp-av-convite { color: var(--ink-3); background: none; border: 1px dashed #1C1C1C33; }
+/* O rodapé (00/02) e o topo do celular (00/23): 36 px, inicial 15/500, o anel sutil por dentro. */
+:is(#sidebar, body) .me .av-me.av-me-ws { width: 36px; height: 36px; box-sizing: border-box; border: 0; color: #fff; font-size: 15px; font-weight: 500; line-height: 17px; box-shadow: inset 0 0 0 1px #1C1C1C14; }
+html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c0 { background: #8B5CF6; } html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c1 { background: #F08A24; }
+html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c2 { background: #E152B0; } html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c3 { background: #3B93F0; }
+html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c4 { background: #2FBFA0; } html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c5 { background: #E8483F; }
+html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c6 { background: #10AB61; } html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c7 { background: #8B5E3C; }
+html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws { width: 36px; height: 36px; border: 0; color: #fff; }
+/* O nome do rodapé (00/02): 14/500 em ink-2. */
+#sidebar .conta-pilula:has(.av-me-ws) .me-nome { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--ink-2); }
+
+/* ---- B01: a barra é a grade de avatares (00/02): blocos de 95 × 92, avatar de 60, nome 12/16 embaixo. ---- */
+#sidebar.sidebar .fixados.grade-ws { display: flex; flex-wrap: wrap; gap: 12px 4px; padding: 6px 11.5px; }
+#sidebar.sidebar .fixados.grade-ws .fixado-bt { width: 95px; height: 92px; padding: 6px 8px 4px; gap: 6px; justify-content: flex-start; border-radius: var(--raio-12); }
+#sidebar.sidebar .fixados.grade-ws .fixado-bt .icon, #sidebar.sidebar .fixados.grade-ws .fixado-bt .icon.lg { width: 60px; height: 60px; margin: 0; }
+#sidebar.sidebar .fixados.grade-ws .fixado-bt b { max-width: 100%; font-size: 12px; line-height: 16px; letter-spacing: .12px; font-weight: 400; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sidebar.sidebar .fixados.grade-ws .fixado-bt:hover { background: var(--hover); }
+#sidebar.sidebar .fixados.grade-ws .fixado-bt[aria-current="true"] { background: var(--ativo); }
+#sidebar.sidebar .fixados.grade-ws .fixado-bt :is(.chip, .chip-trab) { display: none; }
+/* A linha Tarefas (00/02): 36 px, 14/500, o contador 13 em ink-2 à direita. */
+#sidebar.sidebar .fixados.grade-ws ~ .linha-fixa .linha-fixa-nome { font-size: 14px; font-weight: 500; line-height: 20px; }
+#sidebar.sidebar .fixados.grade-ws ~ .linha-fixa .linha-fixa-cont { margin-left: auto; font-size: 13px; line-height: 18px; color: var(--ink-2); }
+/* O topo (00/02, 05): o nome 14/500 no botão de 32, até 150 px. */
+#sidebar .ws-topo { height: 32px; padding: 0 6px 0 8px; gap: 5px; font-size: 14px; font-weight: 500; line-height: 20px; }
+/* O avatar do topo só existe na janela estreita (B03). */
+.ws-me-estreita { display: none; }
+
+/* ---- A02/M03: o seletor (00/06–09): cartão de 280, raio 16, linhas de 32, 14/18, ícone em caixa de 18, divisória de
+   0,5 px com 6/8 de margem, o e-mail da conta 12/16 em ink-3. ---- */
+.bot-menu.ws-menu { width: 280px; padding: 6px; border: 0; border-radius: 16px; box-shadow: 0 10px 20px -3px #1C1C1C1A, 0 4px 6px -4px #1C1C1C1A, 0 0 0 1px #1C1C1C0F; font-size: 14px; line-height: 18px; }
+.ws-menu .ws-seletor { gap: 2px; }
+.ws-menu .ws-seletor .ws-item { min-height: 32px; height: 32px; padding: 6px 8px; gap: 5px; font-size: 14px; line-height: 18px; border-radius: var(--raio-8); }
+.ws-menu .ws-seletor .ws-ic { width: 18px; height: 18px; padding: 1px; box-sizing: border-box; }
+.ws-menu .ws-seletor .ws-workspace .ws-ic { padding: 2px; }
+.ws-menu .ws-conta { padding: 6px 8px 4px; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ws-menu .ws-sep { margin: 6px 8px; border-top-width: 0.5px; border-top-color: var(--borda); }
+.ws-menu .ws-seletor .ws-item:hover, .ws-menu .ws-seletor .ws-item:focus-visible { background: var(--hover); }
+.ws-menu .ws-seletor .ws-workspace[aria-checked="true"] { background: none; }
+
+/* ---- B04: a folha do celular (00/24): raio 20 em cima, a alça de 36 × 5, linhas de 48 (workspaces 52), 15/22, ícone 20,
+   sem cabeçalho à vista (o título fica para o leitor de tela; fecha pela alça, pelo véu ou pelo Esc). ---- */
+.qd-folha.ws-folha { gap: 0; padding: 8px 12px calc(env(safe-area-inset-bottom) + 14px); border-radius: 20px 20px 0 0; background: var(--surface-elevated); box-shadow: 0 -8px 24px -6px #1C1C1C1A; }
+.qd-folha.ws-folha .qd-folha-alca { display: block; align-self: center; flex: none; width: 36px; height: 5px; margin: 0 0 10px; border-radius: var(--raio-full); background: #1C1C1C29; touch-action: none; }
+.qd-folha.ws-folha .qd-folha-cab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.qd-folha.ws-folha .qd-folha-corpo { display: flex; flex-direction: column; }
+.ws-folha .ws-seletor { gap: 0; }
+.ws-folha .ws-seletor .ws-item { min-height: 48px; height: 48px; padding: 0 12px; gap: 12px; border-radius: var(--raio-12); font-size: 15px; line-height: 22px; }
+.ws-folha .ws-seletor .ws-workspace { height: 52px; min-height: 52px; }
+.ws-folha .ws-seletor .ws-ic { width: 20px; height: 20px; }
+.ws-folha .ws-conta { padding: 8px 12px 2px; font-size: 13px; line-height: 18px; color: var(--ink-3); }
+.ws-folha .ws-sep { margin: 6px 12px; border-top-width: 0.5px; border-top-color: var(--borda); }
+.ws-folha .ws-seletor .ws-item:hover, .ws-folha .ws-seletor .ws-item:focus-visible { background: var(--hover); }
+/* O Criar na folha mantém o cabeçalho com o título (é um formulário, não um menu). */
+.qd-folha.ws-folha#ws-criar-folha .qd-folha-cab { position: static; width: auto; height: auto; overflow: visible; clip: auto; margin-bottom: 8px; }
+
+/* ---- A03: Criar workspace (249 J1-2, K5-c): 440, raio 14, borda #1F, cabeçalho de 54 e pé de 58 com divisória de 0,5,
+   título 14/22 600, rótulos 13/18 ink-2, campos de 40 com 15/20, o prefixo do endereço em ink-2 e fora do campo. ---- */
+dialog.bot-dialogo.ws-criar-dialogo { width: min(440px, calc(100vw - 40px)); border: 1px solid var(--borda); border-radius: 14px; box-shadow: 0 18px 50px #00000026; }
+dialog.bot-dialogo.ws-criar-dialogo::backdrop { background: var(--veu-modal); }
+.ws-criar-dialogo .ws-criar-cab { height: 54px; box-sizing: border-box; padding: 16px; border-bottom: 0.5px solid var(--borda); }
+.ws-criar-dialogo .ws-criar-cab h2 { font-size: 14px; line-height: 22px; font-weight: 600; }
+.ws-criar-dialogo .ws-fechar { width: 24px; height: 24px; color: var(--ink-3); }
+.ws-criar-dialogo .ws-criar-corpo { gap: 0; padding: 22px 16px 26px; }
+.ws-criar-dialogo .ws-campo { gap: 6px; font-size: 13px; line-height: 18px; color: var(--ink-2); }
+.ws-criar-dialogo .ws-campo + .ws-campo { margin-top: 18px; }
+.ws-criar-dialogo .ws-criar .ws-campo > input, .ws-criar-dialogo .ws-endereco { height: 40px; box-sizing: border-box; border: 1px solid var(--borda-forte); border-radius: 10px; background: var(--surface-elevated); font-size: 15px; line-height: 20px; }
+.ws-criar-dialogo .ws-criar .ws-campo > input { padding: 9px 12px; }
+.ws-criar-dialogo .ws-endereco { padding: 0 0 0 12px; }
+.ws-criar-dialogo .ws-criar .ws-endereco input { height: 38px; padding: 9px 12px 9px 0; border: 0; border-radius: 0; background: none; font-size: 15px; }
+.ws-criar-dialogo .ws-endereco .ws-prefixo { font-size: 15px; line-height: 20px; color: var(--ink-2); user-select: none; }
+.ws-criar-dialogo .ws-criar .ws-campo > input:focus { outline: none; border-color: var(--ink-3); }
+.ws-criar-dialogo .ws-endereco:focus-within { border-color: var(--ink-3); }
+.ws-criar-dialogo .ws-endereco.ws-com-erro { border-color: var(--danger); }
+.ws-criar-dialogo .ws-criar-pe { height: 58px; box-sizing: border-box; padding: 12px 16px; gap: 8px; border-top: 0.5px solid var(--borda); }
+.ws-criar-dialogo .ws-criar-pe .bt { height: 32px; padding: 0 14px; font-size: 14px; line-height: 18px; }
+.ws-criar-dialogo .ws-criar-pe .bt.pri { font-weight: 500; }
+.ws-criar-dialogo .ws-criar-pe .bt:not(.pri) { background: var(--hover); font-weight: 400; }
+
+/* ---- B02: a casca dos Ajustes do workspace (254 J1-1, K5-b): 900, fundo #FCFCFC, raio 16, navegação de 198 com quatro
+   destinos de 32 (13/18), conteúdo com 22/28/20; título 17/24 500 e "Leapy · 3 pessoas" 12/16 em ink-3. ---- */
+.espaco.cfg-modal.wsp-casca { border-radius: 16px; border-color: var(--borda); background: #FCFCFC; }
+:root[data-theme="dark"] .espaco.cfg-modal.wsp-casca { background: var(--surface); }
+.wsp-casca .espaco-nav { width: 198px; padding: 16px 12px; background: transparent; border-right-color: var(--borda-sutil); }
+.wsp-casca .espaco-itens { gap: 2px; }
+.wsp-casca .espaco-item { height: 32px; padding: 0 8px; gap: 8px; font-size: 13px; line-height: 18px; }
+.wsp-casca .espaco-conteudo { padding: 22px 28px 20px; }
+.wsp-casca .wsp-secao { display: flex; flex-direction: column; gap: 14px; }
+.wsp-casca .wsp-secao > * { margin: 0; }
+.wsp-casca .wsp-cab { padding-right: 36px; }
+.wsp-casca .wsp-cab h2, .cfg-modal .espaco-conteudo .wsp-casca .wsp-cab h2 { margin: 0 0 2px; font-size: 17px; line-height: 24px; font-weight: 500; }
+.wsp-casca .wsp-cab .intro { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.wsp-cab-acoes { align-items: center; gap: 18px; padding-top: 3px; }
+/* Os grupos e as linhas (K5-b): o rótulo 12/16 em ink-2 a 14 px da borda; o cartão branco, borda #14, raio 12, 4 de folga;
+   a linha 10/14 com 12 de vão, o nome 13/18 e o detalhe 12/16 em ink-2, sem divisória entre as linhas. */
+.wsp-secao .lc-grupo { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.wsp-secao .lc-grupo-tit { margin: 0; padding: 0 14px; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--ink-2); }
+.wsp-secao .lc-grupo-tit span { margin-left: 0; color: var(--ink-2); }
+.wsp-secao .lc-grupo-tit span::before { content: "· "; }
+.wsp-secao .lc-lista { padding: 4px 0; border: 1px solid var(--borda-sutil); border-radius: 12px; background: var(--surface-elevated); }
+.wsp-secao .lc-lista > * + * { border-top: 0; }
+.wsp-secao .lc-linha { min-height: 0; gap: 12px; padding: 10px 14px; border-radius: 0; }
+.wsp-secao .lc-ic { min-width: 28px; }
+.wsp-secao .lc-txt b { font-size: 13px; line-height: 18px; font-weight: 400; }
+.wsp-secao .lc-txt small { margin-top: 1px; font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.wsp-secao .lc-selo, .wsp-voce .lc-selo { margin-left: 6px; padding: 0; background: none; color: var(--ink-3); font-family: inherit; font-size: 13px; font-weight: 400; }
+.wsp-secao .wsp-papel { font-size: 13px; color: var(--ink-2); }
+.wsp-secao .lc-seletor { min-height: 28px; height: 28px; padding: 0 24px 0 8px; border: 0; border-radius: var(--raio-8); background-color: transparent; font-size: 13px; }
+.wsp-secao .lc-seletor:hover { background-color: var(--hover); }
+:is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt { height: 28px; padding: 0 12px; font-size: 13px; font-weight: 400; }
+:is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.wsp-texto { padding: 0 2px; background: none; font-weight: 500; }
+:is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.wsp-texto:hover { background: none; color: var(--ink-2); }
+:is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.perigo { background: var(--hover); color: #CD2834; font-weight: 500; }
+:is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.perigo:hover { background: var(--ativo); }
+:root[data-theme="dark"] :is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.perigo { color: var(--danger); }
+
+/* A04 (250 J1-2): o campo dos e-mails só no modo convidar, alto de 44 com o papel dentro. */
+.wsp-casca .wsp-convidar { margin: 0; }
+.wsp-casca .wsp-campo-emails { min-height: 44px; box-sizing: border-box; padding: 4px 4px 4px 14px; border: 1px solid var(--borda); border-radius: 12px; background: var(--surface-elevated); }
+.wsp-casca .wsp-campo-emails .lc-seletor { border: 1px solid var(--borda-sutil); background-color: var(--surface-elevated); }
+.wsp-casca .wsp-papel-nota { margin: -8px 0 0 2px; font-size: 12px; color: var(--ink-3); }
+
+/* M01 (250 J2-2): o link é o título do cartão, a linha curta embaixo; Copiar é a única ação primária; Desligar, em texto. */
+.wsp-secao .wsp-link .lc-txt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wsp-link-pe { display: flex; justify-content: flex-end; margin: -6px 0 0; padding: 0 14px 8px; }
+.wsp-secao .wsp-link-form .lc-txt b { font-size: 13px; }
+
+/* M02 (254 J1-4): a confirmação inline do DS — a caixa #0A embaixo da linha, raio 10, 12/14 de folga; a pergunta 13/500,
+   o que acontece 12/16 em ink-2, Cancelar em texto e a ação em pílula com o texto vermelho, à direita. */
+.wsp-com-confirma { display: flex; flex-direction: column; }
+.wsp-confirma-caixa { display: flex; flex-direction: column; gap: 10px; margin: 0 14px 10px; padding: 12px 14px; border-radius: 10px; background: #1C1C1C0A; }
+:root[data-theme="dark"] .wsp-confirma-caixa { background: var(--hover); }
+.wsp-confirma-txt { display: flex; flex-direction: column; gap: 2px; }
+.wsp-confirma-txt b { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--ink); }
+.wsp-confirma-txt small { font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.wsp-confirma-acoes { display: flex; justify-content: flex-end; gap: 4px; }
+:is(.espaco-conteudo .wsp-secao, .wsp-secao) .wsp-confirma-acoes .bt.wsp-texto { padding: 0 10px; color: var(--ink-2); font-weight: 400; }
+.wsp-confirma-caixa .wsp-confirmacao, .wsp-confirma-caixa .wsp-sucessor { margin: 0; font-size: 12px; }
+.wsp-confirma-caixa .wsp-confirmacao input { height: 32px; padding: 6px 10px; border-color: var(--borda-forte); background: var(--surface-elevated); font-size: 13px; }
+.wsp-confirma-caixa .ws-erro-linha { margin: 0; }
+
+/* ---- M04: a janela intermediária (600–1279 px) tem a barra de 280 (o JS limita a largura); a grade cabe em duas
+   colunas de blocos e o topo continua com o nome inteiro até 150 px. ---- */
+@media (min-width: 600px) and (max-width: 1279px) {
+  #sidebar.sidebar .fixados.grade-ws { padding-inline: 4px; }
+  #sidebar.sidebar .fixados.grade-ws .fixado-bt { width: 84px; }
+}
+
+/* ---- B03: a janela estreita do computador (< 600 px, html[data-estreita], web/main.ts): a barra vira o topo de 52 px
+   (00/23: avatar de 36, o nome 15/500, Buscar e + em círculos de 36) e a conversa ocupa a largura toda. ---- */
+html[data-estreita] #sidebar.sidebar { position: fixed; top: 0; left: 0; right: 0; z-index: 25; width: auto; height: 52px; overflow: visible; border: 0; background: var(--surface-side); }
+html[data-estreita] #sidebar.sidebar > :not(.search-wrap) { display: none !important; }
+html[data-estreita] #sidebar.sidebar .search-wrap { padding: 0; }
+html[data-estreita] #sidebar.sidebar .search-wrap .sh { height: 52px; box-sizing: border-box; padding: 0 16px; gap: 10px; align-items: center; }
+html[data-estreita] #sidebar.sidebar .search-wrap .search { display: none; }
+html[data-estreita] #sidebar .ws-me-estreita { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; margin: 0 -4px 0 0; padding: 0; border: 0; border-radius: var(--raio-full); background: none; }
+html[data-estreita] #sidebar .ws-topo { font-size: 15px; line-height: 22px; }
+html[data-estreita] #sidebar :is(.barra-alternar, .nod-topo) { display: none; }
+html[data-estreita] .borda-barra { display: none; }
+/* A barra fixa sai do fluxo do grid: o palco fica na coluna dele (a 2ª), não na de 0 px da barra. */
+html[data-estreita] .app > main.stage { grid-column: 2; grid-row: 1; padding-top: 52px; box-sizing: border-box; }
+html[data-estreita] .ws-anel { top: 52px; left: 0; }
+
+/* ---- B03 no celular de toque (Paper 00/23): o avatar de 36 e, colado a ele, o nome 15/500; o resto vai para a direita. ---- */
+@media (hover: none) and (pointer: coarse) and (max-width: 600px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
+  .inicio-topo .me.me-topo:has(+ .ws-topo) { margin-right: -2px; }
+  .inicio-topo .ws-topo { height: 32px; margin: 0 auto 0 0; padding: 0 6px 0 8px; font-size: 15px; font-weight: 500; line-height: 22px; }
+}

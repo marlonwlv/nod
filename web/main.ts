@@ -109,9 +109,10 @@ import { armazemIndexedDb } from "./lib/cache-conversas-idb.ts";
 import { agenteDaTela, bibliotecaAberta, conversaAbertaTemNotaDeContas, conversaDaTela, estadoInicial, acoesAoMudarConexao, invalidacoesAoRetomar, sempreRelevante, invalidacoesDaTela, mudouNaTela, reduzir, secaoAberta, secaoDoPedido, type Acao, type Estado, type FalaPendente, type Invalidacao, type NivelGaveta, type PedidoSecao, type PerfilCelular, type SecaoEspaco, type Tela } from "./estado/reducer.ts";
 import { mascararDormindo, RetryDoAcordar, type PassosDoRetry } from "./lib/retry-computador.ts";
 import { contaApi, criarApi, minhaContaApi, ErroApi, observarRede, sessao as sessaoApi, workspaceAtualApi, workspacesApi, type Api } from "./lib/api.ts";
-import { criarWorkspaces, workspaceAtual, temPonto as temPontoNoWorkspace } from "./lib/workspaces.ts";
+import { criarWorkspaces, htmlAvatarDaPessoa, nomeDaPessoa, workspaceAtual, temPonto as temPontoNoWorkspace } from "./lib/workspaces.ts";
 import { criarSeletorNaTela } from "./lib/seletor-workspace-na-tela.ts";
 import { criarTelaPessoas } from "./lib/pessoas-workspace.ts";
+import { barraNaJanela, gradeDoWorkspace, legendaNaGrade, modoDaJanela } from "./lib/barra-do-workspace.ts";
 import { renderPessoas, renderWorkspace } from "./telas/config-pessoas.ts";
 import { htmlTopoDoWorkspace, htmlVoltarParaContas } from "./telas/seletor-workspace.ts";
 import { lerSituacaoDosConvites } from "./telas/aviso-workspace.ts";
@@ -479,11 +480,11 @@ function extrasDoDs(): { balaoCor: boolean; sons: ReturnType<typeof lerSons>; bu
 }
 /** O que as Configurações ganharam na frente nova: o visual (ADR-167), Aprovações (ADR-166) e o Mac (ADR-173). Num só
  * extra para o render() de Seu espaço caber na guarda da NOD-370. */
-function extrasDasConfiguracoes(): ReturnType<typeof extrasDoDs> & { aprovacoes: () => string; cofre: () => string; mac: AjustesMac | null; permissoesSeuComputador: PermissoesDoMac | null; sobre: () => string; workspaceTime: { workspace: () => string; pessoas: () => string } | null } {
+function extrasDasConfiguracoes(): ReturnType<typeof extrasDoDs> & { aprovacoes: () => string; cofre: () => string; mac: AjustesMac | null; permissoesSeuComputador: PermissoesDoMac | null; sobre: () => string; workspaceTime: { workspace: () => string; pessoas: () => string; casca: boolean } | null } {
   return {
     ...extrasDoDs(), aprovacoes: htmlAprovacoes, cofre: () => renderCofre(telaCofre.estado(), estado.agora || Date.now(), fusoLocal(), botsDoCofre()), mac: ajustesMac, permissoesSeuComputador, sobre: () => renderSobre(atualizacaoNaWeb.tela(), atualizacaoNaWeb.temPonte(), Date.now()),
     // ADA-252: Workspace e Pessoas, só com a flag e fora do Pessoal.
-    workspaceTime: temSecoesDoWorkspace() ? { workspace: () => renderWorkspace(telaPessoas.estado()), pessoas: () => renderPessoas(telaPessoas.estado(), Date.now()) } : null,
+    workspaceTime: temSecoesDoWorkspace() ? { workspace: () => renderWorkspace(telaPessoas.estado()), pessoas: () => renderPessoas(telaPessoas.estado(), Date.now()), casca: ajustesDoWorkspace } : null,
   };
 }
 /** ADR-167: o termo da busca das Configurações; fechar as Configurações ou escolher um achado o limpa. */
@@ -1063,13 +1064,26 @@ function medidasDaBarra(): { janela: number; painel: number } {
 let navegadorCobrindo: () => boolean = () => false;
 /** A barra como a tela mostra: a guardada, ou só com avatares enquanto o painel do navegador cobre a conversa (D6 B). */
 function barraNaTela(): Barra {
-  return !celular.ativo() && barraSoComAvatares(window.innerWidth, navegadorCobrindo()) ? { ...barraAtual, compacta: true } : barraAtual;
+  const b = !celular.ativo() && barraSoComAvatares(window.innerWidth, navegadorCobrindo()) ? { ...barraAtual, compacta: true } : barraAtual;
+  // M04 (ADA-252): com o workspace do time, a janela de 600–1279 px encolhe a barra expandida para 280 px.
+  return workspacesLigados() && !celular.ativo() ? barraNaJanela(b, window.innerWidth) : b;
+}
+/** B03 (ADA-252, Paper 00/23): a janela do computador abaixo de 600 px troca a barra pelo topo de 52 px. */
+const janelaEstreita = (): boolean => workspacesLigados() && !celular.ativo() && modoDaJanela(window.innerWidth) === "estreita";
+function marcarJanelaEstreita(): void {
+  const raiz = document.documentElement;
+  const estreita = janelaEstreita();
+  if (estreita === (raiz.dataset.estreita === "1")) { if (estreita) raiz.style.setProperty("--largura-barra", "0px"); return; }
+  if (estreita) { raiz.dataset.estreita = "1"; raiz.style.setProperty("--largura-barra", "0px"); } else { delete raiz.dataset.estreita; }
+  seletorDeWorkspace.fechar();
+  pintarBarraAgora();
 }
 let compactaNaTela = barraAtual.compacta;
 function pintarBarraAgora(): void {
   const m = medidasDaBarra();
   compactaNaTela = barraNaTela().compacta;
   pintarBarra(barraNaTela(), document.documentElement, celular.ativo(), buscaAberta || termoBusca() !== "", m.janela, m.painel);
+  if (janelaEstreita()) document.documentElement.style.setProperty("--largura-barra", "0px");
   const borda = document.getElementById("borda-barra");
   if (borda) atualizarBorda(borda, barraAtual, m);
 }
@@ -1096,7 +1110,7 @@ function animarTrocaDaBarra(compacta: boolean): void {
 }
 // A janela mudou: o máximo da barra também (o chat nunca fica com menos de 424 px).
 // D6 B: a janela cruzou 900 ou 1180 px com o painel cobrindo: a barra troca de desenho (o render repinta).
-window.addEventListener("resize", () => { if (barraNaTela().compacta !== compactaNaTela) render(); else pintarBarraAgora(); });
+window.addEventListener("resize", () => { marcarJanelaEstreita(); if (barraNaTela().compacta !== compactaNaTela) render(); else pintarBarraAgora(); });
 // A etiqueta e a prévia só valem com a barra desenhada compacta (com a busca por cima, a barra está aberta).
 const recolhida = () => document.documentElement.dataset.largura === "recolhida";
 let etiquetaDaBarra: { esconder(): void } | null = null;
@@ -2150,6 +2164,8 @@ const telaMinhaConta = criarMinhaConta({
  * Workspace e Pessoas. Tudo só com a flag (`contas.workspaces` do modo da sessão); desligada, a web fica como antes.
  */
 const workspacesLigados = (): boolean => contas?.workspaces === true;
+/** B02: as Configurações abertas pelo seletor do workspace (Pessoas, Ajustes) usam a casca dele; fecham voltando a false. */
+let ajustesDoWorkspace = false;
 /** Depois de trocar a sessão (trocar, criar, entrar, sair, excluir): o app troca a chave; a web recarrega no `/`. */
 async function depoisDaTrocaDeWorkspace(trocaApp: string | null): Promise<boolean> {
   if (trocaApp && window.nodDesktop?.trocarConta) return window.nodDesktop.trocarConta(trocaApp).catch(() => false);
@@ -2169,10 +2185,16 @@ const workspaces = criarWorkspaces({
 const seletorDeWorkspace = criarSeletorNaTela({
   doc: document,
   ws: workspaces,
-  celular: () => celular.ativo(),
+  // B04: no celular e na janela estreita (B03) o seletor é a folha de baixo; no computador, o menu ancorado.
+  celular: () => celular.ativo() || janelaEstreita(),
   agora: () => Date.now(),
   abrirSecao: (secao, convidar) => {
+    // B02: Pessoas e Ajustes do seletor abrem a casca do workspace (Geral, Pessoas, Aprovações, Apps); o Ajustes do Pessoal
+    // abre as Configurações de sempre.
+    ajustesDoWorkspace = secao !== "geral";
     abrirEspaco(secao);
+    // A04: "Convidar pessoas" já abre o campo; "Pessoas" abre a lista enxuta, com Convidar no cabeçalho.
+    if (convidar) void telaPessoas.acoes["wsp-convidar-abrir"]?.(document.body);
     // A seção chega depois da leitura de `GET workspace`: o foco espera o campo existir (até ~2 s).
     if (convidar) {
       const ate = Date.now() + 2000;
@@ -3572,6 +3594,8 @@ function renderSidebar(estado: Estado): string {
   // NOD-379: no celular a barra é a tela inicial (topo do web, favoritos em grade, conversas como num mensageiro e a barra
   // flutuante de Buscar). O HTML do computador não muda.
   const ehCelular = celular.ativo();
+  // ADA-252 (B01/A05): com o workspace do time ligado, todos os bots moram na grade, sem times nem "+ Novo time".
+  const comoWorkspace = workspacesLigados();
   // NOD-119: na barra recolhida a etiqueta própria (web/lib/borda-barra.ts) substitui o title.
   const semTitle = !ehCelular && barraNaTela().compacta && !(buscaAberta || termoBusca() !== "");
   const agentes = estado.frota?.agentes ?? [];
@@ -3675,17 +3699,18 @@ function renderSidebar(estado: Estado): string {
     const extraAria = ehCelular ? "" : `${emLigacao ? " (em ligação)" : ""}${foraDoAr ? ", computador fora do ar" : ""}${!foraDoAr && paradas.has(a.id) ? ", rotina parada" : ""}${rotuloDoSinal(sinalDoBot(estado, a))}`;
     const nomeCompleto = a.titulo ? `${a.nome} · ${a.titulo}` : a.nome;
     // COP-12 (spec da barra): no computador a legenda do fixado é "Nome · título" numa linha, com reticências; o celular segue só com o nome.
-    const legenda = ehCelular ? a.nome : nomeCompleto;
+    const legenda = comoWorkspace ? (ehCelular ? a.nome : legendaNaGrade(a)) : ehCelular ? a.nome : nomeCompleto;
     return `<div class="fixado${emLigacao ? " em-ligacao" : ""}${alem}" data-bot-contexto="${esc(a.id)}"${arrastavel(a)}${estadoBarra ? ` data-estado-barra="${estadoBarra}"` : ""} data-busca="${esc(`${a.nome} ${a.titulo}`.toLowerCase())}"><button class="fixado-bt"${atual(a.conversaId)} data-act="abrir-conversa" data-conversa="${esc(a.conversaId)}" data-agente="${esc(a.id)}"${dadoPendente(a)} data-etiqueta="${esc(nomeCompleto)}" aria-label="Abrir conversa com ${esc(a.nome)}${rotulo}${esc(extraAria)}"${semTitle ? "" : ` title="${esc(nomeCompleto)}"`}>${iconeAgente(a, "lg", novo ? mascote : mascoteComAviso(mascote, aviso), `${motorDaBarra(a.id)}${aviso && !novo ? ` data-aviso="${aviso}"` : ""}`)}${sinalGrade}<b>${esc(legenda)}</b>${emLigacao ? `<i class="chip chip-em-ligacao">${ICONE_LIGACAO.fone(11)}Em ligação</i>` : sinalDoBot(estado, a) || (a.titulo ? `<i class="chip">${esc(a.titulo)}</i>` : "")}</button><button type="button" class="bot-mais bot-mais-fixado" data-act="menu-agente" data-id="${esc(a.id)}" aria-label="Ações de ${esc(a.nome)}" aria-haspopup="menu">⋯</button></div>`;
   };
   // definido em 2026-10-07 (ADR-081): o Nod nunca entra numa seção. Fixado, é o primeiro da grade; desafixado (discreto),
   // vira o botão com o logo e o nome na barra de cima, à esquerda da lupa (canvas "Nod — bot fixo", Alt E).
   // NOD-450: a regra de onde cada bot mora é pura (web/lib/secoes.ts, gruposDaBarra), para o teste provar a barra.
   // NOD-379 (suposição registrada no PR): no celular não há barra de cima para o Nod discreto; ele é sempre o primeiro favorito.
-  const { meus, nod, comuns, fixados, equipe: daEquipe } = gruposDaBarra(agentes, pessoaId, ehCelular);
+  const { meus, nod, comuns, fixados: fixadosDaConta, equipe: daEquipe } = gruposDaBarra(agentes, pessoaId, ehCelular);
+  const fixados = comoWorkspace ? gradeDoWorkspace({ nod, comuns }) : fixadosDaConta;
   const grade = !meus.length ? "" : ehCelular
     ? gradeDoCelular(fixados.map(bloco).join(""), fixados.length)
-    : `<section class="fixados" aria-label="Fixados" data-grupo="fixados"${fixados.length ? "" : " data-vazio"}>${fixados.map(bloco).join("")}${fixados.length ? "" : '<p class="fixados-vazio">Solte aqui para fixar</p>'}</section>`;
+    : `<section class="fixados${comoWorkspace ? " grade-ws" : ""}" aria-label="${comoWorkspace ? "Bots" : "Fixados"}" data-grupo="fixados"${fixados.length ? "" : " data-vazio"}>${fixados.map(bloco).join("")}${fixados.length ? "" : '<p class="fixados-vazio">Solte aqui para fixar</p>'}</section>`;
   // NOD-437 (protótipo aprovado): as seções viraram times, na ordem da conta; o Sem time é um deles (sozinho, sem
   // cabeçalho). Cada time é um alvo de soltar (data-grupo); o "+ Novo time" fica sempre à vista, no fim, e também recebe
   // o bot arrastado (cria o time com ele).
@@ -3703,9 +3728,9 @@ function renderSidebar(estado: Estado): string {
   };
   const novoTime = edicaoTime?.alvo === "novo" ? `<section class="section time time-novo">${campoDoNome({ alvo: "novo", valor: edicaoTime.valor, aviso: avisoDoNome(edicaoTime.valor, times)?.texto ?? null })}</section>` : "";
   const selecao = selecaoBots.size && !ehCelular ? `<div class="selecao-rodape" role="toolbar" aria-label="Bots selecionados"><span>${textoDaSelecao(selecaoBots.size)}</span><button type="button" data-act="mudar-time-selecao" aria-haspopup="menu">Mudar de time…</button><button type="button" class="selecao-limpar" data-act="limpar-selecao" aria-label="Limpar seleção">✕</button></div>` : "";
-  const bots = meus.length ? times.map(blocoDoTime).join("") + novoTime + `<button type="button" class="novo-time nova-secao-alvo" data-act="novo-time" data-grupo="nova-secao"${novoTime ? " hidden" : ""}>+ Novo time</button>` + selecao : "";
+  const bots = comoWorkspace ? "" : meus.length ? times.map(blocoDoTime).join("") + novoTime + `<button type="button" class="novo-time nova-secao-alvo" data-act="novo-time" data-grupo="nova-secao"${novoTime ? " hidden" : ""}>+ Novo time</button>` + selecao : "";
   const avisoNod = nod ? avisoDe(nod) : "";
-  const nodDiscreto = nod && !nod.fixado && !ehCelular
+  const nodDiscreto = nod && !nod.fixado && !ehCelular && !comoWorkspace
     ? `<button class="nod-topo" data-bot-contexto="${esc(nod.id)}"${atual(nod.conversaId)} data-act="abrir-conversa" data-conversa="${esc(nod.conversaId)}" data-agente="${esc(nod.id)}" aria-label="Abrir o Nod${avisoNod ? ` (${ESPERA[avisoNod]})` : ""}" title="Nod">${LOGO_NOD}<span>Nod</span>${avisoNod ? `<span class="nod-topo-aviso" data-aviso="${avisoNod}" aria-hidden="true"></span>` : ""}</button>`
     : "";
   const deOutras = secaoDosCompartilhados(compartilhados, { aberto: t.tipo === "quadro-compartilhado" ? t.quadroId : null, celular: ehCelular });
@@ -3760,7 +3785,7 @@ function renderSidebar(estado: Estado): string {
     // O erro com cache fica acima da lista; sem cache, é tudo o que há.
     const erroFrota = frotaFalhou ? '<p class="inicio-aviso" role="status">Não deu para carregar seus bots · <button type="button" class="inicio-link" data-act="tentar-frota">Tentar de novo</button></p>' : "";
     return `<div class="inicio-topo">
-      <button class="me me-topo${falhaMotor ? " me-falha" : ""}" data-act="menu-conta" aria-haspopup="menu" aria-expanded="${estado.espaco ? "true" : "false"}" aria-label="Menu da conta: ${esc(situacaoMotor)}${avisoUso ? ` · ${esc(avisoUso.resumo)}` : ""}"><span class="av-me">eu</span>${avisoUso ? '<span class="me-ponto" aria-hidden="true"></span>' : ""}</button>
+      <button class="me me-topo${falhaMotor ? " me-falha" : ""}" data-act="menu-conta" aria-haspopup="menu" aria-expanded="${estado.espaco ? "true" : "false"}" aria-label="Menu da conta: ${esc(situacaoMotor)}${avisoUso ? ` · ${esc(avisoUso.resumo)}` : ""}">${comoWorkspace ? avatarDoRodape() : '<span class="av-me">eu</span>'}${avisoUso ? '<span class="me-ponto" aria-hidden="true"></span>' : ""}</button>
       ${htmlDoTopoDoWorkspace()}
       ${renderTituloCompacto(abaDoInicio)}
       <span class="inicio-topo-acoes">${renderIconeTrabalhos(estado)}<button class="create-trigger" data-act="novo-bot-dialogo" data-segurar="segurar-mais" aria-label="Novo bot (segure para criar na hora)">${MAIS}</button></span>
@@ -3783,15 +3808,16 @@ function renderSidebar(estado: Estado): string {
   const irAoPedido = pedidos.length === 1 && primeiroPedido
     ? `data-act="abrir-conversa" data-conversa="${esc(primeiroPedido.conversaId)}" data-agente="${esc(primeiroPedido.agenteId)}" data-pendente="${esc(primeiroPedido.id)}"`
     : 'data-act="navegar" data-tela="sua-vez"';
-  const linhaTrabalhos = meus.length ? `<div class="linha-fixa linha-trabalhos"><button type="button" class="linha-fixa-bt" data-act="navegar" data-tela="trabalhos" aria-current="${t.tipo === "trabalhos" ? "page" : "false"}" aria-label="${esc(rotuloDosTrabalhos({ abertos: nAbertos, aguardando: pedidos.length }))}" data-etiqueta="Tarefas">${ICONE_TRABALHOS_LINHA}<span class="linha-fixa-nome">Tarefas</span>${contTrab?.tom === "neutro" ? `<span class="linha-fixa-cont" aria-hidden="true">${esc(contTrab.texto)}</span>` : ""}</button>${contTrab?.tom === "aguardando" ? `<button type="button" class="linha-fixa-aguardando" ${irAoPedido} aria-label="${esc(pedidos.length === 1 && pedidos[0] ? `${pedidos[0].agenteNome} precisa de você` : `${pedidos.length} pedidos esperando por você`)}"><i class="ponto-aguardando" aria-hidden="true"></i><span>${esc(contTrab.texto)}</span></button>` : ""}</div>` : "";
+  const linhaTrabalhos = meus.length ? `<div class="linha-fixa linha-trabalhos"><button type="button" class="linha-fixa-bt" data-act="navegar" data-tela="trabalhos" aria-current="${t.tipo === "trabalhos" ? "page" : "false"}" aria-label="${esc(rotuloDosTrabalhos({ abertos: nAbertos, aguardando: pedidos.length }))}" data-etiqueta="Tarefas">${comoWorkspace ? IC_QUADRO.replace("<svg ", '<svg class="linha-fixa-ic" ') : ICONE_TRABALHOS_LINHA}<span class="linha-fixa-nome">Tarefas</span>${contTrab?.tom === "neutro" ? `<span class="linha-fixa-cont" aria-hidden="true">${esc(contTrab.texto)}</span>` : ""}</button>${contTrab?.tom === "aguardando" ? `<button type="button" class="linha-fixa-aguardando" ${irAoPedido} aria-label="${esc(pedidos.length === 1 && pedidos[0] ? `${pedidos[0].agenteNome} precisa de você` : `${pedidos.length} pedidos esperando por você`)}"><i class="ponto-aguardando" aria-hidden="true"></i><span>${esc(contTrab.texto)}</span></button>` : ""}</div>` : "";
   // Tela 18d do Paper (rodada 2): a linha "Tarefas" abre a página Tarefas de todos os bots (`{ tipo: "tarefas" }`).
   // ADR-167 (telas 02–05 do Paper): a linha fixa fica acima de "Trabalhos"; o número é o de tarefas abertas que a tela já conhece.
   const nTarefas = tarefasAbertasConhecidas();
   const linhaTarefas = meus.length && estado.experimentos.quadro ? `<div class="linha-fixa linha-tarefas"><button type="button" class="linha-fixa-bt" data-act="navegar" data-tela="tarefas" aria-current="${t.tipo === "tarefas" ? "page" : "false"}" aria-label="Cards${nTarefas ? `, ${nTarefas} abertos` : ""}" data-etiqueta="Cards">${IC_QUADRO.replace("<svg ", '<svg class="linha-fixa-ic" ')}<span class="linha-fixa-nome">Cards</span>${nTarefas ? `<span class="linha-fixa-cont" aria-hidden="true">${nTarefas}</span>` : ""}</button></div>` : "";
   const quem = quemEsta();
-  const nomeRodape = quem?.nome ?? quem?.email ?? "";
+  // A01 (Paper 00/02): com o workspace, o rodapé diz o nome (ou o e-mail antes do @), não o e-mail inteiro.
+  const nomeRodape = comoWorkspace && quem ? nomeDaPessoa(quem.nome, quem.email) : quem?.nome ?? quem?.email ?? "";
   const html = `<div class="search-wrap">
-      <div class="sh">${htmlDoTopoDoWorkspace()}${nodDiscreto}<button type="button" class="icone-topo barra-alternar" data-act="alternar-barra" aria-label="${barraAtual.compacta ? "Abrir a barra" : "Recolher a barra"}" aria-keyshortcuts="Meta+B" title="Barra só com avatares (⌘B)">${IC_BARRA}</button><button class="icone-topo icone-flutua" data-act="abrir-busca" aria-label="Buscar bots, conversas, ajustes e ações" aria-keyshortcuts="Meta+K Control+K" title="Buscar (⌘K)">${IC_LUPA}</button><span class="create-actions"><button class="create-trigger icone-flutua" data-act="novo-bot-dialogo" data-segurar="segurar-mais" aria-label="Novo bot (segure para criar na hora)" aria-keyshortcuts="${ATALHO_NOVO_BOT.aria} Shift+Enter Shift+Space" title="Novo bot (${ATALHO_NOVO_BOT.texto}) · segure para criar na hora"><span class="segurar-liquido" aria-hidden="true"><span class="sl-tinta"><span class="sl-onda"></span></span></span>${IC_MAIS}</button></span></div>
+      <div class="sh">${comoWorkspace ? `<button type="button" class="me ws-me-estreita" data-act="menu-conta" aria-haspopup="menu" aria-label="Menu da conta${nomeRodape ? ` de ${esc(nomeRodape)}` : ""}">${avatarDoRodape()}</button>` : ""}${htmlDoTopoDoWorkspace()}${nodDiscreto}<button type="button" class="icone-topo barra-alternar" data-act="alternar-barra" aria-label="${barraAtual.compacta ? "Abrir a barra" : "Recolher a barra"}" aria-keyshortcuts="Meta+B" title="Barra só com avatares (⌘B)">${IC_BARRA}</button><button class="icone-topo icone-flutua" data-act="abrir-busca" aria-label="Buscar bots, conversas, ajustes e ações" aria-keyshortcuts="Meta+K Control+K" title="Buscar (⌘K)">${IC_LUPA}</button><span class="create-actions"><button class="create-trigger icone-flutua" data-act="novo-bot-dialogo" data-segurar="segurar-mais" aria-label="Novo bot (segure para criar na hora)" aria-keyshortcuts="${ATALHO_NOVO_BOT.aria} Shift+Enter Shift+Space" title="Novo bot (${ATALHO_NOVO_BOT.texto}) · segure para criar na hora"><span class="segurar-liquido" aria-hidden="true"><span class="sl-tinta"><span class="sl-onda"></span></span></span>${IC_MAIS}</button></span></div>
       <label class="search"${buscando ? "" : " hidden"}><span>⌕</span><input id="busca-bots" placeholder="Buscar agentes…" aria-label="Buscar agentes" autocomplete="off" /><kbd>esc</kbd></label>
     </div>
     ${renderIncidentes(estado)}
@@ -3801,14 +3827,14 @@ function renderSidebar(estado: Estado): string {
       ${linhaTrabalhos}
       ${linhaNaoLidos}
       ${linhaProvisoria()}
-      ${bots || listaVaziaDaBarra({ falhou: frotaFalhou, temFrota: !!estado.frota, botsDaEquipe: daEquipe.length }, SILHUETAS_DA_BARRA)}
+      ${bots || (comoWorkspace && meus.length ? "" : listaVaziaDaBarra({ falhou: frotaFalhou, temFrota: !!estado.frota, botsDaEquipe: daEquipe.length }, SILHUETAS_DA_BARRA))}
       ${equipe}
     </div>
     ${ambiente}
     ${avisoDoMotor}
     ${cartaoAtualizacao(atualizacaoNaWeb.tela(), barraNaTela().compacta)}
     <div class="rodape">
-      <button type="button" class="me conta-pilula${falhaMotor ? " me-falha" : ""}" data-act="menu-conta" aria-haspopup="menu" aria-expanded="${menuContaAberto() ? "true" : "false"}"${falhaMotor ? ' data-etiqueta="Sua IA não está conectada"' : ""} aria-label="Menu da conta${nomeRodape ? ` de ${esc(nomeRodape)}` : ""}: ${esc(situacaoMotor)}${avisoUso ? ` · ${esc(avisoUso.resumo)}` : ""}" title="${esc(nomeRodape || "Menu da conta")}"><span class="av-me">${esc(iniciaisDe(quem?.nome))}</span>${falhaMotor ? '<span class="me-fora" aria-hidden="true">!</span>' : avisoUso ? '<span class="me-ponto" aria-hidden="true"></span>' : ""}<span class="me-conexao conexao-${esc(estado.conexao.estado)}" title="eventos ao vivo: ${esc(estado.conexao.estado)}"></span>${nomeRodape ? `<span class="me-nome">${esc(nomeRodape)}</span>` : ""}</button>
+      <button type="button" class="me conta-pilula${falhaMotor ? " me-falha" : ""}" data-act="menu-conta" aria-haspopup="menu" aria-expanded="${menuContaAberto() ? "true" : "false"}"${falhaMotor ? ' data-etiqueta="Sua IA não está conectada"' : ""} aria-label="Menu da conta${nomeRodape ? ` de ${esc(nomeRodape)}` : ""}: ${esc(situacaoMotor)}${avisoUso ? ` · ${esc(avisoUso.resumo)}` : ""}" title="${esc(nomeRodape || "Menu da conta")}">${comoWorkspace ? avatarDoRodape() : `<span class="av-me">${esc(iniciaisDe(quem?.nome))}</span>`}${falhaMotor ? '<span class="me-fora" aria-hidden="true">!</span>' : avisoUso ? '<span class="me-ponto" aria-hidden="true"></span>' : ""}<span class="me-conexao conexao-${esc(estado.conexao.estado)}" title="eventos ao vivo: ${esc(estado.conexao.estado)}"></span>${nomeRodape ? `<span class="me-nome">${esc(nomeRodape)}</span>` : ""}</button>
       ${linhaTarefas ? `<button type="button" class="rodape-ic rodape-tarefas" data-act="navegar" data-tela="tarefas" aria-label="Cards" data-etiqueta="Cards">${IC_QUADRO}</button>` : ""}
       <button type="button" class="rodape-ic conectar-bt" data-act="navegar" data-tela="conectores" aria-current="${t.tipo === "conectores" ? "true" : "false"}" aria-label="Conectar aplicativos" title="Conectar aplicativos" data-etiqueta="Conectar aplicativos">${IC_GRADE}</button>
     </div>`;
@@ -5220,6 +5246,7 @@ function prenderFocoNaGaveta(slug: string | null): void {
 function redesenharSidebar(): void {
   const html = lembrar("sidebar", estado, [ambienteBanco, buscaAberta, termoBusca() !== "", naFrente(), deixarNaoLida, secoesRecolhidas, edicaoTime?.alvo ?? "", [...selecaoBots].join(","), celular.ativo(), celular.botsAbertos(), frotaFalhou, favoritosTodos, celular.ativo() ? new Date().toDateString() : "", barraNaTela().compacta, JSON.stringify(compartilhados), workspaces.versao(), seletorDeWorkspace.aberto(), abaDoInicio, suaVezFalhou, quadrosDaAba.tipo === "pronto" ? quadrosDaAba.em : quadrosDaAba.tipo, botProvisorio ? `${botProvisorio.nome}:${botProvisorio.agenteId ?? ""}` : "", JSON.stringify(atualizacaoNaWeb.tela())], renderSidebar);
   // NOD-119/ADR-179: no celular a barra é a gaveta de sempre; o <html> só leva a largura no computador (virar o aparelho muda).
+  marcarJanelaEstreita();
   pintarBarraAgora();
   if (!regiaoMudaria("sidebar", html)) return;
   const busca = document.getElementById("busca-bots") as HTMLInputElement | null;
@@ -13280,6 +13307,7 @@ function abrirEspaco(pedido: PedidoSecao, lista = false): void {
 function fecharEspaco(): void {
   if (!estado.espaco) return;
   termoAjustes = "";
+  ajustesDoWorkspace = false;
   if (estado.espaco.secao === "conta" && contas?.minhaConta) telaMinhaConta.fechar();
   dispatch({ tipo: "espaco", secao: null });
   const t = estado.tela;
@@ -13363,6 +13391,12 @@ function nomeDoRodape(): string | null {
 }
 
 /** NOD-367: quem está logado (o topo do menu e a seção Conta). O nome vem de Minha conta, quando já lido. */
+/** A01 (Paper 00/02 rodapé, 00/23 topo do celular): o avatar de quem usa, com a inicial real na cor da pessoa. */
+function avatarDoRodape(): string {
+  const q = quemEsta();
+  return htmlAvatarDaPessoa({ nome: q?.nome, email: q?.email, chave: q?.email ?? estado.sessao?.pessoaId ?? "", classe: "av-me av-me-ws" });
+}
+
 function quemEsta(): { nome: string | null; email: string | null } | null {
   const nome = contas?.minhaConta ? telaMinhaConta.vista().dados?.perfil.nome ?? nomeDoRodape() : null;
   const email = contaAtual?.conta?.email ?? contaAtual?.legado?.email ?? null;

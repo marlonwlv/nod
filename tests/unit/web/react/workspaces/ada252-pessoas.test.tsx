@@ -21,18 +21,32 @@ const tela = (o: Partial<TelaPessoas> = {}): TelaPessoas => ({ ...TELA_PESSOAS_I
 
 describe("Pessoas, vista do dono (254 J1-1, 250 J1-2)", () => {
   const h = renderPessoas(tela(), AGORA);
-  it("o campo dos e-mails com o papel e Convidar; o que cada papel pode", () => {
-    expect(h).toContain('data-form="wsp-convidar"');
-    expect(h).toContain('placeholder="Digite ou cole e-mails"');
-    expect(h).toContain('data-act-change="wsp-papel-convite"');
-    expect(h).toContain("Usa os próprios bots e vê quem está no workspace.");
+  const convidando = renderPessoas(tela({ convidando: true }), AGORA);
+  it("A04: a lista enxuta tem Convidar no cabeçalho, sem o campo nem o link à vista (254 J1-1)", () => {
+    expect(h).toMatch(/data-act="wsp-convidar-abrir"[^>]*>Convidar<\/button>/);
+    expect(h).not.toContain('data-form="wsp-convidar"');
+    expect(h).not.toContain("Link de convite");
   });
-  it("Convites com o ⋯; link desligado com Criar link; os grupos Dono, Admins e Membros", () => {
+  it("convidando: o campo dos e-mails com o papel e Convidar; o que cada papel pode; Cancelar volta à lista (250 J1-2)", () => {
+    expect(convidando).toContain('data-form="wsp-convidar"');
+    expect(convidando).toContain('placeholder="Digite ou cole e-mails"');
+    expect(convidando).toContain('data-act-change="wsp-papel-convite"');
+    expect(convidando).toContain("Usa os próprios bots e vê quem está no workspace.");
+    expect(convidando).toContain('data-act="wsp-convidar-fechar"');
+    expect(convidando).not.toContain('data-act="wsp-convidar-abrir"');
+  });
+  it("A01: o avatar é a inicial real na cor da pessoa; o \"Você\" provisório vira o nome do e-mail", () => {
+    const comVoce = renderPessoas(tela({ dados: dados({ membros: [membro("Você", { papel: "dono", voce: true, email: "marlon@leapy.test", iniciais: "VC" })] }) }), AGORA);
+    expect(comVoce).toMatch(/<span class="wsp-av wsp-av-c\d" aria-hidden="true">M<\/span>/);
+    expect(comVoce).toContain("<b>Marlon<code");
+    expect(comVoce).not.toMatch(/aria-hidden="true">V<\/span>/);
+  });
+  it("Convites com o ⋯; link desligado com Criar link (no modo convidar); os grupos Dono, Admins e Membros", () => {
     expect(h).toMatch(/Convites<span>1<\/span>/);
     expect(h).toContain("Membro · enviado há 2 dias · vale até");
     expect(h).toContain('data-act="wsp-menu" data-id="convite:c1"');
-    expect(h).toContain("Desligado · quem tiver o link entra sem convite por e-mail");
-    expect(h).toContain('data-act="wsp-link-abrir"');
+    expect(convidando).toContain("Desligado · quem tiver o link entra sem convite por e-mail");
+    expect(convidando).toContain('data-act="wsp-link-abrir"');
     expect(h.indexOf(">Dono<")).toBeLessThan(h.indexOf(">Admins<"));
     expect(h.indexOf(">Admins<")).toBeLessThan(h.indexOf(">Membros<"));
   });
@@ -65,21 +79,24 @@ describe("Pessoas, outras vistas", () => {
     expect(h).toContain("Seus bots vão com você para o seu Pessoal.");
   });
   it("sozinho: a tela diz que precisa excluir", () => {
-    expect(renderPessoas(tela({ dados: dados({ membros: [membro("Marlon", { papel: "dono", voce: true })] }) }), AGORA)).toContain("Para sair, exclua o workspace em Ajustes › Workspace.");
+    expect(renderPessoas(tela({ dados: dados({ membros: [membro("Marlon", { papel: "dono", voce: true })] }) }), AGORA)).toContain("Para sair, exclua o workspace em Geral.");
   });
   it("sem dono (os times de antes): Assumir a posse", () => {
     expect(renderPessoas(tela({ dados: dados({ papel: "admin", semDono: true }) }), AGORA)).toContain('data-act="wsp-assumir"');
   });
-  it("link ligado: Copiar e o ⋯ com Desligar; o formulário com validade e limite (J2-1)", () => {
-    const comLink = renderPessoas(tela({ dados: dados({ link: { id: "l1", url: "https://nod.exemplo/c/abc", papel: "membro", expiraEm: AGORA + 7 * DIA, limite: 10, usos: 2, vencido: false } }) }), AGORA);
+  it("M01: link ligado é um cartão com o link no título, uma linha curta, Copiar como única ação primária e Desligar em texto (250 J2-2)", () => {
+    const comLink = renderPessoas(tela({ convidando: true, dados: dados({ link: { id: "l1", url: "https://nod.exemplo/c/abc", papel: "membro", expiraEm: AGORA + 7 * DIA, limite: 10, usos: 2, vencido: false } }) }), AGORA);
     expect(comLink).toContain("Entraram 2 de 10 pessoas · vale até");
-    expect(comLink).toContain('data-act="wsp-link-copiar"');
+    expect(comLink).toContain("<b>nod.exemplo/c/abc");
+    expect(comLink).toMatch(/class="bt sm pri" data-act="wsp-link-copiar">Copiar link<\/button>/);
+    expect(comLink).toMatch(/data-act="wsp-link-desligar"[^>]*>Desligar link<\/button>/);
+    expect(comLink).not.toContain('data-id="link"'); // sem o ⋯ ao lado do Copiar
     // 250 J2-2: sem ninguém ainda, a frase do Paper; copiado, o botão vira "✓ Copiado" (verde, sem caixa).
     const novo = { id: "l1", url: "https://nod.exemplo/c/abc", papel: "membro" as const, expiraEm: AGORA + 7 * DIA, limite: 10, usos: 0, vencido: false };
     expect(detalheDoLink(novo, AGORA)).toMatch(/^Ninguém entrou ainda · vale até \d+ de \S+$/);
-    const copiado = renderPessoas(tela({ dados: dados({ link: novo }), copiado: true }), AGORA);
+    const copiado = renderPessoas(tela({ convidando: true, dados: dados({ link: novo }), copiado: true }), AGORA);
     expect(copiado).toMatch(/class="bt sm wsp-copiado" data-act="wsp-link-copiar"><svg[^>]*>.*<\/svg>Copiado<\/button>/);
-    const form = renderPessoas(tela({ linkForm: { dias: 7, limite: 10 } }), AGORA);
+    const form = renderPessoas(tela({ convidando: true, linkForm: { dias: 7, limite: 10 } }), AGORA);
     expect(form).toContain('<option value="7" selected>7 dias</option>');
     expect(form).toContain('<option value="10" selected>10 pessoas</option>');
     expect(form).toContain("Quem entrar por ele entra como Membro");
@@ -91,10 +108,30 @@ describe("Pessoas, outras vistas", () => {
     expect(removendo).toContain("Remover Rafa do Leapy?");
     // O botão diz quem sai (Paper 254 J1-4).
     expect(removendo).toMatch(/data-act="wsp-remover-sim"[^>]*>Remover Rafa<\/button>/);
+    // M02: a confirmação do DS mora embaixo da linha, que continua à vista, com Cancelar em texto.
+    expect(removendo).toContain('<div class="wsp-com-confirma">');
+    expect(removendo).toMatch(/class="wsp-confirma-caixa" role="group" aria-label="Remover Rafa"/);
+    expect(removendo).toMatch(/class="bt sm fantasma wsp-texto" data-act="wsp-remover-nao">Cancelar/);
   });
 });
 
-describe("Workspace (274)", () => {
+describe("Geral do workspace (274)", () => {
+  it("A06: a terminologia do Paper — Geral, Renomear, Mudar endereço, Acesso, Excluir…", () => {
+    const h = renderWorkspace(tela());
+    expect(h).toContain("<h2>Geral</h2>");
+    expect(h).toMatch(/data-act="wsp-editar" data-campo="nome">Renomear<\/button>/);
+    expect(h).toMatch(/data-act="wsp-editar" data-campo="endereco">Mudar endereço<\/button>/);
+    expect(h).toContain("Acesso");
+    expect(h).not.toContain("Quem entra");
+    expect(h).not.toMatch(/>Mudar<\/button>/);
+    expect(h).toMatch(/data-act="wsp-excluir-abrir">Excluir…<\/button>/);
+  });
+  it("M02: excluir confirma embaixo da linha, digitando o nome", () => {
+    const h = renderWorkspace(tela({ excluindo: true }));
+    expect(h).toContain('<form data-form="wsp-excluir" novalidate><div class="wsp-confirma-caixa"');
+    expect(h).toContain("Excluir o Leapy?");
+    expect(h).not.toContain('data-act="wsp-excluir-abrir"');
+  });
   it("nome, endereço, a entrada pelo domínio e Excluir (só o dono)", () => {
     const h = renderWorkspace(tela());
     expect(h).toContain("nodbot.ai/w/leapy");
@@ -144,6 +181,19 @@ describe("o controlador", () => {
     expect(t.estado().campo).toBe("rafa@");
   });
 
+  it("A04: abrir pelo Convidar mostra o campo; enviado sem nada para corrigir, volta à lista", async () => {
+    const a = api({ convidar: async () => ({ envios: [{ email: "a@x.com", resultado: "enviado" }], invalidos: [] }) as never });
+    const { t } = montar(a);
+    t.abrir(true);
+    expect(t.estado().convidando).toBe(true);
+    await t.forms["wsp-convidar"]!(form({ emails: "a@x.com" }));
+    expect(t.estado().convidando).toBe(false);
+    expect(t.estado().novos).toEqual(["a@x.com"]);
+    await t.acoes["wsp-convidar-abrir"]!(document.body);
+    expect(t.estado().convidando).toBe(true);
+    await t.acoes["wsp-convidar-fechar"]!(document.body);
+    expect(t.estado().convidando).toBe(false);
+  });
   it("cancelar um convite deixa o Desfazer; desfazer manda `desfazer`", async () => {
     const cancelar = vi.fn(async () => ({ ok: true as const }));
     const { t } = montar(api({ cancelar }));
