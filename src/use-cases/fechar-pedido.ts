@@ -17,7 +17,9 @@ import type { Deps } from "./tipos.ts";
 const MODOS = new Set(["conversa", "criacao"]);
 const RECUSA: Record<ErroFecharPedido, string> = {
   fora_do_turno: "fechar_pedido só vale numa conversa com a pessoa, a pedido dela. Nada mudou.",
-  sem_pedido_aberto: "Você não tem nenhum pedido aberto esperando a pessoa. Nada mudou: diga isso a ela em uma frase.",
+  // A mensagem da pessoa já fecha o pedido aberto da conversa antes do turno nascer (ADR-191, seguir conversando): sem
+  // aberto, o que ela pediu para fechar já está fechado — o bot não diz "não há pedido" como se nada tivesse acontecido.
+  sem_pedido_aberto: "Nenhum pedido seu está aberto esperando a pessoa: se ela pediu para fechar um, ele já está fechado (a mensagem dela fecha o pedido aberto da conversa). Nada mudou agora: diga isso a ela em uma frase e não abra outro igual.",
   nao_encontrado: "Esse decisao_id não é um pedido seu aberto esperando a pessoa. Nada mudou: chame fechar_pedido sem decisao_id para ver os abertos.",
 };
 const recusa = (erro: ErroFecharPedido): SaidaCasoDeUso<ResultadoFecharPedido> => ({ data: { ok: false, erro, instrucao: RECUSA[erro] } });
@@ -49,6 +51,11 @@ export const fecharPedido: CasoNod<Deps, "fechar_pedido"> = async (deps, input) 
     }
     alvo = abertos[0]!;
   }
-  const r = await dispensarDecisao(deps, { decisaoId: alvo.id, semRetomada: true });
+  // Revisão do PR #460: `semRetomada` só quando o pedido é do MESMO fio (conversa e frente/task) deste turno. O de outro fio
+  // (uma frente, com sessão própria, ou outra conversa) acorda quem pediu com PEDIDO_FECHADO_PELA_PESSOA, como o × da tela:
+  // sem isso, aquele turno ficava esperando um pedido que já não existe.
+  const original = alvo.turnoId ? await deps.repos.turnos.buscar(alvo.turnoId) : null;
+  const mesmoFio = !original || (original.conversaId === turno.conversaId && (original.trabalhoId ?? null) === (turno.trabalhoId ?? null));
+  const r = await dispensarDecisao(deps, mesmoFio ? { decisaoId: alvo.id, semRetomada: true } : { decisaoId: alvo.id });
   return { data: { ok: true, fechado: resumo(r.data.decisao), instrucao: "Fechado. Diga à pessoa em uma frase que fechou e siga sem o que o pedido pedia; não abra outro igual agora." }, events: r.events };
 };

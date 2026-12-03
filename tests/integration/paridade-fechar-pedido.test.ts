@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { EXECUTORES } from "../../src/use-cases/acoes/index.ts";
+import { PEDIDO_FECHADO_PELA_PESSOA } from "../../src/use-cases/dispensar-decisao.ts";
 import { fecharPedido } from "../../src/use-cases/fechar-pedido.ts";
 import type { Deps } from "../../src/use-cases/tipos.ts";
 import { depsSobreTrx, executar, MARLON } from "../helpers/deps-l6.ts";
@@ -18,14 +19,14 @@ const DIA = 86_400_000;
 const LOGIN = "Preciso entrar em rh.leapy.com.br no meu navegador para continuar: preciso de uma sessão de admin para gravar o vídeo. A senha vai do cofre direto para a página; ela não passa por mim.";
 const AJUDA = "Preciso de você no meu navegador: google.com pede para provar que é gente (CAPTCHA). Resolva na tela e devolva para mim.";
 
-async function turnoDe(d: Deps, agenteId: string, conversaId: string, extra: { entradaConfianca?: "confiavel" | "nao_confiavel" } = {}) {
-  const turno = await d.repos.turnos.enfileirar({ executor: "catcher", conversaId, agenteId, origem: "conversa", prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "fecha esse pedido", entradaConfianca: extra.entradaConfianca ?? "confiavel", modelo: "auto" });
+async function turnoDe(d: Deps, agenteId: string, conversaId: string, extra: { entradaConfianca?: "confiavel" | "nao_confiavel"; trabalhoId?: string } = {}) {
+  const turno = await d.repos.turnos.enfileirar({ executor: "catcher", conversaId, agenteId, origem: "conversa", prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "fecha esse pedido", entradaConfianca: extra.entradaConfianca ?? "confiavel", modelo: "auto", ...(extra.trabalhoId ? { trabalhoId: extra.trabalhoId } : {}) });
   if (!turno) throw new Error("turno");
   return { turnoId: turno.id, agenteId, conversaId };
 }
 
-async function pergunta(d: Deps, agenteId: string, conversaId: string, frase: string) {
-  const dec = await d.repos.decisoes.criar({ tipo: "pergunta", agenteId, conversaId, prazoDecisaoEm: Date.now() + DIA, frase });
+async function pergunta(d: Deps, agenteId: string, conversaId: string, frase: string, turnoId?: string) {
+  const dec = await d.repos.decisoes.criar({ tipo: "pergunta", agenteId, conversaId, prazoDecisaoEm: Date.now() + DIA, frase, ...(turnoId ? { turnoId } : {}) });
   if (!dec) throw new Error("decisão");
   return dec;
 }
@@ -81,6 +82,46 @@ describeIntegracao("XUM-43: fechar o pedido que espera a pessoa (tela e chat)", 
       expect((await executar(d, fecharPedido, { ...ctx, decisao_id: captcha.id })).data).toMatchObject({ ok: true, fechado: { decisao_id: captcha.id } });
       expect(await naSuaVez(d, captcha.id)).toBe(false);
       expect(await d.repos.decisoes.buscar(login.id)).toMatchObject({ estado: "pendente" });
+    });
+  });
+
+  // Revisão do PR #460 (alto): o pedido de OUTRO fio (uma frente, com a sessão dela) fechado pela conversa principal
+  // acorda o fio que pediu com PEDIDO_FECHADO_PELA_PESSOA; sem isso a frente ficava esperando para sempre. O pedido do
+  // MESMO fio continua sem retomada: o bot já está no turno em que a pessoa pediu.
+  it("pedido de outra frente: fechar_pedido acorda o fio que pediu; do mesmo fio, sem segunda retomada", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const d = depsSobreTrx(trx, MARLON);
+      const milton = await agenteComConversa(trx, MARLON, { nome: "Milton frente" });
+      const frente = (await d.repos.trabalhos.criar({ agenteId: milton.agenteId, conversaId: milton.conversaId, titulo: "frente", origem: "pessoa", forma: "frente" }))!;
+      const daFrente = await turnoDe(d, milton.agenteId, milton.conversaId, { trabalhoId: frente.id });
+      const loginDaFrente = await pergunta(d, milton.agenteId, milton.conversaId, LOGIN, daFrente.turnoId);
+      const principal = await turnoDe(d, milton.agenteId, milton.conversaId);
+      expect((await executar(d, fecharPedido, { ...principal, decisao_id: loginDaFrente.id })).data).toMatchObject({ ok: true, fechado: { decisao_id: loginDaFrente.id } });
+      const retomada = await d.repos.turnos.retomadaNaFila(daFrente.turnoId);
+      expect(retomada?.entradaTexto).toContain(PEDIDO_FECHADO_PELA_PESSOA);
+      expect(retomada?.trabalhoId).toBe(frente.id);
+
+      const doPrincipal = await turnoDe(d, milton.agenteId, milton.conversaId);
+      const loginDoPrincipal = await pergunta(d, milton.agenteId, milton.conversaId, AJUDA, doPrincipal.turnoId);
+      const agora = await turnoDe(d, milton.agenteId, milton.conversaId);
+      expect((await executar(d, fecharPedido, { ...agora, decisao_id: loginDoPrincipal.id })).data).toMatchObject({ ok: true });
+      expect(await d.repos.turnos.retomadaNaFila(doPrincipal.turnoId)).toBeNull();
+    });
+  });
+
+  // Revisão do PR #460 (médio): no caminho real, a mensagem "fecha esse pedido" já dispensou o login ao seguir conversando
+  // (ADR-191) antes do turno nascer. A ferramenta não acha aberto e não pode mandar o bot dizer "não há pedido" como se
+  // nada tivesse acontecido: diz que ele já fechou.
+  it("depois de seguir conversando (ADR-191), sem aberto: a instrução diz que o pedido já fechou", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const d = depsSobreTrx(trx, MARLON);
+      const milton = await agenteComConversa(trx, MARLON, { nome: "Milton seguiu" });
+      const login = await pergunta(d, milton.agenteId, milton.conversaId, LOGIN);
+      await d.repos.decisoes.dispensarAoSeguir(login.id, { por: MARLON.pessoaId, agora: Date.now(), antes: "pendente" });
+      const ctx = await turnoDe(d, milton.agenteId, milton.conversaId);
+      const r = await executar(d, fecharPedido, ctx);
+      expect(r.data).toMatchObject({ ok: false, erro: "sem_pedido_aberto" });
+      expect(r.data.instrucao).toMatch(/já (está|foi) fechad/u);
     });
   });
 
