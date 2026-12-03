@@ -1,0 +1,1 @@
+XUM-29: QR sintetico para validar nitidez, sem login, sem credencial.

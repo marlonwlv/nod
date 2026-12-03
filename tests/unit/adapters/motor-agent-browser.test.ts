@@ -241,6 +241,21 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     expect(await readdir(join(dados, pastaDoBot(A), "prints"))).toEqual([]);
   });
 
+  it("XUM-29: habilitar o stream sincroniza o viewport que mudou antes dele existir", async () => {
+    const m = motor();
+    respostas.push(
+      () => ({ codigo: 0, saida: ok({ enabled: false }) }),
+      () => ({ codigo: 0, saida: ok({}) }),
+      () => ({ codigo: 0, saida: ok({ result: { w: 1280, h: 1500 } }) }),
+      () => ({ codigo: 0, saida: ok({}) }),
+      () => ({ codigo: 0, saida: ok({ enabled: true, port: 53460 }) }),
+    );
+    expect(await m.portaDoStream(s)).toBe(53460);
+    expect(recebidos.map((p) => p.args[0])).toEqual(["stream", "stream", "eval", "set", "stream"]);
+    expect(recebidos[3]!.args.slice(0, 4)).toEqual(["set", "viewport", "1280", "1500"]);
+    expect(Buffer.from(String(recebidos[2]!.args[2]), "base64").toString()).toBe("({w: innerWidth, h: innerHeight})");
+  });
+
   it("eval vai em base64; get url, stream status e abas", async () => {
     const m = motor();
     respostas.push(() => ({ codigo: 0, saida: ok({ origin: "https://a/", result: "Example Domain" }) }));

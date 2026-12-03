@@ -290,6 +290,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       try {
         if (o.portao.vistaDe(bot.escopo, bot.agenteId).controle !== "pessoa") return;
         await o.portao.antesDaEntrada(bot.escopo, bot.agenteId, ent).catch((erro: unknown) => log("aviso", "navegador_gravacao_falhou", { agente_id: bot.agenteId, erro: erro instanceof Error ? erro.name : "desconhecido" }));
+        if (!e.aberto || o.portao.vistaDe(bot.escopo, bot.agenteId).controle !== "pessoa") return;
         for (const c of comandosDaEntrada(ent)) {
           const f = bot.fonte;
           if (!f) break;

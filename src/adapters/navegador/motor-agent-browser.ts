@@ -579,7 +579,8 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       AGENT_BROWSER_NO_VERSION_CHECK: "1",
       AGENT_BROWSER_NO_WEBMCP: "1",
       AGENT_BROWSER_SCREENSHOT_FORMAT: "jpeg",
-      AGENT_BROWSER_SCREENSHOT_QUALITY: "70",
+      AGENT_BROWSER_SCREENSHOT_QUALITY: "95",
+      AGENT_BROWSER_STREAM_QUALITY: "95",
       ...(o.chrome ? { AGENT_BROWSER_EXECUTABLE_PATH: o.chrome } : {}),
       AGENT_BROWSER_ARGS: ARGS_CHROME_DO_BOT.join(","),
       ...(agente ? { AGENT_BROWSER_USER_AGENT: agente } : {}),
@@ -672,6 +673,14 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     let d = await rodar(s, ["stream", "status"]);
     if (d.enabled !== true) {
       await rodar(s, ["stream", "enable"]);
+      // Medido em 2026-12-02 (XUM-29, Chrome real): habilitar depois de set viewport
+      // iniciava o stream em 1280×720, mesmo com a página em 1280×1500 (JPEG 614×720).
+      // Reaplicar o tamanho depois do enable sincroniza captura, metadados e input.
+      // Só geometria: nenhum conteúdo ou campo da página é lido.
+      const viewport = obj((await rodar(s, ["eval", "-b", Buffer.from("({w: innerWidth, h: innerHeight})").toString("base64")])).result);
+      if (typeof viewport.w === "number" && typeof viewport.h === "number" && Number.isInteger(viewport.w) && Number.isInteger(viewport.h) && viewport.w > 0 && viewport.h > 0 && viewport.w <= 8192 && viewport.h <= 8192) {
+        await rodar(s, ["set", "viewport", String(viewport.w), String(viewport.h)]);
+      }
       d = await rodar(s, ["stream", "status"]);
     }
     return typeof d.port === "number" ? d.port : null;

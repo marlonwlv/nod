@@ -519,7 +519,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     const v = vista();
     if (!v || v.controle === "pessoa") return false;
     if (v.pedido?.tipo === "login") return v.pedido.etapa !== "confirme_no_mac" && !!o.entrarEuMesmo;
-    return v.controle === "precisa_de_voce" && !v.pedido;
+    return v.controle === "precisa_de_voce" && (!v.pedido || v.pedido.tipo === "ajuda");
   }
 
   let assumindoPeloToque = false;

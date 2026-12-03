@@ -113,6 +113,15 @@ describe("a vista do navegador (D1–D4)", () => {
     expect(sockets[0]!.enviados).toHaveLength(2);
   });
 
+  it("XUM-29: ajuda com controle ainda pendente permite assumir pelo toque", async () => {
+    const { v, ops } = montar(resposta({ controle: "precisa_de_voce", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "Renove o QR", codigo: false } }));
+    sockets[0]!.chega({ t: "quadro", seq: 1, jpeg: "QUJD", w: 1280, h: 800 });
+    palcoEm(v.el).dispatchEvent(ponteiro("pointerdown", 320, 300));
+    await vi.waitFor(() => expect(v.controleComPessoa()).toBe(true));
+    expect(ops).toEqual(["assumir"]);
+    expect(sockets[0]!.enviados).toHaveLength(2);
+  });
+
   it("assumir: a pílula vira 'Você está no controle | Devolver à Ada', a borda preta; o mouse vai ao viewport", async () => {
     const { v, ops } = montar();
     sockets[0]!.chega({ t: "quadro", seq: 1, jpeg: "QUJD", w: 1280, h: 800 });
@@ -252,13 +261,13 @@ describe("a vista do navegador (D1–D4)", () => {
 
   it("achado 10: o pedido de ajuda vira a faixa só com o motivo; a ação é a da pílula", () => {
     // O pedido de ajuda já entrega o navegador (2026-11-21): controle "pessoa", a faixa com o motivo e a pílula
-    // "Precisa de você · Já resolvi", sem "Assumir".
+    // "Você está no controle · Devolver", sem "Assumir".
     const { v } = montar(resposta({ controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "O site quer provar que é uma pessoa (CAPTCHA)", codigo: false } }));
     const faixa = v.el.querySelector(".nv-aviso-site")!;
     expect(faixa.textContent).toContain("O site quer provar que é uma pessoa (CAPTCHA)");
     expect(faixa.querySelector("button")).toBeNull();
-    expect(v.el.querySelector(".nv-pilula")?.textContent).toContain("Precisa de você");
-    expect(v.el.querySelector(".nv-pilula")?.textContent).toContain("Já resolvi");
+    expect(v.el.querySelector(".nv-pilula")?.textContent).toContain("Você está no controle");
+    expect(v.el.querySelector(".nv-pilula")?.textContent).toContain("Devolver");
     expect(v.el.querySelector(".nv-pilula")?.textContent).not.toContain("Assumir o controle");
   });
 });

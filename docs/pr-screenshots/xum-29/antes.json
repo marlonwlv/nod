@@ -1,0 +1,20 @@
+{
+  "lado": "antes",
+  "geometria": {
+    "h": 1449,
+    "w": 754,
+    "x": 409,
+    "y": 828.25
+  },
+  "natural": {
+    "w": 375,
+    "h": 720
+  },
+  "quadros": [
+    {
+      "w": 1280,
+      "h": 720
+    }
+  ],
+  "resultado": "QR expirado"
+}
