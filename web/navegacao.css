@@ -1288,7 +1288,7 @@ div.mac-medidor { padding-right: 36px; }
 .detalhes .slk-linha-canal .gv-linha-txt b { white-space: normal; overflow: visible; }
 .detalhes .slk-linha-canal .slk-linha-acoes { flex: none; }
 .detalhes .slk-linha-canal.slk-linha-2 { flex-wrap: wrap; row-gap: 8px; }
-.detalhes .slk-linha-2 .slk-linha-acoes { flex-basis: 100%; padding-left: 44px; }
+.detalhes .slk-linha-2 .slk-linha-acoes { flex-basis: 100%; justify-content: flex-end; }
 .slk-ico { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: var(--raio-8); background: var(--hover); color: var(--ink-2); }
 .slk-linha-acoes { display: inline-flex; flex: none; align-items: center; gap: 4px; }
 .slk-sub-erro { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
@@ -1312,7 +1312,7 @@ div.mac-medidor { padding-right: 36px; }
 .slk-quem-cartao > .slk-radio:last-child { border-radius: 0 0 var(--raio-10) var(--raio-10); }
 .slk-busca { position: relative; display: flex; align-items: center; gap: 8px; margin: 12px 0 0; padding: 0 12px; height: 36px; border: 1px solid var(--line); border-radius: var(--raio-8); background: var(--surface); color: var(--ink-3); }
 .slk-busca-campo { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-corpo-2); outline: none; }
-.slk-busca:focus-within { border-color: var(--line-strong); }
+.slk-busca:focus-within { border-color: var(--line); }
 .slk-busca-campo::-webkit-search-cancel-button { appearance: none; }
 .slk-sugestoes { position: absolute; z-index: 2; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 0; list-style: none; padding: 4px; border: 1px solid var(--line); border-radius: var(--raio-12); background: var(--surface-elevated); box-shadow: var(--sombra-menu); }
 .slk-sugestoes:not(:has(> li:not([hidden]))) { display: none; }
@@ -1339,7 +1339,7 @@ div.mac-medidor { padding-right: 36px; }
 .detalhes .slk-canal > .slk-linha-canal + .slk-linha-info { padding-top: 0; }
 .detalhes .slk-linha-canal .gv-linha-txt small { white-space: normal; }
 .detalhes .slk-canal .slk-linha-info .gv-linha-txt { color: var(--ink-3); font-size: var(--fs-corpo-2); }
-.slk-linha-info .gv-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 72%; color: var(--ink); }
+.slk-linha-info .gv-meta { max-width: 72%; color: var(--ink); text-align: right; white-space: normal; }
 .slk .bt, .slk-canal .bt { height: 30px; padding: 0 14px; border: 0; border-radius: var(--raio-full); background: var(--hover); color: var(--ink); font: inherit; font-size: var(--fs-corpo-2); font-weight: var(--peso-medio); cursor: pointer; }
 .slk .bt:hover, .slk-canal .bt:hover { background: var(--line); }
 .slk .bt.link, .slk-canal .bt.link { height: auto; padding: 2px 0; background: none; color: var(--ink-2); font-weight: var(--peso-regular); }
@@ -1378,13 +1378,6 @@ div.mac-medidor { padding-right: 36px; }
 .slk-erro { margin: 6px 0 8px; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--danger); }
 .slk-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; padding: 0; }
 .slk-cartao { border: 1px solid var(--line); border-radius: var(--raio-10); }
-.slk-cartao .slk-linha { cursor: default; }
-.slk-cartao .slk-linha:hover { background: none; }
-.slk-canais { margin-top: 8px; }
-.slk-escolha { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--raio-10); background: var(--surface); }
-.slk-escolha legend { padding: 0 4px; font-size: var(--fs-corpo-2); color: var(--ink-2); }
-.slk-lista-canais { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow-y: auto; margin: 4px 0 0; padding: 0; list-style: none; }
-.slk-lista-canais label { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--fs-corpo-2); color: var(--ink); cursor: pointer; }
 .slk-pedidos { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
 .slk-pedido { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--raio-10); background: var(--surface); }
 .slk-pedido > p:first-child { margin: 0; font-size: var(--fs-corpo-2); color: var(--ink); }
@@ -1402,7 +1395,7 @@ div.mac-medidor { padding-right: 36px; }
 .slk-passos a:hover { text-decoration: underline; text-underline-offset: 2px; }
 .slk-passos label { display: block; }
 .slk-token-campo { display: flex; gap: 8px; margin-top: 6px; }
-.slk-token-campo input { flex: 1; min-width: 0; min-height: 32px; padding: 5px 10px; border: 1px solid var(--line-strong); border-radius: var(--raio-8); background: var(--surface); color: var(--ink); font-family: var(--font-mono); font-size: var(--fs-rotulo); }
+.slk-token-campo input { flex: 1; min-width: 0; min-height: 32px; padding: 5px 10px; border: 1px solid var(--line); outline: none; border-radius: var(--raio-8); background: var(--surface); color: var(--ink); font-family: var(--font-mono); font-size: var(--fs-rotulo); }
 .slk-token-campo input[aria-invalid="true"] { border-color: var(--danger); }
 .slk-pe { margin: 0; padding: 14px 20px; border-top: 1px solid var(--line); }
 .slk-pe-esq { display: inline-flex; flex: 1; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-3); }
@@ -1411,13 +1404,13 @@ div.mac-medidor { padding-right: 36px; }
 .slk-pe .bt.slk-tirar:hover { text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .slk-janela { animation: none; } }
 @media (max-width: 640px) {
-  .slk .bt, .slk-canal .bt, .slk-token-campo input, .slk-lista-canais label { min-height: 44px; }
-  .slk-pe { flex-wrap: wrap; }
+  .slk .bt, .slk-canal .bt, .slk-token-campo input,   .slk-pe { flex-wrap: wrap; }
   .slk-pe-esq:has(> svg) { flex-basis: 100%; }
   .detalhes .slk .slk-quando .gv-linha { flex-direction: column; align-items: stretch; gap: 6px; }
-  .slk-quando select, .slk-quando .lc-seletor { width: 100%; }
-  .slk-id { flex-wrap: wrap; }
-  .slk-id .slk-status { margin-left: 44px; }
+  .slk .slk-quando select.lc-seletor { width: 100%; max-width: none; }
+  .slk-id { flex-wrap: wrap; row-gap: 6px; }
+  .slk-id .slk-id-txt { flex: 1 1 calc(100% - 52px); }
+  .slk-id .slk-status { margin-left: 52px; }
 }
 
 /* ---- Times de bots (NOD-437, protótipo aprovado) ------------------------------------------------------------------------

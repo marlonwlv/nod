@@ -252,7 +252,7 @@ function abaDetalhes(estado: Estado, a: Bot, dona: boolean): string {
   const onboarding = estado.onboardingAberto && o && o.guia?.id === a.id && (o.etapa === "entrevista" || o.etapa === "configurando" || o.etapa === "concluido") ? secaoOnboardingDetalhes(o) : "";
   // ADR-167 (Paper 15): com duas ou mais frentes abertas, a Atividade é das frentes, por grupo.
   const porGrupo = frentesPorGrupo(estado, a);
-  if (porGrupo) return onboarding + segundoPlano(estado, a, dona) + porGrupo;
+  if (porGrupo) return onboarding + segundoPlano(estado, a, dona) + porGrupo + (dona ? secaoCanais(a) : "");
   return onboarding + segundoPlano(estado, a, dona) + rotinasHtml + blocoFrentes(estado, a) + (dona ? blocoComputador(estado, a) + secaoCanais(a) : "") + ajustes;
 }
 
@@ -469,7 +469,9 @@ export function nivelAjustes(estado: Estado, a: Bot, dona: boolean, celular = fa
   // ADR-190 (T3): Habilidades — as tarefas que a dona ensinou no navegador do bot (Ver, Apagar com Desfazer).
   if (dona) pedirHabilidades(a.id);
   const habilidades = dona ? htmlHabilidades(telaDasHabilidades(a.id), { agenteId: a.id, nome: a.nome, temNavegador: estado.navegadores[a.id] != null }) : "";
-  return { titulo: "Ajustes", corpo: atalhos + perfil + habilidades + naLista + acessosHtml + ambienteHtml + dev };
+  // No celular o perfil não desenha a Atividade: Canais fica aqui, junto dos acessos.
+  const canaisCelular = celular && dona ? secaoCanais(a) : "";
+  return { titulo: "Ajustes", corpo: atalhos + perfil + habilidades + naLista + acessosHtml + canaisCelular + ambienteHtml + dev };
 }
 
 /**

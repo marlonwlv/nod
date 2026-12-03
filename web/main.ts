@@ -66,7 +66,7 @@ import { barraSoComAvatares, comArtigo } from "./lib/navegador-vista.ts";
 import { gravarVistaDasTarefas, telaDasTarefas } from "./lib/vista-das-tarefas.ts";
 import { registrarHabilidades } from "./lib/habilidades.ts";
 import { lerRetornoDoSlack, limparRetornoDoSlack, registrarSlack, retornoComoConsulta, type JanelaSlack, type RetornoSlack } from "./lib/slack.ts";
-import type { ModoResposta, OndeFala, QuemFala } from "../src/contracts/slack.ts";
+import type { ModoResposta, QuemFala } from "../src/contracts/slack.ts";
 import type { TipoMemoria } from "../src/contracts/memoria.ts";
 import { criarIasDoMac } from "./lib/ias-do-mac.ts";
 import { instalarOrdemArrastavel } from "./lib/ordem-arrastavel.ts";
@@ -797,11 +797,17 @@ const slack = registrarSlack({
  */
 function fecharJanelaDoSlack(agenteId: string): void {
   slack.fecharJanela(agenteId);
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(`#detalhes [data-act="slack-janela-abrir"][data-agente="${CSS.escape(agenteId)}"]`)?.focus());
+  // O foco volta ao botão que abriu; nos estados em que a linha age direto, ao primeiro botão da linha.
+  requestAnimationFrame(() => (document.querySelector<HTMLElement>(`#detalhes [data-act="slack-janela-abrir"][data-agente="${CSS.escape(agenteId)}"]`) ?? document.querySelector<HTMLElement>("#detalhes .slk-canal button"))?.focus());
+}
+/** Depois de tirar um canal ou uma pessoa da lista, o foco vai à busca (o item sumiu). */
+function focarBuscaDoSlack(agenteId: string): void {
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`#slk-busca-${CSS.escape(agenteId)}`)?.focus());
 }
 document.addEventListener("keydown", (ev) => {
   const janela = document.querySelector<HTMLElement>("[data-slk-janela]");
-  if (!janela) return;
+  // Um diálogo por cima (a confirmação de Tirar do Slack) cuida do próprio Esc e do próprio Tab.
+  if (!janela || ev.defaultPrevented || ev.isComposing || document.querySelector("dialog[open]")) return;
   if (ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); fecharJanelaDoSlack(janela.dataset.slkJanela ?? ""); return; }
   if (ev.key !== "Tab") return;
   const focaveis = [...janela.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])')];
@@ -10059,16 +10065,16 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   "slack-levar": (el) => void slack.levar(el.dataset.agente ?? ""),
   "slack-pedido-admin": (el) => void slack.pedirAoAdmin(el.dataset.agente ?? ""),
   "slack-atualizar": (el) => void slack.atualizar(el.dataset.agente ?? ""),
-  "slack-token-fechar": (el) => {
-    gavetaSuja = null;
-    slack.fecharToken(el.dataset.agente ?? "");
-    document.querySelector<HTMLElement>(`#detalhes .slk [data-act="slack-levar"][data-agente="${CSS.escape(el.dataset.agente ?? "")}"]`)?.focus();
-  },
+
   "slack-canais-abrir": (el) => void slack.abrirCanais(el.dataset.agente ?? ""),
   "slack-canal-add": (el) => void slack.adicionarCanal(el.dataset.agente ?? "", { canalId: el.dataset.canal ?? "", nome: el.dataset.nome ?? "", privado: el.dataset.privado === "true" }),
-  "slack-canal-tirar": (el) => void slack.removerCanal(el.dataset.agente ?? "", el.dataset.canal ?? ""),
-  "slack-pessoa-tirar": (el) => void slack.removerPessoa(el.dataset.agente ?? "", el.dataset.usuario ?? ""),
-  "slack-copiar": (el) => { void navigator.clipboard?.writeText(el.dataset.texto ?? "").then(() => mostrarAvisoDesfazer({ texto: "Copiado" })).catch(() => undefined); },
+  "slack-canal-tirar": (el) => { const id = el.dataset.agente ?? ""; void slack.removerCanal(id, el.dataset.canal ?? "").then(() => focarBuscaDoSlack(id)); },
+  "slack-pessoa-tirar": (el) => { const id = el.dataset.agente ?? ""; void slack.removerPessoa(id, el.dataset.usuario ?? "").then(() => focarBuscaDoSlack(id)); },
+  "slack-copiar": (el) => {
+    const texto = el.dataset.texto ?? "";
+    if (!navigator.clipboard) { mostrarAvisoDesfazer({ texto: `Não deu para copiar. Digite ${texto} no canal.` }); return; }
+    void navigator.clipboard.writeText(texto).then(() => mostrarAvisoDesfazer({ texto: "Copiado" }), () => mostrarAvisoDesfazer({ texto: `Não deu para copiar. Digite ${texto} no canal.` }));
+  },
   "slack-liberar": (el) => {
     const agenteId = el.dataset.agente ?? "";
     void slack.liberar(agenteId, el.dataset.para === "time" ? { para: "time" } : { para: "pessoa", slackUserId: el.dataset.usuario ?? "", nome: el.dataset.nome ?? "" });
@@ -13051,8 +13057,6 @@ const ACOES_CHANGE: Record<string, (valor: string, el: HTMLSelectElement) => Pro
     focarNovo();
   },
   // ADR-200 (ADA-318): quem fala, onde e quando o bot responde no Slack (o servidor confere o valor).
-  "slack-quem": (valor, el) => slack.mudarAcesso(el.dataset.agente ?? "", { quemFala: valor as QuemFala }),
-  "slack-onde": (valor, el) => slack.mudarAcesso(el.dataset.agente ?? "", { ondeFala: valor as OndeFala }),
   "slack-modo": (valor, el) => slack.mudarModo(el.dataset.agente ?? "", valor as ModoResposta),
   "maquina-do-bot": (valor, el) => agir(salvarOuRepor(() => reporSeletor(el), async () => {
     await api!.maquinaDoBot(el.dataset.id ?? "", valor || null);

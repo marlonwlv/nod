@@ -334,11 +334,14 @@ function criarControlador(o: Opcoes) {
   async function levarCom(id: string, janela: JanelaSlack | null): Promise<void> {
     const api = o.api();
     if (!api) { janela?.fechar(); return; }
-    if (await consentirPeloApp(id, "levar", (app) => api.levarAoSlack(id, app).then(async (r) => { await aplicarQuemAoLevar(id); return r; }))) { janela?.fechar(); return; }
+    // A escolha do A2 só vale no levar que sai da janela A2 e cria o app (sem app ou removido); a linha não a aplica.
+    const t0 = tela(id);
+    const quem = t0.janela && (!t0.vista?.app || t0.vista.app.estado === "removido_no_slack") ? t0.quemAoLevar : undefined;
+    if (await consentirPeloApp(id, "levar", (app) => api.levarAoSlack(id, app).then(async (r) => { await aplicarQuemAoLevar(id, quem); return r; }))) { janela?.fechar(); return; }
     mudar(id, { ocupado: "levar", erro: null });
     try {
       const r = await api.levarAoSlack(id);
-      await aplicarQuemAoLevar(id);
+      await aplicarQuemAoLevar(id, quem);
       mudar(id, { ocupado: null, pedirToken: false });
       seguirPara(id, janela, r.ids.url);
       await reler(id);
@@ -351,14 +354,18 @@ function criarControlador(o: Opcoes) {
   }
 
   /**
-   * A2: o "quem pode falar" escolhido antes de levar vale assim que o app existe (o levar só reserva e cria o app; o PATCH
-   * acesso grava a escolha). "Só eu" é o padrão do servidor e não precisa de chamada. Falhou: fica o padrão, e o D1b muda.
+   * A2: o "quem pode falar" escolhido na janela vale assim que o app existe (o levar só reserva e cria o app; o PATCH
+   * acesso grava a escolha, inclusive "Só eu"). Sem escolha da janela (`quem` indefinido), não muda nada. Falhou: avisa.
    */
-  async function aplicarQuemAoLevar(id: string): Promise<void> {
-    const quem = tela(id).quemAoLevar ?? QUEM_AO_LEVAR_PADRAO;
+  async function aplicarQuemAoLevar(id: string, quem: QuemFala | undefined): Promise<void> {
     const api = o.api();
-    if (!api || quem === "so_eu") return;
-    try { await api.mudarAcessoSlack(id, { quemFala: quem, ondeFala: quem === "escolhidas" ? "alguns_canais" : "workspace" }); } catch { /* fica o padrão do servidor */ }
+    if (!api || !quem) return;
+    try {
+      await api.mudarAcessoSlack(id, { quemFala: quem, ondeFala: quem === "escolhidas" ? "alguns_canais" : "workspace" });
+      telas.set(id, { ...tela(id), quemAoLevar: undefined });
+    } catch {
+      o.avisar("Não deu para gravar quem pode falar. Mude em Mudar, depois de conectar.");
+    }
   }
 
   /** D1b: troca a lista inteira de canais sem fechar a janela (a busca e a lista seguem abertas). */
@@ -368,9 +375,10 @@ function criarControlador(o: Opcoes) {
     mudar(id, { ocupado: "canais", erro: null });
     try {
       await api.mudarAcessoSlack(id, { ondeFala: "alguns_canais", canais });
-      mudar(id, { ocupado: null });
       o.avisar(aviso);
+      // Solta o ocupado só com a vista nova: um 2º clique no meio montaria a lista sobre a vista velha.
       await reler(id);
+      mudar(id, { ocupado: null });
     } catch (e) {
       tratarErro(id, e);
     }
@@ -401,7 +409,10 @@ function criarControlador(o: Opcoes) {
     reler,
     /** A linha de Atividade › Canais abre a janela do Slack; o ×, o fundo, Esc e Pronto fecham (a escolha de canais some). */
     abrirJanela(id: string): void {
-      mudar(id, { janela: true });
+      const app = tela(id).vista?.app;
+      // A2 abre com "O time todo" marcado (Paper); a escolha só vale no levar desta janela.
+      const antes = !app || app.estado === "removido_no_slack";
+      mudar(id, { janela: true, ...(antes ? { quemAoLevar: tela(id).quemAoLevar ?? QUEM_AO_LEVAR_PADRAO } : {}) });
       // D1b: a busca de #canal usa a lista do workspace; lê ao abrir, para a busca já responder ao digitar.
       const v = tela(id).vista;
       if (v?.app?.estado === "conectado" && v.app.quemFala === "escolhidas" && !tela(id).canais) void abrirCanais(id);
@@ -410,12 +421,13 @@ function criarControlador(o: Opcoes) {
     escolherQuemAoLevar(id: string, quem: QuemFala): void { mudar(id, { quemAoLevar: quem }); },
     /** D1b: "O time todo" fala em todo o workspace; "Pessoas e canais" só com quem e onde está na lista; "Só eu", só você. */
     async mudarQuem(id: string, quem: QuemFala): Promise<void> {
-      const onde: OndeFala | undefined = quem === "time" ? "workspace" : quem === "escolhidas" ? "alguns_canais" : undefined;
+      // "Só eu" volta a todo o workspace: com a lista escondida, ficar em "alguns canais" calaria até a dona fora dela.
+      const onde: OndeFala = quem === "escolhidas" ? "alguns_canais" : "workspace";
       const api = o.api();
       if (!api || tela(id).ocupado) return;
       mudar(id, { ocupado: "acesso", erro: null });
       try {
-        await api.mudarAcessoSlack(id, { quemFala: quem, ...(onde ? { ondeFala: onde } : {}) });
+        await api.mudarAcessoSlack(id, { quemFala: quem, ondeFala: onde });
         mudar(id, { ocupado: null });
         if (quem === "escolhidas" && !tela(id).canais) void abrirCanais(id);
         await reler(id);
@@ -442,9 +454,9 @@ function criarControlador(o: Opcoes) {
       mudar(id, { ocupado: "acesso", erro: null });
       try {
         await api.mudarAcessoSlack(id, { pessoas: atuais.filter((p) => p.slackUserId !== slackUserId).map((p) => ({ slackUserId: p.slackUserId, nome: p.nome })) });
-        mudar(id, { ocupado: null });
         o.avisar(saiu ? `${saiu.nome} saiu da lista` : "Pessoa tirada da lista");
         await reler(id);
+        mudar(id, { ocupado: null });
       } catch (e) {
         tratarErro(id, e);
       }
@@ -481,9 +493,6 @@ function criarControlador(o: Opcoes) {
       else await levarCom(id, janela);
       return true;
     },
-    fecharToken(id: string): void {
-      mudar(id, { pedirToken: false, erroToken: null });
-    },
     /** "Pedi ao admin" / "Reenviar pedido": registra o pedido e abre o link (o admin aprova pelo Slack). */
     async pedirAoAdmin(id: string): Promise<void> {
       const api = o.api();
@@ -508,21 +517,6 @@ function criarControlador(o: Opcoes) {
     async atualizar(id: string): Promise<void> {
       if (!o.api() || tela(id).ocupado) return;
       return atualizarCom(id, reservarJanela());
-    },
-    async mudarAcesso(id: string, mudanca: MudancaAcessoSlack): Promise<void> {
-      const api = o.api();
-      if (!api) return;
-      mudar(id, { ocupado: "acesso", erro: null });
-      try {
-        await api.mudarAcessoSlack(id, mudanca);
-        mudar(id, { ocupado: null });
-        // "Alguns canais" sem canal escolhido: abre a escolha na hora.
-        if (mudanca.ondeFala === "alguns_canais" && !tela(id).vista?.canais.length) void abrirCanais(id);
-        await reler(id);
-      } catch (e) {
-        tratarErro(id, e);
-        void reler(id);
-      }
     },
     async mudarModo(id: string, modo: ModoResposta): Promise<void> {
       const api = o.api();
