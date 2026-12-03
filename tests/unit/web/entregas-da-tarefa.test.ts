@@ -4,6 +4,7 @@ import type { ComentarioDto, TarefaDto } from "../../../src/contracts/quadro.ts"
 import { formatoDaPrevia } from "../../../web/lib/icones-arquivo.ts";
 import { htmlDaPreviaMarkdown } from "../../../web/lib/previa-markdown-html.ts";
 import { arquivosDaEntrega, corpoDasEntregas } from "../../../web/telas/entregas-da-tarefa.ts";
+import { renderMidiasDoBot } from "../../../web/lib/midia.ts";
 import { entregas } from "../../../web/telas/lado-da-tarefa.ts";
 import { linhaDoTempo, type DadosDaLinha } from "../../../web/telas/linha-do-tempo.ts";
 import { confiar } from "../../../web/telas/quadro.ts";
@@ -46,6 +47,15 @@ describe("arquivos entregues no card (XUM-40)", () => {
     expect(h).toContain("80,0 MB · passa do limite de 50 MB e ficou na pasta do bot no motor.");
     expect(h).not.toContain("<video");
     expect(h).not.toContain(url("g1"));
+  });
+
+  // Revisão do PR #468: o markdown grande (acima de 2 MiB) dizia "passa do limite de 20 MB" (o limite dos arquivos).
+  it("o markdown acima do limite diz o limite dele (2 MB), na lateral e no chat", () => {
+    const mdGrande = arq("g2", "text/markdown", { nome: "relatorio.md", tamanho: 3 * 1024 * 1024, semBytes: true });
+    expect(arquivosDaEntrega([mdGrande], { url, casa: "ent-t1" })).toContain("passa do limite de 2 MB");
+    const chat = renderMidiasDoBot([mdGrande], { url });
+    expect(chat).toContain("passa do limite de 2 MB");
+    expect(chat).not.toContain("20 MB");
   });
 
   it("nome de fora é escapado em todo lugar (legenda, alt, rótulo, download)", () => {

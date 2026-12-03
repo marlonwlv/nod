@@ -15,7 +15,7 @@ import type { AnexoDaTarefa } from "../../src/contracts/anexo.ts";
 import { renderCardArquivo, tamanhoHumano } from "../lib/anexos.ts";
 import { esc } from "../lib/escape.ts";
 import { familiaDoArquivo, iconeDoArquivo } from "../lib/icones-arquivo.ts";
-import { duracaoHumana, familiaWeb, LIMITE_WEB, type ItemLuz } from "../lib/midia.ts";
+import { duracaoHumana, familiaWeb, limiteWebDe, type ItemLuz } from "../lib/midia.ts";
 
 export type OpcoesEntregas = {
   /** A URL dos bytes do anexo (a rota do card). */
@@ -39,7 +39,7 @@ function legenda(a: AnexoDaTarefa, o: OpcoesEntregas, extra = ""): string {
 /** O que passou do limite: os bytes ficaram na máquina do bot; nada é servido. */
 function grandeDemais(a: AnexoDaTarefa): string {
   const fam = familiaWeb(a.mime);
-  const limite = LIMITE_WEB[fam === "gif" ? "imagem" : fam];
+  const limite = limiteWebDe(a.mime);
   const icone = iconeDoArquivo(fam === "arquivo" ? familiaDoArquivo(a.mime, a.nome) : fam === "imagem" || fam === "gif" ? "imagem" : "outro");
   const onde = a.maquina ? ` no ${esc(a.maquina.nome)}` : "";
   return `<div class="msg-arquivo alto ta-arq-grande" data-anexo-id="${esc(a.id)}"><div class="msg-arquivo-abrir">${icone}<span class="anexo-info"><b>${esc(a.nome)}</b>` +
