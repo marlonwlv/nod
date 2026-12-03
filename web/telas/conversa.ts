@@ -1217,11 +1217,9 @@ export function renderFalaViva(t: TurnoVivo, a: AtividadeTurno | undefined, agen
   // O rótulo que espera a permanência entra num render na hora certa (`tomarTrocaDoIndicador`, main.ts): o mesmo caminho
   // de toda troca, sem o relógio escrever o texto novo dentro do nó velho.
   if (pendente) TROCA.em = Math.min(TROCA.em ?? Infinity, atual.desde + PERMANENCIA_MS);
-  const id = r.id.replace(/[^a-z0-9-]+/gi, "-");
-  // Chat (polimento, como o Grok Bot): o lugar do rótulo fica (`data-no-lugar`) e entra uma vez, esperando o personagem; o
-  // rótulo dentro dele fica enquanto a etapa é a mesma (`data-chave`: variante e tempo trocam no lugar) e é refeito quando a
-  // etapa muda — o novo sobe 4 px em 180 ms, sem o atraso da entrada, e o brilho recomeça com ele.
-  partes.push({ chave: "rotulo", html: `<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado${r.brilho ? " brilho" : ""}" data-chave="${esc(id)}"${variantes}>${esc(texto)}</span></span>` });
+
+  // XUM-35: a etapa troca texto/atributos no mesmo nó; só a entrada do turno anima.
+  partes.push({ chave: "rotulo", html: `<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado${r.brilho ? " brilho" : ""}" data-chave="rotulo-do-turno"${variantes}>${esc(texto)}</span></span>` });
   // `saindo` vai na classe (não num atributo): o morph copia a classe da raiz, e o anunciador pula a fala que saiu.
   const raiz = `message bot fala-viva ao-vivo indicador${saindo && !saindo.parado ? " saindo" : ""}${agente?.cor ? ` ${esc(agente.cor)}` : ""}`;
   const mascote: Record<string, string> = { state: r.state, "data-estado": r.mascote, "aria-label": falado, title: falado };
@@ -1533,13 +1531,8 @@ function blocoDaFalaSaindo(s: FalaSaindo, c: ConversaEstado, estado: Estado, cha
   const { texto } = falaNoBalao(s.atividade, true);
   const id = s.turno.agenteId ?? c.conversa.agenteId;
   const agente = id ? agenteDe(estado, id) : undefined;
-  if (!texto.trim()) {
-    // Chat (polimento): o turno acabou sem texto ao vivo (o normal desde o corte do `turno.delta`): o indicador fica
-    // parado, com a chave da fala viva (o mesmo nó, o mesmo rótulo), até a releitura trazer a resposta.
-    if (!chave.startsWith("vivo:")) return [];
-    const fala = renderFalaViva(s.turno, s.atividade, agente, estado, "", { em: s.em, chave, parado: true });
-    return [{ chave, html: fala.html, morfar: fala.morfar }];
-  }
+  // XUM-35: um turno encerrado sem texto não promete outra resposta enquanto o REST relê.
+  if (!texto.trim()) return [];
   // C1: o retrato conserva a chave da fala viva; o morph troca indicador por balão sem recriar o nó.
   const k = chave;
   const leitor = `<span class="sr-only">Mensagem de ${esc(agente?.nome ?? "o bot")}</span>`;

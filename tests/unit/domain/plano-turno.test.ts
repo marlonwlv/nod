@@ -438,6 +438,14 @@ describe("montarPlano: o onboarding por ligação (ADR-077)", () => {
     // Na sala a fala vai por postarNaSala, que não prende a mídia: a ferramenta não entra (o bot não diria "Anexei abaixo.").
     expect(nomes(montarPlano({ ...base, modo: "sala", terminal: true }))).not.toContain("anexar_midia");
   });
+
+  it("XUM-40: a instrução de entregar no card mora nas ferramentas (o Quadro ligado não muda o prompt, ADR-111)", () => {
+    const ambos = montarPlano({ ...base, terminal: true, quadro: true });
+    const desc = (n: string) => JSON.stringify(ambos.catalogo.ferramentas.find((f) => f.nome === n)?.schema ?? {});
+    expect(desc("anexar_midia")).toContain("gerir_quadro comentar {anexos}");
+    expect(desc("gerir_quadro")).toContain("comentar {tarefa, texto, anexos?}");
+    expect(ambos.promptSistema).not.toContain("Entrega numa tarefa do quadro");
+  });
 });
 
 describe("ADR-196: duas contas do mesmo app no plano", () => {

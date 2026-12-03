@@ -1,3 +1,4 @@
+import { ligarSpinnersSincronizados } from "./lib/spinners-sincronizados.ts";
 import { criarSugestoesDaNovaConversa } from "./lib/sugestao-nova-conversa.ts";
 import { htmlPainelSeuComputador } from "./lib/seu-computador-painel.ts";
 import type { RespostaVistaSeuComputador } from "../src/contracts/seu-computador.ts";
@@ -180,6 +181,7 @@ import { blocosMudariam, devolverRegiao, entregarRegiao, esquecerRegiao, focarDe
 import { reactNaRegiao, type RegiaoReact } from "./lib/react-na-regiao.ts";
 import { reactNoQuadro } from "./lib/react-no-quadro.ts";
 import { mudancaSujaAGaveta, reporSeletor, salvarOuRepor } from "./lib/salvar-ou-repor.ts";
+import { prepararTransicaoDoIndicador } from "./lib/transicao-do-indicador.ts";
 import { PERMANENCIA_MS } from "./lib/estado-do-indicador.ts";
 import { criarAnunciador, criarRelogioDaFala, escreverEstados, escreverTempos, escreverVariantes, lerFalasNaTela, TICK_CURTO_MS, type FalaNaTela } from "./lib/fala-viva.ts";
 import { criarRascunhos } from "./lib/rascunhos.ts";
@@ -320,6 +322,7 @@ import { DICA_MS, MARCA_CUTUCAO, MARCA_DICA, deveCutucar, criarFiltroDeEco, deve
 import { comVerificadorDoProvisorio, criarTravaDeSessao } from "./lib/trava-sessao.ts";
 import { dispensarVencidos } from "./lib/limpar-vencidos.ts";
 // NOD-117: as teclas dos atalhos mudam com o lugar (app do Mac, navegador no Mac, Windows/Linux): web/lib/atalhos.ts.
+ligarSpinnersSincronizados();
 const LUGAR_TECLADO = lugarAtual();
 /** COP-12: ⌘/, "?", Suporte › Atalhos de teclado e a paleta abrem o diálogo de atalhos com as teclas deste lugar. */
 const abrirAtalhos = (): void => abrirFolhaDeAtalhos(linhasDaFolha(LUGAR_TECLADO));
@@ -4264,7 +4267,7 @@ function partesDaTimeline(): PartesDaTimeline | null {
  */
 /**
  * Chat (polimento, protótipo C2b "passagem para a resposta"): a resposta do bot que acabou de entrar na conversa aberta
- * sobe 12 px com fade (`.chegou`, web/chat.css), ~100 ms depois de o indicador sair; a fala que a pessoa acabou de mandar
+ * sobe 12 px sem fade nem atraso (`.chegou`, web/chat.css); a fala que a pessoa acabou de mandar
  * (a pendente) sobe na hora. Só os blocos novos (`regiaoPorBlocos`); abrir a conversa ou carregar o histórico não anima.
  * A classe é da tela: `morfarDom` a preserva quando a pendente vira a gravada no mesmo nó.
  */
@@ -4322,10 +4325,12 @@ function regravarTimeline(corpo: string, partes: PartesDaTimeline | null, muda: 
     esquecerRegiao("timeline-historico");
     esquecerRegiao("timeline-ao-vivo");
   }
+  const concluirTransicao = !muda.cascaMuda ? prepararTransicaoDoIndicador(timeline) : () => {};
   if (partes) {
     if (muda.historicoMuda) animarChegada(desenharBlocosDaConversa("timeline-historico", partes.historico));
     if (muda.aoVivoMuda) desenharBlocosDaConversa("timeline-ao-vivo", partes.aoVivo);
   }
+  concluirTransicao();
   // O progresso das frentes entra nos lugares da fala antes de reabrir os <details> e de contar as linhas mostradas.
   if (muda.historicoMuda) {
     progressoNaTela.achar(partes ? document.getElementById("timeline-historico") : null);

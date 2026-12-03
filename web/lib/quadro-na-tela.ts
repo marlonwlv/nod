@@ -907,6 +907,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     desenhoDevido = false;
     // ADA-12 (revisão 4): o histórico de movimentos aberto continua aberto (recriado fechado, a tarefa encolhia e a reserva
     // ficava em branco).
+    const detalhesDosRuns = new Set(mesmaVista ? [...conteudo.querySelectorAll<HTMLDetailsElement>(".ta-reg-detalhe[open]")].map((d) => d.dataset["run"]) : []);
     const movimentosAbertos = mesmaVista && conteudo.querySelector<HTMLDetailsElement>("details.qd-hist")?.open === true;
     // ADR-180: com a grade em React, o desenho grava em volta dela (o mesmo nó fica no documento; só o que mudou é
     // redesenhado). Fase 5 da ADR-179: tirá-la e pô-la de volta recalculava o estilo da grade inteira a cada frame.
@@ -918,6 +919,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     // cada desenho da mesma vista (o passo novo do run aberto, o frame) subia de novo: o texto lido descia 24 px e voltava
     // em 220 ms, por cima da âncora (medido a 390: 3 px aos 80 ms do passo).
     if (mesmaVista) conteudo.querySelector<HTMLElement>(":scope > .qd-tarefa")?.setAttribute("data-subiu", "");
+    for (const d of conteudo.querySelectorAll<HTMLDetailsElement>(".ta-reg-detalhe")) d.open = detalhesDosRuns.has(d.dataset["run"]);
     if (movimentosAbertos) { const d = conteudo.querySelector<HTMLDetailsElement>("details.qd-hist"); if (d) d.open = true; }
     // NOD-445: o Lista | Quadro de Tarefas foi para as Opções do quadro (quadro minimalista, 2026-11-10).
     for (const [id, valor] of rascunhos) { const c = doc.getElementById(id); if (c instanceof HTMLTextAreaElement || c instanceof HTMLInputElement) c.value = valor; }

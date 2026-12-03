@@ -9,7 +9,7 @@ import { lerMensagensDesde } from "../../../use-cases/mensagens-desde.ts";
 import { pedirDesfazerTurno } from "../../../use-cases/desfazer-turno.ts";
 import { parar } from "../../../use-cases/parar.ts";
 import { reagir } from "../../../use-cases/reagir.ts";
-import { UUID, type Rota } from "../roteador.ts";
+import { UUID, type Ctx, type Rota } from "../roteador.ts";
 import { bytesVigiados, criarFilaDeLeitura, faixaInvalida, faixaPedida, lerBruto, RESPOSTA_PARADA_MS } from "../util.ts";
 
 import { corpoObjeto, criarExecutor, texto, type DepsRotas } from "./executar-caso.ts";
@@ -23,6 +23,35 @@ const ID = "(?<id>[^/]+)";
  */
 const leituraInteira = criarFilaDeLeitura({ max: 4, porChave: 2 });
 const leituraDeFaixa = criarFilaDeLeitura({ max: 16, porChave: 6 });
+
+type Lido = { meta: { mime: string; nome: string }; bytes: Buffer };
+type FaixaLida = (Lido & { faixa: { inicio: number; fim: number; total: number } }) | { invalida: number } | null;
+
+/**
+ * Serve os bytes de um anexo (a conversa e, desde a XUM-40, as Entregas do card): com Range, só a fatia (206/416); sem
+ * ele, o arquivo inteiro. As mesmas filas de leitura para os dois caminhos (o teto vale para o processo inteiro).
+ */
+export async function servirAnexo(ctx: Ctx, ler: { inteiro: () => Promise<Lido>; faixa: (faixa: (total: number) => { inicio: number; fim: number } | "invalida" | null) => Promise<FaixaLida> }): Promise<void> {
+  const baixar = new URL(ctx.req.url ?? "/", "http://x").searchParams.get("baixar") === "1";
+  const range = ctx.req.headers.range;
+  // NOD-323: vídeo e áudio pedem faixas (Range de faixa única); 206 só com a fatia, lida no banco por substring.
+  const pessoa = `${ctx.escopo.tenantId}:${ctx.escopo.pessoaId}`;
+  const desistiu = () => ctx.res.destroyed || ctx.req.destroyed;
+  if (range) {
+    const servida = await leituraDeFaixa(pessoa, desistiu, async () => {
+      const f = await ler.faixa((total: number) => faixaPedida(range, total));
+      if (f && "invalida" in f) { faixaInvalida(ctx.res, f.invalida); return true; }
+      if (!f) return false;
+      await bytesVigiados(ctx.res, f.meta.mime, f.meta.nome, f.bytes, { baixar, faixa: f.faixa, paradoMs: RESPOSTA_PARADA_MS });
+      return true;
+    });
+    if (servida !== false) return;
+  }
+  await leituraInteira(pessoa, desistiu, async () => {
+    const r = await ler.inteiro();
+    await bytesVigiados(ctx.res, r.meta.mime, r.meta.nome, r.bytes, { baixar, aceitaFaixas: r.meta.mime.startsWith("video/") || r.meta.mime.startsWith("audio/"), paradoMs: RESPOSTA_PARADA_MS });
+  });
+}
 
 /**
  * Conversas (lane L6): GET mensagens (ConversaDto com turnosPendentes, EMENDA 13), POST mensagem
@@ -109,24 +138,9 @@ export function criarRotasConversas(d: DepsRotas): Rota[] {
       padrao: new RegExp(`^/conversas/${ID}/anexos/(?<aid>[^/]+)$`),
       async handler(ctx) {
         const alvo = { conversaId: ctx.params.id ?? "", anexoId: ctx.params.aid ?? "" };
-        const baixar = new URL(ctx.req.url ?? "/", "http://x").searchParams.get("baixar") === "1";
-        const range = ctx.req.headers.range;
-        // NOD-323: vídeo e áudio pedem faixas (Range de faixa única); 206 só com a fatia, lida no banco por substring.
-        const pessoa = `${ctx.escopo.tenantId}:${ctx.escopo.pessoaId}`;
-        const desistiu = () => ctx.res.destroyed || ctx.req.destroyed;
-        if (range) {
-          const servida = await leituraDeFaixa(pessoa, desistiu, async () => {
-            const f = await executar(ctx.escopo, lerFaixaDoAnexo, { ...alvo, faixa: (total: number) => faixaPedida(range, total) });
-            if (f && "invalida" in f) { faixaInvalida(ctx.res, f.invalida); return true; }
-            if (!f) return false;
-            await bytesVigiados(ctx.res, f.meta.mime, f.meta.nome, f.bytes, { baixar, faixa: f.faixa, paradoMs: RESPOSTA_PARADA_MS });
-            return true;
-          });
-          if (servida !== false) return;
-        }
-        await leituraInteira(pessoa, desistiu, async () => {
-          const r = await executar(ctx.escopo, lerAnexo, alvo);
-          await bytesVigiados(ctx.res, r.meta.mime, r.meta.nome, r.bytes, { baixar, aceitaFaixas: r.meta.mime.startsWith("video/") || r.meta.mime.startsWith("audio/"), paradoMs: RESPOSTA_PARADA_MS });
+        await servirAnexo(ctx, {
+          inteiro: () => executar(ctx.escopo, lerAnexo, alvo),
+          faixa: (faixa) => executar(ctx.escopo, lerFaixaDoAnexo, { ...alvo, faixa }),
         });
       },
     },

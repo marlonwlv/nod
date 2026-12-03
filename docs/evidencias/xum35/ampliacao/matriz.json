@@ -1,0 +1,1433 @@
+{
+  "jornadas_distintas": 13,
+  "combinacoes": 39,
+  "aprovadas": 39,
+  "inferencia_na_matriz": "simulada",
+  "resultados": [
+    {
+      "modo": "claude-cli",
+      "caso": "simples",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244049820,
+          "dom": 1796244050248,
+          "liberado": 1796244050606
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244050621,
+          "dom": 1796244051008,
+          "liberado": 1796244053368
+        }
+      ],
+      "efeitos": [],
+      "fim": 1796244055531,
+      "capturas": [
+        "capturas/claude-cli-simples/01-mensagem-ativa.png",
+        "capturas/claude-cli-simples/02-mensagem-ativa.png",
+        "capturas/claude-cli-simples/03-final.png"
+      ]
+    },
+    {
+      "modo": "claude-cli",
+      "caso": "lenta",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244058955,
+          "dom": 1796244059246,
+          "liberado": 1796244059569
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244059604,
+          "dom": 1796244059819,
+          "liberado": 1796244061087
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "processo-bloqueado",
+          "dado": {
+            "pid": 821890
+          },
+          "em": 1796244059015
+        },
+        {
+          "efeito": "processo-concluido",
+          "dado": true,
+          "em": 1796244059592
+        }
+      ],
+      "fim": 1796244062783,
+      "capturas": [
+        "capturas/claude-cli-lenta/01-mensagem-ativa.png",
+        "capturas/claude-cli-lenta/02-mensagem-ativa.png",
+        "capturas/claude-cli-lenta/03-final.png"
+      ]
+    },
+    {
+      "modo": "claude-cli",
+      "caso": "sequenciais",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244067020,
+          "dom": 1796244067600,
+          "liberado": 1796244068003
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244068007,
+          "dom": 1796244068293,
+          "liberado": 1796244071204
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "arquivo-escrito",
+          "dado": {
+            "valor": 42
+          },
+          "em": 1796244067055
+        },
+        {
+          "efeito": "arquivo-transformado",
+          "dado": {
+            "dobro": 84
+          },
+          "em": 1796244068015
+        }
+      ],
+      "fim": 1796244072902,
+      "capturas": [
+        "capturas/claude-cli-sequenciais/01-mensagem-ativa.png",
+        "capturas/claude-cli-sequenciais/02-mensagem-ativa.png",
+        "capturas/claude-cli-sequenciais/03-final.png"
+      ]
+    },
+    {
+      "modo": "claude-cli",
+      "caso": "paralelas",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244078705,
+          "dom": 1796244079553,
+          "liberado": 1796244079965
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244079969,
+          "dom": 1796244080579,
+          "liberado": 1796244083956
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "paralelas-concluidas",
+          "dado": [
+            "a",
+            "b"
+          ],
+          "em": 1796244079503
+        }
+      ],
+      "fim": 1796244085706,
+      "capturas": [
+        "capturas/claude-cli-paralelas/00-paralelas-bloqueadas.png",
+        "capturas/claude-cli-paralelas/01-mensagem-ativa.png",
+        "capturas/claude-cli-paralelas/02-mensagem-ativa.png",
+        "capturas/claude-cli-paralelas/03-final.png"
+      ]
+    },
+    {
+      "modo": "claude-cli",
+      "caso": "navegador",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244091430,
+          "dom": 1796244093332,
+          "liberado": 1796244093653
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244093671,
+          "dom": 1796244094037,
+          "liberado": 1796244095913
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "chrome-navegar-ler-clicar",
+          "dado": {
+            "antes": "Pendente",
+            "depois": "Total: 42"
+          },
+          "em": 1796244093162
+        }
+      ],
+      "fim": 1796244098322,
+      "capturas": [
+        "capturas/claude-cli-navegador/ferramenta-chrome.png",
+        "capturas/claude-cli-navegador/01-mensagem-ativa.png",
+        "capturas/claude-cli-navegador/02-mensagem-ativa.png",
+        "capturas/claude-cli-navegador/03-final.png"
+      ]
+    },
+    {
+      "modo": "claude-cli",
+      "caso": "complexo",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244103259,
+          "dom": 1796244105574,
+          "liberado": 1796244105972
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244105976,
+          "dom": 1796244106556,
+          "liberado": 1796244109161
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "chrome-navegar-ler-clicar",
+          "dado": {
+            "antes": "Pendente",
+            "depois": "Total: 42"
+          },
+          "em": 1796244105422
+        },
+        {
+          "efeito": "arquivo-escrito",
+          "dado": {
+            "valor": 42
+          },
+          "em": 1796244105482
+        },
+        {
+          "efeito": "arquivo-transformado",
+          "dado": {
+            "dobro": 84
+          },
+          "em": 1796244106017
+        }
+      ],
+      "fim": 1796244110632,
+      "capturas": [
+        "capturas/claude-cli-complexo/ferramenta-chrome.png",
+        "capturas/claude-cli-complexo/01-mensagem-ativa.png",
+        "capturas/claude-cli-complexo/02-mensagem-ativa.png",
+        "capturas/claude-cli-complexo/03-final.png"
+      ]
+    },
+    {
+      "modo": "claude-cli",
+      "caso": "recuperacao",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244533101,
+          "dom": 1796244533374,
+          "liberado": 1796244533652
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244533659,
+          "dom": 1796244533980,
+          "liberado": 1796244535876
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "erro-real-ENOENT",
+          "dado": "ENOENT",
+          "em": 1796244533100
+        },
+        {
+          "efeito": "recuperado",
+          "dado": "recuperado",
+          "em": 1796244533666
+        }
+      ],
+      "fim": 1796244537796,
+      "capturas": [
+        "capturas/claude-cli-recuperacao/01-mensagem-ativa.png",
+        "capturas/claude-cli-recuperacao/02-mensagem-ativa.png",
+        "capturas/claude-cli-recuperacao/03-final.png"
+      ]
+    },
+    {
+      "modo": "claude-cli",
+      "caso": "cancelar",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244128458,
+          "dom": 1796244129035,
+          "liberado": 1796244129504
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "processo-bloqueado",
+          "dado": {
+            "pid": 827845
+          },
+          "em": 1796244128545
+        }
+      ],
+      "fim": 1796244133089,
+      "capturas": [
+        "capturas/claude-cli-cancelar/01-mensagem-ativa.png",
+        "capturas/claude-cli-cancelar/03-final.png"
+      ]
+    },
+    {
+      "modo": "claude-cli",
+      "caso": "rede",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244541825,
+          "dom": 1796244542081,
+          "liberado": 1796244542696
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244542713,
+          "dom": 1796244543778,
+          "liberado": 1796244544641
+        }
+      ],
+      "efeitos": [],
+      "fim": 1796244545549,
+      "capturas": [
+        "capturas/claude-cli-rede/01-mensagem-ativa.png",
+        "capturas/claude-cli-rede/01-offline.png",
+        "capturas/claude-cli-rede/02-mensagem-ativa.png",
+        "capturas/claude-cli-rede/03-final.png"
+      ]
+    },
+    {
+      "modo": "claude-cli",
+      "caso": "isolamento",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244882309,
+          "dom": 1796244882894,
+          "liberado": 1796244885938
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244885960,
+          "dom": 1796244886294,
+          "liberado": 1796244888128
+        }
+      ],
+      "efeitos": [],
+      "fim": 1796244889770,
+      "capturas": [
+        "capturas/claude-cli-isolamento/01-mensagem-ativa.png",
+        "capturas/claude-cli-isolamento/01-outra-conversa.png",
+        "capturas/claude-cli-isolamento/02-mensagem-ativa.png",
+        "capturas/claude-cli-isolamento/03-final.png"
+      ]
+    },
+    {
+      "modo": "claude-cli",
+      "caso": "erro",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244547906,
+          "dom": 1796244548089,
+          "liberado": 1796244548304
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244548319,
+          "dom": 1796244548497,
+          "liberado": 1796244549736
+        },
+        {
+          "etapa": 2,
+          "emitido": 1796244550158,
+          "dom": 1796244550502,
+          "liberado": 1796244550502
+        },
+        {
+          "etapa": 3,
+          "emitido": 1796244550513,
+          "dom": 1796244550814,
+          "liberado": 1796244550814
+        }
+      ],
+      "efeitos": [],
+      "fim": 1796244551766,
+      "capturas": [
+        "capturas/claude-cli-erro/01-mensagem-ativa.png",
+        "capturas/claude-cli-erro/02-mensagem-ativa.png",
+        "capturas/claude-cli-erro/02-recuperacao-0.png",
+        "capturas/claude-cli-erro/02-recuperacao-1.png",
+        "capturas/claude-cli-erro/03-final.png"
+      ]
+    },
+    {
+      "modo": "claude-cli",
+      "caso": "cartao",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244198551,
+          "dom": 1796244199141,
+          "liberado": 1796244199380
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244199384,
+          "dom": 1796244199565,
+          "liberado": 1796244200828
+        },
+        {
+          "etapa": 2,
+          "emitido": 1796244202725,
+          "dom": 1796244203401,
+          "liberado": 1796244203401
+        },
+        {
+          "etapa": 3,
+          "emitido": 1796244203435,
+          "dom": 1796244204107,
+          "liberado": 1796244204107
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "cartao-criado-via-MCP",
+          "dado": true,
+          "em": 1796244199015
+        }
+      ],
+      "fim": 1796244205237,
+      "capturas": [
+        "capturas/claude-cli-cartao/01-mensagem-ativa.png",
+        "capturas/claude-cli-cartao/02-mensagem-ativa.png",
+        "capturas/claude-cli-cartao/03-final.png",
+        "capturas/claude-cli-cartao/04-esperando-pessoa.png",
+        "capturas/claude-cli-cartao/05-retomada-0.png",
+        "capturas/claude-cli-cartao/05-retomada-1.png",
+        "capturas/claude-cli-cartao/06-retomada-final.png"
+      ]
+    },
+    {
+      "modo": "claude-cli",
+      "caso": "tarefa",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796245053413,
+          "dom": 1796245054052,
+          "liberado": 1796245056837
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796245056871,
+          "dom": 1796245057645,
+          "liberado": 1796245061560
+        }
+      ],
+      "efeitos": [],
+      "fim": 1796245063251,
+      "capturas": [
+        "capturas/claude-cli-tarefa/01-mensagem-ativa.png",
+        "capturas/claude-cli-tarefa/01-conversa-isolada.png",
+        "capturas/claude-cli-tarefa/02-mensagem-ativa.png",
+        "capturas/claude-cli-tarefa/02-conversa-isolada.png",
+        "capturas/claude-cli-tarefa/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-cli",
+      "caso": "simples",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244218006,
+          "dom": 1796244218331,
+          "liberado": 1796244218528
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244218543,
+          "dom": 1796244218696,
+          "liberado": 1796244220411
+        }
+      ],
+      "efeitos": [],
+      "fim": 1796244221687,
+      "capturas": [
+        "capturas/codex-cli-simples/01-mensagem-ativa.png",
+        "capturas/codex-cli-simples/02-mensagem-ativa.png",
+        "capturas/codex-cli-simples/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-cli",
+      "caso": "lenta",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244225417,
+          "dom": 1796244225658,
+          "liberado": 1796244225896
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244225925,
+          "dom": 1796244226153,
+          "liberado": 1796244227635
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "processo-bloqueado",
+          "dado": {
+            "pid": 839878
+          },
+          "em": 1796244225468
+        },
+        {
+          "efeito": "processo-concluido",
+          "dado": true,
+          "em": 1796244225912
+        }
+      ],
+      "fim": 1796244230565,
+      "capturas": [
+        "capturas/codex-cli-lenta/01-mensagem-ativa.png",
+        "capturas/codex-cli-lenta/02-mensagem-ativa.png",
+        "capturas/codex-cli-lenta/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-cli",
+      "caso": "sequenciais",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244235945,
+          "dom": 1796244236690,
+          "liberado": 1796244236999
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244237008,
+          "dom": 1796244237324,
+          "liberado": 1796244239026
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "arquivo-escrito",
+          "dado": {
+            "valor": 42
+          },
+          "em": 1796244235978
+        },
+        {
+          "efeito": "arquivo-transformado",
+          "dado": {
+            "dobro": 84
+          },
+          "em": 1796244237009
+        }
+      ],
+      "fim": 1796244240862,
+      "capturas": [
+        "capturas/codex-cli-sequenciais/01-mensagem-ativa.png",
+        "capturas/codex-cli-sequenciais/02-mensagem-ativa.png",
+        "capturas/codex-cli-sequenciais/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-cli",
+      "caso": "paralelas",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244245313,
+          "dom": 1796244245667,
+          "liberado": 1796244245860
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244245870,
+          "dom": 1796244246028,
+          "liberado": 1796244247309
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "paralelas-concluidas",
+          "dado": [
+            "a",
+            "b"
+          ],
+          "em": 1796244245620
+        }
+      ],
+      "fim": 1796244248575,
+      "capturas": [
+        "capturas/codex-cli-paralelas/00-paralelas-bloqueadas.png",
+        "capturas/codex-cli-paralelas/01-mensagem-ativa.png",
+        "capturas/codex-cli-paralelas/02-mensagem-ativa.png",
+        "capturas/codex-cli-paralelas/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-cli",
+      "caso": "navegador",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244251759,
+          "dom": 1796244252857,
+          "liberado": 1796244253137
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244253147,
+          "dom": 1796244253385,
+          "liberado": 1796244254676
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "chrome-navegar-ler-clicar",
+          "dado": {
+            "antes": "Pendente",
+            "depois": "Total: 42"
+          },
+          "em": 1796244252810
+        }
+      ],
+      "fim": 1796244255924,
+      "capturas": [
+        "capturas/codex-cli-navegador/ferramenta-chrome.png",
+        "capturas/codex-cli-navegador/01-mensagem-ativa.png",
+        "capturas/codex-cli-navegador/02-mensagem-ativa.png",
+        "capturas/codex-cli-navegador/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-cli",
+      "caso": "complexo",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244259891,
+          "dom": 1796244261343,
+          "liberado": 1796244261586
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244261595,
+          "dom": 1796244261772,
+          "liberado": 1796244263275
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "chrome-navegar-ler-clicar",
+          "dado": {
+            "antes": "Pendente",
+            "depois": "Total: 42"
+          },
+          "em": 1796244261213
+        },
+        {
+          "efeito": "arquivo-escrito",
+          "dado": {
+            "valor": 42
+          },
+          "em": 1796244261255
+        },
+        {
+          "efeito": "arquivo-transformado",
+          "dado": {
+            "dobro": 84
+          },
+          "em": 1796244261596
+        }
+      ],
+      "fim": 1796244265593,
+      "capturas": [
+        "capturas/codex-cli-complexo/ferramenta-chrome.png",
+        "capturas/codex-cli-complexo/01-mensagem-ativa.png",
+        "capturas/codex-cli-complexo/02-mensagem-ativa.png",
+        "capturas/codex-cli-complexo/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-cli",
+      "caso": "recuperacao",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244554446,
+          "dom": 1796244554640,
+          "liberado": 1796244554818
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244554828,
+          "dom": 1796244555044,
+          "liberado": 1796244556062
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "erro-real-ENOENT",
+          "dado": "ENOENT",
+          "em": 1796244554448
+        },
+        {
+          "efeito": "recuperado",
+          "dado": "recuperado",
+          "em": 1796244554828
+        }
+      ],
+      "fim": 1796244556982,
+      "capturas": [
+        "capturas/codex-cli-recuperacao/01-mensagem-ativa.png",
+        "capturas/codex-cli-recuperacao/02-mensagem-ativa.png",
+        "capturas/codex-cli-recuperacao/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-cli",
+      "caso": "cancelar",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244281015,
+          "dom": 1796244281596,
+          "liberado": 1796244281914
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "processo-bloqueado",
+          "dado": {
+            "pid": 843819
+          },
+          "em": 1796244281100
+        }
+      ],
+      "fim": 1796244284203,
+      "capturas": [
+        "capturas/codex-cli-cancelar/01-mensagem-ativa.png",
+        "capturas/codex-cli-cancelar/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-cli",
+      "caso": "rede",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244559623,
+          "dom": 1796244559875,
+          "liberado": 1796244560167
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244560182,
+          "dom": 1796244561120,
+          "liberado": 1796244561940
+        }
+      ],
+      "efeitos": [],
+      "fim": 1796244563032,
+      "capturas": [
+        "capturas/codex-cli-rede/01-mensagem-ativa.png",
+        "capturas/codex-cli-rede/01-offline.png",
+        "capturas/codex-cli-rede/02-mensagem-ativa.png",
+        "capturas/codex-cli-rede/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-cli",
+      "caso": "isolamento",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244911891,
+          "dom": 1796244912355,
+          "liberado": 1796244915034
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244915075,
+          "dom": 1796244915459,
+          "liberado": 1796244917537
+        }
+      ],
+      "efeitos": [],
+      "fim": 1796244919452,
+      "capturas": [
+        "capturas/codex-cli-isolamento/01-mensagem-ativa.png",
+        "capturas/codex-cli-isolamento/01-outra-conversa.png",
+        "capturas/codex-cli-isolamento/02-mensagem-ativa.png",
+        "capturas/codex-cli-isolamento/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-cli",
+      "caso": "erro",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244565801,
+          "dom": 1796244565952,
+          "liberado": 1796244566149
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244566163,
+          "dom": 1796244566377,
+          "liberado": 1796244567375
+        },
+        {
+          "etapa": 2,
+          "emitido": 1796244568088,
+          "dom": 1796244568321,
+          "liberado": 1796244568321
+        },
+        {
+          "etapa": 3,
+          "emitido": 1796244568339,
+          "dom": 1796244568724,
+          "liberado": 1796244568724
+        }
+      ],
+      "efeitos": [],
+      "fim": 1796244569771,
+      "capturas": [
+        "capturas/codex-cli-erro/01-mensagem-ativa.png",
+        "capturas/codex-cli-erro/02-mensagem-ativa.png",
+        "capturas/codex-cli-erro/02-recuperacao-0.png",
+        "capturas/codex-cli-erro/02-recuperacao-1.png",
+        "capturas/codex-cli-erro/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-cli",
+      "caso": "cartao",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244355919,
+          "dom": 1796244357440,
+          "liberado": 1796244357890
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244357922,
+          "dom": 1796244358641,
+          "liberado": 1796244361362
+        },
+        {
+          "etapa": 2,
+          "emitido": 1796244366950,
+          "dom": 1796244367908,
+          "liberado": 1796244367908
+        },
+        {
+          "etapa": 3,
+          "emitido": 1796244367956,
+          "dom": 1796244368664,
+          "liberado": 1796244368664
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "cartao-criado-via-MCP",
+          "dado": true,
+          "em": 1796244357120
+        }
+      ],
+      "fim": 1796244370079,
+      "capturas": [
+        "capturas/codex-cli-cartao/01-mensagem-ativa.png",
+        "capturas/codex-cli-cartao/02-mensagem-ativa.png",
+        "capturas/codex-cli-cartao/03-final.png",
+        "capturas/codex-cli-cartao/04-esperando-pessoa.png",
+        "capturas/codex-cli-cartao/05-retomada-0.png",
+        "capturas/codex-cli-cartao/05-retomada-1.png",
+        "capturas/codex-cli-cartao/06-retomada-final.png"
+      ]
+    },
+    {
+      "modo": "codex-cli",
+      "caso": "tarefa",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796245069812,
+          "dom": 1796245070132,
+          "liberado": 1796245072749
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796245072770,
+          "dom": 1796245073078,
+          "liberado": 1796245076641
+        }
+      ],
+      "efeitos": [],
+      "fim": 1796245078564,
+      "capturas": [
+        "capturas/codex-cli-tarefa/01-mensagem-ativa.png",
+        "capturas/codex-cli-tarefa/01-conversa-isolada.png",
+        "capturas/codex-cli-tarefa/02-mensagem-ativa.png",
+        "capturas/codex-cli-tarefa/02-conversa-isolada.png",
+        "capturas/codex-cli-tarefa/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-fallback",
+      "caso": "simples",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244395915,
+          "dom": 1796244396308,
+          "liberado": 1796244396638
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244396654,
+          "dom": 1796244396992,
+          "liberado": 1796244398836
+        }
+      ],
+      "efeitos": [],
+      "fim": 1796244400711,
+      "capturas": [
+        "capturas/codex-fallback-simples/01-mensagem-ativa.png",
+        "capturas/codex-fallback-simples/02-mensagem-ativa.png",
+        "capturas/codex-fallback-simples/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-fallback",
+      "caso": "lenta",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244405619,
+          "dom": 1796244405982,
+          "liberado": 1796244406274
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244406308,
+          "dom": 1796244406607,
+          "liberado": 1796244408827
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "processo-bloqueado",
+          "dado": {
+            "pid": 850189
+          },
+          "em": 1796244405718
+        },
+        {
+          "efeito": "processo-concluido",
+          "dado": true,
+          "em": 1796244406296
+        }
+      ],
+      "fim": 1796244410966,
+      "capturas": [
+        "capturas/codex-fallback-lenta/01-mensagem-ativa.png",
+        "capturas/codex-fallback-lenta/02-mensagem-ativa.png",
+        "capturas/codex-fallback-lenta/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-fallback",
+      "caso": "sequenciais",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244416877,
+          "dom": 1796244417331,
+          "liberado": 1796244417693
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244417698,
+          "dom": 1796244418361,
+          "liberado": 1796244420908
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "arquivo-escrito",
+          "dado": {
+            "valor": 42
+          },
+          "em": 1796244416886
+        },
+        {
+          "efeito": "arquivo-transformado",
+          "dado": {
+            "dobro": 84
+          },
+          "em": 1796244417723
+        }
+      ],
+      "fim": 1796244423442,
+      "capturas": [
+        "capturas/codex-fallback-sequenciais/01-mensagem-ativa.png",
+        "capturas/codex-fallback-sequenciais/02-mensagem-ativa.png",
+        "capturas/codex-fallback-sequenciais/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-fallback",
+      "caso": "paralelas",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244430897,
+          "dom": 1796244431801,
+          "liberado": 1796244432219
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244432227,
+          "dom": 1796244432824,
+          "liberado": 1796244435923
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "paralelas-concluidas",
+          "dado": [
+            "a",
+            "b"
+          ],
+          "em": 1796244431624
+        }
+      ],
+      "fim": 1796244438569,
+      "capturas": [
+        "capturas/codex-fallback-paralelas/00-paralelas-bloqueadas.png",
+        "capturas/codex-fallback-paralelas/01-mensagem-ativa.png",
+        "capturas/codex-fallback-paralelas/02-mensagem-ativa.png",
+        "capturas/codex-fallback-paralelas/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-fallback",
+      "caso": "navegador",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244446468,
+          "dom": 1796244449883,
+          "liberado": 1796244450485
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244450494,
+          "dom": 1796244451176,
+          "liberado": 1796244453901
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "chrome-navegar-ler-clicar",
+          "dado": {
+            "antes": "Pendente",
+            "depois": "Total: 42"
+          },
+          "em": 1796244449632
+        }
+      ],
+      "fim": 1796244455607,
+      "capturas": [
+        "capturas/codex-fallback-navegador/ferramenta-chrome.png",
+        "capturas/codex-fallback-navegador/01-mensagem-ativa.png",
+        "capturas/codex-fallback-navegador/02-mensagem-ativa.png",
+        "capturas/codex-fallback-navegador/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-fallback",
+      "caso": "complexo",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244460083,
+          "dom": 1796244461798,
+          "liberado": 1796244462029
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244462032,
+          "dom": 1796244462213,
+          "liberado": 1796244463482
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "chrome-navegar-ler-clicar",
+          "dado": {
+            "antes": "Pendente",
+            "depois": "Total: 42"
+          },
+          "em": 1796244461710
+        },
+        {
+          "efeito": "arquivo-escrito",
+          "dado": {
+            "valor": 42
+          },
+          "em": 1796244461725
+        },
+        {
+          "efeito": "arquivo-transformado",
+          "dado": {
+            "dobro": 84
+          },
+          "em": 1796244462033
+        }
+      ],
+      "fim": 1796244464746,
+      "capturas": [
+        "capturas/codex-fallback-complexo/ferramenta-chrome.png",
+        "capturas/codex-fallback-complexo/01-mensagem-ativa.png",
+        "capturas/codex-fallback-complexo/02-mensagem-ativa.png",
+        "capturas/codex-fallback-complexo/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-fallback",
+      "caso": "recuperacao",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244572352,
+          "dom": 1796244572515,
+          "liberado": 1796244572719
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244572723,
+          "dom": 1796244572887,
+          "liberado": 1796244573993
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "erro-real-ENOENT",
+          "dado": "ENOENT",
+          "em": 1796244572352
+        },
+        {
+          "efeito": "recuperado",
+          "dado": "recuperado",
+          "em": 1796244572726
+        }
+      ],
+      "fim": 1796244575013,
+      "capturas": [
+        "capturas/codex-fallback-recuperacao/01-mensagem-ativa.png",
+        "capturas/codex-fallback-recuperacao/02-mensagem-ativa.png",
+        "capturas/codex-fallback-recuperacao/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-fallback",
+      "caso": "cancelar",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244474034,
+          "dom": 1796244474330,
+          "liberado": 1796244474555
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "processo-bloqueado",
+          "dado": {
+            "pid": 853557
+          },
+          "em": 1796244474096
+        }
+      ],
+      "fim": 1796244476185,
+      "capturas": [
+        "capturas/codex-fallback-cancelar/01-mensagem-ativa.png",
+        "capturas/codex-fallback-cancelar/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-fallback",
+      "caso": "rede",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244577450,
+          "dom": 1796244577592,
+          "liberado": 1796244577920
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244577929,
+          "dom": 1796244578743,
+          "liberado": 1796244579544
+        }
+      ],
+      "efeitos": [],
+      "fim": 1796244580605,
+      "capturas": [
+        "capturas/codex-fallback-rede/01-mensagem-ativa.png",
+        "capturas/codex-fallback-rede/01-offline.png",
+        "capturas/codex-fallback-rede/02-mensagem-ativa.png",
+        "capturas/codex-fallback-rede/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-fallback",
+      "caso": "isolamento",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244940391,
+          "dom": 1796244940641,
+          "liberado": 1796244942949
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244942965,
+          "dom": 1796244943310,
+          "liberado": 1796244944991
+        }
+      ],
+      "efeitos": [],
+      "fim": 1796244947017,
+      "capturas": [
+        "capturas/codex-fallback-isolamento/01-mensagem-ativa.png",
+        "capturas/codex-fallback-isolamento/01-outra-conversa.png",
+        "capturas/codex-fallback-isolamento/02-mensagem-ativa.png",
+        "capturas/codex-fallback-isolamento/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-fallback",
+      "caso": "erro",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244583256,
+          "dom": 1796244583443,
+          "liberado": 1796244583663
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244583678,
+          "dom": 1796244583843,
+          "liberado": 1796244585350
+        },
+        {
+          "etapa": 2,
+          "emitido": 1796244586142,
+          "dom": 1796244586527,
+          "liberado": 1796244586527
+        },
+        {
+          "etapa": 3,
+          "emitido": 1796244586542,
+          "dom": 1796244586835,
+          "liberado": 1796244586835
+        }
+      ],
+      "efeitos": [],
+      "fim": 1796244587743,
+      "capturas": [
+        "capturas/codex-fallback-erro/01-mensagem-ativa.png",
+        "capturas/codex-fallback-erro/02-mensagem-ativa.png",
+        "capturas/codex-fallback-erro/02-recuperacao-0.png",
+        "capturas/codex-fallback-erro/02-recuperacao-1.png",
+        "capturas/codex-fallback-erro/03-final.png"
+      ]
+    },
+    {
+      "modo": "codex-fallback",
+      "caso": "cartao",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796244524911,
+          "dom": 1796244525626,
+          "liberado": 1796244525854
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796244525860,
+          "dom": 1796244526115,
+          "liberado": 1796244527608
+        },
+        {
+          "etapa": 2,
+          "emitido": 1796244529637,
+          "dom": 1796244530308,
+          "liberado": 1796244530308
+        },
+        {
+          "etapa": 3,
+          "emitido": 1796244530330,
+          "dom": 1796244530735,
+          "liberado": 1796244530735
+        }
+      ],
+      "efeitos": [
+        {
+          "efeito": "cartao-criado-via-MCP",
+          "dado": true,
+          "em": 1796244525458
+        }
+      ],
+      "fim": 1796244531573,
+      "capturas": [
+        "capturas/codex-fallback-cartao/01-mensagem-ativa.png",
+        "capturas/codex-fallback-cartao/02-mensagem-ativa.png",
+        "capturas/codex-fallback-cartao/03-final.png",
+        "capturas/codex-fallback-cartao/04-esperando-pessoa.png",
+        "capturas/codex-fallback-cartao/05-retomada-0.png",
+        "capturas/codex-fallback-cartao/05-retomada-1.png",
+        "capturas/codex-fallback-cartao/06-retomada-final.png"
+      ]
+    },
+    {
+      "modo": "codex-fallback",
+      "caso": "tarefa",
+      "resultado": "passou",
+      "inferencia": "simulada",
+      "provas": [
+        {
+          "etapa": 0,
+          "emitido": 1796245084299,
+          "dom": 1796245084827,
+          "liberado": 1796245087752
+        },
+        {
+          "etapa": 1,
+          "emitido": 1796245087766,
+          "dom": 1796245088161,
+          "liberado": 1796245092158
+        }
+      ],
+      "efeitos": [],
+      "fim": 1796245094088,
+      "capturas": [
+        "capturas/codex-fallback-tarefa/01-mensagem-ativa.png",
+        "capturas/codex-fallback-tarefa/01-conversa-isolada.png",
+        "capturas/codex-fallback-tarefa/02-mensagem-ativa.png",
+        "capturas/codex-fallback-tarefa/02-conversa-isolada.png",
+        "capturas/codex-fallback-tarefa/03-final.png"
+      ]
+    }
+  ]
+}

@@ -340,7 +340,7 @@ export const AVISO_SEM_TOUCH_ID = textosDoAparelho("mac").avisoSemConfirmacao;
 /** L2: a resposta ao celular quando o Mac pede a confirmação. */
 export const CONFIRME_NO_MAC = textosDoAparelho("mac").confirmeNoAparelho;
 /** Os erros do cartão de login (frases fixas, sem dado da pessoa). */
-const ERRO_LOGIN: Readonly<Record<string, string>> = {
+export const ERRO_LOGIN: Readonly<Record<string, string>> = {
   recusado: "Você não confirmou no Mac. Escolha de novo.",
   alvo_invalido: "Não achei o campo de login nesta página.",
   tempo_esgotado: "O Mac não respondeu a tempo. Tente de novo.",
