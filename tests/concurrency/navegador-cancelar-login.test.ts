@@ -107,7 +107,7 @@ descrever("XUM-34: cancelar login na conversa (servidor, banco e Chrome reais)",
     await esperar("document.querySelector('#timeline .nvc-login')");
     await legenda(antes ? "ANTES: sem ×; aviso centralizado" : "DEPOIS: × acessível; avisos no eixo do bot");
     if (pasta) await pausa(2000); // Tempo de leitura da evidência, sem decidir a ordem do teste.
-    const temX = await avaliar<boolean>(cdp, "!!document.querySelector('#timeline [aria-label=\"Cancelar pedido de login\"]')");
+    const temX = await avaliar<boolean>(cdp, "!!document.querySelector('#timeline [aria-label=\"Fechar pedido\"]')");
     expect(temX).toBe(!antes);
     // Digitação e envio reais no composer da conversa.
     await avaliar(cdp, `(() => { const e=document.querySelector('#composer-texto'); e.value='Mudei de ideia: use o MCP'; e.dispatchEvent(new Event('input',{bubbles:true})); e.focus(); })()`);
@@ -138,10 +138,10 @@ descrever("XUM-34: cancelar login na conversa (servidor, banco e Chrome reais)",
     await abrirTela();
     await esperar("document.querySelector('#timeline .nvc-login')");
     await legenda("DEPOIS: cancelar pelo ×, sem concluir login");
-    const alvo = await avaliar<{ x: number; y: number; w: number; h: number }>(cdp, `(() => {const e=document.querySelector('#timeline [aria-label="Cancelar pedido de login"]');e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height};})()`);
-    expect(alvo.w).toBeGreaterThanOrEqual(44); expect(alvo.h).toBeGreaterThanOrEqual(44);
+    const alvo = await avaliar<{ x: number; y: number; w: number; h: number }>(cdp, `(() => {const e=document.querySelector('#timeline [aria-label="Fechar pedido"]');e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height};})()`);
+    expect(alvo.w).toBeGreaterThanOrEqual(24); expect(alvo.h).toBeGreaterThanOrEqual(24); // XUM-43: 24 px no desktop (WCAG 2.5.8), 44 px no toque
     if (pasta) await pausa(1500);
-    await avaliar(cdp, `document.querySelector('#timeline [aria-label="Cancelar pedido de login"]').focus()`);
+    await avaliar(cdp, `document.querySelector('#timeline [aria-label="Fechar pedido"]').focus()`);
     await cdp.enviar("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
     await cdp.enviar("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
     await esperar("!document.querySelector('#timeline .nvc-login')");

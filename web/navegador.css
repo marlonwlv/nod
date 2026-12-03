@@ -721,9 +721,17 @@ html.nv-solta-painel body::after { content: ""; position: fixed; top: 0; right: 
   .pf-ponto-lugar, .botao-abas.vivo .ba-ponto { forced-color-adjust: none; background: CanvasText; }
 }
 
-/* XUM-34: alvo de toque e foco do cancelamento do login. */
-.nvc-login .cc-x { width: 44px; height: 44px; flex-shrink: 0; }
-.nvc-login .cc-x:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* XUM-43: o Fechar (×) dos pedidos que esperam a pessoa. No cartão de login (.cp) ele fica na linha do título, à direita,
+   como o X do cartão de conta (NOD-505, conta.css); nos .cc-cartao o .cc-cab já o põe à direita. Discreto (--ink-3), 24 px
+   no desenho e o alvo de 44 px no toque. */
+.nvc-topo { display: flex; align-items: flex-start; gap: 8px; }
+.nvc-topo .cp-titulo { flex: 1; min-width: 0; }
+.nvc.cp .nvc-fechar { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -2px -4px 0 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink-3); cursor: pointer; }
+.nvc.cp .nvc-fechar:hover { background: var(--surface-raised); color: var(--ink); }
+.nvc .nvc-fechar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (pointer: coarse) {
+  .nvc .nvc-fechar { width: 44px; height: 44px; margin: -10px -10px -8px auto; }
+}
 
 /* XUM-34: recibos do navegador pertencem ao conteúdo do bot, inclusive a devolução. */
 .timeline .msg-sistema.nvc-linha { margin-left: 0; margin-right: auto; text-align: left; }

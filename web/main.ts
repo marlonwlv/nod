@@ -259,7 +259,7 @@ import { bordasDaLista, rolagemDaBarra, type Faixa } from "./lib/rolagem-barra.t
 import { comandoNoTexto, recentesDaConversa } from "./lib/barra.ts";
 import { ajustarAltura, arquivosDaColagem, criarBarra, escolherMencao, htmlSugestoes, sincronizarSugestoes, sugestoesDaMencao, teclaDoCampo, type ContextoDaBarra } from "./lib/composer.ts";
 import type { ComandosDto } from "../src/contracts/comandos.ts";
-import { destinoDoEnvio, ehAjudaDoComputador, enviarPeloComposer, idsDaResposta, modoDoComposer, type ResultadoEnvio, opcoesDaPergunta, proximaDoComposer, textoDaLetra } from "./lib/perguntas.ts";
+import { destinoDoEnvio, ehAjudaDoComputador, enviarPeloComposer, idsDaResposta, modoDoComposer, PEDIDO_FECHADO, type ResultadoEnvio, opcoesDaPergunta, proximaDoComposer, textoDaLetra } from "./lib/perguntas.ts";
 import { pedidosQueEsperam } from "./lib/pedidos-que-esperam.ts";
 import { acharBotao, aplicarFocoDaFila, botaoEmFoco, proximoDaFila, VALIDADE_DO_FOCO_MS, type FocoDaFila } from "./lib/foco-da-fila.ts";
 import { aplicarEncolhidos, decididaNaConversa, type DecididaNestaAba } from "./lib/foco-do-encolhido.ts";
@@ -10769,7 +10769,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     await api!.dispensar(el.dataset.id ?? "");
     const conversaId = estado.suaVez?.itens.find((i) => i.decisao.id === el.dataset.id)?.decisao.conversaId ?? conversaAtual()?.conversaId;
     dispatch({ tipo: "invalidar", quais: ["sua-vez", ...(conversaId ? [`conversa:${conversaId}` as Invalidacao] : [])] });
-    if (el.closest(".cartao-pergunta")) anunciarPergunta("Pergunta deixada pra lá");
+    if (el.closest(".cartao-pergunta")) anunciarPergunta(PEDIDO_FECHADO);
   }),
   // Em série: são poucas; a recusa no meio relê a tela (QA-166, web/lib/limpar-vencidos.ts).
   "limpar-vencidos": (el) => limparVencidos((el.dataset.ids ?? "").split(",").filter(Boolean)),
