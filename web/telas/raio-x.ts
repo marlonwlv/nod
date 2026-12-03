@@ -2,6 +2,7 @@ import type { RaioXTurno } from "../../src/contracts/raio-x.ts";
 import type { Api } from "../lib/api.ts";
 import { ErroApi } from "../lib/api.ts";
 import { BOTAO_FECHAR, renderRaioX } from "./raio-x-render.ts";
+import { copiarTexto } from "../lib/copiar.ts";
 
 /**
  * A gaveta do Raio-X (modo dev, 0036): mexe no DOM, então fica fora de raio-x-render.ts. Só main.ts a importa,
@@ -59,10 +60,7 @@ function criarGaveta(): HTMLDialogElement {
       const rotulo = alvo.querySelector("span");
       const json = d.dataset.json ?? "";
       const voltar = () => setTimeout(() => { if (rotulo) rotulo.textContent = "Copiar o turno em JSON"; }, 1500);
-      navigator.clipboard.writeText(json).then(
-        () => { if (rotulo) rotulo.textContent = "Copiado"; voltar(); },
-        () => { if (rotulo) rotulo.textContent = "Não copiou"; voltar(); },
-      );
+      void copiarTexto(json).then((ok) => { if (rotulo) rotulo.textContent = ok ? "Copiado" : "Não copiou"; voltar(); });
     }
     if (alvo.dataset.rx === "tentar" && tentar) void tentar();
     if (alvo.dataset.aba) trocarAba(d, alvo, false);

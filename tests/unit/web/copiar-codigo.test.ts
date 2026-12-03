@@ -21,8 +21,8 @@ const js = `${stripTypeScriptTypes(`const handler = (${corpo});`)}\nreturn handl
 
 type Handler = (el: unknown) => Promise<void>;
 const criar = (writeText: (t: string) => Promise<void>): Handler =>
-  new Function("navigator", "window", "timersCopiarCodigo", "clearTimeout", "ROTULO_COPIADO", "CHECK_CODIGO_MS", js)(
-    { clipboard: { writeText } },
+  new Function("copiarTexto", "window", "timersCopiarCodigo", "clearTimeout", "ROTULO_COPIADO", "CHECK_CODIGO_MS", js)(
+    (texto: string) => writeText(texto).then(() => true, () => false),
     globalThis,
     new WeakMap(),
     (id: unknown) => clearTimeout(id as ReturnType<typeof setTimeout>),

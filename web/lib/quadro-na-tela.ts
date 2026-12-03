@@ -24,6 +24,8 @@ import { focarSemRolar, guardarRolagem, restaurarRolagem, seletorDoFocoDoCard, t
 import { criarAlvosDeRolagem, criarReservaDeAltura } from "./alvo-de-rolagem-na-tela.ts";
 import { COLADO_PX } from "./alvo-de-rolagem.ts";
 import { CONVERSA_ESCONDIDA } from "./rolagem.ts";
+import { copiarTexto } from "./copiar.ts";
+import type { DocParaCopiar } from "./copiar-por-selecao.ts";
 import { acharAncora, topoPelaAncora } from "./ancora-de-leitura.ts";
 import type { PassosDoRunDto } from "../../src/contracts/quadro-comentarios.ts";
 import type { CamposDeLabel } from "../../src/contracts/quadro-labels.ts";
@@ -376,8 +378,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     url.search = "";
     url.hash = "";
     url.searchParams.set(PARAMETRO_TAREFA, codigoNaUrl(t));
-    let ok = false;
-    try { await globalThis.navigator.clipboard.writeText(url.toString()); ok = true; } catch { ok = false; }
+    const ok = await copiarTexto(url.toString(), { clipboard: doc.defaultView?.navigator.clipboard, documento: doc as unknown as DocParaCopiar });
     const texto = ok ? `Link de ${t.titulo} copiado.` : "Não deu para copiar o link.";
     mudarFaixa(ok ? { tipo: "resposta", texto, loteId: null, mensagemId: "" } : { tipo: "erro", texto });
     anunciar(texto);
@@ -1599,11 +1600,9 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
   }
 
   function copiarNaFolha(el: HTMLElement, texto: string, anuncio: string): void {
-    const cb = doc.defaultView?.navigator?.clipboard;
     const ok = (): void => { el.textContent = "Copiado"; anunciar(anuncio); };
     const falhou = (): void => { el.textContent = "Não copiou"; };
-    if (!cb) { falhou(); return; }
-    cb.writeText(texto).then(ok, falhou);
+    void copiarTexto(texto, { clipboard: doc.defaultView?.navigator.clipboard, documento: doc as unknown as DocParaCopiar }).then((copiou) => { if (copiou) ok(); else falhou(); });
   }
 
   /**

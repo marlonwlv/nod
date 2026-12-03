@@ -22,6 +22,8 @@ import {
   zoomNoPonto, type Layout, type Vista,
 } from "./canvas-motor.ts";
 import { esc } from "./escape.ts";
+import { copiarTexto } from "./copiar.ts";
+import type { DocParaCopiar } from "./copiar-por-selecao.ts";
 
 export interface CanvasNaTela {
   /** Põe a página no host (idempotente: o mesmo host e bot só redesenham o que mudou). */
@@ -890,8 +892,8 @@ export function criarCanvasNaTela(doc: Document, o: DepsCanvasNaTela): CanvasNaT
     const e = onde();
     if (!win || !aberto || !e) return;
     const url = new URL(urlDoCanvas(win.location.href, aberto, e), win.location.origin).toString();
-    try { await win.navigator.clipboard.writeText(url); aviso({ chave: "link", tipo: "ok", texto: `Link da ${e} copiado` }, 3500); }
-    catch { aviso({ chave: "link", tipo: "info", texto: `Não deu para copiar o link da ${e}.` }, 3500); }
+    const ok = await copiarTexto(url, { clipboard: win.navigator.clipboard, documento: win.document as unknown as DocParaCopiar });
+    aviso({ chave: "link", tipo: ok ? "ok" : "info", texto: ok ? `Link da ${e} copiado` : `Não deu para copiar o link da ${e}.` }, 3500);
     marcarHash(e);
   }
 

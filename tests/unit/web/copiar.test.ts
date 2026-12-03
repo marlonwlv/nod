@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { COPIADO_MS, mostrarCopia, ROTULO_COPIADO, VIVO, type RelogioDoCopiar } from "../../../web/lib/copiar.ts";
+import { COPIADO_MS, copiarTexto, mostrarCopia, ROTULO_COPIADO, VIVO, type RelogioDoCopiar } from "../../../web/lib/copiar.ts";
 import { botao } from "../../../web/lib/render.ts";
 
 /** NOD-8 (definido em 2026-10-22): todo "Copiar" mostra "✓ Copiado" por 2 s e volta; o botão é aria-live. */
@@ -48,6 +48,32 @@ describe("mostrarCopia (NOD-8)", () => {
     expect(botao("copiar-texto", "Copiar", { dados: { texto: "x" } })).not.toContain("aria-live");
   });
 
+  it("botão só-ícone troca o copiar pelo check, anuncia e volta sem destruir o SVG", () => {
+    const classes = new Set<string>();
+    const status = { textContent: "" as string | null };
+    const atributos = new Map([["aria-label", "Copiar a ação"]]);
+    const el = {
+      textContent: "ícones",
+      dataset: { copiaIcone: "1" } as Record<string, string | undefined>,
+      classList: {
+        toggle: (nome: string, forcar?: boolean) => { if (forcar) classes.add(nome); else classes.delete(nome); return classes.has(nome); },
+        remove: (...nomes: string[]) => nomes.forEach((nome) => classes.delete(nome)),
+      },
+      querySelector: () => status,
+      getAttribute: (nome: string) => atributos.get(nome) ?? null,
+      setAttribute: (nome: string, valor: string) => void atributos.set(nome, valor),
+    };
+    mostrarCopia(el, true, relogio());
+    expect(el.textContent).toBe("ícones");
+    expect(classes.has("copiado")).toBe(true);
+    expect(status.textContent).toBe("Copiado");
+    expect(atributos.get("aria-label")).toBe("Copiado");
+    vi.advanceTimersByTime(COPIADO_MS);
+    expect(classes.has("copiado")).toBe(false);
+    expect(status.textContent).toBe("");
+    expect(atributos.get("aria-label")).toBe("Copiar a ação");
+  });
+
   it("os botões de copiar do HTML (onboarding, contas, cartão da IA, bloco de código) levam o aria-live", () => {
     const ler = (f: string) => readFileSync(new URL(`../../../web/${f}`, import.meta.url), "utf8");
     // ADR-179 (fase 5): no onboarding o Copiar é o BotaoCopiar do React, que nasce com a região viva.
@@ -56,5 +82,29 @@ describe("mostrarCopia (NOD-8)", () => {
     // NOD-8 passo 11: o terceiro é o comando do terminal no preparo_falhou.
     expect(ler("telas/contas-lista.ts").match(/data-act="copiar-texto"[^>]*\$\{VIVO\}>/g)).toHaveLength(3);
     expect(ler("lib/texto-formatado.ts")).toMatch(/data-act="copiar-codigo" aria-label="Copiar código"[^>]*\$\{VIVO\}>/);
+  });
+});
+
+describe("copiarTexto", () => {
+  const documento = (resultado: boolean) => ({
+    createElement: () => ({ value: "", style: { position: "", left: "", opacity: "" }, setAttribute: () => undefined, select: () => undefined, remove: () => undefined }),
+    body: { appendChild: () => undefined },
+    execCommand: () => resultado,
+  });
+
+  it("usa a Clipboard API quando ela funciona", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    await expect(copiarTexto("frase", { clipboard: { writeText }, documento: documento(false) })).resolves.toBe(true);
+    expect(writeText).toHaveBeenCalledWith("frase");
+  });
+
+  it("usa seleção segura quando a API não existe ou recusa", async () => {
+    await expect(copiarTexto("sem api", { clipboard: null, documento: documento(true) })).resolves.toBe(true);
+    await expect(copiarTexto("recusado", { clipboard: { writeText: vi.fn().mockRejectedValue(new Error("negado")) }, documento: documento(true) })).resolves.toBe(true);
+  });
+
+  it("só informa falha quando API e fallback falham", async () => {
+    await expect(copiarTexto("x", { clipboard: null, documento: documento(false) })).resolves.toBe(false);
+    await expect(copiarTexto("x", { clipboard: null, documento: { ...documento(false), createElement: () => { throw new Error("sem documento"); } } })).resolves.toBe(false);
   });
 });

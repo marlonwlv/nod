@@ -750,6 +750,7 @@ function renderCartaoDoRevisor(item: Item, estado: Estado, naConversa: boolean):
 const ICONE_LAPTOP = '<svg class="cc-ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></svg>';
 const ICONE_X = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
 const ICONE_COPIAR = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="13" height="13" x="9" y="9" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const ICONE_COPIADO = '<svg class="cc-copiar-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
 
 /** A frase (`decisao.frase`) que o servidor grava na aprovação de uma ação no computador (adapters/fundo/computadores.ts). */
 export const FRASE_ACAO_NO_COMPUTADOR = "Ação no computador do bot";
@@ -813,7 +814,7 @@ export function renderCartaoComputador(item: Item, estado: Pick<Estado, "frota" 
     <div class="cc-cab">${ICONE_LAPTOP}<span class="cc-rotulo">Computador</span>${aPedidoDe(item)}${marcaGemeas(item)}${botao("decidir-aprovacao-nenhum", ICONE_X, { classe: "cc-x", id: d.id, aria: "Negar uma vez", titulo: "Negar uma vez" })}</div>
     <p class="cc-titulo dec-frase">${esc(perguntaDaAprovacao(item, []))}</p>
     <p class="cc-texto">${esc(acao.frase)}</p>${porqueDaPausa(i)}
-    <div class="cc-acao"><code>${esc(acao.crua)}</code>${botao("copiar-texto", ICONE_COPIAR, { classe: "cc-copiar", dados: { texto: acao.crua }, aria: "Copiar a ação", titulo: "Copiar" })}</div>
+    <div class="cc-acao"><code>${esc(acao.crua)}</code>${botao("copiar-texto", `${ICONE_COPIAR}${ICONE_COPIADO}<span class="sr-only" data-copia-status></span>`, { classe: "cc-copiar", dados: { texto: acao.crua, copiaIcone: "1" }, aria: "Copiar a ação", titulo: "Copiar", vivo: true })}</div>
     <div class="cc-botoes">${ver}${botao("decidir-aprovacao-resto", "Permitir no resto da tarefa", { classe: "cc-bt cc-resto", id: d.id, titulo: "Permite esta ação e as próximas no computador até o fim desta tarefa." })}${botao("decidir-aprovacao", "Permitir uma vez", { classe: "cc-bt cc-uma pri", id: d.id })}</div>
   </li>`;
 }

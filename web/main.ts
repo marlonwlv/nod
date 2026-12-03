@@ -146,7 +146,7 @@ import { criarToqueLongo, dicaJaVista, alturaDaLista, escolherRedesenhada, lugar
 import { escondidosNoCelular, estadoDaLista, FAVORITOS_VISIVEIS, gruposSemResultado, horaDaLinha, PREFIXO_DO_PEDIDO } from "./lib/inicio-celular.ts";
 import "./pwa.ts";
 import { avatar, botao, dataHora, esc, hora as horaDaFala, iconeAgente } from "./lib/render.ts";
-import { COPIADO_MS, mostrarCopia, ROTULO_COPIADO, type RelogioDoCopiar } from "./lib/copiar.ts";
+import { COPIADO_MS, copiarTexto, mostrarCopia, ROTULO_COPIADO, type RelogioDoCopiar } from "./lib/copiar.ts";
 import { avisoDeEstado } from "./lib/aviso-estado.ts";
 import { abrirAjustesDoMicrofone, botaoAjustesDoMicrofone, CODIGO_DITADO_MICROFONE, podeAbrirAjustesDoMicrofone } from "./lib/microfone-do-sistema.ts";
 import { aplicarTema, lerTema, type EscolhaTema } from "./lib/tema.ts";
@@ -1945,7 +1945,7 @@ const telaOnboarding = criarTelaOnboarding({
 let moduloOnboarding: typeof import("./react/onboarding/regiao.tsx") | null = null;
 let carregandoOnboarding = false;
 const executarNoOnboarding = (acao: string, dados: DadosDaAcao = {}): void => { void telaOnboarding.acoes[acao]?.(dados); };
-const copiarNoOnboarding = (texto: string): Promise<boolean> => navigator.clipboard.writeText(texto).then(() => true, () => false);
+const copiarNoOnboarding = copiarTexto;
 /** Os cliques do cartão de IA no onboarding: os mesmos do `data-act="ia-…"` de Provedores de IA, sem a delegação. */
 const cartaoIaNoOnboarding: AcoesDoCartaoIa = {
   agir: (act, ia, extra = {}) => {
@@ -6474,7 +6474,7 @@ function acaoDoBot(a: BotGerido, acao: AcaoGestao): void {
     }, true, depoisDeTirarDaLista(a, "Excluídos")); return;
   }
   if (acao === "copiar") {
-    void navigator.clipboard.writeText(a.conversaId).then(() => pedirGestao("ID copiado", `<p>ID da conversa copiado para a área de transferência.</p><input aria-label="ID da conversa" readonly value="${esc(a.conversaId)}" />`, "Concluir", async () => {})).catch(() => pedirGestao("ID da conversa", `<p>Selecione e copie o ID abaixo.</p><input aria-label="ID da conversa" readonly value="${esc(a.conversaId)}" />`, "Concluir", async () => {})); return;
+    void copiarTexto(a.conversaId).then((ok) => pedirGestao(ok ? "ID copiado" : "ID da conversa", ok ? `<p>ID da conversa copiado para a área de transferência.</p><input aria-label="ID da conversa" readonly value="${esc(a.conversaId)}" />` : `<p>Selecione e copie o ID abaixo.</p><input aria-label="ID da conversa" readonly value="${esc(a.conversaId)}" />`, "Concluir", async () => {})); return;
   }
   if (acao === "ocultar" && !a.oculto) {
     pedirGestao("Ocultar da barra lateral?", "<p>O bot e suas rotinas continuam funcionando. Para trazê-lo de volta, abra Configurações › Agentes › Ocultos.</p>", "Ocultar", async () => {
@@ -7605,25 +7605,6 @@ function acaoDoMenuDaFala(fala: Mensagem, acao: string, ancora: HTMLElement): vo
   });
 }
 
-/** Copiar com a área de transferência; sem ela (http, permissão), a textarea oculta com `execCommand`. */
-async function copiarTexto(texto: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(texto);
-    return true;
-  } catch {
-    const ta = document.createElement("textarea");
-    ta.value = texto;
-    ta.setAttribute("readonly", "");
-    Object.assign(ta.style, { position: "fixed", opacity: "0", left: "-9999px" });
-    document.body.append(ta);
-    ta.select();
-    let ok = false;
-    try { ok = document.execCommand("copy"); } catch { ok = false; }
-    ta.remove();
-    return ok;
-  }
-}
-
 /**
  * ADA-2 F5 (ADR-156 §3): "Criar tarefa disto" — a rota de sempre (`quadro.criar_tarefa`), sem agente nem status (Backlog,
  * ninguém começa). O aviso traz Abrir (a tarefa no Quadro) e Desfazer (`quadro.desfazer` com o lote da criação). Dois
@@ -8178,7 +8159,7 @@ const iasDoMac = criarIasDoMac({
     dispatch({ tipo: "hidratar-inventario", inventario: await api!.inventario(true) });
     dispatch({ tipo: "invalidar", quais: ["ias", "executor"] });
   },
-  copiar: (texto) => navigator.clipboard.writeText(texto),
+  copiar: async (texto) => { if (!(await copiarTexto(texto))) throw new Error("nao_copiou"); },
   agendar: (fn, ms) => { window.setTimeout(fn, ms); },
   // NOD-209: no onboarding, trocar de conta tira o veredito da conta antiga; a nova é testada antes do Continuar.
   aoComecarTroca: (ia) => { if (telaOnboarding.cobre()) telaOnboarding.comecarTroca(ia); },
@@ -8915,7 +8896,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     try {
       const celulas: unknown = JSON.parse(el.dataset.tabela ?? "[]");
       const linhas = Array.isArray(celulas) ? celulas.map((l) => (Array.isArray(l) ? l.map(String) : [])) : [];
-      await navigator.clipboard.writeText(tabelaComo(formato, linhas));
+      if (!(await copiarTexto(tabelaComo(formato, linhas)))) throw new Error("nao_copiou");
       el.textContent = "Copiada";
     } catch {
       el.textContent = "Não copiou";
@@ -9090,7 +9071,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   },
   // NOD-8: "✓ Copiado" por 2 s (web/lib/copiar.ts).
   "copiar-texto": async (el) => {
-    const ok = await navigator.clipboard.writeText(el.dataset.texto ?? "").then(() => true, () => false);
+    const ok = await copiarTexto(el.dataset.texto ?? "");
     mostrarCopia(el, ok, relogioDoCopiar);
   },
   // NOD-45: o Copiar do card do bloco de código (texto-formatado.ts cardDoCodigo). Lê o textContent do <code> do mesmo
@@ -9107,7 +9088,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
       el.classList.toggle("copiado", copiado);
     };
     try {
-      await navigator.clipboard.writeText(el.closest(".md-codigo")?.querySelector("code")?.textContent ?? "");
+      if (!(await copiarTexto(el.closest(".md-codigo")?.querySelector("code")?.textContent ?? ""))) throw new Error("nao_copiou");
       mostrar(ROTULO_COPIADO, "Código copiado", true);
     } catch {
       mostrar("Não copiou", "Não copiou o código");
@@ -9492,7 +9473,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   "copiar-link-ajuste": (el) => {
     const id = el.dataset.ajuste ?? "";
     if (!ajustePorId(id)) return;
-    void navigator.clipboard?.writeText(linkDoAjuste(location.href, id)).then(() => anunciar("Link copiado"), () => undefined);
+    void copiarTexto(linkDoAjuste(location.href, id)).then((ok) => { if (ok) anunciar("Link copiado"); });
   },
   "abrir-bots": () => celular.voltarAoInicio(),
   "abrir-recentes": () => abrirRecentes(document.querySelector<HTMLElement>("#cabecalho .voltar-bots")),
@@ -9665,8 +9646,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
       anunciar("Caminho copiado");
     };
     const manual = (): void => pedirGestao("Caminho da pasta", `<p>Selecione e copie o caminho abaixo.</p><input aria-label="Caminho da pasta" readonly value="${esc(caminho)}" />`, "Concluir", async () => {});
-    if (!navigator.clipboard) { manual(); return; }
-    void navigator.clipboard.writeText(caminho).then(copiado, manual);
+    void copiarTexto(caminho).then((ok) => { if (ok) copiado(); else manual(); });
   },
   // Sem rotinas carregadas, o dispatch já relê (invalidacoesDaTela): basta voltar ao carregando.
   "perfil-tentar-rotinas": () => { dispatch({ tipo: "rotinas-tentando" }); dispatch({ tipo: "invalidar", quais: ["rotinas"] }); },

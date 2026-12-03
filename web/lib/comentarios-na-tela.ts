@@ -9,6 +9,8 @@ import { corpoDaTranscricao, dialogoDaTranscricao, type DadosDaTranscricao } fro
 import { chipsDoCampo, linhaDoTempo, type PassoAoVivo } from "../telas/linha-do-tempo.ts";
 import type { AgenteDoQuadro } from "../telas/quadro-real.ts";
 import { PRAZO_DO_ENVIO_MS, comPrazo } from "./com-prazo.ts";
+import { copiarTexto } from "./copiar.ts";
+import type { DocParaCopiar } from "./copiar-por-selecao.ts";
 
 /**
  * O estado dos comentários da tarefa aberta (NOD-417), fora do quadro-na-tela.ts para ele não crescer: lê ao abrir a
@@ -254,9 +256,10 @@ export function criarComentariosNaTela(o: {
         const id = d["id"] ?? "";
         const url = new URL(doc.location.href);
         url.hash = `com-${id}`;
-        void doc.defaultView?.navigator.clipboard?.writeText(url.toString()).catch(() => {});
         const b = doc.querySelector<HTMLElement>(`#com-${CSS.escape(id)} [data-act="com-link"]`);
-        if (b) { b.textContent = "Copiado"; setTimeout(() => { b.textContent = "Copiar link"; }, 1500); }
+        void copiarTexto(url.toString(), { clipboard: doc.defaultView?.navigator.clipboard, documento: doc as unknown as DocParaCopiar }).then((ok) => {
+          if (b) { b.textContent = ok ? "Copiado" : "Não copiou"; setTimeout(() => { b.textContent = "Copiar link"; }, 1500); }
+        });
         return true;
       }
       if (act === "run-abrir") { const k = d["turno"] ?? ""; if (ui.abertos.has(k)) ui.abertos.delete(k); else { ui.abertos.add(k); o.carregarPassos?.(k); } o.redesenhar(); return true; }
