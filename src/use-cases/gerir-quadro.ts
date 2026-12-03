@@ -283,17 +283,17 @@ async function decidirGerirQuadro(deps: Deps, input: EntradaGerirQuadro, modo: M
   if (ops.some((o) => o.tipo === "responder" && !o.pela_fala) && !(falou && limpo)) {
     return recusa("entrada_invalida", falou
       ? "responder é a resposta da pessoa: sem pela_fala, só num turno limpo, e este leu algo de fora (o quadro, o Linear, uma página). Se a pessoa respondeu nesta conversa (citando a tarefa ou não, quando a tarefa está na conversa recente), mande o mesmo passo com pela_fala: true; se não der para saber qual tarefa, pergunte a ela qual, com as opções (pedir_a_pessoa)"
-      : "Este turno não tem fala dela (nem na conversa, nem na tela da tarefa): responder é a resposta da pessoa. Pergunte a ela na tarefa (mudar_tarefa só com a pergunta); quando ela responder, na conversa ou na tela da tarefa, você faz");
+      : "responder é a resposta da pessoa: só num turno em que ela falou com você (na conversa ou escrevendo na tarefa), e este não tem fala dela. Pergunte a ela na tarefa (mudar_tarefa só com a pergunta); quando ela responder, na conversa ou na tela da tarefa, você faz");
   }
   // As colunas são da pessoa (ADR-140): o bot só mexe nelas a pedido dela, na conversa — não no turno de uma tarefa,
   // rotina ou pedido de colega (revisão do PR #615, o mesmo corte do Desfazer de lote alheio).
   const COLUNA = new Set(["criar_coluna", "renomear_coluna", "mover_coluna", "remover_coluna", "substituir_colunas", "definir_passagem", "travar_coluna"]);
   // 0161: o catálogo de labels também (o nome de uma label entra no turno das tarefas, como o de uma coluna).
   if (ops.some((o) => o.tipo === "criar_label" || o.tipo === "editar_label" || o.tipo === "remover_label") && !falou) {
-    return recusa("entrada_invalida", "Este turno não tem fala dela (nem na conversa, nem na tela da tarefa): as labels do quadro só mudam a pedido dela. Para marcar a tarefa, use uma das labels que já existem");
+    return recusa("entrada_invalida", "as labels do quadro só mudam a pedido da pessoa, num turno em que ela falou com você (na conversa ou escrevendo na tarefa), e este não tem fala dela. Para marcar a tarefa, use uma das labels que já existem");
   }
   if (ops.some((o) => COLUNA.has(o.tipo)) && !falou) {
-    return recusa("entrada_invalida", "Este turno não tem fala dela (nem na conversa, nem na tela da tarefa): as colunas só mudam a pedido dela. Não peça que ela mande uma frase pronta: diga o que sugere e faça quando ela pedir");
+    return recusa("entrada_invalida", "as colunas só mudam a pedido da pessoa, num turno em que ela falou com você (na conversa ou escrevendo na tarefa), e este não tem fala dela. Não peça que ela mande uma frase pronta: diga o que sugere e faça quando ela pedir");
   }
   // NOD-418: Repetir, Cancelar e recado são da pessoa: o bot só repassa o pedido dela, na conversa, como o responder —
   // turno dela, de primeira mão e limpo. Uma página lida no turno podia mandar repetir (gastar) ou cancelar o trabalho;
@@ -311,7 +311,7 @@ async function decidirGerirQuadro(deps: Deps, input: EntradaGerirQuadro, modo: M
     return recusa("entrada_invalida", "recado é pedido da pessoa e entra no trabalho como a fala dela: só num turno em que ela falou com você e nada de fora entrou (nem o quadro, nem uma página). Diga a ela, em uma frase, que o recado pode ir direto na tarefa, pelo comentário na tela do quadro");
   }
   if (trabalhoOp && !(falou && limpo) && !trabalhoPelaFala) {
-    return recusa("entrada_invalida", `Este turno não tem fala dela (nem na conversa, nem na tela da tarefa): ${trabalhoOp.tipo} é pedido dela. Não peça que ela mande uma frase pronta: diga o que sugere e faça quando ela pedir`);
+    return recusa("entrada_invalida", `${trabalhoOp.tipo} é pedido da pessoa: só num turno em que ela falou com você (na conversa ou escrevendo na tarefa), e este não tem fala dela. Não peça que ela mande uma frase pronta: diga o que sugere e faça quando ela pedir`);
   }
   // NOD-516: o contexto da conversa (as tarefas citadas nas falas recentes dela e deste bot) só vale sem conteúdo de fora
   // além do próprio quadro dela: depois de ler uma página, um e-mail ou o quadro de outra pessoa, só a fala que cita vale.
