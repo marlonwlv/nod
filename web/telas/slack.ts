@@ -96,9 +96,10 @@ function resumoDeQuem(vista: VistaSlackDto, nome: string): string {
 function statusDoApp(vista: VistaSlackDto): string {
   const e = vista.app?.estado;
   if (e === "conectado") return '<span class="slk-status slk-ok">Funcionando</span>';
+  // F1, Regra E2: esperar não tem cor; Regra E1: erro é o "!" vermelho de 14 com texto em tinta.
   if (e === "pendente_admin") return '<span class="slk-status slk-espera">Esperando o admin</span>';
   if (e === "aguardando_instalacao" || e === "criando") return '<span class="slk-status slk-espera">Falta instalar</span>';
-  if (e === "erro" || e === "negado") return '<span class="slk-status slk-falha">Não conectou</span>';
+  if (e === "erro" || e === "negado") return `<span class="slk-status slk-falha">${ICONE_ERRO}Não conectou</span>`;
   return "";
 }
 
@@ -265,8 +266,9 @@ function quandoPediu(em: number | null): string {
  */
 function linhaDoSlack(c: ConfigSlackDto, t: TelaSlack | null, bot: BotDaSecao): string {
   const nome = esc(bot.nome);
-  const linha = (titulo: string, sub: string, direita: string) =>
-    `<div class="gv-linha slk-linha-canal"><span class="slk-ico">${LOGO_SLACK}</span><span class="gv-linha-txt"><b>${titulo}</b>${sub ? `<small>${sub}</small>` : ""}</span>${direita ? `<span class="slk-linha-acoes">${direita}</span>` : ""}</div>`;
+  // `abaixo`: duas ações não cabem ao lado do texto nos 360 px do painel; descem para uma linha própria, alinhadas ao texto.
+  const linha = (titulo: string, sub: string, direita: string, abaixo = false) =>
+    `<div class="gv-linha slk-linha-canal${abaixo ? " slk-linha-2" : ""}"><span class="slk-ico">${LOGO_SLACK}</span><span class="gv-linha-txt"><b>${titulo}</b>${sub ? `<small>${sub}</small>` : ""}</span>${direita ? `<span class="slk-linha-acoes">${direita}</span>` : ""}</div>`;
   const abrir = (rotulo: string, principal = true) => `<button type="button" class="bt slk-abrir${principal ? ` ${PRIMARIO}` : " slk-ghost"}" data-act="slack-janela-abrir" ${dados(bot)} aria-haspopup="dialog">${esc(rotulo)}</button>`;
   const erro = (texto: string) => `<span class="slk-sub-erro">${ICONE_ERRO}${esc(texto)}</span>`;
   // D2: no servidor local o Slack não alcança o nod; a frase diz o que fazer, sem botão.
@@ -294,7 +296,7 @@ function linhaDoSlack(c: ConfigSlackDto, t: TelaSlack | null, bot: BotDaSecao): 
     case "pendente_admin":
       return linha("Esperando o admin do Slack", esc(quandoPediu(app.pedidoAdminEm)), botao("slack-pedido-admin", "Reenviar pedido", bot, { classe: "slk-ghost", ocupado: pedindo, trava }));
     case "aguardando_instalacao":
-      return linha("Falta instalar no Slack", "O app está pronto", botao("slack-pedido-admin", "Pedi ao admin", bot, { classe: "slk-ghost", ocupado: pedindo, trava }) + botao("slack-levar", "Instalar no Slack", bot, { classe: PRIMARIO, ocupado: levando, trava }));
+      return linha("Falta instalar no Slack", "O app está pronto", botao("slack-pedido-admin", "Pedi ao admin", bot, { classe: "slk-ghost", ocupado: pedindo, trava }) + botao("slack-levar", "Instalar no Slack", bot, { classe: PRIMARIO, ocupado: levando, trava }), true);
     case "criando":
       return vista.criandoPreso
         ? linha(`${nome} ainda não está no Slack`, erro("A criação do app parou no meio"), botao("slack-levar", "Tentar de novo", bot, { classe: PRIMARIO, ocupado: levando, trava }))
