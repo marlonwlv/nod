@@ -46,11 +46,12 @@ describe("anexos na web (ADR-046)", () => {
     expect(html).toContain("2 KB");
   });
 
-  it("card de arquivo (NOD-327): CSV abre prévia; txt, md e json só com Baixar; nome hostil sai escapado", () => {
+  it("card de arquivo (NOD-327): CSV e (XUM-40) markdown abrem prévia; txt e json só com Baixar; nome hostil sai escapado", () => {
     const csv = renderCardArquivo({ id: "c", nome: "vendas.csv", mime: "text/csv", tamanho: 10 }, "/u/c");
     expect(csv).toContain('data-act="previa-arquivo"');
     expect(csv).toContain('class="arq-ic arq-planilha"');
-    for (const [nome, mime] of [["n.txt", "text/plain"], ["n.md", "text/markdown"], ["n.json", "application/json"]] as const) {
+    expect(renderCardArquivo({ id: "m", nome: "n.md", mime: "text/markdown", tamanho: 10 }, "/u/m")).toContain('data-act="previa-arquivo"');
+    for (const [nome, mime] of [["n.txt", "text/plain"], ["n.json", "application/json"]] as const) {
       const html = renderCardArquivo({ id: "x", nome, mime, tamanho: 10 }, "/u/x");
       expect(html).not.toContain("data-act=");
       expect(html).toContain('class="msg-arquivo-abrir sem-previa"');

@@ -13,18 +13,17 @@ import { ALERTA_USO, maiorUso, pctUsado, proximaDaFila, quandoNaTela } from "./u
  * IA, Configurações, Agentes, Enviar feedback, Ajuda e, por último, Sair. Os interruptores (Modo dev, experimentos), os
  * avisos, as máquinas, o onboarding e o banco moram em Configurações. A faixa do topo só existe quando algo precisa da
  * pessoa — a IA desconectada, um conector fora do ar ou o uso do plano (ADR-029: escrito) — e é uma linha discreta.
- * Spec do item 2 (2026-11-12): sai o bloco "quem está logado" (o nome já está no rodapé); a ordem vira Provedores de IA ›,
- * Agentes, Suporte ›, Configurações (⌘,), divisória e Sair, com dois submenus que abrem à direita.
+ * Spec do item 2 (2026-11-12): sai o bloco "quem está logado" (o nome já está no rodapé); a ordem vira Provedores de IA,
+ * Agentes, Suporte ›, Configurações (⌘,), divisória e Sair. XUM-27 (pedido do Marlon, 02/12): Provedores de IA deixa de
+ * ter submenu (as contas e "Gerenciar provedores" eram um clique a mais) e abre direto os Ajustes em IA; só o Suporte
+ * abre à direita.
  */
 export type DadosMenuConta = {
   faixa: { texto: string; botao: string } | null;
   conexao: string;
   /** NOD-367: o aviso das máquinas (o Este Mac sem disco ou ocupado, o computador do bot trabalhando), que abre Máquinas. */
   maquina?: { texto: string; tom: "atencao" | "neutro" | "ok" } | null;
-  /**
-   * Spec "Menu da conta" (item 2, 2026-11-12): o submenu Provedores de IA — uma linha por conta logada e o maior uso da
-   * conta em uso (a meta do item). Ausente = sem dado de contas (o submenu só tem "Gerenciar provedores").
-   */
+  /** O maior uso da conta em uso (a meta "N% usado" de Provedores de IA). Ausente = sem dado de contas (sem meta). */
   provedores?: ProvedoresDoMenu | null;
   /** As teclas mostradas na meta (do lugar do teclado, web/lib/atalhos.ts); ausente = as do Mac. */
   teclas?: { ajustes: string; atalhos: string };
@@ -106,29 +105,19 @@ export function faixaDoUso(contas: readonly ContaIa[], agora: number): AvisoDoUs
 }
 
 
-/** Uma linha informativa do submenu Provedores de IA: "{IA} · {apelido}" / "{janela} · renova {quando}" e "N% usado". */
-export type LinhaDoProvedor = { titulo: string; detalhe: string; pct: number | null };
-export type ProvedoresDoMenu = { pct: number | null; linhas: LinhaDoProvedor[] };
+export type ProvedoresDoMenu = { pct: number | null };
 
 /**
- * O que o menu mostra das contas de IA: uma linha por conta logada (alguma máquina pronta), na ordem da fila, e o maior uso
- * entre as contas em uso de cada IA (a meta "N% usado" do item; null = nenhuma leitura, a meta some). O detalhe diz a
- * janela de maior uso e quando renova; sem leitura, fica vazio (mostra o que existir).
+ * O que o menu mostra das contas de IA: o maior uso entre as contas em uso de cada IA logada (alguma máquina pronta), a
+ * meta "N% usado" do item; null = nenhuma leitura, a meta some. XUM-27: as linhas por conta saíram com o submenu; o uso de
+ * cada conta, com a janela e quando renova, está nos Ajustes › IA (contas-lista.ts), o destino do item.
  */
 export function provedoresDoMenu(contas: readonly ContaIa[], agora: number): ProvedoresDoMenu {
-  const logadas = contas.filter((c) => c.maquinas.some((v) => v.estado === "pronta")).sort((a, b) => a.posicao - b.posicao);
-  const linhas = logadas.map((c): LinhaDoProvedor => {
-    const q = c.cota;
-    const maior = maiorUso(q);
-    if (!q || maior === null) return { titulo: `${PROVEDOR[c.ia].nome} · ${c.apelido}`, detalhe: "", pct: null };
-    const daJanela = q.cincoHoras && q.cincoHoras.utilizacao === maior ? { nome: "5 h", j: q.cincoHoras } : { nome: "Semana", j: q.semana! };
-    const renova = daJanela.j.renovaEm !== null ? ` · renova ${quandoNaTela(daJanela.j.renovaEm, agora)}` : "";
-    return { titulo: `${PROVEDOR[c.ia].nome} · ${c.apelido}`, detalhe: `${daJanela.nome}${renova}`, pct: pctUsado(maior) };
-  });
+  const logadas = contas.filter((c) => c.maquinas.some((v) => v.estado === "pronta"));
   const usos = [...new Set(logadas.map((c) => c.ia))]
     .map((ia) => maiorUso(contaEmUso(contas, agora, { ia })?.cota))
     .filter((u): u is number => u !== null);
-  return { pct: usos.length ? pctUsado(Math.max(...usos)) : null, linhas };
+  return { pct: usos.length ? pctUsado(Math.max(...usos)) : null };
 }
 
 /** O id de cada item do menu principal, na ordem da tela. `inicio`/`equipe` = o espaço provisório no lugar de Sair. */
@@ -162,8 +151,8 @@ export const ICONES_MENU_CONTA = {
 };
 
 /**
- * O HTML do menu da conta. `folha` = o celular (a folha de baixo, NOD-379): sem submenus nem teclas — Provedores de IA abre
- * a seção direto e o Suporte vira Ajuda e Enviar feedback soltos, como antes.
+ * O HTML do menu da conta. Provedores de IA abre a seção IA direto (XUM-27), no computador e no celular. `folha` = o
+ * celular (a folha de baixo, NOD-379): sem submenus nem teclas — o Suporte vira Ajuda e Enviar feedback soltos.
  */
 export function htmlMenuConta(d: DadosMenuConta, folha = false): string {
   const I = ICONES_MENU_CONTA;
@@ -177,7 +166,7 @@ export function htmlMenuConta(d: DadosMenuConta, folha = false): string {
   const pct = d.provedores?.pct ?? null;
   const usado = pct !== null ? `${pct}% usado` : "";
   const html: Record<ItemMenuConta, string> = {
-    provedores: folha ? item('data-secao="conexao"', I.velocimetro, "Provedores de IA", usado || d.conexao) : comSub("provedores", I.velocimetro, "Provedores de IA", usado),
+    provedores: item('data-secao="conexao"', I.velocimetro, "Provedores de IA", folha ? usado || d.conexao : usado),
     agentes: item('data-secao="agentes"', I.pessoas, "Agentes"),
     suporte: folha ? item('data-secao="ajuda"', I.ajuda, "Ajuda") + item('data-secao="feedback"', I.envelope, "Enviar feedback") : comSub("suporte", I.livro, "Suporte"),
     configuracoes: item('data-secao="geral"', I.engrenagem, "Configurações", folha ? "" : teclas.ajustes),
@@ -190,10 +179,8 @@ export function htmlMenuConta(d: DadosMenuConta, folha = false): string {
   const corpo = ids.map((id, i) => (i > 0 && ["sair", "inicio"].includes(id) ? "<hr>" : "") + html[id]).join("");
   const menu = `<div role="menu" aria-label="Conta" class="mc-menu" tabindex="-1">${corpo}</div>`;
   if (folha) return `${faixa}${maquina}${menu}`;
-  const linhas = (d.provedores?.linhas ?? []).map((l) => `<div role="menuitem" aria-disabled="true" class="mc-info"><span class="mc-info-txt"><span class="mc-info-titulo">${esc(l.titulo)}</span>${l.detalhe ? `<span class="mc-info-detalhe">${esc(l.detalhe)}</span>` : ""}</span>${l.pct !== null ? `<span class="mc-meta">${l.pct}% usado</span>` : ""}</div>`).join("<hr>");
-  const subProvedores = `<div role="menu" aria-label="Provedores de IA" class="mc-sub" id="mc-sub-provedores" data-sub-de="provedores" tabindex="-1" hidden>${linhas}${linhas ? "<hr>" : ""}${item('data-secao="conexao"', I.velocimetro, "Gerenciar provedores")}</div>`;
   const subSuporte = `<div role="menu" aria-label="Suporte" class="mc-sub" id="mc-sub-suporte" data-sub-de="suporte" tabindex="-1" hidden>${item('data-secao="ajuda"', I.ajuda, "Ajuda")}${item('data-acao="atalhos"', I.teclado, "Atalhos de teclado", teclas.atalhos)}${item('data-secao="feedback"', I.envelope, "Enviar feedback")}${item('data-acao="sobre"', I.info, "Sobre o nod")}</div>`;
-  return `${faixa}${maquina}${menu}${subProvedores}${subSuporte}`;
+  return `${faixa}${maquina}${menu}${subSuporte}`;
 }
 
 /** Onde está o foco no menu, para a tecla decidir o próximo passo (sem DOM). `indice` -1 = nenhum item focado. */

@@ -168,3 +168,15 @@ it("2026-10-09: config.toml quebrado é 'config_invalida' (ausente), não 'falta
   cfg.env.TESTE_NOD_CONFIG_QUEBRADA = "1";
   expect(await criarCodexCliDriver(lig).create(cfg).then((i) => i.sondar())).toMatchObject({ estado: "ausente", causa: "config_invalida" });
 });
+
+it("XUM-35: fallback exec entrega a fala antes da ferramenta e não repete o final", async () => {
+  const instance = await criarCodexCliDriver(lig).create(cfg);
+  const falas: string[] = [];
+  const resultado = await instance.adapter(planoHarness({ texto: "relatorio" })).rodarTurno({
+    sinal: async () => {}, delta: () => {}, falaIntermediaria: (texto) => falas.push(texto),
+    evento: (e) => { if (e.tipo === "tool_use" && e.nome === "mcp__nod__consultar") expect(falas).toEqual(["Vou consultar as tasks."]); },
+  });
+  expect(falas).toHaveLength(3);
+  expect(falas[2]).toBe("Anotado.");
+  expect(resultado.texto).toBe("");
+});

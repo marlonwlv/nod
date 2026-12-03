@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alvoPeloContexto, contextoDaConversa, falaAutorizaTarefa, falaNoSingular, JANELA_DO_CONTEXTO, type FalaDaConversa } from "../../../src/domain/contexto-da-conversa.ts";
+import { alvoPelaResposta, alvoPeloContexto, contextoDaConversa, falaAutorizaTarefa, falaNoSingular, JANELA_DO_CONTEXTO, tarefasDaMensagem, type FalaDaConversa } from "../../../src/domain/contexto-da-conversa.ts";
 import { escolherFala, type Fala } from "../../../src/domain/fala-da-pessoa.ts";
 import { descricaoJuntada, motivoDaJuncao } from "../../../src/domain/juntar-tarefas.ts";
 
@@ -130,5 +130,64 @@ describe("juntar tarefas (NOD-516)", () => {
     expect(d.length).toBeLessThanOrEqual(200);
     expect(d.startsWith("Começo")).toBe(true);
     expect(d.endsWith("…")).toBe(true);
+  });
+});
+
+/** XUM-24: "Aprovado" em resposta (o "Responder" da barra) a uma mensagem que cita a tarefa move a tarefa daquela mensagem. */
+describe("alvo pela mensagem respondida (XUM-24)", () => {
+  const X16 = { id: "9938c0d8-64e1-43dd-94ad-26603da5611c", codigo: "XUM-16", linearId: null };
+  const X23 = { id: "87184c4a-1930-4fd3-9535-0027978ba013", codigo: "XUM-23", linearId: null };
+  const X15 = { id: "x15", codigo: "XUM-15", linearId: null };
+  const TS = [X16, X23, X15];
+  const COD = new Map(TS.map((t) => [t.id, t.codigo]));
+  const responde = (texto: string, citada: string, criadoEm = T0 + 100): Fala => ({ ...fala(texto, criadoEm), respondeA: { mensagemId: "m1", texto: citada } });
+  const DO_VIDEO = `Gravei o vídeo de antes e depois da [XUM-16](nod-tarefa:q:${X16.id}) e ele está no card.`;
+
+  it("tarefasDaMensagem acha pelo código e pelo link nod-tarefa (o link sozinho também vale)", () => {
+    expect(tarefasDaMensagem(DO_VIDEO, TS)).toEqual([X16.id]);
+    expect(tarefasDaMensagem(`veja [aqui](nod-tarefa:q:${X23.id})`, TS)).toEqual([X23.id]);
+    expect(tarefasDaMensagem("nada de tarefa", TS)).toEqual([]);
+  });
+
+  it("(a) reply \"Aprovado\" à mensagem da XUM-16, com a XUM-23 citada depois na conversa → XUM-16 vale e a XUM-23 não", () => {
+    const f = responde("Aprovado", DO_VIDEO);
+    const conversa = [bot(DO_VIDEO, T0), bot("Criei o card [XUM-23](nod-tarefa:q:x23).", T0 + 50), pessoa("Aprovado", T0 + 100)];
+    const autoriza = (alvo: typeof X16) => falaAutorizaTarefa({ falas: [f], alvo, tarefas: TS, falasDaConversa: conversa });
+    expect(autoriza(X16)).toEqual({ ok: true, fala: f });
+    const r = autoriza(X23);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.erro).toContain("o alvo é XUM-16");
+    // Sem contexto (o turno leu uma página), a resposta ainda aponta a XUM-16: ela é a citação da própria pessoa.
+    expect(falaAutorizaTarefa({ falas: [f], alvo: X16, tarefas: TS, falasDaConversa: null })).toEqual({ ok: true, fala: f });
+  });
+
+  it("(b) reply a uma mensagem que cita duas → pergunta entre as duas (não as da conversa toda); \"as duas\" vale para elas", () => {
+    const citada = "Feitas: XUM-15 e XUM-16, as duas esperam o seu ok.";
+    const r = alvoPelaResposta(X16.id, responde("Aprovado", citada), TS, COD);
+    expect(r).toMatchObject({ ok: false, opcoes: ["XUM-16", "XUM-15"] });
+    if (r && !r.ok) expect(r.erro).toContain("pedir_a_pessoa");
+    expect(alvoPelaResposta(X23.id, responde("Aprovado", citada), TS, COD)).toMatchObject({ ok: false, opcoes: ["XUM-16", "XUM-15"] });
+    expect(alvoPelaResposta(X16.id, responde("aprovo as duas", citada), TS, COD)).toEqual({ ok: true });
+    expect(alvoPelaResposta(X15.id, responde("pode mover todas", citada), TS, COD)).toEqual({ ok: true });
+  });
+
+  it("sem resposta, ou resposta a mensagem sem tarefa → null (vale o contexto, como antes)", () => {
+    expect(alvoPelaResposta(X16.id, fala("Aprovado", T0), TS, COD)).toBeNull();
+    expect(alvoPelaResposta(X16.id, responde("Aprovado", "bom dia"), TS, COD)).toBeNull();
+  });
+
+  it("a fala que cita o código ganha da resposta; a resposta ganha da última citada na conversa", () => {
+    const f = responde("XUM-23 aprovado", DO_VIDEO);
+    expect(escolherFala({ falas: [f], citacoes: { codigo: "XUM-23", linearId: null }, perguntaEm: null, pelaResposta: (x) => alvoPelaResposta(X23.id, x, TS, COD) })).toEqual({ ok: true, fala: f });
+    const g = responde("Aprovado", DO_VIDEO);
+    const ctxDaXum23 = { ok: true } as const;
+    expect(escolherFala({ falas: [g], citacoes: { codigo: "XUM-23", linearId: null }, perguntaEm: null, peloContexto: ctxDaXum23, pelaResposta: (x) => alvoPelaResposta(X23.id, x, TS, COD) }).ok).toBe(false);
+  });
+
+  it("a resposta anterior à pergunta do card, ou já usada, não vale", () => {
+    const f = responde("Aprovado", DO_VIDEO, T0 + 100);
+    const pr = (x: Fala) => alvoPelaResposta(X16.id, x, TS, COD);
+    expect(escolherFala({ falas: [f], citacoes: { codigo: "XUM-16", linearId: null }, perguntaEm: T0 + 200, pelaResposta: pr }).ok).toBe(false);
+    expect(escolherFala({ falas: [f], citacoes: { codigo: "XUM-16", linearId: null }, perguntaEm: null, usadas: new Set([f.id]), pelaResposta: pr }).ok).toBe(false);
   });
 });

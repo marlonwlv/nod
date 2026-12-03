@@ -68,12 +68,11 @@
 .timeline .message.fala-viva.indicador > nod-mascote { display: block; width: 28px; height: 28px; margin: 0; flex: none; animation: indicador-personagem 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
 .timeline .message.fala-viva.indicador .bubble-wrap { flex: 1; min-width: 0; max-width: none; }
 .timeline .message.fala-viva.indicador.saindo { animation: indicador-sai 140ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-/* O lugar do rótulo fica do começo ao fim do turno (`data-no-lugar`): a entrada dele espera o personagem (220 ms) e roda
-   uma vez. O rótulo dentro é refeito a cada etapa e sobe 4 px em 180 ms, sem atraso (como o Grok Bot). */
+/* O rótulo entra uma vez com o turno; trocar de etapa mantém o nó e a opacidade. */
 .timeline .indicador-rotulo-lugar { display: inline-flex; animation: indicador-rotulo 180ms cubic-bezier(0.22, 1, 0.36, 1) 220ms both; }
 /* O rótulo herda `.fala-viva-estado` (web/interface.css: o degradê na cor do bot, o texto transparente, 500): aqui volta ao
    cinza do chat, sem degradê, e só o `.brilho` recorta o texto. */
-.timeline .indicador-rotulo { display: inline-block; overflow: visible; font-size: 14px; line-height: 22px; font-weight: 425; color: var(--chat-tinta-3); background-image: none; -webkit-text-fill-color: currentColor; animation: indicador-rotulo 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.timeline .indicador-rotulo { display: inline-block; overflow: visible; font-size: 14px; line-height: 22px; font-weight: 425; color: var(--chat-tinta-3); background-image: none; -webkit-text-fill-color: currentColor; }
 .timeline .indicador-rotulo.brilho {
   color: transparent; -webkit-text-fill-color: transparent;
   /* O brilho do Grok Bot (sand-shimmer-text): 40% da tinta → a tinta inteira → 40%; o de antes (56% → 68%) quase não se via. */
@@ -81,7 +80,7 @@
   background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
-  animation: indicador-rotulo 180ms cubic-bezier(0.22, 1, 0.36, 1) both, indicador-brilho 2200ms steps(60) infinite;
+  animation: indicador-brilho 2200ms steps(60) infinite;
 }
 @keyframes indicador-entra { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
 @keyframes indicador-sai { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.92); } }
@@ -93,10 +92,9 @@
   .timeline .indicador-rotulo.brilho { animation: none; background: none; color: var(--chat-tinta-3); -webkit-text-fill-color: currentColor; }
 }
 
-/* A resposta entra inteira, num balão só, subindo 12 px em 240 ms (depois da saída do indicador e ~100 ms vazios). */
+/* XUM-35: a fala completa fica visível no primeiro quadro, sem espera nem fade. */
 .timeline .message.fala-chegou { margin-top: 16px; }
-.timeline .bubble.balao-chega { animation: balao-chega 240ms cubic-bezier(0.23, 1, 0.32, 1) 240ms both; }
-@keyframes balao-chega { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+.timeline .bubble.balao-chega { animation: balao-sobe 180ms ease-out both; }
 /* A fala que acabou de chegar (`animarChegada`, main.ts), da pessoa ou a resposta do bot: como o Grok Bot (data-enter=new),
    sobe 12 px em 240 ms, só movimento, sem fade e sem espera — o indicador sai no mesmo quadro e não sobra quadro vazio. */
 .timeline .bubble.chegou { animation: balao-sobe 240ms cubic-bezier(0.23, 1, 0.32, 1) both; }
@@ -124,6 +122,16 @@
 /* Agrupamento: 4 px dentro do grupo, 16 px entre remetentes ou depois de um cartão; o canto do lado do remetente vira 6. */
 .timeline .message[data-grupo] { margin-top: 4px; }
 .timeline .message[data-group-start] { margin-top: 16px; }
+/* 02/12/2026 (pedido do Marlon: o cartão de login do navegador colado no cartão de baixo): a fala que é um cartão (o pedido
+   do navegador, a pergunta, a ajuda do computador) não entra no agrupamento dos balões e ficava com 0 px, a 4 px do balão
+   de cima. O cartão quebra o grupo: o respiro de uma fala. */
+.timeline .message.pergunta { margin-top: 16px; }
+/* A linha da proposta que venceu sem resposta ("Guardar a chave do Orgo · expirou sem resposta…", no fim da conversa)
+   subia 4 px (a margem do .cp-linha é a de quem vem logo abaixo de um balão) e encostava no cartão de cima. No fim da
+   conversa ela vem depois de qualquer coisa: o respiro de uma fala, e quem vem depois traz o seu. */
+.timeline .bloco > .cp-linha.cp-expirado[data-proposta] { margin: 16px 0 0 var(--cp-recuo); }
+/* A linha do navegador do bot ("Navegador do Nod · no seu Mac · Ver") logo depois: o mesmo respiro (tinha 8 px). */
+.timeline .nv-linha { margin: 16px 0 8px; }
 .timeline .message.bot[data-grupo="primeiro"] .bubble { border-radius: 18px 18px 18px 6px; }
 .timeline .message.bot[data-grupo="meio"] .bubble { border-radius: 6px 18px 18px 6px; }
 .timeline .message.bot[data-grupo="ultimo"] .bubble { border-radius: 6px 18px 18px 18px; }
@@ -598,10 +606,15 @@
 .tela-tarefas .tf-cab { display: flex; align-items: center; gap: 16px; }
 .tela-tarefas .tf-cab h1 { flex: none; margin: 0; font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
 .tela-tarefas .tf-espaco { flex: 1 1 0; }
-.tela-tarefas .tf-vista { display: flex; padding: 2px; border-radius: 8px; background: var(--chat-preenchido); }
-.tela-tarefas .tf-vista-op { padding: 4px 12px; border-radius: 6px; font-size: 13px; line-height: 18px; color: var(--chat-tinta-2); white-space: nowrap; }
-.tela-tarefas .tf-vista-op[aria-pressed="true"] { background: var(--chat-superficie); box-shadow: 0 0 0 0.5px var(--chat-aba-contorno); color: var(--chat-tinta); font-weight: 500; }
-.tela-tarefas .tf-vista-op:not([aria-pressed="true"]):hover { color: var(--chat-tinta); }
+/* XUM (02/12/2026): a vista é o switch "Agrupar por bot" do design system (.lc-switch, web/configuracoes.css); desligado
+   é a Por estado, o padrão. Revisão do Gil: o rótulo (corpo 2, tinta 2) é o <label> do switch e o nomeia
+   (aria-labelledby); o conjunto fica à direita, depois do espaço, a 12 px do "+ Nova tarefa". */
+.tela-tarefas .tf-vista { flex: none; display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink-2); white-space: nowrap; cursor: pointer; user-select: none; }
+.tela-tarefas .tf-vista + .tf-nova { margin-left: -4px; }
+/* O reset dos botões da tela (background: none) apagava o trilho do switch desligado: o switch volta a ser o do DS. */
+.tela-tarefas .tf-vista .lc-switch { background: var(--line-strong); border-radius: var(--raio-10); }
+.tela-tarefas .tf-vista .lc-switch[aria-checked="true"] { background: var(--action); }
+.tela-tarefas .tf-vista .lc-switch:focus-visible { border-radius: var(--raio-10); outline-offset: 3px; }
 .tela-tarefas .tf-nova { flex: none; padding: 8px 14px; border-radius: 999px; background: var(--chat-tinta); color: var(--chat-superficie); font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap; }
 .tela-tarefas .tf-nova:hover { background: color-mix(in srgb, var(--chat-tinta) 85%, transparent); }
 .tela-tarefas .tf-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 12px; }
@@ -614,8 +627,11 @@
 .tela-tarefas .tf-rotulo { margin: 0; padding: 22px 12px 10px; font-size: 11px; line-height: 14px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; color: var(--chat-tinta-2); }
 .tela-tarefas .tf-grupo:first-child .tf-rotulo { padding-top: 8px; }
 .tela-tarefas .tf-ic { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; }
-/* min-width, não width (2026-11-18): "há menos de 1 min" não cabia em 60 px e vazava da borda do cartão e da linha. */
+/* min-width, não width (2026-11-18): na linha do bot o tempo é "desde 9:14" ou "sem resposta há 26h" e não cabe em 60 px. */
 .tela-tarefas .tf-tempo { flex: none; min-width: 60px; font-size: 12px; line-height: 16px; color: var(--chat-tinta-2); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* XUM-25 (print do Marlon, 2026-12-02): na linha da tarefa o tempo é curto ("agora", "7 min", "22 d", "13:05") e a coluna
+   tem largura fixa. Com min-width, um texto mais largo empurrava o bot e a origem para a esquerda e a linha desalinhava. */
+.tela-tarefas :is(.tf-tarefa, .tf-tarefa-bot) .tf-tempo { width: 60px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Por bot: o cartão do grupo e a linha de cada bot. */
 .tela-tarefas .tf-cartao { display: flex; flex-direction: column; padding: 4px 0; border-radius: 14px; background: var(--chat-superficie); box-shadow: 0 0 0 0.5px var(--chat-aba-contorno); }
 .tela-tarefas .tf-bot + .tf-bot { border-top: 0.5px solid var(--chat-spinner-trilho); }
@@ -673,9 +689,11 @@
 @media (max-width: 760px) {
   .tela-tarefas { padding: 20px 16px 24px; }
   .tela-tarefas .tf-cab { gap: 12px; }
+  .tela-tarefas .tf-vista + .tf-nova { margin-left: 0; }
   .tela-tarefas .tf-contas, .tela-tarefas .tf-origem { display: none; }
-  .tela-tarefas .tf-nome { width: auto; max-width: 30%; }
-  .tela-tarefas .tf-quem { width: auto; max-width: 30%; }
+  /* XUM-25: largura fixa também no celular; com width: auto, o nome do bot de cada linha mudava o x das outras colunas. */
+  .tela-tarefas .tf-nome { width: 72px; }
+  .tela-tarefas .tf-quem { width: 88px; }
   .tela-tarefas .tf-tarefas-do-bot { padding-left: 24px; }
   .tela-tarefas .tf-tarefa-bot .tf-t-titulo { width: auto; flex: 1 1 0; min-width: 0; }
   .tela-tarefas .tf-tarefa-bot .tf-t-passo { display: none; }
