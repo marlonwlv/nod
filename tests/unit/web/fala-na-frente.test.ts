@@ -54,3 +54,13 @@ describe("NOD-376: o chip da fala na tela da frente", () => {
     expect(htmlDe(naFrente(trabalho()), "m1")).not.toContain("fila-chip");
   });
 });
+
+it("XUM-35: duas falas completas aparecem na tarefa ainda rodando, sem entrar em outra tarefa", () => {
+  const t = trabalho();
+  const mensagens = [fala("pronta-1", "Primeira pronta."), fala("pronta-2", "Segunda pronta.")].map((m) => ({ ...m, turnoId: "tv", autoria: { ...m.autoria, autor_tipo: "agente" as const, autor_id: "x" }, fimDoTurno: false }));
+  const e = reduzir(naFrente(t), { tipo: "hidratar-trabalho", detalhe: { trabalho: t, mensagens }, agora: AGORA });
+  expect(htmlDe(e, "pronta-1")).toContain("Primeira pronta.");
+  expect(htmlDe(e, "pronta-2")).toContain("Segunda pronta.");
+  expect(e.trabalhoDetalhe.f1?.trabalho.estado).toBe("rodando");
+  expect(blocosDoHistoricoDaTask(e, "outra").map((b) => b.html).join("")).not.toContain("Primeira pronta.");
+});

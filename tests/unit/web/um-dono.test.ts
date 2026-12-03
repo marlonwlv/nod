@@ -136,7 +136,7 @@ describe("Tarefas com uma linha por bot (quadro 05, Paper 5a)", () => {
 
   // ADR-187 §8 (lote B, passo 5, 2026-11-18; Paper 5a): a tela Tarefas por bot ganhou cartões por grupo, o rótulo
   // "Precisa de você · 1 bot", a linha com ícone, mascote, nome, título, contas e tempo, e o resumo do topo saiu.
-  const porBot = (e: Estado): string => renderTelaTarefas(e, { tipo: "trabalhos" });
+  const porBot = (e: Estado): string => renderTelaTarefas(e, { tipo: "trabalhos", porBot: true });
 
   it("os grupos Precisa de você, Trabalhando e Esperando, com os bots contados no rótulo, e os livres numa linha", () => {
     const html = porBot(base());
@@ -146,7 +146,7 @@ describe("Tarefas com uma linha por bot (quadro 05, Paper 5a)", () => {
     expect(html).toContain('<p class="tf-livres">Livres: Nod, Eng 1</p>');
     // Uma linha por bot, não por tarefa.
     expect(html.match(/class="tf-linha-bot"/g)).toHaveLength(3);
-    expect(html).toContain('data-act="vista-tarefas" data-id="por-bot" aria-pressed="true">Por bot');
+    expect(html).toContain('role="switch" aria-checked="true" aria-labelledby="tf-vista-rotulo" data-act="vista-tarefas" data-id="por-estado"');
     expect(html).not.toContain("bot trabalhando ·");
   });
 

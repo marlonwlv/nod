@@ -1,0 +1,120 @@
+{
+  "antes": {
+    "sha": "578516eb1",
+    "cenarios": [
+      {
+        "cenario": "duas-falas",
+        "mesmoRotulo": false,
+        "mesmoIndicador": true,
+        "indicadoresNoFim": 0,
+        "baloesNoFim": 2,
+        "amostras": 40,
+        "maiorDeslocamentoEntreQuadrosPx": 44
+      },
+      {
+        "cenario": "ferramenta-sem-fala",
+        "mesmoRotulo": false,
+        "mesmoIndicador": true,
+        "indicadoresNoFim": 1,
+        "baloesNoFim": 0,
+        "amostras": 0,
+        "maiorDeslocamentoEntreQuadrosPx": 0
+      },
+      {
+        "cenario": "parada",
+        "mesmoRotulo": false,
+        "mesmoIndicador": true,
+        "indicadoresNoFim": 0,
+        "baloesNoFim": 2,
+        "amostras": 41,
+        "maiorDeslocamentoEntreQuadrosPx": 100
+      },
+      {
+        "cenario": "rajada",
+        "mesmoRotulo": false,
+        "mesmoIndicador": true,
+        "indicadoresNoFim": 0,
+        "baloesNoFim": 2,
+        "amostras": 19,
+        "maiorDeslocamentoEntreQuadrosPx": 44
+      },
+      {
+        "cenario": "rolagem",
+        "mesmoRotulo": false,
+        "mesmoIndicador": true,
+        "indicadoresNoFim": 0,
+        "baloesNoFim": 22,
+        "amostras": 35,
+        "maiorDeslocamentoEntreQuadrosPx": 44
+      },
+      {
+        "cenario": "reduced-motion",
+        "mesmoRotulo": false,
+        "mesmoIndicador": true,
+        "indicadoresNoFim": 0,
+        "baloesNoFim": 2,
+        "amostras": 41,
+        "maiorDeslocamentoEntreQuadrosPx": 44
+      }
+    ]
+  },
+  "depois": {
+    "sha": "fd5c2f2b8",
+    "cenarios": [
+      {
+        "cenario": "duas-falas",
+        "mesmoRotulo": true,
+        "mesmoIndicador": true,
+        "indicadoresNoFim": 0,
+        "baloesNoFim": 2,
+        "amostras": 44,
+        "maiorDeslocamentoEntreQuadrosPx": 14.92
+      },
+      {
+        "cenario": "ferramenta-sem-fala",
+        "mesmoRotulo": true,
+        "mesmoIndicador": true,
+        "indicadoresNoFim": 0,
+        "baloesNoFim": 0,
+        "amostras": 0,
+        "maiorDeslocamentoEntreQuadrosPx": 0
+      },
+      {
+        "cenario": "parada",
+        "mesmoRotulo": true,
+        "mesmoIndicador": true,
+        "indicadoresNoFim": 0,
+        "baloesNoFim": 2,
+        "amostras": 40,
+        "maiorDeslocamentoEntreQuadrosPx": 14.92
+      },
+      {
+        "cenario": "rajada",
+        "mesmoRotulo": true,
+        "mesmoIndicador": true,
+        "indicadoresNoFim": 0,
+        "baloesNoFim": 2,
+        "amostras": 20,
+        "maiorDeslocamentoEntreQuadrosPx": 21.38
+      },
+      {
+        "cenario": "rolagem",
+        "mesmoRotulo": true,
+        "mesmoIndicador": true,
+        "indicadoresNoFim": 0,
+        "baloesNoFim": 22,
+        "amostras": 35,
+        "maiorDeslocamentoEntreQuadrosPx": 6.57
+      },
+      {
+        "cenario": "reduced-motion",
+        "mesmoRotulo": true,
+        "mesmoIndicador": true,
+        "indicadoresNoFim": 0,
+        "baloesNoFim": 2,
+        "amostras": 38,
+        "maiorDeslocamentoEntreQuadrosPx": 44
+      }
+    ]
+  }
+}

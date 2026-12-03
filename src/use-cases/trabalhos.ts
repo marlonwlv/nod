@@ -23,7 +23,7 @@ import { pastaDoBot } from "../domain/nativas.ts";
 import { nomeDaMaquina, semContatoDesde as semContatoDaMaquina } from "../domain/presenca-da-maquina.ts";
 import { ehFrente, pedidoDoDono, tituloDoLote } from "../domain/frente.ts";
 import { atividadeDaTarefa, atividadeNoObjetivo, divergenciaDaAtividade } from "../domain/atividade-da-tarefa.ts";
-import { estadoDoTrabalho, linhaCurta, linhaDaFala, pastaDoTrabalho, textoTrabalhoAberto, tituloDoTrabalho, tituloOuNada, trabalhoAberto, trabalhoFinal } from "../domain/trabalho.ts";
+import { estadoDoTrabalho, linhaCurta, linhaDaFala, nomeDoTrabalho, pastaDoTrabalho, textoTrabalhoAberto, tituloOuNada, trabalhoAberto, trabalhoFinal } from "../domain/trabalho.ts";
 import type { ExtrasTrabalho, NovoTrabalho } from "../repositories/trabalhos.repo.ts";
 import { autoriaAgente, autoriaPessoa, evento } from "./autoria-evento.ts";
 import { colegaComCota } from "./cota-do-colega.ts";
@@ -63,7 +63,8 @@ export function eventoTrabalhoMudou(deps: DepsTrabalho, t: Pick<Trabalho, "id" |
  * 2026-10-08 (revisão do épico, S13): toda origem ganha a sua — rotina e rede também. `pasta: null` = a pasta do bot.
  */
 export async function criarTrabalho(deps: DepsTrabalho, n: Omit<NovoTrabalho, "titulo"> & { titulo: string }): Promise<{ trabalho: Trabalho; events: RuntimeEvent[] }> {
-  const titulo = tituloDoTrabalho(n.titulo);
+  // revisto em 2026-12-02 (nomes das tarefas): o nome passa pela regra curta (`nomeDoTrabalho`), não só pela primeira linha.
+  const titulo = nomeDoTrabalho(n.titulo);
   const id = n.id ?? randomUUID();
   let pasta = n.pasta;
   if (pasta === undefined) {
@@ -439,6 +440,18 @@ function maquinasDaPessoa(deps: Pick<Deps, "escopo">, servico: ServicoDasMaquina
 export const PASSOS_DA_TAREFA = 200;
 
 /**
+ * XUM-19 (2026-12-02): as falas da tarefa com os anexos, pelo mesmo critério da leitura da conversa (enviar-mensagem.ts):
+ * os da pessoa e os das falas de texto do bot (a mídia do `anexar_midia`, ADR-126, e a captura do turno). Sem isso a fala
+ * que só levava a mídia chegava à tela da tarefa vazia — um balão em branco no lugar do vídeo.
+ */
+async function comAnexos(deps: Deps, mensagens: Mensagem[]): Promise<Mensagem[]> {
+  const ids = mensagens.filter((m) => m.autoria.autor_tipo === "pessoa" || m.kind === "texto").map((m) => m.id);
+  if (!ids.length) return mensagens;
+  const anexos = await deps.repos.anexos.daConversa(ids);
+  return anexos.size === 0 ? mensagens : mensagens.map((m) => (anexos.has(m.id) ? { ...m, anexos: anexos.get(m.id) } : m));
+}
+
+/**
  * GET trabalhos/:id (a tela da task): o trabalho e as mensagens dele — as falas dos turnos dele (inclui as do meio) e
  * as falas da pessoa que abriram um turno dele (`mensagem_origem_id`).
  */
@@ -450,7 +463,7 @@ export const detalharTrabalho: CasoDeUso<{ trabalhoId: string }, TrabalhoDetalhe
   const usoDoMac = servico ? (deps.services.trabalhosVivos?.memoria(deps.escopo.pessoaId) ? (await deps.repos.preferencias.buscar()).usoDoMac ?? USO_DO_MAC_PADRAO : "livre") : "livre";
   const onde = servico ? (await maquinaDosTrabalhos(deps, servico, usoDoMac)).ondeRoda : undefined;
   const [dto] = await trabalhosParaDto(deps, [t], onde);
-  const mensagens: Mensagem[] = await deps.repos.mensagens.doTrabalho(t.id);
+  const mensagens = await comAnexos(deps, await deps.repos.mensagens.doTrabalho(t.id));
   const turnos = await deps.repos.turnos.doTrabalho(t.id);
   // NOD-376: o estado de cada fala da pessoa ainda sem resposta ("na fila" → "entregue" → some), do que o servidor sabe.
   const falasNaFila = situacaoDasFalasNaFrente(turnos, mensagens);

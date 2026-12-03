@@ -4,6 +4,7 @@
  */
 
 import type { AutorLote } from "./quadro.ts";
+import type { AnexoDaTarefa } from "./anexo.ts";
 
 /**
  * NOD-417 (definido em 2026-11-02): um comentário numa tarefa. `deFora`: escrito por um bot (ADR-062): quem o recebe recebe
@@ -29,6 +30,8 @@ export type ComentarioDto = ComentarioTarefa & {
   pergunta?: boolean;
   /** 2026-11-10 (0169): o "manda agora" (steer) virou recado: chegou ao agente? null = o comentário não mandou recado. */
   recibo?: ReciboDoComentario | null;
+  /** XUM-40: os arquivos que o bot entregou com este comentário (na ordem em que entraram). */
+  anexos?: AnexoDaTarefa[];
 };
 
 /**

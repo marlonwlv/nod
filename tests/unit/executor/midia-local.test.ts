@@ -154,6 +154,31 @@ describe("anexar_midia na máquina (NOD-323)", () => {
 
 // Revisão do #507 (M1): um diretório do meio trocado por symlink na hora do open (e destrocado logo depois) faria o fd
 // aberto ser de fora da pasta; o realpath de novo não vê, o lstat do caminho contra o fd vê.
+describe("XUM-40: o relatório em markdown e o id na resposta", () => {
+  it("README.md em UTF-8 sobe como text/markdown; .md binário, .txt e markdown acima de 2 MiB não sobem com bytes", async () => {
+    writeFileSync(join(pasta, "task-1", "README.md"), "# Evidência\n\n- ação: café ☕\n");
+    writeFileSync(join(pasta, "task-1", "falso.md"), Buffer.from([0x23, 0x00, 0xff, 0xfe]));
+    writeFileSync(join(pasta, "task-1", "notas.txt"), "texto puro");
+    writeFileSync(join(pasta, "task-1", "grande.md"), "a".repeat(LIMITE_POR_FAMILIA.markdown + 1));
+    const { cliente, enviados } = clienteFalso();
+    const r = await anexarMidias(["README.md", "falso.md", "notas.txt", "grande.md"], { cliente, pastaDoBot: "Faustino/task-1", home });
+    expect(r.anexados.map((a) => [a.nome, a.tipo])).toEqual([["README.md", "text/markdown"], ["grande.md", "text/markdown"]]);
+    expect(r.recusados.map((x) => [x.caminho, x.motivo])).toEqual([["falso.md", "tipo_nao_suportado"], ["notas.txt", "tipo_nao_suportado"]]);
+    expect(enviados[0]!.cabecalho).toMatchObject({ nome: "README.md", mime: "text/markdown" });
+    expect(enviados[0]!.corpo.byteLength).toBeGreaterThan(0);
+    // Acima do limite da família: só o cartão (sem bytes), como o vídeo grande.
+    expect(enviados[1]!.corpo.byteLength).toBe(0);
+    expect(enviados[1]!.cabecalho.tamanhoReal).toBe(LIMITE_POR_FAMILIA.markdown + 1);
+  });
+
+  it("a resposta ao modelo traz o id de cada arquivo (o que gerir_quadro comentar {anexos} prende ao card)", async () => {
+    writeFileSync(join(pasta, "task-1", "print.png"), png(8, 8));
+    const { cliente } = clienteFalso();
+    const r = await anexarMidias(["print.png"], { cliente, pastaDoBot: "Faustino/task-1", home });
+    expect(JSON.parse(respostaAnexar(r).texto)).toEqual({ anexados: [{ nome: "print.png", tipo: "image/png", id: "id-1" }], recusados: [] });
+  });
+});
+
 describe("troca de diretório na janela do open (M1)", () => {
   it("abre fora por um instante e volta: recusa, sem enviar", async () => {
     const fora = mkdtempSync(join(tmpdir(), "nod-fora-"));
@@ -247,7 +272,7 @@ describe("proxy despacha anexar_midia pelo nome (NOD-323)", () => {
       ["anexar_midia", false],
     ]);
     const r = await rpc(proxy, 3, "tools/call", { name: "anexar_midia", arguments: { caminhos: ["g.png"] } });
-    expect(JSON.parse(r.result.content[0]!.text)).toEqual({ anexados: [{ nome: "g.png", tipo: "image/png" }], recusados: [] });
+    expect(JSON.parse(r.result.content[0]!.text)).toEqual({ anexados: [{ nome: "g.png", tipo: "image/png", id: "id-1" }], recusados: [] });
     expect(r.result.isError).toBeUndefined();
     expect(enviados).toHaveLength(1);
     expect(ferramentas).toEqual([]);

@@ -207,3 +207,17 @@ comando do próprio trabalho (testes, build, QA). Para a CI, o deploy ou o proce
 na hora, e o fim do comando abre uma retomada na mesma sessão. O prompt do terminal deixou de citar a CI entre os comandos
 demorados que se rodam em segundo plano.
 
+
+## Emenda 2026-12-02 — mensagens completas durante o trabalho (XUM-35)
+
+A pessoa pediu mensagens sucessivas completas, visíveis enquanto o bot ainda trabalha. Revê a espera por outra
+fala/ferramenta e a exclusão de frases curtas em `fala-por-bloco`, inclusive o contrato de resposta única do chat #24.
+Cada `texto_bloco` público é entregue imediatamente pelo sink intermediário existente, tanto no Claude quanto no
+Codex app-server e no fallback exec. Não são tokens parciais: thinking/reasoning e saída de subagentes ficam fora.
+Não há timer que reparta o resultado nem ferramenta que o modelo precise chamar para falar.
+
+O turno segue ativo independentemente da quantidade de falas. O classificador retira os eventos já falados da entrega,
+inclusive o final, e o assentamento prende ações à última fala quando a entrega fica vazia. Sala e bastidores preservam
+seus destinos. O transporte existente confirma a sequência por turno, persiste o cursor na credencial e grava mensagens
+com IDs próprios; SSE invalida a conversa e REST recompõe o histórico, inclusive após reconexão. Falas já gravadas não
+são removidas por erro ou cancelamento. Nenhuma migração, ação ou rota nova.
