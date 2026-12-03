@@ -5,6 +5,7 @@ import { autoriaPessoa } from "../../src/use-cases/autoria-evento.ts";
 import { mensagemParaTrabalho } from "../../src/use-cases/coordenar-trabalhos.ts";
 import { pedirAPessoa } from "../../src/use-cases/pedir-a-pessoa.ts";
 import { fecharComResposta, retomarComResposta } from "../../src/use-cases/responder-decisao.ts";
+import { emitirPlanoTurno } from "../../src/use-cases/emitir-plano-turno.ts";
 import { gerirQuadro } from "../../src/use-cases/gerir-quadro.ts";
 import { abrirTurno, aplicarLoteQuadro } from "../../src/use-cases/quadro.ts";
 import type { Tx } from "../../src/shared/types.ts";
@@ -127,6 +128,19 @@ describeIntegracao("quadro aceita pedido feito na tarefa", () => {
       const r = await m.gerir(turno!.id, [a, b].map((x) => ({ tipo: "mudar_tarefa", tarefa: x.codigo, status: "feito", pela_fala: true })));
       expect(r.data, JSON.stringify(r.data)).toMatchObject({ ok: true });
       for (const x of [a, b]) expect((await m.tarefa(x.id)).status).toBe("feito");
+    });
+  });
+
+  it("o prompt do turno da tarefa diz que a fala é dela (não recado de outro bot); a etapa do quadro, não", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const e = await m.etapa(await m.criar("Aprovar"));
+      const prompt = async (turnoId: string) => (await emitirPlanoTurno(m.d, { turnoId, machineId: crypto.randomUUID(), executor: "local", harnesses: { "claude-cli": { estado: "pronto", versao: "teste", em: Date.now() } } } as never)).data.promptSistema;
+      const daEtapa = await prompt(e.turnoId);
+      expect(daEtapa).toContain("Modo de pedido de colega:");
+      expect(daEtapa).not.toContain("Fala da pessoa na tarefa:");
+      const t = await m.falaNaTarefa(e.trabalhoId, "aprovar xum 1,2 e 3, pode mover para Feito");
+      expect(await prompt(t)).toContain("Fala da pessoa na tarefa: a entrada desta vez é o que");
     });
   });
 

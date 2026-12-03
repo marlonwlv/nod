@@ -145,6 +145,16 @@ function instrucaoDoModo(modo: Exclude<ModoTurno, "delegacao">, pede: boolean, c
  * revisto em 2026-09-30 (ADR-063): abaixo do limite da corrente quem recebe também pede a um colega (`pede`); a
  * resposta final só volta a quem pediu depois que os pedidos dele voltarem (aguardando_colega).
  */
+/**
+ * 2026-12-03 (quadro aceita pedido feito na tarefa): no app real, o Xumbrega leu "aprovar xum 1,2 e 3" escrito pelo Marlon
+ * na tela da tarefa e respondeu "este pedido chegou marcado como vindo de outro bot; recado de bot não vale como aprovação".
+ * O servidor confere a fala (falasDaPessoaNoTurno): só entra quando a mensagem que abriu o turno é texto da própria dona.
+ */
+export function linhaFalaNaTarefa(pessoaNome: string | null | undefined): string {
+  const pessoa = pessoaNome?.trim() || "a pessoa";
+  return `Fala da pessoa na tarefa: a entrada desta vez é o que ${pessoa} escreveu na tela desta tarefa (ou a resposta dela à sua pergunta), não um recado de outro bot. Vale como pedido de ${pessoa}, como na conversa: faça no próprio turno o que ela pediu (no quadro, com pela_fala true); nunca peça que ela repita numa frase pronta ou na conversa principal. Se o quadro recusar, diga o bloqueio de verdade.`;
+}
+
 export function instrucaoDelegacao(d: { pessoaNome: string; remetenteNome: string } | null | undefined, pede = false): string {
   const pessoa = d?.pessoaNome ?? "a pessoa";
   const remetente = d?.remetenteNome ?? "outro bot";
@@ -322,6 +332,12 @@ export type EntradaPromptSistema = {
   /** ADR-115 (2026-10-18): o revisor do Automático ligado (`NOD_REVISOR`); só muda o texto do Automático. */
   revisor?: boolean;
   /**
+   * 2026-12-03 (quadro aceita pedido feito na tarefa): o turno da tarefa (modo delegação, pela procuração da dona) foi
+   * aberto pela fala da própria pessoa na tela da tarefa (ou pela resposta dela à sua pergunta). Entra a
+   * LINHA_FALA_NA_TAREFA depois da do pedido de colega. Ausente = a entrada é do quadro ou de outro bot.
+   */
+  falaDaPessoaNaTarefa?: boolean;
+  /**
    * NOD-346 (ADR-126): o "Sobre mim" da pessoa, só quando o bot é dela (quem chama confere). Entra na parte estável,
    * numa linha só, depois do que o bot faz. Ausente ou vazio = sem a linha.
    */
@@ -446,7 +462,8 @@ export function partesDoPromptSistema(entrada: EntradaPromptSistema): { estavel:
   if (entrada.manualDoNod) linhas.push(entrada.manualDoNod);
   const pede = entrada.ferramentas.some((f) => f.nome === "pedir_a_bot");
   // A linha da delegação traz o nome de quem pediu: vai para a parte volátil. Os outros modos são poucos valores fixos.
-  if (entrada.modo === "delegacao") volatil.push(instrucaoDelegacao(entrada.delegacao, pede));
+  // 2026-12-03: o modo de pedido de colega fazia o bot tratar a fala dela na tela da tarefa como "recado de outro bot".
+  if (entrada.modo === "delegacao") volatil.push(instrucaoDelegacao(entrada.delegacao, pede), ...(entrada.falaDaPessoaNaTarefa ? [linhaFalaNaTarefa(entrada.pessoaNome)] : []));
   else if (entrada.modo === "conversa" && entrada.reconfiguracao) linhas.push(INSTRUCAO_RECONFIGURACAO);
   else linhas.push(instrucaoDoModo(entrada.modo, pede, entrada.ferramentas.some((f) => f.nome === "criar_bots")));
   const modoAprovacao = entrada.agente.modoAprovacao ?? "manual";
@@ -715,7 +732,7 @@ const PREFIXOS_DAS_SECOES: readonly (readonly [SecaoDoPrompt, readonly string[]]
   // definido em 2026-10-04 (ADR-072): "Fala:", "Ligação:", "Primeira ligação:", "Colegas no nod" e "Apps conectados" são
   // do prompt de voz (prompt-ligacao.ts); o de texto nunca começa linha assim.
   ["identidade", ["Você é ", "Responda sempre em", "Formatação:", "Tom:", "Calibração:", "O que você faz:", `${PREFIXO_SOBRE_A_PESSOA} (`, "Fala:"]],
-  ["modo", [...Object.values(INSTRUCAO_MODO).map((t) => t.slice(0, 40)), "Modo de pedido de colega:", "Aprovações:", "Ligação:", "Conduta:", "Primeira ligação:"]],
+  ["modo", [...Object.values(INSTRUCAO_MODO).map((t) => t.slice(0, 40)), "Modo de pedido de colega:", "Fala da pessoa na tarefa:", "Aprovações:", "Ligação:", "Conduta:", "Primeira ligação:"]],
   ["computador", ["Seu computador está", "Você tem um computador", "Você tem um navegador", "Pastas do computador"]],
   ["colegas", ["Colaboração:", "Diretório de colegas", "Limite da corrente:", "Quem receber um pedido seu", "Colegas no nod"]],
   ["rotinas", ["Quando a pessoa pedir uma tarefa recorrente", "Se o pedido de rotina não diz quando", "Rotinas deste agente:", "Inventário de rotinas", "Pausar interrompe", "Pausar e reativar"]],

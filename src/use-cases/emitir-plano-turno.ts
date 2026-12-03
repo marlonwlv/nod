@@ -389,6 +389,10 @@ export const emitirPlanoTurno: CasoDeUso<EntradaEmitirPlano, PlanoTurno> = async
   const memoriaLonga = experimentos.memoriaLonga && modo !== "ligacao";
   // ADR-112: a chave "Modo WhatsApp" (0089) — só o prompt de texto; a ligação tem o próprio prompt, que não muda.
   const whatsapp = experimentos.whatsapp && modo !== "ligacao";
+  // 2026-12-03 (quadro aceita pedido feito na tarefa): o turno da tarefa roda no modo delegação (a procuração da dona);
+  // quando a fala dela na tela da tarefa (ou a resposta dela à pergunta) o abriu, o prompt diz que é pedido dela.
+  const falaDaPessoaNaTarefa = modo === "delegacao" && (turno.sobProcuracaoDe == null || turno.sobProcuracaoDe === deps.escopo.pessoaId)
+    && conversa?.tipo === "propria" && (await deps.repos.mensagens.falasDaPessoaNoTurno(turno.id, turno.conversaId)).length > 0;
   // ADR-113 (Parte 3b): a fala da pessoa que respondeu a outra leva "(respondendo a: «trecho»)" também no histórico.
   const cortes = cortarFalas(janela.map(textoParaOBot), memoriaLonga);
   const comAnexo = (m: (typeof janela)[number], i: number) => {
@@ -545,6 +549,7 @@ export const emitirPlanoTurno: CasoDeUso<EntradaEmitirPlano, PlanoTurno> = async
     // experimento e a flag da DONA), mesmo com o experimento dela desligado; o próprio quadro segue o dela.
     ...(experimentos.quadro || (await participaDeQuadroAberto(deps)) ? { quadro: true } : {}),
     ...(whatsapp ? { whatsapp: true } : {}),
+    ...(falaDaPessoaNaTarefa ? { falaDaPessoaNaTarefa: true } : {}),
     // ADA-13: o gerir_canvas só vai ao bot com o app Canvas e o acesso (o nível confere de novo no caso de uso).
     ...((await deps.repos.canvas.nivelDe(agente.id)) ? { canvas: true } : {}),
     ...(deps.services.revisor?.config.ligado ? { revisor: true } : {}),
