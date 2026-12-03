@@ -11,7 +11,7 @@ import type { AtividadeDto, ContagemDaAtividade } from "../../src/contracts/ativ
 import type { DecisoesDto } from "../../src/contracts/decisoes-do-bot.ts";
 import type { PaginaDaBiblioteca } from "../../src/contracts/biblioteca.ts";
 import type { PaginaDaBusca } from "../../src/contracts/busca.ts";
-import type { AnexoMeta } from "../../src/contracts/anexo.ts";
+import type { AnexoDaTarefa, AnexoMeta } from "../../src/contracts/anexo.ts";
 import type { CheckpointDaFala } from "../../src/contracts/checkpoint.ts";
 import type { ArtefatoDto } from "../../src/contracts/artefato.ts";
 import type { AcaoComputador, ComputadorDto, ResultadoComputador } from "../../src/contracts/computador.ts";
@@ -423,7 +423,9 @@ export function criarApi(escopo: Escopo) {
       post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/resposta`, { resposta, ...(avancar ? { avancar: true } : {}) }),
     /** NOD-417: os comentários da tarefa; o da pessoa aciona o responsável e @nome aciona outro bot. */
     comentariosDaTarefa: (agenteId: string, tarefaId: string) =>
-      get<{ comentarios: ComentarioDto[]; atividade?: AtividadeTarefa[]; criadaPor?: string | null; runs?: RunDaTarefa[] }>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/comentarios`),
+      get<{ comentarios: ComentarioDto[]; atividade?: AtividadeTarefa[]; criadaPor?: string | null; runs?: RunDaTarefa[]; entregas?: AnexoDaTarefa[] }>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/comentarios`),
+    /** XUM-40: os bytes de um arquivo entregue no card (a rota confere a tarefa a cada leitura; Range para o vídeo). */
+    urlEntrega: (agenteId: string, tarefaId: string, anexoId: string) => `${base}/agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/anexos/${encodeURIComponent(anexoId)}`,
     /** 2026-11-10: responder_a (a thread) e a escolha de cada chip. */
     comentarTarefa: (agenteId: string, tarefaId: string, texto: string, extra: { responderA?: string | null; acionar?: { agente: string; modo: ModoAcionar }[] } = {}) =>
       post<MutacaoQuadro & { comentario: ComentarioTarefa }>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/comentarios`, { texto, ...(extra.responderA ? { responder_a: extra.responderA } : {}), ...(extra.acionar?.length ? { acionar: extra.acionar } : {}) }),

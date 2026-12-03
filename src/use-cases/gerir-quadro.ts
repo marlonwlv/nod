@@ -500,6 +500,9 @@ async function decidirGerirQuadro(deps: Deps, input: EntradaGerirQuadro, modo: M
   }
   for (const s of r.data.seguemNaEtapa ?? []) partes.push(`${s.agenteNome} segue trabalhando na etapa de antes (não foi parado): termina o que faz, sem mudar mais o status. Diga isso à pessoa (para parar junto, o mover leva parar_anterior true).`);
   if (r.data.mandadosAgora) partes.push("O comentário entrou no turno em andamento do responsável (lê no próximo passo).");
+  // XUM-40: o que o comentário entregou no card (e o que não achou, com o caminho para corrigir).
+  if (r.data.entregas?.presos) partes.push(`${r.data.entregas.presos === 1 ? "1 arquivo ficou" : `${r.data.entregas.presos} arquivos ficaram`} nas Entregas do card, guardado${r.data.entregas.presos === 1 ? "" : "s"} pelo nod (toca e abre ali mesmo). Na resposta, diga que está no card; não mande link do GitHub para o arquivo.`);
+  if (r.data.entregas?.faltando.length) partes.push(`Não achei estes anexos no seu turno: ${r.data.entregas.faltando.join(", ")}. Anexe antes com anexar_midia (na sua pasta) e passe em anexos o id ou o nome que ele devolveu; para juntar ao mesmo comentário, editar não serve: comente de novo só com os anexos.`);
   if (r.data.comentario && "paiId" in r.data.comentario && r.data.comentario.paiId) partes.push(`Ficou na thread ${r.data.comentario.paiId} (para responder nela, responder_a com esse id).`);
   else if (r.data.comentario) partes.push(`Para responder a este comentário na mesma thread: responder_a "${r.data.comentario.id}".`);
   if (r.data.seguradas && r.data.comentario) partes.push("A corrente de bots chegou ao limite: o comentário ficou gravado e ninguém foi acionado.");

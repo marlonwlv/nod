@@ -119,6 +119,7 @@ export const RESUMO_DO_PASSO_MAX = 160;
  * Comentar (o comentar do NOD-417 com a thread e os chips). `responder_a`: o id de um comentário da tarefa (a resposta vai
  * para a raiz da thread dele). `acionar`: a escolha de cada chip, por id do agente (só da pessoa, pela tela).
  */
-export type OpComentar = { tipo: "comentar"; texto: string; tarefa?: string; responder_a?: string; acionar?: Readonly<Record<string, ModoAcionar>> };
+/** XUM-40: `anexos` = os arquivos que o bot anexou no turno (id do anexar_midia ou nome) e que o comentário entrega no card. */
+export type OpComentar = { tipo: "comentar"; texto: string; tarefa?: string; responder_a?: string; acionar?: Readonly<Record<string, ModoAcionar>>; anexos?: readonly string[] };
 /** O autor edita ou apaga o próprio comentário (sozinhos, sem Desfazer). `comentario` = o id. */
 export type OpComentario = { tipo: "editar_comentario"; tarefa: string; comentario: string; texto: string; /** 2026-11-10: cancela o run vivo que o comentário abriu e reaciona com o texto novo (como o Multica). */ refazer?: boolean } | { tipo: "apagar_comentario"; tarefa: string; comentario: string };

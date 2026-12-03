@@ -1,4 +1,4 @@
-import type { AnexoDaConversa, AnexoMeta, MimeAnexo, MimeMidia, OrigemAnexo } from "../contracts/anexo.ts";
+import type { AnexoDaConversa, AnexoDaTarefa, AnexoMeta, MimeAnexo, MimeMidia, OrigemAnexo } from "../contracts/anexo.ts";
 import type { ItemDaBiblioteca } from "../contracts/biblioteca.ts";
 import type { CursorBiblioteca } from "../domain/biblioteca.ts";
 import type { Conn, Escopo } from "../shared/types.ts";
@@ -10,6 +10,7 @@ interface Linha {
   tamanho: number;
   mensagem_id: string | null;
   conversa_id: string;
+  quadro_tarefa_id: string | null;
 }
 
 interface LinhaCompleta extends Linha {
@@ -23,12 +24,14 @@ interface LinhaCompleta extends Linha {
   maquina_nome: string | null;
 }
 
-const META = "id, nome, mime, tamanho, mensagem_id, conversa_id";
+const META = "id, nome, mime, tamanho, mensagem_id, conversa_id, quadro_tarefa_id";
+const UUID_ANEXO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** NOD-323: o que a conversa mostra de cada anexo (a mídia do bot traz medidas, máquina e o "sem bytes"). */
-const META_COMPLETA = `a.id, a.nome, a.mime, a.tamanho, a.mensagem_id, a.conversa_id, a.origem, a.turno_id, a.largura, a.altura,
+const META_COMPLETA = `a.id, a.nome, a.mime, a.tamanho, a.mensagem_id, a.conversa_id, a.quadro_tarefa_id, a.origem, a.turno_id, a.largura, a.altura,
   a.duracao_ms, a.sem_bytes, a.machine_id, m.nome as maquina_nome`;
 
-export type AnexoGuardado = AnexoMeta & { conversaId: string; mensagemId: string | null; origem?: OrigemAnexo; semBytes?: boolean };
+/** `quadroTarefaId` (XUM-40): o card em que o bot entregou o arquivo (a rota do card só serve o anexo do próprio card). */
+export type AnexoGuardado = AnexoMeta & { conversaId: string; mensagemId: string | null; quadroTarefaId?: string | null; origem?: OrigemAnexo; semBytes?: boolean };
 
 const paraAnexo = (l: Linha): AnexoGuardado => ({
   id: l.id,
@@ -37,6 +40,7 @@ const paraAnexo = (l: Linha): AnexoGuardado => ({
   tamanho: l.tamanho,
   conversaId: l.conversa_id,
   mensagemId: l.mensagem_id,
+  quadroTarefaId: l.quadro_tarefa_id,
 });
 
 const daConversa = (l: LinhaCompleta): AnexoDaConversa => ({
@@ -208,13 +212,14 @@ export function anexosRepo(conn: Conn, escopo: Escopo) {
     },
 
     /**
-     * O varredor (NOD-323): apaga a mídia do bot que ficou solta (turno que nunca assentou) há mais de `antesDe`. O turno
+     * O varredor (NOD-323): apaga a mídia do bot que ficou solta (turno que nunca assentou) há mais de `antesDe`; a que o bot
+     * entregou num card (XUM-40) não é lixo, mesmo sem fala. O turno
      * ainda vivo fica de fora (Codex no #507: o turno não tem relógio, ADR-067); o assentar que corre junto ganha pela
      * trava da linha — o delete reavalia `mensagem_id is null` depois do commit dele.
      */
     async apagarSoltosDoBot(antesDe: Date): Promise<number> {
       const linhas = await conn<{ id: string }[]>`
-        delete from anexos a where a.tenant_id = ${escopo.tenantId} and a.origem = 'bot' and a.mensagem_id is null and a.criado_em < ${antesDe}
+        delete from anexos a where a.tenant_id = ${escopo.tenantId} and a.origem = 'bot' and a.mensagem_id is null and a.quadro_tarefa_id is null and a.criado_em < ${antesDe}
           and not exists (select 1 from turnos t where t.tenant_id = a.tenant_id and t.id = a.turno_id and t.estado in ('pendente', 'despachando'))
         returning a.id`;
       return linhas.length;
@@ -247,6 +252,50 @@ export function anexosRepo(conn: Conn, escopo: Escopo) {
         saida.set(l.mensagem_id, [...(saida.get(l.mensagem_id) ?? []), meta(paraAnexo(l))]);
       }
       return saida;
+    },
+
+    /**
+     * XUM-40: prende ao card (e ao comentário que os entregou) os arquivos que o bot anexou NESTA conversa — a do turno que
+     * comenta — e que são da pessoa do escopo. Cada referência é o id que o `anexar_midia` devolveu ou o nome do arquivo (o
+     * mais novo com esse nome). Entregar de novo move para o comentário novo. Devolve os ids presos e o que não achou.
+     */
+    async entregarNaTarefa(p: { conversaId: string; tarefaId: string; comentarioId: string | null; refs: readonly string[] }): Promise<{ ids: string[]; faltando: string[] }> {
+      if (p.refs.length === 0) return { ids: [], faltando: [] };
+      const ehId = (r: string) => UUID_ANEXO.test(r);
+      const ids = p.refs.filter(ehId).map((r) => r.toLowerCase());
+      const nomes = p.refs.filter((r) => !ehId(r));
+      // Os candidatos, do mais novo ao mais antigo: o nome repetido (o bot regravou o vídeo) pega o último anexado.
+      const candidatos = await conn<{ id: string; nome: string }[]>`
+        select a.id, a.nome from anexos a
+        where a.tenant_id = ${escopo.tenantId} and a.owner_id = ${escopo.pessoaId} and a.conversa_id = ${p.conversaId} and a.origem = 'bot'
+          and (a.id = any(${ids}::uuid[]) or a.nome = any(${nomes}::text[]))
+        order by a.criado_em desc, a.id desc`;
+      const escolha = new Map<string, string>();
+      for (const r of p.refs) {
+        const c = ehId(r) ? candidatos.find((x) => x.id === r.toLowerCase()) : candidatos.find((x) => x.nome === r);
+        if (c) escolha.set(r, c.id);
+      }
+      const alvo = [...new Set(escolha.values())];
+      const presos = alvo.length === 0 ? [] : await conn<{ id: string }[]>`
+        update anexos set quadro_tarefa_id = ${p.tarefaId}, quadro_comentario_id = ${p.comentarioId}, entregue_em = clock_timestamp()
+        where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and id = any(${alvo}::uuid[])
+        returning id`;
+      const ok = new Set(presos.map((l) => l.id));
+      return { ids: alvo.filter((id) => ok.has(id)), faltando: p.refs.filter((r) => !ok.has(escolha.get(r) ?? "")) };
+    },
+
+    /** XUM-40: as Entregas do card, da mais nova à mais antiga, com o bot que entregou (pelo turno do upload). */
+    async daTarefa(tarefaId: string): Promise<AnexoDaTarefa[]> {
+      const linhas = await conn<(LinhaCompleta & { quadro_comentario_id: string | null; entregue_em: Date; autor_nome: string | null })[]>`
+        select ${conn.unsafe(META_COMPLETA)}, a.quadro_comentario_id, a.entregue_em, ag.nome as autor_nome
+        from anexos a
+        left join maquinas m on m.tenant_id = a.tenant_id and m.id = a.machine_id
+        left join turnos t on t.tenant_id = a.tenant_id and t.id = a.turno_id
+        left join agentes ag on ag.tenant_id = t.tenant_id and ag.id = t.agente_id
+        where a.tenant_id = ${escopo.tenantId} and a.quadro_tarefa_id = ${tarefaId}
+        order by a.entregue_em desc, a.criado_em desc, a.id desc
+        limit 200`;
+      return linhas.map((l) => ({ ...daConversa(l), comentarioId: l.quadro_comentario_id, entregueEm: l.entregue_em.getTime(), autorNome: l.autor_nome }));
     },
 
     async metas(ids: readonly string[]): Promise<AnexoMeta[]> {

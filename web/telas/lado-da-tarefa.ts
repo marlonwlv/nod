@@ -11,6 +11,8 @@ import { esc } from "../lib/escape.ts";
 import { duracao, entregasDe, gasto, tempoDoRun, tempoRelativo, trecho } from "./linha-do-tempo.ts";
 import type { AgenteDoQuadro } from "./quadro-real.ts";
 import { anel } from "./quadro.ts";
+import type { AnexoDaTarefa } from "../../src/contracts/anexo.ts";
+import { corpoDasEntregas } from "./entregas-da-tarefa.ts";
 
 const vivo = (r: RunDaTarefa): boolean => r.estado === "fila" || r.estado === "rodando";
 const quem = (r: RunDaTarefa, agente: AgenteDoQuadro): NonNullable<ReturnType<AgenteDoQuadro>> => agente(r.agenteId) ?? { avatar: anel((r.agenteNome ?? "?").slice(0, 1), r.agenteNome ?? "Bot", false), nome: r.agenteNome ?? "Bot" };
@@ -102,15 +104,14 @@ export function registroDeExecucao(o: { runs: readonly RunDaTarefa[]; agente: Ag
   return secao("Registro de execução", "reg", o.aberto, `${lista}${nota}${o.trabalho ? `<div class="ta-reg-trab">${o.trabalho}</div>` : ""}`, o.runs.length || null);
 }
 
-/** As Entregas: os links que os comentários do agente entregaram, os mais novos; "ver todos" abre o resto. */
-export function entregas(o: { comentarios: readonly ComentarioDto[]; todas: boolean; aberto: boolean }): string {
-  const lista = entregasDe(o.comentarios);
-  const vis = o.todas ? lista : lista.slice(0, 4);
-  const corpo = lista.length
-    ? `<ul class="ta-ents">${vis.map((e) => `<li><a class="qd-link" href="${esc(e.url)}" target="_blank" rel="noopener noreferrer" title="${esc(e.url)}">${esc(e.rotulo)}</a>${e.autor ? `<span class="ta-ent-de"> · ${esc(e.autor)}</span>` : ""}</li>`).join("")}</ul>` +
-      (lista.length > 4 ? `<button type="button" class="qd-link ta-lado-mais" data-act="entregas-todas" aria-expanded="${o.todas}">${o.todas ? "ver menos" : `ver todos (${lista.length})`}</button>` : "")
-    : `<p class="qd-lado-vazio">Nada entregue ainda.</p>`;
-  return secao("Entregas", "ent", o.aberto, corpo, lista.length || null);
+/**
+ * As Entregas: os arquivos que o bot entregou no card (guardados pelo nod: player, miniatura, prévia e download; XUM-40) e
+ * os links que os comentários do agente deixaram (o PR). Sem `arquivos`/`url`, só os links (como antes).
+ */
+export function entregas(o: { comentarios: readonly ComentarioDto[]; todas: boolean; aberto: boolean; arquivos?: readonly AnexoDaTarefa[]; url?: (id: string) => string; tarefaId?: string }): string {
+  const links = entregasDe(o.comentarios);
+  const { html, n } = corpoDasEntregas({ arquivos: o.url ? o.arquivos ?? [] : [], links, todas: o.todas, url: o.url ?? ((id) => id), tarefaId: o.tarefaId ?? "" });
+  return secao("Entregas", "ent", o.aberto, html, n || null);
 }
 
 /** Uma seção recolhível da lateral (o estado de cada uma fica na tela, por chave). */

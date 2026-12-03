@@ -16,6 +16,7 @@ import { quemFez, resolverTarefa, respostaFicaNaEspera } from "../domain/quadro.
 import { mudancasDeCampos } from "../domain/historico-tarefa.ts";
 import { abrirTurno, acharQuadro, aplicarLoteQuadro, agentesDaPessoa, avisarComVoce, avisoDoFreio, codigosAntigosDaqui, comMembros, falhaDoAchado, leitorDoLote, pedidoDaPessoa, type Comecou, eventoQuadro, experimentoLigado, montarQuadro, paraAgenteDoQuadro, pararTurno, type PedidoLote, type ResultadoLote } from "./quadro.ts";
 import { LIMITES_QUADRO, type ComentarioDto } from "../contracts/quadro.ts";
+import type { AnexoDaTarefa } from "../contracts/anexo.ts";
 import type { AtividadeTarefa } from "../contracts/quadro-pela-conversa.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
 import { ehNod } from "../domain/nod.ts";
@@ -107,6 +108,9 @@ export async function comentarTarefa(deps: Deps, p: PedidoLote, op: Comentar, ex
   const anteriores = raizId ? await coms.thread(raizId) : [];
   const comentario = await coms.inserir({ quadroId: q.id, tarefaId: tarefa.id, autor, texto: op.texto, deFora, paiId: raizId, turnoId: raizTurno?.id ?? null, ...(membro ? { pedidoPor: membro, autorNome: nomeDoMembro } : !p.porProcuracao && pedidoDaPessoa(p) ? { pedidoPor: deps.escopo.pessoaId } : {}) });
   const threadId = raizId ?? comentario.id;
+  // XUM-40: os arquivos que o bot anexou neste turno (anexar_midia) ficam no card, presos a este comentário. Só do bot e da
+  // conversa do turno dele: id de outra conversa, da pessoa ou de outro tenant não acha nada (vira "faltando").
+  const entregas = op.anexos?.length ? await entregarArquivos(deps, p, deBot && !membro, tarefa.id, comentario.id, op.anexos) : null;
   if (deBot && p.origemConfiavel === false && !tarefa.deFora) tarefa = (await repo.salvarTarefa(tarefa.id, { ...tarefa, deFora: true })) ?? tarefa;
 
   const porId = new Map(agentes.map((a) => [a.id, a]));
@@ -241,15 +245,27 @@ export async function comentarTarefa(deps: Deps, p: PedidoLote, op: Comentar, ex
   // lote recusa e o comentário fica, como antes.
   if (respondeEspera) {
     const r = await aplicarLoteQuadro(deps, { ...p, ops: [{ tipo: "responder", tarefa: tarefa.id, resposta: op.texto.slice(0, LIMITES_QUADRO.resposta) }] });
-    if (r.data.ok) return { data: { ...r.data, comentario }, events: await comMembros(deps, [...events, ...(r.events ?? [])]) };
+    if (r.data.ok) return { data: { ...r.data, comentario, ...(entregas ? { entregas } : {}) }, events: await comMembros(deps, [...events, ...(r.events ?? [])]) };
   }
   const seguradas = podeAcionar ? 0 : alvos.length;
   return {
     // Sob a procuração de quem participa, o resultado é lido como ela (revisão 7 do PR #634, achado 3).
-    data: { ok: true, quadro: await montarQuadro(deps, q, leitorDoLote(deps, p)), lote: null, comecaram, desfeito: false, comentario, ...(juntados ? { juntados } : {}), ...(seguradas ? { seguradas } : {}), ...(freado ? { freados: excedentes } : {}), ...(agora.length ? { mandadosAgora: agora.length } : {}) },
+    data: { ok: true, quadro: await montarQuadro(deps, q, leitorDoLote(deps, p)), lote: null, comecaram, desfeito: false, comentario, ...(juntados ? { juntados } : {}), ...(seguradas ? { seguradas } : {}), ...(freado ? { freados: excedentes } : {}), ...(agora.length ? { mandadosAgora: agora.length } : {}), ...(entregas ? { entregas } : {}) },
     // Revisão 8 do PR #628: o comentário (da tela, do bot ou do pedir_a_bot) também chega ao vivo a quem participa.
     events: await comMembros(deps, events),
   };
+}
+
+/**
+ * XUM-40: prende ao card os arquivos do comentário. Só o bot entrega (a pessoa anexa pelo chat; quem participa não tem a
+ * conversa do bot). Sem a conversa do turno, nada se acha.
+ */
+async function entregarArquivos(deps: Deps, p: PedidoLote, podeEntregar: boolean, tarefaId: string, comentarioId: string, refs: readonly string[]): Promise<{ presos: number; faltando: string[] }> {
+  // A conversa onde o anexar_midia gravou é a do turno que comenta (o upload usa o plano dele).
+  const conversaId = (p.turnoId ? (await deps.repos.turnos.buscar(p.turnoId))?.conversaId : null) ?? p.conversaId ?? null;
+  if (!podeEntregar || !conversaId) return { presos: 0, faltando: [...refs] };
+  const r = await deps.repos.anexos.entregarNaTarefa({ conversaId, tarefaId, comentarioId, refs });
+  return { presos: r.ids.length, faltando: r.faltando };
 }
 
 /** "Ana" (pela tela) ou "Ana, via Lia" (pelo bot dela): como o comentário de quem participa assina na tarefa. */
@@ -386,7 +402,7 @@ async function pararDoAgente(deps: Deps, p: PedidoLote, t: TarefaQuadro, agenteI
  * O que a tarefa aberta mostra embaixo (NOD-417; NOD-430): os comentários, a Atividade (os lotes que a tocaram, com quem
  * fez: "Você", "Você, via Ada" ou o bot sozinho) e quem a criou (o primeiro desses lotes).
  */
-export const verComentarios: CasoDeUso<{ agenteId: string; tarefaId: string }, { comentarios: ComentarioDto[]; atividade: AtividadeTarefa[]; criadaPor: string | null; runs: RunDaTarefa[] }> = async (deps, input) => {
+export const verComentarios: CasoDeUso<{ agenteId: string; tarefaId: string }, { comentarios: ComentarioDto[]; atividade: AtividadeTarefa[]; criadaPor: string | null; runs: RunDaTarefa[]; entregas: AnexoDaTarefa[] }> = async (deps, input) => {
   if (!(await experimentoLigado(deps))) throw new ErroDeDominio("nao_permitido", { cause: "experimento quadro desligado" });
   // ADA-14: a tarefa de qualquer quadro deste bot.
   const t0 = ehUuid(input.tarefaId) ? await deps.repos.quadros.tarefa(input.tarefaId) : null;
@@ -420,14 +436,20 @@ export const verComentarios: CasoDeUso<{ agenteId: string; tarefaId: string }, {
   // 2026-11-10 (Passo 3): o recibo do "manda agora". Ainda não lido com o run do agente vivo = aguardando; sem run vivo
   // (acabou antes de ler) ou cancelado no fim = não entrou.
   const recibos = await deps.repos.quadroExecucoes.recibosDosComentarios(input.tarefaId);
-  const comentarios = lidos.map((c) => {
+  // XUM-40: os arquivos que o bot entregou no card (as Entregas) e, em cada comentário, os que ele entregou.
+  const entregas = await deps.repos.anexos.daTarefa(input.tarefaId);
+  const doComentario = new Map<string, AnexoDaTarefa[]>();
+  for (const a of [...entregas].reverse()) if (a.comentarioId) doComentario.set(a.comentarioId, [...(doComentario.get(a.comentarioId) ?? []), a]);
+  const comentarios = lidos.map((c0) => {
+    const anexos = c0.apagado ? undefined : doComentario.get(c0.id);
+    const c = anexos ? { ...c0, anexos } : c0;
     const r = recibos.get(c.id);
     if (!r?.agenteId) return c;
     const vivo = runs.some((x) => x.agenteId === r.agenteId && (x.estado === "fila" || x.estado === "rodando"));
     const estado = r.lido ? "lido" as const : !r.cancelado && vivo ? "aguardando" as const : "nao_entrou" as const;
     return { ...c, recibo: { agenteId: r.agenteId, agenteNome: nomes.get(r.agenteId) ?? null, estado, entregueEm: r.entregueEm, turnoId: r.turnoId } };
   });
-  return { data: { comentarios, atividade, criadaPor: primeiro ? await quem(primeiro) : null, runs } };
+  return { data: { comentarios, atividade, criadaPor: primeiro ? await quem(primeiro) : null, runs, entregas } };
 };
 
 /**
