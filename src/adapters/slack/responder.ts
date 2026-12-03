@@ -28,9 +28,13 @@ export type DepsResposta = {
 };
 
 /** O texto que sai, ou null quando o turno não tem o que dizer no Slack. */
-export function textoDaResposta(turno: { estado: string }, entrega: Pick<Entrega, "fala">): string | null {
+export function textoDaResposta(turno: { estado: string }, entrega: Pick<Entrega, "fala">, falaJaGravada: string | null = null): string | null {
   const fala = entrega.fala.tipo === "texto" ? entrega.fala.texto.trim() : "";
   if (fala !== "") return fala;
+  // ADR-067: o driver pode ter entregue a última volta na renovação (fala intermediária) e, para não repeti-la no chat,
+  // encerrar com `entrega.fala` vazia. No Slack aquela fala também é a resposta: ela já está confirmada no banco.
+  const gravada = falaJaGravada?.trim() ?? "";
+  if (turno.estado === "concluido" && gravada !== "") return gravada;
   return turno.estado === "interrompido" ? TEXTO_NAO_TERMINOU : null;
 }
 
@@ -50,19 +54,29 @@ export function criarRespostaNoSlack(deps: DepsResposta) {
   }
 
   async function responder(escopo: Escopo, p: { entrega: Entrega; saida: SaidaAssentarTurno }): Promise<void> {
+    const pular = (motivo: string): void => {
+      log("info", "slack_resposta_pulada", { turno_id: p.entrega.turnoId, motivo });
+    };
     const turno = p.saida.turno;
-    if (!turno || p.saida.tardia) return;
+    if (!turno) return pular("turno_ausente");
+    if (p.saida.tardia) return pular("entrega_tardia");
     const alvo = await deps.dentro(escopo, async (d) => {
       const thread = await d.repos.slack.threadDaConversa(turno.conversaId);
-      if (!thread) return null;
+      if (!thread) return { ok: false as const, motivo: "conversa_sem_thread" };
       const app = await d.repos.slack.appVivoPorId(thread.appId);
-      if (!app || app.estado !== "conectado") return null;
+      if (!app) return { ok: false as const, motivo: "app_ausente" };
+      if (app.estado !== "conectado") return { ok: false as const, motivo: "app_desconectado" };
       const token = await botToken({ repos: d.repos, escopo, agora: deps.agora }, deps.chaves, app.agenteId);
-      return token ? { thread, token } : null;
+      if (!token) return { ok: false as const, motivo: "token_ausente" };
+      const falaId = entregaSemTexto(p.entrega) && turno.estado === "concluido"
+        ? await d.repos.mensagens.ultimaFalaDoTurno(turno.id, turno.agenteId)
+        : null;
+      const falaJaGravada = falaId ? (await d.repos.mensagens.buscar(falaId))?.texto ?? null : null;
+      return { ok: true as const, thread, token, falaJaGravada };
     });
-    if (!alvo) return;
-    const texto = textoDaResposta(turno, p.entrega);
-    if (texto === null) return;
+    if (!alvo.ok) return pular(alvo.motivo);
+    const texto = textoDaResposta(turno, p.entrega, alvo.falaJaGravada);
+    if (texto === null) return pular("sem_texto");
     const { thread, token } = alvo;
     // A DM sem thread responde direto na DM; o resto, sempre na thread.
     const threadTs = thread.dm && thread.chaveThread === "dm" ? null : thread.chaveThread;
@@ -75,4 +89,8 @@ export function criarRespostaNoSlack(deps: DepsResposta) {
     responder(escopo, p).catch((e: unknown) => {
       log("aviso", "slack_resposta_falhou", { turno_id: p.entrega.turnoId, causa: e instanceof ErroSlack ? e.codigo : (e as Error).name });
     });
+}
+
+function entregaSemTexto(entrega: Entrega): boolean {
+  return entrega.fala.tipo !== "texto" || entrega.fala.texto.trim() === "";
 }
