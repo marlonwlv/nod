@@ -123,12 +123,14 @@ export type OpcoesErro = {
   pleno?: boolean;
   classe?: string;
   attrs?: string;
+  /** Papel ARIA; padrão `status`. `alert` quando o erro chega junto de uma ação da pessoa (o cartão de login do navegador). */
+  role?: "status" | "alert";
 };
 
 /** O aviso de erro neutro. */
 export function avisoErro(o: OpcoesErro): string {
   const classes = `cp-erro${o.solto ? " cp-solto" : ""}${o.pleno ? " cp-pleno" : ""}${o.classe ? ` ${o.classe}` : ""}`;
-  return `<div class="${classes}" role="status"${o.attrs ?? ""}><i class="cp-erro-ic" aria-hidden="true">!</i><div class="cp-erro-corpo">`
+  return `<div class="${classes}" role="${o.role ?? "status"}"${o.attrs ?? ""}><i class="cp-erro-ic" aria-hidden="true">!</i><div class="cp-erro-corpo">`
     + `<p class="cp-erro-frase"><span class="cp-sr">Erro: </span>${esc(o.frase)}</p>`
     + (o.mais ? `<p class="cp-erro-mais">${esc(o.mais)}</p>` : "")
     + "</div>"

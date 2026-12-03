@@ -155,6 +155,15 @@
 }
 .cp .cp-sim.cp-perigo:hover { background: var(--surface-raised); }
 .cp .cp-sim[aria-busy="true"], .cp .cp-sim:disabled { opacity: .6; cursor: default; filter: none; }
+/* O secundário (NOD-505, o cartão de conta; o "Trazer do meu Chrome" do login do navegador): contorno neutro, sem cor. */
+.cp .cp-sec {
+  display: inline-flex; align-items: center; justify-content: center; position: relative; min-height: 30px; margin: 0;
+  padding: 5px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink);
+  font: inherit; font-size: 13px; font-weight: 500; line-height: 1.2; cursor: pointer;
+}
+.cp .cp-sec:hover { background: var(--surface-raised); }
+.cp .cp-sec:disabled { opacity: .6; cursor: default; }
+.cp .cp-sec:disabled:hover { background: var(--surface); }
 
 /* ---------- estados: o card encolhe numa linha ---------- */
 .cp-linha {
