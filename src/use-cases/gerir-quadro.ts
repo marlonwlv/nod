@@ -360,11 +360,16 @@ async function decidirGerirQuadro(deps: Deps, input: EntradaGerirQuadro, modo: M
   // conversa e só se aplica quando a pessoa confirma. Os outros passos de coluna saem na hora, com Desfazer.
   const troca = ops[0]?.tipo === "substituir_colunas" ? ops[0] : null;
   if (troca) {
+    // A fala literal dela neste turno (não só "turno de conversa"): o turno sujo sem fala dela continua sem propor.
+    const comAFalaDela = !limpo && falou && (await deps.repos.mensagens.falasDaPessoaNoTurno(turno.id, turno.conversaId)).length > 0;
     const pr = await proporColunas(deps, {
       autor: { tipo: "agente", agenteId: input.agenteId },
       ...(input.quadro !== undefined ? { quadro: input.quadro } : {}),
       ops, op: troca, executor: turno.executor, agenteId: input.agenteId, conversaId: input.conversaId, turnoId: turno.id,
-      profundidade: turno.profundidade, origemConfiavel: limpo, autorNaConversa: falou, limite: falou && limpo ? "total" : "normal",
+      // 2026-12-03 (quadro aceita pedido feito na tarefa, o caso da Ada): a troca não sai sozinha, vira o card que só a
+      // pessoa confirma (proporColunas nunca aplica). Com a fala literal dela no turno (na conversa ou na frente), a prévia
+      // vale mesmo depois de ler o quadro ou uma página: quem decide é o clique dela no card, não o texto que o bot montou.
+      profundidade: turno.profundidade, origemConfiavel: limpo || comAFalaDela, autorNaConversa: falou, limite: falou && (limpo || comAFalaDela) ? "total" : "normal",
     });
     if (!pr.data.ok) return { data: { ok: false, erro: pr.data.erro, instrucao: `${pr.data.detalhe}. ${INSTRUCAO[pr.data.erro]}` }, events: pr.events };
     const n = pr.data.payload.movidas.reduce((s, m) => s + m.tarefas, 0);

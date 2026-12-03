@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import type { OpQuadro } from "../../src/contracts/quadro.ts";
 import { codigoDaTarefa } from "../../src/domain/codigo-tarefa.ts";
 import { autoriaPessoa } from "../../src/use-cases/autoria-evento.ts";
-import { mensagemParaTrabalho } from "../../src/use-cases/coordenar-trabalhos.ts";
+import { abrirTarefaDaPessoa, mensagemParaTrabalho } from "../../src/use-cases/coordenar-trabalhos.ts";
 import { pedirAPessoa } from "../../src/use-cases/pedir-a-pessoa.ts";
 import { fecharComResposta, retomarComResposta } from "../../src/use-cases/responder-decisao.ts";
 import { emitirPlanoTurno } from "../../src/use-cases/emitir-plano-turno.ts";
@@ -146,6 +146,41 @@ describeIntegracao("quadro aceita pedido feito na tarefa", () => {
       expect(daFala.promptSistema).toContain("Fala da pessoa na tarefa: a entrada desta vez é o que");
       // O kit de gestão (status e pela_fala), como na conversa: o da etapa não deixava mover a tarefa.
       expect(kit(daFala)).toContain("pela_fala");
+    });
+  });
+
+  it("(1) o caso da Ada: na frente, \"aplica as melhorias do workspace no quadro\" troca as colunas (o card de confirmação), sem mandar para a conversa principal", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      // A Ada (outro bot da dona) cuida do quadro do Xumbrega; a frente nasce da conversa com ela, como "Aprendizados das r...".
+      const nomeAda = `Ada ${Math.random().toString(36).slice(2, 7)}`;
+      const ada = await agenteComConversa(trx, MARLON, { nome: nomeAda });
+      await m.d.repos.agentes.atualizarPerfil(ada.agenteId, { confirmado: true });
+      const frente = (await executar(m.d, abrirTarefaDaPessoa, { agenteId: ada.agenteId, texto: "Aprendizados das rodadas: o que melhorar no quadro do workspace" })).data;
+      const gerirAda = (turnoId: string, acoes: unknown[]) => executar(m.d, gerirQuadro, { turnoId, agenteId: ada.agenteId, conversaId: ada.conversaId, acoes, quadro: m.nome } as never);
+      // 1) "ok..já vamos implementar essas melhorias" e 3) a frase literal, as duas escritas na própria frente.
+      await executar(m.d, mensagemParaTrabalho, { trabalhoId: frente.trabalho.id, texto: "ok..já vamos implementar essas melhorias" });
+      const t = (await executar(m.d, mensagemParaTrabalho, { trabalhoId: frente.trabalho.id, texto: "aplica as melhorias do workspace no quadro" })).data.mensagemTurnoId;
+      // A Ada leu o quadro (e o Linear) antes de trocar: o turno não é limpo.
+      expect((await gerirAda(t, [])).data).toMatchObject({ ok: true });
+      await m.d.repos.turnos.contaminar(t, Date.now(), "outra");
+      const colunas = [
+        { id: "backlog", nome: "Backlog", grupo: "nao_iniciado" }, { id: "afazer", nome: "A fazer", grupo: "nao_iniciado" },
+        { id: "fazendo", nome: "Implementando", grupo: "iniciado" }, { nome: "Revisão", grupo: "iniciado" }, { nome: "QA", grupo: "iniciado" },
+        { id: "feito", nome: "Feito", grupo: "feito" }, { id: "cancelado", nome: "Cancelado", grupo: "fechado" },
+      ];
+      const r = await gerirAda(t, [{ tipo: "substituir_colunas", colunas }]);
+      expect(r.data, JSON.stringify(r.data)).toMatchObject({ ok: true });
+      expect((r.data as { proposta_id?: string }).proposta_id).toBeTruthy();
+      expect(JSON.stringify(r.data)).not.toMatch(/conversa principal|frase pronta|não numa tarefa/);
+      // A mudança de coluna que sai na hora (sem card) continua exigindo turno limpo; a recusa aponta o card de um clique,
+      // nunca a conversa principal nem a frase pronta.
+      const t2 = (await executar(m.d, mensagemParaTrabalho, { trabalhoId: frente.trabalho.id, texto: "e cria a coluna Evidência no quadro" })).data.mensagemTurnoId;
+      await m.d.repos.turnos.contaminar(t2, Date.now(), "outra");
+      const r2 = await gerirAda(t2, [{ tipo: "criar_coluna", nome: "Evidência", grupo: "iniciado" }]);
+      expect(r2.data).toMatchObject({ ok: false });
+      expect((r2.data as { instrucao: string }).instrucao).toContain("substituir_colunas (vira o card que ela confirma num clique)");
+      expect((r2.data as { instrucao: string }).instrucao).not.toMatch(/me diga|conversa principal,|não numa tarefa/);
     });
   });
 

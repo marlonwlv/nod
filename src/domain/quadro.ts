@@ -1449,7 +1449,9 @@ export function planejarLote(p: {
     if (escreveMeta && p.origemConfiavel === false) return erro("a meta só muda num turno limpo, em que a pessoa falou com você e nada de fora entrou: peça a ela");
     // As colunas também (o nome de uma coluna entra no turno das tarefas, NOD-448): só num turno limpo.
     const mexeColuna = op.tipo === "criar_coluna" || op.tipo === "renomear_coluna" || op.tipo === "mover_coluna" || op.tipo === "remover_coluna" || op.tipo === "substituir_colunas" || op.tipo === "definir_passagem" || op.tipo === "travar_coluna";
-    if (mexeColuna && p.origemConfiavel === false) return erro("as colunas só mudam num turno limpo, em que a pessoa falou com você e nada de fora entrou: peça a ela");
+    // 2026-12-03 (o caso da Ada): a recusa aponta o caminho que sobra no mesmo turno — a troca inteira vira o card de um
+    // clique (substituir_colunas) —, nunca "peça a ela de novo" nem "na conversa principal".
+    if (mexeColuna && p.origemConfiavel === false) return erro("as colunas só mudam num turno limpo, na hora (sem nada de fora); este leu algo de fora. Se a pessoa pediu para criar, renomear, mover ou remover colunas, mande o conjunto inteiro como substituir_colunas (vira o card que ela confirma num clique); passagem e trava, diga o que sugere e ela faz direto no quadro. Não peça frase pronta nem mande ela para outra conversa");
     if (sozinho && mexeColuna) return erro(recusaDoLimite("mexer nas colunas"));
     if (sozinho && (op.tipo === "criar_quadro" || op.tipo === "editar_quadro")) return erro(recusaDoLimite("criar ou editar o quadro (meta, prazo)"));
     if (op.tipo === "criar_quadro") {
