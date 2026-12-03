@@ -70,6 +70,8 @@ const NOD: Record<string, readonly [passado: string, presente: string]> = {
   // NOD-119: o card que muda a barra lateral só depois de a pessoa confirmar.
   ajustar_barra_lateral: ["Sugeriu mudar a barra lateral", "Sugerindo mudar a barra lateral"],
   ajustar_navegador: ["Mudou onde o navegador roda", "Mudando onde o navegador roda"],
+  // XUM-43: o Fechar do pedido que espera a pessoa, a pedido dela.
+  fechar_pedido: ["Fechou um pedido", "Fechando um pedido"],
   // NOD-50: o cartão de credencial; o rótulo nunca cita o valor (o bot nem o tem).
   pedir_credencial: ["Pediu uma chave", "Pedindo uma chave"],
   abrir_conta: ["Pediu um cartão de conta", "Pedindo um cartão de conta"],

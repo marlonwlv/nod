@@ -69,4 +69,6 @@ export interface UseCasesNod<Deps> {
   removerComputador: CasoNod<Deps, "remover_computador">;
   /** ADR-190 (N): onde o navegador do bot roda com o Mac desligado, a pedido da pessoa. */
   ajustarNavegador: CasoNod<Deps, "ajustar_navegador">;
+  /** XUM-43: o Fechar (×) do pedido que espera a pessoa, pelo chat e a pedido dela. */
+  fecharPedido: CasoNod<Deps, "fechar_pedido">;
 }

@@ -29,6 +29,7 @@ import { gerirTimes } from "../../../src/use-cases/gerir-times.ts";
 import { gerirCanvas } from "../../../src/use-cases/gerir-canvas.ts";
 import { removerComputadorPeloChat } from "../../../src/use-cases/remover-computador.ts";
 import { ajustarNavegador } from "../../../src/use-cases/ajustar-navegador.ts";
+import { fecharPedido } from "../../../src/use-cases/fechar-pedido.ts";
 import { gerirAcessos } from "../../../src/use-cases/gerir-acessos.ts";
 import { gerirMaquinas } from "../../../src/use-cases/gerir-maquinas.ts";
 import { naoLidosNoChat } from "../../../src/use-cases/nao-lidos-no-chat.ts";
@@ -133,6 +134,7 @@ export function depsFalsos(opcoes: OpcoesDepsFalsos = {}): { deps: Deps; banco: 
     gerirCanvas,
     removerComputador: removerComputadorPeloChat,
     ajustarNavegador,
+    fecharPedido,
     gerirAcessos,
     gerirMaquinas,
     buscarConversas,

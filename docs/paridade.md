@@ -2,7 +2,7 @@
 
 <!-- Gerado por `npm run paridade` a partir de src/domain/acoes/ (NOD-391, ADR-135). Não edite à mão: a catraca (tests/conformidade/paridade.test.ts) compara. -->
 
-Ações de pessoa que mudam algo: **251**, mais 3 só de leitura. No chat: **82 vivas**, 8 parciais, 108 faltando e 56 que nunca vão para o chat. Piso de vivas: 82.
+Ações de pessoa que mudam algo: **251**, mais 3 só de leitura. No chat: **83 vivas**, 8 parciais, 108 faltando e 55 que nunca vão para o chat. Piso de vivas: 83.
 
 Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrato; **parcial** = o chat faz, mas diverge ou falta parâmetro; **falta** = a onda dona ainda vai ligar; **nunca** = exceção escrita.
 
@@ -200,7 +200,7 @@ Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrat
 | `cartoes.decidir` | Aprovar ou recusar um cartão | pessoa_confirma | nunca: cartão se decide no cartão: aprovar pelo chat não (decisão do Marlon) | `POST ^\/decisoes\/(?<id>[^/]+)\/decidir$` |
 | `cartoes.responder` | Responder a uma pergunta do bot no cartão | pessoa_confirma | nunca: cartão se decide no cartão: aprovar pelo chat não (decisão do Marlon) | `POST ^\/decisoes\/(?<id>[^/]+)\/responder$` |
 | `cartoes.reabrir` | Reabrir um cartão | pessoa_confirma | nunca: cartão se decide no cartão: aprovar pelo chat não (decisão do Marlon) | `POST ^\/decisoes\/(?<id>[^/]+)\/reabrir$` |
-| `cartoes.dispensar` | Dispensar um cartão | pessoa_confirma | nunca: cartão se decide no cartão: aprovar pelo chat não (decisão do Marlon) | `POST ^\/decisoes\/(?<id>[^/]+)\/dispensar$` |
+| `cartoes.dispensar` | Fechar um pedido que espera a pessoa | muda | vivo (`fechar_pedido`) | `POST ^\/decisoes\/(?<id>[^/]+)\/dispensar$` |
 | `cartoes.confirmar_proposta` | Confirmar uma proposta | pessoa_confirma | nunca: cartão se decide no cartão: aprovar pelo chat não (decisão do Marlon) | `POST ^\/propostas\/(?<id>[^/]+)\/confirmar$` |
 | `cartoes.recusar_proposta` | Recusar uma proposta | pessoa_confirma | nunca: cartão se decide no cartão: aprovar pelo chat não (decisão do Marlon) | `POST ^\/propostas\/(?<id>[^/]+)\/recusar$` |
 | `cartoes.permitir_pasta` | Permitir uma pasta pedida pelo bot | pessoa_confirma | nunca: cartão se decide no cartão: aprovar pelo chat não (decisão do Marlon) | `POST ^\/propostas\/(?<id>[^/]+)\/permitir-pasta$` |
