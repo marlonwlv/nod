@@ -75,10 +75,8 @@ export type PedidoDaVistaNavegador =
     /** "Trazer do meu Chrome" só existe com o app do Mac conectado. */
     podeTrazerDoChrome: boolean;
     etapa: EtapaLogin;
-    /** A última tentativa falhou (frase pronta, sem dado da pessoa). */
-    erro: string | null;
-    /** Bug do "Entrar eu mesmo" (02/12): o Chrome da pessoa não tinha a sessão do site; "Entrar eu mesmo" vira o botão preto. */
-    chromeSemSessao?: boolean;
+    /** A última tentativa falhou (frase pronta, sem dado da pessoa). `chromeSemSessao`: o Chrome não tinha a sessão (XUM-23). */
+    erro: string | null; chromeSemSessao?: boolean;
   }
   | { tipo: "ajuda"; decisaoId: string; motivo: string; codigo: boolean }
   | {
