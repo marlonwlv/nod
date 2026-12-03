@@ -83,7 +83,7 @@ function linhaDoRun(r: RunDaTarefa, agente: AgenteDoQuadro, agora: number, motiv
   const rot = r.motivoFila === undefined && motivoFila ? rotuloDoRun(r, motivoFila) : rotuloCompletoDoRun(r, agora);
   const gat = gatilhoDoRun(r, comentarios);
   const bts = acoes ? `<span class="ta-reg-ac">${vivo(r) ? `<button type="button" class="qd-link" data-act="run-parar" data-turno="${esc(r.turnoId)}">Parar</button>` : `<button type="button" class="qd-link" data-act="run-repetir" data-turno="${esc(r.turnoId)}">Repetir</button>`}</span>` : "";
-  const detalhe = gat || motivo ? `<details class="ds-recolhivel ta-reg-detalhe"><summary>${resumoRecolhivel("Detalhes da execução")}</summary><div>${gat ? `<p>${esc(gat)}</p>` : ""}${motivo ? `<p>${esc(motivo)}</p>` : ""}</div></details>` : "";
+  const detalhe = gat || motivo ? `<details class="ds-recolhivel ta-reg-detalhe" data-run="${esc(r.turnoId)}"><summary>${resumoRecolhivel("Detalhes da execução")}</summary><div>${gat ? `<p>${esc(gat)}</p>` : ""}${motivo ? `<p>${esc(motivo)}</p>` : ""}</div></details>` : "";
   return `<li class="ta-reg" data-estado="${r.estado}"><span class="ta-reg-av" aria-hidden="true">${r.estado === "rodando" ? p.trabalhando ?? p.avatar : p.avatar}</span><div class="ta-reg-txt"><span class="ta-reg-nome">${esc(p.nome)}</span>` +
     `<span class="ta-reg-meta">${[esc(rot), t, esc(g)].filter(Boolean).join(" · ")}</span>${detalhe}</div>` +
     `<time class="ta-reg-hora" datetime="${new Date(r.criadoEm).toISOString()}" title="${esc(new Date(r.criadoEm).toLocaleString("pt-BR"))}">${esc(tempoRelativo(r.criadoEm, agora))}</time>${bts}</li>`;

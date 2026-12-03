@@ -115,10 +115,12 @@ describe.skipIf(!chrome)("XUM-38: geometria da lateral da tarefa no Chrome", () 
     await esperar("!document.querySelector('.qd-lado .ta-reg')");
     await clicar('.qd-lado [data-act="lado-sec"][data-sec="reg"]');
     await esperar("document.querySelector('.qd-lado .ta-reg')");
+    await avaliar(cdp, "document.querySelector('.qd-lado .ta-reg-detalhe').open=true");
     await clicar('.qd-lado [data-act="entregas-todas"]');
     await esperar("document.querySelectorAll('.qd-lado .ta-ents li').length === 15");
     expect(await avaliar(cdp, "document.querySelectorAll('.qd-lado .ta-ents li').length")).toBe(15);
     expect(await medir()).toEqual([]);
+    expect(await avaliar(cdp, "document.querySelector('.qd-lado .ta-reg-detalhe').open")).toBe(true);
     await clicar('.qd-lado [data-act="entregas-todas"]');
     await esperar("document.querySelectorAll('.qd-lado .ta-ents li').length === 4");
     await clicar('.qd-lado [data-act="runs-abrir"]');
