@@ -40,7 +40,7 @@ export const receberMidiaDoBot: CasoDeUso<EntradaMidiaDoBot, SaidaMidiaDoBot> = 
   if (!semBytesPedido && input.sha256Recebido !== c.sha256) return { data: { ok: false, motivo: "entrada_invalida" } };
 
   // Sem bytes, o tipo vem do proxy (que farejou a cabeça do arquivo na máquina) e só vira cartão: nada é servido.
-  const classe = semBytesPedido ? semBytesDeclarado(c.mime, tamanho) : classificar(conteudo, tamanho);
+  const classe = semBytesPedido ? semBytesDeclarado(c.mime, tamanho) : classificar(conteudo, tamanho, c.nome);
   if (!classe) return { data: { ok: false, motivo: "tipo_nao_suportado" } };
   if (classe.mime !== c.mime) return { data: { ok: false, motivo: "tipo_nao_suportado" } };
   // O que passa do limite da família nunca guarda bytes; o que cabe não pode vir sem eles.

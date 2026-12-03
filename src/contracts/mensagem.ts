@@ -133,8 +133,10 @@ export type PayloadMensagem =
   /**
    * definido em 2026-10-18 (ADR-113, Parte 3b): a fala da pessoa que responde a outra (o "Responder" da barra). O servidor
    * recalcula o `trecho` da fala citada (mesma conversa); a entrada e o histórico levam "(respondendo a: «trecho»)".
+   * XUM-24 (2026-12-02): `tarefas` = os códigos de tarefa da fala citada inteira (só a confiável), e a citação diz
+   * "(respondendo a: «trecho», que cita XUM-16)": "Aprovado" em resposta move a tarefa daquela mensagem. As antigas não têm.
    */
-  | { kind: "resposta_a_fala"; respondeA: { mensagemId: string; trecho: string } }
+  | { kind: "resposta_a_fala"; respondeA: { mensagemId: string; trecho: string; tarefas?: string[] } }
   /**
    * definido em 2026-09-25 (card de pasta simplificado): o registro de que a pessoa abriu uma pasta
    * para o agente. O card da proposta some ao permitir; esta linha fica na conversa ("acme aberta

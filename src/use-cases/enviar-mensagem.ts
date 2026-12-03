@@ -13,7 +13,7 @@ import { grupoNaFala, linhaNaFala, semInvisiveis } from "../domain/acoes-do-modo
 import { fraseNoMeio } from "../domain/frase-da-acao.ts";
 import { fraseDoItem, type ConectoresDaLeitura } from "./frase-da-acao.ts";
 import { excedeQuantidade, motorLe, tipoDoAnexo } from "../domain/anexo.ts";
-import { comCitacao, confiancaDaCitacao, trechoDaCitacao } from "../domain/citacao.ts";
+import { comCitacao, confiancaDaCitacao, tarefasDaCitacao, trechoDaCitacao } from "../domain/citacao.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
 import { horaDaFrase } from "../domain/erro-fornecedor.ts";
 import { harnessFixado, iaDaNegacao, inventarioHarnessSemSonda, motivoHarnessIndisponivel, motivoSemIaPronta } from "../domain/harness.ts";
@@ -100,7 +100,9 @@ export const enviarMensagem: CasoDeUso<EntradaEnviarMensagem, SaidaEnviarMensage
   // cliente nunca chega aqui), e citar conteúdo não confiável faz a mensagem e o turno nascerem não confiáveis (ADR-062).
   const citada = input.respondeA ? await deps.repos.mensagens.buscar(input.respondeA) : null;
   if (input.respondeA && (!citada || citada.conversaId !== conversa.id)) throw new ErroDeDominio("entrada_invalida", { cause: "respondeA de outra conversa ou inexistente" });
-  const respondeA = citada ? { mensagemId: citada.id, trecho: trechoDaCitacao(citada.texto) } : null;
+  // XUM-24: os códigos de tarefa da fala citada (só a confiável: a de outro bot ou de conector não planta código).
+  const tarefasCitadas = citada && citada.confianca === "confiavel" ? tarefasDaCitacao(citada.texto) : [];
+  const respondeA = citada ? { mensagemId: citada.id, trecho: trechoDaCitacao(citada.texto), ...(tarefasCitadas.length ? { tarefas: tarefasCitadas } : {}) } : null;
   const confianca = citada ? confiancaDaCitacao(citada.confianca) : "confiavel";
 
   const autoria = autoriaPessoa(deps.escopo, executor);
@@ -142,7 +144,7 @@ export const enviarMensagem: CasoDeUso<EntradaEnviarMensagem, SaidaEnviarMensage
     prazoEm: agora + (guarda ? PRAZO_SEM_IA_MS : (input.prazoMs ?? PRAZO_DECISAO_PADRAO_MS)),
     profundidade: 0,
     // ADR-113: com sessão retomada o bot só lê a entrada; a citação vai nela, e no histórico pelo payload.
-    entradaTexto: respondeA ? comCitacao(texto, respondeA.trecho) : texto,
+    entradaTexto: respondeA ? comCitacao(texto, respondeA.trecho, respondeA.tarefas ?? []) : texto,
     mensagemOrigemId: mensagem.id,
     entradaAnexos: anexos.map((a) => a.id),
     entradaConfianca: confianca,

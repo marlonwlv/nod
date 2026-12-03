@@ -738,9 +738,11 @@ describe("driver claude-cli contra o binário falso (contrato empírico 2026-09-
       expect(final.map((s) => s.estado).sort()).toEqual(["concluido", "falhou"]);
       expect(final.map((s) => s.descricao)).toContain("Contar linhas do um.txt");
       // As voltas do principal viraram fala ou entrega; o texto dos subagentes ("Os dois comandos rodaram…", "A leitura mostrou…") nunca.
-      // A última volta é a entrega do turno.
-      expect(falas).toEqual(["lancei", "Um dos agentes já terminou; aguardando o segundo."]);
-      expect(resultado.texto).toMatch(/^O `um\.txt` tem 3 linhas/);
+      // XUM-35: a última fala também sai antes da entrega.
+      expect(falas).toHaveLength(3);
+      expect(falas.slice(0, 2)).toEqual(["lancei", "Um dos agentes já terminou; aguardando o segundo."]);
+      expect(falas[2]).toMatch(/^O `um\.txt` tem 3 linhas/);
+      expect(resultado.texto).toBe("");
       expect([...falas, resultado.texto].join("\n")).not.toMatch(/Os dois comandos rodaram|A leitura mostrou/);
       // A volta do principal acabou com eles rodando: o acompanhante avisou a tela (sem depender de fala).
       expect(ociosos.some((o) => o)).toBe(true);
@@ -810,9 +812,11 @@ describe("driver claude-cli contra o binário falso (contrato empírico 2026-09-
       });
       expect(mandou).toBe(true);
       // Antes desta emenda a resposta (< 280 caracteres, antes do `lembrar`) era narração e sumia.
-      expect(falas).toHaveLength(1);
-      expect(falas[0]).toMatch(/^Recebi: A pessoa escreveu enquanto você trabalhava: «qual é o prazo\?»/);
-      expect(resultado).toMatchObject({ desfecho: "sucesso", texto: "Revisei as três." });
+      expect(falas).toHaveLength(3);
+      expect(falas[0]).toBe("Vou revisar as tasks.");
+      expect(falas[2]).toBe("Revisei as três.");
+      expect(falas[1]).toMatch(/^Recebi: A pessoa escreveu enquanto você trabalhava: «qual é o prazo\?»/);
+      expect(resultado).toMatchObject({ desfecho: "sucesso", texto: "" });
       const entradas = (await readFile(stdin, "utf8")).trim().split("\n").map((l) => JSON.parse(l) as { message: { content: { text: string }[] } });
       expect(entradas[1]!.message.content[0]!.text).toBe(molduraMensagemNoMeio("qual é o prazo?"));
     });
@@ -837,9 +841,11 @@ describe("driver claude-cli contra o binário falso (contrato empírico 2026-09-
       });
       expect(mandou).toBe(true);
       expect(entraram).toEqual(["m1"]);
-      expect(falas).toHaveLength(1);
-      expect(falas[0]).toMatch(/^Recebi: A pessoa escreveu enquanto você trabalhava: «qual é o prazo\?»/);
-      expect(resultado).toMatchObject({ desfecho: "sucesso", texto: "Revisei as três." });
+      expect(falas).toHaveLength(3);
+      expect(falas[0]).toBe("Vou revisar as tasks.");
+      expect(falas[2]).toBe("Revisei as três.");
+      expect(falas[1]).toMatch(/^Recebi: A pessoa escreveu enquanto você trabalhava: «qual é o prazo\?»/);
+      expect(resultado).toMatchObject({ desfecho: "sucesso", texto: "" });
     });
 
     it("ADR-185: escrita no meio da volta entra na hora e só é LIDA na fronteira seguinte (o tool_result)", async () => {
