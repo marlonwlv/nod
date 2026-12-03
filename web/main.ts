@@ -480,11 +480,11 @@ function extrasDoDs(): { balaoCor: boolean; sons: ReturnType<typeof lerSons>; bu
 }
 /** O que as Configurações ganharam na frente nova: o visual (ADR-167), Aprovações (ADR-166) e o Mac (ADR-173). Num só
  * extra para o render() de Seu espaço caber na guarda da NOD-370. */
-function extrasDasConfiguracoes(): ReturnType<typeof extrasDoDs> & { aprovacoes: () => string; cofre: () => string; mac: AjustesMac | null; permissoesSeuComputador: PermissoesDoMac | null; sobre: () => string; workspaceTime: { workspace: () => string; pessoas: () => string; casca: boolean } | null } {
+function extrasDasConfiguracoes(): ReturnType<typeof extrasDoDs> & { aprovacoes: () => string; cofre: () => string; mac: AjustesMac | null; permissoesSeuComputador: PermissoesDoMac | null; sobre: () => string; workspaceTime: { workspace: () => string; pessoas: () => string } | null } {
   return {
     ...extrasDoDs(), aprovacoes: htmlAprovacoes, cofre: () => renderCofre(telaCofre.estado(), estado.agora || Date.now(), fusoLocal(), botsDoCofre()), mac: ajustesMac, permissoesSeuComputador, sobre: () => renderSobre(atualizacaoNaWeb.tela(), atualizacaoNaWeb.temPonte(), Date.now()),
     // ADA-252: Workspace e Pessoas, só com a flag e fora do Pessoal.
-    workspaceTime: temSecoesDoWorkspace() ? { workspace: () => renderWorkspace(telaPessoas.estado()), pessoas: () => renderPessoas(telaPessoas.estado(), Date.now()), casca: ajustesDoWorkspace } : null,
+    workspaceTime: temSecoesDoWorkspace() ? { workspace: () => renderWorkspace(telaPessoas.estado()), pessoas: () => renderPessoas(telaPessoas.estado(), Date.now()) } : null,
   };
 }
 /** ADR-167: o termo da busca das Configurações; fechar as Configurações ou escolher um achado o limpa. */
@@ -2164,8 +2164,6 @@ const telaMinhaConta = criarMinhaConta({
  * Workspace e Pessoas. Tudo só com a flag (`contas.workspaces` do modo da sessão); desligada, a web fica como antes.
  */
 const workspacesLigados = (): boolean => contas?.workspaces === true;
-/** B02: as Configurações abertas pelo seletor do workspace (Pessoas, Ajustes) usam a casca dele; fecham voltando a false. */
-let ajustesDoWorkspace = false;
 /** Depois de trocar a sessão (trocar, criar, entrar, sair, excluir): o app troca a chave; a web recarrega no `/`. */
 async function depoisDaTrocaDeWorkspace(trocaApp: string | null): Promise<boolean> {
   if (trocaApp && window.nodDesktop?.trocarConta) return window.nodDesktop.trocarConta(trocaApp).catch(() => false);
@@ -2189,9 +2187,7 @@ const seletorDeWorkspace = criarSeletorNaTela({
   celular: () => celular.ativo() || janelaEstreita(),
   agora: () => Date.now(),
   abrirSecao: (secao, convidar) => {
-    // B02: Pessoas e Ajustes do seletor abrem a casca do workspace (Geral, Pessoas, Aprovações, Apps); o Ajustes do Pessoal
-    // abre as Configurações de sempre.
-    ajustesDoWorkspace = secao !== "geral";
+    // Pessoas e Ajustes do seletor abrem as Configurações de sempre, já na seção do workspace (decisão do Marlon em 03/12).
     abrirEspaco(secao);
     // A04: "Convidar pessoas" já abre o campo; "Pessoas" abre a lista enxuta, com Convidar no cabeçalho.
     if (convidar) void telaPessoas.acoes["wsp-convidar-abrir"]?.(document.body);
@@ -13308,7 +13304,6 @@ function abrirEspaco(pedido: PedidoSecao, lista = false): void {
 function fecharEspaco(): void {
   if (!estado.espaco) return;
   termoAjustes = "";
-  ajustesDoWorkspace = false;
   if (estado.espaco.secao === "conta" && contas?.minhaConta) telaMinhaConta.fechar();
   dispatch({ tipo: "espaco", secao: null });
   const t = estado.tela;

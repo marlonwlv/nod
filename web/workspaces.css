@@ -319,19 +319,14 @@ dialog.bot-dialogo.ws-criar-dialogo::backdrop { background: var(--veu-modal); }
 .ws-criar-dialogo .ws-criar-pe .bt.pri { font-weight: 500; }
 .ws-criar-dialogo .ws-criar-pe .bt:not(.pri) { background: var(--hover); font-weight: 400; }
 
-/* ---- B02: a casca dos Ajustes do workspace (254 J1-1, K5-b): 900, fundo da conversa, raio 16, navegação de 198 com quatro
-   destinos de 32 (13/18), conteúdo com 22/28/20; título 17/24 500 e "Leapy · 3 pessoas" 12/16 em ink-3. ---- */
-.espaco.cfg-modal.wsp-casca { border-radius: 16px; border-color: var(--borda); background: var(--surface); }
-:root[data-theme="dark"] .espaco.cfg-modal.wsp-casca { background: var(--surface); }
-.wsp-casca .espaco-nav { width: 198px; padding: 16px 12px; background: transparent; border-right-color: var(--borda-sutil); }
-.wsp-casca .espaco-itens { gap: 2px; }
-.wsp-casca .espaco-item { height: 32px; padding: 0 8px; gap: 8px; font-size: 13px; line-height: 18px; }
-.wsp-casca .espaco-conteudo { padding: 22px 28px 20px; }
-.wsp-casca .wsp-secao { display: flex; flex-direction: column; gap: 14px; }
-.wsp-casca .wsp-secao > * { margin: 0; }
-.wsp-casca .wsp-cab { padding-right: 36px; }
-.wsp-casca .wsp-cab h2, .cfg-modal .espaco-conteudo .wsp-casca .wsp-cab h2 { margin: 0 0 2px; font-size: 17px; line-height: 24px; font-weight: 500; }
-.wsp-casca .wsp-cab .intro { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+/* ---- Ajustes › Workspace e Pessoas (254 J1-1, K5-b) dentro das Configurações de sempre: título 17/24 500 e
+   "Leapy · 3 pessoas" 12/16 em ink-3. A navegação é a das Configurações, com Workspace e Pessoas no topo (decisão do
+   Marlon em 03/12: a casca de quatro destinos da revisão de 02/12 escondia as outras seções). ---- */
+.espaco-conteudo .wsp-secao { display: flex; flex-direction: column; gap: 14px; }
+.espaco-conteudo .wsp-secao > * { margin: 0; }
+.espaco-conteudo .wsp-cab { padding-right: 36px; }
+.espaco-conteudo .wsp-cab h2, .cfg-modal .espaco-conteudo .wsp-cab h2 { margin: 0 0 2px; font-size: 17px; line-height: 24px; font-weight: 500; }
+.espaco-conteudo .wsp-cab .intro { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
 .wsp-cab-acoes { align-items: center; gap: 18px; padding-top: 3px; }
 /* Os grupos e as linhas (K5-b): o rótulo 12/16 em ink-2 a 14 px da borda; o cartão branco, borda #14, raio 12, 4 de folga;
    a linha 10/14 com 12 de vão, o nome 13/18 e o detalhe 12/16 em ink-2, sem divisória entre as linhas. */
@@ -357,10 +352,10 @@ dialog.bot-dialogo.ws-criar-dialogo::backdrop { background: var(--veu-modal); }
 :root[data-theme="dark"] :is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.perigo { color: var(--danger); }
 
 /* A04 (250 J1-2): o campo dos e-mails só no modo convidar, alto de 44 com o papel dentro. */
-.wsp-casca .wsp-convidar { margin: 0; }
-.wsp-casca .wsp-campo-emails { min-height: 44px; box-sizing: border-box; padding: 4px 4px 4px 14px; border: 1px solid var(--borda); border-radius: 12px; background: var(--surface-elevated); }
-.wsp-casca .wsp-campo-emails .lc-seletor { border: 1px solid var(--borda-sutil); background-color: var(--surface-elevated); }
-.wsp-casca .wsp-papel-nota { margin: -8px 0 0 2px; font-size: 12px; color: var(--ink-3); }
+.espaco-conteudo .wsp-convidar { margin: 0; }
+.espaco-conteudo .wsp-campo-emails { min-height: 44px; box-sizing: border-box; padding: 4px 4px 4px 14px; border: 1px solid var(--borda); border-radius: 12px; background: var(--surface-elevated); }
+.espaco-conteudo .wsp-campo-emails .lc-seletor { border: 1px solid var(--borda-sutil); background-color: var(--surface-elevated); }
+.espaco-conteudo .wsp-papel-nota { margin: -8px 0 0 2px; font-size: 12px; color: var(--ink-3); }
 
 /* M01 (250 J2-2): o link é o título do cartão, a linha curta embaixo; Copiar é a única ação primária; Desligar, em texto. */
 .wsp-secao .wsp-link .lc-txt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
