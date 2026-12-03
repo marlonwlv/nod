@@ -3,20 +3,24 @@ import { appendFile, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { criarClaudeCliDriver } from "../../src/adapters/executor/drivers/claude-cli.ts";
 import { criarCodexCliDriver } from "../../src/adapters/executor/drivers/codex-cli.ts";
 import type { Driver } from "../../src/adapters/executor/spi.ts";
 import type { Mensagem } from "../../src/contracts/mensagem.ts";
 import { cookieDeSessao } from "../../src/adapters/http/rotas/tela.ts";
 import { abrirChrome, avaliar } from "../../scripts/carga-tela/cdp.ts";
+import { acharChrome } from "../../src/adapters/tela/capturador-cdp.ts";
 import { describeIntegracao } from "../helpers/integracao.ts";
 import { servidorCompleto } from "../helpers/servidor-completo.ts";
 import { limparPessoaE2E } from "./limpeza-e2e.ts";
 
 // Drivers de produção, CLI simulado; HTTP, Postgres, SSE, REST e Chrome reais.
 // O emissor fica bloqueado no portão HTTP até o DOM provar a fala anterior.
-describeIntegracao("XUM-35: falas completas com executor ainda bloqueado", () => {
+// Sem Chromium (os jobs e2e numerados) o arquivo nem entra: o `-chrome` no nome o leva ao job `navegador`. O Chrome abre
+// antes do servidor, para uma falha dele não deixar o pool do servidor aberto (39 casos esgotavam as conexões do banco).
+const temChrome = ((): boolean => { try { return !!acharChrome(); } catch { return false; } })();
+(temChrome ? describeIntegracao : describe.skip)("XUM-35: falas completas com executor ainda bloqueado", () => {
   const casos = ["simples", "lenta", "sequenciais", "paralelas", "navegador", "complexo", "recuperacao", "cancelar", "rede", "isolamento", "erro", "cartao", "tarefa"] as const;
   for (const modo of ["claude-cli", "codex-cli", "codex-fallback"] as const) for (const caso of casos) it(`${modo} ${caso}`, async () => {
     const harness = modo === "codex-fallback" ? "codex-cli" : modo;
@@ -51,6 +55,7 @@ describeIntegracao("XUM-35: falas completas com executor ainda bloqueado", () =>
     const fixture = fileURLToPath(new URL(`../fixtures/${harness === "claude-cli" ? "claude" : "codex"}-falso.mjs`, import.meta.url));
     await writeFile(bin, `#!${process.execPath}\nprocess.env.TESTE_NOD_FALAS_URL=${JSON.stringify(url)};\nprocess.env.TESTE_NOD_FALAS_CASO=${JSON.stringify(caso)};\nprocess.env.TESTE_NOD_FALAS_FOTOS=${JSON.stringify(evidencia ?? "")};\nprocess.env.CARGA_CHROME=${JSON.stringify(process.env.CARGA_CHROME ?? "")};\nprocess.env.NOD_CAPTURA_SEM_SANDBOX=${JSON.stringify(process.env.NOD_CAPTURA_SEM_SANDBOX ?? "")};\n${modo === "codex-fallback" ? 'process.env.TESTE_NOD_SEM_APP_SERVER="1";\n' : ""}process.env.NOD_FALSO_HELP="--input-format --output-format --verbose --include-partial-messages --permission-mode --mcp-config --strict-mcp-config --session-id --resume --model --system-prompt --allowedTools --disallowedTools";\nawait import(${JSON.stringify(fixture)});\n`);
     await chmod(bin, 0o700);
+    const { cdp, chrome } = await abrirChrome(0, join(dir, "chrome"));
     let terminou = false;
     const emitidos = new Map<string, number>();
     const srv = await servidorCompleto({ env: { NOD_STATIC_DIR: join(process.cwd(), "dist/web") }, drivers: ({ urlNod }) => {
@@ -66,7 +71,6 @@ describeIntegracao("XUM-35: falas completas com executor ainda bloqueado", () =>
       return [driver];
     } });
     const bots: string[] = [], conversas: string[] = [];
-    const { cdp, chrome } = await abrirChrome(0, join(dir, "chrome"));
     const gravar = !!evidencia && process.env.XUM35_VIDEO === "1";
     const quadros: { arquivo: string; em: number }[] = [];
     const foto = async (etapa: string) => {

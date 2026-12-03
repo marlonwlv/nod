@@ -61,7 +61,7 @@ Com Node 24.19.0, dependências instaladas, Postgres de teste descartável confi
 npx vite build
 XUM35_EVIDENCIAS=/caminho/absoluto/saida \
 CARGA_CHROME=/caminho/chrome \
-npx vitest run --project concurrency tests/concurrency/falas-durante-trabalho.test.ts
+npx vitest run --project concurrency tests/concurrency/falas-durante-trabalho-chrome.test.ts
 ```
 
 Para gravar, acrescente `XUM35_VIDEO=1` e selecione jornadas com `-t`. Em ambiente que exige Chrome sem sandbox, use `NOD_CAPTURA_SEM_SANDBOX=1` conforme o helper existente. Depois:
