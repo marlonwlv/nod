@@ -91,7 +91,9 @@ describe("L1, L2, M4, K3: o cartão de login", () => {
     const p = login({ podeTrazerDoChrome: true, erro: "O seu Chrome não tem uma sessão deste site.", chromeSemSessao: true, opcoes: [{ fonte: "nod", ref: "00000000-0000-4000-8000-000000000001", rotulo: "Itaú · m…", disponivel: true }] });
     expect(botoesDoLogin(p).map((b) => [b.tipo, b.principal])).toEqual([["cofre", false], ["eu_mesmo", true], ["chrome", false]]);
     const html = htmlCartaoLogin(p, { nome: "Ada", agenteId: "a1" });
+    // Molde .cp (XUM-22, #443): o principal é o cp-sim e vem primeiro; com o erro do Chrome, "Trazer do meu Chrome" some.
     expect(html).toMatch(/class="cp-sim" data-act="nv-login"[^>]*data-escolha="eu_mesmo"/);
+    expect(ordemDosBotoes(html)).toEqual(["Entrar eu mesmo", "Usar o cofre do nod"]);
     expect(html).not.toMatch(/class="cp-sim"[^>]*data-escolha="cofre"/);
   });
 
