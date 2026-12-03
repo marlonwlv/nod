@@ -3697,9 +3697,10 @@ function renderSidebar(estado: Estado): string {
     const foraDoAr = !ehCelular && !!a.computadorForaDoAr && a.ownerId === estado.sessao?.pessoaId;
     const estadoBarra = ehCelular ? "" : emLigacao ? "ligacao" : foraDoAr ? "fora" : paradas.has(a.id) ? "parada" : "";
     const extraAria = ehCelular ? "" : `${emLigacao ? " (em ligação)" : ""}${foraDoAr ? ", computador fora do ar" : ""}${!foraDoAr && paradas.has(a.id) ? ", rotina parada" : ""}${rotuloDoSinal(sinalDoBot(estado, a))}`;
-    const nomeCompleto = a.titulo ? `${a.nome} · ${a.titulo}` : a.nome;
+    // ADA-252 (Paper 00/02): na grade do workspace o Nod é só "Nod"; os outros, "Nome · título".
+    const nomeCompleto = comoWorkspace ? legendaNaGrade(a) : a.titulo ? `${a.nome} · ${a.titulo}` : a.nome;
     // COP-12 (spec da barra): no computador a legenda do fixado é "Nome · título" numa linha, com reticências; o celular segue só com o nome.
-    const legenda = comoWorkspace ? (ehCelular ? a.nome : legendaNaGrade(a)) : ehCelular ? a.nome : nomeCompleto;
+    const legenda = ehCelular ? a.nome : nomeCompleto;
     return `<div class="fixado${emLigacao ? " em-ligacao" : ""}${alem}" data-bot-contexto="${esc(a.id)}"${arrastavel(a)}${estadoBarra ? ` data-estado-barra="${estadoBarra}"` : ""} data-busca="${esc(`${a.nome} ${a.titulo}`.toLowerCase())}"><button class="fixado-bt"${atual(a.conversaId)} data-act="abrir-conversa" data-conversa="${esc(a.conversaId)}" data-agente="${esc(a.id)}"${dadoPendente(a)} data-etiqueta="${esc(nomeCompleto)}" aria-label="Abrir conversa com ${esc(a.nome)}${rotulo}${esc(extraAria)}"${semTitle ? "" : ` title="${esc(nomeCompleto)}"`}>${iconeAgente(a, "lg", novo ? mascote : mascoteComAviso(mascote, aviso), `${motorDaBarra(a.id)}${aviso && !novo ? ` data-aviso="${aviso}"` : ""}`)}${sinalGrade}<b>${esc(legenda)}</b>${emLigacao ? `<i class="chip chip-em-ligacao">${ICONE_LIGACAO.fone(11)}Em ligação</i>` : sinalDoBot(estado, a) || (a.titulo ? `<i class="chip">${esc(a.titulo)}</i>` : "")}</button><button type="button" class="bot-mais bot-mais-fixado" data-act="menu-agente" data-id="${esc(a.id)}" aria-label="Ações de ${esc(a.nome)}" aria-haspopup="menu">⋯</button></div>`;
   };
   // definido em 2026-10-07 (ADR-081): o Nod nunca entra numa seção. Fixado, é o primeiro da grade; desafixado (discreto),

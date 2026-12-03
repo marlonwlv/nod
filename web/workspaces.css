@@ -235,20 +235,20 @@ dialog.bot-dialogo.ws-criar-dialogo::backdrop { background: var(--veu-modal); ba
    ===================================================================================== */
 
 /* ---- A01: o avatar de pessoa — a inicial real, branca, na cor da pessoa (254 J1-1: 28 px, 11/500). ---- */
-.wsp-av { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: var(--raio-full); color: #fff; font-size: 11px; font-weight: 500; line-height: 16px; background: var(--ink-3); }
+.wsp-av { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: var(--raio-full); color: #fff; font-size: 11px; font-weight: 500; line-height: 16px; background: var(--ink-3); } /* cor-fixa: a cor e o branco do avatar da pessoa são os mesmos nos dois temas (Paper 254 J1-1) */
 /* A cor vence o cinza do .av-me de sempre (interface.css, casca.css), que tem a força do #sidebar. */
-:is(#sidebar, body) .wsp-av.wsp-av-c0 { background: #8B5CF6; } :is(#sidebar, body) .wsp-av.wsp-av-c1 { background: #F08A24; }
-:is(#sidebar, body) .wsp-av.wsp-av-c2 { background: #E152B0; } :is(#sidebar, body) .wsp-av.wsp-av-c3 { background: #3B93F0; }
-:is(#sidebar, body) .wsp-av.wsp-av-c4 { background: #2FBFA0; } :is(#sidebar, body) .wsp-av.wsp-av-c5 { background: #E8483F; }
-:is(#sidebar, body) .wsp-av.wsp-av-c6 { background: #10AB61; } :is(#sidebar, body) .wsp-av.wsp-av-c7 { background: #8B5E3C; }
-.wsp-av.wsp-av-convite { color: var(--ink-3); background: none; border: 1px dashed #1C1C1C33; }
+:is(#sidebar, body) .wsp-av.wsp-av-c0 { background: #8B5CF6; } :is(#sidebar, body) .wsp-av.wsp-av-c1 { background: #F08A24; } /* cor-fixa: a cor e o branco do avatar da pessoa são os mesmos nos dois temas (Paper 254 J1-1) */
+:is(#sidebar, body) .wsp-av.wsp-av-c2 { background: #E152B0; } :is(#sidebar, body) .wsp-av.wsp-av-c3 { background: #3B93F0; } /* cor-fixa: a cor e o branco do avatar da pessoa são os mesmos nos dois temas (Paper 254 J1-1) */
+:is(#sidebar, body) .wsp-av.wsp-av-c4 { background: #2FBFA0; } :is(#sidebar, body) .wsp-av.wsp-av-c5 { background: #E8483F; } /* cor-fixa: a cor e o branco do avatar da pessoa são os mesmos nos dois temas (Paper 254 J1-1) */
+:is(#sidebar, body) .wsp-av.wsp-av-c6 { background: #10AB61; } :is(#sidebar, body) .wsp-av.wsp-av-c7 { background: #8B5E3C; } /* cor-fixa: a cor e o branco do avatar da pessoa são os mesmos nos dois temas (Paper 254 J1-1) */
+.wsp-av.wsp-av-convite { color: var(--ink-3); background: none; border: 1px dashed var(--borda-forte); }
 /* O rodapé (00/02) e o topo do celular (00/23): 36 px, inicial 15/500, o anel sutil por dentro. */
-:is(#sidebar, body) .me .av-me.av-me-ws { width: 36px; height: 36px; box-sizing: border-box; border: 0; color: #fff; font-size: 15px; font-weight: 500; line-height: 17px; box-shadow: inset 0 0 0 1px #1C1C1C14; }
-html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c0 { background: #8B5CF6; } html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c1 { background: #F08A24; }
-html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c2 { background: #E152B0; } html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c3 { background: #3B93F0; }
-html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c4 { background: #2FBFA0; } html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c5 { background: #E8483F; }
-html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c6 { background: #10AB61; } html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c7 { background: #8B5E3C; }
-html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws { width: 36px; height: 36px; border: 0; color: #fff; }
+:is(#sidebar, body) .me .av-me.av-me-ws { width: 36px; height: 36px; box-sizing: border-box; border: 0; color: #fff; font-size: 15px; font-weight: 500; line-height: 17px; box-shadow: inset 0 0 0 1px var(--borda-sutil); } /* cor-fixa: a cor e o branco do avatar da pessoa são os mesmos nos dois temas (Paper 254 J1-1) */
+html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c0 { background: #8B5CF6; } html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c1 { background: #F08A24; } /* cor-fixa: a cor e o branco do avatar da pessoa são os mesmos nos dois temas (Paper 254 J1-1) */
+html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c2 { background: #E152B0; } html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c3 { background: #3B93F0; } /* cor-fixa: a cor e o branco do avatar da pessoa são os mesmos nos dois temas (Paper 254 J1-1) */
+html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c4 { background: #2FBFA0; } html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c5 { background: #E8483F; } /* cor-fixa: a cor e o branco do avatar da pessoa são os mesmos nos dois temas (Paper 254 J1-1) */
+html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c6 { background: #10AB61; } html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws.wsp-av-c7 { background: #8B5E3C; } /* cor-fixa: a cor e o branco do avatar da pessoa são os mesmos nos dois temas (Paper 254 J1-1) */
+html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws { width: 36px; height: 36px; border: 0; color: #fff; } /* cor-fixa: a cor e o branco do avatar da pessoa são os mesmos nos dois temas (Paper 254 J1-1) */
 /* O nome do rodapé (00/02): 14/500 em ink-2. */
 #sidebar .conta-pilula:has(.av-me-ws) .me-nome { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--ink-2); }
 
@@ -270,7 +270,7 @@ html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws { width: 36px; height: 36px; bo
 
 /* ---- A02/M03: o seletor (00/06–09): cartão de 280, raio 16, linhas de 32, 14/18, ícone em caixa de 18, divisória de
    0,5 px com 6/8 de margem, o e-mail da conta 12/16 em ink-3. ---- */
-.bot-menu.ws-menu { width: 280px; padding: 6px; border: 0; border-radius: 16px; box-shadow: 0 10px 20px -3px #1C1C1C1A, 0 4px 6px -4px #1C1C1C1A, 0 0 0 1px #1C1C1C0F; font-size: 14px; line-height: 18px; }
+.bot-menu.ws-menu { width: 280px; padding: 6px; border: 0; border-radius: 16px; box-shadow: var(--sombra-menu); font-size: 14px; line-height: 18px; }
 .ws-menu .ws-seletor { gap: 2px; }
 .ws-menu .ws-seletor .ws-item { min-height: 32px; height: 32px; padding: 6px 8px; gap: 5px; font-size: 14px; line-height: 18px; border-radius: var(--raio-8); }
 .ws-menu .ws-seletor .ws-ic { width: 18px; height: 18px; padding: 1px; box-sizing: border-box; }
@@ -282,8 +282,8 @@ html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws { width: 36px; height: 36px; bo
 
 /* ---- B04: a folha do celular (00/24): raio 20 em cima, a alça de 36 × 5, linhas de 48 (workspaces 52), 15/22, ícone 20,
    sem cabeçalho à vista (o título fica para o leitor de tela; fecha pela alça, pelo véu ou pelo Esc). ---- */
-.qd-folha.ws-folha { gap: 0; padding: 8px 12px calc(env(safe-area-inset-bottom) + 14px); border-radius: 20px 20px 0 0; background: var(--surface-elevated); box-shadow: 0 -8px 24px -6px #1C1C1C1A; }
-.qd-folha.ws-folha .qd-folha-alca { display: block; align-self: center; flex: none; width: 36px; height: 5px; margin: 0 0 10px; border-radius: var(--raio-full); background: #1C1C1C29; touch-action: none; }
+.qd-folha.ws-folha { gap: 0; padding: 8px 12px calc(env(safe-area-inset-bottom) + 14px); border-radius: 20px 20px 0 0; background: var(--surface-elevated); box-shadow: var(--sombra-menu); }
+.qd-folha.ws-folha .qd-folha-alca { display: block; align-self: center; flex: none; width: 36px; height: 5px; margin: 0 0 10px; border-radius: var(--raio-full); background: var(--borda-forte); touch-action: none; }
 .qd-folha.ws-folha .qd-folha-cab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .qd-folha.ws-folha .qd-folha-corpo { display: flex; flex-direction: column; }
 .ws-folha .ws-seletor { gap: 0; }
@@ -298,7 +298,7 @@ html #sidebar.sidebar .me .av-me.wsp-av.av-me-ws { width: 36px; height: 36px; bo
 
 /* ---- A03: Criar workspace (249 J1-2, K5-c): 440, raio 14, borda #1F, cabeçalho de 54 e pé de 58 com divisória de 0,5,
    título 14/22 600, rótulos 13/18 ink-2, campos de 40 com 15/20, o prefixo do endereço em ink-2 e fora do campo. ---- */
-dialog.bot-dialogo.ws-criar-dialogo { width: min(440px, calc(100vw - 40px)); border: 1px solid var(--borda); border-radius: 14px; box-shadow: 0 18px 50px #00000026; }
+dialog.bot-dialogo.ws-criar-dialogo { width: min(440px, calc(100vw - 40px)); border: 1px solid var(--borda); border-radius: 14px; box-shadow: var(--sombra-modal); }
 dialog.bot-dialogo.ws-criar-dialogo::backdrop { background: var(--veu-modal); }
 .ws-criar-dialogo .ws-criar-cab { height: 54px; box-sizing: border-box; padding: 16px; border-bottom: 0.5px solid var(--borda); }
 .ws-criar-dialogo .ws-criar-cab h2 { font-size: 14px; line-height: 22px; font-weight: 600; }
@@ -319,9 +319,9 @@ dialog.bot-dialogo.ws-criar-dialogo::backdrop { background: var(--veu-modal); }
 .ws-criar-dialogo .ws-criar-pe .bt.pri { font-weight: 500; }
 .ws-criar-dialogo .ws-criar-pe .bt:not(.pri) { background: var(--hover); font-weight: 400; }
 
-/* ---- B02: a casca dos Ajustes do workspace (254 J1-1, K5-b): 900, fundo #FCFCFC, raio 16, navegação de 198 com quatro
+/* ---- B02: a casca dos Ajustes do workspace (254 J1-1, K5-b): 900, fundo da conversa, raio 16, navegação de 198 com quatro
    destinos de 32 (13/18), conteúdo com 22/28/20; título 17/24 500 e "Leapy · 3 pessoas" 12/16 em ink-3. ---- */
-.espaco.cfg-modal.wsp-casca { border-radius: 16px; border-color: var(--borda); background: #FCFCFC; }
+.espaco.cfg-modal.wsp-casca { border-radius: 16px; border-color: var(--borda); background: var(--surface); }
 :root[data-theme="dark"] .espaco.cfg-modal.wsp-casca { background: var(--surface); }
 .wsp-casca .espaco-nav { width: 198px; padding: 16px 12px; background: transparent; border-right-color: var(--borda-sutil); }
 .wsp-casca .espaco-itens { gap: 2px; }
@@ -352,7 +352,7 @@ dialog.bot-dialogo.ws-criar-dialogo::backdrop { background: var(--veu-modal); }
 :is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt { height: 28px; padding: 0 12px; font-size: 13px; font-weight: 400; }
 :is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.wsp-texto { padding: 0 2px; background: none; font-weight: 500; }
 :is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.wsp-texto:hover { background: none; color: var(--ink-2); }
-:is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.perigo { background: var(--hover); color: #CD2834; font-weight: 500; }
+:is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.perigo { background: var(--hover); color: var(--danger); font-weight: 500; }
 :is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.perigo:hover { background: var(--ativo); }
 :root[data-theme="dark"] :is(.espaco-conteudo .wsp-secao, .wsp-secao) .bt.perigo { color: var(--danger); }
 
@@ -370,7 +370,7 @@ dialog.bot-dialogo.ws-criar-dialogo::backdrop { background: var(--veu-modal); }
 /* M02 (254 J1-4): a confirmação inline do DS — a caixa #0A embaixo da linha, raio 10, 12/14 de folga; a pergunta 13/500,
    o que acontece 12/16 em ink-2, Cancelar em texto e a ação em pílula com o texto vermelho, à direita. */
 .wsp-com-confirma { display: flex; flex-direction: column; }
-.wsp-confirma-caixa { display: flex; flex-direction: column; gap: 10px; margin: 0 14px 10px; padding: 12px 14px; border-radius: 10px; background: #1C1C1C0A; }
+.wsp-confirma-caixa { display: flex; flex-direction: column; gap: 10px; margin: 0 14px 10px; padding: 12px 14px; border-radius: 10px; background: var(--hover); }
 :root[data-theme="dark"] .wsp-confirma-caixa { background: var(--hover); }
 .wsp-confirma-txt { display: flex; flex-direction: column; gap: 2px; }
 .wsp-confirma-txt b { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--ink); }
@@ -407,4 +407,9 @@ html[data-estreita] .ws-anel { top: 52px; left: 0; }
 @media (hover: none) and (pointer: coarse) and (max-width: 600px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
   .inicio-topo .me.me-topo:has(+ .ws-topo) { margin-right: -2px; }
   .inicio-topo .ws-topo { height: 32px; margin: 0 auto 0 0; padding: 0 6px 0 8px; font-size: 15px; font-weight: 500; line-height: 22px; }
+}
+
+/* O campo do Criar workspace (A03) também volta com o contorno do sistema no alto contraste. */
+@media (forced-colors: active) {
+  .ws-criar-dialogo .ws-criar .ws-campo > input:focus { outline: 2px solid CanvasText; outline-offset: 2px; }
 }
