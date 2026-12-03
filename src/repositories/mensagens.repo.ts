@@ -468,9 +468,12 @@ export function mensagensRepo(conn: Conn, escopo: Escopo) {
         where m.tenant_id = ${escopo.tenantId} and m.conversa_id = ${conversaId}
           and m.autor_tipo = 'pessoa' and m.autor_id = ${escopo.pessoaId} and m.sob_procuracao_de is null
           and m.confianca = 'confiavel' and m.kind = 'texto'
-          and m.id in (select t.mensagem_origem_id from turnos t
+          and (m.id in (select t.mensagem_origem_id from turnos t
                         where t.tenant_id = ${escopo.tenantId} and t.mensagem_origem_id is not null and t.conversa_id = ${conversaId}
                           and (t.id in (select id from trecho) or t.absorvido_por in (select id from trecho)))
+            -- 2026-12-03: a resposta dela à pergunta do bot (o campo da tarefa com a pergunta aberta, a Sua vez) é a fala
+            -- que abre a retomada; ela grava o turno no payload (retomarComResposta), não em mensagem_origem_id.
+            or (m.payload->>'kind' = 'resposta_a_pedido' and m.payload->>'turnoRetomadaId' in (select id::text from trecho)))
         order by m.criado_em, m.id`;
       return ls.map((l) => ({ id: l.id, conversaId: l.conversa_id, texto: l.texto, criadoEm: l.criado_em.getTime(), respondeA: l.c_id && l.c_texto !== null ? { mensagemId: l.c_id, texto: l.c_texto } : null }));
     },

@@ -3,6 +3,8 @@ import type { OpQuadro } from "../../src/contracts/quadro.ts";
 import { codigoDaTarefa } from "../../src/domain/codigo-tarefa.ts";
 import { autoriaPessoa } from "../../src/use-cases/autoria-evento.ts";
 import { mensagemParaTrabalho } from "../../src/use-cases/coordenar-trabalhos.ts";
+import { pedirAPessoa } from "../../src/use-cases/pedir-a-pessoa.ts";
+import { fecharComResposta, retomarComResposta } from "../../src/use-cases/responder-decisao.ts";
 import { gerirQuadro } from "../../src/use-cases/gerir-quadro.ts";
 import { abrirTurno, aplicarLoteQuadro } from "../../src/use-cases/quadro.ts";
 import type { Tx } from "../../src/shared/types.ts";
@@ -107,6 +109,24 @@ describeIntegracao("quadro aceita pedido feito na tarefa", () => {
       const r = await m.gerir(v, [{ tipo: "mudar_tarefa", tarefa: a.codigo, status: "feito", pela_fala: true }]);
       expect(r.data, JSON.stringify(r.data)).toMatchObject({ ok: true });
       expect((await m.tarefa(a.id)).status).toBe("feito");
+    });
+  });
+
+  it("o bot pergunta na tarefa e ela responde ali (\"aprovado, xum 1 e 2\"): a retomada move as duas", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const [a, b] = [await m.criar("A", true), await m.criar("B", true)];
+      const e = await m.etapa(await m.criar("Aprovar"));
+      const pedido = await pedirAPessoa(m.d, { turnoId: e.turnoId, conversaId: m.xum.conversaId, agenteId: m.xum.agenteId, tipo: "pergunta", texto: "Posso mover as duas para Feito?" } as never);
+      const decisaoId = (pedido.data as { decisao_id: string }).decisao_id;
+      await m.espera();
+      const texto = `aprovado, ${m.quadro.prefixo}-${a.numero} e ${b.numero}`;
+      const { decisao } = (await executar(m.d, fecharComResposta, { decisaoId, texto })).data;
+      const { turno } = (await executar(m.d, retomarComResposta, { decisao, texto, respondidaPor: { id: MARLON.pessoaId, nome: "Marlon" } })).data;
+      await m.d.repos.turnos.contaminar(turno!.id, Date.now(), "outra");
+      const r = await m.gerir(turno!.id, [a, b].map((x) => ({ tipo: "mudar_tarefa", tarefa: x.codigo, status: "feito", pela_fala: true })));
+      expect(r.data, JSON.stringify(r.data)).toMatchObject({ ok: true });
+      for (const x of [a, b]) expect((await m.tarefa(x.id)).status).toBe("feito");
     });
   });
 
