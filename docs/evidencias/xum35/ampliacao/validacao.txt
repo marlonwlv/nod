@@ -1,0 +1,46 @@
+XUM35 / PR461 — validação local, 2026-12-02 UTC
+Base do produto: e87fcf84c6dc608f307bf0f9549050a84a9df1ad
+Head recebido: 2eb1239ec9e27d86b393dd280a378e7fa27b29f0
+Commit dos testes ampliados: 403de4691
+
+DOM / HTTP / Postgres / Chrome reais; modelos simulados:
+- Rodada principal: 39 combinações, 36 passaram. As 3 restantes eram o caso
+  de erro terminal: a etiqueta visual "parcial" quebrava a comparação exata.
+  Corrigida só a asserção de texto, removendo a etiqueta ao comparar o conteúdo.
+- Revalidação dirigida: erro terminal, erro de ferramenta/recuperação e queda
+  de rede nos 3 caminhos: 9 passed, 30 skipped (seleção dirigida).
+  Consolidado: 39/39 combinações com execução aprovada em matriz.json.
+- Matriz publicada usa a última execução aprovada de cada combinação.
+  Não soma repetições nem sondas à quantidade de jornadas distintas.
+
+Regressão de drivers:
+  vitest --project integration claude-cli-falso codex-cli-falso codex-chat-falso
+  Test Files 3 passed (3)
+  Tests 82 passed (82)
+
+Domínio/classificação:
+  vitest --project unit fala-por-bloco stream-json
+  Test Files 2 passed (2)
+  Tests 62 passed (62)
+
+Negativos na base original (antes.log; sem código de produto alterado):
+  claude-cli complexo: falhou esperando "Primeira mensagem pronta." no DOM.
+  codex-fallback simples: falhou esperando a mesma mensagem no DOM.
+  2 falhas esperadas, nenhuma liberação prematura do portão.
+  Tentativas posteriores de captura contínua inválidas foram descartadas.
+
+Build web: passou.
+Typecheck completo (domain/server/web/desktop/motor): passou.
+Typecheck server após ampliação: passou.
+ESLint dos arquivos alterados: passou, inclusive no hook do commit.
+Não rodados: suíte completa, CI de lançamento, merge, deploy.
+
+Inferência real complementar, fora do DOM e sem ferramentas:
+  Claude: XUM35_OK; is_error=false; custo informado US$0.0058749.
+  Codex: XUM35_OK; turn.completed.
+
+Isolamento revisado visualmente: conversa deve estar carregada antes de conferir ausência.
+Retomada dirigida isolamento/tarefa: 5/6; cartão-resumo intencional confundia a asserção.
+Asserção final compara balão e ID persistido, preservando o cartão-resumo.
+Revalidação final das tasks: 3/3 aprovadas. As 3 trocas de conversa já aprovadas.
+Consolidado permanece 39/39, sem contar repetições.

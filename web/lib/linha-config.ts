@@ -14,7 +14,7 @@ export type OpcaoSeletor = { valor: string; rotulo: string; selecionado?: boolea
 
 export type ControleLinha =
   /** O switch: `data-act` no clique; `desabilitado` trava na posição guardada. */
-  | { tipo: "switch"; ligado: boolean; acao: string; dados?: Record<string, string>; desabilitado?: boolean; descritoPor?: string }
+  | { tipo: "switch"; ligado: boolean; acao: string; dados?: Record<string, string>; desabilitado?: boolean; descritoPor?: string; rotuladoPor?: string }
   /** O `<select>`: a ação vai em `data-act-change` (o clique não dispara nada; só a troca). */
   | { tipo: "seletor"; acao: string; rotulo: string; opcoes: readonly OpcaoSeletor[]; dados?: Record<string, string> }
   /** O "…": `aberto` mostra os itens (HTML de botões) num `.cl-menu`. */
@@ -70,7 +70,7 @@ export function statusLinha(s: { texto: string; tom: TomStatus; vivo?: boolean }
 }
 
 export function switchLinha(c: Extract<ControleLinha, { tipo: "switch" }>, rotulo: string): string {
-  return `<button type="button" class="lc-switch" role="switch" aria-checked="${c.ligado}" aria-label="${esc(rotulo)}" data-act="${esc(c.acao)}"${dadosAttr(c.dados)}${c.descritoPor ? ` aria-describedby="${esc(c.descritoPor)}"` : ""}${c.desabilitado ? " disabled" : ""}><span></span></button>`;
+  return `<button type="button" class="lc-switch" role="switch" aria-checked="${c.ligado}" ${c.rotuladoPor ? `aria-labelledby="${esc(c.rotuladoPor)}"` : `aria-label="${esc(rotulo)}"`} data-act="${esc(c.acao)}"${dadosAttr(c.dados)}${c.descritoPor ? ` aria-describedby="${esc(c.descritoPor)}"` : ""}${c.desabilitado ? " disabled" : ""}><span></span></button>`;
 }
 
 /**

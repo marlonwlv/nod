@@ -6,6 +6,8 @@ import { previaAssumir } from "../../../use-cases/assumir-quadro.ts";
 import { registrarTrilhaQuadro } from "../../../use-cases/trilha-quadro.ts";
 import { ErroDeDominio } from "../../../domain/erro.ts";
 import { previaComentario, verComentarios } from "../../../use-cases/comentar-tarefa.ts";
+import { lerEntregaDaTarefa, lerFaixaDaEntrega } from "../../../use-cases/entregas-da-tarefa.ts";
+import { servirAnexo } from "./conversas.ts";
 import { buscarPreviaNoLinear, conferirPreviaDaTela, previaDaTela } from "../../../use-cases/importar-linear.ts";
 import { verTrabalhos } from "../../../use-cases/quadro-execucoes.ts";
 import { verPassosDoRun } from "../../../use-cases/passos-do-run.ts";
@@ -221,6 +223,14 @@ export function rotasQuadro(d: DepsRotas): Rota[] {
       const c = corpoObjeto(await ctx.corpo());
       // 2026-11-10: responder_a (a thread) e acionar (a escolha de cada chip: [{agente, modo}]); o domínio valida (lerOp).
       ctx.json(201, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.comentar"], { ...base(ctx), tarefa: ctx.params.tid ?? "", texto: c.texto as string, ...(c.responder_a !== undefined ? { responder_a: c.responder_a as string } : {}), ...(c.acionar !== undefined ? { acionar: c.acionar as { agente: string; modo: string }[] } : {}) }));
+    } },
+    // XUM-40: os bytes de um arquivo entregue no card (as Entregas): só o anexo preso a esta tarefa, com Range para o vídeo.
+    { metodo: "GET", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas/${TID}/anexos/(?<aid>[^/]+)$`), async handler(ctx) {
+      const alvo = { agenteId: ctx.params.id ?? "", tarefaId: ctx.params.tid ?? "", anexoId: ctx.params.aid ?? "" };
+      await servirAnexo(ctx, {
+        inteiro: () => executar(ctx.escopo, lerEntregaDaTarefa, alvo),
+        faixa: (faixa) => executar(ctx.escopo, lerFaixaDaEntrega, { ...alvo, faixa }),
+      });
     } },
     // 2026-11-10: os chips antes de enviar (a mesma conta do envio, sem gravar) e editar/apagar o próprio comentário.
     { metodo: "GET", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas/${TID}/comentarios/previa$`), async handler(ctx) {
