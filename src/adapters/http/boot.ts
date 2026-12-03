@@ -25,7 +25,6 @@ import { sincronizarDominiosAdmitidos } from "../fundo/dominios-admitidos.ts";
 import { INTERVALO_SCHEDULER_MS, iniciarScheduler } from "../fundo/scheduler-rotina.ts";
 import { iniciarVarredorOciosidade } from "../fundo/varredor-ociosidade.ts";
 import { iniciarVarredorNavegadores } from "../fundo/varredor-navegadores.ts";
-import { iniciarLacoConvites } from "../fundo/laco-convites.ts";
 import { iniciarLacoMinhaConta } from "../fundo/laco-minha-conta.ts";
 import { iniciarLacoPrsDoQuadro, planoPrsDoQuadro } from "../fundo/prs-do-quadro.ts";
 import { sincronizarPrsDoQuadro } from "../../use-cases/prs-do-quadro.ts";
@@ -240,7 +239,7 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
     // Servidor MCP do Nod (0173): POST /api/mcp com o token gerado nos Ajustes.
     mcp: app.mcp,
     sessao: sessao.modo === "google" && app.contas ? { ...sessao, google: { ...sessao.google, ...(app.contas.google ? { conta: app.contas.google } : {}) } } : sessao,
-    ...(app.contas ? { contas: { guarda: app.contas.guarda, google: app.contas.google !== null, bootstrap: app.contas.bootstrap, minhaConta: !!app.contas.minhaConta, workspaces: !!app.contas.workspaces, onboardingTexto: app.contas.onboardingTexto, rotas: app.contas.rotas } } : {}),
+    ...(app.contas ? { contas: { guarda: app.contas.guarda, google: app.contas.google !== null, bootstrap: app.contas.bootstrap, minhaConta: !!app.contas.minhaConta, onboardingTexto: app.contas.onboardingTexto, rotas: app.contas.rotas } } : {}),
     verificarSaude,
     estadoSaude,
     // ADR-194: a guarda do backoffice interno (equipe_backoffice; vazia, NOD_ADMINS), para a API e para a tela.
@@ -329,7 +328,6 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
   let varredorNavegadores: Laco = nada;
   let varredorMaquinas: Laco = nada;
   let lacoMinhaConta: Laco = nada;
-  let lacoConvites: Laco = nada;
   let lacoDisjuntor: Laco = nada;
   let lacoPrsDoQuadro: Laco = nada;
   let lacoBackfillTarefas: Laco = nada;
@@ -407,8 +405,6 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
     despachante = iniciarDespachanteOutbox(db, app.barramento, { intervaloMs: iv.outboxMs, listarPessoas: o.listarPessoas, presenca: app.services.maquinas });
     varredorMaquinas = app.iniciarVarredorMaquinas(o.varredorMaquinasMs);
     // NOD-346: só com NOD_MINHA_CONTA (a exportação e, com NOD_PURGA_CONTA, a purga).
-    // ADA-252: o lembrete do convite pendente (só com NOD_WORKSPACES).
-    if (app.contas?.workspaces) lacoConvites = iniciarLacoConvites({ servico: app.contas.workspaces });
     if (app.contas?.minhaConta) lacoMinhaConta = iniciarLacoMinhaConta({ db, servico: app.contas.minhaConta, opcoes: { listarPessoas: o.listarPessoas } });
     // NOD-374: re-sonda as falhas abertas dos apps (1, 2, 5, 15, 30 min); a confirmação depois da chamada vale nas duas cores.
     lacoDisjuntor = app.disjuntor.iniciarLaco({ intervaloMs: iv.disjuntorMs, opcoes: { listarPessoas: o.listarPessoas } });
@@ -443,7 +439,7 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
     (parandoLacos ??= (async () => {
       await ligando?.catch(() => undefined);
       const pararDespachante = o.soLigacoes ? despachante?.soLigacoes(() => app.voz.pessoasComLigacao()) : despachante?.parar();
-      await Promise.all([scheduler.parar(), varredorLease.parar(), varredorExpiracao.parar(), varredorOciosidade.parar(), varredorNavegadores.parar(), varredorMaquinas.parar(), lacoMinhaConta.parar(), lacoConvites.parar(), lacoDisjuntor.parar(), lacoPrsDoQuadro.parar(), lacoBackfillTarefas.parar(), pararDespachante]);
+      await Promise.all([scheduler.parar(), varredorLease.parar(), varredorExpiracao.parar(), varredorOciosidade.parar(), varredorNavegadores.parar(), varredorMaquinas.parar(), lacoMinhaConta.parar(), lacoDisjuntor.parar(), lacoPrsDoQuadro.parar(), lacoBackfillTarefas.parar(), pararDespachante]);
       // Não religa: ligarLacos() já recusa com drenando/fechado; o estado() passa a dizer a verdade.
       lacosLigados = false;
     })());

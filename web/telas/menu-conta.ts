@@ -35,8 +35,6 @@ export type DadosMenuConta = {
   /** NOD-406: no espaço provisório, o login de equipe pelo Google (a URL), ou "app" (a tela de conexão do app, com a
    * chave de Chaves). O clique vai por `data-conta="equipe"`. */
   equipe?: string | null;
-  /** ADA-252 (255 J3-1): com a flag dos workspaces e outra conta guardada, "Sair de <e-mail>" e "Sair de todas as contas". */
-  sairDeTodas?: boolean;
 };
 
 /** "AN" de "Ana"; sem nome, as duas primeiras letras do e-mail. */
@@ -123,12 +121,12 @@ export function provedoresDoMenu(contas: readonly ContaIa[], agora: number): Pro
 }
 
 /** O id de cada item do menu principal, na ordem da tela. `inicio`/`equipe` = o espaço provisório no lugar de Sair. */
-export type ItemMenuConta = "provedores" | "agentes" | "suporte" | "configuracoes" | "sair" | "sair-todas" | "inicio" | "equipe";
+export type ItemMenuConta = "provedores" | "agentes" | "suporte" | "configuracoes" | "sair" | "inicio" | "equipe";
 
-export function itensDoMenuConta(d: Pick<DadosMenuConta, "conta" | "equipe" | "sairDeTodas">): ItemMenuConta[] {
+export function itensDoMenuConta(d: Pick<DadosMenuConta, "conta" | "equipe">): ItemMenuConta[] {
   const base: ItemMenuConta[] = ["provedores", "agentes", "suporte", "configuracoes"];
   if (!d.conta) return base;
-  if (d.conta.email !== null) return [...base, "sair", ...(d.sairDeTodas ? (["sair-todas"] as const) : [])];
+  if (d.conta.email !== null) return [...base, "sair"];
   return [...base, "inicio", ...(d.equipe ? (["equipe"] as const) : [])];
 }
 
@@ -173,9 +171,7 @@ export function htmlMenuConta(d: DadosMenuConta, folha = false): string {
     suporte: folha ? item('data-secao="ajuda"', I.ajuda, "Ajuda") + item('data-secao="feedback"', I.envelope, "Enviar feedback") : comSub("suporte", I.livro, "Suporte"),
     configuracoes: item('data-secao="geral"', I.engrenagem, "Configurações", folha ? "" : teclas.ajustes),
     // Sair por último; no espaço provisório (sem conta ainda), o convite fica no lugar dele.
-    // ADA-252 (255 J3-1): com mais de uma conta neste navegador, o Sair diz de qual.
-    sair: item('data-conta="sair"', I.sair, d.sairDeTodas && d.conta?.email ? `Sair de ${d.conta.email}` : "Sair"),
-    "sair-todas": item('data-conta="sair-todas"', I.sair, "Sair de todas as contas"),
+    sair: item('data-conta="sair"', I.sair, "Sair"),
     inicio: item('data-conta="inicio"', I.pessoa, "Criar conta ou entrar", `Seu espaço está só ${nesteAparelho()}`),
     equipe: item('data-conta="equipe"', I.pessoa, d.equipe === "app" ? "Sou da equipe: conectar com a chave" : "Sou da equipe: entrar com Google"),
   };

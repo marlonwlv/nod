@@ -64,16 +64,6 @@ export const SECOES_ESPACO: readonly { id: SecaoEspaco; nome: string; icone: str
   { id: "feedback", nome: "Feedback", icone: ICONE.bandeira },
 ];
 
-/**
- * ADA-252: as seções do workspace do time, à parte de SECOES_ESPACO porque só existem com a flag e fora do Pessoal
- * (`extras.workspaceTime` diz). No topo da navegação.
- */
-export const SECOES_DO_WORKSPACE_TIME: readonly { id: SecaoEspaco; nome: string; icone: string }[] = [
-  { id: "workspace", nome: "Workspace", icone: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M2.5 6.5h11"/></svg>' },
-  { id: "pessoas", nome: "Pessoas", icone: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5.5" r="2.3"/><path d="M2 13c.4-2.3 2-3.6 4-3.6s3.6 1.3 4 3.6"/><path d="M10.6 3.4a2.2 2.2 0 0 1 0 4.2M12 9.6c1.1.5 1.8 1.6 2 3.4"/></svg>' },
-];
-const TODAS_AS_SECOES = [...SECOES_ESPACO, ...SECOES_DO_WORKSPACE_TIME];
-
 const IC16 = (corpo: string): string => `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${corpo}</svg>`;
 /** ADR-167 (Paper 07): os ícones da coluna das Configurações no computador. */
 const ICONE_DA_SECAO: Partial<Record<SecaoEspaco, string>> = {
@@ -124,11 +114,6 @@ export type ExtrasEspaco = {
   permissoesSeuComputador?: PermissoesDoMac | null;
   /** ADR-188: Configurações › Sobre o nod (a versão e a atualização do app). */
   sobre?: () => string;
-  /**
-   * ADA-252: Workspace e Pessoas já desenhadas; ausente = flag desligada ou no Pessoal (as seções nem aparecem). Elas
-   * entram no topo da navegação de sempre (decisão do Marlon em 03/12), junto de todas as outras seções.
-   */
-  workspaceTime?: { workspace: () => string; pessoas: () => string } | null;
 };
 
 /**
@@ -175,22 +160,17 @@ export function renderEspaco(estado: Estado, avisos: EstadoAvisos, volta: Volta,
     const semIa = ia && marca?.tipo === "sem_ia";
     return `<button type="button" class="espaco-item${semIa ? " espaco-item-ia-sem" : ""}" data-act="secao-espaco" data-secao="${s.id}"${s.id === secao ? ' aria-current="page"' : ""}>${ICONE_DA_SECAO[s.id] ?? s.icone}<span>${esc(ia ? "IA" : nomeDaSecao(s, estado))}</span>${ia ? htmlMarcaDaIa(marca) : ""}${semIa ? '<span class="ia-brilho" aria-hidden="true"></span>' : ""}</button>`;
   };
-  const porId = (id: SecaoEspaco) => TODAS_AS_SECOES.find((s) => s.id === id);
+  const porId = (id: SecaoEspaco) => SECOES_ESPACO.find((s) => s.id === id);
   const apps = `<button type="button" class="espaco-item" data-act="navegar" data-tela="conectores">${ICONE_APPS}<span>Apps</span></button>`;
   const grupo = (ids: readonly (SecaoEspaco | "apps")[]) => ids.map((id) => (id === "apps" ? apps : ((s) => (s ? item(s) : ""))(porId(id)))).join("");
   const noMenu = new Set(GRUPOS_DO_MENU.flat());
   // Decisão do Marlon (rodada 2): Agentes, Rotinas, Sobre e Feedback ficam no fim, depois do divisor.
   const resto = SECOES_ESPACO.filter((s) => !noMenu.has(s.id)).map(item).join("");
-  // ADA-252 (Paper 254 J1-1): Workspace e Pessoas abrem a navegação das Configurações, quando existem. Decisão do Marlon
-  // (03/12): as outras seções continuam todas ali; os quatro destinos só do workspace (revisão de 02/12) saíram.
-  const doWorkspace = extras.workspaceTime ? grupo(["workspace", "pessoas"]) : "";
-  const grupos = [doWorkspace, ...GRUPOS_DO_MENU.map(grupo)].filter(Boolean);
-  const nav = `${grupos.join('<span class="espaco-nav-espaco" aria-hidden="true"></span>')}<span class="espaco-nav-sep" role="separator"></span>${resto}`;
-  const busca = `<label class="cfg-busca"><span aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg></span><input id="busca-ajustes" type="search" data-manter-foco="busca-ajustes" placeholder="Buscar ajustes" aria-label="Buscar ajustes" autocomplete="off" spellcheck="false" value="${esc(extras.buscaAjustes ?? "")}" /></label>`;
+  const nav = `${GRUPOS_DO_MENU.map(grupo).join('<span class="espaco-nav-espaco" aria-hidden="true"></span>')}<span class="espaco-nav-sep" role="separator"></span>${resto}`;
   return `<div class="espaco cfg-espaco cfg-modal" role="dialog" aria-modal="true" aria-labelledby="espaco-titulo">
     <nav class="espaco-nav" aria-label="Seções das Configurações">
       <h1 id="espaco-titulo" class="sr-only">Configurações</h1>
-      ${busca}
+      <label class="cfg-busca"><span aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg></span><input id="busca-ajustes" type="search" data-manter-foco="busca-ajustes" placeholder="Buscar ajustes" aria-label="Buscar ajustes" autocomplete="off" spellcheck="false" value="${esc(extras.buscaAjustes ?? "")}" /></label>
       <div class="espaco-itens">${nav}</div>
     </nav>
     <main class="espaco-conteudo"><div class="cfg-modal-topo"><button type="button" class="espaco-voltar cfg-fechar" data-act="fechar-espaco" aria-keyshortcuts="Escape" aria-label="Fechar as Configurações e voltar para ${esc(volta.rotulo)}" title="Fechar (Esc)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>${extras.buscaAjustes?.trim() ? renderBuscaAjustes(extras.buscaAjustes) : conteudo(estado, secao, avisos, extras)}</main>
@@ -214,7 +194,7 @@ function renderEspacoCelular(estado: Estado, avisos: EstadoAvisos, volta: Volta,
       </main>
     </div>`;
   }
-  const achada = TODAS_AS_SECOES.find((s) => s.id === secao);
+  const achada = SECOES_ESPACO.find((s) => s.id === secao);
   const nome = achada ? nomeDaSecao(achada, estado) : "Configurações";
   const corpo = comSaibaMais({ celular: true, abertos: estado.configUi.abertos }, () => conteudo(estado, secao, avisos, extras, true));
   return `<div class="espaco cfg-espaco cfg-celular cfg-secao-tela" role="dialog" aria-modal="true" aria-labelledby="espaco-titulo">
@@ -226,7 +206,7 @@ function renderEspacoCelular(estado: Estado, avisos: EstadoAvisos, volta: Volta,
 /** A lista do celular: cada linha é ícone de traço, título, no máximo um valor curto e ›; nada embaixo do título. */
 function listaDeSecoes(estado: Estado, extras: ExtrasEspaco): string {
   const linha = (s: (typeof SECOES_ESPACO)[number], valor = "") => `<button type="button" class="cfg-item" data-act="secao-espaco" data-secao="${s.id}"><span class="cfg-item-ic" aria-hidden="true">${s.icone}</span><span class="cfg-item-nome">${esc(nomeDaSecao(s, estado))}</span>${valor ? `<span class="cfg-item-valor">${esc(valor)}</span>` : ""}<span class="cfg-item-seta" aria-hidden="true">${ICONE.seta}</span></button>`;
-  const secao = (id: SecaoEspaco) => TODAS_AS_SECOES.find((s) => s.id === id)!;
+  const secao = (id: SecaoEspaco) => SECOES_ESPACO.find((s) => s.id === id)!;
   const c = extras.conta;
   const quem = c.nome ?? c.email ?? "Você";
   const conta = `<button type="button" class="cfg-item cfg-item-conta" data-act="secao-espaco" data-secao="conta"><span class="mc-av mc-av-g" aria-hidden="true">${esc(iniciaisDeQuem(c.nome, c.email))}</span><span class="cfg-item-nome"><b>${esc(quem)}</b>${c.nome && c.email ? `<small>${esc(c.email)}</small>` : ""}</span><span class="cfg-item-seta" aria-hidden="true">${ICONE.seta}</span></button>`;
@@ -237,8 +217,7 @@ function listaDeSecoes(estado: Estado, extras: ExtrasEspaco): string {
   // Feedback sozinho embaixo, as outras no meio, na ordem do desktop.
   const valores: Partial<Record<SecaoEspaco, string>> = { conexao: extras.conexao ?? "", maquinas, agentes, rotinas: valorDaAgenda(estado) };
   const meio = SECOES_ESPACO.filter((s) => s.id !== "conta" && s.id !== "feedback").map((s) => linha(s, valores[s.id])).join("");
-  const doWorkspace = extras.workspaceTime ? grupo(linha(secao("workspace")) + linha(secao("pessoas"))) : "";
-  return `<nav aria-label="Seções das Configurações">${grupo(conta)}${doWorkspace}${grupo(meio)}${grupo(linha(secao("feedback")))}</nav>`;
+  return `<nav aria-label="Seções das Configurações">${grupo(conta)}${grupo(meio)}${grupo(linha(secao("feedback")))}</nav>`;
 }
 
 function conteudo(estado: Estado, secao: SecaoEspaco, avisos: EstadoAvisos, extras: ExtrasEspaco, celular = false): string {
@@ -274,10 +253,6 @@ function conteudo(estado: Estado, secao: SecaoEspaco, avisos: EstadoAvisos, extr
       return renderRelatos(estado);
     case "sobre":
       return extras.sobre?.() ?? renderSobre(null, false, Date.now());
-    case "workspace":
-      return extras.workspaceTime?.workspace() ?? '<section class="cfg-secao"><h2>Workspace</h2><p class="lc-nota">Este é o seu Pessoal: ele não tem ajustes de workspace.</p></section>';
-    case "pessoas":
-      return extras.workspaceTime?.pessoas() ?? '<section class="cfg-secao"><h2>Pessoas</h2><p class="lc-nota">No Pessoal só tem você. Crie um workspace para convidar pessoas.</p></section>';
   }
 }
 

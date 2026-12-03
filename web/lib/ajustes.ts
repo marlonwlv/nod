@@ -34,8 +34,6 @@ export const NOME_DA_SECAO: Record<SecaoEspaco, string> = {
   cofre: "Cofre",
   feedback: "Feedback",
   sobre: "Sobre o nod",
-  workspace: "Workspace",
-  pessoas: "Pessoas",
 };
 
 export const AJUSTES: readonly Ajuste[] = [

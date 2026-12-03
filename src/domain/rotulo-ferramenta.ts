@@ -67,7 +67,6 @@ const NOD: Record<string, readonly [passado: string, presente: string]> = {
   // NOD-449: a tela Não lidos pela conversa (listar, marcar, desfazer).
   nao_lidos: ["Mexeu nos não lidos", "Mexendo nos não lidos"],
   gerir_maquinas: ["Mexeu nas máquinas", "Mexendo nas máquinas"],
-  gerir_workspace: ["Mexeu no workspace do time", "Mexendo no workspace do time"],
   // NOD-119: o card que muda a barra lateral só depois de a pessoa confirmar.
   ajustar_barra_lateral: ["Sugeriu mudar a barra lateral", "Sugerindo mudar a barra lateral"],
   ajustar_navegador: ["Mudou onde o navegador roda", "Mudando onde o navegador roda"],

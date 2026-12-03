@@ -1,7 +1,3 @@
-import * as repoWorkspaces from "../../repositories/workspaces-time.repo.ts";
-import { avisarNoChatDoNod } from "../../use-cases/aviso-do-workspace.ts";
-import { servicoWorkspaces, type ServicoWorkspaces } from "../../use-cases/workspaces-time.ts";
-import { rotasWorkspacesDaConta } from "./rotas/workspaces-time.ts";
 import * as repoContas from "../../repositories/contas.repo.ts";
 import { caixaLocal, enviadorResend, type CaixaLocal, type EnviadorEmail } from "../email/enviador.ts";
 import { rotuloDoAparelho } from "../../domain/conta.ts";
@@ -39,8 +35,6 @@ export type ContasMontadas = {
   /** NOD_ONBOARDING_TEXTO=1 (ADA-242, ADR-157): onboarding por texto, conta por código e Google no app. */
   onboardingTexto: boolean;
   google: ReturnType<typeof contaNoGoogle> | null;
-  /** NOD_WORKSPACES=1 (ADA-252, ADR-201): o workspace do time; null desligada. As rotas de Pessoas vão no escopo (compor.ts). */
-  workspaces: ServicoWorkspaces | null;
   /** A sessão "maquina" do cookie que a ponte põe no app (`/api/maquina/sessao`): uma por chave, reaproveitada enquanto viva. */
   sessaoDaMaquina(escopo: Escopo, chaveId: string, nome: string | null): Promise<string>;
 };
@@ -55,7 +49,6 @@ export function recusasDasFlagsDeConta(env: Env): string[] {
   if (env.NOD_CONTAS_GOOGLE === "1" && !contas) r.push("NOD_CONTAS_GOOGLE=1 exige NOD_CONTAS=1");
   if (env.NOD_MINHA_CONTA === "1" && !contas) r.push("NOD_MINHA_CONTA=1 exige NOD_CONTAS=1");
   if (env.NOD_PURGA_CONTA === "1" && env.NOD_MINHA_CONTA !== "1") r.push("NOD_PURGA_CONTA=1 exige NOD_MINHA_CONTA=1");
-  if (env.NOD_WORKSPACES === "1" && !contas) r.push("NOD_WORKSPACES=1 exige NOD_CONTAS=1");
   if (env.NOD_CONTAS_GOOGLE === "1" && env.NOD_LOGIN !== "google") r.push("NOD_CONTAS_GOOGLE=1 exige NOD_LOGIN=google");
   if (contas && env.NOD_LOGIN === "google" && (!env.NOD_RESEND_API_KEY || !env.NOD_EMAIL_REMETENTE)) r.push("NOD_CONTAS=1 com NOD_LOGIN=google exige NOD_RESEND_API_KEY e NOD_EMAIL_REMETENTE");
   if (contas && env.NOD_LOGIN === "google" && !env.NOD_URL_PUBLICA) r.push("NOD_CONTAS=1 com NOD_LOGIN=google exige NOD_URL_PUBLICA (o link de recuperação)");
@@ -105,23 +98,6 @@ export function comporContas(p: { db: Db; env: Env; dentro: DentroDeTx; agora: (
   const onboardingTexto = env.NOD_ONBOARDING_TEXTO === "1";
   const rotas = rotasConta({ servico, guarda, segredo, seguro, bootstrap, caixa, google: googleLigado, agora: p.agora, minhaConta, onboardingTexto });
   if (caixa) rotas.push(rotaCaixaDev(caixa));
-  // ADA-252 (ADR-201): o workspace do time. O aviso do Nod sai na transação escopada de quem recebe.
-  const workspaces =
-    env.NOD_WORKSPACES === "1"
-      ? servicoWorkspaces({
-          transacao: (fn) => p.db.begin(fn) as never,
-          segredo,
-          enviador,
-          urlBase,
-          agora: p.agora,
-          ws: repoWorkspaces,
-          contas: repoContas,
-          trocar: (trx, q, destino) => servico.trocarNaTransacao(trx, q, destino),
-          avisar: async (a) => { await p.dentro(a.escopo, (d) => executar(d, avisarNoChatDoNod, { texto: a.texto, payload: a.payload })); },
-          esquecerSessoes: (e) => guarda.esquecer?.(e),
-        })
-      : null;
-  if (workspaces) rotas.push(...rotasWorkspacesDaConta({ servico: workspaces, guarda, segredo, seguro, emailDaSessao: async (e) => (await repoContas.contaDaPessoa(p.db, e))?.email ?? (await repoContas.emailLegado(p.db, e)) }));
 
   const daMaquina = new Map<string, string>();
   return {
@@ -132,7 +108,6 @@ export function comporContas(p: { db: Db; env: Env; dentro: DentroDeTx; agora: (
     rotas,
     bootstrap,
     onboardingTexto,
-    workspaces,
     google: googleLigado ? contaNoGoogle({ servico, guarda, segredo, seguro, agora: p.agora, onboardingTexto }) : null,
     async sessaoDaMaquina(escopo, chaveId, nome) {
       const k = `${escopo.tenantId}:${escopo.pessoaId}:${chaveId}`;

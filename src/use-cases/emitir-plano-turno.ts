@@ -95,8 +95,6 @@ export type EntradaEmitirPlano = {
   contas?: boolean;
   /** ADA-245: NOD_ONBOARDING_TEXTO=1 põe remover_computador no catálogo (desligada, ele não aparece). */
   onboardingTexto?: boolean;
-  /** ADA-252: NOD_WORKSPACES=1 (o serviço do workspace do time) põe gerir_workspace no catálogo da conversa e da criação. */
-  workspaces?: boolean;
   /**
    * XUM-11 (catálogo de apps sob demanda): o teto de diretas por app (NOD_APPS_DIRETAS_TETO); null ou ausente = o catálogo
    * inteiro (NOD_APPS_SOB_DEMANDA=0). O compositor liga por padrão.
@@ -570,7 +568,6 @@ export const emitirPlanoTurno: CasoDeUso<EntradaEmitirPlano, PlanoTurno> = async
     semCriarBots: input.semCriarBots === true,
     contas: input.contas === true,
     onboardingTexto: input.onboardingTexto === true,
-    workspaces: input.workspaces === true,
     pastasAutorizadas: pastas !== null,
     // ADR-052: o kit do terminal é do Claude Code real (o driver do Codex não tem hook do nod).
     // ADR-072: a ligação não tem terminal (fala com a pessoa ao vivo; trabalho pesado vai por iniciar_tarefa).

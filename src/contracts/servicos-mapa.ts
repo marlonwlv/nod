@@ -58,5 +58,4 @@ export const USE_CASE_POR_FERRAMENTA = {
   gerir_maquinas: "gerirMaquinas",
   remover_computador: "removerComputador",
   ajustar_navegador: "ajustarNavegador",
-  gerir_workspace: "gerirWorkspace",
 } as const satisfies Record<NomeFerramentaNod, keyof UseCasesNod<unknown>>;

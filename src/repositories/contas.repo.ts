@@ -124,22 +124,10 @@ export async function contaDaPessoa(conn: Conn, escopo: Escopo): Promise<{ id: s
   return l ? { id: l.id, email: l.email, temSenha: l.tem_senha, temGoogle: l.tem_google } : null;
 }
 
-/**
- * Todas as pessoas da conta, uma por workspace (ADA-252, ADR-201). Senha nova, senha redefinida e "sair dos outros
- * aparelhos" encerram as sessões em cada uma: uma sessão viva noutro workspace troca para todos os outros.
- */
-export async function escoposDaConta(conn: Conn, contaId: string): Promise<Escopo[]> {
-  return conn<Escopo[]>`select tenant_id as "tenantId", pessoa_id as "pessoaId" from conta_pessoas where conta_id = ${contaId} order by tenant_id, pessoa_id`;
-}
-
-/**
- * A pessoa em que a conta entra. ADA-252 (ADR-201 §8): a do workspace usado por último (`ultimo_uso_em`, marcado na
- * troca); sem marca, a primeira ligada, como antes. Workspace excluído não entra.
- */
+/** A pessoa em que a conta entra: a primeira ligada (hoje toda conta tem uma só). */
 export async function pessoaDaConta(conn: Conn, contaId: string): Promise<Escopo | null> {
   const [l] = await conn<{ tenant_id: string; pessoa_id: string }[]>`
-    select cp.tenant_id, cp.pessoa_id from conta_pessoas cp join tenants t on t.id = cp.tenant_id and t.excluido_em is null
-     where cp.conta_id = ${contaId} order by cp.ultimo_uso_em desc nulls last, cp.criada_em limit 1`;
+    select tenant_id, pessoa_id from conta_pessoas where conta_id = ${contaId} order by criada_em limit 1`;
   return l ? { tenantId: l.tenant_id, pessoaId: l.pessoa_id } : null;
 }
 
@@ -226,15 +214,6 @@ export async function travarInstalacaoViva(conn: Conn, escopo: Escopo): Promise<
 /** O app pediu o provisório de novo (só pede sem chave guardada): as chaves antigas do espaço caem antes da nova. */
 export async function revogarChavesDoEspaco(conn: Conn, escopo: Escopo): Promise<void> {
   await conn`update maquina_tokens set revogado_em = clock_timestamp()
-    where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and revogado_em is null`;
-}
-
-/**
- * ADA-252 (QA do PR #427): os tokens MCP da pessoa no tenant (Ajustes › MCP, 0173) caem com as sessões quando ela sai do
- * workspace, é removida ou o workspace é excluído. A tabela é escopada: quem chama já vinculou o escopo da pessoa.
- */
-export async function revogarTokensMcpDoEspaco(conn: Conn, escopo: Escopo): Promise<void> {
-  await conn`update mcp_tokens set revogado_em = clock_timestamp()
     where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and revogado_em is null`;
 }
 

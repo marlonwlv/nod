@@ -86,11 +86,6 @@ export interface ServicesNod<Trx> extends ServicosLinear {
   /** A tela fala por máquina (2026-10-09): a leitura e o nome de cada máquina (trabalho.ts). Ausente = só a junta. */ maquinas?: ServicoDasMaquinas;
   /** ADA-13 (ADR-150): o importador do Canvas, fora da tx; ausente = importar recusa. */
   canvas?: { importar(url: string): Promise<import("./ferramentas-canvas.ts").ResultadoImportarCanvas> };
-  /**
-   * ADA-252 (ADR-201): o serviço do workspace do time, o mesmo das rotas de Ajustes › Pessoas, para o gerir_workspace. Só com
-   * NOD_WORKSPACES=1; abre a própria transação, então o chat o chama como efeito, fora da tx do turno (NOD-263, NOD-266).
-   */
-  workspaceDoTime?: import("./ferramentas-workspace-time.ts").ServicoWorkspaceDoTime;
   /** ADR-115 (2026-10-18): o revisor do Automático (revisao.ts). Ausente ou `config.ligado: false` = a decisão de hoje. */
   revisor?: ServicoRevisor;
   /** NOD-84 (ADR-139): a cifra do endereço do webhook; ausente = modo local. */

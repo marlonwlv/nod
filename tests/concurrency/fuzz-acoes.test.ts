@@ -64,7 +64,7 @@ const PRAZO_DO_FUZZ_MS = Math.max(600_000, N * 10_000);
  */
 const CONFIGURACOES: { nome: string; env: Record<string, string> }[] = [
   { nome: "padrão", env: { NOD_CAPTURA_TELA: "1", NOD_ONBOARDING_TEXTO: "1" } },
-  { nome: "compartilhado + contas + nuvem", env: { NOD_MODO: "compartilhado", NOD_CONTAS: "1", NOD_MINHA_CONTA: "1", NOD_MAQUINA_NUVEM: "gcp", NOD_ONBOARDING_TEXTO: "1", NOD_WORKSPACES: "1" } },
+  { nome: "compartilhado + contas + nuvem", env: { NOD_MODO: "compartilhado", NOD_CONTAS: "1", NOD_MINHA_CONTA: "1", NOD_MAQUINA_NUVEM: "gcp", NOD_ONBOARDING_TEXTO: "1" } },
 ];
 /**
  * NOD-445 (ADR-146): ação sem rota nenhuma (`semRotaDePessoa` fora das de conta, que moram nas rotas públicas de
@@ -100,20 +100,6 @@ const ACOES_SEMEADAS_NOD409 = new Set([
  * que vai semeá-la (o teste exige o id NOD-n). SO_404_403_ACEITAS só pode ter ações da foto: não serve de saída para nova.
  */
 const ISENCOES_DE_ACOES_NOVAS: Readonly<Record<string, string>> = {
-  // ADA-252 (ADR-201): as ações do workspace levam o id de um convite ou de um membro do workspace, ou um token de convite, que
-  // o fuzz não semeia (a pessoa do fuzz é membro do tenant padrão, sem convites); só a busca responde. Semear um workspace
-  // com convites e membros no fuzz é da NOD-409, como as entidades acima.
-  "workspace.cancelar_convite": "NOD-409",
-  "workspace.reenviar_convite": "NOD-409",
-  "workspace.mudar_papel": "NOD-409",
-  "workspace.passar_posse": "NOD-409",
-  "workspace.remover_membro": "NOD-409",
-  "workspace.entrar": "NOD-409",
-  "workspace.trocar": "NOD-409",
-  "workspace.desligar_link": "NOD-409",
-  // Sair pede um workspace onde a pessoa do fuzz não seja a única dona e um Pessoal para onde levar os bots; sem isso a
-  // ação só devolve 403 (último dono) ou 404. Na semente 775647035 (head 44e0a87a8 do PR #427) nenhum servidor passou disso.
-  "workspace.sair": "NOD-409",
   // A main vermelha em c7d6bfdd e 43ef0804 (sementes 3466588689 e 1139738628): a chave do cofre é semeada (`itens`), mas
   // nessas sementes o plano não sorteia o id dela para `cofre.remover_chave` e a rota só leva o id. Semear a chave de um
   // jeito que toda semente alcance é da NOD-409 (as entidades do fuzz), como as do quadro abaixo.

@@ -32,7 +32,6 @@ import { gerirQuadro, gerirQuadroEmFases } from "../../src/use-cases/gerir-quadr
 import { gerirApps } from "../../src/use-cases/gerir-apps.ts";
 import { gerirTimes } from "../../src/use-cases/gerir-times.ts";
 import { gerirMaquinas } from "../../src/use-cases/gerir-maquinas.ts";
-import { gerirWorkspace } from "../../src/use-cases/gerir-workspace.ts";
 import { gerirCanvas } from "../../src/use-cases/gerir-canvas.ts";
 import { removerComputadorPeloChat } from "../../src/use-cases/remover-computador.ts";
 import { ajustarNavegador } from "../../src/use-cases/ajustar-navegador.ts";
@@ -187,7 +186,6 @@ export function useCasesDeTeste(): UseCasesNod {
     decisoesNoChat,
     gerirTimes,
     gerirMaquinas,
-    gerirWorkspace,
     gerirCanvas,
     removerComputador: removerComputadorPeloChat,
     ajustarNavegador,
