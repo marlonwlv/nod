@@ -833,6 +833,10 @@ document.addEventListener("input", (ev) => {
     li.hidden = !mostra;
     if (mostra) vistos++;
   }
+  // A lista de canais e pessoas desce enquanto o menu está aberto: o menu não fica por cima de meia linha.
+  const busca = campo.parentElement;
+  const menu = busca?.querySelector<HTMLElement>(".slk-sugestoes");
+  if (busca && menu) busca.style.marginBottom = vistos ? `${menu.offsetHeight + 4}px` : "";
 });
 
 /** A vista que uma rota do navegador devolveu (login, código, guardar): entra no estado como a do REST. */

@@ -197,7 +197,7 @@ function peDaJanela(vista: VistaSlackDto | null, t: TelaSlack, bot: BotDaSecao, 
     case "aguardando_instalacao":
       return pe(seguro, botao("slack-pedido-admin", "Pedi ao admin", bot, { classe: "dlg-ds-cancelar", ocupado: pedindo, trava }) + botao("slack-levar", "Instalar no Slack", bot, { classe: PRIMARIO, ocupado: levando, trava }));
     case "pendente_admin":
-      return pe("", fechar("Fechar") + botao("slack-pedido-admin", "Reenviar pedido", bot, { classe: PRIMARIO, ocupado: pedindo, trava }));
+      return pe("", fechar("Fechar") + botao("slack-pedido-admin", "Reenviar pedido", bot, { classe: "slk-ghost", ocupado: pedindo, trava }));
     case "criando":
       // O levar morreu no meio (o servidor caiu antes do Slack responder): levar de novo recomeça.
       return pe("", fechar("Fechar") + (vista.criandoPreso ? botao("slack-levar", "Tentar de novo", bot, { classe: PRIMARIO, ocupado: levando, trava }) : ""));
@@ -286,9 +286,10 @@ function linhaDoSlack(c: ConfigSlackDto, t: TelaSlack | null, bot: BotDaSecao): 
   const time = app.teamNome ? ` da ${esc(app.teamNome)}` : "";
   switch (app.estado) {
     case "conectado": {
-      const canais = app.ondeFala === "alguns_canais" ? (vista.canais.length ? vista.canais.map((c2) => `#${c2.nome}`).join(" · ") : "Só mensagem direta") : "Todo o workspace";
+      // Cada nome de canal não quebra por dentro (#rh-admissões); a quebra só cai entre canais.
+      const canais = app.ondeFala === "alguns_canais" ? (vista.canais.length ? vista.canais.map((c2) => `<span class="slk-nome-canal">#${esc(c2.nome)}</span>`).join(" · ") : "Só mensagem direta") : "Todo o workspace";
       return linha(`No Slack${time}`, esc(resumoDeQuem(vista, bot.nome)), abrir("Mudar", false))
-        + `<div class="gv-linha slk-linha-info"><span class="gv-linha-txt">Canais</span><span class="gv-meta">${esc(canais)}</span></div>`
+        + `<div class="gv-linha slk-linha-info"><span class="gv-linha-txt">Canais</span><span class="gv-meta">${canais}</span></div>`
         + `<div class="gv-linha slk-linha-info"><span class="gv-linha-txt">Para chamar</span><span class="gv-meta">@${nome} num canal ou por DM</span></div>`;
     }
     case "removido_no_slack":

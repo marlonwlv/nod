@@ -148,7 +148,7 @@ describe("Atividade › Canais › Slack e a janela própria (ADR-200, Paper A1�
   it("D1b pessoas e canais: a busca de #canal sugere os do workspace que faltam; privado pede o /invite e tem Copiar", () => {
     const canais = [{ canalId: "C01", nome: "vendas", privado: false }, { canalId: "G02", nome: "diretoria", privado: true }];
     const base = comApp("conectado", "Elis está no Slack.", { quemFala: "escolhidas", ondeFala: "alguns_canais" }, { canais });
-    expect(secaoSlack(ligada, base, bot)).toContain('<span class="gv-meta">#vendas · #diretoria</span>');
+    expect(secaoSlack(ligada, base, bot)).toContain('<span class="gv-meta"><span class="slk-nome-canal">#vendas</span> · <span class="slk-nome-canal">#diretoria</span></span>');
     const html = jan(ligada, base);
     expect(html).toContain('placeholder="Adicionar um #canal"');
     expect(html).toContain("<b>#vendas</b><small>Todos do canal</small>");

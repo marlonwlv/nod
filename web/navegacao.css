@@ -1314,9 +1314,9 @@ div.mac-medidor { padding-right: 36px; }
 .slk-busca-campo { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-corpo-2); outline: none; }
 .slk-busca:focus-within { border-color: var(--line); }
 .slk-busca-campo::-webkit-search-cancel-button { appearance: none; }
-.slk-sugestoes { position: absolute; z-index: 2; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 0; list-style: none; padding: 4px; border: 1px solid var(--line); border-radius: var(--raio-12); background: var(--surface-elevated); box-shadow: var(--sombra-menu); }
+.slk-sugestoes { position: absolute; z-index: 2; top: calc(100% + 4px); left: -1px; right: -1px; margin: 0; padding: 6px; list-style: none; border: 1px solid var(--line); border-radius: var(--raio-16); background: var(--surface-elevated); box-shadow: var(--sombra-menu); }
 .slk-sugestoes:not(:has(> li:not([hidden]))) { display: none; }
-.slk-sugestao { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-corpo-2); text-align: left; cursor: pointer; }
+.slk-sugestao { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 6px 10px; border: 0; border-radius: var(--raio-10); background: none; color: var(--ink); font: inherit; font-size: var(--fs-corpo-2); text-align: left; cursor: pointer; }
 .slk-sugestao:hover, .slk-sugestao:focus-visible { background: var(--hover); }
 .slk-itens { margin: 12px 0 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--raio-10); }
 .slk-item { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
@@ -1381,7 +1381,8 @@ div.mac-medidor { padding-right: 36px; }
 .slk-pedidos { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
 .slk-pedido { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--raio-10); background: var(--surface); }
 .slk-pedido > p:first-child { margin: 0; font-size: var(--fs-corpo-2); color: var(--ink); }
-.slk-pedido .slk-acoes { margin: 8px 0 0; }
+.slk-pedido .slk-acoes { margin: 8px 0 0; justify-content: flex-end; }
+.slk-nome-canal { white-space: nowrap; }
 /* ADA-338: o convite "Atualizar no Slack" do app de antes do agente de IA (o mesmo cartão do pedido C2: nada trava). */
 .slk-convite { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--raio-10); background: var(--surface); }
 .slk-convite > p:first-child { margin: 0; font-size: var(--fs-corpo-2); color: var(--ink); }
