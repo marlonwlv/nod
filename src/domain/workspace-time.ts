@@ -136,6 +136,18 @@ export const O_QUE_O_PAPEL_PODE: Record<PapelDeConvite, string> = {
 
 // ------------------------------------------------------------------------------------------- textos do Nod no chat
 
+/**
+ * ADA-252 (A01 da auditoria de 02/12): como uma pessoa aparece para as outras nos textos do Nod e no seletor. "Você" é
+ * o nome provisório de quem ainda não disse o nome (o espaço provisório nasce assim) e, dito por outra pessoa, vira
+ * "Você convidou você": nesse caso vale a parte do e-mail antes do @, com a inicial maiúscula.
+ */
+export function nomeParaOsOutros(nome: string | null | undefined, email: string | null | undefined): string {
+  const n = (nome ?? "").trim();
+  if (n && !/^voc[eê]$/i.test(n)) return n;
+  const local = (email ?? "").split("@")[0]?.trim() ?? "";
+  return local ? local[0]!.toUpperCase() + local.slice(1) : "Alguém";
+}
+
 /** Paper 251 J1-1: "Marlon Wanderllich convidou você para o Leapy." + linha de detalhe. */
 export function textoDoConviteNoChat(c: { quem: string; workspace: string; papel: PapelDeConvite; expiraEm: number }): string {
   return `${c.quem} convidou você para o ${c.workspace}.\nVocê entra como ${c.papel === "admin" ? "admin" : "membro"} · vale até ${dataCurta(c.expiraEm)}`;

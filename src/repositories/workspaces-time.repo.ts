@@ -1,4 +1,4 @@
-import type { Papel, PapelDeConvite } from "../domain/workspace-time.ts";
+import { nomeParaOsOutros, type Papel, type PapelDeConvite } from "../domain/workspace-time.ts";
 import type { Conn, Escopo } from "../shared/types.ts";
 
 /**
@@ -105,9 +105,16 @@ export async function marcarUso(conn: Conn, escopo: Escopo): Promise<void> {
   await conn`update conta_pessoas set ultimo_uso_em = clock_timestamp() where tenant_id = ${escopo.tenantId} and pessoa_id = ${escopo.pessoaId}`;
 }
 
-export async function nomeDaPessoa(conn: Conn, escopo: Escopo): Promise<{ nome: string; iniciais: string } | null> {
-  const [l] = await conn<{ nome: string; iniciais: string }[]>`select nome, iniciais from pessoas where tenant_id = ${escopo.tenantId} and id = ${escopo.pessoaId}`;
-  return l ?? null;
+/** O nome guardado da pessoa e, em `exibicao`, como ela aparece para as outras (sem o "Você" provisório: o e-mail). */
+export async function nomeDaPessoa(conn: Conn, escopo: Escopo): Promise<{ nome: string; iniciais: string; exibicao: string } | null> {
+  const [l] = await conn<{ nome: string; iniciais: string; email: string | null }[]>`
+    select p.nome, p.iniciais, coalesce(c.email, p.email) as email
+      from pessoas p
+      left join conta_pessoas cp on cp.tenant_id = p.tenant_id and cp.pessoa_id = p.id
+      left join contas c on c.id = cp.conta_id
+     where p.tenant_id = ${escopo.tenantId} and p.id = ${escopo.pessoaId}
+     limit 1`;
+  return l ? { nome: l.nome, iniciais: l.iniciais, exibicao: nomeParaOsOutros(l.nome, l.email) } : null;
 }
 
 // ------------------------------------------------------------------------------------------- convites
@@ -133,16 +140,18 @@ export async function convitePorHash(conn: Conn, hash: Buffer): Promise<Convite 
 
 /** Os convites abertos e válidos para este e-mail, em workspaces de que a conta ainda não é membro. */
 export async function convitesParaOEmail(conn: Conn, email: string, contaId: string | null): Promise<(Convite & { workspace: string; quem: string })[]> {
-  const linhas = await conn<(LinhaConvite & { workspace: string; quem: string })[]>`
+  const linhas = await conn<(LinhaConvite & { workspace: string; quem: string; quem_email: string | null })[]>`
     select c.id, c.tenant_id, c.tipo, c.email, c.papel, c.criado_por, c.criado_em, c.expira_em, c.limite, c.usos, c.estado,
-           c.lembrete_em, c.reenviado_em, c.pedido_em, t.nome as workspace, p.nome as quem
+           c.lembrete_em, c.reenviado_em, c.pedido_em, t.nome as workspace, p.nome as quem, coalesce(qc.email, p.email) as quem_email
       from convites c
       join tenants t on t.id = c.tenant_id and t.excluido_em is null
       join pessoas p on p.tenant_id = c.tenant_id and p.id = c.criado_por
+      left join conta_pessoas qcp on qcp.tenant_id = c.tenant_id and qcp.pessoa_id = c.criado_por
+      left join contas qc on qc.id = qcp.conta_id
      where c.email = ${email} and c.estado = 'aberto' and c.expira_em > clock_timestamp()
        and (${contaId}::uuid is null or not exists (select 1 from conta_pessoas cp where cp.conta_id = ${contaId}::uuid and cp.tenant_id = c.tenant_id))
      order by c.criado_em desc limit 20`;
-  return linhas.map((l) => ({ ...paraConvite(l), workspace: l.workspace, quem: l.quem }));
+  return linhas.map((l) => ({ ...paraConvite(l), workspace: l.workspace, quem: nomeParaOsOutros(l.quem, l.quem_email) }));
 }
 
 /** Convite novo por e-mail; null = já há um aberto para esse e-mail no workspace (quem chama reenvia o de lá). */
@@ -201,16 +210,18 @@ export async function marcarPedido(conn: Conn, id: string): Promise<boolean> {
 
 /** Os convites por e-mail que passaram de 3 dias sem lembrete e ainda valem (laço de fundo). Trava cada um. */
 export async function convitesParaLembrar(conn: Conn, antesDe: number, max: number): Promise<(Convite & { workspace: string; quem: string })[]> {
-  const linhas = await conn<(LinhaConvite & { workspace: string; quem: string })[]>`
+  const linhas = await conn<(LinhaConvite & { workspace: string; quem: string; quem_email: string | null })[]>`
     select c.id, c.tenant_id, c.tipo, c.email, c.papel, c.criado_por, c.criado_em, c.expira_em, c.limite, c.usos, c.estado,
-           c.lembrete_em, c.reenviado_em, c.pedido_em, t.nome as workspace, p.nome as quem
+           c.lembrete_em, c.reenviado_em, c.pedido_em, t.nome as workspace, p.nome as quem, coalesce(qc.email, p.email) as quem_email
       from convites c
       join tenants t on t.id = c.tenant_id and t.excluido_em is null
       join pessoas p on p.tenant_id = c.tenant_id and p.id = c.criado_por
+      left join conta_pessoas qcp on qcp.tenant_id = c.tenant_id and qcp.pessoa_id = c.criado_por
+      left join contas qc on qc.id = qcp.conta_id
      where c.tipo = 'email' and c.estado = 'aberto' and c.lembrete_em is null
        and coalesce(c.reenviado_em, c.criado_em) < ${new Date(antesDe)} and c.expira_em > clock_timestamp()
      order by c.criado_em limit ${max} for update of c skip locked`;
-  return linhas.map((l) => ({ ...paraConvite(l), workspace: l.workspace, quem: l.quem }));
+  return linhas.map((l) => ({ ...paraConvite(l), workspace: l.workspace, quem: nomeParaOsOutros(l.quem, l.quem_email) }));
 }
 
 export async function marcarLembrete(conn: Conn, id: string): Promise<void> {

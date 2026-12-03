@@ -76,3 +76,13 @@ describe("A02/M03: o seletor diz \"Pessoal\" e separa as contas", () => {
     expect(h.match(/<hr class="ws-sep">/g)!.length).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe("A01 no servidor: o nome de quem convida nos textos do Nod", () => {
+  it("o \"Você\" provisório vira o nome do e-mail; sem nada, Alguém", async () => {
+    const { nomeParaOsOutros, textoDoConviteNoChat } = await import("../../../src/domain/workspace-time.ts");
+    expect(nomeParaOsOutros("Você", "marlon@leapy.test")).toBe("Marlon");
+    expect(nomeParaOsOutros("Marlon Wanderllich", "x@y")).toBe("Marlon Wanderllich");
+    expect(nomeParaOsOutros(null, null)).toBe("Alguém");
+    expect(textoDoConviteNoChat({ quem: nomeParaOsOutros("Você", "marlon@leapy.test"), workspace: "Leapy", papel: "membro", expiraEm: 0 })).toMatch(/^Marlon convidou você para o Leapy\./);
+  });
+});

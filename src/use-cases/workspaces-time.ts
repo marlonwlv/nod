@@ -26,6 +26,7 @@ import {
   textoDeQuemSaiu,
   textoDoConviteNoChat,
   textoDoPapelNovo,
+  nomeParaOsOutros,
   VALIDADE_CONVITE_MS,
   type Papel,
   type PapelDeConvite,
@@ -374,11 +375,11 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
           const contaDoConvidado = await contas.contaPorEmail(trx, email);
           // Sem conta, a pessoa do login de antes com esse e-mail também recebe no chat (ADR-030).
           const onde = contaDoConvidado ? await ondeAvisar(trx, contaDoConvidado.id) : await contas.pessoaLegadaPorEmail(trx, email);
-          if (onde) avisos.push({ escopo: onde, texto: textoDoConviteNoChat({ quem: eu?.nome ?? "Alguém", workspace: dados.nome, papel, expiraEm }), payload: { kind: "workspace", tipo: "convite", workspace: dados.nome, tenantId: escopo.tenantId, conviteId: id, papel, expiraEm } });
+          if (onde) avisos.push({ escopo: onde, texto: textoDoConviteNoChat({ quem: eu?.exibicao ?? "Alguém", workspace: dados.nome, papel, expiraEm }), payload: { kind: "workspace", tipo: "convite", workspace: dados.nome, tenantId: escopo.tenantId, conviteId: id, papel, expiraEm } });
           else emails.push({ para: email, link: linkDo(tokenDo(id, expiraEm)), expiraEm });
           lista.push({ email, resultado: "enviado" });
         }
-        return { envios: lista, workspace: dados.nome, quem: eu?.nome ?? "Alguém" };
+        return { envios: lista, workspace: dados.nome, quem: eu?.exibicao ?? "Alguém" };
       });
       for (const m of emails) {
         const ok = await d.enviador.enviar(emailDeConvite({ para: m.para, quem, workspace, link: m.link, expiraEm: m.expiraEm }) as never).then(() => true, () => false);
@@ -407,8 +408,8 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
         const eu = await ws.nomeDaPessoa(trx, escopo);
         const conta = await contas.contaPorEmail(trx, c.email!);
         const onde = conta ? await ondeAvisar(trx, conta.id) : await contas.pessoaLegadaPorEmail(trx, c.email!);
-        if (onde) avisos.push({ escopo: onde, texto: textoDoConviteNoChat({ quem: eu?.nome ?? "Alguém", workspace: dados.nome, papel: c.papel, expiraEm }), payload: { kind: "workspace", tipo: "convite", workspace: dados.nome, tenantId: escopo.tenantId, conviteId: c.id, papel: c.papel, expiraEm } });
-        else email = { para: c.email!, link: linkDo(tokenDo(c.id, expiraEm)), expiraEm, quem: eu?.nome ?? "Alguém", workspace: dados.nome };
+        if (onde) avisos.push({ escopo: onde, texto: textoDoConviteNoChat({ quem: eu?.exibicao ?? "Alguém", workspace: dados.nome, papel: c.papel, expiraEm }), payload: { kind: "workspace", tipo: "convite", workspace: dados.nome, tenantId: escopo.tenantId, conviteId: c.id, papel: c.papel, expiraEm } });
+        else email = { para: c.email!, link: linkDo(tokenDo(c.id, expiraEm)), expiraEm, quem: eu?.exibicao ?? "Alguém", workspace: dados.nome };
         return { id: c.id, email: c.email!, papel: c.papel, criadoEm: c.criadoEm, expiraEm, vencido: false, pedido: false, reenviadoEm: d.agora() };
       });
       // O convite já foi renovado (token novo) no commit: a falha do e-mail volta como aviso na linha, não como erro.
@@ -534,10 +535,11 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
           const avisar = new Set(membros.filter((m) => m.papel === "dono").map((m) => m.pessoaId));
           if (quemConvidou) avisar.add(quemConvidou);
           avisar.delete(destino.pessoaId);
-          for (const p of avisar) avisos.push({ escopo: { tenantId: destino.tenantId, pessoaId: p }, texto: textoDeQuemEntrou({ quem: nome, workspace }), payload: { kind: "workspace", tipo: "entrou", workspace, tenantId: destino.tenantId } });
+          for (const p of avisar) avisos.push({ escopo: { tenantId: destino.tenantId, pessoaId: p }, texto: textoDeQuemEntrou({ quem: nomeParaOsOutros(nome, conta.email), workspace }), payload: { kind: "workspace", tipo: "entrou", workspace, tenantId: destino.tenantId } });
           // 251 J1-2: quem entrou lê no Nod do workspace como e por quem (e o app abre nessa conversa).
           const papel = membros.find((m) => m.pessoaId === destino.pessoaId)?.papel ?? "membro";
-          const quem = quemConvidou ? (membros.find((m) => m.pessoaId === quemConvidou)?.nome ?? null) : null;
+          const convidou = quemConvidou ? membros.find((m) => m.pessoaId === quemConvidou) : undefined;
+          const quem = convidou ? nomeParaOsOutros(convidou.nome, convidou.email) : null;
           avisos.push({ escopo: destino, texto: textoDeBoasVindas({ workspace, criou: false, papel, quem }), payload: { kind: "workspace", tipo: "entrou", workspace, tenantId: destino.tenantId } });
         }
         // 251 J1-2: entrou e abre o workspace com o Nod dela, sem a apresentação de novo.
@@ -588,7 +590,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
         const s = await ws.mudarPapel(trx, escopo, alvo, papel);
         if (s !== "ok") throw erroDoCodigo(s);
         const eu = await ws.nomeDaPessoa(trx, escopo);
-        if (antes && antes.papel !== papel && alvo !== escopo.pessoaId) avisos.push({ escopo: { tenantId: escopo.tenantId, pessoaId: alvo }, texto: textoDoPapelNovo({ workspace: dados.nome, papel, quem: eu?.nome ?? "Alguém" }), payload: { kind: "workspace", tipo: "papel", workspace: dados.nome, tenantId: escopo.tenantId, papel } });
+        if (antes && antes.papel !== papel && alvo !== escopo.pessoaId) avisos.push({ escopo: { tenantId: escopo.tenantId, pessoaId: alvo }, texto: textoDoPapelNovo({ workspace: dados.nome, papel, quem: eu?.exibicao ?? "Alguém" }), payload: { kind: "workspace", tipo: "papel", workspace: dados.nome, tenantId: escopo.tenantId, papel } });
       });
       await avisarDepois(avisos);
       return { ok: true };
@@ -603,7 +605,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
         const s = await ws.passarPosse(trx, escopo, alvo);
         if (s !== "ok") throw erroDoCodigo(s);
         const eu = await ws.nomeDaPessoa(trx, escopo);
-        if (alvo !== escopo.pessoaId) avisos.push({ escopo: { tenantId: escopo.tenantId, pessoaId: alvo }, texto: textoDaPosse({ workspace: dados.nome, quem: eu?.nome ?? "Alguém" }), payload: { kind: "workspace", tipo: "posse", workspace: dados.nome, tenantId: escopo.tenantId } });
+        if (alvo !== escopo.pessoaId) avisos.push({ escopo: { tenantId: escopo.tenantId, pessoaId: alvo }, texto: textoDaPosse({ workspace: dados.nome, quem: eu?.exibicao ?? "Alguém" }), payload: { kind: "workspace", tipo: "posse", workspace: dados.nome, tenantId: escopo.tenantId } });
       });
       await avisarDepois(avisos);
       return { ok: true };
@@ -639,7 +641,8 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
         const dados = await ws.dadosDoWorkspace(trx, escopo.tenantId);
         if (!dados || dados.excluido) throw naoEncontrado("workspace");
         if (dados.pessoal) throw estadoInvalido("pessoal");
-        const nome = (await ws.nomeDaPessoa(trx, escopo))?.nome ?? "Você";
+        const quemSou = await ws.nomeDaPessoa(trx, escopo);
+        const nome = quemSou?.nome ?? "Você";
         // A pessoa do login de antes (ADR-030, sem conta) ganha a conta ANTES de desligar: sem ela, não há Pessoal para
         // onde levar os bots e a saída voltava inteira (revisão do PR #427).
         await contaDe(trx, escopo);
@@ -648,7 +651,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
         const s = await ws.desligarMembro(trx, escopo, escopo.pessoaId, sucessor);
         if (s.status !== "ok") throw erroDoCodigo(s.status);
         if (!s.contaId) throw estadoInvalido("sem conta");
-        if (sucessor && eraDono) avisos.push({ escopo: { tenantId: escopo.tenantId, pessoaId: sucessor }, texto: textoDaPosse({ workspace: dados.nome, quem: nome }), payload: { kind: "workspace", tipo: "posse", workspace: dados.nome, tenantId: escopo.tenantId } });
+        if (sucessor && eraDono) avisos.push({ escopo: { tenantId: escopo.tenantId, pessoaId: sucessor }, texto: textoDaPosse({ workspace: dados.nome, quem: quemSou?.exibicao ?? "Alguém" }), payload: { kind: "workspace", tipo: "posse", workspace: dados.nome, tenantId: escopo.tenantId } });
         const levou = await levarEmbora(trx, escopo, s.contaId, nome);
         const pessoal = levou.pessoal!;
         avisos.push({ escopo: pessoal, texto: textoDeQuemSaiu({ workspace: dados.nome, removida: false, bots: levou.bots }), payload: { kind: "workspace", tipo: "saiu", workspace: dados.nome, tenantId: escopo.tenantId } });
@@ -712,7 +715,7 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
           // Ninguém fica sem workspace (ADR-201 §8): sem outro, nasce o Pessoal.
           const onde = (await ondeAvisar(trx, m.contaId)) ?? (await pessoalDa(trx, m.contaId, nome, alvo));
           if (m.pessoaId === escopo.pessoaId) meuDestino = onde;
-          else avisos.push({ escopo: onde, texto: textoDaExclusao({ workspace: dados.nome, quem: eu?.nome ?? "O dono" }), payload: { kind: "workspace", tipo: "excluido", workspace: dados.nome, tenantId: escopo.tenantId } });
+          else avisos.push({ escopo: onde, texto: textoDaExclusao({ workspace: dados.nome, quem: eu ? nomeParaOsOutros(eu.nome, eu.email) : "O dono" }), payload: { kind: "workspace", tipo: "excluido", workspace: dados.nome, tenantId: escopo.tenantId } });
         }
         if (!meuDestino) throw estadoInvalido("sem destino");
         await ws.marcarUso(trx, meuDestino);
