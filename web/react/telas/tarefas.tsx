@@ -10,7 +10,7 @@ import { quemPediu } from "../../lib/dono.ts";
 import { agente } from "../../telas/trabalhos.ts";
 import {
   botsDaNovaTarefa, contasDoBot, esperasDaConversa, GRUPOS_DO_BOT, GRUPOS_DO_ESTADO, ICONE_DO_GRUPO, iconeDaTarefa, linhasDosBots, origemNaTela,
-  comArquivadas, htmlDasArquivadas, passoDaTarefa, plural, prontas, semBotQueSaiu, trabalhosDaTela, SETA_CIMA, SETA_DIREITA, SETA_MENU, TAREFAS_A_VISTA, tarefasDoBot, tempoDaTarefa, tempoDoBot, tituloDoBot, type LinhaDoBot, type TelaTarefas,
+  comArquivadas, htmlDasArquivadas, passoDaTarefa, plural, prontas, semBotQueSaiu, trabalhosDaTela, vistaPorBot, ID_DO_ROTULO_POR_BOT, ROTULO_DO_SWITCH_POR_BOT, SETA_CIMA, SETA_DIREITA, SETA_MENU, TAREFAS_A_VISTA, tarefasDoBot, tempoDaTarefa, tempoDoBot, tituloDoBot, type LinhaDoBot, type TelaTarefas,
 } from "../../telas/tela-tarefas.ts";
 import { useFocoQueNaoCai } from "../use-foco-que-nao-cai.ts";
 import { criarConversor, type ConversorDeHtml } from "../html/html-em-react.tsx";
@@ -19,6 +19,7 @@ import { useLoja } from "../use-loja.ts";
 
 /**
  * ADR-179 (as telas no lugar da conversa): a tela Tarefas (ADR-187 §8; Paper 5a "Por bot" e 5b "Por estado") em React.
+ * XUM (02/12/2026): abre Por estado; o switch "Por bot" troca a vista (`vistaPorBot`, a mesma regra da tela por string).
  * O mesmo DOM da tela por string (web/telas/tela-tarefas.ts, `renderTelaTarefas`, o caminho de volta com
  * `?telas-react=0`); as regras (quem vai em que grupo, o título, as contas, o tempo, o passo) são as funções de lá, a
  * mesma fonte das duas. As ações da tela são props; as esperas de colega (Cobrar, Desistir) e a pílula da cota entram
@@ -49,7 +50,7 @@ export function TelaTarefas({ loja, acoes }: { loja: Loja<Estado>; acoes: AcoesD
   useFocoQueNaoCai(raiz, { item: ".tf-tarefa-bot[data-id], .tf-tarefa", titulo: ".tf-cab h1", chave: "data-id" });
   const tela: TelaTarefas = semBotQueSaiu(estado, estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" });
   if (!estado.trabalhos) return <section ref={raiz} className="tela-tarefas" aria-label="Tarefas"><p className="tf-vazio">carregando…</p></section>;
-  const porBot = temDonos(estado) && !tela.filtro;
+  const porBot = vistaPorBot(estado, tela);
   const todos = trabalhosDaTela(estado).filter((t) => !tela.bot || t.agenteId === tela.bot);
   const abertas = todos.filter(aberto).length;
   const mostrar = tela.mostrar ?? "abertas";
@@ -60,13 +61,14 @@ export function TelaTarefas({ loja, acoes }: { loja: Loja<Estado>; acoes: AcoesD
     <section ref={raiz} className="tela-tarefas" aria-label="Tarefas" data-vista={porBot ? "por-bot" : "por-estado"}>
       <header className="tf-cab">
         <h1>Tarefas</h1>
-        {temDonos(estado) && (
-          <div className="tf-vista" role="group" aria-label="Ver as tarefas">
-            <button type="button" className="tf-vista-op" aria-pressed={porBot} onClick={() => acoes.vista(false)}>Por bot</button>
-            <button type="button" className="tf-vista-op" aria-pressed={!porBot} onClick={() => acoes.vista(true)}>Por estado</button>
-          </div>
-        )}
         <span className="tf-espaco" />
+        {temDonos(estado) && (
+          // XUM (02/12/2026): a tela abre Por estado; "Agrupar por bot" é o switch do design system (o .lc-switch do switchLinha).
+          <label className="tf-vista">
+            <span className="tf-vista-rotulo" id={ID_DO_ROTULO_POR_BOT}>{ROTULO_DO_SWITCH_POR_BOT}</span>
+            <button type="button" className="lc-switch" role="switch" aria-checked={porBot} aria-labelledby={ID_DO_ROTULO_POR_BOT} onClick={() => acoes.vista(porBot)}><span /></button>
+          </label>
+        )}
         {botsDaNovaTarefa(estado).length > 0 && <button type="button" className="tf-nova" aria-haspopup="menu" onClick={(e) => acoes.novaTarefa(e.currentTarget)}>+ Nova tarefa</button>}
       </header>
       <div className="tf-filtros" role="group" aria-label="Filtrar tarefas">

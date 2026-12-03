@@ -138,9 +138,10 @@ async function preparar(escrito: string, pastaDoBot: string, home: string, naJan
     if (!noCaminho || noCaminho.dev !== st.dev || noCaminho.ino !== st.ino) return { ok: false, motivo: "fora_da_pasta" };
 
     const cabeca = await lerAte(fh, Math.min(CABECA, st.size));
-    const classe = classificar(cabeca, st.size);
-    if (!classe) return { ok: false, motivo: "tipo_nao_suportado" };
     const nome = real.slice(real.lastIndexOf(sep) + 1);
+    // XUM-40: o markdown (sem magic bytes) entra pelo nome real com bytes de texto.
+    const classe = classificar(cabeca, st.size, nome);
+    if (!classe) return { ok: false, motivo: "tipo_nao_suportado" };
     const caminhoRelativo = [raizSeg, ...relative(realRaiz, real).split(sep)].join("/");
     if (classe.semBytes) {
       // Grande demais para guardar: só o cartão. O sha identifica (cabeça + tamanho) sem ler gigabytes.
@@ -212,7 +213,8 @@ async function enviar(opcoes: OpcoesAnexar, cabecalho: CabecalhoMidia, corpo: Ui
 
 /** O texto que o modelo recebe. isError só quando nada entrou. */
 export function respostaAnexar(r: ResultadoAnexar): { texto: string; isError: boolean } {
-  const anexados = r.anexados.map(({ nome, tipo }) => ({ nome, tipo }));
+  // XUM-40: o id vai junto: é o que gerir_quadro comentar {anexos} prende ao card (o nome também serve).
+  const anexados = r.anexados.map(({ nome, tipo, id }) => ({ nome, tipo, id }));
   return { texto: JSON.stringify({ anexados, recusados: r.recusados }), isError: r.anexados.length === 0 };
 }
 

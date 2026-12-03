@@ -10,13 +10,17 @@ describe("prompt de texto: Modo WhatsApp (ADR-112)", () => {
   const base: EntradaPromptSistema = { agente, memorias: [], ferramentas: [f("lembrar")], nativas: ["Read"], pessoaNome: "Marlon", modo: "conversa" };
   const estavel = (e: Partial<EntradaPromptSistema>) => partesDoPromptSistema({ ...base, ...e }).estavel;
   const progresso = (linhas: string[]) => linhas.find((l) => l.startsWith("Progresso:")) ?? "";
+  // XUM-35: na conversa com a pessoa o Progresso é o das mensagens completas (igual com ou sem WhatsApp); o fecho do
+  // relatório (ADR-112) segue valendo onde o texto entre ferramentas vira etapa, como na rotina sem tarefa.
+  const etapas = (e: Partial<EntradaPromptSistema>) => estavel({ modo: "rotina", ...e });
 
   it("desligada: a Formatação de sempre, sem a linha do Tom, e o Progresso pede o relatório completo", () => {
     for (const linhas of [estavel({}), estavel({ whatsapp: false })]) {
       expect(linhas.some((l) => l.startsWith("Formatação:"))).toBe(true);
       expect(linhas).not.toContain(LINHA_WHATSAPP);
-      expect(progresso(linhas)).toContain("O relatório completo vai só na resposta final, depois da última ferramenta.");
+      expect(progresso(linhas)).toContain("A resposta final encerra o trabalho sem repetir as mensagens já enviadas.");
     }
+    for (const linhas of [etapas({}), etapas({ whatsapp: false })]) expect(progresso(linhas)).toContain("O relatório completo vai só na resposta final, depois da última ferramenta.");
   });
 
   it("ligada: a linha do Tom entra no lugar da Formatação, na mesma posição", () => {
@@ -28,8 +32,9 @@ describe("prompt de texto: Modo WhatsApp (ADR-112)", () => {
   });
 
   it("ligada: o Progresso troca só o fecho do relatório; o resto da linha fica igual", () => {
-    const sem = progresso(estavel({}));
-    const com = progresso(estavel({ whatsapp: true }));
+    expect(progresso(estavel({ whatsapp: true }))).toBe(progresso(estavel({})));
+    const sem = progresso(etapas({}));
+    const com = progresso(etapas({ whatsapp: true }));
     expect(com).not.toContain("O relatório completo vai só na resposta final");
     expect(com).toContain("A resposta final vai depois da última ferramenta.");
     expect(com).toBe(sem.replace("O relatório completo vai só na resposta final, depois da última ferramenta.", "A resposta final vai depois da última ferramenta."));

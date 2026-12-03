@@ -3,7 +3,7 @@ import type { ConversaDto } from "../../../src/contracts/api.ts";
 import { LIMITE_POR_FAMILIA, MOTIVOS_RECUSA_MIDIA, type AnexoDaConversa } from "../../../src/contracts/anexo.ts";
 import type { Mensagem } from "../../../src/contracts/mensagem.ts";
 import { estadoInicial, reduzir, type Estado } from "../../../web/estado/reducer.ts";
-import { baixaveis, duracaoHumana, LIMITE_WEB, MOTIVOS_RECUSA_WEB, renderMidiasDoBot, textoRecusas, type ItemLuz } from "../../../web/lib/midia.ts";
+import { baixaveis, duracaoHumana, LIMITE_WEB, LIMITE_WEB_MARKDOWN, MOTIVOS_RECUSA_WEB, renderMidiasDoBot, textoRecusas, type ItemLuz } from "../../../web/lib/midia.ts";
 import { renderMensagem } from "../../../web/telas/conversa.ts";
 
 /** NOD-323 (ADR-126, protótipo v3.1): a mídia que o bot anexou, abaixo do balão. */
@@ -131,6 +131,7 @@ describe("paridade com src/contracts (a web só importa tipos)", () => {
     expect(LIMITE_WEB).toEqual({ imagem: LIMITE_POR_FAMILIA.imagem, video: LIMITE_POR_FAMILIA.video, audio: LIMITE_POR_FAMILIA.audio, arquivo: LIMITE_POR_FAMILIA.pdf });
     expect(LIMITE_POR_FAMILIA.gif).toBe(LIMITE_POR_FAMILIA.imagem);
     expect(LIMITE_POR_FAMILIA.zip).toBe(LIMITE_POR_FAMILIA.pdf);
+    expect(LIMITE_WEB_MARKDOWN).toBe(LIMITE_POR_FAMILIA.markdown);
     expect([...MOTIVOS_RECUSA_WEB].sort()).toEqual([...MOTIVOS_RECUSA_MIDIA].sort());
   });
 });

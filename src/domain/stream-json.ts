@@ -398,7 +398,6 @@ export function classificarResultado(entrada: {
   const falados = entrada.falaDoMeio?.falados;
   const obrigatorios = entrada.falaDoMeio?.obrigatorios;
   const jaFaladas: string[] = [];
-  const jaFaladasCruas: string[] = [];
   const posicoesFaladas: number[] = [];
   let ultimaFerramenta = -1;
   // definido em 2026-10-11: o motivo de cada negação do hook do nod, pelo nome da ferramenta que o tool_use pediu.
@@ -434,7 +433,6 @@ export function classificarResultado(entrada: {
       textoAberto = "";
       if (falados?.has(ev)) {
         jaFaladas.push(normalizar(ev.texto));
-        jaFaladasCruas.push(ev.texto);
         posicoesFaladas.push(posicao);
       }
       else blocos.push({ texto: ev.texto, posicao, obrigatorio: obrigatorios?.has(ev) === true });
@@ -448,7 +446,7 @@ export function classificarResultado(entrada: {
   const todos = blocos.map((b) => b.texto);
   // A resposta do meio já foi fala: o `result.texto` que a repete (era o último bloco) e os deltas dela não voltam.
   const jaFalado = (t: string) => jaFaladas.includes(normalizar(t));
-  const deltas = jaFaladasCruas.reduce((t, falada) => t.replace(falada, ""), textoStream);
+  const deltas = falados?.size ? textoAberto : textoStream;
   if (result) {
     const depois = blocos.filter((b) => b.posicao > ultimaFerramenta).map((b) => b.texto);
     // NOD-174: na falha, o `result` é o erro do CLI em inglês, não fala do bot — fica só no `erroCru`. O que o modelo
@@ -460,7 +458,9 @@ export function classificarResultado(entrada: {
     // caracteres que a tarefa escreveu. Vazia, a entrega leva as ações para a última fala (assentar-turno).
     const finalJaFalado = (result.sucesso && result.texto.trim() !== "" && jaFalado(result.texto)) || posicoesFaladas.some((p) => p > ultimaFerramenta);
     // Os deltas que não fecharam bloco nenhum (o catcher) continuam; os dos blocos de antes, não.
-    const deltasForaDosBlocos = blocos.reduce((t, x) => t.replace(x.texto, ""), deltas);
+    // XUM-35: deltas podem ser só um prefixo do bloco fechado. Não subtrair textos completos
+    // de tokens: o que sobrou antes de texto_bloco já foi entregue junto com ele.
+    const deltasForaDosBlocos = textoAberto;
     const final = doResult || juntarBlocos(depois) || (finalJaFalado ? (deltasForaDosBlocos.trim() === "" ? "" : deltasForaDosBlocos) : juntarBlocos(todos) || deltas);
     const anteriores = blocos.filter((b) => b.posicao < ultimaFerramenta);
     const antes = anteriores.map((b) => b.texto);
@@ -488,7 +488,7 @@ export function classificarResultado(entrada: {
     return { desfecho: "falha", motivoFalha: result.subtype === "error_max_turns" ? "erro_max_turns" : "erro_execucao", erroCru: result.erroCru, ...base, causa };
   }
 
-  const texto = blocos.length > 0 ? juntarBlocos([...todos, textoAberto]) : deltas;
+  const texto = blocos.length > 0 ? juntarBlocos([...todos, textoAberto]) : falados?.size ? textoAberto : deltas;
   // NOD-276 (definido em 2026-10-15, D10): sem `result` o CLI não diz o custo, mas as chamadas já gastaram. Antes o turno
   // saía com tokens zerados e custo null — um turno caído no meio sumia dos somatórios como se não tivesse custado nada.
   // Agora sai com os tokens das chamadas e `custoDesconhecido` (a tela diz "custo desconhecido"; o total, "parcial").
