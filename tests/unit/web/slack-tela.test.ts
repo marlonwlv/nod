@@ -126,7 +126,8 @@ describe("Atividade › Canais › Slack e a janela própria (ADR-200, Paper A1�
     expect(botoes(linha)).toEqual(["slack-janela-abrir:Mudar"]);
     const html = jan(ligada, t);
     expect(html).toContain('<h2 id="slk-j-00000000-0000-4000-8000-0000000000e1">Elis no Slack</h2>');
-    expect(html).toContain("Elis está no Slack. Chame com @Elis num canal ou por DM.");
+    // D1b: o texto de estado do servidor não repete o que a identidade já diz.
+    expect(html).not.toContain("Elis está no Slack. Chame com @Elis num canal ou por DM.");
     expect(html).toContain("<b>No Slack da Acme</b><small>3 conversas</small>");
     expect(html).toContain("Funcionando");
     // D1b: quem fala é uma lista com rádio (o segmentado é legado).
@@ -134,28 +135,34 @@ describe("Atividade › Canais › Slack e a janela própria (ADR-200, Paper A1�
     expect(html).toContain('value="escolhidas" data-act-change="slack-quem" data-agente="00000000-0000-4000-8000-0000000000e1" checked');
     expect(html).toContain("<b>Pessoas e canais</b><small>Só quem você escolher e os canais abaixo. Os outros viram pedido para você.</small>");
     expect(html).toContain('value="time" data-act-change="slack-quem"');
-    expect(html).toMatch(/<option value="workspace" selected>Todo o workspace<\/option><option value="alguns_canais">Alguns canais<\/option>/);
+    expect(html).toContain("Qualquer pessoa da Acme fala com Elis, por menção ou DM.");
+    expect(html).not.toContain('data-act-change="slack-onde"');
     expect(html).toMatch(/<option value="so_mencoes">Só quando mencionado<\/option><option value="seguir_thread" selected>Segue a thread<\/option>/);
-    expect(html).toContain("Também falam com Elis: Daniel.");
+    // D1b: a lista de pessoas e canais, cada um com ×.
+    expect(html).toContain('<span class="slk-item-av" aria-hidden="true">D</span><span class="slk-item-txt"><b>Daniel</b><small>Por DM e em qualquer canal</small></span>');
+    expect(html).toContain('data-act="slack-pessoa-tirar" data-agente="00000000-0000-4000-8000-0000000000e1" data-usuario="U0D" aria-label="Tirar Daniel da lista"');
     expect(html).toContain("Quem não está aqui e chamar Elis vira um pedido para você liberar.");
     expect(botoes(html)).toEqual(["slack-remover:Tirar Elis do Slack", "slack-janela-fechar:Pronto"]);
   });
 
-  it("alguns canais: os escolhidos, 'Escolher canais' e a lista do workspace com os que valem marcados", () => {
-    const base = comApp("conectado", "Elis está no Slack.", { ondeFala: "alguns_canais" }, { canais: [{ canalId: "C01", nome: "vendas", privado: false }] });
-    expect(secaoSlack(ligada, base, bot)).toContain('<span class="gv-meta">#vendas</span>');
-    const fechada = jan(ligada, base);
-    expect(fechada).toContain("Canais: #vendas.");
-    expect(botoes(fechada)).toContain("slack-canais-abrir:Escolher canais");
-    expect(jan(ligada, comApp("conectado", "x", { ondeFala: "alguns_canais" }))).toContain("Nenhum canal escolhido: Elis só responde por mensagem direta.");
+  it("D1b pessoas e canais: a busca de #canal sugere os do workspace que faltam; privado pede o /invite e tem Copiar", () => {
+    const canais = [{ canalId: "C01", nome: "vendas", privado: false }, { canalId: "G02", nome: "diretoria", privado: true }];
+    const base = comApp("conectado", "Elis está no Slack.", { quemFala: "escolhidas", ondeFala: "alguns_canais" }, { canais });
+    expect(secaoSlack(ligada, base, bot)).toContain('<span class="gv-meta">#vendas · #diretoria</span>');
+    const html = jan(ligada, base);
+    expect(html).toContain('placeholder="Adicionar um #canal"');
+    expect(html).toContain("<b>#vendas</b><small>Todos do canal</small>");
+    expect(html).toContain('<small class="slk-aviso-privado">Canal privado: convide com /invite @Elis</small>');
+    expect(html).toContain('data-act="slack-copiar" data-texto="/invite @Elis">Copiar</button>');
+    expect(html).toContain('data-act="slack-canal-tirar" data-agente="00000000-0000-4000-8000-0000000000e1" data-canal="G02" aria-label="Tirar #diretoria da lista"');
+    // As sugestões: só os canais do workspace que ainda não estão na lista, escondidas até digitar.
+    const comLista = jan(ligada, { ...base, canais: { lista: [{ id: "C01", nome: "vendas", privado: false }, { id: "C03", nome: "geral", privado: false }], erro: false } });
+    expect(comLista).toContain('<li hidden><button type="button" class="slk-sugestao" data-act="slack-canal-add" data-agente="00000000-0000-4000-8000-0000000000e1" data-canal="C03" data-nome="geral" data-privado="false">');
+    expect(comLista).not.toContain('data-act="slack-canal-add" data-agente="00000000-0000-4000-8000-0000000000e1" data-canal="C01"');
     expect(jan(ligada, { ...base, canais: { lista: null, erro: false } })).toContain('role="status">Lendo os canais…');
-    const aberta = jan(ligada, { ...base, canais: { lista: [{ id: "C01", nome: "vendas", privado: false }, { id: "G02", nome: "diretoria", privado: true }], erro: false } });
-    expect(aberta).toContain("<legend>Canais em que Elis responde</legend>");
-    expect(aberta).toContain('value="C01" data-nome="vendas" data-privado="false" checked /> #vendas');
-    expect(aberta).toContain('value="G02" data-nome="diretoria" data-privado="true" /> #diretoria <small class="mudo">privado</small>');
-    expect(botoes(aberta)).toEqual(expect.arrayContaining(["slack-canais-salvar:Salvar canais", "slack-canais-cancelar:Cancelar"]));
-    expect(botoes(aberta)).not.toContain("slack-canais-abrir:Escolher canais");
     expect(jan(ligada, { ...base, canais: { lista: null, erro: true } })).toContain('role="alert">Não deu para ler os canais do Slack.');
+    // Fora de "Pessoas e canais", sem busca nem lista.
+    expect(jan(ligada, comApp("conectado", "x", { quemFala: "time" }))).not.toContain("slk-busca");
   });
 
   it("C2: '<nome> quer falar com <bot>', com 'Só para <nome>' e 'Liberar para o time'; a linha conta o pedido", () => {
@@ -370,7 +377,7 @@ describe("o controlador da seção Slack", () => {
     expect(abrirJanela).toHaveBeenCalledTimes(1);
     expect(janela!.ir).toHaveBeenCalledWith("https://slack.com/oauth/v2/authorize?x=1");
     expect(telaDoSlack(BOT)?.link).toBe("https://slack.com/oauth/v2/authorize?x=1");
-    expect(api.chamadas).toEqual(["config", "vista", "levar", "vista"]);
+    expect(api.chamadas).toEqual(["config", "vista", "levar", "acesso", "vista"]);
   });
 
   it("Levar sem token de configuração: o cartão abre sem chamar o servidor nem abrir aba", async () => {
@@ -421,7 +428,7 @@ describe("o controlador da seção Slack", () => {
     await ctl.levar(BOT);
     expect(await ctl.guardarToken(BOT, `  ${COLADO}  `)).toBe(true);
     expect(guardados).toEqual([COLADO]);
-    expect(api.chamadas.slice(-3)).toEqual(["guardar", "levar", "vista"]);
+    expect(api.chamadas.slice(-4)).toEqual(["guardar", "levar", "acesso", "vista"]);
     expect(janela!.ir).toHaveBeenCalledWith("https://slack.com/oauth/v2/authorize?x=1");
     expect(configDoSlack()?.temConfiguracao).toBe(true);
     expect(telaDoSlack(BOT)?.pedirToken).toBe(false);
@@ -477,23 +484,46 @@ describe("o controlador da seção Slack", () => {
     expect(confirmado.avisos[0]).toContain("Elis saiu do Slack. O app ficou no workspace");
   });
 
-  it("Onde › Alguns canais sem canal: abre a escolha; Salvar troca a lista inteira", async () => {
+  it("D1b: Pessoas e canais lê os canais e restringe a canais; adicionar e tirar trocam a lista inteira sem fechar a janela", async () => {
     const mudancas: unknown[] = [];
+    let atual = vista({ app: app("conectado"), texto: "x" });
     const api = falsaApi({
-      slackDoBot: async () => vista({ app: app("conectado"), texto: "x" }),
+      slackDoBot: async () => atual,
       canaisDoSlack: async () => ({ canais: [{ id: "C01", nome: "vendas", privado: false }] }),
       mudarAcessoSlack: async (_id, m) => { mudancas.push(m); return { ok: true, ids: {} }; },
     });
     const { ctl, avisos } = montar(api);
     await ctl.reler(BOT);
-    await ctl.mudarAcesso(BOT, { ondeFala: "alguns_canais" });
+    await ctl.mudarQuem(BOT, "escolhidas");
     await new Promise((r) => setTimeout(r, 0));
     expect(api.chamadas).toContain("canais");
     expect(telaDoSlack(BOT)?.canais?.lista).toEqual([{ id: "C01", nome: "vendas", privado: false }]);
-    await ctl.salvarCanais(BOT, [{ canalId: "C01", nome: "vendas", privado: false }]);
-    expect(mudancas).toEqual([{ ondeFala: "alguns_canais" }, { ondeFala: "alguns_canais", canais: [{ canalId: "C01", nome: "vendas", privado: false }] }]);
-    expect(telaDoSlack(BOT)?.canais).toBeNull();
-    expect(avisos).toEqual(["1 canal escolhido"]);
+    atual = vista({ app: app("conectado", { quemFala: "escolhidas", ondeFala: "alguns_canais" }), texto: "x", pessoas: [{ slackUserId: "U0D", nome: "Daniel", pessoaNodId: null, liberadaEm: 0 }] });
+    await ctl.reler(BOT);
+    await ctl.adicionarCanal(BOT, { canalId: "C01", nome: "vendas", privado: false });
+    await ctl.removerPessoa(BOT, "U0D");
+    await ctl.mudarQuem(BOT, "time");
+    expect(mudancas).toEqual([
+      { quemFala: "escolhidas", ondeFala: "alguns_canais" },
+      { ondeFala: "alguns_canais", canais: [{ canalId: "C01", nome: "vendas", privado: false }] },
+      { pessoas: [] },
+      { quemFala: "time", ondeFala: "workspace" },
+    ]);
+    expect(telaDoSlack(BOT)?.canais).not.toBeNull();
+    expect(avisos).toEqual(["#vendas pode falar com Elis", "Daniel saiu da lista"]);
+  });
+
+  it("A2: quem pode falar vem em 'O time todo' e vale logo depois do levar; 'Só eu' é o padrão do servidor e não chama nada", async () => {
+    const mudancas: unknown[] = [];
+    const api = falsaApi({ mudarAcessoSlack: async (_id, m) => { mudancas.push(m); return { ok: true, ids: {} }; } });
+    const { ctl } = montar(api);
+    await ctl.reler(BOT);
+    expect(jan(ligada, telaDoSlack(BOT))).toContain('value="time" data-act-change="slack-quem-levar" data-agente="00000000-0000-4000-8000-0000000000e1" checked');
+    await ctl.levar(BOT);
+    expect(mudancas).toEqual([{ quemFala: "time", ondeFala: "workspace" }]);
+    ctl.escolherQuemAoLevar(BOT, "so_eu");
+    await ctl.levar(BOT);
+    expect(mudancas).toHaveLength(1);
   });
 
   it("a volta do OAuth: com a flag, relê o bot e devolve o aviso; sem ela, null", async () => {

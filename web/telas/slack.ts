@@ -1,8 +1,8 @@
 import type { ModoResposta, OndeFala, QuemFala } from "../../src/contracts/slack.ts";
 import { ICONE } from "../lib/icones.ts";
 import { seletorLinha } from "../lib/linha-config.ts";
-import { esc } from "../lib/render.ts";
-import { slackLigado, TEXTO_SLACK_SO_COMPARTILHADO, type ConfigSlackDto, type TelaSlack, type VistaSlackDto } from "../lib/slack.ts";
+import { esc, iniciais } from "../lib/render.ts";
+import { QUEM_AO_LEVAR_PADRAO, slackLigado, TEXTO_SLACK_SO_COMPARTILHADO, type ConfigSlackDto, type TelaSlack, type VistaSlackDto } from "../lib/slack.ts";
 
 /**
  * ADR-200 (ADA-318, Paper "nod x Grok Bot" › "Jornada · Bot no Slack"): o Slack do bot, só da dona. Pura: lê a
@@ -26,8 +26,8 @@ export const ROTULO_ONDE: Readonly<Record<OndeFala, string>> = { workspace: "Tod
 export const ROTULO_MODO: Readonly<Record<ModoResposta, string>> = { so_mencoes: "Só quando mencionado", seguir_thread: "Segue a thread" };
 
 /** D1b: o título e a linha de apoio de cada opção de quem fala. */
-const ROTULO_QUEM_D1B: Readonly<Record<QuemFala, (nome: string) => [string, string]>> = {
-  time: (nome) => ["O time todo", `Qualquer pessoa do workspace fala com ${nome}, por menção ou DM.`],
+const ROTULO_QUEM_D1B: Readonly<Record<QuemFala, (nome: string, time?: string) => [string, string]>> = {
+  time: (nome, time) => ["O time todo", `Qualquer pessoa ${time ? `da ${time}` : "do workspace"} fala com ${nome}, por menção ou DM.`],
   escolhidas: () => ["Pessoas e canais", "Só quem você escolher e os canais abaixo. Os outros viram pedido para você."],
   so_eu: (nome) => ["Só eu", `Só você fala com ${nome} no Slack.`],
 };
@@ -66,19 +66,6 @@ export function cartaoDoToken(t: Pick<TelaSlack, "erroToken" | "ocupado">, bot: 
         ${erro}</li>
     </ol>
   </form>`;
-}
-
-/** A escolha de canais (Onde › Alguns canais): a lista do workspace com os que já valem marcados. */
-export function escolhaDeCanais(t: Pick<TelaSlack, "canais" | "ocupado">, vista: Pick<VistaSlackDto, "canais">, bot: BotDaSecao): string {
-  if (!t.canais) return "";
-  const legenda = `<legend>Canais em que ${esc(bot.nome)} responde</legend>`;
-  const cancelar = botao("slack-canais-cancelar", "Cancelar", bot);
-  if (t.canais.erro) return `<fieldset class="slk-escolha">${legenda}<p class="slk-erro" role="alert">Não deu para ler os canais do Slack.</p><p class="slk-acoes">${botao("slack-canais-abrir", "Tentar de novo", bot)}${cancelar}</p></fieldset>`;
-  if (t.canais.lista === null) return `<fieldset class="slk-escolha">${legenda}<p class="mudo" role="status">Lendo os canais…</p></fieldset>`;
-  if (!t.canais.lista.length) return `<fieldset class="slk-escolha">${legenda}<p class="mudo">Nenhum canal encontrado. Convide ${esc(bot.nome)} num canal do Slack e tente de novo.</p><p class="slk-acoes">${botao("slack-canais-abrir", "Tentar de novo", bot)}${cancelar}</p></fieldset>`;
-  const marcados = new Set(vista.canais.map((c) => c.canalId));
-  const itens = t.canais.lista.map((c) => `<li><label><input type="checkbox" name="slk-canal" value="${esc(c.id)}" data-nome="${esc(c.nome)}" data-privado="${c.privado}"${marcados.has(c.id) ? " checked" : ""} /> #${esc(c.nome)}${c.privado ? ' <small class="mudo">privado</small>' : ""}</label></li>`).join("");
-  return `<fieldset class="slk-escolha">${legenda}<ul class="slk-lista-canais">${itens}</ul><p class="slk-acoes">${botao("slack-canais-salvar", "Salvar canais", bot, { classe: PRIMARIO, ocupado: t.ocupado === "canais" ? "Salvando…" : null })}${cancelar}</p></fieldset>`;
 }
 
 /** C2: "<nome> quer falar com <bot>", com "Só para <nome>" e "Liberar para o time". */
@@ -121,44 +108,71 @@ function identidade(vista: VistaSlackDto | null, bot: BotDaSecao): string {
   const rosto = bot.icone ?? "";
   if (app && app.estado === "conectado") {
     const n = vista!.conversas;
-    return `<div class="slk-id">${rosto}<span class="slk-id-txt"><b>No Slack${app.teamNome ? ` da ${esc(app.teamNome)}` : ""}</b><small>${n} ${n === 1 ? "conversa" : "conversas"}</small></span>${statusDoApp(vista!)}</div>`;
+    const d = app.criadoEm ? new Date(app.criadoEm) : null;
+    const desde = d ? `Desde ${d.getDate()}/${d.getMonth() + 1} · ` : "";
+    return `<div class="slk-id">${rosto}<span class="slk-id-txt"><b>No Slack${app.teamNome ? ` da ${esc(app.teamNome)}` : ""}</b><small>${desde}${n} ${n === 1 ? "conversa" : "conversas"}</small></span>${statusDoApp(vista!)}</div>`;
   }
   const nome = bot.titulo ? `${bot.nome} · ${bot.titulo}` : bot.nome;
   return `<div class="slk-id">${rosto}<span class="slk-id-txt"><b>${esc(nome)}</b><small>Entra no Slack com este nome e este rosto, como mais uma pessoa do time</small></span>${vista ? statusDoApp(vista) : ""}</div>`;
 }
 
-/** A2: o que o bot faz no Slack, antes de levar. */
-function noSlack(bot: BotDaSecao): string {
-  return `<h4 class="slk-sub">No Slack, ${esc(bot.nome)}</h4><ol class="slk-faz"><li>Responde na thread quando alguém menciona num canal</li><li>Conversa por DM, só com a pessoa que escreveu</li><li>Usa as mesmas memórias e o que sabe aqui</li></ol>`;
+/** A2: o título e a linha de apoio de cada opção, antes de levar. */
+const ROTULO_QUEM_A2: Readonly<Record<QuemFala, (nome: string) => [string, string]>> = {
+  time: () => ["O time todo", "Todos do workspace. Cada um fala com o próprio acesso: aprovações e contas de quem pediu, nunca as suas."],
+  escolhidas: () => ["Pessoas escolhidas", "Só quem você marcar. Os outros podem pedir acesso."],
+  so_eu: (nome) => ["Só eu", `Quando outra pessoa chamar ${nome}, você recebe um pedido para liberar.`],
+};
+
+/** A lista com rádio (A2 e D1b): o segmentado é legado e não tem padrão no DS. `cartao`: as opções num cartão com divisória (A2). */
+function radiosDeQuem(rotulos: Readonly<Record<QuemFala, (nome: string, time?: string) => [string, string]>>, atual: QuemFala, acao: string, bot: BotDaSecao, o: { trava: boolean; cartao?: boolean; time?: string }): string {
+  const radios = (Object.keys(rotulos) as QuemFala[]).map((q) => {
+    const [titulo, detalhe] = rotulos[q](bot.nome, o.time);
+    const marcado = atual === q;
+    return `<label class="slk-radio${marcado ? " slk-radio-on" : ""}"><input type="radio" name="${esc(`${acao}-${bot.id}`)}" value="${q}" data-act-change="${acao}" ${dados(bot)}${marcado ? " checked" : ""}${o.trava ? " disabled" : ""} /><span class="slk-radio-txt"><b>${esc(titulo)}</b><small>${esc(detalhe)}</small></span></label>`;
+  }).join("");
+  return `<fieldset class="slk-quem${o.cartao ? " slk-quem-cartao" : ""}"><legend class="slk-sub">Quem pode falar com ${esc(bot.nome)} no Slack</legend>${radios}</fieldset>`;
+}
+
+/** A2: quem pode falar (vale assim que o app existe) e o que o bot faz no Slack. */
+function noSlack(t: TelaSlack, bot: BotDaSecao): string {
+  return radiosDeQuem(ROTULO_QUEM_A2, t.quemAoLevar ?? QUEM_AO_LEVAR_PADRAO, "slack-quem-levar", bot, { trava: t.ocupado !== null, cartao: true })
+    + `<h4 class="slk-sub">No Slack, ${esc(bot.nome)}</h4><ol class="slk-faz"><li>Responde na thread quando alguém menciona num canal</li><li>Conversa por DM, só com a pessoa que escreveu</li><li>Usa as mesmas memórias e o que sabe aqui</li></ol>`;
+}
+
+const ICONE_LUPA = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>';
+const ICONE_HASH = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5 4.8 13.5M11.2 2.5 10 13.5M2.8 5.8h11M2.2 10.2h11"/></svg>';
+
+/** D1b: a busca de #canal e a lista de canais e pessoas que falam com o bot, cada uma com ×. */
+function listaDeAcesso(vista: VistaSlackDto, t: TelaSlack, bot: BotDaSecao): string {
+  const trava = t.ocupado !== null;
+  const nome = esc(bot.nome);
+  const tirar = (acao: string, chave: string, valor: string, rotulo: string) => `<button type="button" class="slk-x" data-act="${acao}" ${dados(bot)} data-${chave}="${esc(valor)}" aria-label="${esc(rotulo)}"${trava ? " disabled" : ""}>${ICONE.fechar}</button>`;
+  const convite = `/invite @${bot.nome}`;
+  const canais = vista.canais.map((c) => `<li class="slk-item"><span class="slk-item-ico">${c.privado ? ICONE_CADEADO : ICONE_HASH}</span><span class="slk-item-txt"><b>#${esc(c.nome)}</b>${c.privado ? `<small class="slk-aviso-privado">Canal privado: convide com ${esc(convite)}</small>` : "<small>Todos do canal</small>"}</span>${c.privado ? `<button type="button" class="bt slk-ghost slk-copiar" data-act="slack-copiar" data-texto="${esc(convite)}">Copiar</button>` : ""}${tirar("slack-canal-tirar", "canal", c.canalId, `Tirar #${c.nome} da lista`)}</li>`);
+  const pessoas = vista.pessoas.map((p) => `<li class="slk-item"><span class="slk-item-av" aria-hidden="true">${esc(iniciais(p.nome))}</span><span class="slk-item-txt"><b>${esc(p.nome)}</b><small>Por DM e em qualquer canal</small></span>${tirar("slack-pessoa-tirar", "usuario", p.slackUserId, `Tirar ${p.nome} da lista`)}</li>`);
+  const itens = [...canais, ...pessoas];
+  const marcados = new Set(vista.canais.map((c) => c.canalId));
+  const sugestoes = (t.canais?.lista ?? []).filter((c) => !marcados.has(c.id)).map((c) => `<li hidden><button type="button" class="slk-sugestao" data-act="slack-canal-add" ${dados(bot)} data-canal="${esc(c.id)}" data-nome="${esc(c.nome)}" data-privado="${c.privado}"${trava ? " disabled" : ""}>${c.privado ? ICONE_CADEADO : ICONE_HASH}#${esc(c.nome)}</button></li>`).join("");
+  const lendo = t.canais?.erro ? `<p class="slk-erro" role="alert">Não deu para ler os canais do Slack. ${botao("slack-canais-abrir", "Tentar de novo", bot, { classe: "link" })}</p>` : t.canais && t.canais.lista === null ? '<p class="slk-nota" role="status">Lendo os canais…</p>' : "";
+  const busca = `<div class="slk-busca"><span class="slk-busca-ico" aria-hidden="true">${ICONE_LUPA}</span><input type="search" class="slk-busca-campo" ${dados(bot)} placeholder="Adicionar um #canal" aria-label="Adicionar um canal em que ${nome} responde" autocomplete="off" spellcheck="false" /><ul class="slk-sugestoes" role="list">${sugestoes}</ul></div>`;
+  return busca + lendo + (itens.length ? `<ul class="slk-itens">${itens.join("")}</ul>` : `<p class="slk-nota">Ninguém na lista ainda: ${nome} só responde a você e a quem você liberar.</p>`)
+    + `<p class="slk-nota">Quem não está aqui e chamar ${nome} vira um pedido para você liberar.</p>`;
 }
 
 function conectado(vista: VistaSlackDto, t: TelaSlack, bot: BotDaSecao): string {
   const app = vista.app!;
-  const linha = (titulo: string, direita: string) => `<div class="gv-linha slk-linha"><span class="gv-linha-txt">${esc(titulo)}</span>${direita}</div>`;
-  const onde = seletorLinha({ tipo: "seletor", acao: "slack-onde", rotulo: `Onde ${bot.nome} responde no Slack`, opcoes: opcoes(ROTULO_ONDE, app.ondeFala), dados: { agente: bot.id } });
   const modo = seletorLinha({ tipo: "seletor", acao: "slack-modo", rotulo: `Quando ${bot.nome} responde no Slack`, opcoes: opcoes(ROTULO_MODO, app.modoResposta), dados: { agente: bot.id } });
-  // D1b: o segmentado virou a lista com rádio (o segmentado é legado e não tem padrão no DS).
-  const radios = (Object.keys(ROTULO_QUEM_D1B) as QuemFala[]).map((q) => {
-    const [titulo, detalhe] = ROTULO_QUEM_D1B[q](bot.nome);
-    const marcado = app.quemFala === q;
-    return `<label class="slk-radio${marcado ? " slk-radio-on" : ""}"><input type="radio" name="slk-quem-${esc(bot.id)}" value="${q}" data-act-change="slack-quem" ${dados(bot)}${marcado ? " checked" : ""}${t.ocupado ? " disabled" : ""} /><span class="slk-radio-txt"><b>${esc(titulo)}</b><small>${esc(detalhe)}</small></span></label>`;
-  }).join("");
-  const cartao = `<fieldset class="slk-quem"><legend class="slk-sub">Quem pode falar com ${esc(bot.nome)} no Slack</legend>${radios}</fieldset><div class="gv-cartao slk-cartao">
-      ${linha("Onde", onde)}
-      ${linha("Quando responde", modo)}
-    </div>`;
-  const pessoas = app.quemFala !== "time" && vista.pessoas.length ? `<p class="mudo slk-nota">Também falam com ${esc(bot.nome)}: ${esc(vista.pessoas.map((p) => p.nome).join(", "))}.</p>` : "";
-  const canais = app.ondeFala === "alguns_canais"
-    ? `<div class="slk-canais"><p class="mudo slk-nota">${vista.canais.length ? `Canais: ${esc(vista.canais.map((c) => `#${c.nome}`).join(", "))}.` : `Nenhum canal escolhido: ${esc(bot.nome)} só responde por mensagem direta.`}</p>${t.canais ? "" : botao("slack-canais-abrir", "Escolher canais", bot, { classe: "link" })}${escolhaDeCanais(t, vista, bot)}</div>`
-    : "";
-  const fora = `<p class="mudo slk-nota">Quem não está aqui e chamar ${esc(bot.nome)} vira um pedido para você liberar.</p>`;
+  const quem = radiosDeQuem(ROTULO_QUEM_D1B, app.quemFala, "slack-quem", bot, { trava: t.ocupado !== null, ...(app.teamNome ? { time: app.teamNome } : {}) });
+  const lista = app.quemFala === "escolhidas" ? listaDeAcesso(vista, t, bot) : "";
+  // "Quando responde" veio da ADA-318 e não tem prancheta: uma linha no fim, abaixo da lista.
+  const quando = `<div class="gv-cartao slk-cartao slk-quando"><div class="gv-linha slk-linha"><span class="gv-linha-txt">Quando responde</span>${modo}</div></div>`;
   // ADA-338: o app de antes do agente de IA. É convite: DM, menção e thread seguem iguais até a pessoa atualizar.
   // Sem token de configuração (o Atualizar mexe no manifesto), o cartão de 3 passos abre aqui no lugar do botão; o
   // Guardar retoma o Atualizar.
   const convite = vista.precisaAtualizar
     ? `<div class="slk-convite" role="note"><p><b>Novo:</b> ${esc(bot.nome)} pode aparecer em Agentes do Slack e conversar no painel lateral. Para isso, atualize o app no Slack (o Slack pede para aprovar as permissões novas).</p>${t.pedirToken ? cartaoDoToken(t, bot) : `<p class="slk-acoes">${botao("slack-atualizar", "Atualizar no Slack", bot, { ocupado: t.ocupado === "atualizar" ? "Abrindo o Slack…" : null, trava: t.ocupado !== null && t.ocupado !== "atualizar" })}</p>`}${t.link ? `<p class="mudo slk-nota">A aba do Slack não abriu? <a href="${esc(t.link)}" target="_blank" rel="noopener noreferrer">Abrir o Slack</a></p>` : ""}</div>`
     : "";
-  return convite + cartao + pessoas + canais + fora + pedidosDeLiberacao(vista, t, bot);
+  return convite + quem + lista + quando + pedidosDeLiberacao(vista, t, bot);
 }
 
 /** O pé da janela em cada estado: a ação principal em pílula à direita (A2/D1); conectado, "Tirar do Slack" à esquerda. */
@@ -211,10 +225,10 @@ function corpoDaJanela(c: ConfigSlackDto, t: TelaSlack | null, bot: BotDaSecao):
   // Removido no Slack: começa de novo, como sem app (o servidor troca o app morto por um novo).
   if (!app || app.estado === "removido_no_slack") {
     const estado = app && vista.texto ? `<p class="slk-estado" role="status">${esc(vista.texto)}</p>` : "";
-    return identidade(vista, bot) + estado + (t.pedirToken ? "" : noSlack(bot)) + aviso + erro + token;
+    return identidade(vista, bot) + estado + (t.pedirToken ? "" : noSlack(t, bot)) + aviso + erro + token;
   }
   const estado = `<p class="slk-estado" role="status">${esc(vista.texto ?? "")}</p>`;
-  if (app.estado === "conectado") return identidade(vista, bot) + estado + erro + conectado(vista, t, bot);
+  if (app.estado === "conectado") return identidade(vista, bot) + erro + conectado(vista, t, bot);
   const link = t.link ? `<p class="mudo slk-nota">A aba do Slack não abriu? <a href="${esc(t.link)}" target="_blank" rel="noopener noreferrer">Abrir o Slack</a></p>` : "";
   return identidade(vista, bot) + estado + link + erro + token;
 }
