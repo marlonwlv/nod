@@ -193,7 +193,8 @@ function peDaJanela(vista: VistaSlackDto | null, t: TelaSlack, bot: BotDaSecao, 
   if (t.pedirToken && app.estado !== "conectado") return pe("", fechar("Cancelar"));
   switch (app.estado) {
     case "conectado":
-      return pe(botao("slack-remover", `Tirar ${bot.nome} do Slack`, bot, { classe: "slk-tirar", ocupado: t.ocupado === "remover" ? "Tirando…" : null }), botao("slack-janela-fechar", "Pronto", bot, { classe: PRIMARIO }));
+      return pe(botao("slack-remover", `Tirar ${bot.nome} do Slack`, bot, { classe: "slk-tirar", ocupado: t.ocupado === "remover" ? "Tirando…" : null }), // R4: com pedido pendente, o principal é o do cartão (Liberar); o Pronto fica ghost.
+        botao("slack-janela-fechar", "Pronto", bot, { classe: vista.pedidos.length ? "slk-ghost" : PRIMARIO }));
     case "aguardando_instalacao":
       return pe(seguro, botao("slack-pedido-admin", "Pedi ao admin", bot, { classe: "dlg-ds-cancelar", ocupado: pedindo, trava }) + botao("slack-levar", "Instalar no Slack", bot, { classe: PRIMARIO, ocupado: levando, trava }));
     case "pendente_admin":
