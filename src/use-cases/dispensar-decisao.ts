@@ -35,7 +35,7 @@ export function podeDispensar(d: Pick<Decisao, "estado" | "tipo">): boolean {
  * é a DONA (o caso comum), a fase 2 roda aqui mesmo, na mesma transação; senão a rota a roda como a
  * dona (ADR-007: o que exige owner = pessoa roda na transação dela).
  */
-export async function dispensarDecisao(deps: DepsSuaVez, input: { decisaoId: string }): Promise<{ data: { decisao: Decisao }; events: RuntimeEvent[] }> {
+export async function dispensarDecisao(deps: DepsSuaVez, input: { decisaoId: string; semRetomada?: true }): Promise<{ data: { decisao: Decisao }; events: RuntimeEvent[] }> {
   const atual = await deps.repos.decisoes.buscar(input.decisaoId);
   if (!atual) throw new ErroDeDominio("nao_encontrado", { cause: "decisão" });
   if (!podeDispensar(atual)) throw new ErroDeDominio("estado_invalido", { cause: `decisão ${atual.tipo} ${atual.estado} não se dispensa` });
@@ -45,7 +45,10 @@ export async function dispensarDecisao(deps: DepsSuaVez, input: { decisaoId: str
   const proposta = await deps.repos.propostas.buscar(atual.id);
   if (proposta && proposta.estado === "pendente") await deps.repos.propostas.decidir(proposta.id, "recusada");
   const events = [evento(deps.escopo, { kind: "decisao_decidida", autoria: autoriaPessoa(deps.escopo), agora, conversaId: decisao.conversaId, turnoId: decisao.turnoId, dados: { decisao_id: decisao.id, tipo: decisao.tipo, dispensada: true } })];
-  if (decisao.ownerId === deps.escopo.pessoaId) events.push(...(await depoisDeDispensar(deps, { decisao })).events);
+  // `semRetomada` (XUM-43): quem fecha é o próprio bot, no turno em que a pessoa pediu ("fecha esse pedido"): ele já sabe.
+  if (decisao.ownerId === deps.escopo.pessoaId) events.push(...(await depoisDeDispensar(deps, { decisao, ...(input.semRetomada ? { semRetomada: true as const } : {}) })).events);
+  // Sem retomada (o bot fechou pelo chat), a vista do navegador ainda precisa soltar o pedido depois do commit.
+  if (input.semRetomada && decisao.tipo === "pergunta" && ehPedidoDoNavegador(decisao.frase)) deps.aposCommit?.({ tipo: "pedidos_dispensados", decisaoIds: [decisao.id] });
   return { data: { decisao }, events };
 }
 
@@ -57,6 +60,14 @@ export type SaidaDepoisDeDispensar = { gemeas: string[]; rotinaId: string | null
  * fixa: não repete o motivo (texto do bot) nem pede de novo o mesmo passo.
  */
 export const RECUSA_DA_AJUDA = "A pessoa respondeu \"Agora não\" ao seu pedido de ajuda no computador e não entrou. Não peça de novo o mesmo passo agora: siga com o que dá para fazer sem ele, ou diga em uma frase o que ficou faltando.";
+
+/**
+ * XUM-43 (pedido do Marlon, 03/12/2026): o Fechar (×) de um pedido que espera a pessoa — o login, o código e a ajuda do
+ * navegador do bot, ou a pergunta de pedir_a_pessoa. O turno que pediu encerrou esperando, e sem esta entrada o bot nem
+ * sabia que a pessoa desistiu (e às vezes pedia de novo). Frase fixa, como a da ajuda: não repete o pedido (texto do bot)
+ * e diz para não abrir outro igual agora.
+ */
+export const PEDIDO_FECHADO_PELA_PESSOA = "A pessoa fechou o seu pedido sem fazer o que ele pedia: ele não faz mais sentido para ela. Não abra outro pedido igual agora: siga com o que dá para fazer sem ele, ou diga em uma frase o que ficou faltando.";
 
 /**
  * FASE 2 — pela DONA (definido em 2026-09-24): o que dispensar muda fora da própria decisão.
@@ -73,10 +84,12 @@ export const RECUSA_DA_AJUDA = "A pessoa respondeu \"Agora não\" ao seu pedido 
  */
 export async function depoisDeDispensar(deps: DepsSuaVez, input: { decisao: Decisao; semRetomada?: true }): Promise<{ data: SaidaDepoisDeDispensar; events: RuntimeEvent[] }> {
   const d = input.decisao;
+  // Com `semRetomada`, quem chama solta a vista (seguir-conversando junta os do navegador num aviso só; dispensarDecisao, abaixo).
   if (!input.semRetomada && d.tipo === "pergunta" && ehPedidoDoNavegador(d.frase)) deps.aposCommit?.({ tipo: "pedidos_dispensados", decisaoIds: [d.id] });
   const gemeas = await fecharGemeas(deps, d);
   const events = [...gemeas.events];
   let rotinaId: string | null = null;
+  let deColega = false;
   const antes = d.desfecho?.tipo === "dispensada" ? d.desfecho.antes : null;
   if (d.turnoId && (antes === "pendente" || antes === "reaberta")) {
     const r = await registrarDesfechoRotina(deps, { turnoId: d.turnoId, desfecho: "passou_em_branco", motivo: "pedido_dispensado" });
@@ -86,17 +99,22 @@ export async function depoisDeDispensar(deps: DepsSuaVez, input: { decisao: Deci
     } else {
       // definido em 2026-10-15 (NOD-257, H3): a pergunta dispensada de um pedido de colega — quem pediu é avisado (uma
       // vez; espera outro colega pendente na cadeia). Fora de delegação, avisarFalhaDelegacao não faz nada.
-      events.push(...((await avisarFalhaDelegacao(deps, { turnoId: d.turnoId, motivo: "a pessoa deixou a pergunta sem resposta" })).events ?? []));
+      const aviso = await avisarFalhaDelegacao(deps, { turnoId: d.turnoId, motivo: "a pessoa deixou a pergunta sem resposta" });
+      deColega = !("ignorado" in aviso.data && aviso.data.ignorado === "nao_e_tarefa_peer");
+      events.push(...(aviso.events ?? []));
     }
   }
   const ajuda = await devolverComputador(deps, d);
   let turnoRetomadaId: string | null = null;
-  // Spec D, item 6: só o pedido ainda aberto (o "Limpar vencidos" não acorda o bot) e com o turno que pediu.
-  if (ajuda.eraAjuda && !input.semRetomada && d.turnoId && (antes === "pendente" || antes === "reaberta")) {
+  // Spec D, item 6: só o pedido ainda aberto (o "Limpar vencidos" não acorda o bot) e com o turno que pediu. XUM-43: o
+  // Fechar de qualquer pedido que espera a pessoa (navegador, pergunta) também avisa o bot — fora da rotina (a janela já
+  // ficou em branco) e do pedido de colega (quem pediu já foi avisado acima).
+  const entradaTexto = ajuda.eraAjuda ? RECUSA_DA_AJUDA : d.tipo === "pergunta" && rotinaId === null && !deColega ? PEDIDO_FECHADO_PELA_PESSOA : null;
+  if (entradaTexto && !input.semRetomada && d.turnoId && (antes === "pendente" || antes === "reaberta")) {
     const original = await deps.repos.turnos.buscar(d.turnoId);
     if (original) {
       const agora = deps.agora();
-      const { turno, nova } = await enfileirarRetomada(deps, { original, prazoEm: agora + PRAZO_DECISAO_PADRAO_MS, entradaTexto: RECUSA_DA_AJUDA, reenvios: original.reenvios + 1 });
+      const { turno, nova } = await enfileirarRetomada(deps, { original, prazoEm: agora + PRAZO_DECISAO_PADRAO_MS, entradaTexto, reenvios: original.reenvios + 1 });
       turnoRetomadaId = turno?.id ?? null;
       if (turno && nova) events.push(evento(deps.escopo, { kind: "turno_criado", autoria: autoriaPessoa(deps.escopo), agora, conversaId: d.conversaId, turnoId: turno.id, dados: { origem: "retomada", retoma_turno_id: original.id, decisao_id: d.id } }));
     }
