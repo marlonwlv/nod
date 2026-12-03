@@ -59,6 +59,16 @@ describe("numerosCitados: a lista como a pessoa escreve", () => {
     expect([...numerosCitados("ZE-1, 2 e 3", "ZE")]).toEqual([1, 2, 3]);
   });
 
+  // Revisão do PR #470: o separador da lista começava com \s* e as alternativas com \s+/\s*; num trecho longo de espaços
+  // depois de "xum 1" a regex voltava em cada divisão (quadrático: 20 mil espaços levavam ~0,8 s, 60 mil ~7 s) e travava o
+  // processo inteiro, sob a trava do quadro, a cada tarefa e fala comparadas. O teto é folgado: linear leva milissegundos.
+  it("um trecho longo de espaços depois do código não trava (o separador não volta em cada divisão)", () => {
+    const t0 = performance.now();
+    expect([...numerosCitados(`xum 1${" ".repeat(60_000)}e 2`, "XUM")]).toEqual([1, 2]);
+    expect([...numerosCitados(`xum 1${" ".repeat(60_000)}x`, "XUM")]).toEqual([1]);
+    expect(performance.now() - t0).toBeLessThan(1000);
+  });
+
   it("citaTarefa usa a lista: XUM-38 é citada por \"xum 35,38 e 40\"; XUM-3 e XUM-39 não", () => {
     const texto = "Aprovar xum 35,38 e 40";
     expect(citaTarefa(texto, { codigo: "XUM-38", linearId: null })).toBe(true);

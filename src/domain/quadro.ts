@@ -1165,8 +1165,16 @@ export function planejarLote(p: {
     if (tocadas.includes(t.id) || mexidas.has(t.id) || pelaFala.has(t.id)) return ERRO_FALA_SOZINHA(t.titulo);
     const ctx = p.falas.contexto ?? null;
     // 2026-12-03: o card que o bot acabou de criar a pedido dela é o alvo da fala do turno (ainda não está na conversa).
-    const criadaAgora = p.falas.criadasNoTurno?.has(t.id) === true;
-    const peloContexto = criadaAgora ? { ok: true as const } : ctx ? alvoPeloContexto(t.id, ctx, codigos) : null;
+    // Revisão do PR #470: só quando a fala aponta uma tarefa ("põe ela em A fazer", "move essa"), como o contexto exige
+    // (NOD-516, revisão do PR #436). Sem isso, depois de ler o quadro, a descrição de uma tarefa fazia o bot criar um card
+    // e se atribuir nele (o que o 2º gerir_quadro não faz, 0176) com qualquer fala dela ("o que tem de novo?").
+    const criadaNoTurno = p.falas.criadasNoTurno?.has(t.id) === true;
+    const criadaAgora = criadaNoTurno && ctx?.aponta === true;
+    // O card criado agora, com uma fala que não aponta nada: a pessoa não pediu este passo nele. O caminho é confirmar com
+    // ela num clique (pedir_a_pessoa), nunca "me peça de novo" nem "qual tarefa?" (ela não citou nenhuma).
+    const codigoDaCriada = codigos.get(t.id) ?? codigoDaTarefa(p.quadro?.prefixo ?? null, t);
+    const semPedidoNaCriada = { ok: false as const, opcoes: [codigoDaCriada], erro: `${codigoDaCriada} foi criada agora neste turno, mas a fala da pessoa não pede este passo nela: confirme com ela numa pergunta de um clique (pedir_a_pessoa, com a opção "Sim, ${codigoDaCriada}" e "Não"; a resposta dela cita a tarefa) e, com o sim, mande o mesmo passo com pela_fala true; não peça que ela escreva uma frase pronta` };
+    const peloContexto = criadaAgora ? { ok: true as const } : criadaNoTurno ? semPedidoNaCriada : ctx ? alvoPeloContexto(t.id, ctx, codigos) : null;
     // XUM-24: a fala que responde a uma mensagem aponta as tarefas dela (antes do contexto da conversa).
     const pelaResposta = criadaAgora ? null : (f: Fala) => alvoPelaResposta(t.id, f, citaveis, codigos);
     const r = escolherFala({ falas: p.falas.doTurno, citacoes: { codigo: codigoDaTarefa(p.quadro?.prefixo ?? null, t), linearId: t.linearId }, perguntaEm: p.falas.perguntaEm.get(t.id) ?? null, mensagemId: passo.mensagem_id ?? null, ...(p.falas.usadas?.get(t.id) ? { usadas: p.falas.usadas.get(t.id)! } : {}), peloContexto, pelaResposta });

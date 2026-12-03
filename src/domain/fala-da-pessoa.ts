@@ -22,8 +22,12 @@ const escapar = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** O código com a forma PREFIXO-NÚMERO (ADA-2, NOD-12): o que a fala pode citar abreviado ou numa lista. */
 const FORMA_PREFIXO_NUMERO = /^([\p{L}]{1,10})-(\d{1,7})$/u;
-/** Entre um número e o seguinte de uma lista: vírgula, "e", "/", "&" ou "+" ("35, 38 e 40", "35/38", "35 & 38"). */
-const SEPARADOR_DA_LISTA = String.raw`\s*(?:,\s*(?:e\s+)?|\s+e\s+|\s*[/&+]\s*)`;
+/**
+ * Entre um número e o seguinte de uma lista: vírgula, "e", "/", "&" ou "+" ("35, 38 e 40", "35/38", "35 & 38"). Revisão do
+ * PR #470: os espaços da frente são um `\s*` só (o "e" exige espaço antes pelo lookbehind); com `\s*` seguido de `\s+e`
+ * ou `\s*[/&+]`, um trecho longo de espaços voltava em cada divisão (quadrático, 60 mil espaços ~7 s).
+ */
+const SEPARADOR_DA_LISTA = String.raw`\s*(?:,\s*(?:e\s+)?|(?<=\s)e\s+|[/&+]\s*)`;
 
 /**
  * definido em 2026-12-03 (quadro aceita pedido feito na tarefa): os números que a fala cita para um prefixo, como a pessoa

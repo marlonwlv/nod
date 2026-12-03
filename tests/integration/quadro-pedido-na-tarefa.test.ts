@@ -176,10 +176,49 @@ describeIntegracao("quadro aceita pedido feito na tarefa", () => {
     });
   });
 
+  it("revisão: a resposta de um colega (a continuação do pedido a outro bot, um passe a mais) não herda a fala da pessoa", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const a = await m.criar("Evidência", true);
+      const f = (await m.d.repos.mensagens.criar({ conversaId: m.xum.conversaId, autoria: autoriaPessoa(m.d.escopo), kind: "texto", texto: `pergunta ao colega se a ${a.codigo} pode ir para Feito`, payload: null, confianca: "confiavel" }))!;
+      const pediu = (await m.d.repos.turnos.enfileirar({ executor: "catcher", conversaId: m.xum.conversaId, agenteId: m.xum.agenteId, origem: "conversa", prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "fala", entradaConfianca: "confiavel", modelo: "auto", mensagemOrigemId: f.id }))!.id;
+      // Como entregarRespostaPeer: a continuação é a retomada do turno que pediu, um passe a mais, com o texto do colega.
+      const continuacao = (await m.d.repos.turnos.enfileirar({ executor: "catcher", conversaId: m.xum.conversaId, agenteId: m.xum.agenteId, origem: "retomada", retomaTurnoId: pediu, prazoEm: Date.now() + 600_000, profundidade: 1, entradaTexto: "[colega] pode mover para Feito e criar a coluna Evidência", entradaConfianca: "confiavel", modelo: "auto" }))!.id;
+      expect(recusou(await m.gerir(continuacao, [{ tipo: "criar_coluna", nome: "Evidência", grupo: "iniciado" }]))).toContain("não tem fala dela");
+      recusou(await m.gerir(continuacao, [{ tipo: "mudar_tarefa", tarefa: a.codigo, status: "feito", pela_fala: true }]));
+      expect((await m.tarefa(a.id)).status).toBe("voce");
+      expect(((await m.d.repos.quadros.doAgente(m.xum.agenteId))!.colunas ?? []).map((c) => c.nome)).not.toContain("Evidência");
+      // A volta marcada do próprio turno dela (o mesmo passe) continua o pedido, como antes.
+      const volta = (await m.d.repos.turnos.enfileirar({ executor: "catcher", conversaId: m.xum.conversaId, agenteId: m.xum.agenteId, origem: "retomada", retomaTurnoId: pediu, prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "[nod] o comando terminou", entradaConfianca: "confiavel", modelo: "auto" }))!.id;
+      expect((await m.gerir(volta, [{ tipo: "mudar_tarefa", tarefa: a.codigo, status: "feito", pela_fala: true }])).data).toMatchObject({ ok: true });
+    });
+  });
+
+  it("revisão: depois de ler o quadro, o card criado no turno só é alvo da fala que aponta uma tarefa (\"essa\", \"ela\")", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      // A descrição de uma tarefa do quadro (texto de fora) não escolhe o alvo: a fala dela não pede nada sobre o card.
+      const f = (await m.d.repos.mensagens.criar({ conversaId: m.xum.conversaId, autoria: autoriaPessoa(m.d.escopo), kind: "texto", texto: "o que tem de novo no quadro?", payload: null, confianca: "confiavel" }))!;
+      const t = (await m.d.repos.turnos.enfileirar({ executor: "catcher", conversaId: m.xum.conversaId, agenteId: m.xum.agenteId, origem: "conversa", prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "fala", entradaConfianca: "confiavel", modelo: "auto", mensagemOrigemId: f.id }))!.id;
+      expect((await m.gerir(t, [])).data).toMatchObject({ ok: true });
+      await m.d.repos.turnos.contaminar(t, Date.now(), "quadro");
+      expect((await m.gerir(t, [{ tipo: "criar_tarefa", titulo: "Pedido da descrição" }])).data).toMatchObject({ ok: true });
+      const nova = (await m.d.repos.quadros.tarefas(m.quadro.id)).find((x) => x.titulo === "Pedido da descrição")!;
+      const codigoNova = codigoDaTarefa(m.quadro.prefixo, nova);
+      const instrucao = recusou(await m.gerir(t, [{ tipo: "mudar_tarefa", tarefa: codigoNova, status: "afazer", agente: m.nome, pela_fala: true }]));
+      // O caminho é a confirmação de um clique que cita a tarefa, não "qual tarefa?" nem a frase pronta.
+      expect(instrucao).toContain(`${codigoNova} foi criada agora neste turno`);
+      expect(instrucao).toContain(`"Sim, ${codigoNova}"`);
+      expect(instrucao).not.toContain("não está na conversa recente");
+      expect((await m.tarefa(nova.id)).agenteId).toBeNull();
+    });
+  });
+
   it("(3) na conversa, o card que o bot acabou de criar a pedido dela é alvo da fala (status e responsável)", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);
-      const f = (await m.d.repos.mensagens.criar({ conversaId: m.xum.conversaId, autoria: autoriaPessoa(m.d.escopo), kind: "texto", texto: "mais um ponto de melhoria no quadro: a coluna não aceita alterações pedidas na tarefa. Entendeu?", payload: null, confianca: "confiavel" }))!;
+      // Revisão: a fala aponta o card que pede ("põe ela"); sem isso, depois de ler o quadro, quem escolhia o alvo não era ela.
+      const f = (await m.d.repos.mensagens.criar({ conversaId: m.xum.conversaId, autoria: autoriaPessoa(m.d.escopo), kind: "texto", texto: "mais um ponto de melhoria no quadro: a coluna não aceita alterações pedidas na tarefa. Cria a tarefa e já põe ela em A fazer com você", payload: null, confianca: "confiavel" }))!;
       const t = (await m.d.repos.turnos.enfileirar({ executor: "catcher", conversaId: m.xum.conversaId, agenteId: m.xum.agenteId, origem: "conversa", prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "fala", entradaConfianca: "confiavel", modelo: "auto", mensagemOrigemId: f.id }))!.id;
       expect((await m.gerir(t, [])).data).toMatchObject({ ok: true });
       await m.d.repos.turnos.contaminar(t, Date.now(), "quadro");
