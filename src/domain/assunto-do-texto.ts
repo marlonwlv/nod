@@ -54,6 +54,8 @@ const DO_CATALOGO: readonly (readonly [ChaveRedacao, Classificador])[] = [
   ["cota-no-limite-espera", "cota.espera"],
   ["cota-no-limite-segue", "cota.espera"],
   ["conta-no-limite-espera", "cota.espera"],
+  ["conta-no-limite-segue-outra-conta", "cota.espera"],
+  ["cota-no-limite-espera-sem-saida", "cota.espera"],
   ["cota-no-limite-espera-pedido", "cota.espera"],
   ["conta-no-limite-espera-pedido", "cota.espera"],
   ["cota-no-limite-espera-rotina", "cota.espera"],

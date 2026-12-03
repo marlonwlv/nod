@@ -31,6 +31,8 @@ export type ChaveRedacao =
   | "cota-no-limite-espera"
   | "cota-no-limite-segue"
   | "conta-no-limite-espera"
+  | "conta-no-limite-segue-outra-conta"
+  | "cota-no-limite-espera-sem-saida"
   | "cota-no-limite-espera-pedido"
   | "conta-no-limite-espera-pedido"
   | "cota-no-limite-espera-rotina"
@@ -115,6 +117,11 @@ const CATALOGO: Record<ChaveRedacao, string> = {
   // definido em 2026-10-16 (ADR-108 R4): a task SEM sessão na IA que parou segue na outra IA na hora (não há o que perder).
   "cota-no-limite-segue": "A cota do {ia} chegou ao limite. Esta tarefa segue no {para}, de onde parou.",
   "conta-no-limite-espera": "A conta {de} do {ia} chegou ao limite. Esta tarefa espera e volta sozinha {quando}, de onde parou.",
+  // XUM-42 (03/12, pedido do Marlon): no Automático a tarefa troca sozinha, como o chat principal. Seguiu noutra conta da
+  // mesma IA (a sessão ficou na conta que parou; a tarefa recomeça da passagem de bastão).
+  "conta-no-limite-segue-outra-conta": "A conta {de} do {ia} chegou ao limite. Esta tarefa segue em outra conta do {ia}, de onde parou.",
+  // XUM-42: nem outra conta nem outra IA livre agora. A frase diz isso e aponta a troca manual pelo seletor da tarefa.
+  "cota-no-limite-espera-sem-saida": "A cota do {ia} chegou ao limite e não há outra conta nem outra IA livre agora. Esta tarefa espera e volta sozinha {quando}, de onde parou. Para seguir antes, troque a IA ou a conta no seletor da tarefa.",
   // definido em 2026-10-15 (NOD-274, NOD-269): o mesmo, no trabalho de fundo sem task — rotina, pedido de colega,
   // retorno do lote e a frente sem task. "Esta task" não servia: a pessoa lia uma task que não existe.
   "cota-no-limite-espera-pedido": "A cota do {ia} chegou ao limite. Este pedido espera e volta sozinho {quando}, de onde parou.",
