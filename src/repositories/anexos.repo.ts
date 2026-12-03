@@ -276,10 +276,12 @@ export function anexosRepo(conn: Conn, escopo: Escopo) {
         if (c) escolha.set(r, c.id);
       }
       const alvo = [...new Set(escolha.values())];
+      // Um carimbo por entrega, recuado 1 µs por posição: "mais novo primeiro" mostra os arquivos na ordem que o bot listou.
       const presos = alvo.length === 0 ? [] : await conn<{ id: string }[]>`
-        update anexos set quadro_tarefa_id = ${p.tarefaId}, quadro_comentario_id = ${p.comentarioId}, entregue_em = clock_timestamp()
-        where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and id = any(${alvo}::uuid[])
-        returning id`;
+        update anexos a set quadro_tarefa_id = ${p.tarefaId}, quadro_comentario_id = ${p.comentarioId}, entregue_em = statement_timestamp() - o.n * interval '1 microsecond'
+        from unnest(${alvo}::uuid[]) with ordinality as o(id, n)
+        where a.tenant_id = ${escopo.tenantId} and a.owner_id = ${escopo.pessoaId} and a.id = o.id
+        returning a.id`;
       const ok = new Set(presos.map((l) => l.id));
       return { ids: alvo.filter((id) => ok.has(id)), faltando: p.refs.filter((r) => !ok.has(escolha.get(r) ?? "")) };
     },

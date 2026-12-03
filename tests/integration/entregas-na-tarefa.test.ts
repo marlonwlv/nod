@@ -69,12 +69,13 @@ describeIntegracao("entregas do bot dentro da tarefa (XUM-40)", () => {
       expect(r.data.entregas).toEqual({ presos: 2, faltando: ["nao-existe.png"] });
 
       const lido = (await verComentarios(m.deps, { agenteId: m.bot.agenteId, tarefaId: m.t.id })).data;
-      expect(lido.entregas.map((a) => a.id).sort()).toEqual([video, relatorio].sort());
+      // Na ordem em que o bot listou (o vídeo primeiro), nas Entregas e no comentário.
+      expect(lido.entregas.map((a) => a.id)).toEqual([video, relatorio]);
       expect(lido.entregas.find((a) => a.id === video)).toMatchObject({ nome: "evidencia.mp4", mime: "video/mp4", origem: "bot", largura: 1280, altura: 720, comentarioId: r.data.comentario!.id, autorNome: m.nomeDoBot });
       expect(lido.entregas.find((a) => a.id === relatorio)).toMatchObject({ nome: "README.md", mime: "text/markdown" });
       expect(lido.entregas.some((a) => a.id === solto)).toBe(false);
       const c = lido.comentarios.find((x) => x.id === r.data.comentario!.id)!;
-      expect(c.anexos?.map((a) => a.id)).toEqual(expect.arrayContaining([video, relatorio]));
+      expect(c.anexos?.map((a) => a.id)).toEqual([video, relatorio]);
       // A outra tarefa do quadro não vê a entrega.
       expect((await verComentarios(m.deps, { agenteId: m.bot.agenteId, tarefaId: m.u.id })).data.entregas).toEqual([]);
     });

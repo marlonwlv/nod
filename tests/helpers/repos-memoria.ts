@@ -933,7 +933,8 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
           if (c) escolha.set(r, c);
         }
         const alvo = [...new Set(escolha.values())];
-        for (const l of alvo) Object.assign(l, { quadroTarefaId: p.tarefaId, quadroComentarioId: p.comentarioId, entregueEm: Date.now() });
+        const agora = Date.now();
+        for (const [k, l] of alvo.entries()) Object.assign(l, { quadroTarefaId: p.tarefaId, quadroComentarioId: p.comentarioId, entregueEm: agora - (k + 1) / 1000 });
         return { ids: alvo.map((l) => l.id), faltando: p.refs.filter((r) => !escolha.has(r)) };
       },
       async daTarefa(tarefaId) {

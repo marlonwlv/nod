@@ -439,7 +439,8 @@ export const verComentarios: CasoDeUso<{ agenteId: string; tarefaId: string }, {
   // XUM-40: os arquivos que o bot entregou no card (as Entregas) e, em cada comentário, os que ele entregou.
   const entregas = await deps.repos.anexos.daTarefa(input.tarefaId);
   const doComentario = new Map<string, AnexoDaTarefa[]>();
-  for (const a of [...entregas].reverse()) if (a.comentarioId) doComentario.set(a.comentarioId, [...(doComentario.get(a.comentarioId) ?? []), a]);
+  // As Entregas vêm do mais novo ao mais antigo, e dentro de uma entrega na ordem em que o bot listou: o comentário também.
+  for (const a of entregas) if (a.comentarioId) doComentario.set(a.comentarioId, [...(doComentario.get(a.comentarioId) ?? []), a]);
   const comentarios = lidos.map((c0) => {
     const anexos = c0.apagado ? undefined : doComentario.get(c0.id);
     const c = anexos ? { ...c0, anexos } : c0;
