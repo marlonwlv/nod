@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { alvoDoMotor, ARGS_CHROME_DO_BOT, cookieVale, LIMITE_NOME_BYTES, binarioAgentBrowser, CACHES_DO_PERFIL, chaveDoBot, criarMotorAgentBrowser, type ExecutorProcesso, FalhaNavegador, identificacaoComJanela, lerAbas, SESSAO_IDENTIDADE, lerLeitura, lerResposta, nomeDaSessao, nomeDeArquivo, pastaDoBot, caminhoDoSocket, dirSocketPadrao, LIMITE_CAMINHO_SOCKET, prepararDirSocket } from "../../../src/adapters/navegador/motor-agent-browser.ts";
+import { alvoDoMotor, ARGS_CHROME_DO_BOT, ARQUIVO_IDENTIDADE, chaveDaIdentidade, IDENTIDADE_VALE_MS, lerIdentidadeGuardada, cookieVale, LIMITE_NOME_BYTES, binarioAgentBrowser, CACHES_DO_PERFIL, chaveDoBot, criarMotorAgentBrowser, type ExecutorProcesso, FalhaNavegador, identificacaoComJanela, lerAbas, SESSAO_IDENTIDADE, lerLeitura, lerResposta, nomeDaSessao, nomeDeArquivo, pastaDoBot, caminhoDoSocket, dirSocketPadrao, LIMITE_CAMINHO_SOCKET, prepararDirSocket } from "../../../src/adapters/navegador/motor-agent-browser.ts";
 
 /**
  * O motor do agent-browser com um executor falso: o argv, o env limpo e o parse das saídas medidas em 2026-11-20
@@ -76,6 +76,39 @@ describe("argv e ambiente", () => {
     // Já com janela (ou não é Chrome): nada a trocar.
     expect(identificacaoComJanela(comJanela)).toBeNull();
     expect(identificacaoComJanela("curl/8.4.0")).toBeNull();
+  });
+
+  // Perf do navegador no PC (2026-12-03): a pergunta ligava um Chrome inteiro à parte a cada processo novo do motor.
+  it("a identificação fica guardada no disco: o próximo processo não pergunta de novo; Chrome trocado, prazo vencido ou arquivo estranho perguntam", async () => {
+    const chrome = join(dados, "chrome");
+    await writeFile(chrome, "v1");
+    const novo = () => criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/agent-browser-falso", executor, chrome });
+    await novo().abrir(s, "https://example.com");
+    expect(identidades.map((a) => a[0])).toEqual(["eval", "close"]);
+    const comJanela = UA_SEM_JANELA.replace("HeadlessChrome/", "Chrome/");
+    // Outro processo (o app reaberto, o motor reiniciado): já sobe com a identificação, sem a sessão à parte.
+    identidades = [];
+    await novo().abrir(s, "https://example.org");
+    expect(identidades).toEqual([]);
+    expect(recebidos.at(-1)!.env.AGENT_BROWSER_USER_AGENT).toBe(comJanela);
+    // O Chrome atualizado (outro arquivo): pergunta de novo.
+    await writeFile(chrome, "v2 maior");
+    await novo().abrir(s, "https://example.org");
+    expect(identidades.map((a) => a[0])).toEqual(["eval", "close"]);
+    // Guardada há mais de um dia: pergunta de novo.
+    const arq = join(dados, ARQUIVO_IDENTIDADE);
+    const g = JSON.parse(await readFile(arq, "utf8")) as { chave: string; ua: string; em: number };
+    expect(await lerIdentidadeGuardada(dados, g.chave, g.em + 1_000)).toBe(comJanela);
+    expect(await lerIdentidadeGuardada(dados, g.chave, g.em + IDENTIDADE_VALE_MS + 1)).toBeNull();
+    expect(await lerIdentidadeGuardada(dados, "outra", g.em)).toBeNull();
+    // O arquivo é dado do disco: identificação sem Chrome, com quebra de linha ou JSON torto não vale.
+    for (const ua of ["curl/8.4.0", `${comJanela}\nX-Injetado: 1`, UA_SEM_JANELA]) {
+      await writeFile(arq, JSON.stringify({ ...g, ua }));
+      expect(await lerIdentidadeGuardada(dados, g.chave, g.em)).toBeNull();
+    }
+    await writeFile(arq, "{torto");
+    expect(await lerIdentidadeGuardada(dados, g.chave, g.em)).toBeNull();
+    expect(await chaveDaIdentidade("/bin/agent-browser-falso", chrome)).toBe(g.chave);
   });
 
   it("se a pergunta falha, segue com a identificação do agent-browser e só tira a marca de automação", async () => {

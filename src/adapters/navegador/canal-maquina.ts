@@ -42,6 +42,12 @@ export function criarCanalNavegador(o: {
   const presencas = new Map<string, Presenca>();
   /** NOD-502: quem espera o aparelho (Mac/PC) da pessoa voltar a puxar o navegador; acorda na próxima presença. */
   const esperando = new Set<{ escopo: Escopo; acordar: (voltou: boolean) => void }>();
+  /**
+   * Perf do navegador no PC (2026-12-03): quem está no long-poll de cada máquina, para o comando novo sair na hora. Antes
+   * o long-poll só olhava a fila a cada 250 ms: medido de ponta a ponta (servidor + ponte HTTP + laço da máquina, Chrome
+   * real), cada comando do motor esperava em média ~125 ms parado na fila, e uma ferramenta roda de 2 a 4 comandos.
+   */
+  const puxando = new Map<string, Set<() => void>>();
   const ehAparelho = (p: PlataformaMaquina) => p !== "linux";
   const folga = o.folgaMs ?? FOLGA_RESULTADO_MS;
   const mesmaPessoa = (a: Escopo, b: Escopo) => a.tenantId === b.tenantId && a.pessoaId === b.pessoaId;
@@ -114,6 +120,27 @@ export function criarCanalNavegador(o: {
         const relogio = setTimeout(() => sair(id, { ok: false, motivo: "tempo_esgotado", detalhe: "a máquina não respondeu a tempo" }), prazoMs + folga);
         relogio.unref?.();
         pendentes.set(id, { comando, maquinaId, escopo, reservado: false, resolver, relogio });
+        for (const acordar of [...(puxando.get(maquinaId) ?? [])]) acordar();
+      });
+    },
+    /**
+     * O long-poll da máquina espera aqui entre uma olhada e outra na fila: volta quando chega um comando para ela (pode
+     * ser de outra pessoa: quem chama confere com `temPara`) ou depois de `ms`, o que vier primeiro.
+     */
+    esperarComando(maquinaId: string, ms: number): Promise<void> {
+      return new Promise((resolver) => {
+        let set = puxando.get(maquinaId);
+        if (!set) { set = new Set(); puxando.set(maquinaId, set); }
+        const acordar = () => {
+          clearTimeout(relogio);
+          const s = puxando.get(maquinaId);
+          s?.delete(acordar);
+          if (s && s.size === 0) puxando.delete(maquinaId);
+          resolver();
+        };
+        const relogio = setTimeout(acordar, ms);
+        relogio.unref?.();
+        set.add(acordar);
       });
     },
     /** O que a máquina leva nesta puxada: os comandos dela, da mesma pessoa, no prazo e ainda não levados. Cada um sai uma vez. */

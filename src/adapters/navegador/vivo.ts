@@ -321,6 +321,10 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       fecharStream(bot);
       void garantirStream(bot);
     },
+    /** Perf do navegador no PC (2026-12-03): alguém está com a vista ao vivo deste bot aberta agora? */
+    assistindo(escopo: Escopo, agenteId: string): boolean {
+      return (bots.get(chave(escopo, agenteId))?.espectadores.length ?? 0) > 0;
+    },
     /** O servidor vai desligar: cada espectador recebe o `fim` e o stream fecha. */
     fechar(): void {
       for (const bot of [...bots.values()]) {

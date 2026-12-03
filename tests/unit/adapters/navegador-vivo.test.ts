@@ -207,9 +207,13 @@ describe("navegador ao vivo pelo WebSocket", () => {
     const intruso = await abrirWeb(host, OUTRO);
     expect(await intruso.fechou).toEqual({ codigo: FECHAMENTOS_NAVEGADOR_VIVO.recusado, motivo: "nao_permitido" });
     expect(intruso.msgs).toEqual([{ t: "fim", motivo: "nao_permitido" }]);
+    expect(vivo.assistindo(ESCOPO, BOT)).toBe(false);
     const a = await abrirWeb(host);
     const b = await abrirWeb(host);
     await ate(() => vivo.abertos()[0]?.espectadores === 2);
+    // Perf do navegador no PC (2026-12-03): o portão só mira (caixa e anel) com alguém assistindo, e só o dono conta.
+    expect(vivo.assistindo(ESCOPO, BOT)).toBe(true);
+    expect(vivo.assistindo({ ...ESCOPO, pessoaId: OUTRO }, BOT)).toBe(false);
     const c = await abrirWeb(host);
     expect(await a.fechou).toEqual({ codigo: FECHAMENTOS_NAVEGADOR_VIVO.trocou, motivo: "outra_janela" });
     expect(a.msgs.at(-1)).toEqual({ t: "fim", motivo: "outra_janela" });
@@ -217,6 +221,7 @@ describe("navegador ao vivo pelo WebSocket", () => {
     b.ws.close();
     c.ws.close();
     await ate(() => ab.abertas() === 0 && vivo.abertos().length === 0);
+    expect(vivo.assistindo(ESCOPO, BOT)).toBe(false);
   });
 
   it("a vista que muda vai a quem assiste; pausa fecha o stream e ao_vivo reabre", async () => {

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash, hkdfSync, randomUUID } from "node:crypto";
-import { chmod, lstat, mkdir, open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
@@ -232,6 +232,40 @@ export function identificacaoComJanela(semJanela: string): string | null {
 
 /** A sessão à parte (perfil próprio, nenhum bot) que pergunta ao Chrome como ele se apresenta. */
 export const SESSAO_IDENTIDADE = "identidade";
+/** Perf do navegador no PC (2026-12-03): o arquivo, na pasta dos navegadores, com a identificação já perguntada. */
+export const ARQUIVO_IDENTIDADE = "identidade.json";
+/** definido em 2026-12-03: a identificação guardada vale um dia, mesmo com o binário igual (folga para o que a chave não vê). */
+export const IDENTIDADE_VALE_MS = 24 * 60 * 60_000;
+
+/** O que muda a identificação: o caminho, o tamanho e a data dos binários (o agent-browser e o Chrome configurado). */
+export async function chaveDaIdentidade(bin: string, chrome: string | null): Promise<string> {
+  const marca = async (c: string | null) => { if (!c) return null; const st = await stat(c).catch(() => null); return st ? [c, st.size, Math.round(st.mtimeMs)] : [c]; };
+  return JSON.stringify([process.platform, await marca(bin), await marca(chrome)]);
+}
+
+/** A identificação guardada para esta chave, se ainda vale; qualquer coisa estranha no arquivo = não há. */
+export async function lerIdentidadeGuardada(dados: string, chave: string, agora: number): Promise<string | null> {
+  try {
+    const g = obj(JSON.parse(await readFile(join(dados, ARQUIVO_IDENTIDADE), "utf8")));
+    const em = typeof g.em === "number" ? g.em : 0;
+    const ua = str(g.ua);
+    if (g.chave !== chave || agora - em > IDENTIDADE_VALE_MS || em > agora || !identificacaoValida(ua)) return null;
+    return ua;
+  } catch { return null; }
+}
+
+/** Grava pelo lado (arquivo temporário + rename): dois processos ao mesmo tempo não deixam o arquivo pela metade. */
+async function guardarIdentidade(dados: string, chave: string, ua: string, agora: number): Promise<void> {
+  try {
+    await mkdir(dados, { recursive: true });
+    const tmp = join(dados, `${ARQUIVO_IDENTIDADE}.${randomUUID()}.tmp`);
+    await writeFile(tmp, JSON.stringify({ chave, ua, em: agora }), { mode: 0o600 });
+    await rename(tmp, join(dados, ARQUIVO_IDENTIDADE));
+  } catch { /* sem guardar: pergunta de novo no próximo processo */ }
+}
+
+/** A identificação que vale guardar: a de um Chrome com janela, curta e sem quebra de linha (o arquivo é dado do disco). */
+const identificacaoValida = (ua: string): boolean => ua.length > 0 && ua.length <= 400 && !/[\r\n]/.test(ua) && / Chrome\/\d+/.test(ua) && !/headless/i.test(ua);
 /** definido em 2026-11-25: o download direto (quando o do agent-browser falha) segue até 5 redirecionamentos e 200 MB. */
 const SALTOS_DO_DOWNLOAD = 5;
 const LIMITE_DOWNLOAD_BYTES = 200 * 1024 * 1024;
@@ -538,28 +572,40 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   /**
    * A identificação com janela, perguntada ao próprio Chrome uma vez por processo (revisto em 2026-11-22: ler a versão do
    * binário só valia com o caminho configurado, e no teste do dono o agent-browser escolhia o Chrome sozinho — o IMDb
-   * seguiu no 403). Numa sessão à parte: abre, lê `navigator.userAgent`, fecha; os bots sobem depois já com ela. Falhou,
-   * fica a do agent-browser (só a marca de automação sai).
+   * seguiu no 403). Os bots sobem depois já com ela. Falhou, fica a do agent-browser (só a marca de automação sai).
    */
   let identificacao: Promise<string | null> | null = null;
   function identificacaoDoChrome(): Promise<string | null> {
     identificacao ??= (async () => {
       if (!bin) return null;
-      const sessaoId = { agenteId: SESSAO_IDENTIDADE };
-      await mkdir(pasta(sessaoId), { recursive: true });
-      const socket = await socketPronto();
-      const args = (a: readonly string[]) => [...a, "--session", nomeDaSessao(SESSAO_IDENTIDADE), "--json", "--no-webmcp"];
-      try {
-        const r = await executor({ bin, args: args(["eval", "navigator.userAgent"]), env: ambiente(sessaoId, null, socket), prazoMs: PRAZO_COMANDO_MS, limiteSaida: LIMITE_SAIDA });
-        const ua = lerResposta(r.saida, r.codigo).result;
-        return typeof ua === "string" ? identificacaoComJanela(ua) : null;
-      } catch {
-        return null;
-      } finally {
-        await executor({ bin, args: args(["close"]), env: ambiente(sessaoId, null, socket), prazoMs: PRAZO_COMANDO_MS, limiteSaida: LIMITE_SAIDA }).catch(() => undefined);
-      }
+      // Perf do navegador no PC (2026-12-03): a pergunta liga um Chrome inteiro à parte antes do primeiro comando de cada
+      // processo (medido no Linux: 0,8 a 2,0 s dos 3,1 s do primeiro `navegador_abrir`; no Windows o Chrome a frio é mais
+      // caro). A resposta fica guardada na pasta dos navegadores enquanto o binário e o Chrome forem os mesmos (o Chrome
+      // atualizado troca o arquivo e a chave muda) e por até IDENTIDADE_VALE_MS.
+      const chave = await chaveDaIdentidade(bin, o.chrome ?? null);
+      const guardada = await lerIdentidadeGuardada(o.dados, chave, Date.now());
+      if (guardada) return guardada;
+      const ua = await perguntarIdentidade(bin);
+      if (ua) await guardarIdentidade(o.dados, chave, ua, Date.now());
+      return ua;
     })();
     return identificacao;
+  }
+  /** Numa sessão à parte: abre, lê `navigator.userAgent`, fecha. */
+  async function perguntarIdentidade(bin: string): Promise<string | null> {
+    const sessaoId = { agenteId: SESSAO_IDENTIDADE };
+    await mkdir(pasta(sessaoId), { recursive: true });
+    const socket = await socketPronto();
+    const args = (a: readonly string[]) => [...a, "--session", nomeDaSessao(SESSAO_IDENTIDADE), "--json", "--no-webmcp"];
+    try {
+      const r = await executor({ bin, args: args(["eval", "navigator.userAgent"]), env: ambiente(sessaoId, null, socket), prazoMs: PRAZO_COMANDO_MS, limiteSaida: LIMITE_SAIDA });
+      const ua = lerResposta(r.saida, r.codigo).result;
+      return typeof ua === "string" ? identificacaoComJanela(ua) : null;
+    } catch {
+      return null;
+    } finally {
+      await executor({ bin, args: args(["close"]), env: ambiente(sessaoId, null, socket), prazoMs: PRAZO_COMANDO_MS, limiteSaida: LIMITE_SAIDA }).catch(() => undefined);
+    }
   }
 
   /** Env limpo: só o que o CLI e o daemon precisam; nenhuma variável do servidor (chaves, banco) passa. */

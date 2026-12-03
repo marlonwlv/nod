@@ -613,7 +613,8 @@ export function criarPonteHttpServidor(d: {
           canal.presenca(ctx.escopo, id, { plataforma: c.plataforma, nome: c.nome, recursos });
           if (drenando) break;
           if (canal.temPara(ctx.escopo, id)) { ctx.json(200, { comandos: canal.puxar(ctx.escopo, id) }); return; }
-          await esperar(250);
+          // Perf do navegador no PC (2026-12-03): acorda no comando novo; os 250 ms seguem só para a presença e a drenagem.
+          await canal.esperarComando(id, 250);
         } while (d.agora() < ate);
         ctx.json(200, { comandos: [] });
       } finally { puxandoNavegador.delete(id); }

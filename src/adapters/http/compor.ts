@@ -983,7 +983,8 @@ export function comporApp(o: OpcoesCompor): App {
       : "O navegador do bot não roda neste servidor agora e ainda não há outro lugar ligado para ele.",
     executor: () => executorAtual,
     aoMudar: (escopo, vista) => { vivoDoNavegador?.vistaMudou(escopo, vista); avisoNavegador.mudou(escopo, vista); },
-    renovarVista: (escopo, agenteId) => vivoDoNavegador?.renovar(escopo, agenteId) });
+    renovarVista: (escopo, agenteId) => vivoDoNavegador?.renovar(escopo, agenteId),
+    assistindo: (escopo, agenteId) => vivoDoNavegador?.assistindo(escopo, agenteId) ?? false });
   const vivoDaMaquina = canalNavegador ? criarVivoDaMaquina({ canal: canalNavegador, maquinaDoBot: (escopo, agenteId) => maquinaDoLugar(navegadores.vistaDe(escopo, agenteId).lugar, escopo) }) : null;
   const vivoNavegador = criarVivoNavegador({ portao: navegadores, ...(vivoDaMaquina ? { maquina: vivoDaMaquina } : {}) });
   vivoDoNavegador = vivoNavegador;

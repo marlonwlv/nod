@@ -82,6 +82,12 @@ export type OpcoesNavegadores = {
   agora?: () => number;
   /** D2 C e D8: quanto o anel fica no alvo antes do clique (padrão MS_MIRAR_ANTES, 300 ms; os testes passam 0). */
   msMirar?: number;
+  /**
+   * Perf do navegador no PC (2026-12-03): alguém está com a vista ao vivo deste bot aberta? Sem ninguém, o passo não lê a
+   * caixa do alvo (um comando a menos no motor, uma ida e volta a menos até o PC) nem espera os 300 ms do anel, que só se
+   * veem na vista. Ausente = sempre assistindo (o comportamento de antes).
+   */
+  assistindo?(escopo: Escopo, agenteId: string): boolean;
   /** Quanto o nod espera antes de conferir de novo um CAPTCHA visto (o do Cloudflare às vezes passa sozinho; padrão MS_DESAFIO_CONFERIR, os testes passam 0). */
   msDesafio?: number;
   /** O intervalo das conferências do título depois de abrir uma página que voltou sem título (padrão 1 s; os testes passam 0). */
@@ -1199,7 +1205,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       return { aguardar: r.decisao_id };
     }
     // O campo protegido (senha, código, cartão) não leva caixa: o efeito recusa sem tocar nele.
-    const caixa = FERRAMENTAS_COM_ALVO_NA_TELA.has(ferramenta) && typeof args.alvo === "string" && !alvoSecreto(c.est, args.alvo) ? await caixaDoAlvo(c, args.alvo) : null;
+    // Perf do navegador no PC (2026-12-03): a caixa (e o anel de 300 ms que ela liga) só serve a quem assiste.
+    const assistem = o.assistindo?.(c.escopo, c.plano.agenteId) ?? true;
+    const caixa = assistem && FERRAMENTAS_COM_ALVO_NA_TELA.has(ferramenta) && typeof args.alvo === "string" && !alvoSecreto(c.est, args.alvo) ? await caixaDoAlvo(c, args.alvo) : null;
     return { saida: await comPasso(c, ferramenta, alvo, () => efeito(c, ferramenta, args), caixa) };
   }
 

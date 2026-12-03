@@ -72,6 +72,27 @@ describe("a fila do navegador por máquina (canal-maquina)", () => {
     expect(await r).toMatchObject({ ok: false, motivo: "indisponivel", detalhe: "a máquina saiu" });
     expect(canal.pendentes()).toEqual([]);
   });
+
+  // Perf do navegador no PC (2026-12-03): o long-poll olhava a fila a cada 250 ms; o comando esperava parado até a olhada.
+  it("o long-poll acorda no comando novo da máquina, sem esperar a próxima olhada; o de outra máquina não acorda", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "win32", nome: "PC" });
+    canal.presenca(ESCOPO, MAQ2, { plataforma: "win32", nome: "PC 2" });
+    let acordou = false;
+    const inicio = performance.now();
+    const espera = canal.esperarComando(MAQ, 5_000).then(() => { acordou = true; });
+    void canal.enviar(ESCOPO, MAQ2, { tipo: "motor", agenteId: BOT, operacao: "url", args: [] }, 1_000);
+    await esperar(20);
+    expect(acordou).toBe(false);
+    void canal.enviar(ESCOPO, MAQ, { tipo: "motor", agenteId: BOT, operacao: "url", args: [] }, 1_000);
+    await espera;
+    expect(performance.now() - inicio).toBeLessThan(1_000);
+    expect(canal.temPara(ESCOPO, MAQ)).toBe(true);
+    // Sem comando, volta no prazo dado (a presença e a drenagem seguem sendo olhadas nesse ritmo).
+    const t = performance.now();
+    await canal.esperarComando(MAQ, 30);
+    expect(performance.now() - t).toBeGreaterThanOrEqual(25);
+  });
 });
 
 describe("o motor remoto (motor-remoto)", () => {

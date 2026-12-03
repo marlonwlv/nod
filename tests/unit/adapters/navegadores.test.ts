@@ -262,6 +262,27 @@ describe("ler → agir por referência", () => {
     expect(ops().indexOf("obter")).toBeLessThan(ops().indexOf("clicar"));
   });
 
+  // Perf do navegador no PC (2026-12-03): sem a vista aberta, a caixa e o anel não se veem e custavam um comando e 300 ms.
+  it("ninguém assistindo: o clique não lê a caixa nem espera o anel; com a vista aberta, volta a mirar", async () => {
+    caixaNaPagina = { x: 40, y: 300, w: 200, h: 48 };
+    let assistindo = false;
+    const n = criar({ msMirar: 5_000, assistindo: (_e, agenteId) => { expect(agenteId).toBe(A); return assistindo; } });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    vistas = [];
+    const t = performance.now();
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" });
+    expect(performance.now() - t).toBeLessThan(2_000);
+    expect(ops()).toContain("clicar");
+    expect(ops()).not.toContain("obter");
+    expect(vistas.map((v) => v.passo).filter((p) => p !== null).map((p) => [p.tipo, p.caixa])).toEqual([["clicar", null]]);
+    assistindo = true;
+    const m = criar({ msMirar: 1, assistindo: () => assistindo });
+    await m.chamar(MARLON, plano(A), "navegador_ler", {});
+    vistas = [];
+    await m.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" });
+    expect(vistas.map((v) => v.passo).filter((p) => p !== null).map((p) => p.tipo)).toEqual(["mirar", "clicar"]);
+  });
+
   it("sem caixa (alvo por seletor ou fora da tela), o clique não espera nem mostra o anel", async () => {
     const n = criar({ msMirar: 1 });
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
