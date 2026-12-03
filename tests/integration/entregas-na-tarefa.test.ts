@@ -67,14 +67,15 @@ describeIntegracao("entregas do bot dentro da tarefa (XUM-40)", () => {
       const r = await m.comentar({ texto: "/note evidência no card", anexos: [video, "README.md", "nao-existe.png"] });
       if (!r.data.ok) throw new Error(r.data.detalhe);
       expect(r.data.entregas).toEqual({ presos: 2, faltando: ["nao-existe.png"] });
+      const comentarioId = r.data.comentario!.id;
 
       const lido = (await verComentarios(m.deps, { agenteId: m.bot.agenteId, tarefaId: m.t.id })).data;
       // Na ordem em que o bot listou (o vídeo primeiro), nas Entregas e no comentário.
       expect(lido.entregas.map((a) => a.id)).toEqual([video, relatorio]);
-      expect(lido.entregas.find((a) => a.id === video)).toMatchObject({ nome: "evidencia.mp4", mime: "video/mp4", origem: "bot", largura: 1280, altura: 720, comentarioId: r.data.comentario!.id, autorNome: m.nomeDoBot });
+      expect(lido.entregas.find((a) => a.id === video)).toMatchObject({ nome: "evidencia.mp4", mime: "video/mp4", origem: "bot", largura: 1280, altura: 720, comentarioId, autorNome: m.nomeDoBot });
       expect(lido.entregas.find((a) => a.id === relatorio)).toMatchObject({ nome: "README.md", mime: "text/markdown" });
       expect(lido.entregas.some((a) => a.id === solto)).toBe(false);
-      const c = lido.comentarios.find((x) => x.id === r.data.comentario!.id)!;
+      const c = lido.comentarios.find((x) => x.id === comentarioId)!;
       expect(c.anexos?.map((a) => a.id)).toEqual([video, relatorio]);
       // A outra tarefa do quadro não vê a entrega.
       expect((await verComentarios(m.deps, { agenteId: m.bot.agenteId, tarefaId: m.u.id })).data.entregas).toEqual([]);

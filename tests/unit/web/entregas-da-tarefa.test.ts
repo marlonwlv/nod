@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AnexoDaTarefa } from "../../../src/contracts/anexo.ts";
 import type { ComentarioDto, TarefaDto } from "../../../src/contracts/quadro.ts";
 import { formatoDaPrevia } from "../../../web/lib/icones-arquivo.ts";
-import { desenhar } from "../../../web/lib/previa-markdown.ts";
+import { htmlDaPreviaMarkdown } from "../../../web/lib/previa-markdown-html.ts";
 import { arquivosDaEntrega, corpoDasEntregas } from "../../../web/telas/entregas-da-tarefa.ts";
 import { entregas } from "../../../web/telas/lado-da-tarefa.ts";
 import { linhaDoTempo, type DadosDaLinha } from "../../../web/telas/linha-do-tempo.ts";
@@ -115,21 +115,19 @@ describe("prévia do markdown (XUM-40)", () => {
     expect(formatoDaPrevia("text/plain", "x.txt")).toBeNull();
   });
 
-  it("renderiza títulos e listas e escapa HTML cru, script e javascript:", async () => {
-    const corpo = { innerHTML: "" } as unknown as HTMLElement;
+  it("renderiza títulos e listas e escapa HTML cru, script e javascript:", () => {
     const texto = "# Evidência\n\n- antes: só link\n- depois: vídeo\n\n<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n[clique](javascript:alert(1))\n";
-    const r = await desenhar(corpo, new TextEncoder().encode(texto).buffer as ArrayBuffer, { nome: "README.md", sinal: new AbortController().signal });
-    expect(corpo.innerHTML).toContain('class="pv-md msg-texto"');
-    expect(corpo.innerHTML).toContain("Evidência");
-    expect(corpo.innerHTML).toContain("<li");
-    expect(corpo.innerHTML).not.toContain("<script");
-    expect(corpo.innerHTML).not.toContain("<img src=x");
-    expect(corpo.innerHTML).not.toContain('href="javascript:');
+    const r = htmlDaPreviaMarkdown(new TextEncoder().encode(texto).buffer as ArrayBuffer);
+    expect(r.html).toContain('class="pv-md msg-texto"');
+    expect(r.html).toContain("Evidência");
+    expect(r.html).toContain("<li");
+    expect(r.html).not.toContain("<script");
+    expect(r.html).not.toContain("<img src=x");
+    expect(r.html).not.toContain('href="javascript:');
     expect(r.contagem).toBe("9 linhas");
   });
 
-  it("bytes que não são UTF-8 caem no 'Não dá para pré-visualizar' (lança)", async () => {
-    const corpo = { innerHTML: "" } as unknown as HTMLElement;
-    await expect(desenhar(corpo, new Uint8Array([0xc3, 0x28]).buffer as ArrayBuffer, { nome: "x.md", sinal: new AbortController().signal })).rejects.toBeTruthy();
+  it("bytes que não são UTF-8 caem no 'Não dá para pré-visualizar' (lança)", () => {
+    expect(() => htmlDaPreviaMarkdown(new Uint8Array([0xc3, 0x28]).buffer as ArrayBuffer)).toThrow();
   });
 });
