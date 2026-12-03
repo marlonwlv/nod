@@ -131,16 +131,21 @@ describeIntegracao("quadro aceita pedido feito na tarefa", () => {
     });
   });
 
-  it("o prompt do turno da tarefa diz que a fala é dela (não recado de outro bot); a etapa do quadro, não", async () => {
+  it("o plano do turno da tarefa: prompt diz que a fala é dela e o kit é o de gestão; a etapa do quadro, não", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);
       const e = await m.etapa(await m.criar("Aprovar"));
-      const prompt = async (turnoId: string) => (await emitirPlanoTurno(m.d, { turnoId, machineId: crypto.randomUUID(), executor: "local", harnesses: { "claude-cli": { estado: "pronto", versao: "teste", em: Date.now() } } } as never)).data.promptSistema;
-      const daEtapa = await prompt(e.turnoId);
-      expect(daEtapa).toContain("Modo de pedido de colega:");
-      expect(daEtapa).not.toContain("Fala da pessoa na tarefa:");
+      const plano = async (turnoId: string) => (await emitirPlanoTurno(m.d, { turnoId, machineId: crypto.randomUUID(), executor: "local", harnesses: { "claude-cli": { estado: "pronto", versao: "teste", em: Date.now() } } } as never)).data;
+      const kit = (p: Awaited<ReturnType<typeof plano>>) => JSON.stringify(p.catalogo.ferramentas.find((f) => f.nome === "gerir_quadro")?.schema ?? {});
+      const daEtapa = await plano(e.turnoId);
+      expect(daEtapa.promptSistema).toContain("Modo de pedido de colega:");
+      expect(daEtapa.promptSistema).not.toContain("Fala da pessoa na tarefa:");
+      expect(kit(daEtapa)).not.toContain("pela_fala");
       const t = await m.falaNaTarefa(e.trabalhoId, "aprovar xum 1,2 e 3, pode mover para Feito");
-      expect(await prompt(t)).toContain("Fala da pessoa na tarefa: a entrada desta vez é o que");
+      const daFala = await plano(t);
+      expect(daFala.promptSistema).toContain("Fala da pessoa na tarefa: a entrada desta vez é o que");
+      // O kit de gestão (status e pela_fala), como na conversa: o da etapa não deixava mover a tarefa.
+      expect(kit(daFala)).toContain("pela_fala");
     });
   });
 
