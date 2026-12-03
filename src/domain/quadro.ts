@@ -984,6 +984,13 @@ export function colunaDoBacklog(colunas: readonly ColunaQuadro[]): IdColuna {
  */
 // NOD-516: a pessoa não precisa citar o código: "cancela essa" logo depois de você citar a tarefa também vale (o servidor
 // acha a tarefa pelo contexto da conversa). Se não der para saber qual, a pergunta é "qual delas?", com as opções.
+/**
+ * A tarefa espera a resposta da pessoa (terminei/devolver recusam). 2026-12-03 (quadro aceita pedido feito na tarefa): no app
+ * real o bot ouviu "aprovar xum 1,2 e 3" na tela da tarefa, tentou terminei e, com a recusa sem caminho, pediu que ela
+ * respondesse card por card. Se ela já respondeu, o passo é o responder com a fala dela.
+ */
+export const ERRO_ESPERA_RESPOSTA = "a tarefa espera resposta: ela volta a andar quando for respondida. Se a pessoa já respondeu (nesta conversa ou escrevendo na tarefa, citando a tarefa ou numa lista como \"xum 1,2 e 3\"), mande {tipo: \"responder\", tarefa, pela_fala: true, avancar: true} para esta tarefa (o texto é o dela) ou mudar_tarefa com status e pela_fala true; não peça que ela responda de novo";
+
 export const CAMINHO_DA_FALA = "se a pessoa pediu isso nesta conversa ou escrevendo na tela da tarefa (citando a tarefa ou não: 'cancela essa', 'junta as duas', logo depois de você citar as tarefas), mande o mesmo passo com pela_fala: true (vale para o status, para juntar_tarefas e, na tarefa sem responsável, para atribuir); se não der para saber qual tarefa, pergunte a ela qual, com as opções (pedir_a_pessoa). Não peça que ela repita citando o código";
 /**
  * Revisão do PR #8: o pela_fala só existe no mudar_tarefa (status; agente na tarefa sem dono), no terminei e no responder.
@@ -1552,7 +1559,7 @@ export function planejarLote(p: {
         if (p.autorAgenteId && !eraDoAutor(t.id) && turnoSujo && !pelaFala.has(t.id)) {
           return erro("terminei de uma tarefa que não é sua só num turno limpo, em que a pessoa falou com você e nada de fora entrou: peça ao responsável ou à pessoa");
         }
-        if (t.status === ESPERA_PESSOA || t.status === "bloqueado") return erro("a tarefa espera resposta: ela volta a andar quando for respondida");
+        if (t.status === ESPERA_PESSOA || t.status === "bloqueado") return erro(ERRO_ESPERA_RESPOSTA);
         if (terminou(colunas, t.status)) return erro("a tarefa já terminou");
         const proxima = proximaDaEtapa(colunas, t.status, t.agenteId);
         if (!proxima) return erro("a tarefa está na última coluna: não há próxima etapa");
@@ -1578,7 +1585,7 @@ export function planejarLote(p: {
         // Quem cuida da etapa devolve, mesmo sozinho (é a saída da etapa que a pessoa configurou); a pessoa, sempre; outro
         // bot só a pedido dela, num turno limpo.
         if (p.autorAgenteId && !(eraDoAutor(t.id) && t.agenteId === p.autorAgenteId) && (sozinho || turnoSujo)) return erro(recusaDoLimite("devolver uma tarefa que não está com você (comente nela, e o responsável decide)"));
-        if (t.status === ESPERA_PESSOA || t.status === "bloqueado") return erro("a tarefa espera resposta: ela volta a andar quando for respondida");
+        if (t.status === ESPERA_PESSOA || t.status === "bloqueado") return erro(ERRO_ESPERA_RESPOSTA);
         if (terminou(colunas, t.status)) return erro("a tarefa já terminou");
         const volta = voltaDaEtapa(colunas, t.status, t.agenteId);
         if (!volta) return erro(`${nomeDa(etapaDaColuna(colunas, t.status, t.agenteId) ?? t.status)} não tem para onde devolver (nenhuma etapa antes com responsável): comente na tarefa, ou peça à pessoa a coluna de volta (definir_passagem com volta_para)`);
