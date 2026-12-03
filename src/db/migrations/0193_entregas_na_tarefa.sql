@@ -17,11 +17,11 @@ ALTER TABLE anexos
   ADD COLUMN quadro_comentario_id uuid,
   ADD COLUMN entregue_em timestamptz;
 
--- O comentário só com o card; o carimbo só com o card (o mesmo UPDATE grava os três).
+-- Preso ao card: só a mídia do bot, sempre com o carimbo (o mesmo UPDATE grava os três). A volta não é exigida: o SET NULL
+-- das FKs zera só a coluna da FK (o carimbo e o comentário ficam), e um CHECK de ida e volta fazia excluir a tarefa, o
+-- quadro ou o bot com uma entrega falhar (revisão do PR #468; teste em tests/integration/entregas-na-tarefa.test.ts).
 ALTER TABLE anexos ADD CONSTRAINT anexo_entrega CHECK (
-  (quadro_tarefa_id IS NULL) = (entregue_em IS NULL)
-  AND (quadro_comentario_id IS NULL OR quadro_tarefa_id IS NOT NULL)
-  AND (quadro_tarefa_id IS NULL OR origem = 'bot')) NOT VALID;
+  quadro_tarefa_id IS NULL OR (entregue_em IS NOT NULL AND origem = 'bot')) NOT VALID;
 ALTER TABLE anexos VALIDATE CONSTRAINT anexo_entrega;
 
 ALTER TABLE anexos ADD CONSTRAINT anexo_tarefa_fk FOREIGN KEY (tenant_id, quadro_tarefa_id)

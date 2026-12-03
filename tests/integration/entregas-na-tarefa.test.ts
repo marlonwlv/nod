@@ -103,8 +103,14 @@ describeIntegracao("entregas do bot dentro da tarefa (XUM-40)", () => {
       await expect(lerEntregaDaTarefa(m.deps, { ...alvo, agenteId: m.outro.agenteId })).rejects.toMatchObject({ codigo: "nao_encontrado" });
       await expect(lerEntregaDaTarefa(m.deps, { ...alvo, anexoId: "nao-e-uuid" })).rejects.toMatchObject({ codigo: "nao_encontrado" });
       // Outra pessoa do mesmo tenant: a RLS não deixa ver o card nem o anexo.
+      // Revisão do PR #468: com o experimento desligado para ela, a recusa era nao_permitido e a RLS nunca era exercitada.
       await vincularEscopo(trx, ANA);
-      await expect(lerEntregaDaTarefa(depsSobre(trx, ANA).deps, alvo)).rejects.toBeTruthy();
+      const ana = depsSobre(trx, ANA);
+      await ana.repos.preferencias.gravar({ experimentos: { quadro: true } });
+      await expect(lerEntregaDaTarefa(ana.deps, alvo)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+      await expect(lerFaixaDaEntrega(ana.deps, { ...alvo, faixa: () => ({ inicio: 0, fim: 9 }) })).rejects.toMatchObject({ codigo: "nao_encontrado" });
+      // Nem pelo repo direto: o anexo da outra pessoa não existe para ela.
+      expect(await ana.repos.anexos.conteudo(video)).toBeNull();
       await vincularEscopo(trx, MARLON);
     });
   });
@@ -139,6 +145,51 @@ describeIntegracao("entregas do bot dentro da tarefa (XUM-40)", () => {
       expect(ids).toEqual([noCard]);
       const [fk] = await trx<{ def: string }[]>`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'anexo_tarefa_fk'`;
       expect(fk!.def).toContain("ON DELETE SET NULL (quadro_tarefa_id)");
+    });
+  });
+
+  // Revisão do PR #468: o SET NULL da FK zera só quadro_tarefa_id; com o CHECK exigindo entregue_em junto, excluir a
+  // tarefa (ou remover o quadro, ou o bot) que tinha uma entrega falhava com check_violation e virava 500.
+  it("excluir a tarefa com entregas: a tarefa sai, o anexo fica (sem vínculo com o card)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const video = await m.subir(mp4(320, 240, 2_000), "evidencia.mp4", "video/mp4");
+      const r = await m.comentar({ texto: "/note vídeo", anexos: [video] });
+      if (!r.data.ok) throw new Error(r.data.detalhe);
+      expect(await m.repos.quadros.apagarTarefa(m.t.id)).toBe(true);
+      const [l] = await trx<{ quadro_tarefa_id: string | null }[]>`select quadro_tarefa_id from anexos where id = ${video}`;
+      expect(l).toEqual({ quadro_tarefa_id: null });
+    });
+  });
+
+  it("remover o quadro com entregas não falha (a cascata das tarefas e dos comentários zera os vínculos)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const print = await m.subir(png(20, 20), "print.png", "image/png");
+      const r = await m.comentar({ texto: "/note print", anexos: [print] });
+      if (!r.data.ok) throw new Error(r.data.detalhe);
+      expect(await m.repos.quadros.apagar(m.t.quadroId)).toBe(true);
+      const [l] = await trx<{ quadro_tarefa_id: string | null; quadro_comentario_id: string | null }[]>`select quadro_tarefa_id, quadro_comentario_id from anexos where id = ${print}`;
+      expect(l).toEqual({ quadro_tarefa_id: null, quadro_comentario_id: null });
+    });
+  });
+
+  // Revisão do PR #468: um nome genérico (README.md) ou um id antigo da mesma conversa tirava a evidência do card de
+  // outra tarefa e a levava para esta, sem aviso.
+  it("o arquivo já entregue em outra tarefa não muda de card (vira faltando)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const relatorio = await m.subir(md, "README.md", "text/markdown");
+      const r1 = await m.comentar({ texto: "/note relatório", anexos: ["README.md"] });
+      if (!r1.data.ok) throw new Error(r1.data.detalhe);
+      const r2 = await m.comentar({ texto: "/note relatório de novo", tarefa: "U", anexos: ["README.md", relatorio] });
+      if (!r2.data.ok) throw new Error(r2.data.detalhe);
+      expect(r2.data.entregas).toEqual({ presos: 0, faltando: ["README.md", relatorio] });
+      expect((await verComentarios(m.deps, { agenteId: m.bot.agenteId, tarefaId: m.t.id })).data.entregas.map((a) => a.id)).toEqual([relatorio]);
+      expect((await verComentarios(m.deps, { agenteId: m.bot.agenteId, tarefaId: m.u.id })).data.entregas).toEqual([]);
+      // Na mesma tarefa, entregar de novo continua valendo (vai para o comentário novo).
+      const r3 = await m.comentar({ texto: "/note de novo aqui", anexos: [relatorio] });
+      expect(r3.data.ok && r3.data.entregas).toEqual({ presos: 1, faltando: [] });
     });
   });
 });

@@ -926,7 +926,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       // XUM-40: o espelho do Postgres (o nome repetido pega o mais novo; só os do bot desta conversa e da dona).
       async entregarNaTarefa(p) {
         const ehId = (r: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(r);
-        const candidatos = doTenant(b.anexos).filter((x) => x.ownerId === escopo.pessoaId && x.conversaId === p.conversaId && x.origem === "bot").sort((x, y) => y.criadoEm - x.criadoEm);
+        const candidatos = doTenant(b.anexos).filter((x) => x.ownerId === escopo.pessoaId && x.conversaId === p.conversaId && x.origem === "bot" && (!x.quadroTarefaId || x.quadroTarefaId === p.tarefaId)).sort((x, y) => y.criadoEm - x.criadoEm);
         const escolha = new Map<string, typeof candidatos[number]>();
         for (const r of p.refs) {
           const c = ehId(r) ? candidatos.find((x) => x.id === r.toLowerCase()) : candidatos.find((x) => x.nome === r);

@@ -257,7 +257,10 @@ export function anexosRepo(conn: Conn, escopo: Escopo) {
     /**
      * XUM-40: prende ao card (e ao comentário que os entregou) os arquivos que o bot anexou NESTA conversa — a do turno que
      * comenta — e que são da pessoa do escopo. Cada referência é o id que o `anexar_midia` devolveu ou o nome do arquivo (o
-     * mais novo com esse nome). Entregar de novo move para o comentário novo. Devolve os ids presos e o que não achou.
+     * mais novo com esse nome). Entregar de novo NA MESMA tarefa move para o comentário novo; o que já está no card de outra
+     * tarefa não sai de lá (revisão do PR #468: o nome genérico, como README.md, tirava a evidência do outro card) e volta
+     * em `faltando`. A condição se repete no UPDATE: dois cards de quadros diferentes (travas diferentes) não roubam um do
+     * outro. Devolve os ids presos e o que não achou.
      */
     async entregarNaTarefa(p: { conversaId: string; tarefaId: string; comentarioId: string | null; refs: readonly string[] }): Promise<{ ids: string[]; faltando: string[] }> {
       if (p.refs.length === 0) return { ids: [], faltando: [] };
@@ -269,6 +272,7 @@ export function anexosRepo(conn: Conn, escopo: Escopo) {
         select a.id, a.nome from anexos a
         where a.tenant_id = ${escopo.tenantId} and a.owner_id = ${escopo.pessoaId} and a.conversa_id = ${p.conversaId} and a.origem = 'bot'
           and (a.id = any(${ids}::uuid[]) or a.nome = any(${nomes}::text[]))
+          and (a.quadro_tarefa_id is null or a.quadro_tarefa_id = ${p.tarefaId})
         order by a.criado_em desc, a.id desc`;
       const escolha = new Map<string, string>();
       for (const r of p.refs) {
@@ -281,6 +285,7 @@ export function anexosRepo(conn: Conn, escopo: Escopo) {
         update anexos a set quadro_tarefa_id = ${p.tarefaId}, quadro_comentario_id = ${p.comentarioId}, entregue_em = statement_timestamp() - o.n * interval '1 microsecond'
         from unnest(${alvo}::uuid[]) with ordinality as o(id, n)
         where a.tenant_id = ${escopo.tenantId} and a.owner_id = ${escopo.pessoaId} and a.id = o.id
+          and (a.quadro_tarefa_id is null or a.quadro_tarefa_id = ${p.tarefaId})
         returning a.id`;
       const ok = new Set(presos.map((l) => l.id));
       return { ids: alvo.filter((id) => ok.has(id)), faltando: p.refs.filter((r) => !ok.has(escolha.get(r) ?? "")) };
