@@ -63,7 +63,7 @@ html[data-largura="recolhida"] #sidebar.sidebar .rodape button.me.conta-pilula .
 /* foco-ok: o menu recebe o foco só pelo código (tabindex -1, ao abrir) até o ↓; o contorno fica nos itens */
 .bot-menu.menu-conta:not(.folha) :is(.mc-menu, .mc-sub):focus { outline: none; }
 
-/* O submenu: a mesma casca, à direita, colado (left e top no TS). */
+/* O submenu (só o Suporte; XUM-27 tirou o de Provedores de IA): a mesma casca, à direita, colado (left e top no TS). */
 .bot-menu.menu-conta:not(.folha) .mc-sub {
   position: absolute; box-sizing: border-box; padding: 6px;
   border: 1px solid var(--mc-borda); border-radius: 16px; background: var(--surface-elevated); box-shadow: var(--sombra-menu, var(--shadow-pop));
@@ -74,7 +74,6 @@ html[data-largura="recolhida"] #sidebar.sidebar .rodape button.me.conta-pilula .
 }
 :root[data-theme="dark"] .bot-menu.menu-conta:not(.folha) .mc-sub { box-shadow: none; }
 .bot-menu.menu-conta:not(.folha) .mc-sub[hidden] { display: none; }
-.bot-menu.menu-conta:not(.folha) #mc-sub-provedores { width: 268px; }
 .bot-menu.menu-conta:not(.folha) #mc-sub-suporte { width: 196px; }
 .bot-menu.menu-conta:not(.folha) .mc-sub.saindo { animation: mc-sub-sai 50ms linear forwards; pointer-events: none; }
 
@@ -96,14 +95,6 @@ html[data-largura="recolhida"] #sidebar.sidebar .rodape button.me.conta-pilula .
 
 /* Separador: 0,5 px, recuado 8 dos lados, 6 acima e abaixo. */
 .bot-menu.menu-conta:not(.folha) hr { flex: none; height: 0; margin: 6px 8px; border: 0; border-top: 0.5px solid var(--separador-menu, var(--borda)); }
-
-/* A linha informativa de uma conta (submenu Provedores de IA): 60, padding 12/8, opacidade .5. */
-.bot-menu.menu-conta:not(.folha) .mc-info {
-  display: flex; align-items: center; gap: 8px; min-height: 60px; box-sizing: border-box; padding: 12px 8px; opacity: .5; cursor: default;
-}
-.bot-menu.menu-conta:not(.folha) .mc-info-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.bot-menu.menu-conta:not(.folha) .mc-info-titulo { font-size: 14px; line-height: 18px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bot-menu.menu-conta:not(.folha) .mc-info-detalhe { font-size: 12px; line-height: 16px; color: var(--ink-3); }
 
 /* A faixa de aviso, acima dos itens e fora do role=menu: ponto de 8 (atenção) + texto 12/16 texto 2 + separador. */
 .bot-menu.menu-conta:not(.folha) .mc-faixa {

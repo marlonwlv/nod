@@ -98,10 +98,11 @@ export type BotaoDoLogin =
 /**
  * L1 / M4 / K3: as opções na ordem do servidor (o cofre que casa primeiro); o primeiro item DISPONÍVEL é o botão preto; os
  * indisponíveis ficam cinza com o motivo. Depois "Entrar eu mesmo" e, só com o app do Mac, "Trazer do meu Chrome". Sem
- * nenhum item disponível, o preto vira "Entrar eu mesmo".
+ * nenhum item disponível, o preto vira "Entrar eu mesmo". Bug de 02/12: o Chrome da pessoa sem a sessão do site
+ * (`chromeSemSessao`) também põe "Entrar eu mesmo" como o preto: é o caminho que sobra.
  */
-export function botoesDoLogin(p: Pick<PedidoLogin, "opcoes" | "podeTrazerDoChrome">): BotaoDoLogin[] {
-  const primeiro = p.opcoes.findIndex((o) => o.disponivel);
+export function botoesDoLogin(p: Pick<PedidoLogin, "opcoes" | "podeTrazerDoChrome" | "chromeSemSessao">): BotaoDoLogin[] {
+  const primeiro = p.chromeSemSessao ? -1 : p.opcoes.findIndex((o) => o.disponivel);
   const bts: BotaoDoLogin[] = p.opcoes.map((opcao, i) => ({ tipo: "cofre", opcao, principal: i === primeiro }));
   bts.push({ tipo: "eu_mesmo", principal: primeiro < 0 });
   if (p.podeTrazerDoChrome) bts.push({ tipo: "chrome", principal: false });

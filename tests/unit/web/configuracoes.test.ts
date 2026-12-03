@@ -16,7 +16,7 @@ describe("menu do avatar (critério 1)", () => {
 
   it("spec do item 2: Provedores de IA, Agentes, Suporte, Configurações, divisória e Sair, nesta ordem, sem o bloco de quem está logado", () => {
     const h = htmlMenuConta(base);
-    const ordem = ['data-sub="provedores"', 'data-secao="agentes"', 'data-sub="suporte"', 'data-secao="geral"', "<hr>", 'data-conta="sair"'];
+    const ordem = ['data-secao="conexao"', 'data-secao="agentes"', 'data-sub="suporte"', 'data-secao="geral"', "<hr>", 'data-conta="sair"'];
     const pos = ordem.map((t) => h.indexOf(t));
     for (const p of pos) expect(p).toBeGreaterThan(-1);
     expect([...pos].sort((a, b) => a - b)).toEqual(pos);

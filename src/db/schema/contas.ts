@@ -26,6 +26,8 @@ export const CONTAS = {
     // 0110: a troca de e-mail confirmada (contas.email).
     contas: ["email"],
     exclusoes_conta: ["desfeita_em", "estado"],
+    // 0191 (ADA-252): o login cai no workspace usado por último.
+    conta_pessoas: ["ultimo_uso_em"],
   } as Readonly<Record<string, readonly string[]>>,
   todos: ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"],
   executam: ["nod_app", "nod_dono"],

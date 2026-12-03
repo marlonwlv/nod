@@ -319,7 +319,7 @@ describe("L1: trazer do meu Chrome", () => {
     await n.escolherLogin(MARLON, A, decisao, "chrome");
     await n.esperarLogin(A);
     expect(mac.chamadas.at(-1)).toEqual({ op: "cookies", args: [A, "www.itau.com.br", true] });
-    expect(n.vista(MARLON, A)!.pedido).toMatchObject({ etapa: "escolher", erro: "O seu Chrome não tem uma sessão deste site." });
+    expect(n.vista(MARLON, A)!.pedido).toMatchObject({ etapa: "escolher", erro: "O seu Chrome não tem uma sessão deste site.", chromeSemSessao: true });
   });
 
   it("sem o Mac ligado não há Chrome nem 1Password", async () => {
@@ -448,6 +448,57 @@ describe("L5: entrar eu mesmo e a oferta de guardar", () => {
     agora += DIGITADO_DURA_MS + 1;
     await expect(n.guardarLogin(MARLON, A, true, "nod")).rejects.toThrow("estado_invalido");
     expect(n.vista(MARLON, A)!.ofertaGuardar).toBeNull();
+  });
+
+  // Bug de 02/12 (Marlon, Chico na Orgo): o daemon do agent-browser fechou o Chrome por ociosidade enquanto o cartão
+  // esperava; o "Entrar eu mesmo" mostrava um Chrome novo em about:blank e o login nunca acontecia.
+  it("o Chrome voltou em about:blank: 'Entrar eu mesmo' reabre a página do login e a pessoa entra nela", async () => {
+    const n = criar();
+    const decisao = await noLoginDoItau(n);
+    urlAgora = "about:blank";
+    chamadas = [];
+    const r = await n.escolherLogin(MARLON, A, decisao, "eu_mesmo");
+    expect(chamadas.find((c) => c.op === "abrir")?.args).toEqual(["https://www.itau.com.br/login"]);
+    expect(r.vista).toMatchObject({ controle: "pessoa", pedido: { tipo: "login", etapa: "eu_mesmo" }, abas: [{ url: "https://www.itau.com.br/login" }] });
+    // A oferta de guardar continua valendo: a página do login é a de quando a captura começou.
+    await digitarLogin(n);
+    n.doStream(MARLON, A, { abas: [{ id: "t1", titulo: "Itaú", url: "https://www.itau.com.br/conta", ativa: true }] });
+    expect(n.vista(MARLON, A)!.ofertaGuardar).toMatchObject({ site: "itau.com.br", usuario: "ana@x.com" });
+  });
+
+  it("com a página do login (ou outra do SSO) na aba, 'Entrar eu mesmo' não navega", async () => {
+    const n = criar();
+    const decisao = await noLoginDoItau(n);
+    urlAgora = "https://accounts.google.com/signin";
+    chamadas = [];
+    await n.escolherLogin(MARLON, A, decisao, "eu_mesmo");
+    expect(chamadas.filter((c) => c.op === "abrir" || c.op === "abaTrocar")).toEqual([]);
+  });
+
+  it("esperando a pessoa, o nod cutuca o Chrome antes do daemon fechá-lo, e a aba perdida volta ao login", async () => {
+    const n = criar({ manterVivoMs: 4 * 60_000 });
+    await noLoginDoItau(n);
+    chamadas = [];
+    agora += 3 * 60_000;
+    await n.pausarOciosos();
+    expect(chamadas).toEqual([]);
+    agora += 60_000;
+    await n.pausarOciosos();
+    expect(chamadas.map((c) => c.op)).toEqual(["abas"]);
+    // O Chrome caiu mesmo assim (o Mac dormiu): a próxima cutucada traz a página do login de volta.
+    urlAgora = "about:blank";
+    chamadas = [];
+    agora += 4 * 60_000;
+    await n.pausarOciosos();
+    expect(chamadas.find((c) => c.op === "abrir")?.args).toEqual(["https://www.itau.com.br/login"]);
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo", controle: "pessoa", pedido: { tipo: "login" } });
+    // Com a pessoa no controle (sem pedido), a cutucada é só a URL; com o bot trabalhando, nada.
+    await n.operar(MARLON, A, "resolver");
+    await n.operar(MARLON, A, "assumir");
+    chamadas = [];
+    agora += 4 * 60_000;
+    await n.pausarOciosos();
+    expect(chamadas.map((c) => c.op)).toEqual(["url"]);
   });
 
   it("código de uso único e cartão nunca são capturados como senha", async () => {
