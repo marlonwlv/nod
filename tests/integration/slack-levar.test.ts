@@ -276,6 +276,8 @@ describeIntegracao("Levar ao Slack (ADR-200)", () => {
         ["PATCH", `/slack/bots/${l.agenteId}/acesso`, { quemFala: "time" }],
         ["PATCH", `/slack/bots/${l.agenteId}/modo`, { modo: "seguir_thread" }],
         ["POST", `/slack/bots/${l.agenteId}/liberar`, { para: "time" }],
+        // QA do ADA-338: o "Atualizar no Slack" (mexe no manifesto do app no Slack) também fica atrás da flag e do D2.
+        ["POST", `/slack/bots/${l.agenteId}/atualizar`, {}],
         ["DELETE", `/slack/bots/${l.agenteId}`, undefined],
       ];
       ligado = false;

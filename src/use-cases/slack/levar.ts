@@ -1,6 +1,6 @@
 import type { AppSlack, CanalSlack, ModoResposta, OndeFala, PessoaSlack, QuemFala } from "../../contracts/slack.ts";
 import { ErroDeDominio } from "../../domain/erro.ts";
-import { escoposDoApp } from "../../domain/slack/manifesto.ts";
+import { escoposDoApp, escoposQueFaltam } from "../../domain/slack/manifesto.ts";
 import { slackDisponivel, type ModoServidor } from "../../domain/slack/onde-roda.ts";
 import { avisoDoPerfilSlack } from "../../domain/slack/perfil-do-turno.ts";
 import { podePassar, textoDoEstado } from "../../domain/slack/estado-instalacao.ts";
@@ -63,7 +63,9 @@ export const marcarErroDoApp: CasoDeUso<{ slackAppId: string }, null> = async (d
 export type EntradaInstalado = { slackAppId: string; teamId: string; teamNome: string; botUserId: string; instaladoPor: string; escopos: string[] };
 export const registrarInstalacao: CasoDeUso<EntradaInstalado, AppSlack> = async (deps, input) => {
   const app = await deps.repos.slack.appVivoPorId(input.slackAppId);
-  if (!app || !podePassar(app.estado, "conectado")) throw new ErroDeDominio("estado_invalido");
+  // ADA-338: reinstalar o app conectado (o "Atualizar no Slack", com os escopos novos) vale, mas só no mesmo workspace.
+  const reinstalacao = app?.estado === "conectado" && (!app.teamId || app.teamId === input.teamId);
+  if (!app || !(reinstalacao || podePassar(app.estado, "conectado"))) throw new ErroDeDominio("estado_invalido");
   for (const id of [input.teamId, input.botUserId, input.instaladoPor]) if (!IDS_SLACK.test(id)) throw new ErroDeDominio("entrada_invalida");
   const r = await deps.repos.slack.mudarApp(app.id, {
     estado: "conectado", teamId: input.teamId, teamNome: input.teamNome.slice(0, 200), botUserId: input.botUserId, instaladoPor: input.instaladoPor,
@@ -101,6 +103,11 @@ export type VistaSlack = {
   pedidos: { slackUserId: string; em: number }[];
   /** `criando` há mais de CRIANDO_PRESO_MS: o levar morreu no meio e a tela oferece tentar de novo. */
   criandoPreso: boolean;
+  /**
+   * ADA-338: o app conectado não tem todos os escopos de agora (o de antes do agente de IA). A tela mostra o convite
+   * "Atualizar no Slack"; nada deixa de funcionar enquanto a pessoa não atualiza (DM, menção e thread seguem).
+   */
+  precisaAtualizar: boolean;
 };
 
 export const verSlackDoBot: CasoDeUso<{ agenteId: string; modo: ModoServidor }, VistaSlack> = async (deps, input) => {
@@ -121,8 +128,16 @@ export const verSlackDoBot: CasoDeUso<{ agenteId: string; modo: ModoServidor }, 
       conversas: threads.length,
       pedidos,
       criandoPreso,
+      precisaAtualizar: app?.estado === "conectado" && escoposQueFaltam(app.escopos).length > 0,
     },
   };
+};
+
+/** ADA-338: "Atualizar no Slack": o app conectado da dona, com o que a rota precisa para mexer no manifesto. */
+export const appParaAtualizar: CasoDeUso<{ agenteId: string }, AppSlack & { appId: string; clientId: string }> = async (deps, input) => {
+  const app = await appDoDono(deps, input.agenteId);
+  if (app.estado !== "conectado" || !app.appId || !app.clientId) throw new ErroDeDominio("estado_invalido", { cause: "só o app conectado se atualiza" });
+  return { data: { ...app, appId: app.appId, clientId: app.clientId } };
 };
 
 /** D1: quem fala e onde. A lista de canais troca inteira; a de pessoas também (as liberadas pelo C2 entram aqui). */

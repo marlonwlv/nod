@@ -9,6 +9,8 @@ import { ErroSlack } from "./erro.ts";
 export type SlackFalso = ClienteSlack & {
   apps: Map<string, { manifesto: Record<string, unknown>; signingSecret: string; clientId: string; clientSecret: string }>;
   postadas: { botToken: string; canal: string; texto: string; threadTs: string | null; ts: string }[];
+  /** ADA-338: as chamadas do painel de agente (prompts e status), na ordem. */
+  doAgente: { tipo: "prompts" | "status"; canal: string; threadTs: string; valor: string }[];
   chamadas: string[];
   usuarios: Map<string, string>;
   canais: Map<string, { nome: string; proposito: string; topico: string; privado: boolean }>;
@@ -24,6 +26,7 @@ export function criarSlackFalso(): SlackFalso {
   const s: SlackFalso = {
     apps: new Map(),
     postadas: [],
+    doAgente: [],
     chamadas: [],
     usuarios: new Map(),
     canais: new Map(),
@@ -45,6 +48,12 @@ export function criarSlackFalso(): SlackFalso {
       const a = s.apps.get(appId);
       if (!a) throw new ErroSlack("app_not_found");
       a.manifesto = manifesto;
+    },
+    async exportarManifesto(_t, appId) {
+      registrar("exportarManifesto");
+      const a = s.apps.get(appId);
+      if (!a) throw new ErroSlack("app_not_found");
+      return structuredClone(a.manifesto);
     },
     async apagarApp(_t, appId) {
       registrar("apagarApp");
@@ -87,6 +96,14 @@ export function criarSlackFalso(): SlackFalso {
     async listarCanais() {
       registrar("listarCanais");
       return [...s.canais.entries()].map(([id, c]) => ({ id, nome: c.nome, privado: c.privado }));
+    },
+    async definirPromptsSugeridos(_b, p) {
+      registrar("definirPromptsSugeridos");
+      s.doAgente.push({ tipo: "prompts", canal: p.canal, threadTs: p.threadTs, valor: p.prompts.map((x) => x.title).join("|") });
+    },
+    async definirStatus(_b, p) {
+      registrar("definirStatus");
+      s.doAgente.push({ tipo: "status", canal: p.canal, threadTs: p.threadTs, valor: p.status });
     },
   };
 

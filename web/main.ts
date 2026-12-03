@@ -62,6 +62,7 @@ import type { Mensagem } from "../src/contracts/mensagem.ts";
 import type { EscolhaLoginNavegador, FonteCofre, MudancaLugarNavegador, VistaNavegador } from "../src/contracts/navegador-do-bot.ts";
 import { lembrarFonteDoLogin, NOME_DA_FONTE } from "./lib/navegador-cartoes.ts";
 import { barraSoComAvatares, comArtigo } from "./lib/navegador-vista.ts";
+import { gravarVistaDasTarefas, telaDasTarefas } from "./lib/vista-das-tarefas.ts";
 import { registrarHabilidades } from "./lib/habilidades.ts";
 import { lerRetornoDoSlack, limparRetornoDoSlack, registrarSlack, retornoComoConsulta, type JanelaSlack, type RetornoSlack } from "./lib/slack.ts";
 import type { CanalSlack, ModoResposta, OndeFala, QuemFala } from "../src/contracts/slack.ts";
@@ -261,7 +262,7 @@ import { fraseDaContagemNoAviso, fraseDoAviso } from "./lib/frase-leitura.ts";
 import { frotaAoSoltar, ordemAoSoltar, velocidadeAutoRolagem, type Destino } from "./lib/arrastar.ts";
 import { bordasDaLista, rolagemDaBarra, type Faixa } from "./lib/rolagem-barra.ts";
 import { comandoNoTexto, recentesDaConversa } from "./lib/barra.ts";
-import { ajustarAltura, arquivosDaColagem, criarBarra, escolherMencao, htmlSugestoes, sugestoesDaMencao, teclaDoCampo, type ContextoDaBarra } from "./lib/composer.ts";
+import { ajustarAltura, arquivosDaColagem, criarBarra, escolherMencao, htmlSugestoes, sincronizarSugestoes, sugestoesDaMencao, teclaDoCampo, type ContextoDaBarra } from "./lib/composer.ts";
 import type { ComandosDto } from "../src/contracts/comandos.ts";
 import { destinoDoEnvio, ehAjudaDoComputador, enviarPeloComposer, idsDaResposta, modoDoComposer, type ResultadoEnvio, opcoesDaPergunta, proximaDoComposer, textoDaLetra } from "./lib/perguntas.ts";
 import { pedidosQueEsperam } from "./lib/pedidos-que-esperam.ts";
@@ -420,7 +421,7 @@ function executarDaPaleta(item: ItemPaleta): void {
     case "nova-sala": navegar({ tipo: "nova-sala" }); return;
     case "barra": executarAtalho({ tipo: "barra" }); return;
     case "ajustes": abrirEspaco(secaoInicialDasConfiguracoes(estado)); return;
-    case "trabalhos": navegar({ tipo: "trabalhos" }); return;
+    case "trabalhos": navegar(telaDasTarefas(guardadoDoNavegador())); return;
     case "tarefas": navegar({ tipo: "tarefas" }); return;
     case "sua-vez": navegar({ tipo: "sua-vez" }); return;
     case "nao-lidos": navegar({ tipo: "nao-lidos" }); return;
@@ -587,6 +588,16 @@ const REGIOES_NO_REACT: readonly (readonly [string, RegiaoReact])[] = [["sidebar
 function guardadoDoNavegador(): Storage | null {
   try { return window.localStorage; } catch { return null; }
 }
+/**
+ * XUM (02/12/2026): a vista da tela Tarefas. O switch "Por bot" (sem `bot`) guarda a escolha neste navegador; o
+ * "+ N tarefas" de um bot (com `bot`) só leva à Por estado dele, sem mudar a vista com que a tela abre.
+ */
+function trocarVistaDasTarefas(porEstado: boolean, botEscolhido?: string): void {
+  const t = estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" as const };
+  const bot = botEscolhido ?? t.bot;
+  if (!botEscolhido) gravarVistaDasTarefas(guardadoDoNavegador(), porEstado ? "por-estado" : "por-bot");
+  navegar({ tipo: "trabalhos", ...(porEstado ? {} : { porBot: true as const }), ...(t.mostrar ? { mostrar: t.mostrar } : {}), ...(bot ? { bot } : {}) });
+}
 const regioesLigadas = new Set(REGIOES_NO_REACT.filter(([, nome]) => reactNaRegiao(nome, window.location.href, guardadoDoNavegador())).map(([id]) => id));
 let moduloDoHtml: typeof import("./react/html/regiao-por-html.tsx") | null = null;
 
@@ -673,11 +684,7 @@ if (telasNoReact) {
       },
       tarefas: { fonte: tarefasDeTodos, avatar: depsDasTarefas.avatar, voce: depsDasTarefas.voce, abrirTarefa: depsDasTarefas.abrirTarefa, abrirPagina: depsDasTarefas.abrirPagina },
       trabalhos: {
-        vista: (porEstado, botEscolhido) => {
-          const t = estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" as const };
-          const bot = botEscolhido ?? t.bot;
-          navegar({ tipo: "trabalhos", ...(porEstado ? { filtro: "todos" as const } : {}), ...(t.mostrar ? { mostrar: t.mostrar } : {}), ...(bot ? { bot } : {}) });
-        },
+        vista: (porEstado, botEscolhido) => trocarVistaDasTarefas(porEstado, botEscolhido),
         mostrar: (m) => { const t = estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" as const }; navegar({ ...t, mostrar: m }); if (m === "arquivadas") void carregarArquivadas(); },
         menuDeBots: (botao) => abrirMenuDeBotsDasTarefas(botao),
         novaTarefa: (botao) => abrirNovaTarefa(botao),
@@ -789,6 +796,8 @@ const slack = registrarSlack({
   abrirJanela: reservarAbaDoSlack,
   confirmar: (o, fazer) => { pedirConfirmacao({ titulo: o.titulo, corpo: `<p>${esc(o.corpo)}</p>`, confirmar: o.confirmar, perigo: true, salvar: fazer }); },
   nomeDoBot: (id) => botGerido(id)?.nome ?? null,
+  // ADA-338: no app do Mac/Windows, o Slack abre no navegador do sistema e volta pelo processo principal.
+  noApp: () => window.nodDesktop?.slackNoApp ?? null,
 });
 /** Os canais marcados na escolha (Onde › Alguns canais) do bot. */
 function canaisMarcadosNoSlack(agenteId: string): CanalSlack[] {
@@ -991,7 +1000,7 @@ function taskLembrada(): Extract<Tela, { tipo: "trabalho" }> | null {
     const v = JSON.parse(window.sessionStorage.getItem(CHAVE_TASK_ABERTA) ?? "null") as { id?: unknown; voltar?: { tipo?: unknown; conversaId?: unknown; agenteId?: unknown } } | null;
     if (!v || typeof v.id !== "string") return null;
     const w = v.voltar;
-    const voltar: Tela = w?.tipo === "conversa" && typeof w.conversaId === "string" && typeof w.agenteId === "string" ? { tipo: "conversa", conversaId: w.conversaId, agenteId: w.agenteId } : w?.tipo === "trabalhos" ? { tipo: "trabalhos" } : { tipo: "inicio" };
+    const voltar: Tela = w?.tipo === "conversa" && typeof w.conversaId === "string" && typeof w.agenteId === "string" ? { tipo: "conversa", conversaId: w.conversaId, agenteId: w.agenteId } : w?.tipo === "trabalhos" ? telaDasTarefas(guardadoDoNavegador()) : { tipo: "inicio" };
     return { tipo: "trabalho", id: v.id, voltar };
   } catch {
     return null;
@@ -4082,7 +4091,7 @@ function renderPrincipal(): void {
       break;
     // ADR-083 (#195/#196): "Todos os trabalhos", a tela da task e a tela provisória de uma linha do chat.
     case "trabalhos":
-      // ADR-187 §8 (Paper 5a e 5b): abre em "Por bot" (com o dono de cada bot no servidor); "Por estado" é a outra vista.
+      // ADR-187 §8 (emenda XUM, 02/12/2026): abre em "Por estado"; "Por bot" é o switch (lembrado em web/lib/vista-das-tarefas.ts).
       corpo = moduloDasTelas && telasReact ? moduloDasTelas.vagaDaTela("trabalhos") : renderTelaTarefas(estado, t);
       break;
     case "trabalho": {
@@ -4090,7 +4099,9 @@ function renderPrincipal(): void {
       sincronizarAbas(t.id);
       // O bot vem da tarefa ou, enquanto ela carrega (recém-criada, recarregada), da aba guardada.
       const botDaAba = trabalhoPorId(estado, t.id)?.agenteId ?? abasDeTarefa.find((a) => a.id === t.id)?.agenteId;
-      cabecalho = renderTopoTrabalho(estado, t.id, botDaAba ? fileiraDeAbas(botDaAba, t.id) : undefined);
+      // NOD-515 (paridade com a conversa): o botão do navegador do bot no fim da fileira, como na conversa dele.
+      const cantoDaTarefa = botDaAba && !navegadorNaTela.abaAberta(botDaAba) ? cantoDoNavegador(botDaAba) : "";
+      cabecalho = renderTopoTrabalho(estado, t.id, botDaAba ? (fim) => fileiraDeAbas(botDaAba, t.id)(fim + cantoDaTarefa) : undefined);
       comAbas = !!botDaAba;
       // Por blocos como a conversa (definido em 2026-10-08, revisão W1, ADR-061): o texto ao vivo só mexe na parte ao vivo.
       partes = partesDaTask(t.id);
@@ -4101,7 +4112,8 @@ function renderPrincipal(): void {
       // as saídas da parada) o atualizarCampoDaTarefa troca sem regravar o campo.
       {
         const botDaTarefa = botDaAba ? botGerido(botDaAba) : undefined;
-        composer = { chave: `trabalho:${t.id}`, html: htmlComposer(campoDaTela(t.id).placeholder, [], { seletor: true, anexos: aceitaDo(botDaTarefa?.harness), bot: botDaTarefa?.nome, tarefa: t.id }) };
+        // NOD-515: as menções @ dos outros bots da pessoa, como no campo da conversa.
+        composer = { chave: `trabalho:${t.id}`, html: htmlComposer(campoDaTela(t.id).placeholder, colegasDaTarefa(botDaAba), { seletor: true, anexos: aceitaDo(botDaTarefa?.harness), bot: botDaTarefa?.nome, tarefa: t.id }) };
       }
       break;
     }
@@ -4156,7 +4168,10 @@ function renderPrincipal(): void {
   document.querySelector(".app")?.classList.toggle("detalhes-ocultos", painelOculto());
   const donoDaTela = t.tipo === "conversa" && botGerido(t.agenteId)?.ownerId === estado.sessao?.pessoaId;
   definirTelaDoBot(donoDaTela ? api : null, donoDaTela && t.tipo === "conversa" ? t.agenteId : null);
-  navegadorNaTela.sincronizar({ agenteId: donoDaTela && t.tipo === "conversa" ? t.agenteId : null, navegadores: estado.navegadores });
+  // NOD-515: na tarefa, o navegador é o do bot dela (o botão do canto, o painel e o cartão "Abrir o navegador" valem ali).
+  const botDaTarefaNaTela = t.tipo === "trabalho" ? trabalhoPorId(estado, t.id)?.agenteId ?? abasDeTarefa.find((a) => a.id === t.id)?.agenteId : undefined;
+  const navegadorDaTela = donoDaTela && t.tipo === "conversa" ? t.agenteId : botDaTarefaNaTela && botGerido(botDaTarefaNaTela)?.ownerId === estado.sessao?.pessoaId ? botDaTarefaNaTela : null;
+  navegadorNaTela.sincronizar({ agenteId: navegadorDaTela, navegadores: estado.navegadores });
   // ADR-094: um cabeçalho só. No celular o ☰ da gaveta de bots entra no próprio cabeçalho da tela; tela sem cabeçalho
   // ganha uma faixa só com ele (`so-menu`, que no computador não aparece).
   // NOD-42: a busca é da tela em que abriu (fecha ANTES do render: o "buscando" sai do cabeçalho junto). Aberta, o
@@ -4582,6 +4597,13 @@ function atualizarCampoDaTarefa(): void {
   const comObjetivo = !!(estado.trabalhoDetalhe[t.id]?.trabalho ?? trabalhoPorId(estado, t.id))?.tarefa;
   regiao("composer-pergunta", c.saida ? htmlSaidaDaParada(t.id, comObjetivo) : "");
   document.querySelector("#composer .composer .box")?.classList.toggle("tk-precisa-campo", c.precisa);
+  // QA do PR 435: a frota que chega depois do campo desenhado (a tarefa reaberta pelo recarregar) entra na menção @.
+  sincronizarSugestoes(ta, colegasDaTarefa(trabalhoPorId(estado, t.id)?.agenteId ?? abasDeTarefa.find((a) => a.id === t.id)?.agenteId));
+}
+
+/** NOD-515: os nomes da menção @ no campo da tarefa — os outros bots confirmados da pessoa, como no campo da conversa. */
+function colegasDaTarefa(botDaTarefa: string | undefined): string[] {
+  return (estado.frota?.agentes ?? []).filter((a) => a.id !== botDaTarefa && a.ownerId === estado.sessao?.pessoaId && a.confirmado).map((a) => a.nome);
 }
 
 /**
@@ -5552,7 +5574,8 @@ async function boot(): Promise<void> {
     return render();
   }
   try {
-    await iniciarSessao(await sessaoApi.atual());
+    // NOD-511: a abertura renova o prazo do cookie da sessão web (as outras leituras de /api/sessao não).
+    await iniciarSessao(await sessaoApi.abertura());
     abrirCodigoDeMaquinaGuardado();
     abrirVoltaDaNuvemGuardada();
     void abrirVoltaDoSlackGuardada();
@@ -6339,7 +6362,7 @@ function abrirMenuDaAba(id: string, ancora: HTMLElement, ponto?: { x: number; y:
       dispatch({ tipo: "invalidar", quais: ["trabalhos", `trabalho:${id}`] });
       if (tr) voltarParaAConversa(tr.agenteId);
     });
-    else if (acao === "tarefas") navegar({ tipo: "trabalhos" });
+    else if (acao === "tarefas") navegar(telaDasTarefas(guardadoDoNavegador()));
     else if (acao === "fechar") fecharAbaDeTarefa(id);
     else if (acao === "parar") void agir(async () => {
       await api!.pararTrabalho(id);
@@ -6398,7 +6421,7 @@ function abrirMenuDasOutras(agenteId: string, ancora: HTMLElement): void {
   menuDasOutras = aberto;
   abrirMenuDaBarra(html, ancora, { x: r.left - 4, y: r.bottom }, (b) => {
     if (b.dataset.lugarAgente) navegadorNaTela.reabrirFechada(b.dataset.lugarAgente);
-    else if (b.hasAttribute("data-tela-tarefas")) navegar({ tipo: "trabalhos" });
+    else if (b.hasAttribute("data-tela-tarefas")) navegar(telaDasTarefas(guardadoDoNavegador()));
     else if (b.hasAttribute("data-tirar-feitas")) tirarAsFeitas(agenteId, aberto.feitas);
     else if (b.dataset.id) abrirTrabalho(b.dataset.id);
   }, false, () => { if (menuDasOutras === aberto) menuDasOutras = null; }, controle);
@@ -6640,9 +6663,11 @@ function botDoChip(el: HTMLElement): string | undefined {
   const t = estado.tela;
   const conversaId = t.tipo === "conversa" ? t.conversaId : undefined;
   const mensagemId = el.closest<HTMLElement>("[data-mensagem]")?.dataset.mensagem;
-  const m = conversaId && mensagemId ? estado.conversas[conversaId]?.mensagens.find((x) => x.id === mensagemId) : undefined;
+  // NOD-515: na tarefa, a mensagem mora no detalhe dela e o bot é o da tarefa (o chip nod-computador: não fazia nada ali).
+  const lista = conversaId ? estado.conversas[conversaId]?.mensagens : t.tipo === "trabalho" ? estado.trabalhoDetalhe[t.id]?.mensagens : undefined;
+  const m = mensagemId ? lista?.find((x) => x.id === mensagemId) : undefined;
   if (m?.autoria.autor_tipo === "agente") return m.autoria.autor_id;
-  return t.tipo === "conversa" ? t.agenteId : undefined;
+  return t.tipo === "conversa" ? t.agenteId : t.tipo === "trabalho" ? trabalhoPorId(estado, t.id)?.agenteId : undefined;
 }
 
 /** D · Computador do bot: abre o painel de detalhes do bot (só abre; se já está à vista, fica), pelo mesmo `alternar-detalhes`. */
@@ -9044,7 +9069,8 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     const tela = el.dataset.tela;
     if (tela === "conectores") abrirMarketplace();
     else if (tela === "rotinas") abrirRotinas();
-    else if (tela === "sua-vez" || tela === "nao-lidos" || tela === "nova-sala" || tela === "novo-bot" || tela === "nova-rotina" || tela === "trabalhos" || tela === "tarefas") navegar({ tipo: tela });
+    else if (tela === "trabalhos") navegar(telaDasTarefas(guardadoDoNavegador()));
+    else if (tela === "sua-vez" || tela === "nao-lidos" || tela === "nova-sala" || tela === "novo-bot" || tela === "nova-rotina" || tela === "tarefas") navegar({ tipo: tela });
     // As antigas telas da conta são seções de Seu espaço desde 2026-09-30.
     else if (tela === "chaves") abrirEspaco("computadores");
     else if (tela === "relatos") abrirEspaco("relatos");
@@ -10152,6 +10178,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   "slack-reler": (el) => void slack.reler(el.dataset.agente ?? ""),
   "slack-levar": (el) => void slack.levar(el.dataset.agente ?? ""),
   "slack-pedido-admin": (el) => void slack.pedirAoAdmin(el.dataset.agente ?? ""),
+  "slack-atualizar": (el) => void slack.atualizar(el.dataset.agente ?? ""),
   "slack-token-fechar": (el) => {
     gavetaSuja = null;
     slack.fecharToken(el.dataset.agente ?? "");
@@ -10305,11 +10332,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   // "Esperando você" leva à mensagem do bot com a pergunta (a decisão fica na conversa, nunca acima do campo).
   "ir-a-pergunta": (el) => irAoQueEsperaVoce(el.dataset.id ?? null),
   // ADR-187 §8 (Paper 5a e 5b): a vista, os chips e o bot da tela Tarefas trocam a tela e guardam o resto da escolha.
-  "vista-tarefas": (el) => {
-    const t = estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" as const };
-    const bot = el.dataset.bot ?? t.bot;
-    navegar({ tipo: "trabalhos", ...(el.dataset.id === "por-estado" ? { filtro: "todos" as const } : {}), ...(t.mostrar ? { mostrar: t.mostrar } : {}), ...(bot ? { bot } : {}) });
-  },
+  "vista-tarefas": (el) => trocarVistaDasTarefas(el.dataset.id === "por-estado", el.dataset.bot),
   "mostrar-tarefas": (el) => {
     const t = estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" as const };
     const m = el.dataset.id;

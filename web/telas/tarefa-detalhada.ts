@@ -1,5 +1,4 @@
 import type { Mensagem } from "../../src/contracts/mensagem.ts";
-import type { PassoDoRun } from "../../src/contracts/quadro-comentarios.ts";
 import type { AtividadeTarefa, EstadoTarefa, TarefaNoTrabalho } from "../../src/contracts/tarefa.ts";
 import type { TrabalhoDetalheDto, TrabalhoDto } from "../../src/contracts/trabalho.ts";
 import type { AtividadeTurno } from "../lib/atividade.ts";
@@ -7,10 +6,13 @@ import { esc, hora } from "../lib/render.ts";
 import { textoFormatado } from "../lib/texto-formatado.ts";
 import { emEspera, situacaoDe } from "../lib/trabalhos.ts";
 import { ANEL_RODANDO } from "./icones-da-tarefa.ts";
+import { linhaDoPasso, type PassoNaLinha } from "./passo-da-tarefa.ts";
+
+export { linhaDoPasso } from "./passo-da-tarefa.ts";
 
 /**
  * Dentro da tarefa (ADR-187 §6, lote B, passo 4, definido em 2026-11-18; Paper 4k, 4l, 4m, 4n e 4s): a conversa detalhada
- * — o pedido num cartão, as falas e, entre elas, os passos com o que cada um fez ("Rodou um comando · npm test") — e o
+ * — o pedido num cartão, as falas e, entre elas, os passos com o que cada um fez (NOD-515: web/telas/passo-da-tarefa.ts) — e o
  * campo da tarefa, que muda com o estado: rodando (recado + Parar no lugar do enviar, Esc para), precisa de você (a
  * pergunta e as opções na própria conversa), parada ("Continuar de onde parou" e "Encerrar a tarefa") e feita (a entrega
  * à vista). Tudo puro, em string; web/telas/trabalhos.ts e main.ts põem nas regiões.
@@ -42,13 +44,8 @@ export function falaDoPedido(t: Pick<TrabalhoDto, "criadoEm">, mensagens: readon
   return primeira && primeira.autoria.autor_tipo === "pessoa" && primeira.kind === "texto" && primeira.criadoEm <= t.criadoEm + 5_000 ? primeira : null;
 }
 
-/** Um passo numa linha: o ✓ (ou o ! de quem falhou), o que fez e o resumo do argumento em cinza (Paper 4k). */
-export function linhaDoPasso(p: Pick<PassoDoRun, "rotulo" | "resumo" | "falhou">): string {
-  return `<div class="tk-passo${p.falhou ? " falhou" : ""}"><span class="tk-passo-ic">${p.falhou ? ICONE_FALHOU : ICONE_OK}</span><span class="tk-passo-rot">${esc(p.rotulo)}</span>${p.resumo ? `<span class="tk-passo-res">${esc(p.resumo)}</span>` : ""}${p.falhou ? '<span class="sr-only"> (falhou)</span>' : ""}</div>`;
-}
-
 /** Os passos seguidos: até PASSOS_A_VISTA abertos; acima disso, os últimos à vista e os antes num "mais N passos". */
-export function htmlPassos(passos: readonly Pick<PassoDoRun, "rotulo" | "resumo" | "falhou">[]): string {
+export function htmlPassos(passos: readonly PassoNaLinha[]): string {
   if (passos.length === 0) return "";
   const corte = passos.length > PASSOS_A_VISTA ? passos.length - (PASSOS_A_VISTA - 2) : 0;
   const antes = corte ? `<details class="tk-passos-antes"><summary>mais ${corte} passos</summary>${passos.slice(0, corte).map(linhaDoPasso).join("")}</details>` : "";
@@ -86,13 +83,16 @@ export function itensDosPassos(passos: readonly PassoDaTarefa[], falas: readonly
 
 /**
  * As falas e os passos na ordem em que aconteceram (Paper 4k): os passos seguidos entre duas falas viram um bloco e o texto
- * do meio da volta, uma narração. Os do turno vivo ficam de fora — o ao vivo os mostra, com o que chega pelos frames.
+ * do meio da volta, uma narração. NOD-515 (2026-12-02): os passos JÁ GRAVADOS do turno vivo entram aqui também, na hora
+ * deles. Antes eles iam para a região ao vivo, desenhada sempre embaixo do histórico, e o recado que a pessoa mandava no
+ * meio do trabalho ficava ACIMA de passos que aconteceram antes dele (o "e ai ?" no meio da conversa, ou lá no topo num
+ * turno longo). O ao vivo fica só com o que chegou pelos frames depois da leitura do detalhe (itensDaVolta).
  */
-export function conversaDaTarefa(mensagens: readonly Mensagem[], passos: readonly PassoDaTarefa[], turnoVivoId: string | null): ItemDaConversa[] {
+export function conversaDaTarefa(mensagens: readonly Mensagem[], passos: readonly PassoDaTarefa[]): ItemDaConversa[] {
   type Evento = { em: number; ordem: number } & ({ tipo: "fala"; m: Mensagem } | { tipo: "passo"; p: PassoDaTarefa });
   const eventos: Evento[] = [
     ...mensagens.map((m, i): Evento => ({ em: m.criadoEm, ordem: i, tipo: "fala", m })),
-    ...passos.filter((p) => p.turnoId !== turnoVivoId).map((p): Evento => ({ em: p.em, ordem: p.seq, tipo: "passo", p })),
+    ...passos.map((p): Evento => ({ em: p.em, ordem: p.seq, tipo: "passo", p })),
   ].sort((a, b) => a.em - b.em || (a.tipo === b.tipo ? a.ordem - b.ordem : a.tipo === "fala" ? 1 : -1));
   const itens: ItemDaConversa[] = [];
   let corrida: PassoDaTarefa[] = [];
@@ -111,7 +111,7 @@ export function htmlNarracao(texto: string, chave: string): string {
   return texto.trim() ? `<div class="tk-narracao"><div class="tk-narracao-balao">${textoFormatado(texto, { chave })}</div></div>` : "";
 }
 
-type PassoNaVolta = Pick<PassoDoRun, "rotulo" | "resumo" | "falhou">;
+type PassoNaVolta = PassoNaLinha;
 type AcaoDaVolta = AtividadeTurno["acoes"][number];
 export type ItemDaVolta = { tipo: "narracao"; texto: string } | { tipo: "passos"; passos: PassoNaVolta[] };
 
@@ -122,20 +122,31 @@ export type ItemDaVolta = { tipo: "narracao"; texto: string } | { tipo: "passos"
  */
 export function itensDaVolta(a: Pick<AtividadeTurno, "etapas" | "acoes">, gravadas: ReadonlySet<string> = new Set()): ItemDaVolta[] {
   const itens: ItemDaVolta[] = [];
-  const acoes = a.acoes.filter((x) => !x.frentes);
   const feitas = (delas: readonly AcaoDaVolta[]): void => {
-    const passos = delas.filter((x) => x.estado !== "rodando" && !(x.id && gravadas.has(x.id))).map((x) => ({ rotulo: x.rotulo, resumo: x.resumo ?? null, falhou: x.estado === "falhou" }));
+    const passos = delas.filter((x) => !x.frentes && x.estado !== "rodando" && !(x.id && gravadas.has(x.id))).map((x): PassoNaVolta => ({ rotulo: x.rotulo, resumo: x.resumo ?? null, falhou: x.estado === "falhou", ...(x.ferramenta ? { ferramenta: x.ferramenta } : {}), ...(x.classe ? { classe: x.classe } : {}) }));
     if (passos.length) itens.push({ tipo: "passos", passos });
   };
-  let k = 0;
+  // Revisão do PR 435 (2026-12-02): as etapas contam as ÚLTIMAS ferramentas da volta, as de frentes inclusive. A fala do meio
+  // zera as etapas e as ações seguem (soSubagentes) e só as últimas ETAPAS_GUARDADAS etapas ficam; contar do começo das
+  // ações casava a narração nova com uma ferramenta antiga (já gravada) e a escondia. As que sobram na frente vêm antes.
+  const contadas = a.etapas.reduce((n, e) => n + e.ferramentas, 0);
+  let k = Math.max(0, a.acoes.length - contadas);
+  feitas(a.acoes.slice(0, k));
   a.etapas.forEach((etapa, i) => {
-    const soRotulo = i === 0 && acoes[0] !== undefined && etapa.texto === acoes[0].rotulo;
-    if (!soRotulo && etapa.texto.trim()) itens.push({ tipo: "narracao", texto: etapa.texto });
-    feitas(acoes.slice(k, k + etapa.ferramentas));
+    const delas = a.acoes.slice(k, k + etapa.ferramentas);
+    // A primeira etapa é só o rótulo quando a volta começou por uma ferramenta (a dela) ou depois da fala do meio (a última
+    // antes da fala, que o soSubagentes guarda como etapa sem ferramenta).
+    const soRotulo = i === 0 && etapa.texto === (delas[0] ?? a.acoes[k - 1])?.rotulo;
+    // NOD-515: a etapa cuja primeira ferramenta já está gravada tem a narração gravada junto (o bloco de texto vira passo na
+    // mesma transação da ferramenta seguinte, ADR-165): o histórico já a mostra, na hora dela.
+    const primeira = delas[0]?.id;
+    const jaNoHistorico = primeira !== undefined && primeira !== null && gravadas.has(primeira);
+    if (!soRotulo && !jaNoHistorico && etapa.texto.trim()) itens.push({ tipo: "narracao", texto: etapa.texto });
+    feitas(delas);
     k += etapa.ferramentas;
   });
-  // O que as etapas não contam (a fala do bot zera as etapas e as ações seguem: soSubagentes) vai no fim, na ordem.
-  feitas(acoes.slice(k));
+  // Mais ferramentas contadas que guardadas (o teto de ACOES_GUARDADAS): o que sobrar, no fim.
+  feitas(a.acoes.slice(k));
   return itens;
 }
 

@@ -26,7 +26,7 @@ const atualizacaoApp: NonNullable<PonteAtualizacaoApp["atualizacaoApp"]> = {
   definirSozinho: (ligado: boolean) => ipcRenderer.invoke(CANAIS_ATUALIZACAO.definirSozinho, ligado === true),
   avisoVisto: () => ipcRenderer.invoke(CANAIS_ATUALIZACAO.avisoVisto),
 };
-const ponte: Pick<NodDesktop, "iaEntrar" | "iaInstalar" | "desafioConta" | "trocarConta" | "googleConta" | "esteComputador" | "estaMaquina" | "removerDaqui" | "fecharAposRemover" | "microfone" | "ajustesMicrofone" | "atualizacaoApp"> = {
+const ponte: Pick<NodDesktop, "iaEntrar" | "iaInstalar" | "desafioConta" | "trocarConta" | "googleConta" | "slackNoApp" | "esteComputador" | "estaMaquina" | "removerDaqui" | "fecharAposRemover" | "microfone" | "ajustesMicrofone" | "atualizacaoApp"> = {
   iaEntrar: (ia: IaDesktop) => ipcRenderer.invoke(CANAIS_DESKTOP.iaEntrar, ia),
   iaInstalar: (ia: IaDesktop) => ipcRenderer.invoke(CANAIS_DESKTOP.iaInstalar, ia),
   // ADA-242 (ADR-157): o Google para conta dentro do app, como no Mac (desafio do segredo de troca + loopback).
@@ -37,6 +37,12 @@ const ponte: Pick<NodDesktop, "iaEntrar" | "iaInstalar" | "desafioConta" | "troc
     abrir: () => ipcRenderer.invoke(CANAIS_DESKTOP.googleAbrir),
     ir: (url: string) => ipcRenderer.invoke(CANAIS_DESKTOP.googleIr, url),
     cancelar: () => ipcRenderer.invoke(CANAIS_DESKTOP.googleCancelar),
+  },
+  // ADA-338: Levar ao Slack pelo app (loopback + troca com prova); o processo principal valida o link e guarda a prova.
+  slackNoApp: {
+    abrir: () => ipcRenderer.invoke(CANAIS_DESKTOP.slackAbrir),
+    ir: (url: string) => ipcRenderer.invoke(CANAIS_DESKTOP.slackIr, url),
+    cancelar: () => ipcRenderer.invoke(CANAIS_DESKTOP.slackCancelar),
   },
   esteComputador: {
     jaViu: () => ipcRenderer.invoke(CANAIS_DESKTOP.esteComputadorJaViu),

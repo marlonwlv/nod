@@ -2,6 +2,10 @@
 # Artifact Registry e roda infra/gcp/vm/deploy.sh na VM pelo túnel IAP (migra como nod_dono e troca a cor azul/verde sem
 # queda, NOD-218). Autenticação por Workload Identity Federation: nenhuma chave da GCP mora no GitHub.
 #
+# Uma CI por lançamento (2026-12-02, docs/ci.md): o ci do push à main fecha verde em segundos quando o job `equivalente`
+# prova que o merge é byte a byte o head de um PR com a CI verde; sem prova, ele roda a suíte inteira. Este workflow não
+# muda: espera o ci verde do push, qualquer que tenha sido o caminho. O ci manual e o noturno não são push: não fazem deploy.
+#
 # NOD-485 (ADR-161): este repo é público e é o único de onde sai o deploy. Cuidados:
 #   - Runner hospedado do GitHub (nunca self-hosted) e nenhum gatilho de PR: só workflow_run do ci e workflow_dispatch.
 #   - O workflow_run dispara também para o ci de PR de fork cujo branch se chama "main"; por isso o job exige

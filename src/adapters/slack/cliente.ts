@@ -62,6 +62,12 @@ export function criarClienteSlack(opcoes: { base?: string; fetch?: typeof fetch 
     async atualizarApp(tokenConfig, appId, manifesto) {
       await chamar("apps.manifest.update", { app_id: appId, manifest: JSON.stringify(manifesto) }, tokenConfig);
     },
+    async exportarManifesto(tokenConfig, appId) {
+      const r = await chamar("apps.manifest.export", { app_id: appId }, tokenConfig);
+      const m = r.manifest;
+      if (!m || typeof m !== "object" || Array.isArray(m)) throw new ErroSlack("manifesto_vazio");
+      return m as Record<string, unknown>;
+    },
     async apagarApp(tokenConfig, appId) {
       await chamar("apps.manifest.delete", { app_id: appId }, tokenConfig);
     },
@@ -130,6 +136,12 @@ export function criarClienteSlack(opcoes: { base?: string; fetch?: typeof fetch 
         if (!cursor) break;
       }
       return saida;
+    },
+    async definirPromptsSugeridos(botToken, p) {
+      await chamar("assistant.threads.setSuggestedPrompts", { channel_id: p.canal, thread_ts: p.threadTs, prompts: p.prompts.slice(0, 4) }, botToken);
+    },
+    async definirStatus(botToken, p) {
+      await chamar("assistant.threads.setStatus", { channel_id: p.canal, thread_ts: p.threadTs, status: p.status.slice(0, 50) }, botToken);
     },
   };
 }

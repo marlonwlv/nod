@@ -3,7 +3,11 @@ import { ErroSlack } from "../../src/adapters/slack/erro.ts";
 import { criarClienteSlack } from "../../src/adapters/slack/cliente.ts";
 import { criarSlackFalso } from "../../src/adapters/slack/falso.ts";
 import { hashDoToken } from "../../src/services/token-gatilho.ts";
-import { assinarEstadoOAuth, assinarSlackV0, conferirAssinaturaSlack, conferirEstadoOAuth, cunharTokenSlack, estadoOAuthAlegado, tokenSlackAlegado } from "../../src/services/token-slack.ts";
+import {
+  assinarEstadoOAuth, assinarSlackV0, cifrarCodeOAuth, codigoDoAppAlegado, conferirAssinaturaSlack, conferirEstadoOAuth, cunharCodigoDoApp, cunharTokenSlack,
+  decifrarCodeOAuth, estadoOAuthAlegado, loopbackValido, provaConfere, tokenSlackAlegado,
+} from "../../src/services/token-slack.ts";
+import { createHash } from "node:crypto";
 
 const ESCOPO = { tenantId: "11111111-0000-4000-8000-000000000001", pessoaId: "22222222-0000-4000-8000-000000000002" };
 const APP = "33333333-0000-4000-8000-000000000003";
@@ -151,5 +155,46 @@ describe("state do OAuth (ADR-200)", () => {
     expect(conferirEstadoOAuth("cs", st(2_000), undefined, 1_000)).toBeNull();
     expect(estadoOAuthAlegado("a.b.c")).toBeNull();
     expect(estadoOAuthAlegado(42)).toBeNull();
+  });
+});
+
+describe("ADA-338 · state do OAuth pelo app (loopback + prova)", () => {
+  const ESC = { tenantId: "11111111-1111-4111-8111-111111111111", pessoaId: "22222222-2222-4222-8222-222222222222" };
+  const APP = "33333333-3333-4333-8333-333333333333";
+  const NONCE = "nonce-de-teste-1234567890";
+  const PROVA = "p".repeat(43);
+  const DESAFIO = createHash("sha256").update(PROVA).digest("base64url");
+  const app = { porta: 51234, estado: "estado-do-loopback-0001", desafio: DESAFIO };
+
+  it("o state do app vale sem cookie (o navegador do sistema não o tem) e leva o loopback assinado", () => {
+    const st = assinarEstadoOAuth("cs", { escopo: ESC, slackAppId: APP, nonce: NONCE, expira: 2_000, app });
+    expect(conferirEstadoOAuth("cs", st, undefined, 1_000)).toMatchObject({ app });
+  });
+  it("forjado: trocar a porta do state quebra a assinatura; o state da web continua exigindo o cookie", () => {
+    const st = assinarEstadoOAuth("cs", { escopo: ESC, slackAppId: APP, nonce: NONCE, expira: 2_000, app });
+    const [corpo, sig] = st.split(".");
+    const o = JSON.parse(Buffer.from(corpo!, "base64url").toString("utf8")) as { l: { p: number } };
+    o.l.p = 40000;
+    expect(conferirEstadoOAuth("cs", `${Buffer.from(JSON.stringify(o)).toString("base64url")}.${sig}`, undefined, 1_000)).toBeNull();
+    const web = assinarEstadoOAuth("cs", { escopo: ESC, slackAppId: APP, nonce: NONCE, expira: 2_000 });
+    expect(conferirEstadoOAuth("cs", web, undefined, 1_000)).toBeNull();
+  });
+  it("loopback só em porta alta, estado e desafio no formato", () => {
+    expect(loopbackValido(51234, "estado-do-loopback-0001", DESAFIO)).toEqual(app);
+    expect(loopbackValido(80, "estado-do-loopback-0001", DESAFIO)).toBeNull();
+    expect(loopbackValido(51234.5, "estado-do-loopback-0001", DESAFIO)).toBeNull();
+    expect(loopbackValido(51234, "curto", DESAFIO)).toBeNull();
+    expect(loopbackValido(51234, "estado-do-loopback-0001", "x")).toBeNull();
+  });
+  it("o código do loopback alega o escopo; a prova confere com o desafio; o code do Slack cifrado só abre com o mesmo segredo", () => {
+    const c = cunharCodigoDoApp(ESC);
+    expect(codigoDoAppAlegado(c.codigo)).toEqual(ESC);
+    expect(codigoDoAppAlegado("sa_lixo")).toBeNull();
+    expect(provaConfere(DESAFIO, PROVA)).toBe(true);
+    expect(provaConfere(DESAFIO, "q".repeat(43))).toBe(false);
+    const cifrado = cifrarCodeOAuth("cs", "codigo-do-slack");
+    expect(cifrado).not.toContain("codigo-do-slack");
+    expect(decifrarCodeOAuth("cs", cifrado)).toBe("codigo-do-slack");
+    expect(decifrarCodeOAuth("outro", cifrado)).toBeNull();
   });
 });

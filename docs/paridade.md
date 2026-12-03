@@ -2,7 +2,7 @@
 
 <!-- Gerado por `npm run paridade` a partir de src/domain/acoes/ (NOD-391, ADR-135). Não edite à mão: a catraca (tests/conformidade/paridade.test.ts) compara. -->
 
-Ações de pessoa que mudam algo: **265**, mais 3 só de leitura. No chat: **88 vivas**, 8 parciais, 117 faltando e 55 que nunca vão para o chat. Piso de vivas: 88.
+Ações de pessoa que mudam algo: **267**, mais 3 só de leitura. No chat: **89 vivas**, 8 parciais, 117 faltando e 56 que nunca vão para o chat. Piso de vivas: 89.
 
 Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrato; **parcial** = o chat faz, mas diverge ou falta parâmetro; **falta** = a onda dona ainda vai ligar; **nunca** = exceção escrita.
 
@@ -335,6 +335,7 @@ Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrat
 | `quadro.remover_coluna` | Remover uma coluna (as tarefas vão para o destino) | muda | vivo (`gerir_quadro`) | `DELETE ^\/agentes\/(?<id>[^/]+)\/quadro\/colunas\/(?<cid>[^/]+)$` |
 | `quadro.substituir_colunas` | Trocar o conjunto de colunas do quadro | muda | vivo (`gerir_quadro`) | `PUT ^\/agentes\/(?<id>[^/]+)\/quadro\/colunas$` |
 | `quadro.definir_passagem` | Definir quem pega a tarefa ao entrar numa coluna | muda | vivo (`gerir_quadro`) | `PUT ^\/agentes\/(?<id>[^/]+)\/quadro\/colunas\/(?<cid>[^/]+)\/passagem$` |
+| `quadro.juntar_tarefas` | Juntar tarefas numa só (as outras entram na descrição dela e vão para Cancelado) | muda | vivo (`gerir_quadro`) | `POST ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/juntar$` |
 | `quadro.terminei` | Terminar a etapa (a tarefa vai para a próxima coluna) | muda | vivo (`gerir_quadro`) | `POST ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/terminei$` |
 | `quadro.adicionar_pessoa` | Pôr alguém do time no quadro | muda | vivo (`gerir_quadro`) | `POST ^\/agentes\/(?<id>[^/]+)\/quadro\/pessoas$` |
 | `quadro.tirar_pessoa` | Tirar alguém do quadro (as pendências dela voltam para a dona) | muda | vivo (`gerir_quadro`) | `DELETE ^\/agentes\/(?<id>[^/]+)\/quadro\/pessoas\/(?<pid>[^/]+)$` |
@@ -432,6 +433,7 @@ Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrat
 | --- | --- | --- | --- | --- |
 | `slack.guardar_configuracao` | Guardar o token de configuração do Slack | pessoa_confirma | nunca: leva um segredo (o token de configuração do Slack): só pelo campo seguro da tela, nunca pela conversa | `POST ^\/slack\/configuracao$` |
 | `slack.levar` | Levar o bot ao Slack | muda | nunca: termina no consentimento do Slack, no navegador da pessoa: o chat só pode mandar para a tela | `POST ^\/slack\/bots\/(?<id>[^/]+)\/levar$` |
+| `slack.atualizar_app` | Atualizar o app do bot no Slack para agente de IA | muda | nunca: termina no consentimento do Slack, no navegador da pessoa: o chat só pode mandar para a tela | `POST ^\/slack\/bots\/(?<id>[^/]+)\/atualizar$` |
 | `slack.reenviar_pedido` | Reenviar o pedido de instalação ao admin do Slack | muda | nunca: termina no consentimento do Slack, no navegador da pessoa: o chat só pode mandar para a tela | `POST ^\/slack\/bots\/(?<id>[^/]+)\/pedido-admin$` |
 | `slack.mudar_acesso` | Mudar quem fala com o bot no Slack e onde | muda | falta (NOD-394) | `PATCH ^\/slack\/bots\/(?<id>[^/]+)\/acesso$` |
 | `slack.mudar_modo` | Mudar quando o bot responde no Slack | muda | falta (NOD-394) | `PATCH ^\/slack\/bots\/(?<id>[^/]+)\/modo$` |

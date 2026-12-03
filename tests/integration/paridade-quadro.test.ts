@@ -60,7 +60,8 @@ const retrato = (q: QuadroDto | null, turnos: number, rotinas: string[] = []): R
         cumprida: q.cumpridoEm !== null,
         resumo: q.resumo,
         colunas: q.colunas.map((c) => [c.id, c.nome, c.grupo, c.responsavelNome ?? null, c.instrucoes ?? null, c.trava ?? null, c.prazoMin ?? null]),
-        tarefas: q.tarefas.map((t) => [t.titulo, t.descricao, t.status, t.agenteNome, t.linearId, t.prUrl, t.pergunta, t.resposta, t.execucao, t.prioridade, (t.labels ?? []).map((l) => l.nome), t.prazoEm ?? null]),
+        // NOD-516: o juntar_tarefas cita o código da que entrou, e o prefixo do código difere entre os dois quadros.
+        tarefas: q.tarefas.map((t) => [t.titulo, t.descricao.replace(/\b[A-Z]{1,10}-(\d+)\b/g, "COD-$1"), t.status, t.agenteNome, t.linearId, t.prUrl, t.pergunta, t.resposta, t.execucao, t.prioridade, (t.labels ?? []).map((l) => l.nome), t.prazoEm ?? null]),
         // 0159: o catálogo de labels (nome e cor; o id difere entre os dois quadros).
         labels: (q.labels ?? []).map((l) => [l.nome, l.cor]),
         turnosAbertos: turnos,
@@ -344,6 +345,13 @@ describeIntegracao("paridade tela × chat do quadro.* (NOD-442, ADR-135)", () =>
       preparar: (m) => [...BASE(m), [{ tipo: "definir_passagem", coluna: "revisao", agente: m.nomeCaio }, { tipo: "mudar_tarefa", tarefa: "T1", status: "fazendo" }]],
       tela: async (_m, q) => ({ metodo: "POST", caminho: `/agentes/${q.anfitriao}/quadro/tarefas/${await q.tarefa("T1")}/terminei`, status: 200 }),
       chat: () => ({ tipo: "terminei", tarefa: "T1" }),
+    },
+    // NOD-516: juntar tarefas (T2 entra em T1 e vai para Cancelado).
+    {
+      id: "quadro.juntar_tarefas",
+      preparar: BASE,
+      tela: async (_m, q) => ({ metodo: "POST", caminho: `/agentes/${q.anfitriao}/quadro/tarefas/${await q.tarefa("T1")}/juntar`, corpo: { juntar: [await q.tarefa("T2")] }, status: 200 }),
+      chat: () => ({ tipo: "juntar_tarefas", tarefa: "T1", juntar: ["T2"] }),
     },
     // NOD-443 (ADR-143): as pessoas e o modo.
     { id: "quadro.adicionar_pessoa", preparar: BASE, tela: async (_m, q) => ({ metodo: "POST", caminho: `/agentes/${q.anfitriao}/quadro/pessoas`, corpo: { pessoa: COLEGA.nome }, status: 200 }), chat: () => ({ tipo: "adicionar_pessoa", pessoa: COLEGA.nome }) },

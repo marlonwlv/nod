@@ -18,7 +18,7 @@ export type ServidorDeTeste = {
    */
   entrar(pessoa: "marlon" | "ana"): Promise<{ cookie: string; tenantId: string; pessoaId: string }>;
   /** fetch já com cookie e JSON; `base` é a URL escopada /api/t/:tenantId. */
-  chamar(sessao: { cookie: string; tenantId: string }, metodo: string, caminho: string, corpo?: unknown): Promise<Response>;
+  chamar(sessao: { cookie: string; tenantId: string }, metodo: string, caminho: string, corpo?: unknown, cabecalhos?: Record<string, string>): Promise<Response>;
 };
 
 const PESSOAS = { marlon: PESSOA_MARLON, ana: PESSOA_ANA } as const;
@@ -43,10 +43,10 @@ export async function servidorDeTeste(rotas: Rota[], deps: DepsServidorDeTeste =
       const escopo = { tenantId: TENANT_PADRAO, pessoaId: PESSOAS[pessoa] };
       return { cookie: `nod_sessao=${cunharCookie(escopo, segredo)}`, ...escopo };
     },
-    chamar(sessao, metodo, caminho, corpo) {
+    chamar(sessao, metodo, caminho, corpo, cabecalhos) {
       return fetch(`${url}/api/t/${sessao.tenantId}/${caminho.replace(/^\//, "")}`, {
         method: metodo,
-        headers: { cookie: sessao.cookie, "content-type": "application/json" },
+        headers: { ...cabecalhos, cookie: sessao.cookie, "content-type": "application/json" },
         body: corpo === undefined ? undefined : JSON.stringify(corpo),
       });
     },

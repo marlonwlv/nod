@@ -78,6 +78,7 @@ import { executarConectorNaMaquina } from "../src/adapters/conectores-locais/maq
 import { pedirProvisorio, segredoDeTroca, servidorOfereceProvisorio, trocarChaveDoApp, verificadorNovo, verificadorValido } from "./conta-provisoria.ts";
 import { FalhaPareamento, parearPeloNavegador } from "./parear.ts";
 import { criarGoogleNoApp } from "./google-conta.ts";
+import { criarSlackNoApp } from "./slack-no-app.ts";
 import { esteComputadorEm } from "./este-computador.ts";
 import { IDIOMA_DO_APP, templateDoMenu } from "./menu.ts";
 import { aoRecusarVersao, confirmarReinicio, sairAoFecharJanelas, criarAtualizacaoDoApp, servidorDeAtualizacao, linhaDaAtualizacao, linkDownloadMac, type CaixaReinicio, TEXTOS_ATUALIZACAO, type AtualizacaoDoApp, type EstadoAtualizacaoApp } from "./atualizacao.ts";
@@ -2069,6 +2070,15 @@ else {
     ipcMain.handle(CANAIS_DESKTOP.googleAbrir, (e) => { validarRemetenteWeb(e); return google.abrir(); });
     ipcMain.handle(CANAIS_DESKTOP.googleIr, (e, url: unknown) => { validarRemetenteWeb(e); return google.ir(url); });
     ipcMain.handle(CANAIS_DESKTOP.googleCancelar, (e) => { validarRemetenteWeb(e); google.cancelar(); });
+    // ADA-338 (ADR-200 "OAuth no app"): Levar ao Slack pelo app. A prova é nova a cada pedido (slack-no-app.ts).
+    const slack = criarSlackNoApp({
+      servidor: () => configuracao?.url ?? null,
+      abrirExterno: (u) => shell.openExternal(u),
+      registrar: (evento, dados) => log("aviso", evento, dados),
+    });
+    ipcMain.handle(CANAIS_DESKTOP.slackAbrir, (e) => { validarRemetenteWeb(e); return slack.abrir(); });
+    ipcMain.handle(CANAIS_DESKTOP.slackIr, (e, url: unknown) => { validarRemetenteWeb(e); return slack.ir(url); });
+    ipcMain.handle(CANAIS_DESKTOP.slackCancelar, (e) => { validarRemetenteWeb(e); slack.cancelar(); });
     // ADA-242 (ADR-157 §4): o "já vi" da tela Este computador, nesta máquina.
     const esteComputador = esteComputadorEm(app.getPath("userData"));
     ipcMain.handle(CANAIS_DESKTOP.esteComputadorJaViu, (e) => { validarRemetenteWeb(e); return esteComputador.jaViu(); });

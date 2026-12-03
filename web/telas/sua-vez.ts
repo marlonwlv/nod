@@ -1,4 +1,4 @@
-import { fonteDoLogin, htmlCartaoAjudaNavegador, htmlCartaoAprovacao, htmlCartaoAprovacaoSemVista, htmlCartaoCodigo, htmlCartaoCombinar, htmlCartaoLogin, htmlCartaoPedidoSemVista, htmlLinhaEntrandoEuMesmo, linhaDaRespostaDoNavegador, nomeDoSite, noOuNa, pedidoDoNavegadorNaFala, type PedidoNaFala } from "../lib/navegador-cartoes.ts";
+import { fonteDoLogin, htmlCartaoAjudaNavegador, htmlCartaoAprovacao, htmlCartaoAprovacaoSemVista, htmlCartaoCodigo, htmlCartaoCombinar, htmlCartaoLogin, htmlCartaoPedidoSemVista, htmlLinhaDoNavegador, htmlLinhaEntrandoEuMesmo, linhaDaRespostaDoNavegador, nomeDoSite, noOuNa, pedidoDoNavegadorNaFala, type PedidoNaFala } from "../lib/navegador-cartoes.ts";
 import { htmlCartaoSeuComputador } from "../lib/seu-computador-cartao.ts";
 import { listaDasColunasParaSuaVez } from "./card-colunas.ts";
 import { oA } from "./desvio.ts";
@@ -7,6 +7,7 @@ import { previaParaSuaVez } from "./card-importacao.ts";
 import { previaAssumirParaSuaVez } from "./card-assumir-quadro.ts";
 import type { SuaVezDto } from "../../src/contracts/api.ts";
 import type { Proposta } from "../../src/contracts/conversa.ts";
+import type { TipoLinha } from "../lib/card-proposta.ts";
 import type { TIPOS_DISPENSAVEIS_ABERTOS, TipoDecisao } from "../../src/contracts/decisao.ts";
 import type { Estado } from "../estado/reducer.ts";
 import { checkboxesDosGrupos, type IdGrupo } from "./app-acesso.ts";
@@ -16,6 +17,7 @@ import { chaveDoItem, contarFios, ehPergunta, estadoDaPergunta } from "../lib/pe
 import { motivoDoPedidoDeTela } from "../lib/computador.ts";
 import type { Mensagem } from "../../src/contracts/mensagem.ts";
 import { botao, esc, hora, iconeAgente } from "../lib/render.ts";
+import { ICONE_RELOGIO_LINHA, resumoRecolhivel } from "../lib/icones.ts";
 import { renderCartaoPergunta } from "./cartao-pergunta.ts";
 import { emQuanto, foraDoArDesde, haQuanto, nadaEsperando } from "../lib/relogio.ts";
 import { acoesComAcesso, linhasPrecisa } from "./rotina-precisa.ts";
@@ -50,6 +52,7 @@ const TIPO_HUMANO: Record<TipoDecisao, string> = {
   assumir_quadro: "o quadro assume",
   app: "app do bot",
   quadro_exclusao: "excluir quadro",
+  tarefas_exclusao: "excluir tarefas",
 };
 
 const recusaAutomatica = (em: string): string => `recusa automática ${em}`;
@@ -91,6 +94,7 @@ const PRAZO_POR_TIPO: Record<TipoDecisao, (em: string, item: Item) => string> = 
   assumir_quadro: nadaMudaSemVoce,
   app: nadaMudaSemVoce,
   quadro_exclusao: nadaMudaSemVoce,
+  tarefas_exclusao: nadaMudaSemVoce,
 };
 
 /** Regras que fecham decisão sem pessoa (ADR-042), em frase curta; regra sem tradução cai no genérico. */
@@ -587,6 +591,11 @@ function renderAcoes(item: Item, aberta: boolean, estado: Pick<Estado, "conector
     }
     // NOD-430: o mesmo verbo do card da conversa; não tem Desfazer. Sutil como ele (pedido da Ada, revisão 1 do PR #627):
     // botão neutro com só o verbo em vermelho (`danger`), sem o botão cheio (`pri`).
+    // NOD-516: excluir tarefas pela conversa: a lista do que sai e o mesmo verbo sutil do excluir quadro.
+    case "tarefas_exclusao": {
+      const p = item.proposta?.payload.kind === "tarefas_exclusao" ? item.proposta.payload : null;
+      return `${p ? `<p class="mini">${esc(p.tarefas.map((t) => `${t.codigo} ${t.titulo}`).join(" · "))}</p>` : ""}<p class="p50-para">Não dá para desfazer.</p>${fila(botao("decidir-proposta", "Excluir", { classe: "danger", id: d.id }), botao("recusar-decisao", "Agora não", { id: d.id }))}`;
+    }
     case "quadro_exclusao":
       return `<p class="p50-para">Não dá para desfazer.</p>${fila(botao("decidir-proposta", "Excluir", { classe: "danger", id: d.id }), botao("recusar-decisao", "Agora não", { id: d.id }))}`;
     // Verbo próprio: "Confirmar" não diz que o que se confirma é uma exclusão.
@@ -903,24 +912,26 @@ export function cartaoDoPedidoDoNavegador(m: Mensagem, estado: Estado): { html: 
   const p = pedidoDoNavegadorNaFala(m.texto);
   if (!p) return null;
   const decisaoId = m.payload.decisaoId;
-  const linha = (texto: string) => ({ html: `<div class="msg-sistema nvc-linha">${esc(texto)}</div>`, linha: true });
+  // O estado recolhido é a linha do card decidido do DS (02/12/2026): o ícone diz se entrou, se espera ou se ficou sem resposta.
+  const linha = (texto: string, tipo: TipoLinha = "ok") => ({ html: htmlLinhaDoNavegador(tipo, texto), linha: true });
   const site = p.tipo === "login" ? nomeDoSite(p.site) : "";
   const e = estadoDaPergunta(estado, estado.conversas[m.conversaId]?.mensagens ?? [], decisaoId);
   switch (e.tipo) {
     case "aberta": {
       const agente = estado.frota?.agentes.find((a) => a.id === m.autoria.autor_id);
-      if (!agente || agente.ownerId !== estado.sessao?.pessoaId) return linha(p.tipo === "login" ? `Esperando alguém entrar ${noOuNa(site)} ${site}` : "Esperando alguém no navegador");
+      if (!agente || agente.ownerId !== estado.sessao?.pessoaId) return linha(p.tipo === "login" ? `Esperando alguém entrar ${noOuNa(site)} ${site}` : "Esperando alguém no navegador", "aguarda");
       return { html: htmlDoPedidoAberto(p, decisaoId, agente, estado), linha: false };
     }
     case "respondida":
       return linha(linhaDaRespostaDoNavegador(e.resposta.texto) ?? (p.tipo === "login" ? `Respondido · entrar ${noOuNa(site)} ${site}` : "Respondido"));
     case "deixada":
-      return linha(p.tipo === "login" ? `Você não entrou ${noOuNa(site)} ${site}` : "Você deixou este pedido para depois");
+      // "Login no Orgo recusado" (revisão do Gil): uma escolha da pessoa, não uma falha.
+      return linha(p.tipo === "login" ? `Login ${noOuNa(site)} ${site} recusado` : "Você deixou este pedido para depois", "recusado");
     case "vencida":
-      return linha(p.tipo === "login" ? `Sem resposta · entrar ${noOuNa(site)} ${site}` : "Sem resposta");
+      return linha(p.tipo === "login" ? `Sem resposta · entrar ${noOuNa(site)} ${site}` : "Sem resposta", "expirado");
     case "de_outra":
     case "encerrada":
-      return linha("Pedido do navegador fechado");
+      return linha("Pedido do navegador fechado", "recusado");
   }
 }
 
@@ -1147,6 +1158,20 @@ export function renderIncidentes(estado: Estado): string {
 }
 
 /**
+ * 2026-12-02 (pedido do dono: "esse toggle não está no design system"; padrão do Gil): a linha é a .ds-recolhivel do DS
+ * na variante da linha de ferramenta — o relógio, o rótulo e a seta "›" que gira —, sem o ▸ nativo nem o "· ver" (a seta
+ * já diz que abre, como em "Rodou um comando ›").
+ */
+export function rotuloDosVencidos(n: number): string {
+  return n === 1 ? "1 pedido vencido" : `${n} pedidos vencidos`;
+}
+
+/** O miolo do <summary> dos vencidos, o mesmo na conversa e em Sua vez (string e React). */
+export function resumoDosVencidos(n: number): string {
+  return resumoRecolhivel(rotuloDosVencidos(n), ICONE_RELOGIO_LINHA);
+}
+
+/**
  * definido em 2026-09-24: vencidos recolhidos num <details> só, depois dos abertos. medido em
  * 2026-09-24 (tela do dono): uma conversa tinha 15 cards cinza de "turno interrompido" vencidos em
  * volta de 5 abertos. ADR-007 continua valendo: nenhum some — todos ficam lá dentro com o seu
@@ -1158,7 +1183,7 @@ function renderVencidos(vencidos: readonly Item[], estado: Estado, naConversa: b
   if (n === 0) return "";
   const ids = vencidos.filter(dispensavel).map((i) => i.decisao.id);
   const limpar = ids.length > 1 ? botao("limpar-vencidos", `Limpar vencidos (${ids.length})`, { classe: "sm dec-limpar", dados: { ids: ids.join(",") } }) : "";
-  return `<div class="dec-vencidos"><details class="dec-vencidos-lista" data-disclosure="vencidos-${esc(chave)}"><summary>${n === 1 ? "1 pedido vencido" : `${n} pedidos vencidos`} · ver</summary><ul class="lista">${vencidos.map((i) => renderItem(i, estado, naConversa)).join("")}</ul></details>${limpar}</div>`;
+  return `<div class="dec-vencidos"><details class="ds-recolhivel ds-recolhivel-ferr dec-vencidos-lista" data-disclosure="vencidos-${esc(chave)}"><summary>${resumoDosVencidos(n)}</summary><ul class="lista">${vencidos.map((i) => renderItem(i, estado, naConversa)).join("")}</ul></details>${limpar}</div>`;
 }
 
 /**

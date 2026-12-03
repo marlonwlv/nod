@@ -101,7 +101,7 @@ describeIntegracao("bot no Slack sob corrida (ADR-200, revisão)", () => {
       return { appId: app!.id, agenteId };
     });
     const trabalho = (eventId: string): TrabalhoDoSlack => ({
-      tipo: "turno", appId, agenteId, eventId, teamId: "T0001",
+      tipo: "turno", appId, agenteId, eventId, teamId: "T0001", agente: false,
       roteamento: { tipo: "responder", origem: "mencao", canal: "C1", dm: false, chaveThread: "100.1", responderEm: "100.1", quem: "UDANIEL", texto: "mais um", ts: `10${eventId}.5`, temAnexo: false, exigeThreadConhecida: false },
     });
     const contexto = { quem: { id: "UDANIEL", nome: "Daniel" }, canal: { id: "C1", nome: "produto", proposito: "", topico: "", dm: false }, anteriores: [], texto: "mais um", temAnexo: false, linkDaMensagem: null };

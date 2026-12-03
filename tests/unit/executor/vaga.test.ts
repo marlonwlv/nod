@@ -203,9 +203,27 @@ describe("o comando reescrito num shell de verdade, com o script do hook (ADR-09
   it("o status, o cd e as variáveis do comando valem depois dele; o pico vai para o histórico", async () => {
     const dir = await pasta();
     await mkdir(join(dir, "sub"));
-    const pesado = `node -e "const b = Buffer.alloc(300 * 1024 * 1024, 1); setTimeout(() => console.log(b.length > 0 ? 'alocou' : ''), 3000)"`;
+    // Sem relógio de parede e sem a memória da máquina (caía sob carga na máquina compartilhada e passava isolado): a
+    // memória livre é simulada com folga (a vez nunca espera a RAM dos outros processos) e o comando pesado só sai
+    // depois que o vigia já mediu a árvore dele acima de 250 MB (o teste vê no com-a-vez e cria o sinal), em vez de
+    // dormir 3 s torcendo para o vigia, que sobe num processo à parte, medir antes do fim.
+    const sinal = join(dir, "pode-sair");
+    const pesado = `node -e "const b = Buffer.alloc(300 * 1024 * 1024, 1); const fs = require('fs'); const t = setInterval(() => { if (fs.existsSync(process.env.NOD_TESTE_SINAL)) { clearInterval(t); console.log(b.length > 0 ? 'alocou' : ''); } }, 50)"`;
     const comando = await reescrito(`cd sub && export NOD_X=42 && ${pesado} && exit_code=7 && (exit 7)`, dir);
-    const r = await bash(`cd ${JSON.stringify(dir)} && ${comando}; echo "status=$? pasta=$(basename "$PWD") x=$NOD_X"`);
+    const rodando = bash(`cd ${JSON.stringify(dir)} && ${comando}; echo "status=$? pasta=$(basename "$PWD") x=$NOD_X"`, { NOD_SIMULAR_LIVRE_MB: "999999", NOD_TESTE_SINAL: sinal });
+    const usadoMb = async () => {
+      const nomes = (await readdir(join(dir, "com-a-vez")).catch(() => [] as string[])).filter((n) => n.endsWith(".json"));
+      const vezes = await Promise.all(nomes.map(async (n) => JSON.parse(await readFile(join(dir, "com-a-vez", n), "utf8").catch(() => "{}")) as { usadoMb?: number }));
+      return vezes.some((v) => (v.usadoMb ?? 0) > 250) ? true : null;
+    };
+    // O sinal sai também quando a espera estoura: senão o node de 300 MB fica órfão esperando para sempre (o timeout do
+    // execFile mata só o bash, e o afterEach apaga a pasta onde o sinal nasceria).
+    try {
+      await ate(usadoMb, 40_000);
+    } finally {
+      await writeFile(sinal, "");
+    }
+    const r = await rodando;
     expect(r.stdout).toContain("alocou");
     expect(r.stdout).toContain("status=7 pasta=sub x=42");
     const chave = Object.keys((await ate(() => lerHistorico(dir))) ?? {})[0]!;

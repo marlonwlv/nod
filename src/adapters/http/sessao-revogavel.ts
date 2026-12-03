@@ -19,6 +19,11 @@ export type GuardaSessao = {
   revogarOutras(escopo: Escopo, manter: string | null): Promise<number>;
   /** NOD-346: a revogação feita por outro caminho (troca de e-mail) esquece o cache da pessoa na hora. */
   esquecer?(escopo: Escopo): void;
+  /**
+   * NOD-511: de onde veio a sessão viva do sid ("web" = login no navegador; "maquina" = a do app do Mac/PC pela ponte).
+   * null = revogada, de outra pessoa ou inexistente. Usa o mesmo cache do `conferir`: logo depois dele, não vai ao banco.
+   */
+  origem?(escopo: Escopo, sid: string): Promise<OrigemSessao | null>;
 };
 
 /** definido em 2026-10-23: 3 s de cache — no máximo uma consulta por cookie a cada 3 s, e a revogação vista em 3 s. */
@@ -27,38 +32,49 @@ export const CACHE_MS = 3_000;
 export const TOCAR_A_CADA_MS = 5 * 60_000;
 const CACHE_MAX = 10_000;
 
+type Conferida = { vale: boolean; origem: OrigemSessao | null };
+
 export function criarGuardaSessao(db: Db, agora: () => number = Date.now): GuardaSessao {
   // Leva 2 (ADR-183): o cache guarda a PROMESSA, não só o resultado — a leva de ~15 GETs de abrir um bot chega junta,
   // erra o cache ao mesmo tempo e fazia ~15 `sessaoViva` no pool; agora a primeira consulta serve às outras.
-  const cache = new Map<string, { p: Promise<boolean>; ate: number }>();
+  const cache = new Map<string, { p: Promise<Conferida>; ate: number }>();
   const chave = (e: Escopo, sid: string | null) => `${e.tenantId}:${e.pessoaId}:${sid ?? "-"}`;
   const esquecerPessoa = (e: Escopo) => {
     const prefixo = `${e.tenantId}:${e.pessoaId}:`;
     for (const k of cache.keys()) if (k.startsWith(prefixo)) cache.delete(k);
   };
 
+  /** A consulta do sid (ou do cookie sem sid), com o cache curto; `origem` só existe para a sessão viva com sid. */
+  const consultar = (escopo: Escopo, sid: string | null): Promise<Conferida> => {
+    const k = chave(escopo, sid);
+    const t = agora();
+    const c = cache.get(k);
+    if (c && c.ate > t) return c.p;
+    const p = (async (): Promise<Conferida> => {
+      if (sid) {
+        const viva = await sessaoViva(db, sid, escopo);
+        // O "usada há X min" da lista de sessões não segura o pedido: a gravação sai sem esperar (a falha dela não
+        // invalida a sessão, só atrasa o carimbo).
+        if (viva && t - viva.ultimoUsoEm > TOCAR_A_CADA_MS) void tocarSessao(db, sid, TOCAR_A_CADA_MS).catch(() => undefined);
+        return viva ? { vale: true, origem: viva.origem } : { vale: false, origem: null };
+      }
+      // Revisão do PR 506: depois da purga não sobra corte nem pessoa; sem a pessoa, o cookie antigo não vale.
+      return { vale: (await corteDaPessoa(db, escopo)) === null && (await pessoaExiste(db, escopo)), origem: null };
+    })();
+    if (cache.size >= CACHE_MAX) cache.clear();
+    cache.set(k, { p, ate: t + CACHE_MS });
+    // A consulta que falhou (banco fora) não fica guardada como resposta: o próximo pedido consulta de novo.
+    p.catch(() => { if (cache.get(k)?.p === p) cache.delete(k); });
+    return p;
+  };
+
   return {
     async conferir(escopo, sid) {
-      const k = chave(escopo, sid);
-      const t = agora();
-      const c = cache.get(k);
-      if (c && c.ate > t) return c.p;
-      const p = (async (): Promise<boolean> => {
-        if (sid) {
-          const viva = await sessaoViva(db, sid, escopo);
-          // O "usada há X min" da lista de sessões não segura o pedido: a gravação sai sem esperar (a falha dela não
-          // invalida a sessão, só atrasa o carimbo).
-          if (viva && t - viva.ultimoUsoEm > TOCAR_A_CADA_MS) void tocarSessao(db, sid, TOCAR_A_CADA_MS).catch(() => undefined);
-          return viva !== null;
-        }
-        // Revisão do PR 506: depois da purga não sobra corte nem pessoa; sem a pessoa, o cookie antigo não vale.
-        return (await corteDaPessoa(db, escopo)) === null && (await pessoaExiste(db, escopo));
-      })();
-      if (cache.size >= CACHE_MAX) cache.clear();
-      cache.set(k, { p, ate: t + CACHE_MS });
-      // A consulta que falhou (banco fora) não fica guardada como resposta: o próximo pedido consulta de novo.
-      p.catch(() => { if (cache.get(k)?.p === p) cache.delete(k); });
-      return p;
+      return (await consultar(escopo, sid)).vale;
+    },
+    async origem(escopo, sid) {
+      const r = await consultar(escopo, sid);
+      return r.vale ? r.origem : null;
     },
     async criar(escopo, origem, aparelho) {
       return criarSessaoConta(db, { ...escopo, origem, aparelho });

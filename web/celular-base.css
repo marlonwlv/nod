@@ -183,6 +183,33 @@
   .bubble { font-size: var(--cel-corpo); }
   /* "Pensou por N s · M ações": o pronto (min-height 20 na interface.css, mais específico que o 44 da mobile.css) volta a 44. */
   .pensar > summary, .pensar[data-fase="pronto"] > summary { min-height: var(--cel-alvo); }
+  /* A linha recolhível do DS (.ds-recolhivel, web/ds.css): o toque pega 44 px de altura sem empurrar a linha (o "Limpar
+     vencidos" segue na mesma altura do rótulo). */
+  .ds-recolhivel > summary { position: relative; }
+  .ds-recolhivel > summary::after { content: ""; position: absolute; inset: -10px -2px; }
+  /* No artefato a linha ocupa a faixa do cartão e não tem margem embaixo: aberta, a área invisível comia os ~9 px de cima
+     da versão anterior (o toque ali fechava o <details>). Lá a própria linha cresce para 44 (revisão do PR 433, 2026-12-02). */
+  .ds-recolhivel.artefato-anterior > summary { min-height: var(--cel-alvo); }
+  .ds-recolhivel.artefato-anterior > summary::after { content: none; }
+  /* O registro de autorização aberto: o texto vem colado no <summary> e a área invisível de baixo (10 px) comia a primeira
+     linha dele (o toque ali fechava o <details>). A margem do tamanho da área tira o texto de baixo dela (medido no
+     Chromium a 390 px em 2026-12-02; revisão do PR 433). */
+  .msg-consentimento .ds-recolhivel[open] > summary { margin-bottom: 10px; }
+  /* "Pedidos vencidos" na conversa: o rótulo e o "Limpar vencidos" ghost tinham 24 e 28 px de altura (em Sua vez o mobile.css
+     já põe 44 nos dois; medido no Chromium a 390 px em 2026-12-02, revisão do PR 433). Os dois crescem para 44 juntos, na
+     mesma linha, e a área invisível do ::after, que sobrava por cima, sai: o cartão de baixo traz o ×, e uma área de 4 px
+     por baixo do botão já caía nele. */
+  .dec-vencidos-lista > summary { min-height: var(--cel-alvo); }
+  .dec-vencidos-lista > summary::after { content: none; }
+  .dec-vencidos > .dec-limpar { min-height: var(--cel-alvo); }
+  /* Coluna estreita (360 e 320 px; QA do PR 433, 2026-12-02): o "Limpar vencidos" é absoluto à direita e o rótulo (relógio +
+     "13 pedidos vencidos" + seta, ~179 px) não encolhe; a 360 px a seta encostava no botão e a 320 px o botão cobria o fim do
+     rótulo e a seta — tocar para fechar a lista dispensava todos os vencidos. Com a coluna abaixo de 322 px (375 e 390 px
+     seguem na mesma linha), o resumo desce a faixa de 44 px e o Limpar fica sozinho em cima, à direita. */
+  .dec-vencidos { container-type: inline-size; }
+  @container (max-width: 321px) {
+    .dec-vencidos-lista[open] { padding-top: var(--cel-alvo); }
+  }
   /* O enviar (e o parar, no mesmo lugar): o círculo de 44 enche a caixa (46 com a borda), igual ao microfone. */
   .composer .box:not(.gravando) .send, .composer .box:not(.gravando) .parar-envio { width: var(--cel-alvo); min-width: var(--cel-alvo); height: var(--cel-alvo); min-height: var(--cel-alvo); margin: 0; }
   .composer .box:not(.gravando) .send::after, .composer .box:not(.gravando) .parar-envio::after { inset: 0; }

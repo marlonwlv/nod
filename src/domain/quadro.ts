@@ -12,6 +12,8 @@ import {
 import { conferirExclusao, conferirSaidaDaEspera, conferirTravas, type DadoDoMovimento, desfazerMovimento, esperar, frearDepois, limparPerguntaDoFreio, movimentosDoLote, nomeDaParada, paradaDaPessoa, recusarTarefa, travarColuna } from "./freios-quadro.ts";
 import { codigoDaTarefa, formatarCodigo, lerCodigo } from "./codigo-tarefa.ts";
 import { ERROS_FALA, escolherFala, type Fala } from "./fala-da-pessoa.ts";
+import { alvoPelaResposta, alvoPeloContexto, type ContextoDaConversa } from "./contexto-da-conversa.ts";
+import { descricaoJuntada, motivoDaJuncao } from "./juntar-tarefas.ts";
 import { identificadorDaUrl } from "./importar-linear.ts";
 import { validarNomeQuadro } from "./quadros-do-bot.ts";
 import { LIMITES_QUADROS } from "../contracts/quadros-do-bot.ts";
@@ -140,6 +142,8 @@ function lerNomeEProjeto(v: Record<string, unknown>): { nome?: string | null; pr
   }
   return r;
 }
+/** NOD-516: quantas tarefas um juntar_tarefas leva para dentro da que fica. */
+export const MAX_JUNTAR = 5;
 /** ADA-15: `pela_fala` (true) e `mensagem_id` (uuid). `mensagem_id` sem `pela_fala` não diz nada e é recusado. */
 function lerPelaFala(v: Record<string, unknown>): PelaFala | ErroOp {
   if (v.pela_fala !== undefined && typeof v.pela_fala !== "boolean") return { erro: "pela_fala não é booleano" };
@@ -338,6 +342,22 @@ export function lerOp(v: unknown): OpQuadro | ErroOp {
       const motivo = textoObrigatorio(v.motivo, "motivo", LIMITES_QUADRO.motivo);
       if (falhou(motivo)) return { erro: "devolver precisa do motivo (o que falta ajustar)" };
       return { tipo: "devolver", ...(tarefa ? { tarefa } : {}), motivo };
+    }
+    // NOD-516: juntar tarefas (a pessoa: "junta as duas em uma só"). A primeira fica; as de `juntar` entram nela e cancelam.
+    case "juntar_tarefas": {
+      const tarefa = textoObrigatorio(v.tarefa, "tarefa", 200);
+      if (falhou(tarefa)) return { erro: "juntar_tarefas precisa da tarefa que fica (tarefa)" };
+      if (!Array.isArray(v.juntar) || v.juntar.length === 0) return { erro: "juntar_tarefas precisa das tarefas que entram nela (juntar)" };
+      if (v.juntar.length > MAX_JUNTAR) return { erro: `juntar_tarefas junta até ${MAX_JUNTAR} tarefas por vez` };
+      const juntar: string[] = [];
+      for (const j of v.juntar) {
+        const ref = textoObrigatorio(j, "juntar", 200);
+        if (falhou(ref)) return ref;
+        juntar.push(ref);
+      }
+      const fala = lerPelaFala(v);
+      if (falhou(fala)) return fala;
+      return { tipo: "juntar_tarefas", tarefa, juntar, ...fala };
     }
     case "terminei": {
       const tarefa = textoOpcional(v.tarefa, "tarefa", 200);
@@ -946,7 +966,9 @@ export function colunaDoBacklog(colunas: readonly ColunaQuadro[]): IdColuna {
  * ADA-26: a recusa diz o caminho. Se a pessoa já pediu nesta conversa citando a tarefa, o caminho é o mesmo passo com
  * pela_fala (status e, na tarefa sem responsável, o agente); senão, perguntar a ela citando o código.
  */
-export const CAMINHO_DA_FALA = "se a pessoa pediu isso nesta conversa citando a tarefa (ex.: cancela a ADA-17), mande o mesmo passo com pela_fala: true (vale para o status e, na tarefa sem responsável, para atribuir); senão, pergunte a ela citando o código da tarefa";
+// NOD-516: a pessoa não precisa citar o código: "cancela essa" logo depois de você citar a tarefa também vale (o servidor
+// acha a tarefa pelo contexto da conversa). Se não der para saber qual, a pergunta é "qual delas?", com as opções.
+export const CAMINHO_DA_FALA = "se a pessoa pediu isso nesta conversa (citando a tarefa ou não: 'cancela essa', 'junta as duas', logo depois de você citar as tarefas), mande o mesmo passo com pela_fala: true (vale para o status, para juntar_tarefas e, na tarefa sem responsável, para atribuir); se não der para saber qual tarefa, pergunte a ela qual, com as opções (pedir_a_pessoa). Não peça que ela repita citando o código";
 /**
  * Revisão do PR #8: o pela_fala só existe no mudar_tarefa (status; agente na tarefa sem dono), no terminei e no responder.
  * As outras recusas (colunas, quadro, criar, excluir, devolver, labels, desfazer) não apontam um caminho que não existe:
@@ -1008,7 +1030,13 @@ export function planejarLote(p: {
    * pessoa (rotina, tarefa, colega, a porta): todo `pela_fala` recusa. `usadas`, por tarefa, as falas que já autorizaram
    * um passo nela (o histórico): uma fala vale um passo por tarefa (revisão do PR #696).
    */
-  falas?: { doTurno: readonly Fala[]; perguntaEm: ReadonlyMap<string, number>; usadas?: ReadonlyMap<string, ReadonlySet<string>> } | null;
+  /**
+   * NOD-516: `contexto` = as tarefas citadas nas falas recentes desta conversa (contexto-da-conversa.ts). Com ele, a fala
+   * que não cita o código vale para a tarefa que está no contexto; null = só a fala que cita (o turno leu conteúdo de fora).
+   */
+  falas?: { doTurno: readonly Fala[]; perguntaEm: ReadonlyMap<string, number>; usadas?: ReadonlyMap<string, ReadonlySet<string>>; contexto?: ContextoDaConversa | null } | null;
+  /** NOD-516: os comentários das tarefas que um juntar_tarefas leva para dentro da que fica (id da tarefa → comentários). */
+  comentarios?: ReadonlyMap<string, readonly { autor: string | null; texto: string; deFora: boolean }[]>;
 }): PlanoLote | (ErroOp & { indice: number }) {
   const sozinho = p.autorAgenteId !== null && (p.limite ?? "normal") === "normal";
   const historico = p.historico ?? [];
@@ -1098,6 +1126,9 @@ export function planejarLote(p: {
   // posterior à pergunta do card; a tarefa não pode ter sido mexida antes no lote, nem ser mexida depois (conferido no fim):
   // a isenção não cobre outro passo.
   const pelaFala = new Map<string, Fala>();
+  // NOD-516: o código de cada tarefa (o que a pessoa vê), para o contexto da conversa e as opções da pergunta "qual?".
+  const codigos = new Map(p.tarefas.map((t) => [t.id, codigoDaTarefa(p.quadro?.prefixo ?? null, t)]));
+  const citaveis = p.tarefas.map((t) => ({ id: t.id, codigo: codigos.get(t.id)!, linearId: t.linearId }));
   const fotoDaFala = new Map<string, string>();
   const ERRO_FALA_SOZINHA = (titulo: string) => `tarefa "${titulo}": o passo com pela_fala vai sozinho para ela neste lote (sem outro passo na mesma tarefa)`;
   const autorizarPelaFala = (t: TarefaPlanejada, passo: PelaFala): string | null => {
@@ -1105,7 +1136,11 @@ export function planejarLote(p: {
     if (p.autorAgenteId === null || !p.falas) return ERROS_FALA.semFala;
     if (t.nova) return "pela_fala só numa tarefa que já existe";
     if (tocadas.includes(t.id) || mexidas.has(t.id) || pelaFala.has(t.id)) return ERRO_FALA_SOZINHA(t.titulo);
-    const r = escolherFala({ falas: p.falas.doTurno, citacoes: { codigo: codigoDaTarefa(p.quadro?.prefixo ?? null, t), linearId: t.linearId }, perguntaEm: p.falas.perguntaEm.get(t.id) ?? null, mensagemId: passo.mensagem_id ?? null, ...(p.falas.usadas?.get(t.id) ? { usadas: p.falas.usadas.get(t.id)! } : {}) });
+    const ctx = p.falas.contexto ?? null;
+    const peloContexto = ctx ? alvoPeloContexto(t.id, ctx, codigos) : null;
+    // XUM-24: a fala que responde a uma mensagem aponta as tarefas dela (antes do contexto da conversa).
+    const pelaResposta = (f: Fala) => alvoPelaResposta(t.id, f, citaveis, codigos);
+    const r = escolherFala({ falas: p.falas.doTurno, citacoes: { codigo: codigoDaTarefa(p.quadro?.prefixo ?? null, t), linearId: t.linearId }, perguntaEm: p.falas.perguntaEm.get(t.id) ?? null, mensagemId: passo.mensagem_id ?? null, ...(p.falas.usadas?.get(t.id) ? { usadas: p.falas.usadas.get(t.id)! } : {}), peloContexto, pelaResposta });
     if (!r.ok) return r.erro;
     pelaFala.set(t.id, r.fala);
     return null;
@@ -1332,6 +1367,41 @@ export function planejarLote(p: {
     return null;
   };
 
+  // NOD-516: juntar tarefas. A que fica recebe o título, a descrição e os comentários das outras (texto que já estava no
+  // quadro); as outras vão para Cancelado com o motivo "juntada em X", pelo mesmo mudar(). No limite normal (bot sozinho ou
+  // turno com conteúdo de fora), só com pela_fala: a fala da pessoa (ou o contexto da conversa) autoriza cada tarefa.
+  const juntar = (op: Extract<OpQuadro, { tipo: "juntar_tarefas" }>): string | null => {
+    const fica = resolverTarefa(tarefas, op.tarefa, busca());
+    if (falhou(fica)) return fica.erro;
+    const entram: TarefaPlanejada[] = [];
+    for (const ref of op.juntar) {
+      const t = resolverTarefa(tarefas, ref, busca());
+      if (falhou(t)) return t.erro;
+      if (t.id === fica.id || entram.includes(t)) return "juntar_tarefas: cada tarefa entra uma vez, e não na própria";
+      if (t.nova || fica.nova) return "juntar_tarefas só junta tarefas que já existem";
+      if (grupoDe(colunas, t.status) === "fechado") return `juntar_tarefas: ${codigos.get(t.id) ?? t.id} já está cancelada`;
+      entram.push(t);
+    }
+    if (sozinho && !op.pela_fala) return recusaDoLimite("juntar tarefas", true);
+    if (op.pela_fala) {
+      for (const t of [fica, ...entram]) {
+        const e = autorizarPelaFala(t, op);
+        if (e) return e;
+      }
+    }
+    const codigoQueFica = codigos.get(fica.id) ?? fica.id;
+    const coms = (id: string) => p.comentarios?.get(id) ?? [];
+    fica.descricao = descricaoJuntada(fica.descricao, entram.map((t) => ({ codigo: codigos.get(t.id) ?? t.id, titulo: t.titulo, descricao: t.descricao, comentarios: coms(t.id) })), LIMITES_QUADRO.descricao);
+    // A proveniência anda com o texto: o que era de fora (a tarefa ou um comentário) deixa a que fica de fora.
+    if (p.origemConfiavel === false || entram.some((t) => t.deFora || coms(t.id).some((c) => c.deFora))) fica.deFora = true;
+    tocar(fica.id);
+    fotografarFala(fica);
+    for (const t of entram) {
+      const r = mudar({ tipo: "mudar_tarefa", tarefa: t.id, status: "cancelado", motivo: motivoDaJuncao(codigoQueFica) });
+      if (r) return r;
+    }
+    return null;
+  };
   for (const [indice, op] of p.ops.entries()) {
     const erro = (e: string) => ({ erro: e, indice });
     if (op.tipo === "desfazer" || op.tipo === "remover_quadro" || op.tipo === "mover_quadro" || (OPS_DE_PESSOAS as readonly string[]).includes(op.tipo) || ehOpDeTrabalho(op)) return erro(`${op.tipo} vai sozinho na chamada`);
@@ -1436,6 +1506,11 @@ export function planejarLote(p: {
         break;
       case "mudar_tarefa": {
         const r = mudar(op);
+        if (r) return erro(r);
+        break;
+      }
+      case "juntar_tarefas": {
+        const r = juntar(op);
         if (r) return erro(r);
         break;
       }

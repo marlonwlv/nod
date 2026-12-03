@@ -23,6 +23,8 @@ export type TipoDecisao =
   | "colunas_quadro"
   /** definido em 2026-11-02 (NOD-430, 0143): excluir o quadro de um bot pela conversa (remover_quadro). */
   | "quadro_exclusao"
+  /** definido em 2026-12-02 (NOD-516, 0191): excluir tarefas do quadro pela conversa (o card com a lista, um clique). */
+  | "tarefas_exclusao"
   /** definido em 2026-11-02 (NOD-422, 0148): trazer um time do Linear para o quadro (a prévia e o Confirmar). */
   | "importacao_linear"
   /** definido em 2026-11-02 (NOD-422, 0148): reservado para o PR 2 (o quadro assume o lugar das rotinas). */
@@ -57,7 +59,7 @@ export const TIPOS_DISPENSAVEIS_ABERTOS = ["pergunta", "falta_de_dado", "permiss
  */
 export const TIPOS_DISPENSADOS_AO_SEGUIR = [
   "acesso", "app", "credencial", "perfil", "bot", "lote_bots", "rotina", "rotina_atualizacao", "rotina_exclusao", "rotina_execucao",
-  "colunas_quadro", "quadro_exclusao", "importacao_linear", "assumir_quadro", "retomar_turno", "pergunta",
+  "colunas_quadro", "quadro_exclusao", "tarefas_exclusao", "importacao_linear", "assumir_quadro", "retomar_turno", "pergunta",
 ] as const satisfies readonly TipoDecisao[];
 
 export type DesfechoDecisao =

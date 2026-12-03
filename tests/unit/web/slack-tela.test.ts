@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppSlack, EstadoSlack } from "../../../src/contracts/slack.ts";
+import type { PonteSlackNoApp, ResultadoSlackNoApp } from "../../../src/contracts/desktop-conta-app.ts";
 import { TEXTO_SLACK_SO_COMPARTILHADO as TEXTO_DO_DOMINIO } from "../../../src/domain/slack/onde-roda.ts";
 import { TABELA_ERROS } from "../../../src/adapters/http/erros.ts";
 import { estadoInicial } from "../../../web/estado/reducer.ts";
 import { ErroApi } from "../../../web/lib/erro-api.ts";
 import {
   avisoDoRetorno, configDoSlack, erroDoToken, lerRetornoDoSlack, limparRetornoDoSlack, registrarSlack, retornoComoConsulta, telaDoSlack,
-  TEXTO_SLACK_SO_COMPARTILHADO, type ApiSlack, type ConfigSlackDto, type JanelaSlack, type TelaSlack, type VistaSlackDto,
+  TEXTO_SLACK_SO_COMPARTILHADO, type ApiSlack, type ConfigSlackDto, type JanelaSlack, type LoopbackDoSlack, type TelaSlack, type VistaSlackDto,
 } from "../../../web/lib/slack.ts";
 import { renderDetalhes } from "../../../web/telas/detalhes.ts";
 import { cartaoDoToken, LINK_APPS_SLACK, secaoSlack } from "../../../web/telas/slack.ts";
@@ -202,6 +203,7 @@ function falsaApi(x: Partial<ApiSlack> = {}): ApiSlack & { chamadas: string[] } 
     slackDoBot: registrar("vista", x.slackDoBot ?? (async () => vista())),
     levarAoSlack: registrar("levar", x.levarAoSlack ?? (async () => ({ ok: true as const, ids: { slackAppId: "app-1", estado: "aguardando_instalacao", url: "https://slack.com/oauth/v2/authorize?x=1" } }))),
     pedirAoAdminDoSlack: registrar("admin", x.pedirAoAdminDoSlack ?? (async () => ({ ok: true as const, ids: { slackAppId: "app-1", estado: "pendente_admin", url: "https://slack.com/oauth/v2/authorize?x=2" } }))),
+    atualizarNoSlack: registrar("atualizar", x.atualizarNoSlack ?? (async () => ({ ok: true as const, ids: { slackAppId: "app-1", estado: "conectado", url: "https://slack.com/oauth/v2/authorize?x=3" } }))),
     canaisDoSlack: registrar("canais", x.canaisDoSlack ?? (async () => ({ canais: [] }))),
     mudarAcessoSlack: registrar("acesso", x.mudarAcessoSlack ?? (async () => ok)),
     mudarModoSlack: registrar("modo", x.mudarModoSlack ?? (async () => ok)),
@@ -210,7 +212,7 @@ function falsaApi(x: Partial<ApiSlack> = {}): ApiSlack & { chamadas: string[] } 
   };
 }
 
-function montar(api: ApiSlack, o: { janela?: JanelaSlack | null; confirma?: boolean } = {}) {
+function montar(api: ApiSlack, o: { janela?: JanelaSlack | null; confirma?: boolean; noApp?: PonteSlackNoApp } = {}) {
   const avisos: string[] = [];
   const erros: unknown[] = [];
   const janela = o.janela === undefined ? { ir: vi.fn(), fechar: vi.fn() } : o.janela;
@@ -224,11 +226,77 @@ function montar(api: ApiSlack, o: { janela?: JanelaSlack | null; confirma?: bool
     confirmar: (_o, fazer) => { if (o.confirma !== false) void fazer(); },
     nomeDoBot: () => "Elis",
     agora: () => 1_000,
+    ...(o.noApp ? { noApp: () => o.noApp! } : {}),
   });
   return { ctl, avisos, erros, janela, abrirJanela };
 }
 
 afterEach(() => { vi.restoreAllMocks(); });
+
+describe("ADA-338: Levar ao Slack pelo app e o convite Atualizar no Slack", () => {
+  const ponte = (resultado: ResultadoSlackNoApp = "conectado"): PonteSlackNoApp & { ir: ReturnType<typeof vi.fn> } => ({
+    abrir: vi.fn(async () => ({ porta: 51234, estado: "estado-do-loopback-0001", desafio: "d".repeat(43) })),
+    ir: vi.fn(async () => ({ resultado })),
+    cancelar: vi.fn(async () => {}),
+  });
+
+  it("no app: não reserva aba, pede o link com o loopback e entrega à ponte; conectado avisa '<bot> está no Slack'", async () => {
+    const levarAoSlack = vi.fn(async (_id: string, _app?: LoopbackDoSlack) => ({ ok: true as const, ids: { slackAppId: "app-1", estado: "aguardando_instalacao", url: "https://slack.com/oauth/v2/authorize?x=1" } }));
+    const api = falsaApi({ levarAoSlack });
+    const p = ponte();
+    const { ctl, abrirJanela, avisos } = montar(api, { noApp: p });
+    await ctl.reler(BOT);
+    await ctl.levar(BOT);
+    expect(abrirJanela).not.toHaveBeenCalled();
+    expect(levarAoSlack).toHaveBeenCalledWith(BOT, { porta: 51234, estado: "estado-do-loopback-0001", desafio: "d".repeat(43) });
+    expect(p.ir).toHaveBeenCalledWith("https://slack.com/oauth/v2/authorize?x=1");
+    expect(avisos).toContain("Elis está no Slack");
+  });
+
+  it("no app: pedido ao admin e Atualizar também vão pela ponte; 'sem_resposta' não avisa nada", async () => {
+    const api = falsaApi();
+    const p = ponte("sem_resposta");
+    const { ctl, avisos } = montar(api, { noApp: p });
+    await ctl.reler(BOT);
+    await ctl.pedirAoAdmin(BOT);
+    await ctl.atualizar(BOT);
+    expect(api.chamadas).toEqual(expect.arrayContaining(["admin", "atualizar"]));
+    expect(p.ir).toHaveBeenCalledTimes(2);
+    expect(avisos).toEqual([]);
+  });
+
+  it("revisão: Atualizar sem token de configuração abre o cartão no app conectado e o Guardar retoma o Atualizar (não o Levar)", async () => {
+    let semToken = true;
+    const atualizarNoSlack = vi.fn(async () => {
+      if (semToken) throw new ErroApi(409, "slack_sem_config", "Falta o token de configuração do Slack.");
+      return { ok: true as const, ids: { slackAppId: "app-1", estado: "conectado", url: "https://slack.com/oauth/v2/authorize?x=3" } };
+    });
+    const api = falsaApi({
+      atualizarNoSlack,
+      slackDoBot: async () => vista({ app: app("conectado"), texto: "Elis está no Slack.", precisaAtualizar: true }),
+      guardarConfiguracaoSlack: async () => { semToken = false; return { ok: true as const, ids: {} }; },
+    });
+    const { ctl, janela } = montar(api);
+    await ctl.reler(BOT);
+    await ctl.atualizar(BOT);
+    const t = telaDoSlack(BOT)!;
+    expect(t.pedirToken).toBe(true);
+    // O cartão aparece na seção do app conectado (antes, o pedido de token ficava invisível e o botão parava sem dizer nada).
+    expect(secaoSlack(ligada, t, bot)).toContain(cartaoDoToken(t, bot));
+    expect(await ctl.guardarToken(BOT, "xoxe-1-novo-token-colado-pela-dona-0000")).toBe(true);
+    expect(atualizarNoSlack).toHaveBeenCalledTimes(2);
+    expect(api.chamadas).not.toContain("levar");
+    expect(janela!.ir).toHaveBeenCalledWith("https://slack.com/oauth/v2/authorize?x=3");
+  });
+
+  it("o app conectado de antes mostra o convite Atualizar no Slack junto do resto (nada some nem trava)", () => {
+    const html = secaoSlack(ligada, comApp("conectado", "Elis está no Slack.", { teamNome: "Acme" }, { precisaAtualizar: true }), bot);
+    expect(botoes(html)).toEqual(expect.arrayContaining(["slack-atualizar:Atualizar no Slack", "slack-remover:Tirar do Slack"]));
+    expect(html).toContain("Agentes do Slack");
+    const sem = secaoSlack(ligada, comApp("conectado", "Elis está no Slack.", { teamNome: "Acme" }), bot);
+    expect(botoes(sem)).not.toContain("slack-atualizar:Atualizar no Slack");
+  });
+});
 
 describe("o controlador da seção Slack", () => {
   it("lê a configuração e a vista; com a flag desligada não lê a vista e a seção some", async () => {

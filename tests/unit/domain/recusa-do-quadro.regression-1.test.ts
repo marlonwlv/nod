@@ -8,7 +8,7 @@ it("nao_encontrado do bot diz que faltou o bot; o da tarefa segue pedindo o cód
   expect(faltouOBot('bot "x" não encontrado entre os seus')).toBe(true);
   expect(faltouOBot('ação 1: tarefa "ADA-9" não está no quadro. Nada mudou')).toBe(false);
   expect(faltouOBot("bot não encontrado. Nada mudou")).toBe(false);
-  const f = fraseParaPessoa("nao_encontrado", "ADA-17", false, true)!;
+  const f = fraseParaPessoa("nao_encontrado", "ADA-17", true)!;
   expect(f).toContain("bot");
   expect(f).toContain("ADA-17");
   expect(f).not.toMatch(/Não achei o |código do card/);

@@ -6,6 +6,15 @@
 # nenhum runner self-hosted (um PR de fork rodaria código nele), nenhum secret nos jobs (PR de fork não recebe secret e
 # nenhum job pede um), nada de pull_request_target, token só de leitura. O deploy é outro workflow (deploy.yml), que só
 # roda depois deste, num push à main, no environment `producao`.
+# definido em 2026-12-02 ("CI só no lançamento", aprovado pelo Marlon): uma CI por lançamento. No push à main o job
+# `equivalente` (scripts/ci/ci-equivalente.ts) confere pela API se o commit é o merge squash de um PR em dia com a main
+# (árvore do merge == árvore do head do PR, e o head contém a main de antes do merge) cuja CI passou com todos os checks
+# obrigatórios. Provado, a suíte pula, o run
+# fecha verde em segundos e o deploy segue; sem prova (push direto, a main andou, API fora), a suíte roda inteira aqui.
+# No PR a suíte roda SEMPRE (o `equivalente` nem roda). À mão: Actions → ci → Run workflow (sempre a suíte inteira); e
+# toda noite às 05:30 UTC a suíte inteira roda na main. Nenhum desses dois dispara deploy (o deploy.yml só aceita push).
+# Testes instáveis em quarentena (tests/quarentena.ts) pulam nos passos obrigatórios e rodam no passo "Quarentena (não
+# bloqueia)" do mesmo job.
 # Actions pinadas por SHA imutável (verificados em 2026-09-16 na API do GitHub; actions/cache em 2026-11-04):
 #   actions/checkout v4.2.2  = 11bd71901bbe5b1630ceea73d27597364c9af683
 #   actions/setup-node v4.4.0 = 49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -22,18 +31,51 @@ on:
   # o check pendente para sempre: o PR só de documentação ficaria travado. Os runners do GitHub são gratuitos em repo público.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  # A suíte inteira à mão (qualquer branch) e toda noite na main (pega o que só aparece com o tempo; não faz deploy).
+  workflow_dispatch:
+  schedule:
+    - cron: "30 5 * * *"
 
-# Push novo no mesmo PR cancela o run antigo. Na main nada é cancelado: o deploy depende de cada ci.
+# Push novo no mesmo PR cancela o run antigo. Na main nada é cancelado: o deploy depende de cada ci. O evento entra no
+# grupo para o run noturno ou manual da main não ficar na frente (nem tirar da fila) o run do push que libera o deploy.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
+  # Uma CI por lançamento (ver o cabeçalho). Só no push à main; nos outros eventos fica `skipped` e a suíte roda. O script
+  # nunca falha: na dúvida escreve dispensar=false. Se mesmo assim o passo cair, a saída fica vazia e a suíte roda.
+  equivalente:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Se o job inteiro cair (checkout, setup-node), a saída fica vazia, a suíte roda e o run não fecha vermelho por isso.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      dispensar: ${{ steps.conferir.outputs.dispensar }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.19.0"
+      - id: conferir
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/ci-equivalente.ts
+
   lint-typecheck:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: equivalente
+    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -48,7 +90,8 @@ jobs:
       - run: npm run fence:migrations
 
   unit:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: equivalente
+    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -58,11 +101,23 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:unit
+      # Os testes de tests/quarentena.ts desta pasta, sozinhos: a queda aparece no log e na anotação, mas não reprova
+      # o job (o passo obrigatório acima os pulou). Sem nada em quarentena aqui, o passo só avisa.
+      - name: Quarentena (não bloqueia)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          NOD_QUARENTENA: so
+        run: |
+          ARQUIVOS=$(node scripts/ci/quarentena.ts tests/unit)
+          if [ -z "$ARQUIVOS" ]; then echo "nada em quarentena aqui"; exit 0; fi
+          npx vitest run --project unit $ARQUIVOS
 
   # NOD-485 (ADR-161): gitleaks pinado por sha256 em todo PR e push (o repo é público: segredo que entra aqui vaza). A
   # varredura dos nomes internos fica fora deste repo (a lista é ela mesma interna) e roda agendada sobre a main e os PRs.
   gitleaks:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: equivalente
+    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -78,7 +133,8 @@ jobs:
           "$RUNNER_TEMP/gitleaks" dir . --config scripts/ci/gitleaks.toml --redact --no-banner --exit-code 1
 
   integracao:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: equivalente
+    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -109,12 +165,24 @@ jobs:
       # na main, o commit de antes). O checkout raso traz só o HEAD: busca o pai.
       - run: git fetch --no-tags --depth=2 origin "$(git rev-parse HEAD)"
       - run: npm run test:conformidade
+      # Os testes de tests/quarentena.ts desta pasta, sozinhos: a queda aparece no log e na anotação, mas não reprova
+      # o job (o passo obrigatório acima os pulou). Sem nada em quarentena aqui, o passo só avisa.
+      - name: Quarentena (não bloqueia)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          NOD_QUARENTENA: so
+        run: |
+          ARQUIVOS=$(node scripts/ci/quarentena.ts tests/integration)
+          if [ -z "$ARQUIVOS" ]; then echo "nada em quarentena aqui"; exit 0; fi
+          npx vitest run --project integration $ARQUIVOS
 
   # A concorrência roda em série (singleFork no vitest.config.ts), então a fatia é por arquivo (scripts/ci/fatia-concorrencia.ts):
   # duas metades em dois runners. Os arquivos que precisam do Chromium ficam no job `navegador`.
   concorrencia:
     name: e2e ${{ matrix.fatia }}/2
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: equivalente
+    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -152,6 +220,17 @@ jobs:
           # Critério 7 do NOD-398: a meta é o fuzz do PR (N=20) em menos de 90 s, e o tempo de cada rodada vai ao resumo do job.
           # O teto que reprova tem folga para a fila da VM compartilhada (revisão 7). Só aqui: o desktop-release roda sem teto.
           FUZZ_TETO_S: "150"
+      # Os testes de tests/quarentena.ts desta pasta, sozinhos: a queda aparece no log e na anotação, mas não reprova
+      # o job (o passo obrigatório acima os pulou). Sem nada em quarentena aqui, o passo só avisa.
+      - name: Quarentena (não bloqueia)
+        if: ${{ !cancelled() && matrix.fatia == 1 }}
+        continue-on-error: true
+        env:
+          NOD_QUARENTENA: so
+        run: |
+          ARQUIVOS=$(node scripts/ci/quarentena.ts tests/concurrency sem-navegador)
+          if [ -z "$ARQUIVOS" ]; then echo "nada em quarentena aqui"; exit 0; fi
+          npx vitest run --project concurrency $ARQUIVOS
 
   # Os testes com Chromium de verdade (os `*-chrome`, a tela.capturar e o bot de QA da NOD-398): precisam da web
   # montada (dist/web) e do binário; medidos em 2026-11-04 somavam ~5 min. Em 2026-11-17 o job inteiro levava 8,5 min
@@ -159,7 +238,8 @@ jobs:
   # por arquivo, então a do quadro-rolagem-chrome (~3 min sozinho) é o piso.
   navegador-fatia:
     name: navegador ${{ matrix.fatia }}/2
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: equivalente
+    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -230,6 +310,17 @@ jobs:
           QA_RELATORIO_DIR: ${{ github.workspace }}/qa-relatorio
           # Só neste job (que montou a web e o Chromium) a falta deles reprova; no desktop-release o check pula a captura.
           NOD_QA_EXIGE_CHROME: "1"
+      # Os testes de tests/quarentena.ts desta pasta, sozinhos: a queda aparece no log e na anotação, mas não reprova
+      # o job (o passo obrigatório acima os pulou). Sem nada em quarentena aqui, o passo só avisa.
+      - name: Quarentena (não bloqueia)
+        if: ${{ !cancelled() && matrix.fatia == 1 }}
+        continue-on-error: true
+        env:
+          NOD_QUARENTENA: so
+        run: |
+          ARQUIVOS=$(node scripts/ci/quarentena.ts tests/concurrency navegador)
+          if [ -z "$ARQUIVOS" ]; then echo "nada em quarentena aqui"; exit 0; fi
+          npx vitest run --project concurrency $ARQUIVOS
       # O relatório do bot de QA (qa-relatorio.md + o print da tela final em 390 e 1440), também quando o QA falha. Sem
       # arquivo é aviso, não um 2º passo vermelho: o teste do QA já reprova o job quando não grava o relatório.
       # Revisão 13: cota de artefatos do repositório cheia derrubava o job com todos os testes verdes; o relatório é
@@ -250,8 +341,8 @@ jobs:
   # O check `navegador` é obrigatório na proteção da main. Este job mantém esse nome e só passa se as duas fatias
   # passaram: a proteção não muda, e uma fatia vermelha, cancelada ou pulada no meio reprova o check.
   navegador:
-    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    needs: navegador-fatia
+    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    needs: [equivalente, navegador-fatia]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -267,7 +358,8 @@ jobs:
   # num macOS hospedado (minutos 10× o Linux, por isso atrás do filtro), só quando o diff toca o app do desktop ou os
   # contratos que o preload leva. Mesmo build e mesmo comando do release; sem assinatura, sem secret.
   desktop-filtro:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: equivalente
+    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     outputs:
       roda: ${{ steps.filtro.outputs.roda }}
@@ -288,7 +380,9 @@ jobs:
 
   desktop-smoke:
     needs: desktop-filtro
-    if: needs.desktop-filtro.outputs.roda == 'true'
+    # `!cancelled()` e o result do filtro: sem função de status o `if` ganha um success() implícito que olha a cadeia
+    # inteira, e o `equivalente` pulado (todo PR, o manual e o noturno) pulava este job mesmo com roda=true.
+    if: ${{ !cancelled() && needs.desktop-filtro.result == 'success' && needs.desktop-filtro.outputs.roda == 'true' }}
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -327,7 +421,8 @@ jobs:
   # cobra minutos, então só roda quando o diff toca o que roda no motor. O filtro fica aqui dentro (num job barato no
   # runner próprio) e não em on.paths: um job pulado conta como sucesso, e o ci da main continua liberando o deploy.
   windows-filtro:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: equivalente
+    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     outputs:
       roda: ${{ steps.filtro.outputs.roda }}
@@ -348,7 +443,9 @@ jobs:
 
   windows:
     needs: windows-filtro
-    if: needs.windows-filtro.outputs.roda == 'true'
+    # `!cancelled()` e o result do filtro: sem função de status o `if` ganha um success() implícito que olha a cadeia
+    # inteira, e o `equivalente` pulado (todo PR, o manual e o noturno) pulava este job mesmo com roda=true.
+    if: ${{ !cancelled() && needs.windows-filtro.result == 'success' && needs.windows-filtro.outputs.roda == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -366,6 +463,18 @@ jobs:
           ESPERADA=$(node -p "require('./package.json').version")
           if [ "$SAIDA" != "$ESPERADA" ]; then echo "::error::o versao do motor escreveu '$SAIDA' (esperado '$ESPERADA')"; exit 1; fi
       - run: npx vitest run --project windows
+      # Os testes de tests/quarentena.ts desta pasta, sozinhos: a queda aparece no log e na anotação, mas não reprova
+      # o job (o passo obrigatório acima os pulou). Sem nada em quarentena aqui, o passo só avisa.
+      - name: Quarentena (não bloqueia)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: bash
+        env:
+          NOD_QUARENTENA: so
+        run: |
+          ARQUIVOS=$(node scripts/ci/quarentena.ts tests/windows)
+          if [ -z "$ARQUIVOS" ]; then echo "nada em quarentena aqui"; exit 0; fi
+          npx vitest run --project windows $ARQUIVOS
       # Os unitários do caminho Windows que não supõem caminho POSIX também rodam no Windows de verdade (separador,
       # maiúsculas e PATHEXT reais). Os outros fingem a plataforma e ficam só no Linux.
       - run: npx vitest run --project unit tests/unit/motor/bundle-motor.test.ts tests/unit/executor/executor-windows.test.ts

@@ -21,7 +21,7 @@ estão em [`infra/gcp/`](../infra/gcp/) e a configuração não secreta em
 | Segredos | Secret Manager (`nod-*`) | Senhas do banco, segredo da sessão, chave do cofre (ADR-015, ADR-031) e o cliente OAuth |
 | Imagens | Artifact Registry `nod` | Cada deploy publica `nod:<sha do commit>` |
 | Rede | VPC `nod-vpc`; 80/443 abertas; SSH só pelo IAP | A VM não aceita SSH da internet |
-| Deploy | `.github/workflows/deploy.yml` | Depois do `ci` verde num push ao `main`; autenticação por Workload Identity Federation |
+| Deploy | `.github/workflows/deploy.yml` | Depois do `ci` verde num push ao `main` (que dispensa a suíte quando o PR mesclado passou com a mesma árvore, docs/ci.md); autenticação por Workload Identity Federation |
 
 Contas de serviço: `nod-vm` (lê segredos e imagens, escreve logs), `nod-deploy` (publica imagens e
 entra na VM pelo IAP) e `nod-ensaio` (clona o banco e apaga só as cópias `nod-pg-ensaio-*`, para o
@@ -435,6 +435,23 @@ sudo docker compose --env-file /opt/nod/imagens.env -f /opt/nod/compose.yml logs
 # Seed (só com o banco sem pessoas): cria o dono com o e-mail do login Google
 sudo bash -c 'cd /opt/nod && cor="$(cat estado/cor-ativa)" &&
   docker compose --env-file imagens.env run --rm --no-deps -T -e NOD_SEED_EMAIL=voce@exemplo.com "nod-$cor" node scripts/seed.ts'
+```
+
+### Flags remotas (ADR-170)
+
+As regras das flags remotas moram em `/opt/nod/estado/flags.json` (montado só-leitura nas duas cores em
+`/data/estado/flags.json`, apontado por `NOD_FLAGS_ARQUIVO`). O `deploy.sh` só cria a lista vazia `[]` na primeira vez
+e nunca reescreve o arquivo. O servidor relê o arquivo quando ele muda (no máximo a cada 5 s), então ligar uma flag para
+alguém **não pede deploy**: edite com tmp + mv. Um arquivo inválido não apaga nada: fica a última versão válida e um
+`flags_invalidas` no log.
+
+```bash
+# Ligar canal.slack só para uma pessoa (o id da tabela pessoas)
+gcloud compute ssh nod-vm --zone=southamerica-east1-b --tunnel-through-iap --project=nod-exemplos --command='
+  printf "%s\n" "[{\"flag\":\"canal.slack\",\"valor\":true,\"pessoas\":[\"<id-da-pessoa>\"]}]" |
+    sudo tee /opt/nod/estado/flags.json.novo >/dev/null &&
+  sudo chmod 0644 /opt/nod/estado/flags.json.novo && sudo mv /opt/nod/estado/flags.json.novo /opt/nod/estado/flags.json'
+# Conferir: GET /api/t/<tenant>/flags com a sessão da pessoa devolve {"flags":{"canal.slack":true,...}}
 ```
 
 ### Logs

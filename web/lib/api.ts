@@ -20,6 +20,7 @@ import { lerComputadorPessoa, type ComputadorPessoaDto, type OperacaoPessoa } fr
 import type { DisponibilidadeDitado } from "../../src/contracts/ditado.ts";
 import type { PreferenciaHarness } from "../../src/contracts/harness.ts";
 import type { Agente, FormaAgente, CorAgente, ModoAprovacao } from "../../src/contracts/agente.ts";
+import type { CABECALHO_ABERTURA } from "../../src/contracts/sessao-abertura.ts";
 import type { AmbienteBancoDto, ChaveEmitidaDto, ChaveMaquinaDto, FrotaDto, ModoSessaoDto, RespostaMutacao, RotinaDto, SuaVezDto } from "../../src/contracts/api.ts";
 import type { TokenMcpEmitidoDto, TokensMcpDto } from "../../src/contracts/mcp.ts";
 import type { Concessao } from "../../src/contracts/concessao.ts";
@@ -74,7 +75,7 @@ import type { WorkspaceDto } from "../../src/contracts/workspace.ts";
 import type { EstadoOnboarding, PedidoEtapaOnboarding } from "../../src/contracts/onboarding.ts";
 import type { Escopo } from "../../src/shared/types.ts";
 import type { ModoResposta } from "../../src/contracts/slack.ts";
-import type { CanalDoWorkspace, ConfigSlackDto, LiberacaoSlack, MudancaAcessoSlack, RespostaLevarSlack, VistaSlackDto } from "./slack.ts";
+import type { CanalDoWorkspace, ConfigSlackDto, LiberacaoSlack, LoopbackDoSlack, MudancaAcessoSlack, RespostaLevarSlack, VistaSlackDto } from "./slack.ts";
 import { corpoDoEnvio } from "./envio-idempotente.ts";
 import { podeRepetir, tentarDeNovo } from "./tentar-de-novo.ts";
 import { ErroApi, ehAbort, erroDaResposta, falhaDeTransporte, rotaDe } from "./erro-api.ts";
@@ -164,8 +165,8 @@ async function pedir<T>(metodo: string, url: string, corpo?: unknown, opcoesPedi
  */
 export const PRAZO_GET_MS = 10_000;
 
-function pedirDeNovoSeCair<T>(metodo: string, url: string, corpo?: unknown, chave?: string): Promise<T> {
-  const comPrazo = () => pedir<T>(metodo, url, corpo, metodo === "GET" && typeof AbortSignal.timeout === "function" ? { signal: AbortSignal.timeout(PRAZO_GET_MS) } : {});
+function pedirDeNovoSeCair<T>(metodo: string, url: string, corpo?: unknown, chave?: string, cabecalhos?: Record<string, string>): Promise<T> {
+  const comPrazo = () => pedir<T>(metodo, url, corpo, { ...(metodo === "GET" && typeof AbortSignal.timeout === "function" ? { signal: AbortSignal.timeout(PRAZO_GET_MS) } : {}), ...(cabecalhos ? { cabecalhos } : {}) });
   if (!podeRepetir(metodo, chave)) return comPrazo();
   return tentarDeNovo(comPrazo);
 }
@@ -251,6 +252,9 @@ export function criarApi(escopo: Escopo) {
   const post = <T>(caminho: string, corpo?: unknown) => pedir<T>("POST", url(caminho), corpo ?? {});
   const patch = <T>(caminho: string, corpo: unknown) => pedir<T>("PATCH", url(caminho), corpo);
   const del = <T>(caminho: string) => pedir<T>("DELETE", url(caminho));
+  const postSlack = async (caminho: string, app: LoopbackDoSlack | undefined) => app
+    ? pedir<RespostaLevarSlack>("POST", url(caminho), { app: { porta: app.porta, estado: app.estado } }, { cabecalhos: { "x-nod-app-desafio": app.desafio } })
+    : post<RespostaLevarSlack>(caminho);
   return {
     escopo,
     /** ADA-14: escolhe o quadro que as rotas do bot usam (null volta ao padrão). */
@@ -654,8 +658,10 @@ export function criarApi(escopo: Escopo) {
     guardarConfiguracaoSlack: (refreshToken: string) => post<RespostaMutacao>("slack/configuracao", { refreshToken }),
     slackDoBot: (agenteId: string) => get<VistaSlackDto>(`slack/bots/${encodeURIComponent(agenteId)}`),
     /** `ids.url`: o consentimento do Slack (abre em outra aba). 409 slack_sem_config: falta o token de configuração. */
-    levarAoSlack: (agenteId: string) => post<RespostaLevarSlack>(`slack/bots/${encodeURIComponent(agenteId)}/levar`),
-    pedirAoAdminDoSlack: (agenteId: string) => post<RespostaLevarSlack>(`slack/bots/${encodeURIComponent(agenteId)}/pedido-admin`),
+    // ADA-338: pelo app, o link do Slack volta ao loopback do processo principal (porta, estado e o desafio do segredo de troca).
+    levarAoSlack: (agenteId: string, app?: LoopbackDoSlack) => postSlack(`slack/bots/${encodeURIComponent(agenteId)}/levar`, app),
+    pedirAoAdminDoSlack: (agenteId: string, app?: LoopbackDoSlack) => postSlack(`slack/bots/${encodeURIComponent(agenteId)}/pedido-admin`, app),
+    atualizarNoSlack: (agenteId: string, app?: LoopbackDoSlack) => postSlack(`slack/bots/${encodeURIComponent(agenteId)}/atualizar`, app),
     canaisDoSlack: (agenteId: string) => get<{ canais: CanalDoWorkspace[] }>(`slack/bots/${encodeURIComponent(agenteId)}/canais`),
     mudarAcessoSlack: (agenteId: string, mudanca: MudancaAcessoSlack) => patch<RespostaMutacao>(`slack/bots/${encodeURIComponent(agenteId)}/acesso`, mudanca),
     mudarModoSlack: (agenteId: string, modo: ModoResposta) => patch<RespostaMutacao>(`slack/bots/${encodeURIComponent(agenteId)}/modo`, { modo }),
@@ -837,8 +843,17 @@ export function criarApi(escopo: Escopo) {
  * desenha: `google` é um link de navegação para /api/sessao/google (o servidor redireciona); `entrar`
  * só existe no login de desenvolvimento (NOD_LOGIN=stub, 127.0.0.1).
  */
+/** NOD-511: o cabeçalho da leitura da abertura; o tipo amarra o texto ao do contrato (a web só importa tipos de lá). */
+const ABERTURA: typeof CABECALHO_ABERTURA = "x-nod-abertura";
+
 export const sessao = {
   atual: () => pedirDeNovoSeCair<Escopo>("GET", "/api/sessao"),
+  /**
+   * NOD-511: a leitura da ABERTURA do app (o boot), a única que renova o prazo do cookie (ADR-094, emenda de 2026-12-02).
+   * A sonda da rede e a conferência do canal usam `atual`: estão em voo a qualquer hora, e a resposta atrasada com o
+   * cookie renovado desfaria o cookie que um login acabou de pôr.
+   */
+  abertura: () => pedirDeNovoSeCair<Escopo>("GET", "/api/sessao", undefined, undefined, { [ABERTURA]: "1" }),
   modo: () => pedirDeNovoSeCair<ModoSessaoDto>("GET", "/api/sessao/modo"),
   entrar: (pessoaId: string) => pedir<Escopo>("POST", "/api/sessao/entrar", { pessoaId }),
   urlGoogle: "/api/sessao/google",

@@ -24,13 +24,23 @@ export function pontoDoAviso(tom: TomDoAviso): string {
   return palavra ? `<span class="aviso-estado-ponto"><span class="sr-only">${palavra}: </span></span>` : "";
 }
 
+export type ArgsDoAviso = { tom: TomDoAviso; titulo?: string; texto: string; acao?: string; extra?: string; papel?: "alert" | "status"; classe?: string };
+
+/**
+ * @deprecated Design system antigo (o tom `erro` sobrepõe o avisoErro e ainda pinta o botão cheio). Use avisoErro
+ * (web/lib/card-proposta.ts) ou AvisoDeErro (React). Os tons alerta, ok e info seguem atuais. Confirmado pelo Marlon
+ * em 02/12/2026; os usos de antes estão em AVISO_DE_ESTADO_ERRO (eslint/componentes-legados.mjs) e o teste
+ * componentes-legados.test.ts barra uso novo. Ver docs/design-system/componentes.md.
+ */
+export function avisoDeEstado(a: ArgsDoAviso & { tom: "erro" }): string;
 /**
  * `titulo` e `texto` chegam como texto puro e são escapados aqui; `acao` e `extra` já são HTML pronto (um botao()
  * de render.ts e, por exemplo, um <details> com o texto técnico). `acao` vai na linha de botões (`.aviso-estado-acoes`);
  * quem já manda a linha montada não ganha outra. `papel` só vai quando o aviso nasce agora: um aviso antigo da conversa
  * não deve ser anunciado de novo a cada render.
  */
-export function avisoDeEstado(a: { tom: TomDoAviso; titulo?: string; texto: string; acao?: string; extra?: string; papel?: "alert" | "status"; classe?: string }): string {
+export function avisoDeEstado(a: ArgsDoAviso): string;
+export function avisoDeEstado(a: ArgsDoAviso): string {
   const papel = a.papel ? ` role="${a.papel}"` : "";
   const cabeca = a.titulo
     ? `<div class="aviso-estado-cab">${pontoDoAviso(a.tom)}<b class="aviso-estado-tit">${esc(a.titulo)}</b></div><p class="aviso-estado-txt">${esc(a.texto)}</p>`

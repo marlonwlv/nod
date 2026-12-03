@@ -1,5 +1,6 @@
 import type { AppSlack, CanalSlack, ModoResposta, OndeFala, PessoaSlack, QuemFala } from "../../src/contracts/slack.ts";
 import type { RespostaMutacao } from "../../src/contracts/api.ts";
+import type { PonteSlackNoApp, ResultadoSlackNoApp } from "../../src/contracts/desktop-conta-app.ts";
 import { ErroApi } from "./erro-api.ts";
 
 /**
@@ -30,11 +31,15 @@ export type VistaSlackDto = {
   ligado: boolean;
   /** O app ficou em `criando` (o levar morreu no meio): a seção oferece tentar de novo. */
   criandoPreso?: boolean;
+  /** ADA-338: o app conectado é de antes do agente de IA: a seção mostra o convite "Atualizar no Slack" (nada trava). */
+  precisaAtualizar?: boolean;
 };
 /** GET slack/bots/:id/canais: os canais do workspace que o bot enxerga. */
 export type CanalDoWorkspace = { id: string; nome: string; privado: boolean };
 /** POST levar / pedido-admin: `url` é o consentimento do Slack (abre em outra aba). */
 export type RespostaLevarSlack = { ok: true; ids: { slackAppId: string; estado: string; url?: string } };
+/** ADA-338: pelo app do Mac/Windows, o loopback que o processo principal abriu e o desafio da prova deste pedido. */
+export type LoopbackDoSlack = { porta: number; estado: string; desafio: string };
 export type MudancaAcessoSlack = { quemFala?: QuemFala; ondeFala?: OndeFala; canais?: CanalSlack[]; pessoas?: { slackUserId: string; nome: string }[] };
 export type LiberacaoSlack = { para: "time" } | { para: "pessoa"; slackUserId: string; nome: string };
 
@@ -43,8 +48,10 @@ export type ApiSlack = {
   slackConfiguracao(): Promise<ConfigSlackDto>;
   guardarConfiguracaoSlack(refreshToken: string): Promise<RespostaMutacao>;
   slackDoBot(agenteId: string): Promise<VistaSlackDto>;
-  levarAoSlack(agenteId: string): Promise<RespostaLevarSlack>;
-  pedirAoAdminDoSlack(agenteId: string): Promise<RespostaLevarSlack>;
+  levarAoSlack(agenteId: string, app?: LoopbackDoSlack): Promise<RespostaLevarSlack>;
+  pedirAoAdminDoSlack(agenteId: string, app?: LoopbackDoSlack): Promise<RespostaLevarSlack>;
+  /** ADA-338: "Atualizar no Slack" (manifesto com o agente de IA) devolve o link de reinstalação. */
+  atualizarNoSlack(agenteId: string, app?: LoopbackDoSlack): Promise<RespostaLevarSlack>;
   canaisDoSlack(agenteId: string): Promise<{ canais: CanalDoWorkspace[] }>;
   mudarAcessoSlack(agenteId: string, mudanca: MudancaAcessoSlack): Promise<RespostaMutacao>;
   mudarModoSlack(agenteId: string, modo: ModoResposta): Promise<RespostaMutacao>;
@@ -58,7 +65,7 @@ export type ApiSlack = {
  */
 export type JanelaSlack = { ir(url: string): void; fechar(): void };
 
-export type OcupadoSlack = "levar" | "token" | "admin" | "acesso" | "modo" | "liberar" | "canais" | "remover";
+export type OcupadoSlack = "levar" | "token" | "admin" | "atualizar" | "acesso" | "modo" | "liberar" | "canais" | "remover";
 
 /** O que a seção desenha de um bot. */
 export type TelaSlack = {
@@ -157,6 +164,16 @@ export function avisoDoRetorno(resultado: ResultadoRetornoSlack, nomeDoBot: stri
   return "O Slack recusou a instalação. Tente de novo.";
 }
 
+/**
+ * ADA-338: o aviso do Levar/Instalar/Atualizar pelo app. `sem_resposta` (a pessoa fechou a aba, clicou de novo ou o
+ * pedido ao admin ainda não saiu) não avisa nada: a seção relê e mostra o estado.
+ */
+export function avisoDoApp(resultado: ResultadoSlackNoApp, nomeDoBot: string | null): string | null {
+  if (resultado === "conectado" || resultado === "cancelado" || resultado === "recusado") return avisoDoRetorno(resultado, nomeDoBot);
+  if (resultado === "falhou") return "Não deu para concluir a instalação no Slack. Tente de novo.";
+  return null;
+}
+
 /** O porquê do token recusado, em palavras (o valor nunca entra aqui). */
 export function erroDoToken(valor: string): string | null {
   const v = valor.trim();
@@ -179,6 +196,11 @@ type Opcoes = {
   confirmar: (o: { titulo: string; corpo: string; confirmar: string }, fazer: () => Promise<void>) => void;
   /** O nome do bot (o aviso da volta, a confirmação). */
   nomeDoBot: (agenteId: string) => string | null;
+  /**
+   * ADA-338: no app do Mac/Windows, a ponte do Slack (loopback + troca com prova). Ausente (navegador ou app antigo):
+   * o consentimento abre na aba reservada e volta pelo cookie, como antes.
+   */
+  noApp?: () => PonteSlackNoApp | null;
   agora?: () => number;
 };
 
@@ -246,10 +268,66 @@ function criarControlador(o: Opcoes) {
     mudar(id, { link: url });
   }
 
+  /** No app, nem reserva a aba (o consentimento vai pelo navegador do sistema, pelo processo principal). */
+  const ponteDoApp = (): PonteSlackNoApp | null => o.noApp?.() ?? null;
+  const reservarJanela = (): JanelaSlack | null => (ponteDoApp() ? null : o.abrirJanela());
+
+  type Pedido = (app?: LoopbackDoSlack) => Promise<RespostaLevarSlack>;
+
+  /**
+   * ADA-338 (ADR-200 "OAuth no app"): pelo app, abre o loopback, pede o link com ele e entrega ao processo principal,
+   * que abre o Slack no navegador do sistema e troca o código com a prova. Devolve false sem a ponte (segue pela web).
+   */
+  async function consentirPeloApp(id: string, ocupado: OcupadoSlack, pedido: Pedido): Promise<boolean> {
+    const ponte = ponteDoApp();
+    if (!ponte) return false;
+    mudar(id, { ocupado, erro: null, link: null });
+    const loop = await ponte.abrir().catch(() => null);
+    if (!loop) { mudar(id, { ocupado: null }); o.avisar("Não deu para abrir o Slack pelo app. Tente de novo."); return true; }
+    let r: RespostaLevarSlack;
+    try {
+      r = await pedido(loop);
+    } catch (e) {
+      void ponte.cancelar();
+      tratarErro(id, e);
+      void reler(id);
+      return true;
+    }
+    mudar(id, { ocupado: null, pedirToken: false });
+    if (!r.ids.url) { void ponte.cancelar(); await reler(id); return true; }
+    void reler(id);
+    const { resultado } = await ponte.ir(r.ids.url).catch(() => ({ resultado: "falhou" as const }));
+    const aviso = avisoDoApp(resultado, o.nomeDoBot(id));
+    if (aviso) o.avisar(aviso);
+    await reler(id);
+    return true;
+  }
+
+  /**
+   * ADA-338 "Atualizar no Slack" (o convite do app de antes do agente de IA): soma o agente ao manifesto e abre a
+   * reinstalação, pelo app ou na aba reservada. `janela` já reservada no clique. Até reinstalar, nada muda no bot.
+   */
+  async function atualizarCom(id: string, janela: JanelaSlack | null): Promise<void> {
+    const api = o.api();
+    if (!api) { janela?.fechar(); return; }
+    if (await consentirPeloApp(id, "atualizar", (app) => api.atualizarNoSlack(id, app))) { janela?.fechar(); return; }
+    mudar(id, { ocupado: "atualizar", erro: null });
+    try {
+      const r = await api.atualizarNoSlack(id);
+      mudar(id, { ocupado: null });
+      seguirPara(id, janela, r.ids.url);
+      await reler(id);
+    } catch (e) {
+      janela?.fechar();
+      tratarErro(id, e);
+    }
+  }
+
   /** "Levar ao Slack", "Instalar no Slack", "Tentar de novo": o mesmo POST levar. `janela` já reservada no clique. */
   async function levarCom(id: string, janela: JanelaSlack | null): Promise<void> {
     const api = o.api();
     if (!api) { janela?.fechar(); return; }
+    if (await consentirPeloApp(id, "levar", (app) => api.levarAoSlack(id, app))) { janela?.fechar(); return; }
     mudar(id, { ocupado: "levar", erro: null });
     try {
       const r = await api.levarAoSlack(id);
@@ -292,7 +370,7 @@ function criarControlador(o: Opcoes) {
       if (t.ocupado) return Promise.resolve();
       // Sem token de configuração, nem tenta: abre o cartão de 3 passos (o levar sai depois do Guardar).
       if (config && !config.temConfiguracao) { mudar(id, { pedirToken: true, erroToken: null, erro: null }); return Promise.resolve(); }
-      return levarCom(id, o.abrirJanela());
+      return levarCom(id, reservarJanela());
     },
     /** O Guardar do cartão: guarda o token e, dando certo, leva de novo (a aba é reservada aqui, ainda no gesto). */
     async guardarToken(id: string, valor: string): Promise<boolean> {
@@ -300,7 +378,7 @@ function criarControlador(o: Opcoes) {
       if (!api || tela(id).ocupado) return false;
       const invalido = erroDoToken(valor);
       if (invalido) { mudar(id, { erroToken: invalido }); return false; }
-      const janela = o.abrirJanela();
+      const janela = reservarJanela();
       mudar(id, { ocupado: "token", erroToken: null, erro: null });
       try {
         await api.guardarConfiguracaoSlack(valor.trim());
@@ -313,7 +391,9 @@ function criarControlador(o: Opcoes) {
       }
       if (config) config = { ...config, temConfiguracao: true };
       mudar(id, { ocupado: null, pedirToken: false });
-      await levarCom(id, janela);
+      // No app conectado, quem pediu o token foi o "Atualizar no Slack" (o levar não faz nada nele): retoma o Atualizar.
+      if (tela(id).vista?.app?.estado === "conectado") await atualizarCom(id, janela);
+      else await levarCom(id, janela);
       return true;
     },
     fecharToken(id: string): void {
@@ -323,6 +403,7 @@ function criarControlador(o: Opcoes) {
     async pedirAoAdmin(id: string): Promise<void> {
       const api = o.api();
       if (!api || tela(id).ocupado) return;
+      if (await consentirPeloApp(id, "admin", (app) => api.pedirAoAdminDoSlack(id, app))) return;
       const janela = o.abrirJanela();
       mudar(id, { ocupado: "admin", erro: null });
       try {
@@ -334,6 +415,14 @@ function criarControlador(o: Opcoes) {
         janela?.fechar();
         tratarErro(id, e);
       }
+    },
+    /**
+     * ADA-338 "Atualizar no Slack": o convite do app de antes do agente de IA. Soma o agente ao manifesto e abre a
+     * reinstalação (pelo app ou na aba reservada). Até a pessoa reinstalar, nada muda no que o bot já faz.
+     */
+    async atualizar(id: string): Promise<void> {
+      if (!o.api() || tela(id).ocupado) return;
+      return atualizarCom(id, reservarJanela());
     },
     async mudarAcesso(id: string, mudanca: MudancaAcessoSlack): Promise<void> {
       const api = o.api();

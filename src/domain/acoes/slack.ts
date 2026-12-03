@@ -10,6 +10,7 @@ const OAUTH = "termina no consentimento do Slack, no navegador da pessoa: o chat
 export const ACOES_SLACK = [
   { id: "slack.guardar_configuracao", titulo: "Guardar o token de configuração do Slack", risco: "pessoa_confirma", cartaoNoChat: false, chat: { estado: "nunca", motivo: SEGREDO } },
   { id: "slack.levar", titulo: "Levar o bot ao Slack", risco: "muda", cartaoNoChat: false, chat: { estado: "nunca", motivo: OAUTH } },
+  { id: "slack.atualizar_app", titulo: "Atualizar o app do bot no Slack para agente de IA", risco: "muda", cartaoNoChat: false, chat: { estado: "nunca", motivo: OAUTH } },
   { id: "slack.reenviar_pedido", titulo: "Reenviar o pedido de instalação ao admin do Slack", risco: "muda", cartaoNoChat: false, chat: { estado: "nunca", motivo: OAUTH } },
   { id: "slack.mudar_acesso", titulo: "Mudar quem fala com o bot no Slack e onde", risco: "muda", cartaoNoChat: false, chat: { estado: "falta", onda: "NOD-394" } },
   { id: "slack.mudar_modo", titulo: "Mudar quando o bot responde no Slack", risco: "muda", cartaoNoChat: false, chat: { estado: "falta", onda: "NOD-394" } },

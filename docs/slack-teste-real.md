@@ -36,8 +36,23 @@ Decisões: [ADR-200](adr/adr-200-bot-no-slack.md).
 | 12 | "Tirar do Slack" no nod | O app some de api.slack.com/apps e os segredos do bot saem do cofre |
 | 13 | Desligar `canal.slack` com o app conectado | Menções não abrem turno; telas do Slack somem |
 
+### Agente de IA e app do Mac/Windows (ADA-338)
+
+| # | Passo | Esperado |
+|---|-------|----------|
+| 14 | Slack › Agentes e ferramentas › Todos os agentes | O bot aparece com o nome e a descrição dele, como o Claude e o Cursor (pode depender do plano do workspace e de "Agents & AI Apps") |
+| 15 | Abrir o bot no painel lateral | O painel mostra os 3 prompts sugeridos |
+| 16 | Mandar uma mensagem pelo painel | "está pensando…" aparece e a resposta chega no próprio painel (a conversa aparece no painel do bot no nod) |
+| 17 | App de antes (instalado sem `assistant:write`) | DM, menção e thread seguem iguais; a seção Slack do bot mostra o convite "Atualizar no Slack" |
+| 18 | "Atualizar no Slack" | O Slack pede para aprovar as permissões novas; aprovado, o convite some e os passos 14–16 valem |
+| 19 | No app do **Mac**: "Levar ao Slack" e "Instalar no Slack" | O Slack abre no navegador do sistema; aprovado, a aba diz "Pronto" e o app mostra "<bot> está no Slack" |
+| 20 | No app do **Windows** (VM de QA): o mesmo do passo 19 | Igual ao Mac |
+| 21 | No app: "Pedi ao admin" e, aprovado, "Instalar no Slack" | Termina em "<bot> está no Slack" |
+| 22 | Abrir de novo, no navegador, o mesmo link de consentimento já usado | "O Slack recusou a instalação" (o state é de uso único) |
+
 ## O que ainda não está provado (fica para depois do teste real)
 
+- ADA-338: `assistant_thread_context_changed` é aceito e não muda nada (o canal em foco ainda não entra no turno).
 - Foto do bot: o manifesto não define ícone. Se não der para pôr a foto pelo `apps.icon.set` com o
   token de configuração, ligar `FOTO_POR_MENSAGEM` (`src/domain/slack/manifesto.ts`), que adiciona
   `chat:write.customize` e manda `icon_url` em cada mensagem.

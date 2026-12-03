@@ -262,8 +262,8 @@ body.ocupado { cursor: progress; }
 .msg-sistema { font-size: var(--fs-rotulo); color: var(--ink-3); line-height: 1.55; margin: 4px auto 12px; text-align: center; max-width: 620px; }
 /* definido em 2026-09-24: três ou mais linhas de sistema seguidas recolhidas; abertas, voltam ao normal. */
 .avisos-sistema { margin: 4px auto 12px; max-width: 620px; width: 100%; }
-.avisos-sistema > summary { cursor: pointer; font-size: var(--fs-rotulo); color: var(--ink-3); text-align: center; }
-.avisos-sistema > summary:hover { color: var(--ink-2); }
+/* A linha é a .ds-recolhivel centrada (web/ds.css); aqui só o rótulo de 12. */
+.ds-recolhivel.avisos-sistema > summary { font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); }
 .avisos-sistema[open] > summary { margin-bottom: 8px; }
 .msg-handoff, .msg-passe { font-size: var(--fs-corpo-2); color: var(--ink-2); margin: 4px 0 12px; }
 .msg-consentimento { font-size: var(--fs-corpo-2); border-left: 3px solid var(--line-strong); padding-left: 10px; margin: 4px 0 12px; }
@@ -376,7 +376,6 @@ body.ocupado { cursor: progress; }
 .decisoes-chat .dec-frase { overflow-wrap: anywhere; }
 .decisoes-chat .acoes { flex-wrap: wrap; }
 .msg-consentimento details { margin-top: 6px; overflow-wrap: anywhere; }
-.msg-consentimento summary { cursor: pointer; color: var(--ink-3); }
 .dec-vencido { border-left-color: var(--ink-3) !important; color: var(--ink-3); background: var(--surface-raised) !important; }
 .dec-reaberto { border-left-color: var(--warning) !important; }
 .dec-fora { border-left-color: var(--ink-3) !important; }
@@ -387,10 +386,14 @@ body.ocupado { cursor: progress; }
    "Limpar vencidos" fica na linha do resumo, mas fora do <summary> (o clique não abre/fecha a lista). */
 .dec-gemeas { font-variant-numeric: tabular-nums; }
 .dec-vencidos { position: relative; margin-top: 4px; }
-.dec-vencidos-lista > summary { cursor: pointer; font-size: var(--fs-corpo-2); color: var(--ink-3); width: fit-content; padding: 4px 0; }
-.dec-vencidos-lista > summary:hover { color: var(--ink-2); }
+/* A linha é a .ds-recolhivel (web/ds.css, 2026-12-02): rótulo de 13 em ink-3 e o chevron do DS; sem o ▸ nativo. */
 .dec-vencidos-lista[open] > summary { margin-bottom: 8px; }
 .dec-vencidos > .dec-limpar { position: absolute; top: 0; right: 0; }
+/* Gil (2026-12-02): o "Limpar vencidos (N)" é ghost — texto ink-3 de 13, sem borda nem fundo — e só aparece com a lista
+   aberta; continua fora do <summary>. */
+.dec-vencidos > .bt.dec-limpar { border-color: transparent; background: none; box-shadow: none; color: var(--ink-3); font-size: var(--fs-corpo-2); }
+.dec-vencidos > .bt.dec-limpar:hover { color: var(--ink-2); background: var(--hover); }
+.dec-vencidos:not(:has(> details[open])) > .dec-limpar { display: none; }
 /* Aprovação em duas densidades: o que vai acontecer em português, o nome técnico atrás do
    disclosure. Item sensível sai do modo enxuto — ver renderAprovacao em web/telas/sua-vez.ts. */
 .ap-lista { list-style: none; padding: 0; margin: 8px 0 0; }

@@ -70,7 +70,8 @@ descrever("tela Tarefas: foco ao fechar a tarefa (Chrome real)", () => {
     await avaliar(cdp, `document.querySelector('[data-tela="trabalhos"]').click()`);
     expect(await esperarAte(`!!document.querySelector(".tela-tarefas .tf-chip")`)).toBe(true);
     await avaliar(cdp, `[...document.querySelectorAll(".tela-tarefas .tf-chip")].find((b) => b.textContent.trim().startsWith("Todas"))?.click()`);
-    await avaliar(cdp, `[...document.querySelectorAll(".tela-tarefas .tf-vista-op")].find((b) => b.textContent.trim() === "Por estado")?.click()`);
+    // XUM (02/12/2026): a tela já abre Por estado (o switch Por bot desligado).
+    expect(await esperarAte(`document.querySelector(".tela-tarefas")?.dataset.vista === "por-estado"`)).toBe(true);
     expect(await esperarAte(`!!document.querySelector(".tela-tarefas .tf-tarefa")`)).toBe(true);
     const id = await avaliar<string>(cdp, `document.querySelector(".tela-tarefas .tf-tarefa").getAttribute("data-id")`);
 

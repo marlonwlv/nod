@@ -38,7 +38,9 @@ Escreva o teste junto do código. São quatro modos:
 | `tests/conformidade` | Regras lidas do catálogo do Postgres (RLS, gatilhos, papéis) |
 | `tests/concurrency` | Duas conexões e commit de verdade, com limpeza própria por id |
 
-Enquanto trabalha, rode só o que mexeu (`npx vitest run caminho/do/teste`) e o `npm run typecheck`. Antes de pedir revisão, rode o `npm run check` uma vez.
+Na sua máquina, rode só os testes do que mudou (`npx vitest run caminho/do/teste`) e o `npm run typecheck`. A suíte
+completa roda na CI, uma vez, quando o PR sai do rascunho para ser lançado. O fluxo, a dispensa da CI repetida na `main` e
+a quarentena de testes instáveis estão em [docs/ci.md](docs/ci.md).
 
 ## Pull requests
 
@@ -54,7 +56,8 @@ Enquanto trabalha, rode só o que mexeu (`npx vitest run caminho/do/teste`) e o 
 
 Usamos *squash merge*: o título do PR vira a mensagem do commit na `main`. Este repositório é a fonte do código e da
 operação do nod: depois do merge, a `main` com a CI verde vai para produção pelo `deploy.yml`, que só roda na `main`
-deste repositório, num environment protegido, e nunca em PR.
+deste repositório, num environment protegido, e nunca em PR. Se o PR estava em dia com a `main` no merge, a CI verde
+dele vale para a `main` e a suíte não roda de novo ([docs/ci.md](docs/ci.md)).
 
 ## Certificado de origem (DCO)
 

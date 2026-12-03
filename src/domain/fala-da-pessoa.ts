@@ -4,7 +4,16 @@
  * entrou nele) e escolhe a que autoriza o passo numa tarefa: posterior à pergunta do card e citando a tarefa.
  */
 
-export type Fala = { id: string; conversaId: string; texto: string; criadoEm: number };
+import type { AlvoPeloContexto } from "./contexto-da-conversa.ts";
+
+/**
+ * XUM-24: `respondeA` = a mensagem que a fala citou (o "Responder" da barra), já filtrada pelo servidor (desta conversa,
+ * da pessoa ou deste bot num turno dela sem nada de fora). As tarefas dela são o alvo da fala que não cita o código.
+ */
+export type Fala = { id: string; conversaId: string; texto: string; criadoEm: number; respondeA?: { mensagemId: string; texto: string } | null };
+
+/** NOD-516: a fala do turno que autoriza pelo contexto: a mais recente (é ela que pede; as de antes já tiveram resposta). */
+export const falaMaisRecente = (falas: readonly Fala[]): Fala | null => falas.reduce<Fala | null>((m, f) => (!m || f.criadoEm >= m.criadoEm ? f : m), null);
 
 /** O que identifica a tarefa na fala: o código (ex.: ADA-2) e o item do Linear (ex.: NOD-12). */
 export type CitacoesDaTarefa = { codigo: string; linearId: string | null };
@@ -24,7 +33,9 @@ export const ERROS_FALA = {
   semFala: "pela_fala só vale no turno em que a pessoa falou com você, na conversa com ela",
   naoEDaPessoa: "a fala não é da pessoa nesta conversa (mensagem_id de outra conversa, de outro turno ou de outro autor)",
   anterior: "a fala da pessoa é anterior à pergunta do card: ela ainda não respondeu",
-  naoCita: (codigo: string) => `a fala da pessoa não diz qual tarefa: pergunte a ela citando o código (ex.: ${codigo})`,
+  // NOD-516: a fala que não cita a tarefa vale pelo contexto da conversa (contexto-da-conversa.ts); este erro só sai
+  // quando não há contexto (turno com conteúdo de fora além do próprio quadro). Nunca "peça citando o código".
+  naoCita: (codigo: string) => `a fala da pessoa não diz qual tarefa e este turno leu conteúdo de fora (página, e-mail, outra pessoa), então o contexto da conversa não vale: confirme com ela, numa pergunta com as opções (pedir_a_pessoa), se é ${codigo}`,
   ambigua: (codigo: string) => `mais de uma fala da pessoa cita ${codigo}: pergunte a ela qual vale, ou passe mensagem_id`,
   jaUsada: (codigo: string) => `a fala da pessoa já foi usada em ${codigo}: uma fala vale um passo por tarefa (para responder e seguir, use avancar no mesmo responder); para outro passo, pergunte a ela`,
 } as const;
@@ -38,21 +49,44 @@ export type EscolhaDaFala = { ok: true; fala: Fala } | { ok: false; erro: string
  * do PR #696). Sem isso, depois de a tarefa sair da espera (`perguntaEm` null), a mesma fala autorizaria passos
  * repetidos e contraditórios, no mesmo turno ou num turno re-enfileirado com a mesma mensagem de origem.
  */
-export function escolherFala(e: { falas: readonly Fala[]; citacoes: CitacoesDaTarefa; perguntaEm: number | null; mensagemId?: string | null; usadas?: ReadonlySet<string> }): EscolhaDaFala {
+export function escolherFala(e: { falas: readonly Fala[]; citacoes: CitacoesDaTarefa; perguntaEm: number | null; mensagemId?: string | null; usadas?: ReadonlySet<string>; peloContexto?: AlvoPeloContexto | null; pelaResposta?: ((f: Fala) => AlvoPeloContexto | null) | null }): EscolhaDaFala {
   if (e.falas.length === 0) return { ok: false, erro: ERROS_FALA.semFala };
   const depois = (f: Fala) => e.perguntaEm === null || f.criadoEm > e.perguntaEm;
   const cita = (f: Fala) => citaTarefa(f.texto, e.citacoes);
   const usada = (f: Fala) => e.usadas?.has(f.id) === true;
+  // NOD-516: nenhuma fala cita a tarefa, mas ela está no contexto da conversa ("cancela essa" logo depois de o bot citar
+  // a tarefa): vale a fala mais recente da pessoa no turno. Fora do contexto (ou ambígua), o erro traz as opções.
+  const semCitar = (candidatas: readonly Fala[]): EscolhaDaFala => {
+    // XUM-24: a fala que responde a uma mensagem aponta as tarefas dela, antes de "a última citada na conversa": "Aprovado"
+    // em resposta ao "Gravei o vídeo da XUM-16" é a XUM-16. Vale a resposta mais recente cuja mensagem cita tarefas.
+    if (e.pelaResposta) {
+      const porResposta = [...candidatas].sort((a, b) => b.criadoEm - a.criadoEm).map((f) => ({ f, r: e.pelaResposta!(f) })).find((x) => x.r !== null);
+      if (porResposta) {
+        if (!porResposta.r!.ok) return { ok: false, erro: porResposta.r!.erro };
+        const f = porResposta.f;
+        if (!depois(f)) return { ok: false, erro: ERROS_FALA.anterior };
+        if (usada(f)) return { ok: false, erro: ERROS_FALA.jaUsada(e.citacoes.codigo) };
+        return { ok: true, fala: f };
+      }
+    }
+    if (!e.peloContexto) return { ok: false, erro: ERROS_FALA.naoCita(e.citacoes.codigo) };
+    if (!e.peloContexto.ok) return { ok: false, erro: e.peloContexto.erro };
+    const f = falaMaisRecente(candidatas);
+    if (!f) return { ok: false, erro: ERROS_FALA.semFala };
+    if (!depois(f)) return { ok: false, erro: ERROS_FALA.anterior };
+    if (usada(f)) return { ok: false, erro: ERROS_FALA.jaUsada(e.citacoes.codigo) };
+    return { ok: true, fala: f };
+  };
   if (e.mensagemId) {
     const f = e.falas.find((x) => x.id === e.mensagemId);
     if (!f) return { ok: false, erro: ERROS_FALA.naoEDaPessoa };
-    if (!cita(f)) return { ok: false, erro: ERROS_FALA.naoCita(e.citacoes.codigo) };
+    if (!cita(f)) return semCitar([f]);
     if (!depois(f)) return { ok: false, erro: ERROS_FALA.anterior };
     if (usada(f)) return { ok: false, erro: ERROS_FALA.jaUsada(e.citacoes.codigo) };
     return { ok: true, fala: f };
   }
   const citam = e.falas.filter(cita);
-  if (citam.length === 0) return { ok: false, erro: ERROS_FALA.naoCita(e.citacoes.codigo) };
+  if (citam.length === 0) return semCitar(e.falas);
   const posteriores = citam.filter(depois);
   if (posteriores.length === 0) return { ok: false, erro: ERROS_FALA.anterior };
   const validas = posteriores.filter((f) => !usada(f));

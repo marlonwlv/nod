@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Escopo } from "../shared/types.ts";
 import { hashDoToken, type TokenCunhado } from "./token-gatilho.ts";
 
@@ -64,18 +64,37 @@ export function conferirAssinaturaSlack(
 /**
  * O `state` do OAuth de instalação: escopo + app + nonce + validade, assinado com o client secret DO PRÓPRIO APP
  * (HMAC-SHA256, no cofre da dona). Como o token de eventos, o escopo viaja alegado: o retorno do Slack é público, a rota
- * procura o client secret no escopo alegado e só então confere a assinatura. O nonce também vai num cookie do navegador
- * de quem começou: o retorno num navegador que não começou a instalação é recusado. Vale 10 min.
+ * procura o client secret no escopo alegado e só então confere a assinatura. Vale 10 min e uma vez só (ADA-338: o nonce
+ * fica no banco, 0192, e o retorno o consome).
+ *
+ * Quem começou a instalação prende o retorno de um de dois jeitos:
+ * - web: o nonce também vai num cookie do navegador; o retorno num navegador que não começou é recusado;
+ * - app (ADA-338, ADR-200 "OAuth no app"): o app do Mac/Windows abre o Slack no navegador do sistema, que não tem o
+ *   cookie. O state leva a porta e o estado do loopback do processo principal e o desafio (SHA-256) do segredo de troca
+ *   dele; o retorno não instala nada, só entrega um código de uso único ao loopback, e só a troca com a PROVA instala.
  */
 export const VALIDADE_ESTADO_MS = 10 * 60_000;
-export type EstadoOAuth = { escopo: Escopo; slackAppId: string; nonce: string; expira: number };
+export type LoopbackDoApp = { porta: number; estado: string; desafio: string };
+export type EstadoOAuth = { escopo: Escopo; slackAppId: string; nonce: string; expira: number; app?: LoopbackDoApp };
+
+const ESTADO_LOOPBACK = /^[A-Za-z0-9_-]{16,64}$/;
+const DESAFIO = /^[A-Za-z0-9_-]{43}$/;
+
+/** A porta e o estado que a página do app manda (o loopback do processo principal) e o desafio do cabeçalho. */
+export function loopbackValido(porta: unknown, estado: unknown, desafio: unknown): LoopbackDoApp | null {
+  if (typeof porta !== "number" || !Number.isInteger(porta) || porta < 1024 || porta > 65535) return null;
+  if (typeof estado !== "string" || !ESTADO_LOOPBACK.test(estado)) return null;
+  if (typeof desafio !== "string" || !DESAFIO.test(desafio)) return null;
+  return { porta, estado, desafio };
+}
 
 function assinaturaDoEstado(chave: string, corpo: string): string {
   return createHmac("sha256", chave).update(`nod-slack-oauth|${corpo}`).digest("base64url");
 }
 
 export function assinarEstadoOAuth(chave: string, e: EstadoOAuth): string {
-  const corpo = Buffer.from(JSON.stringify({ t: e.escopo.tenantId, p: e.escopo.pessoaId, a: e.slackAppId, n: e.nonce, x: e.expira }), "utf8").toString("base64url");
+  const l = e.app ? { l: { p: e.app.porta, e: e.app.estado, d: e.app.desafio } } : {};
+  const corpo = Buffer.from(JSON.stringify({ t: e.escopo.tenantId, p: e.escopo.pessoaId, a: e.slackAppId, n: e.nonce, x: e.expira, ...l }), "utf8").toString("base64url");
   return `${corpo}.${assinaturaDoEstado(chave, corpo)}`;
 }
 
@@ -85,24 +104,104 @@ export function estadoOAuthAlegado(estado: unknown): EstadoOAuth | null {
   const [corpo, sig, sobra] = estado.split(".");
   if (!corpo || !sig || sobra !== undefined) return null;
   try {
-    const o = JSON.parse(Buffer.from(corpo, "base64url").toString("utf8")) as { t?: unknown; p?: unknown; a?: unknown; n?: unknown; x?: unknown };
+    const o = JSON.parse(Buffer.from(corpo, "base64url").toString("utf8")) as { t?: unknown; p?: unknown; a?: unknown; n?: unknown; x?: unknown; l?: unknown };
     if (typeof o.t !== "string" || typeof o.p !== "string" || typeof o.a !== "string" || typeof o.n !== "string" || typeof o.x !== "number") return null;
     if (!UUID.test(o.t) || !UUID.test(o.p) || !UUID.test(o.a) || !/^[A-Za-z0-9_-]{16,64}$/.test(o.n)) return null;
-    return { escopo: { tenantId: o.t, pessoaId: o.p }, slackAppId: o.a, nonce: o.n, expira: o.x };
+    let app: LoopbackDoApp | undefined;
+    if (o.l !== undefined) {
+      const l = (o.l && typeof o.l === "object" ? o.l : {}) as { p?: unknown; e?: unknown; d?: unknown };
+      const v = loopbackValido(l.p, l.e, l.d);
+      if (!v) return null;
+      app = v;
+    }
+    return { escopo: { tenantId: o.t, pessoaId: o.p }, slackAppId: o.a, nonce: o.n, expira: o.x, ...(app ? { app } : {}) };
   } catch {
     return null;
   }
 }
 
-/** Confere a assinatura (tempo constante), a validade e o nonce do cookie. */
+/**
+ * Confere a assinatura (tempo constante) e a validade. No state da web, o nonce também tem de casar com o cookie; no do
+ * app, o cookie não existe (navegador do sistema) e quem prende é a prova na troca. O uso único é do banco (0192).
+ */
 export function conferirEstadoOAuth(chave: string, estado: string, nonceDoCookie: string | undefined, agoraMs: number): EstadoOAuth | null {
   const e = estadoOAuthAlegado(estado);
-  if (!e || e.expira < agoraMs || !nonceDoCookie) return null;
+  if (!e || e.expira < agoraMs) return null;
   const [corpo = "", sig = ""] = estado.split(".");
   const esperado = Buffer.from(assinaturaDoEstado(chave, corpo));
   const recebido = Buffer.from(sig);
   if (esperado.length !== recebido.length || !timingSafeEqual(esperado, recebido)) return null;
+  if (e.app) return e;
+  if (!nonceDoCookie) return null;
   const a = Buffer.from(e.nonce);
   const b = Buffer.from(nonceDoCookie);
   return a.length === b.length && timingSafeEqual(a, b) ? e : null;
+}
+
+/** O nonce como o banco o guarda (SHA-256): o nonce em si só existe no state e no cookie. */
+export function hashDoNonce(nonce: string): Buffer {
+  return createHash("sha256").update(`nod-slack-nonce|${nonce}`, "utf8").digest();
+}
+
+/**
+ * ADA-338: o código que o retorno entrega ao loopback do app (60 s, uso único). Como o token de eventos, alega o escopo
+ * (a troca é pública e as tabelas têm RLS FORCE); o banco guarda só o SHA-256.
+ *
+ *   codigo = "sa_" base64url(JSON{t, p}) "." base64url(randomBytes(32))
+ */
+export const VALIDADE_CODIGO_APP_MS = 60_000;
+const PREFIXO_CODIGO = "sa_";
+
+export function cunharCodigoDoApp(escopo: Escopo): { codigo: string; hash: Buffer } {
+  const alegado = Buffer.from(JSON.stringify({ t: escopo.tenantId, p: escopo.pessoaId }), "utf8").toString("base64url");
+  const codigo = `${PREFIXO_CODIGO}${alegado}.${randomBytes(32).toString("base64url")}`;
+  return { codigo, hash: hashDoToken(codigo) };
+}
+
+export function codigoDoAppAlegado(codigo: unknown): Escopo | null {
+  if (typeof codigo !== "string" || codigo.length > 300 || !codigo.startsWith(PREFIXO_CODIGO)) return null;
+  const [alegado, segredo, sobra] = codigo.slice(PREFIXO_CODIGO.length).split(".");
+  if (!alegado || !segredo || sobra !== undefined || !/^[A-Za-z0-9_-]{43}$/.test(segredo)) return null;
+  try {
+    const o = JSON.parse(Buffer.from(alegado, "base64url").toString("utf8")) as { t?: unknown; p?: unknown };
+    if (typeof o.t !== "string" || typeof o.p !== "string" || !UUID.test(o.t) || !UUID.test(o.p)) return null;
+    return { tenantId: o.t, pessoaId: o.p };
+  } catch {
+    return null;
+  }
+}
+
+/** A prova do processo principal confere com o desafio do state (SHA-256 em base64url), em tempo constante. */
+export function provaConfere(desafio: string, prova: unknown): boolean {
+  if (typeof prova !== "string" || !DESAFIO.test(prova)) return false;
+  const a = Buffer.from(desafio, "utf8");
+  const b = Buffer.from(createHash("sha256").update(prova).digest("base64url"), "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * ADA-338: o `code` do Slack espera a troca do app cifrado (AES-256-GCM) com uma chave derivada do client secret do
+ * app, que mora no cofre: a linha do banco sozinha não serve a ninguém. Formato: base64url(iv 12 | tag 16 | cifra).
+ */
+function chaveDoCode(clientSecret: string): Buffer {
+  return createHmac("sha256", clientSecret).update("nod-slack-code|v1").digest();
+}
+
+export function cifrarCodeOAuth(clientSecret: string, code: string): string {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", chaveDoCode(clientSecret), iv);
+  const cifra = Buffer.concat([c.update(code, "utf8"), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), cifra]).toString("base64url");
+}
+
+export function decifrarCodeOAuth(clientSecret: string, cifrado: string): string | null {
+  try {
+    const b = Buffer.from(cifrado, "base64url");
+    if (b.length < 29) return null;
+    const d = createDecipheriv("aes-256-gcm", chaveDoCode(clientSecret), b.subarray(0, 12));
+    d.setAuthTag(b.subarray(12, 28));
+    return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
 }

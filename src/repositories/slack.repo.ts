@@ -72,6 +72,13 @@ const paraThread = (l: LinhaThread): ThreadSlack => ({
 });
 
 const RETENCAO_EVENTOS_MS = 72 * 3_600_000;
+/** ADA-338: os states do OAuth vencem em 10 min; a linha fica 1 dia (para o log e o "já usado") e sai na poda. */
+const RETENCAO_ESTADOS_MS = 24 * 3_600_000;
+
+/** ADA-338 (0192): o state consumido no retorno do Slack. */
+export type EstadoOAuthConsumido = { id: string; modo: "web" | "app"; desafio: string | null };
+/** ADA-338: o código do loopback trocado pelo app (o `code` do Slack continua cifrado). */
+export type CodigoDoAppConsumido = { appId: string; desafio: string; codeCifrado: string };
 
 /**
  * ADR-200 (0189): o app do Slack de cada bot, os canais e as pessoas liberados, as threads que viraram conversa e o
@@ -254,6 +261,44 @@ export function slackRepo(conn: Conn, escopo: Escopo) {
         group by e.quem order by max(e.em) desc limit 20`;
       return rows.map((r) => ({ slackUserId: r.quem, em: r.em.getTime() }));
     },
+    /** ADA-338: o link de consentimento nasceu; o nonce do state só vale uma vez (ver `consumirEstadoOAuth`). */
+    async registrarEstadoOAuth(e: { appId: string; nonceHash: Buffer; modo: "web" | "app"; desafio: string | null; expiraEm: number }, agora: number): Promise<void> {
+      await conn`delete from slack_oauth_estados
+        where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and app_id = ${e.appId} and criado_em < ${data(agora - RETENCAO_ESTADOS_MS)}`;
+      await conn`insert into slack_oauth_estados (tenant_id, owner_id, app_id, nonce_hash, modo, desafio, expira_em, criado_em)
+        values (${escopo.tenantId}, ${escopo.pessoaId}, ${e.appId}, ${e.nonceHash}, ${e.modo}, ${e.desafio}, ${data(e.expiraEm)}, ${data(agora)})`;
+    },
+
+    /** Uso único: só o primeiro retorno com este nonce, dentro da validade, leva a linha. O segundo recebe null. */
+    async consumirEstadoOAuth(appId: string, nonceHash: Buffer, agora: number): Promise<EstadoOAuthConsumido | null> {
+      const [l] = await conn<{ id: string; modo: "web" | "app"; desafio: string | null }[]>`update slack_oauth_estados set usado_em = ${data(agora)}
+        where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and app_id = ${appId} and nonce_hash = ${nonceHash}
+          and usado_em is null and expira_em > ${data(agora)}
+        returning id, modo, desafio`;
+      return l ?? null;
+    },
+
+    /** Modo app: o retorno guarda o `code` do Slack (cifrado) atrás de um código nosso de uso único para o loopback. */
+    async guardarCodigoDoApp(estadoId: string, e: { codigoHash: Buffer; codeCifrado: string; expiraEm: number }): Promise<void> {
+      await conn`update slack_oauth_estados set codigo_hash = ${e.codigoHash}, code_cifrado = ${e.codeCifrado}, codigo_expira_em = ${data(e.expiraEm)}
+        where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and id = ${estadoId} and modo = 'app' and codigo_hash is null`;
+    },
+
+    /**
+     * Uso único: a troca leva o `code` cifrado uma vez e apaga a cópia (a prova é conferida depois, por quem chamou:
+     * prova errada também queima o código, como na troca do Google).
+     */
+    async consumirCodigoDoApp(codigoHash: Buffer, agora: number): Promise<CodigoDoAppConsumido | null> {
+      const [l] = await conn<{ app_id: string; desafio: string; code_cifrado: string }[]>`update slack_oauth_estados s set trocado_em = ${data(agora)}, code_cifrado = null
+        from (select id, code_cifrado from slack_oauth_estados
+              where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and codigo_hash = ${codigoHash}
+                and modo = 'app' and trocado_em is null and codigo_expira_em > ${data(agora)} and code_cifrado is not null
+              for update) antes
+        where s.tenant_id = ${escopo.tenantId} and s.id = antes.id
+        returning s.app_id, s.desafio, antes.code_cifrado`;
+      return l ? { appId: l.app_id, desafio: l.desafio, codeCifrado: l.code_cifrado } : null;
+    },
+
     async podarEventos(appId: string, agora: number): Promise<number> {
       const r = await conn`delete from slack_eventos
         where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and app_id = ${appId} and em < ${data(agora - RETENCAO_EVENTOS_MS)}`;

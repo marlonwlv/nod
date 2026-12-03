@@ -19,7 +19,11 @@ export const FORMAS_DO_SELETOR: readonly FormaAgente[] = ["shape-circle", "shape
 export const CORES_DO_SELETOR: readonly CorAgente[] = ["c-black", "c-brown", "c-red", "c-orange", "c-amber", "c-green", "c-teal", "c-blue", "c-purple", "c-pink", "c-gray", "c-cream"];
 const comAtual = <T extends string>(lista: readonly T[], todas: readonly T[], atual: T): T[] => todas.filter((x) => lista.includes(x) || x === atual).sort((a, b) => (lista.indexOf(a) + 1 || 99) - (lista.indexOf(b) + 1 || 99));
 
-/** Os rádios de forma; `acao` é o data-act (onboarding) ou vazio (o modal escuta sozinho). */
+/**
+ * Os rádios de forma; `acao` é o data-act (onboarding) ou vazio (o modal escuta sozinho).
+ *
+ * @deprecated Design system antigo (seletor de forma e cor do Criar bot antigo (cb-formas/cb-cores), duplicado do seletor do diálogo). Use htmlFormasDoDialogo / htmlCoresDoDialogo (web/telas/criar-bot.ts, tela 09 do Paper). Import novo é erro de lint; ver docs/design-system/componentes.md.
+ */
 export function htmlSeletorForma(atual: FormaAgente, cor: CorAgente, acao = ""): string {
   const botoes = comAtual(FORMAS_DO_SELETOR, FORMAS_MASCOTE, atual).map((forma) => {
     const sel = forma === atual;
@@ -28,7 +32,11 @@ export function htmlSeletorForma(atual: FormaAgente, cor: CorAgente, acao = ""):
   return `<div class="cb-formas" role="radiogroup" aria-label="Forma">${botoes}</div>`;
 }
 
-/** Os rádios de cor (bolinhas). `semPreto`: o onboarding mostra as cores sem o preto. */
+/**
+ * Os rádios de cor (bolinhas). `semPreto`: o onboarding mostra as cores sem o preto.
+ *
+ * @deprecated Design system antigo (seletor de forma e cor do Criar bot antigo (cb-formas/cb-cores), duplicado do seletor do diálogo). Use htmlFormasDoDialogo / htmlCoresDoDialogo (web/telas/criar-bot.ts, tela 09 do Paper). Import novo é erro de lint; ver docs/design-system/componentes.md.
+ */
 export function htmlSeletorCor(atual: CorAgente, acao = "", semPreto = false): string {
   const botoes = comAtual(CORES_DO_SELETOR, CORES_MASCOTE, atual).filter((c) => !semPreto || c !== "c-black").map((cor) => {
     const sel = cor === atual;

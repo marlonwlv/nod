@@ -6,6 +6,8 @@ import { esc } from "../lib/render.ts";
  * "Conectar este Mac?" (ADR-069). Diálogo próprio, fora das regiões que o render refaz: a pessoa
  * confirma, o nod abre o pedido e o navegador leva o código ao app pelo 127.0.0.1. Agora não = o app
  * continua esperando até o prazo e a pessoa pode tentar de novo por ele.
+ *
+ * @deprecated Design system antigo (<dialog> nativo; fica só como a volta ?dialogos-react=0 (ADR-179 item 4)). Use abrirPareamentoNoReact (web/react/dialogos/parear-mac.tsx). Import novo é erro de lint; ver docs/design-system/componentes.md.
  */
 export function abrirPareamento(api: Api, pedido: PedidoPareamento, esquecer: () => void): void {
   const dialog = document.createElement("dialog");

@@ -9,6 +9,15 @@ export type PonteGoogleConta = {
   cancelar(): Promise<void>;
 };
 
+/** ADA-338 (ADR-200 "OAuth no app"): Levar/Instalar/Atualizar no Slack pelo app, com loopback e troca com prova. */
+export type ResultadoSlackNoApp = "conectado" | "cancelado" | "recusado" | "sem_resposta" | "falhou";
+export type PonteSlackNoApp = {
+  /** O loopback e o desafio (SHA-256) da prova nova deste pedido; a prova fica no processo principal. */
+  abrir(): Promise<{ porta: number; estado: string; desafio: string } | null>;
+  ir(url: string): Promise<{ resultado: ResultadoSlackNoApp }>;
+  cancelar(): Promise<void>;
+};
+
 /** Opcionais: o app instalado antes desta versão não tem, e a web confere. */
 export type PonteContaNoApp = {
   /**
@@ -17,6 +26,11 @@ export type PonteContaNoApp = {
    * Ausente: a página só oferece o código por e-mail no app.
    */
   googleConta?: PonteGoogleConta;
+  /**
+   * ADA-338: o consentimento do Slack abre no navegador do sistema, que não tem o cookie do app. Ausente (app antigo): a
+   * página segue pelo caminho da web, como antes desta versão.
+   */
+  slackNoApp?: PonteSlackNoApp;
   /** "Já vi a tela Este computador", guardado nesta máquina. */
   esteComputador?: { jaViu(): Promise<boolean>; marcar(): Promise<void> };
 };
