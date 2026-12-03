@@ -79,6 +79,8 @@ descrever("tarefa do quadro: as entregas do bot ficam no card (Chrome real, XUM-
     cdp?.fechar();
     if (dir) rmSync(dir, { recursive: true, force: true });
     if (!srv) return;
+    // A limpeza do e2e não conhece o quadro: sem tirá-lo antes, apagar o bot falha e a pessoa inteira fica no banco.
+    await srv.json("DELETE", `agentes/${agenteId}/quadro`).catch(() => {});
     await srv.fechar();
     await limparPessoaE2E(srv.db, srv.dbDono, srv.pessoa, { agentes, conversas }).catch(() => {});
   });
