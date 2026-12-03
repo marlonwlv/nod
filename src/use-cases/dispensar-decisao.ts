@@ -29,7 +29,8 @@ export function podeDispensar(d: Pick<Decisao, "estado" | "tipo">): boolean {
  * FASE 1 — quem clicou (dona ou decisora designada). × no card (definido em 2026-09-24): a conversa
  * da Nina acumulou cartões "falta um dado" vencidos de rotinas que rodaram sem Gmail, e o único botão
  * era "Reabrir" — a pessoa não tinha como tirar da tela o que já não importava. Dispensar fecha como
- * 'decidida' com desfecho 'dispensada', sem retomar turno. Se a decisão nasceu com uma proposta de
+ * 'decidida' com desfecho 'dispensada', sem texto da pessoa (a pergunta aberta acorda o turno que pediu com a frase
+ * fixa PEDIDO_FECHADO_PELA_PESSOA, XUM-43 / emenda da ADR-045 de 2026-12-03). Se a decisão nasceu com uma proposta de
  * mesmo id (acesso, mudança de rotina) e ela ainda está pendente, a proposta é recusada junto: senão
  * o card da proposta voltaria à conversa com botões que dariam estado_invalido. Quando quem dispensa
  * é a DONA (o caso comum), a fase 2 roda aqui mesmo, na mesma transação; senão a rota a roda como a
