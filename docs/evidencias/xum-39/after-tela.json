@@ -1,0 +1,1695 @@
+[
+  {
+    "n": 50,
+    "load": [
+      9.64,
+      8.02,
+      6.61
+    ],
+    "free": 14894411776,
+    "rows": [
+      {
+        "kind": "primeira",
+        "paintMs": 460,
+        "usableMs": 467.5,
+        "inputFrameMs": 5.700000286102295,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 3540.9000000953674,
+            "duration": 71
+          },
+          {
+            "start": 3678.5,
+            "duration": 224
+          }
+        ],
+        "gets": [
+          {
+            "ms": 154.2000002861023,
+            "ttfb": 151.30000019073486,
+            "bytes": 212701
+          }
+        ],
+        "heap": 34407218
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 164.10000038146973,
+        "usableMs": 173.5,
+        "inputFrameMs": 5.799999713897705,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 4718.5,
+            "duration": 108
+          }
+        ],
+        "gets": [
+          {
+            "ms": 123,
+            "ttfb": 118.30000019073486,
+            "bytes": 212701
+          }
+        ],
+        "heap": 20505781
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 520.9000000953674,
+        "usableMs": 525.5,
+        "inputFrameMs": 2.5999999046325684,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 1951.5,
+            "duration": 59
+          },
+          {
+            "start": 2176.199999809265,
+            "duration": 162
+          }
+        ],
+        "gets": [
+          {
+            "ms": 171.69999980926514,
+            "ttfb": 167.60000038146973,
+            "bytes": 212701
+          }
+        ],
+        "heap": 43817591
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 160.59999990463257,
+        "usableMs": 166.69999980926514,
+        "inputFrameMs": 3.8999996185302734,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 3183.5999999046326,
+            "duration": 103
+          }
+        ],
+        "gets": [
+          {
+            "ms": 184.19999980926514,
+            "ttfb": 180.30000019073486,
+            "bytes": 212701
+          }
+        ],
+        "heap": 48322031
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 433,
+        "usableMs": 439.30000019073486,
+        "inputFrameMs": 3.6000003814697266,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 1761.6000003814697,
+            "duration": 57
+          },
+          {
+            "start": 1958.7000002861023,
+            "duration": 111
+          }
+        ],
+        "gets": [
+          {
+            "ms": 120.40000009536743,
+            "ttfb": 113.30000019073486,
+            "bytes": 212701
+          }
+        ],
+        "heap": 51798485
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 133.59999990463257,
+        "usableMs": 139.59999990463257,
+        "inputFrameMs": 3.200000286102295,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 2866.9000000953674,
+            "duration": 83
+          }
+        ],
+        "gets": [
+          {
+            "ms": 109.7999997138977,
+            "ttfb": 104.59999990463257,
+            "bytes": 212701
+          }
+        ],
+        "heap": 56330534
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 404.5,
+        "usableMs": 408.5,
+        "inputFrameMs": 2.200000286102295,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 1771.7999997138977,
+            "duration": 55
+          },
+          {
+            "start": 1879.2999997138977,
+            "duration": 57
+          },
+          {
+            "start": 1973.5,
+            "duration": 128
+          }
+        ],
+        "gets": [
+          {
+            "ms": 149.10000038146973,
+            "ttfb": 145.59999990463257,
+            "bytes": 212701
+          }
+        ],
+        "heap": 54924503
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 142.90000009536743,
+        "usableMs": 149.80000019073486,
+        "inputFrameMs": 4.300000190734863,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 2859.4000000953674,
+            "duration": 94
+          }
+        ],
+        "gets": [
+          {
+            "ms": 91.7000002861023,
+            "ttfb": 88.40000009536743,
+            "bytes": 212701
+          }
+        ],
+        "heap": 42120420
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 444.7000002861023,
+        "usableMs": 452.2000002861023,
+        "inputFrameMs": 5.300000190734863,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 1536.9000000953674,
+            "duration": 68
+          },
+          {
+            "start": 1658.5,
+            "duration": 51
+          },
+          {
+            "start": 1718.5999999046326,
+            "duration": 124
+          }
+        ],
+        "gets": [
+          {
+            "ms": 115.80000019073486,
+            "ttfb": 111.40000009536743,
+            "bytes": 212701
+          }
+        ],
+        "heap": 56261999
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 163.40000009536743,
+        "usableMs": 170.10000038146973,
+        "inputFrameMs": 4.600000381469727,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 2666.199999809265,
+            "duration": 99
+          }
+        ],
+        "gets": [
+          {
+            "ms": 103.2999997138977,
+            "ttfb": 100,
+            "bytes": 212701
+          }
+        ],
+        "heap": 42934308
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 380.7999997138977,
+        "usableMs": 389.2999997138977,
+        "inputFrameMs": 6.099999904632568,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 1823.5,
+            "duration": 60
+          },
+          {
+            "start": 1923.4000000953674,
+            "duration": 98
+          }
+        ],
+        "gets": [
+          {
+            "ms": 115.09999990463257,
+            "ttfb": 110.90000009536743,
+            "bytes": 212701
+          }
+        ],
+        "heap": 50632789
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 134.7000002861023,
+        "usableMs": 141.10000038146973,
+        "inputFrameMs": 3.8000001907348633,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 2804.5,
+            "duration": 90
+          }
+        ],
+        "gets": [
+          {
+            "ms": 111.59999990463257,
+            "ttfb": 108.60000038146973,
+            "bytes": 212701
+          }
+        ],
+        "heap": 55262679
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 414.90000009536743,
+        "usableMs": 423,
+        "inputFrameMs": 6.300000190734863,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 1408.5,
+            "duration": 105
+          }
+        ],
+        "gets": [
+          {
+            "ms": 96.7000002861023,
+            "ttfb": 92.80000019073486,
+            "bytes": 212701
+          }
+        ],
+        "heap": 45884848
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 111.09999990463257,
+        "usableMs": 118.09999990463257,
+        "inputFrameMs": 4.599999904632568,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 2339.3999996185303,
+            "duration": 78
+          }
+        ],
+        "gets": [
+          {
+            "ms": 101.80000019073486,
+            "ttfb": 97.89999961853027,
+            "bytes": 212701
+          }
+        ],
+        "heap": 16372395
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 291.7000002861023,
+        "usableMs": 309.90000009536743,
+        "inputFrameMs": 15.599999904632568,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 1524.1999998092651,
+            "duration": 94
+          }
+        ],
+        "gets": [
+          {
+            "ms": 110.59999990463257,
+            "ttfb": 108.2999997138977,
+            "bytes": 212701
+          }
+        ],
+        "heap": 55634141
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 102.5,
+        "usableMs": 108.09999990463257,
+        "inputFrameMs": 3.0999999046325684,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 2428.9000000953674,
+            "duration": 67
+          }
+        ],
+        "gets": [
+          {
+            "ms": 118.09999990463257,
+            "ttfb": 115.39999961853027,
+            "bytes": 212701
+          }
+        ],
+        "heap": 42589794
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 226,
+        "usableMs": 247.09999990463257,
+        "inputFrameMs": 19,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 1294.5999999046326,
+            "duration": 69
+          }
+        ],
+        "gets": [
+          {
+            "ms": 97.30000019073486,
+            "ttfb": 93.69999980926514,
+            "bytes": 212701
+          }
+        ],
+        "heap": 48934137
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 224.7999997138977,
+        "usableMs": 269.19999980926514,
+        "inputFrameMs": 34.19999980926514,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 2158.0999999046326,
+            "duration": 159
+          }
+        ],
+        "gets": [
+          {
+            "ms": 219.59999990463257,
+            "ttfb": 212.7000002861023,
+            "bytes": 212701
+          }
+        ],
+        "heap": 53564310
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 432.59999990463257,
+        "usableMs": 438.5,
+        "inputFrameMs": 4.200000286102295,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 2259.699999809265,
+            "duration": 57
+          },
+          {
+            "start": 2317.699999809265,
+            "duration": 121
+          }
+        ],
+        "gets": [
+          {
+            "ms": 117.19999980926514,
+            "ttfb": 114.30000019073486,
+            "bytes": 212701
+          }
+        ],
+        "heap": 46969486
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 130.09999990463257,
+        "usableMs": 136.09999990463257,
+        "inputFrameMs": 4.099999904632568,
+        "cards": 38,
+        "longtasks": [
+          {
+            "start": 3239.199999809265,
+            "duration": 79
+          }
+        ],
+        "gets": [
+          {
+            "ms": 106.59999990463257,
+            "ttfb": 101.80000019073486,
+            "bytes": 212701
+          }
+        ],
+        "heap": 51622414
+      }
+    ]
+  },
+  {
+    "n": 500,
+    "load": [
+      7.31,
+      7.56,
+      6.56
+    ],
+    "free": 12593303552,
+    "rows": [
+      {
+        "kind": "primeira",
+        "paintMs": 2272.5999999046326,
+        "usableMs": 2289.9000000953674,
+        "inputFrameMs": 15.300000190734863,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 2222.5999999046326,
+            "duration": 61
+          },
+          {
+            "start": 2488.0999999046326,
+            "duration": 765
+          },
+          {
+            "start": 3253.3999996185303,
+            "duration": 957
+          },
+          {
+            "start": 4481.299999713898,
+            "duration": 893
+          }
+        ],
+        "gets": [
+          {
+            "ms": 256.19999980926514,
+            "ttfb": 239.2999997138977,
+            "bytes": 2117301
+          }
+        ],
+        "heap": 30477953
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 2256.800000190735,
+        "usableMs": 2347.9000000953674,
+        "inputFrameMs": 87.80000019073486,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 7566.39999961853,
+            "duration": 966
+          },
+          {
+            "start": 8778.799999713898,
+            "duration": 743
+          },
+          {
+            "start": 9549.199999809265,
+            "duration": 62
+          },
+          {
+            "start": 9612.199999809265,
+            "duration": 771
+          }
+        ],
+        "gets": [],
+        "heap": 39993832
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 2029.8000001907349,
+        "usableMs": 2044.5,
+        "inputFrameMs": 12.699999809265137,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 2759.699999809265,
+            "duration": 51
+          },
+          {
+            "start": 3019.5,
+            "duration": 606
+          },
+          {
+            "start": 3625.699999809265,
+            "duration": 872
+          },
+          {
+            "start": 4776.799999713898,
+            "duration": 680
+          }
+        ],
+        "gets": [
+          {
+            "ms": 258.5,
+            "ttfb": 249.39999961853027,
+            "bytes": 2117301
+          }
+        ],
+        "heap": 78066741
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 1276.5,
+        "usableMs": 1327.2999997138977,
+        "inputFrameMs": 49,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 7079.799999713898,
+            "duration": 747
+          },
+          {
+            "start": 8109,
+            "duration": 436
+          }
+        ],
+        "gets": [],
+        "heap": 92212015
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 1827.3000001907349,
+        "usableMs": 1839.5,
+        "inputFrameMs": 10.300000190734863,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 1864.5,
+            "duration": 513
+          },
+          {
+            "start": 2378.1000003814697,
+            "duration": 853
+          },
+          {
+            "start": 3450,
+            "duration": 618
+          }
+        ],
+        "gets": [
+          {
+            "ms": 216.39999961853027,
+            "ttfb": 210,
+            "bytes": 2117301
+          }
+        ],
+        "heap": 66575846
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 1092.8999996185303,
+        "usableMs": 1107.6999998092651,
+        "inputFrameMs": 13.400000095367432,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 5356.60000038147,
+            "duration": 214
+          },
+          {
+            "start": 5571.700000286102,
+            "duration": 669
+          },
+          {
+            "start": 6464,
+            "duration": 453
+          }
+        ],
+        "gets": [],
+        "heap": 60329590
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 1802.5,
+        "usableMs": 1813.8000001907349,
+        "inputFrameMs": 9.600000381469727,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 1770.7999997138977,
+            "duration": 514
+          },
+          {
+            "start": 2285.2999997138977,
+            "duration": 794
+          },
+          {
+            "start": 3336.5999999046326,
+            "duration": 588
+          }
+        ],
+        "gets": [
+          {
+            "ms": 213,
+            "ttfb": 206.59999990463257,
+            "bytes": 2117301
+          }
+        ],
+        "heap": 107611255
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 1275.5,
+        "usableMs": 1295.7999997138977,
+        "inputFrameMs": 18.5,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 5211.5,
+            "duration": 264
+          },
+          {
+            "start": 5476,
+            "duration": 717
+          },
+          {
+            "start": 6506.900000095367,
+            "duration": 516
+          }
+        ],
+        "gets": [],
+        "heap": 109963033
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 2212.0999999046326,
+        "usableMs": 2229.9000000953674,
+        "inputFrameMs": 15.700000286102295,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 1762.3000001907349,
+            "duration": 56
+          },
+          {
+            "start": 2087.300000190735,
+            "duration": 717
+          },
+          {
+            "start": 2804.9000000953674,
+            "duration": 869
+          },
+          {
+            "start": 3966.0999999046326,
+            "duration": 756
+          }
+        ],
+        "gets": [
+          {
+            "ms": 306.40000009536743,
+            "ttfb": 278.8999996185303,
+            "bytes": 2117301
+          }
+        ],
+        "heap": 126741741
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 2848.2000002861023,
+        "usableMs": 2928.1000003814697,
+        "inputFrameMs": 77.60000038146973,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 6009.199999809265,
+            "duration": 489
+          },
+          {
+            "start": 6498.900000095367,
+            "duration": 1262
+          },
+          {
+            "start": 8066.5,
+            "duration": 790
+          },
+          {
+            "start": 8933.599999904633,
+            "duration": 719
+          }
+        ],
+        "gets": [],
+        "heap": 90349950
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 2339.4000000953674,
+        "usableMs": 2364.5,
+        "inputFrameMs": 22.40000009536743,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 1743.8000001907349,
+            "duration": 51
+          },
+          {
+            "start": 1964.7000002861023,
+            "duration": 623
+          },
+          {
+            "start": 2588.2000002861023,
+            "duration": 874
+          },
+          {
+            "start": 4081,
+            "duration": 833
+          }
+        ],
+        "gets": [
+          {
+            "ms": 231.7999997138977,
+            "ttfb": 213.90000009536743,
+            "bytes": 2117301
+          }
+        ],
+        "heap": 119589386
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 2675.4000000953674,
+        "usableMs": 2776.0999999046326,
+        "inputFrameMs": 98.69999980926514,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 6729.700000286102,
+            "duration": 1059
+          },
+          {
+            "start": 8226.200000286102,
+            "duration": 827
+          },
+          {
+            "start": 9078.800000190735,
+            "duration": 68
+          },
+          {
+            "start": 9153.700000286102,
+            "duration": 771
+          }
+        ],
+        "gets": [],
+        "heap": 81368470
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 2638.5999999046326,
+        "usableMs": 2654,
+        "inputFrameMs": 13.300000190734863,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 2314.6000003814697,
+            "duration": 1020
+          },
+          {
+            "start": 3335.7000002861023,
+            "duration": 875
+          },
+          {
+            "start": 4704.5,
+            "duration": 674
+          }
+        ],
+        "gets": [
+          {
+            "ms": 238.80000019073486,
+            "ttfb": 223.69999980926514,
+            "bytes": 2117301
+          }
+        ],
+        "heap": 49559185
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 1700.1999998092651,
+        "usableMs": 1731.9000000953674,
+        "inputFrameMs": 29.300000190734863,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 7598.300000190735,
+            "duration": 830
+          },
+          {
+            "start": 8924.60000038147,
+            "duration": 504
+          }
+        ],
+        "gets": [],
+        "heap": 70776431
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 2517.7000002861023,
+        "usableMs": 2550,
+        "inputFrameMs": 29.399999618530273,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 2440,
+            "duration": 55
+          },
+          {
+            "start": 2690.6000003814697,
+            "duration": 711
+          },
+          {
+            "start": 3402.5,
+            "duration": 989
+          },
+          {
+            "start": 4964.60000038147,
+            "duration": 946
+          }
+        ],
+        "gets": [
+          {
+            "ms": 232,
+            "ttfb": 225.39999961853027,
+            "bytes": 2117301
+          }
+        ],
+        "heap": 99530004
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 1404.5999999046326,
+        "usableMs": 1435.3999996185303,
+        "inputFrameMs": 29.09999990463257,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 7792.60000038147,
+            "duration": 769
+          },
+          {
+            "start": 8841,
+            "duration": 548
+          }
+        ],
+        "gets": [],
+        "heap": 67772869
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 2421.300000190735,
+        "usableMs": 2438.5999999046326,
+        "inputFrameMs": 14.5,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 1787.6999998092651,
+            "duration": 59
+          },
+          {
+            "start": 2076.2999997138977,
+            "duration": 725
+          },
+          {
+            "start": 2802.2999997138977,
+            "duration": 960
+          },
+          {
+            "start": 4202.400000095367,
+            "duration": 795
+          }
+        ],
+        "gets": [
+          {
+            "ms": 280.7000002861023,
+            "ttfb": 264.7999997138977,
+            "bytes": 2117301
+          }
+        ],
+        "heap": 29691267
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 1284.0999999046326,
+        "usableMs": 1319.2999997138977,
+        "inputFrameMs": 32.69999980926514,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 6606.5,
+            "duration": 671
+          },
+          {
+            "start": 7667.400000095367,
+            "duration": 506
+          }
+        ],
+        "gets": [],
+        "heap": 48226896
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 2177.5999999046326,
+        "usableMs": 2193.7999997138977,
+        "inputFrameMs": 14.400000095367432,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 1891.2999997138977,
+            "duration": 50
+          },
+          {
+            "start": 2170.3999996185303,
+            "duration": 646
+          },
+          {
+            "start": 2817.5,
+            "duration": 869
+          },
+          {
+            "start": 4067.5999999046326,
+            "duration": 629
+          }
+        ],
+        "gets": [
+          {
+            "ms": 260.2999997138977,
+            "ttfb": 249.40000009536743,
+            "bytes": 2117301
+          }
+        ],
+        "heap": 29581518
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 2076.4000000953674,
+        "usableMs": 2166.1000003814697,
+        "inputFrameMs": 87.2000002861023,
+        "cards": 375,
+        "longtasks": [
+          {
+            "start": 5792.799999713898,
+            "duration": 923
+          },
+          {
+            "start": 6954.39999961853,
+            "duration": 685
+          },
+          {
+            "start": 7665.199999809265,
+            "duration": 51
+          },
+          {
+            "start": 7726.39999961853,
+            "duration": 719
+          }
+        ],
+        "gets": [],
+        "heap": 50847293
+      }
+    ]
+  },
+  {
+    "n": 2000,
+    "load": [
+      3.51,
+      4.69,
+      4.6
+    ],
+    "free": 13823451136,
+    "rows": [
+      {
+        "kind": "primeira",
+        "paintMs": 14518.5,
+        "usableMs": 14560.10000038147,
+        "inputFrameMs": 39.80000019073486,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 1909.9000000953674,
+            "duration": 54
+          },
+          {
+            "start": 2629.800000190735,
+            "duration": 2026
+          },
+          {
+            "start": 4656.5,
+            "duration": 8890
+          },
+          {
+            "start": 16449.10000038147,
+            "duration": 7886
+          }
+        ],
+        "gets": [
+          {
+            "ms": 686.5,
+            "ttfb": 658.4000000953674,
+            "bytes": 8474810
+          }
+        ],
+        "heap": 75816526
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 23904.800000190735,
+        "usableMs": 24134.300000190735,
+        "inputFrameMs": 227.90000009536743,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 64636.5,
+            "duration": 6729
+          },
+          {
+            "start": 71368.80000019073,
+            "duration": 3880
+          },
+          {
+            "start": 75248.90000009537,
+            "duration": 5876
+          },
+          {
+            "start": 87168.80000019073,
+            "duration": 64
+          },
+          {
+            "start": 87258.90000009537,
+            "duration": 138
+          },
+          {
+            "start": 87397.60000038147,
+            "duration": 5668
+          }
+        ],
+        "gets": [],
+        "heap": 82788549
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 14283.199999809265,
+        "usableMs": 14406,
+        "inputFrameMs": 120.30000019073486,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 3087.800000190735,
+            "duration": 1669
+          },
+          {
+            "start": 4756.900000095367,
+            "duration": 7721
+          },
+          {
+            "start": 16782.800000190735,
+            "duration": 74
+          },
+          {
+            "start": 16857.400000095367,
+            "duration": 7025
+          }
+        ],
+        "gets": [
+          {
+            "ms": 573.1999998092651,
+            "ttfb": 534.2000002861023,
+            "bytes": 8474810
+          }
+        ],
+        "heap": 77563942
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 21990.5,
+        "usableMs": 22035.599999904633,
+        "inputFrameMs": 43.40000009536743,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 35356.40000009537,
+            "duration": 1020
+          },
+          {
+            "start": 36377.40000009537,
+            "duration": 6187
+          },
+          {
+            "start": 42573.699999809265,
+            "duration": 2169
+          },
+          {
+            "start": 44743.59999990463,
+            "duration": 6754
+          },
+          {
+            "start": 51498,
+            "duration": 124
+          },
+          {
+            "start": 57391.300000190735,
+            "duration": 5262
+          }
+        ],
+        "gets": [],
+        "heap": 112543723
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 16892.5,
+        "usableMs": 17043,
+        "inputFrameMs": 148.69999980926514,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 2463,
+            "duration": 1954
+          },
+          {
+            "start": 4417.199999809265,
+            "duration": 7710
+          },
+          {
+            "start": 18756.199999809265,
+            "duration": 53
+          },
+          {
+            "start": 18809.900000095367,
+            "duration": 96
+          },
+          {
+            "start": 18906.199999809265,
+            "duration": 9073
+          }
+        ],
+        "gets": [
+          {
+            "ms": 540.8000001907349,
+            "ttfb": 509.09999990463257,
+            "bytes": 8474810
+          }
+        ],
+        "heap": 138824557
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 18438.300000190735,
+        "usableMs": 18519.400000095367,
+        "inputFrameMs": 79.30000019073486,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 42871.90000009537,
+            "duration": 6548
+          },
+          {
+            "start": 49422.199999809265,
+            "duration": 135
+          },
+          {
+            "start": 58701.800000190735,
+            "duration": 53
+          },
+          {
+            "start": 58782.09999990463,
+            "duration": 8462
+          }
+        ],
+        "gets": [],
+        "heap": 103815133
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 20412.800000190735,
+        "usableMs": 20525.5,
+        "inputFrameMs": 109.5,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 2460.699999809265,
+            "duration": 50
+          },
+          {
+            "start": 2511.5,
+            "duration": 2085
+          },
+          {
+            "start": 4597,
+            "duration": 12520
+          },
+          {
+            "start": 22231,
+            "duration": 111
+          },
+          {
+            "start": 22342.799999713898,
+            "duration": 14271
+          }
+        ],
+        "gets": [
+          {
+            "ms": 622.1000003814697,
+            "ttfb": 584.4000000953674,
+            "bytes": 8474810
+          }
+        ],
+        "heap": 102497557
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 12794.599999904633,
+        "usableMs": 13016,
+        "inputFrameMs": 219,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 67582.90000009537,
+            "duration": 1040
+          },
+          {
+            "start": 68623.2999997139,
+            "duration": 6807
+          },
+          {
+            "start": 80377.40000009537,
+            "duration": 51
+          },
+          {
+            "start": 80461.59999990463,
+            "duration": 136
+          },
+          {
+            "start": 80598.2999997139,
+            "duration": 5463
+          }
+        ],
+        "gets": [],
+        "heap": 130762240
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 19228.400000095367,
+        "usableMs": 19374.10000038147,
+        "inputFrameMs": 143.90000009536743,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 4984.099999904633,
+            "duration": 2160
+          },
+          {
+            "start": 7144.800000190735,
+            "duration": 12549
+          },
+          {
+            "start": 23558.900000095367,
+            "duration": 50
+          },
+          {
+            "start": 23610.300000190735,
+            "duration": 93
+          },
+          {
+            "start": 23703.900000095367,
+            "duration": 7470
+          }
+        ],
+        "gets": [
+          {
+            "ms": 606.5,
+            "ttfb": 573.2000002861023,
+            "bytes": 8474810
+          }
+        ],
+        "heap": 150006863
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 10416.300000190735,
+        "usableMs": 10578.200000286102,
+        "inputFrameMs": 159.80000019073486,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 39263.7000002861,
+            "duration": 6209
+          },
+          {
+            "start": 45475.59999990463,
+            "duration": 99
+          },
+          {
+            "start": 48242.7000002861,
+            "duration": 50
+          },
+          {
+            "start": 48313,
+            "duration": 91
+          },
+          {
+            "start": 48404.09999990463,
+            "duration": 6306
+          }
+        ],
+        "gets": [],
+        "heap": 131982455
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 12452.10000038147,
+        "usableMs": 12505.10000038147,
+        "inputFrameMs": 51.200000286102295,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 7763.900000095367,
+            "duration": 1654
+          },
+          {
+            "start": 9418.099999904633,
+            "duration": 7946
+          },
+          {
+            "start": 19566.099999904633,
+            "duration": 50
+          },
+          {
+            "start": 19618.5,
+            "duration": 8418
+          }
+        ],
+        "gets": [
+          {
+            "ms": 603,
+            "ttfb": 570.4000000953674,
+            "bytes": 8474810
+          }
+        ],
+        "heap": 79065863
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 24510.60000038147,
+        "usableMs": 24616.10000038147,
+        "inputFrameMs": 103.5,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 36535,
+            "duration": 8652
+          },
+          {
+            "start": 49234,
+            "duration": 10264
+          },
+          {
+            "start": 59504.09999990463,
+            "duration": 147
+          },
+          {
+            "start": 59684.59999990463,
+            "duration": 69
+          },
+          {
+            "start": 59789,
+            "duration": 9557
+          }
+        ],
+        "gets": [],
+        "heap": 120708892
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 17087.299999713898,
+        "usableMs": 17247.400000095367,
+        "inputFrameMs": 157.80000019073486,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 5675.5,
+            "duration": 72
+          },
+          {
+            "start": 6634.599999904633,
+            "duration": 57
+          },
+          {
+            "start": 6692.5,
+            "duration": 2911
+          },
+          {
+            "start": 9604.799999713898,
+            "duration": 10052
+          },
+          {
+            "start": 22739.199999809265,
+            "duration": 59
+          },
+          {
+            "start": 22799.699999809265,
+            "duration": 98
+          },
+          {
+            "start": 22898.599999904633,
+            "duration": 11217
+          }
+        ],
+        "gets": [
+          {
+            "ms": 973.9000000953674,
+            "ttfb": 914.1999998092651,
+            "bytes": 8474810
+          }
+        ],
+        "heap": 150251505
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 9180.599999904633,
+        "usableMs": 12603.599999904633,
+        "inputFrameMs": 3421,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 55174.59999990463,
+            "duration": 6389
+          },
+          {
+            "start": 65004.2999997139,
+            "duration": 5407
+          }
+        ],
+        "gets": [],
+        "heap": 77241673
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 17061.099999904633,
+        "usableMs": 17211.800000190735,
+        "inputFrameMs": 147.2000002861023,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 2398.9000000953674,
+            "duration": 1742
+          },
+          {
+            "start": 4141.200000286102,
+            "duration": 8697
+          },
+          {
+            "start": 18842.099999904633,
+            "duration": 54
+          },
+          {
+            "start": 18897.400000095367,
+            "duration": 94
+          },
+          {
+            "start": 18992.099999904633,
+            "duration": 7460
+          }
+        ],
+        "gets": [
+          {
+            "ms": 571,
+            "ttfb": 535.2000002861023,
+            "bytes": 8474810
+          }
+        ],
+        "heap": 71590631
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 23340.5,
+        "usableMs": 23394.299999713898,
+        "inputFrameMs": 50.799999713897705,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 39504.09999990463,
+            "duration": 7746
+          },
+          {
+            "start": 47257.300000190735,
+            "duration": 2491
+          },
+          {
+            "start": 49748.800000190735,
+            "duration": 5830
+          },
+          {
+            "start": 55579.800000190735,
+            "duration": 159
+          },
+          {
+            "start": 61799.09999990463,
+            "duration": 53
+          },
+          {
+            "start": 61852.300000190735,
+            "duration": 5437
+          }
+        ],
+        "gets": [],
+        "heap": 81357769
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 12953.400000095367,
+        "usableMs": 13005.699999809265,
+        "inputFrameMs": 50.19999980926514,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 2274.5,
+            "duration": 1891
+          },
+          {
+            "start": 4165.89999961853,
+            "duration": 7895
+          },
+          {
+            "start": 14697.699999809265,
+            "duration": 7118
+          }
+        ],
+        "gets": [
+          {
+            "ms": 527.7000002861023,
+            "ttfb": 494.69999980926514,
+            "bytes": 8474810
+          }
+        ],
+        "heap": 71383996
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 19231.699999809265,
+        "usableMs": 19310.900000095367,
+        "inputFrameMs": 77,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 37886.199999809265,
+            "duration": 8043
+          },
+          {
+            "start": 45942.7999997139,
+            "duration": 180
+          },
+          {
+            "start": 54062.59999990463,
+            "duration": 5600
+          }
+        ],
+        "gets": [],
+        "heap": 104773051
+      },
+      {
+        "kind": "primeira",
+        "paintMs": 13389.39999961853,
+        "usableMs": 13479,
+        "inputFrameMs": 87.90000009536743,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 1996.8000001907349,
+            "duration": 50
+          },
+          {
+            "start": 2655.4000000953674,
+            "duration": 1883
+          },
+          {
+            "start": 4539.199999809265,
+            "duration": 8595
+          },
+          {
+            "start": 15370.199999809265,
+            "duration": 86
+          },
+          {
+            "start": 15457,
+            "duration": 8205
+          }
+        ],
+        "gets": [
+          {
+            "ms": 615.7999997138977,
+            "ttfb": 578.7000002861023,
+            "bytes": 8474810
+          }
+        ],
+        "heap": 143895602
+      },
+      {
+        "kind": "retorno",
+        "paintMs": 12749.599999904633,
+        "usableMs": 12938.900000095367,
+        "inputFrameMs": 187.09999990463257,
+        "cards": 1500,
+        "longtasks": [
+          {
+            "start": 38227.800000190735,
+            "duration": 6263
+          },
+          {
+            "start": 44499.199999809265,
+            "duration": 103
+          },
+          {
+            "start": 48639.59999990463,
+            "duration": 56
+          },
+          {
+            "start": 48699.800000190735,
+            "duration": 128
+          },
+          {
+            "start": 48828.40000009537,
+            "duration": 6108
+          }
+        ],
+        "gets": [],
+        "heap": 77355945
+      }
+    ]
+  }
+]

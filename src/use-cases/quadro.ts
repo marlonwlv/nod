@@ -402,6 +402,12 @@ export async function montarQuadro(deps: Pick<Deps, "repos" | "agora" | "escopo"
   const linhas = new Map<string, LinhaDeSistema[]>();
   for (const { tarefaId, ...l } of linhasDoQuadro) linhas.set(tarefaId, [...(linhas.get(tarefaId) ?? []), l]);
   const catalogo = labels.map((l) => ({ id: l.id, nome: l.nome, cor: l.cor }));
+  const movimentosPorTarefa = new Map<string, TarefaDto["movimentos"]>();
+  for (const m of movs) {
+    let lista = movimentosPorTarefa.get(m.tarefaId);
+    if (!lista) movimentosPorTarefa.set(m.tarefaId, lista = []);
+    lista.push({ ...m, autorNome: m.autor.tipo === "agente" ? nomes.get(m.autor.agenteId) ?? null : null, agenteAntesNome: m.agenteAntes ? nomes.get(m.agenteAntes) ?? null : null, agenteDepoisNome: m.agenteDepois ? nomes.get(m.agenteDepois) ?? null : null });
+  }
   const dtos: TarefaDto[] = tarefas.map((t) => ({
     ...t,
     // ADR-162: a tarefa que espera a pessoa aparece na coluna de onde veio (o status `voce` não é coluna), com a marca.
@@ -427,7 +433,7 @@ export async function montarQuadro(deps: Pick<Deps, "repos" | "agora" | "escopo"
     prs: prs.get(t.id) ?? [],
     linhas: linhas.get(t.id) ?? [],
     labels: labelsDaTarefa(t.labelIds, catalogo),
-    movimentos: movs.filter((m) => m.tarefaId === t.id).map((m) => ({ ...m, autorNome: m.autor.tipo === "agente" ? nomes.get(m.autor.agenteId) ?? null : null, agenteAntesNome: m.agenteAntes ? nomes.get(m.agenteAntes) ?? null : null, agenteDepoisNome: m.agenteDepois ? nomes.get(m.agenteDepois) ?? null : null })),
+    movimentos: movimentosPorTarefa.get(t.id) ?? [],
   }));
   // NOD-415 (ADR-141): o que terminou antes de a meta ser posta não entra no "N de M".
   // Revisão 4 do PR #630 (decisão 3 da Ada): nem o que veio do Linear.
