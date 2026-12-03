@@ -8,6 +8,7 @@ import type { RunDaTarefa } from "../../src/contracts/quadro-comentarios.ts";
 import { NOME_DA_ORIGEM, palavraDoRun, rotuloCompletoDoRun, rotuloDaSituacao, situacaoDoRun, type MotivoDaFila } from "../lib/estado-do-trabalho.ts";
 import { fraseDaEspera } from "../lib/quadro-dados.ts";
 import { esc } from "../lib/escape.ts";
+import { resumoRecolhivel } from "../lib/icones.ts";
 import { duracao, entregasDe, gasto, tempoDoRun, tempoRelativo, trecho } from "./linha-do-tempo.ts";
 import type { AgenteDoQuadro } from "./quadro-real.ts";
 import { anel } from "./quadro.ts";
@@ -68,7 +69,7 @@ function gatilhoDoRun(r: RunDaTarefa, comentarios: readonly ComentarioDto[]): st
   if (r.origem === "comentario" || (!r.origem && r.comentarioId)) {
     const c = comentarios.find((x) => x.id === r.comentarioId);
     const n = r.comentariosJuntos?.length ?? 0;
-    return c ? `“${trecho(c.texto, 40)}”${n >= 2 ? ` · inclui ${n} comentários` : ""}` : "comentário";
+    return c ? `“${trecho(c.texto, c.texto.length)}”${n >= 2 ? ` · inclui ${n} comentários` : ""}` : "comentário";
   }
   return r.origem ? NOME_DA_ORIGEM[r.origem] : "";
 }
@@ -78,13 +79,14 @@ function linhaDoRun(r: RunDaTarefa, agente: AgenteDoQuadro, agora: number, motiv
   const g = gasto(r);
   const s = situacaoDoRun(r);
   const t = r.estado === "fila" || s === "esperando" ? "" : s === "trabalhando" ? `<span class="ta-run-tempo" data-run-desde="${r.comecouEm ?? r.criadoEm}">${esc(duracao(agora - (r.comecouEm ?? r.criadoEm)))}</span>` : esc(duracao(tempoDoRun(r, agora)));
-  const titulo = r.estado === "falhou" && r.motivo ? ` title="${esc(trecho(r.motivo, 300))}"` : "";
+  const motivo = r.estado === "falhou" && r.motivo ? trecho(r.motivo, r.motivo.length) : "";
   const rot = r.motivoFila === undefined && motivoFila ? rotuloDoRun(r, motivoFila) : rotuloCompletoDoRun(r, agora);
   const gat = gatilhoDoRun(r, comentarios);
   const bts = acoes ? `<span class="ta-reg-ac">${vivo(r) ? `<button type="button" class="qd-link" data-act="run-parar" data-turno="${esc(r.turnoId)}">Parar</button>` : `<button type="button" class="qd-link" data-act="run-repetir" data-turno="${esc(r.turnoId)}">Repetir</button>`}</span>` : "";
-  return `<li class="ta-reg" data-estado="${r.estado}"${titulo}><span class="ta-reg-av" aria-hidden="true">${r.estado === "rodando" ? p.trabalhando ?? p.avatar : p.avatar}</span><span class="ta-reg-txt"><span class="ta-reg-nome">${esc(p.nome)}</span>` +
-    `<span class="ta-reg-meta">${[esc(rot), t, esc(g)].filter(Boolean).join(" · ")}</span>${gat ? `<span class="ta-reg-gat">${esc(gat)}</span>` : ""}</span>` +
-    `<time class="ta-reg-hora" datetime="${new Date(r.criadoEm).toISOString()}">${esc(tempoRelativo(r.criadoEm, agora))}</time>${bts}</li>`;
+  const detalhe = gat || motivo ? `<details class="ds-recolhivel ta-reg-detalhe"><summary>${resumoRecolhivel("Detalhes da execução")}</summary><div>${gat ? `<p>${esc(gat)}</p>` : ""}${motivo ? `<p>${esc(motivo)}</p>` : ""}</div></details>` : "";
+  return `<li class="ta-reg" data-estado="${r.estado}"><span class="ta-reg-av" aria-hidden="true">${r.estado === "rodando" ? p.trabalhando ?? p.avatar : p.avatar}</span><div class="ta-reg-txt"><span class="ta-reg-nome">${esc(p.nome)}</span>` +
+    `<span class="ta-reg-meta">${[esc(rot), t, esc(g)].filter(Boolean).join(" · ")}</span>${detalhe}</div>` +
+    `<time class="ta-reg-hora" datetime="${new Date(r.criadoEm).toISOString()}" title="${esc(new Date(r.criadoEm).toLocaleString("pt-BR"))}">${esc(tempoRelativo(r.criadoEm, agora))}</time>${bts}</li>`;
 }
 
 /**
@@ -99,7 +101,8 @@ export function registroDeExecucao(o: { runs: readonly RunDaTarefa[]; agente: Ag
   const lista = vivos.length || recentes.length
     ? `<ul class="ta-regs">${[...vivos, ...recentes].map((r, i) => linhaDoRun(r, o.agente, o.agora, o.motivoFila ?? null, o.comentarios ?? [], vivo(r) || i === vivos.length)).join("")}</ul>` : `<p class="qd-lado-vazio">Nenhum run ainda</p>`;
   const nota = semCusto ? `<p class="ta-lado-nota">Sem custo registrado nestes runs: só a duração.</p>` : "";
-  return secao("Registro de execução", "reg", o.aberto, `${lista}${nota}${o.trabalho ? `<div class="ta-reg-trab">${o.trabalho}</div>` : ""}`, o.runs.length || null);
+  const todos = o.runs.length ? `<button type="button" class="qd-link ta-lado-mais" data-act="runs-abrir" aria-haspopup="dialog">Ver todas as execuções (${o.runs.length})</button>` : "";
+  return secao("Registro de execução", "reg", o.aberto, `${lista}${todos}${nota}${o.trabalho ? `<div class="ta-reg-trab">${o.trabalho}</div>` : ""}`, o.runs.length || null);
 }
 
 /** As Entregas: os links que os comentários do agente entregaram, os mais novos; "ver todos" abre o resto. */
@@ -107,7 +110,7 @@ export function entregas(o: { comentarios: readonly ComentarioDto[]; todas: bool
   const lista = entregasDe(o.comentarios);
   const vis = o.todas ? lista : lista.slice(0, 4);
   const corpo = lista.length
-    ? `<ul class="ta-ents">${vis.map((e) => `<li><a class="qd-link" href="${esc(e.url)}" target="_blank" rel="noopener noreferrer" title="${esc(e.url)}">${esc(e.rotulo)}</a>${e.autor ? `<span class="ta-ent-de"> · ${esc(e.autor)}</span>` : ""}</li>`).join("")}</ul>` +
+    ? `<ul class="ta-ents">${vis.map((e) => `<li><a class="qd-link" href="${esc(e.url)}" target="_blank" rel="noopener noreferrer" title="${esc(e.url)}">${esc(e.url)}</a>${e.autor ? `<span class="ta-ent-de"> · ${esc(e.autor)}</span>` : ""}</li>`).join("")}</ul>` +
       (lista.length > 4 ? `<button type="button" class="qd-link ta-lado-mais" data-act="entregas-todas" aria-expanded="${o.todas}">${o.todas ? "ver menos" : `ver todos (${lista.length})`}</button>` : "")
     : `<p class="qd-lado-vazio">Nada entregue ainda.</p>`;
   return secao("Entregas", "ent", o.aberto, corpo, lista.length || null);
