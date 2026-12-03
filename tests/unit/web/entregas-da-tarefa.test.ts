@@ -14,7 +14,7 @@ import { confiar } from "../../../web/telas/quadro.ts";
  */
 const MAL = `<img src=x onerror="alert(1)">.png`;
 const url = (id: string) => `/api/t/x/agentes/a/quadro/tarefas/t1/anexos/${id}`;
-const arq = (id: string, mime: string, o: Partial<AnexoDaTarefa> = {}): AnexoDaTarefa => ({ id, nome: `${id}.bin`, mime, tamanho: 2048, origem: "bot", comentarioId: "c1", entregueEm: 1, autorNome: "Xumbrega", ...o });
+const arq = (id: string, mime: string, o: Partial<AnexoDaTarefa> = {}): AnexoDaTarefa => ({ id, nome: `${id}.bin`, mime, tamanho: 2048, origem: "bot", comentarioId: "c1", entregueEm: 1, autorNome: "Bot Dev", ...o });
 const video = arq("v1", "video/mp4", { nome: "evidencia.mp4", largura: 1280, altura: 720, duracaoMs: 30_000 });
 const imagem = arq("i1", "image/png", { nome: "antes.png", largura: 800, altura: 500 });
 const md = arq("m1", "text/markdown", { nome: "README.md" });
@@ -37,7 +37,7 @@ describe("arquivos entregues no card (XUM-40)", () => {
     expect(luz.map((x) => x.id)).toEqual(["v1", "i1"]);
     expect(h).toContain('class="msg-midias ta-arqs" data-biblioteca="ent-t1"');
     expect(h).toContain("0:30");
-    expect(h).toContain("Xumbrega");
+    expect(h).toContain("Bot Dev");
     expect(h).not.toContain("github.com");
   });
 
@@ -56,9 +56,9 @@ describe("arquivos entregues no card (XUM-40)", () => {
 
   it("Entregas: arquivos primeiro, depois o PR como link; o link raw/blob do GitHub para o mesmo arquivo não repete", () => {
     const links = [
-      { url: "https://github.com/marlonwlv/nod/pull/468", rotulo: "marlonwlv/nod #468", autor: "Xumbrega" },
-      { url: "https://github.com/marlonwlv/nod/raw/refs/heads/x/docs/evidencia.mp4", rotulo: "evidencia.mp4", autor: "Xumbrega" },
-      { url: "https://github.com/marlonwlv/nod/blob/x/docs/README.md", rotulo: "README.md", autor: "Xumbrega" },
+      { url: "https://github.com/marlonwlv/nod/pull/468", rotulo: "marlonwlv/nod #468", autor: "Bot Dev" },
+      { url: "https://github.com/marlonwlv/nod/raw/refs/heads/x/docs/evidencia.mp4", rotulo: "evidencia.mp4", autor: "Bot Dev" },
+      { url: "https://github.com/marlonwlv/nod/blob/x/docs/README.md", rotulo: "README.md", autor: "Bot Dev" },
     ];
     const { html, n } = corpoDasEntregas({ arquivos: [video, md], links, todas: false, url, tarefaId: "t1" });
     expect(n).toBe(3);
@@ -77,7 +77,7 @@ describe("arquivos entregues no card (XUM-40)", () => {
   });
 
   it("a seção da lateral: com a URL, os arquivos; sem ela (API antiga), só os links como antes", () => {
-    const cs = [{ id: "c1", quadroId: "q", tarefaId: "t1", autor: { tipo: "agente", agenteId: "x" }, texto: "PR https://github.com/marlonwlv/nod/pull/468", deFora: true, criadoEm: 1, autorNome: "Xumbrega", acionados: [] }] as ComentarioDto[];
+    const cs = [{ id: "c1", quadroId: "q", tarefaId: "t1", autor: { tipo: "agente", agenteId: "x" }, texto: "PR https://github.com/marlonwlv/nod/pull/468", deFora: true, criadoEm: 1, autorNome: "Bot Dev", acionados: [] }] as ComentarioDto[];
     const com = entregas({ comentarios: cs, todas: false, aberto: true, arquivos: [video], url, tarefaId: "t1" });
     expect(com).toContain("<video");
     expect(com).toContain('<span class="qd-n">2</span>');
@@ -90,8 +90,8 @@ describe("arquivos entregues no card (XUM-40)", () => {
 describe("o comentário em que o bot entregou (XUM-40)", () => {
   const agora = Date.parse("2026-12-03T12:00:00Z");
   const t = { id: "t1", quadroId: "q", titulo: "T", descricao: "", status: "fazendo", agenteId: "x", movimentos: [], linhas: [] } as unknown as TarefaDto;
-  const agente = () => ({ avatar: confiar('<span class="av">X</span>'), nome: "Xumbrega" });
-  const c = { id: "c1", quadroId: "q", tarefaId: "t1", autor: { tipo: "agente", agenteId: "x" }, texto: "O vídeo está no card.", deFora: true, criadoEm: agora - 60_000, autorNome: "Xumbrega", acionados: [], paiId: null, anexos: [video, md] } as unknown as ComentarioDto;
+  const agente = () => ({ avatar: confiar('<span class="av">X</span>'), nome: "Bot Dev" });
+  const c = { id: "c1", quadroId: "q", tarefaId: "t1", autor: { tipo: "agente", agenteId: "x" }, texto: "O vídeo está no card.", deFora: true, criadoEm: agora - 60_000, autorNome: "Bot Dev", acionados: [], paiId: null, anexos: [video, md] } as unknown as ComentarioDto;
   const dados = (o: Partial<DadosDaLinha>): DadosDaLinha => ({ t, colunas: [], comentarios: [c], runs: [], agente, agora, nomes: [], respondendo: null, editando: null, abertos: new Set(), passos: () => null, chips: () => "", pendente: null, criadaPor: null, criadaEm: null, carga: "ok", ...o });
 
   it("mostra o player e o cartão logo abaixo do texto, na casa do comentário", () => {
