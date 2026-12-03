@@ -1,3 +1,4 @@
+import { ligarSpinnersSincronizados } from "./lib/spinners-sincronizados.ts";
 import { criarSugestoesDaNovaConversa } from "./lib/sugestao-nova-conversa.ts";
 import { htmlPainelSeuComputador } from "./lib/seu-computador-painel.ts";
 import type { RespostaVistaSeuComputador } from "../src/contracts/seu-computador.ts";
@@ -321,6 +322,7 @@ import { DICA_MS, MARCA_CUTUCAO, MARCA_DICA, deveCutucar, criarFiltroDeEco, deve
 import { comVerificadorDoProvisorio, criarTravaDeSessao } from "./lib/trava-sessao.ts";
 import { dispensarVencidos } from "./lib/limpar-vencidos.ts";
 // NOD-117: as teclas dos atalhos mudam com o lugar (app do Mac, navegador no Mac, Windows/Linux): web/lib/atalhos.ts.
+ligarSpinnersSincronizados();
 const LUGAR_TECLADO = lugarAtual();
 /** COP-12: ⌘/, "?", Suporte › Atalhos de teclado e a paleta abrem o diálogo de atalhos com as teclas deste lugar. */
 const abrirAtalhos = (): void => abrirFolhaDeAtalhos(linhasDaFolha(LUGAR_TECLADO));

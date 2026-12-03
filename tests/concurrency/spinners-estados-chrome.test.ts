@@ -1,6 +1,8 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buildSync } from "esbuild";
+import type { ChildProcess } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { acharChrome } from "../../src/adapters/tela/capturador-cdp.ts";
 import type { TrabalhoDto } from "../../src/contracts/trabalho.ts";
@@ -81,12 +83,15 @@ const MEDIR = `(async () => {
 descrever("XUM-7: spinners e ícones de estado (Chrome real)", () => {
   let cdp: Cdp;
   let perfil: string;
+  let processo: ChildProcess;
+  const sincronizador = buildSync({ entryPoints: ["web/lib/spinners-sincronizados.ts"], bundle: true, write: false, format: "iife", globalName: "spinners" }).outputFiles[0]!.text;
+  const ligar = () => avaliar(cdp, sincronizador + ";globalThis.desligarSpinners = spinners.ligarSpinnersSincronizados()");
   let css: string;
 
   beforeAll(async () => {
     perfil = mkdtempSync(join(tmpdir(), "nod-spinners-"));
     process.env.CARGA_CHROME = chrome!;
-    ({ cdp } = await abrirChrome(9600 + (process.pid % 100), perfil));
+    ({ cdp, chrome: processo } = await abrirChrome(9600 + (process.pid % 100), perfil));
     await cdp.enviar("Page.enable");
     // O CSS do index.html e o que o React importa à parte (o marketplace, onde mora o .rx-mk-giro).
     const estilos = [...readFileSync("web/index.html", "utf8").matchAll(/href="\/([^"]+\.css)"/g)].map((m) => `web/${m[1]}`).filter(existsSync);
@@ -95,6 +100,7 @@ descrever("XUM-7: spinners e ícones de estado (Chrome real)", () => {
 
   afterAll(async () => {
     cdp?.fechar();
+    processo?.kill();
     await new Promise((ok) => setTimeout(ok, 100));
     if (perfil) rmSync(perfil, { recursive: true, force: true });
   });
@@ -105,6 +111,7 @@ descrever("XUM-7: spinners e ícones de estado (Chrome real)", () => {
     const corpo = Object.entries(LUGARES).map(([k, h]) => `<div data-lugar="${k}">${h}</div>`).join("");
     const pagina = `<!doctype html><meta charset="utf-8"><style>${css}</style><main class="stage">${corpo}</main>`;
     await avaliar(cdp, `document.open(); document.write(${JSON.stringify(pagina)}); document.close()`);
+    await ligar();
     return avaliar(cdp, MEDIR);
   }
 
@@ -172,6 +179,112 @@ descrever("XUM-7: spinners e ícones de estado (Chrome real)", () => {
       expect(v.cores[0], v.c).toBe("rgb(10, 20, 30)");
       expect(Number(v.opac), v.c).toBeLessThan(1);
     }
+  });
+
+
+  it("XUM-37: mesma fase e velocidade após inserção tardia, remount, filtro, navegação e suspensão", async () => {
+    await medir(false);
+    const adicionar = (html: string) => avaliar(cdp, `document.querySelector("main").insertAdjacentHTML("beforeend", ${JSON.stringify(html)})`);
+    const quadro = '<span class="qd-av qd-av-rodando" style="width:24px;height:24px"></span>';
+    await adicionar(quadro);
+    const amostrar = () => avaliar<{ nome: string; duracao: number; fase: number; inicio: number; transform: string }[]>(cdp, `(() => {
+      return document.getAnimations().filter(a => a instanceof CSSAnimation && ["pf-anel-gira", "qd-giro"].includes(a.animationName)).map(a => ({
+        nome: a.animationName, duracao: a.effect.getTiming().duration, fase: a.effect.getComputedTiming().progress,
+        inicio: a.startTime, transform: getComputedStyle(a.effect.target, a.effect.pseudoElement).transform
+      }));
+    })()`);
+    // Espera a prontidão real (inclui o compositor), depois o animationstart; mede todos no MESMO frame.
+    const assentar = () => avaliar(cdp, `(async () => { await Promise.all(document.getAnimations().map(a => a.ready)); await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))); })()`);
+    await assentar();
+    const inicio = await amostrar();
+    await avaliar(cdp, 'new Promise(ok => setTimeout(ok, 237))');
+    await adicionar(`<div id="tardio">${ANEL_RODANDO}${ANEL_FILA}${quadro}</div>`);
+    await assentar();
+    for (let i = 0; i < 4; i++) {
+      const amostra = await amostrar();
+      for (const nome of ["pf-anel-gira", "qd-giro"]) {
+        const grupo = amostra.filter(a => a.nome === nome);
+        expect(grupo.length).toBeGreaterThan(1);
+        expect(new Set(grupo.map(a => a.duracao)).size).toBe(1);
+        expect(Math.max(...grupo.map(a => a.fase)) - Math.min(...grupo.map(a => a.fase)), JSON.stringify(grupo)).toBeLessThan(0.001);
+        expect(grupo.every(a => a.inicio === 0)).toBe(true);
+        expect(new Set(grupo.map(a => a.transform)).size).toBe(1);
+      }
+      expect(amostra[0]!.fase).not.toBe(inicio[0]!.fase);
+      await avaliar(cdp, 'new Promise(ok => setTimeout(ok, 173))');
+    }
+    // Reordenação (agrupamento), filtro que desmonta e volta, e navegação que recria todos os consumidores.
+    await avaliar(cdp, 'document.querySelector("main").prepend(document.getElementById("tardio"))');
+    await avaliar(cdp, 'document.getElementById("tardio").remove()');
+    await adicionar(`<div id="tardio">${ANEL_RODANDO}${quadro}</div>`);
+    await assentar();
+    { const amostra = await amostrar(); expect(amostra.every(a => a.inicio === 0), JSON.stringify(amostra)).toBe(true); }
+    await avaliar(cdp, `document.querySelector("main").innerHTML = ${JSON.stringify(Object.values(LUGARES).join("") + quadro + quadro)}`);
+    await assentar();
+    { const amostra = await amostrar(); expect(amostra.every(a => a.inicio === 0), JSON.stringify(amostra)).toBe(true); }
+    const outraAba = await cdp.enviar<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
+    await cdp.enviar("Target.activateTarget", { targetId: outraAba.targetId });
+    expect(await avaliar(cdp, "document.visibilityState")).toBe("hidden");
+    await cdp.enviar("Page.setWebLifecycleState", { state: "frozen" });
+    await new Promise(ok => setTimeout(ok, 250));
+    await cdp.enviar("Page.setWebLifecycleState", { state: "active" });
+    await cdp.enviar("Page.bringToFront");
+    await cdp.enviar("Target.closeTarget", { targetId: outraAba.targetId });
+    expect(await avaliar(cdp, "document.visibilityState")).toBe("visible");
+    await adicionar(ANEL_RODANDO + quadro);
+    await assentar();
+    const retomada = await amostrar();
+    expect(retomada.every(a => a.inicio === 0)).toBe(true);
+    for (const nome of ["pf-anel-gira", "qd-giro"]) {
+      const grupo = retomada.filter(a => a.nome === nome);
+      expect(new Set(grupo.map(a => a.transform)).size).toBe(1);
+    }
+    // A preferência pode mudar com a página aberta: nada é ressuscitado pelo sincronizador.
+    await cdp.enviar("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await assentar();
+    expect(await amostrar()).toEqual([]);
+    await cdp.enviar("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+    await assentar();
+    { const amostra = await amostrar(); expect(amostra.every(a => a.inicio === 0), JSON.stringify(amostra)).toBe(true); }
+  });
+
+  it("XUM-37: controle negativo e consumidores compartilhados, sem alterar animações de entrada", async () => {
+    await medir(false);
+    await avaliar(cdp, "desligarSpinners()");
+    const classes = ["bt-girando", "giro", "giro-conversa", "nv-giro", "qc-giro", "cp-giro", "lote-gira", "atz-girando", "rx-mk-giro", "p50-gira", "ob-gira", "dft-gira", "ouvir-spin"];
+    const html = classes.map(c => `<i class="${c}" style="display:inline-block;width:20px;height:20px"></i>`).join("");
+    const montar = () => avaliar(cdp, `document.querySelector("main").insertAdjacentHTML("beforeend", ${JSON.stringify('<div data-giros>' + html + '</div>')})`);
+    const assentar = () => avaliar(cdp, `(async () => { await Promise.all(document.getAnimations().map(a => a.ready)); await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))); })()`);
+    await montar();
+    await assentar();
+    await avaliar(cdp, 'new Promise(ok => setTimeout(ok, 237))');
+    await montar();
+    await assentar();
+    const ler = () => avaliar<{ classe: string; inicio: number; fase: number; duracao: number; transform: string }[]>(cdp, `[...document.querySelectorAll('[data-giros] > i')].map(el => {
+      const a = el.getAnimations()[0]; return { classe:el.className, inicio:a.startTime, fase:a.effect.getComputedTiming().progress, duracao:a.effect.getTiming().duration, transform:getComputedStyle(el).transform };
+    })`);
+    const antes = await ler();
+    for (const classe of classes) {
+      const par = antes.filter(a => a.classe === classe);
+      expect(par[0]!.inicio).not.toBe(par[1]!.inicio);
+    }
+    await avaliar(cdp, `document.querySelector("main").insertAdjacentHTML("beforeend", '<div id="entrada" class="qd-col-nova" style="animation-duration:10s">Entrada</div>')`);
+    await assentar();
+    const entrada = await avaliar<number>(cdp, 'document.getElementById("entrada").getAnimations()[0].startTime');
+    await ligar();
+    await assentar();
+    const depois = await ler();
+    for (const classe of classes) {
+      const par = depois.filter(a => a.classe === classe);
+      expect(par[0]!.inicio).toBe(0);
+      expect(par[1]!.inicio).toBe(0);
+      expect(par[0]!.fase).toBe(par[1]!.fase);
+      expect(par[0]!.transform).toBe(par[1]!.transform);
+      expect(par[0]!.duracao).toBe(antes.find(a => a.classe === classe)!.duracao);
+    }
+    const entradaDepois = await avaliar<number | null>(cdp, 'document.getElementById("entrada").getAnimations()[0]?.startTime ?? null');
+    // A entrada pode já ter terminado; se viva, mantém a origem própria.
+    if (entradaDepois !== null) expect(entradaDepois).toBe(entrada);
   });
 
   it("com prefers-reduced-motion o anel não gira e vira uma marca estática clara (círculo inteiro e miolo), não um arco parado", async () => {
