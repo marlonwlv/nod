@@ -60,14 +60,17 @@ NOD_PROVISORIO_COTA_TURNOS="$(limpo "${NOD_PROVISORIO_COTA_TURNOS:-}")"
 NOD_ANTIABUSO="$(limpo "${NOD_ANTIABUSO:-}")"
 NOD_EMAIL_REMETENTE="$(limpo "${NOD_EMAIL_REMETENTE:-}")"
 NOD_ONBOARDING_TEXTO="$(limpo "${NOD_ONBOARDING_TEXTO:-}")"
+NOD_WORKSPACES="$(limpo "${NOD_WORKSPACES:-}")"
 for v in NOD_CONTAS_GOOGLE NOD_MINHA_CONTA NOD_PURGA_CONTA; do
   [ -z "$(limpo "${!v:-}")" ] || { echo "$v ainda não é levado pelo deploy (NOD-406): tire a linha do config.env" >&2; exit 1; }
 done
-for v in NOD_CONTAS NOD_BOOTSTRAP NOD_ONBOARDING_TEXTO; do
+for v in NOD_CONTAS NOD_BOOTSTRAP NOD_ONBOARDING_TEXTO NOD_WORKSPACES; do
   case "${!v}" in ""|1) ;; *) echo "$v só aceita 1 ou vazio no config.env (o servidor compara por === \"1\")" >&2; exit 1 ;; esac
 done
 case "$NOD_ANTIABUSO" in ""|1) ;; *) echo "NOD_ANTIABUSO só aceita 1 ou vazio" >&2; exit 1 ;; esac
 [[ -z "$NOD_PROVISORIO_COTA_TURNOS" || ( "$NOD_PROVISORIO_COTA_TURNOS" =~ ^[1-9][0-9]{0,5}$ && "$NOD_PROVISORIO_COTA_TURNOS" -le 100000 ) ]] || { echo "NOD_PROVISORIO_COTA_TURNOS deve ser inteiro de 1 a 100000 ou vazio" >&2; exit 1; }
+# ADA-252 (ADR-201): o workspace do time vive sobre a conta.
+if [ "$NOD_WORKSPACES" = 1 ] && [ "$NOD_CONTAS" != 1 ]; then echo "NOD_WORKSPACES=1 exige NOD_CONTAS=1" >&2; exit 1; fi
 if { [ -n "$NOD_ANTIABUSO" ] || [ -n "$NOD_PROVISORIO_COTA_TURNOS" ]; } && [ "$NOD_BOOTSTRAP" != 1 ]; then
   echo "salvaguardas do provisório exigem NOD_BOOTSTRAP=1" >&2; exit 1
 fi
@@ -343,6 +346,8 @@ NOD_EMAIL_REMETENTE=${NOD_CONTAS:+$NOD_EMAIL_REMETENTE}
 NOD_RESEND_API_KEY=$RESEND_CHAVE
 # ADA-242 (ADR-157): onboarding por texto, conta por código e Google no app. Vazio = desligado.
 NOD_ONBOARDING_TEXTO=$NOD_ONBOARDING_TEXTO
+# ADA-252 (ADR-201): o workspace do time (criar, convidar, trocar, Pessoas). Vazio = desligado.
+NOD_WORKSPACES=$NOD_WORKSPACES
 # ADR-170 (ADA-318): as flags remotas vêm do arquivo do estado (criado acima), relido a cada mudança.
 NOD_FLAGS_ARQUIVO=/data/estado/flags.json
 EOF

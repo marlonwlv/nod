@@ -16,6 +16,7 @@ const ENV_COMPLETO = {
   NOD_MAQUINA_NUVEM: "gcp",
   NOD_CONTAS: "1",
   NOD_MINHA_CONTA: "1",
+  NOD_WORKSPACES: "1",
   NOD_COMPUTADORES: "docker",
   NOD_LIMPEZA_TASKS: "desligada",
   NOD_VOZ_STT: "falso",
