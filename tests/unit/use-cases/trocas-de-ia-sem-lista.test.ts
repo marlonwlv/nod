@@ -5,8 +5,8 @@ import { criarAgente } from "../../../src/use-cases/criar-agente.ts";
 import { depsEmMemoria, executar, MARLON } from "../../helpers/deps-l6.ts";
 
 /**
- * ADR-108 (R4) no caminho sem lista de contas (motor ou app anterior à ADR-102): a IA inteira parou. A task do Automático
- * com sessão nela espera e ganha o aviso; sem sessão, segue na outra IA na hora. Nada é refeito como fala da conversa.
+ * ADR-108 (R4) no caminho sem lista de contas (motor ou app anterior à ADR-102): a IA inteira parou. XUM-42: a task do
+ * Automático segue na outra IA pronta na hora, com ou sem sessão na que parou. Nada é refeito como fala da conversa.
  */
 const T0 = Date.now();
 const HORA = 3_600_000;
@@ -28,11 +28,13 @@ async function cenario(comSessao: boolean) {
 }
 
 describe("R4 sem lista de contas", () => {
-  it("task com sessão no Claude: espera a volta da IA e o bot ganha o aviso; nenhuma fala refeita", async () => {
+  it("XUM-42 (antes R4): task com sessão no Claude segue no Codex na hora, sem aviso; nenhuma fala refeita", async () => {
     const c = await cenario(true);
-    expect(c.banco.turnos.find((x) => x.retomaTurnoId === c.turnoId)).toMatchObject({ origem: "retomada", acordarEm: T0 + 5 * HORA });
+    const volta = c.banco.turnos.find((x) => x.retomaTurnoId === c.turnoId);
+    expect(volta).toMatchObject({ origem: "retomada", acordarEm: T0 });
+    expect(volta?.entradaTexto).toMatch(/passou este trabalho para o Codex/);
     expect(c.banco.turnos.filter((x) => x.estado === "pendente" && x.origem === "conversa")).toEqual([]);
-    expect(c.banco.trocasDeIa).toMatchObject([{ iaDe: "claude-cli", iaPara: "codex-cli", recomendacao: "levar" }]);
+    expect(c.banco.trocasDeIa).toEqual([]);
   });
 
   it("task sem sessão: segue na outra IA na hora, sem aviso", async () => {

@@ -4,7 +4,6 @@ import type { ContaAnunciada } from "../../../src/contracts/contas-ia.ts";
 import type { IdHarness } from "../../../src/contracts/harness.ts";
 import type { PayloadTrocaDeIa } from "../../../src/contracts/troca-de-ia.ts";
 import type { ResultadoTurno } from "../../../src/contracts/turno.ts";
-import { ENTRADA_DA_VOLTA_DA_COTA } from "../../../src/domain/cota-da-ia.ts";
 import { assentarTurno } from "../../../src/use-cases/assentar-turno.ts";
 import { seguirComConta } from "../../../src/use-cases/contas-ia.ts";
 import { criarAgente } from "../../../src/use-cases/criar-agente.ts";
@@ -12,7 +11,7 @@ import { despacharTurno } from "../../../src/use-cases/despachar-turno.ts";
 import { emitirPlanoTurno } from "../../../src/use-cases/emitir-plano-turno.ts";
 import { definirInteligenciaDoBot } from "../../../src/use-cases/inteligencia.ts";
 import { interromperPorMaquina } from "../../../src/use-cases/interromper-por-maquina.ts";
-import { avisarTrocaDeIa, decidirTrocaDeIa, varrerTrocasDeIa } from "../../../src/use-cases/trocas-de-ia.ts";
+import { avisarTrocaDeIa, contaQueParou, decidirTrocaDeIa, lerIas, varrerTrocasDeIa } from "../../../src/use-cases/trocas-de-ia.ts";
 import { depsEmMemoria, esperarErro, executar, MARLON } from "../../helpers/deps-l6.ts";
 
 /**
@@ -72,21 +71,23 @@ async function cenario(o: { fixo?: boolean; codexNaVm?: boolean; segundaCodex?: 
 }
 
 describe("C1: a cota medida não leva a task com sessão para outra IA", () => {
-  it("Claude em 100% medido e o ChatGPT livre: a task com sessão no Claude espera a janela renovar e o aviso nasce", async () => {
+  it("XUM-42 (antes C1): Claude em 100% medido e o ChatGPT livre: a task com sessão no Claude segue no ChatGPT neste despacho, sem aviso", async () => {
     const c = await cenario();
     const t = await c.task();
     await c.deps.repos.usoDoPlano.gravar({ harness: "claude-cli", situacao: "esgotado", cincoHoras: { utilizacao: 1, renovaEm: T0 + 3 * HORA }, semana: null, medidoEm: T0 }, c.vm, c.conta("Pessoal").id);
     const r = await c.despachar();
-    expect(r.data).toMatchObject({ plano: null, motivo: "executor_indisponivel" });
-    expect(c.voltaDe(t.turnoId)).toMatchObject({ estado: "pendente", acordarEm: T0 + 3 * HORA, harness: "auto" });
-    expect(c.trocas()).toMatchObject([{ iaDe: "claude-cli", iaPara: "codex-cli", voltaEm: T0 + 3 * HORA, machineId: c.vm }]);
+    expect(r.data.plano?.turnoId).toBe(t.turnoId);
+    expect(c.banco.turnos.find((x) => x.id === t.turnoId)).toMatchObject({ estado: "despachando", harness: "codex-cli", modelo: "auto" });
+    expect(c.voltaDe(t.turnoId)).toBeUndefined();
+    expect(c.trocas()).toEqual([]);
+    expect(c.banco.mensagens.map((m) => m.texto)).toContain("A cota do Claude Code chegou ao limite. Esta tarefa segue no Codex, de onde parou.");
   });
 
   it("NOD-390: o aviso leva a conta da fila do ChatGPT na máquina do bot (o cartão diz 'segue no ChatGPT · conta Pessoal')", async () => {
+    // XUM-42: o despacho com o ChatGPT pronto aqui já não abre aviso; o aviso com "levar" (a saída só na máquina-alvo)
+    // continua levando a conta da fila do ChatGPT na vm-bots.
     const c = await cenario();
-    await c.task();
-    await c.deps.repos.usoDoPlano.gravar({ harness: "claude-cli", situacao: "esgotado", cincoHoras: { utilizacao: 1, renovaEm: T0 + 3 * HORA }, semana: null, medidoEm: T0 }, c.vm, c.conta("Pessoal").id);
-    await c.despachar();
+    await avisarTrocaDeIa(c.deps, { agenteId: c.bot.id, conversaId: c.conversaId, turnoId: null, iaDe: "claude-cli", iaPara: "codex-cli", voltaEm: T0 + 3 * HORA, fixo: false, machineId: c.vm, autoria: { ...PESSOA }, agora: T0 });
     expect(c.payload()).toMatchObject({ iaPara: "codex-cli", contaPara: { id: c.conta("Pessoal", "codex-cli").id, apelido: "Pessoal" } });
   });
 
@@ -151,24 +152,34 @@ describe("NOD-401: o limite de UMA conta não para a IA com outra conta dela liv
     expect(c.trocas()).toEqual([]);
   });
 
-  it("as duas contas da fila na máquina no limite: o aviso diz a conta cuja volta ele mostra (a primeira que renova)", async () => {
+  it("XUM-42: as duas contas da fila na máquina no limite e o ChatGPT pronto aqui: a task segue no ChatGPT, sem aviso", async () => {
     const c = await cenario({ segundaClaude: true });
     const t = await c.task();
     await c.deps.repos.usoDoPlano.gravar(esgotada(T0 + 66 * HORA), c.vm, c.conta("Pessoal").id);
     await c.deps.repos.usoDoPlano.gravar(esgotada(T0 + 5 * HORA, T0 + 1), c.vm, c.conta("Marlon 20x").id);
     const r = await c.despachar();
-    expect(r.data).toMatchObject({ plano: null, motivo: "executor_indisponivel" });
-    expect(c.voltaDe(t.turnoId)).toMatchObject({ acordarEm: T0 + 5 * HORA });
+    expect(r.data.plano?.turnoId).toBe(t.turnoId);
+    expect(c.banco.turnos.find((x) => x.id === t.turnoId)).toMatchObject({ harness: "codex-cli" });
+    expect(c.trocas()).toEqual([]);
+  });
+
+  it("o aviso diz a conta cuja volta ele mostra (a primeira que renova)", async () => {
+    const c = await cenario({ segundaClaude: true });
+    await c.deps.repos.usoDoPlano.gravar(esgotada(T0 + 66 * HORA), c.vm, c.conta("Pessoal").id);
+    await c.deps.repos.usoDoPlano.gravar(esgotada(T0 + 5 * HORA, T0 + 1), c.vm, c.conta("Marlon 20x").id);
+    const parada = contaQueParou(await lerIas(c.deps), { ia: "claude-cli", machineId: c.vm, agora: T0, voltaEm: T0 + 5 * HORA });
+    await avisarTrocaDeIa(c.deps, { agenteId: c.bot.id, conversaId: c.conversaId, turnoId: null, iaDe: "claude-cli", iaPara: "codex-cli", voltaEm: T0 + 5 * HORA, fixo: false, machineId: c.vm, contaQueParou: parada, autoria: { ...PESSOA }, agora: T0 });
     expect(c.trocas()).toMatchObject([{ iaDe: "claude-cli", iaPara: "codex-cli", voltaEm: T0 + 5 * HORA }]);
     expect(c.payload()).toMatchObject({ contaQueParou: { id: c.conta("Marlon 20x").id, apelido: "Marlon 20x" } });
     expect(c.avisos().at(-1)?.texto).toMatch(/^A conta Marlon 20x do Claude chegou ao limite/);
   });
 
-  it("o aviso que nasce no assentamento (limite durante a rodada) também diz a conta, e o despacho não o regrava sem ela", async () => {
-    const c = await cenario();
+  it("o aviso que nasce no assentamento (limite durante a rodada, o ChatGPT só no Mac) também diz a conta", async () => {
+    // XUM-42: com o ChatGPT pronto na vm-bots a task seguiria nele; o aviso do assentamento nasce quando a saída não está lá.
+    const c = await cenario({ codexNaVm: false });
     const t = await c.task();
     await c.bateNoLimite(t.turnoId, c.conta("Pessoal").id, T0 + 2 * HORA);
-    expect(c.trocas()).toMatchObject([{ iaDe: "claude-cli", iaPara: "codex-cli" }]);
+    expect(c.trocas()).toMatchObject([{ iaDe: "claude-cli", iaPara: null }]);
     expect(c.payload()).toMatchObject({ contaQueParou: { id: c.conta("Pessoal").id, apelido: "Pessoal" } });
     expect(c.avisos().at(-1)?.texto).toMatch(/^A conta Pessoal do Claude chegou ao limite/);
   });
@@ -191,15 +202,17 @@ describe("NOD-401: o limite de UMA conta não para a IA com outra conta dela liv
     });
   }
 
-  it("task do Automático troca de conta sem virar bot fixo quando a segunda conta também para", async () => {
+  it("XUM-42: task do Automático troca de conta sem virar bot fixo e, quando a segunda conta também para, segue no ChatGPT sem aviso", async () => {
     const c = await cenario({ segundaClaude: true });
     const t = await c.task();
     await c.bateNoLimite(t.turnoId, c.conta("Pessoal").id, T0 + 66 * HORA);
     const seguiu = c.voltaDe(t.turnoId)!;
     expect(seguiu.harness).toBe("auto");
     await c.bateNoLimite(seguiu.id, c.conta("Marlon 20x").id, T0 + 5 * HORA);
-    expect(c.trocas().at(-1)).toMatchObject({ fixo: false, recomendacao: "levar", aplicarEm: T0 + 10 * MIN });
-    expect(c.payload()).toMatchObject({ contaQueParou: { id: c.conta("Marlon 20x").id, apelido: "Marlon 20x" } });
+    expect(c.trocas()).toEqual([]);
+    const levada = c.banco.turnos.filter((x) => x.retomaTurnoId === t.turnoId && x.estado === "pendente");
+    expect(levada).toMatchObject([{ harness: "auto", acordarEm: T0 }]);
+    expect(levada[0]?.entradaTexto).toMatch(/passou este trabalho para o Codex/);
   });
 
   it("pedido de colega sem task: segue na conta 2 e a conta 2 também bate o limite — a volta espera E a linha de espera sai (a troca de conta não conta como espera)", async () => {
@@ -311,7 +324,7 @@ describe("NOD-401: o limite de UMA conta não para a IA com outra conta dela liv
     expect(c.deps.services.revogados).toContain(emitido.id);
   });
 
-  it("task com sessão: a conta seguinte esgota entre a guarda e o plano — não troca silenciosamente para o ChatGPT", async () => {
+  it("XUM-42 (antes NOD-401): task com sessão, a conta seguinte esgota entre a guarda e o plano — segue no ChatGPT sem a sessão, sem aviso nem espera", async () => {
     const c = await cenario({ segundaClaude: true });
     const t = await c.task();
     await c.bateNoLimite(t.turnoId, c.conta("Pessoal").id, T0 + 66 * HORA);
@@ -319,10 +332,14 @@ describe("NOD-401: o limite de UMA conta não para a IA com outra conta dela liv
       await c.deps.repos.usoDoPlano.gravar(esgotada(T0 + 5 * HORA), c.vm, c.conta("Marlon 20x").id);
       return (await executar(c.deps, emitirPlanoTurno, { turnoId, machineId, executor: "local", harnesses: { "claude-cli": pronto, "codex-cli": pronto } })).data;
     };
+    const volta = c.voltaDe(t.turnoId)!;
     const r = await c.despachar();
-    expect(r.data.plano).toBeNull();
-    expect(c.trocas().at(-1)).toMatchObject({ iaDe: "claude-cli", iaPara: "codex-cli", fixo: false, recomendacao: "levar" });
-    expect(pendentes(c)).toMatchObject([{ origem: "retomada", acordarEm: T0 + 5 * HORA, harness: "auto" }]);
+    expect(r.data.plano).toMatchObject({ turnoId: volta.id, harness: "codex-cli" });
+    expect(r.data.plano?.entrada.sessaoCli ?? null).toBeNull();
+    expect(c.banco.turnos.find((x) => x.id === volta.id)).toMatchObject({ harness: "codex-cli" });
+    expect(c.trocas()).toEqual([]);
+    expect(pendentes(c)).toEqual([]);
+    expect(c.banco.mensagens.map((m) => m.texto).some((x) => /espera e volta sozinha/.test(x))).toBe(false);
   });
 
   it("pedido sem task: a conta volta depois de um plano obsoleto sem conta — recompõe o plano com a conta", async () => {
@@ -451,10 +468,10 @@ describe("NOD-401: o limite de UMA conta não para a IA com outra conta dela liv
 
   it("o varredor não fecha o aviso por leitura de outra conta; fecha quando uma conta da fila na máquina volta", async () => {
     const c = await cenario({ segundaClaude: true });
-    await c.task();
     await c.deps.repos.usoDoPlano.gravar(esgotada(T0 + 66 * HORA), c.vm, c.conta("Pessoal").id);
     await c.deps.repos.usoDoPlano.gravar(esgotada(T0 + 5 * HORA, T0 + 1), c.vm, c.conta("Marlon 20x").id);
-    await c.despachar();
+    // XUM-42: o despacho com o ChatGPT pronto já não abre o aviso; o aviso aberto (saída só na máquina-alvo) é o mesmo.
+    await avisarTrocaDeIa(c.deps, { agenteId: c.bot.id, conversaId: c.conversaId, turnoId: null, iaDe: "claude-cli", iaPara: "codex-cli", voltaEm: T0 + 5 * HORA, fixo: false, machineId: c.vm, autoria: { ...PESSOA }, agora: T0 });
     expect(c.trocas()).toMatchObject([{ decididoEm: null }]);
     // Um turno do Claude no Mac (conta "Mac", fora da vm-bots) grava uma leitura livre por cima da linha por IA.
     c.relogio.agora = T0 + MIN;
@@ -474,7 +491,8 @@ describe("NOD-401: o limite de UMA conta não para a IA com outra conta dela liv
 
 describe("C2: 'parou' e 'voltou' pela mesma regra, na máquina do bot", () => {
   it("uma conta do Claude livre só no Mac não fecha o aviso da vm-bots; e reabrir na janela não cria linha nova", async () => {
-    const c = await cenario();
+    // XUM-42: o aviso das tasks nasce quando a outra IA não está na vm-bots (com ela lá, a task seguiria nela).
+    const c = await cenario({ codexNaVm: false });
     const a = await c.task();
     await c.bateNoLimite(a.turnoId, c.conta("Pessoal").id, T0 + 2 * HORA);
     expect(c.trocas()).toMatchObject([{ machineId: c.vm, decididoEm: null }]);
@@ -504,7 +522,8 @@ describe("C2: 'parou' e 'voltou' pela mesma regra, na máquina do bot", () => {
 
 describe("C3: a decisão 'esperar' vale para as tasks seguintes", () => {
   it("outra task que para não abre aviso nem prazo novo; quando o Claude volta, o varredor acorda as esperas", async () => {
-    const c = await cenario();
+    // XUM-42: o aviso das tasks nasce quando a outra IA não está na vm-bots (com ela lá, a task seguiria nela).
+    const c = await cenario({ codexNaVm: false });
     const a = await c.task();
     await c.bateNoLimite(a.turnoId, c.conta("Pessoal").id, T0 + 16 * HORA);
     await executar(c.deps, decidirTrocaDeIa, { agenteId: c.bot.id, decisao: "esperar" });
@@ -579,23 +598,23 @@ describe("C6: levar as tasks para o Automático", () => {
 });
 
 describe("I1: no ChatGPT, trocar de conta perde a sessão", () => {
-  it("a task com sessão na conta que parou espera; o aviso recomenda e 'levar' segue noutra conta do ChatGPT", async () => {
+  it("XUM-42 (antes I1): a task com sessão na conta do ChatGPT que parou segue na hora na outra conta do ChatGPT e recomeça da passagem", async () => {
     const c = await cenario({ segundaCodex: true });
     await c.deps.repos.contasIa.marcarLimite(c.conta("Pessoal").id, T0 + 5 * HORA);
     const t = await c.task({ sessao: "codex-cli" });
     await c.deps.repos.trabalhos.definirContaDaSessao(t.trabalhoId, c.conta("Pessoal", "codex-cli").id);
     await c.bateNoLimite(t.turnoId, c.conta("Pessoal", "codex-cli").id, T0 + 16 * HORA, "codex-cli");
-    expect(c.voltaDe(t.turnoId)).toMatchObject({ acordarEm: T0 + 16 * HORA });
-    expect(c.trocas()).toMatchObject([{ iaDe: "codex-cli", iaPara: "codex-cli", contaDe: c.conta("Pessoal", "codex-cli").id, recomendacao: "levar" }]);
-    expect(c.payload()).toMatchObject({ contaDe: { apelido: "Pessoal" } });
-    expect(c.avisos()[0]?.texto).toMatch(/^A conta Pessoal do ChatGPT chegou ao limite/);
-    // Com a outra conta do ChatGPT livre, o varredor NÃO fecha como "voltou" (a conta da sessão segue parada).
-    expect(await varrerTrocasDeIa(c.deps)).toMatchObject({ fechadas: 0 });
-    await executar(c.deps, decidirTrocaDeIa, { agenteId: c.bot.id, decisao: "levar" });
     const volta = c.voltaDe(t.turnoId)!;
-    expect(volta).toMatchObject({ harness: "codex-cli", acordarEm: null });
-    expect(volta.entradaTexto.startsWith(ENTRADA_DA_VOLTA_DA_COTA)).toBe(true);
-    expect(volta.entradaTexto).toMatch(/outra conta do ChatGPT/);
+    expect(volta).toMatchObject({ estado: "pendente", acordarEm: T0 });
+    expect(c.trocas()).toEqual([]);
+    expect(c.banco.mensagens.filter((m) => m.kind === "sistema").map((m) => m.texto).some((x) => /espera e volta sozinha/.test(x))).toBe(false);
+    // O despacho da volta: a conta da sessão no limite, a Reserva livre — fixa no ChatGPT e o plano escolhe a Reserva, sem a sessão.
+    c.deps.services.planos.emitir = async (_trx, turnoId, machineId) => (await executar(c.deps, emitirPlanoTurno, { turnoId, machineId, executor: "local", harnesses: { "claude-cli": pronto, "codex-cli": pronto } })).data;
+    const r = await c.despachar();
+    expect(r.data.plano).toMatchObject({ turnoId: volta.id, harness: "codex-cli", conta: { id: c.conta("Reserva", "codex-cli").id } });
+    expect(r.data.plano?.entrada.sessaoCli ?? null).toBeNull();
+    // A linha leve do assentamento já disse para onde seguiu; o despacho não repete a troca.
+    expect(c.banco.mensagens.map((m) => m.texto).filter((x) => /Pessoal acabou .*→ seguindo no ChatGPT · Reserva/.test(x))).toHaveLength(1);
   });
 
   it("no Claude a sessão é compartilhada: a task segue na hora na outra conta, sem aviso", async () => {
@@ -610,7 +629,7 @@ describe("I1: no ChatGPT, trocar de conta perde a sessão", () => {
 
 describe("I2: um aviso por bot E por IA", () => {
   it("o limite das duas IAs no mesmo bot não se mistura; com dois abertos, a decisão diz qual (trocaId)", async () => {
-    const c = await cenario();
+    const c = await cenario({ codexNaVm: false });
     const a = await c.task();
     await c.bateNoLimite(a.turnoId, c.conta("Pessoal").id, T0 + 16 * HORA);
     // O ChatGPT também parou para outra task do mesmo bot (o aviso dele nasce pela mesma porta).
@@ -686,7 +705,7 @@ describe("I4: a escolhida fora da fila não vira caminho silencioso", () => {
 
 describe("I5: o varredor isola cada aviso", () => {
   it("um aviso que lança não impede os outros (e o que lança fica para o próximo tique)", async () => {
-    const c = await cenario();
+    const c = await cenario({ codexNaVm: false });
     const a = await c.task();
     await c.bateNoLimite(a.turnoId, c.conta("Pessoal").id, T0 + 20 * MIN);
     const outro = await executar(c.deps, criarAgente, { dono: "pessoa", nome: "Eng 2" });
@@ -708,11 +727,12 @@ describe("I5: o varredor isola cada aviso", () => {
 });
 
 describe("I6: sem a hora do fornecedor, a volta fica vazia", () => {
-  it("o aviso grava volta nula, recomenda levar e diz que o Claude não disse quando volta; a task tenta de novo em 1 h", async () => {
-    const c = await cenario();
+  it("o aviso grava volta nula e diz que o Claude não disse quando volta; a task tenta de novo em 1 h", async () => {
+    // XUM-42: com o ChatGPT pronto na vm-bots a task seguiria nele; sem ele lá, o aviso fica, sem "levar" (C5).
+    const c = await cenario({ codexNaVm: false });
     const t = await c.task();
     await c.bateNoLimite(t.turnoId, c.conta("Pessoal").id, null);
-    expect(c.trocas()).toMatchObject([{ voltaEm: null, recomendacao: "levar", aplicarEm: T0 + 10 * MIN }]);
+    expect(c.trocas()).toMatchObject([{ voltaEm: null, recomendacao: "esperar", aplicarEm: null }]);
     expect(c.payload()).toMatchObject({ voltaEm: null });
     expect(c.avisos()[0]?.texto).toMatch(/o Claude não disse quando volta/);
     expect(c.voltaDe(t.turnoId)).toMatchObject({ acordarEm: T0 + HORA });

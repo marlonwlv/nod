@@ -447,8 +447,12 @@ async function segurarTaskNaIaDaSessao(
       const texto = contaParada
         ? redigir("conta-no-limite-segue-outra-conta", agora, { de: contaParada.apelido, ia: nomeDaIaDoTurno(ia) })
         : redigir("cota-no-limite-segue", agora, { ia: nomeDaIaDoTurno(ia), para: nomeDaIaDoTurno(para) });
-      // A volta que o assentamento já fez seguir ("seguindo no…", "segue no…") já tem a linha dela: uma linha por troca.
-      const linha = turno.entradaTexto.startsWith(ENTRADA_DA_VOLTA_DA_COTA) ? null : await deps.repos.mensagens.criar({ conversaId: turno.conversaId, turnoId: turno.id, autoria, kind: "sistema", assunto: "cota.espera", texto, confianca: "confiavel" });
+      // A volta que o assentamento já fez seguir para ESTE destino ("seguindo no ChatGPT · Conta 2", "segue no Codex") já
+      // tem a linha dela: uma linha por troca. Se a guarda mandou para outro lugar (a conta seguinte esgotou no meio), a
+      // linha nova sai, para não ficar só a que aponta o destino errado.
+      const volta = turno.entradaTexto.startsWith(ENTRADA_DA_VOLTA_DA_COTA);
+      const jaAnunciada = volta && (contaParada ? para === ia && !turno.entradaTexto.includes(" para o ") : turno.entradaTexto.includes(`para o ${nomeDaIaDoTurno(para)}.`));
+      const linha = jaAnunciada ? null : await deps.repos.mensagens.criar({ conversaId: turno.conversaId, turnoId: turno.id, autoria, kind: "sistema", assunto: "cota.espera", texto, confianca: "confiavel" });
       log("info", "task_seguiu_fora_da_sessao", { turno_id: turno.id, trabalho_id: turno.trabalhoId, ia, para, machine_id: alvo, pela_conta: contaParada !== null });
       return { seguiu: { turno: fixado, events: linha ? [evento(deps.escopo, { kind: "mensagem_criada", autoria, agora, conversaId: turno.conversaId, turnoId: turno.id, dados: { mensagem_id: linha.id, kind: "sistema" } })] : [] } };
     }
