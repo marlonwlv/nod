@@ -164,6 +164,11 @@ describeIntegracao("contas de IA pela ponte e pela tela (ADR-102, HTTP real)", (
     expect((await pedir("conectar", { nome: "vm-2", plataforma: "linux", versaoContrato: 1, inventario }, b.chave)).status).toBe(200);
     expect((await srv.chamar("POST", `maquinas/${b.dados.id}/desconectar`, { sairDasContas: false })).status).toBe(202);
     expect([401, 403]).toContain((await pedir("contas", {}, b.chave)).status);
+    // QA-249: desconectar de novo (outra aba, o MCP repetido) é sucesso, não "não encontrada"; outra pessoa segue 404.
+    expect((await srv.chamar("POST", `maquinas/${b.dados.id}/desconectar`, { sairDasContas: false })).status).toBe(202);
+    expect(await srv.json("POST", `maquinas/${b.dados.id}/desconectar`, { sairDasContas: true })).toMatchObject({ ok: true, contas: 0, aguardandoMaquina: false });
+    expect((await srv.chamar("POST", `maquinas/${b.dados.id}/desconectar`, {}, outraPessoa())).status).toBe(404);
+    expect((await srv.chamar("POST", `maquinas/${randomUUID()}/desconectar`, {})).status).toBe(404);
     const { convite } = await srv.json<{ convite: string }>("POST", "maquinas/convites");
     expect(await srv.json("GET", `maquinas/convites/${convite}`)).toEqual({ estado: "pendente" });
     expect((await srv.chamar("GET", `maquinas/convites/${"x".repeat(32)}`)).status).toBe(404);
