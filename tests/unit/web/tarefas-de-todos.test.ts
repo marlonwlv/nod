@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ColunaDto, QuadroDto, TarefaDto } from "../../../src/contracts/quadro.ts";
 import { direitaDaTarefa, gruposDasTarefas, haQuanto, quantasPerguntaram, resumoDosQuadros, type QuadroComProjeto } from "../../../web/lib/tarefas-de-todos.ts";
@@ -88,6 +89,33 @@ describe("Tarefas de todos os bots (tela 18d do Paper)", () => {
     expect(daBeatriz).toContain('aria-label="SIT-1 Tarefa SIT-1, A fazer, você, há 1 dia"');
     expect(daBeatriz).toContain('aria-label="NOD-1 Tarefa NOD-1, Fazendo, Dante, Trabalhando · 2 min"');
     expect(renderTarefasDeTodos(opcoes)).toContain('<span class="tdt-voce" aria-hidden="true">V</span>');
+  });
+
+  it("XUM-46: título, status, bot e tempo truncam nos próprios limites sem se sobrepor", () => {
+    const longa = tarefa("NOD-46", 1, "fazendo", {
+      titulo: "Um título comprido que precisa respeitar a própria coluna",
+      agenteNome: "Responsável com nome comprido",
+      trabalhandoDesde: AGORA - 123 * MIN,
+      execucao: "rodando",
+    });
+    const q = quadro("q46", "ada", "Quadro", null, [longa]);
+    q.colunas = [col("fazendo", "Detalhamento de produto muito comprido", "iniciado")];
+    const grupos = gruposDasTarefas([{ projeto: null, quadro: q }], "quadro", { busca: "", emAberto: true, porPrioridade: false }, AGORA);
+    const html = renderTarefasDeTodos({ carga: { tipo: "pronto", grupos, resumo: "1 quadro", perguntaram: 0, total: 1 }, vista: "quadro", filtros: { busca: "", emAberto: true, porPrioridade: false }, avatar: () => "<i></i>" });
+    expect(html).toContain('class="tdt-tit" title="Um título comprido que precisa respeitar a própria coluna"');
+    expect(html).toContain('class="tdt-col" title="Detalhamento de produto muito comprido"');
+    expect(html).toContain('class="tdt-quem" title="Responsável com nome comprido"');
+    expect(html).toContain('class="tdt-dir" title="Trabalhando · 123 min"');
+
+    const css = readFileSync(new URL("../../../web/tarefas-de-todos.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.tdt-linha-bt \{[^}]*display: grid;[^}]*grid-template-columns:[^}]*minmax\(0, 1fr\)[^}]*minmax\(0, 116px\)[^}]*minmax\(0, 96px\)[^}]*minmax\(0, 128px\)/s);
+    expect(css).toMatch(/@media \(max-width: 640px\) \{\s*\.tdt-linha-bt \{[^}]*grid-template-columns: auto 52px minmax\(40px, 2fr\) minmax\(0, 1\.2fr\) minmax\(0, 1fr\) minmax\(0, 1\.3fr\)/s);
+    for (const seletor of [".tdt-tit", ".tdt-col", ".tdt-quem", ".tdt-dir"]) {
+      const bloco = css.match(new RegExp(`${seletor.replace(".", "\\.")} \\{([^}]*)\\}`))?.[1] ?? "";
+      expect(bloco, seletor).toContain("min-width: 0");
+      expect(bloco, seletor).toContain("overflow: hidden");
+      expect(bloco, seletor).toContain("text-overflow: ellipsis");
+    }
   });
 
   it("sem quadro nenhum, diz como começar", () => {

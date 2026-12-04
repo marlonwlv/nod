@@ -108,12 +108,12 @@ function Linha({ l, acoes, html }: { l: LinhaDaTarefa; acoes: AcoesDasTarefas; h
     <li className="tdt-linha">
       <button type="button" className="tdt-linha-bt" data-tarefa={l.id} data-quadro={l.quadroId} data-dono={l.donoId} onClick={() => acoes.abrirTarefa(l.donoId, l.id, l.quadroId)}
         aria-label={rotuloDaLinha(l)}>
-        {html(iconeDaPrioridade(l.prioridade))}<span className="tdt-cod">{l.codigo}</span><span className="tdt-tit">{l.titulo}</span>
-        <span className="tdt-col"><i className={`tdt-ponto tdt-ponto-${l.tom}`} aria-hidden="true" />{l.coluna}</span>
-        <span className="tdt-quem">{l.agenteId
+        {html(iconeDaPrioridade(l.prioridade))}<span className="tdt-cod">{l.codigo}</span><span className="tdt-tit" title={l.titulo}>{l.titulo}</span>
+        <span className="tdt-col" title={l.coluna}><i className={`tdt-ponto tdt-ponto-${l.tom}`} aria-hidden="true" /><span className="tdt-col-nome">{l.coluna}</span></span>
+        <span className="tdt-quem" title={l.agenteId ? l.agenteNome ?? "" : "Você"}>{l.agenteId
           ? <><span className="tdt-av" aria-hidden="true">{html(acoes.avatar(l.agenteId))}</span><span className="tdt-quem-nome">{l.agenteNome ?? ""}</span></>
           : <><span className="tdt-voce" aria-hidden="true">{iniciaisDeVoce(acoes.voce?.())}</span><span className="tdt-quem-nome">Você</span></>}</span>
-        <span className={`tdt-dir${l.direita.tom === "aguardando" ? " tdt-dir-aguardando" : ""}`}>{l.direita.texto}</span>
+        <span className={`tdt-dir${l.direita.tom === "aguardando" ? " tdt-dir-aguardando" : ""}`} title={l.direita.texto}>{l.direita.texto}</span>
       </button>
     </li>
   );
