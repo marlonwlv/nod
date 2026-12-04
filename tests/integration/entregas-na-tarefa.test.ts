@@ -5,7 +5,7 @@ import type { OpQuadro } from "../../src/contracts/quadro.ts";
 import { vincularEscopo } from "../../src/db/tx.ts";
 import { criarRepos } from "../../src/repositories/index.ts";
 import type { Tx } from "../../src/shared/types.ts";
-import { comentarTarefa, verComentarios } from "../../src/use-cases/comentar-tarefa.ts";
+import { comentarTarefa, mudarComentario, verComentarios } from "../../src/use-cases/comentar-tarefa.ts";
 import { lerEntregaDaTarefa, lerFaixaDaEntrega } from "../../src/use-cases/entregas-da-tarefa.ts";
 import { receberMidiaDoBot } from "../../src/use-cases/midia-do-bot.ts";
 import { aplicarLoteQuadro, type PedidoLote } from "../../src/use-cases/quadro.ts";
@@ -171,6 +171,32 @@ describeIntegracao("entregas do bot dentro da tarefa (XUM-40)", () => {
       expect(await m.repos.quadros.apagar(m.t.quadroId)).toBe(true);
       const [l] = await trx<{ quadro_tarefa_id: string | null; quadro_comentario_id: string | null }[]>`select quadro_tarefa_id, quadro_comentario_id from anexos where id = ${print}`;
       expect(l).toEqual({ quadro_tarefa_id: null, quadro_comentario_id: null });
+    });
+  });
+
+  // QA-245 (r250): o bot entregou o arquivo errado (ou um print com dado sensível) e apaga o comentário que o entregou: o
+  // arquivo saía do comentário, mas ficava nas Entregas do card (e servido pela rota) sem nenhum jeito de tirar — nem pela
+  // tela nem pelo chat. Apagar o comentário solta do card o que ele entregou; o arquivo continua na fala do chat.
+  it("apagar o comentário que entregou arquivos tira esses arquivos das Entregas (e a rota do card não serve mais)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const errado = await m.subir(png(22, 22), "errado.png", "image/png");
+      const outro = await m.subir(png(24, 24), "certo.png", "image/png");
+      const r1 = await m.comentar({ texto: "/note print errado", anexos: [errado] });
+      const r2 = await m.comentar({ texto: "/note print certo", anexos: [outro] });
+      if (!r1.data.ok || !r2.data.ok) throw new Error("comentar");
+      const c1 = r1.data.comentario!.id;
+      const p = { autor: { tipo: "agente" as const, agenteId: m.bot.agenteId }, anfitriaoId: m.bot.agenteId, executor: "catcher" as const, ops: [], turnoId: m.turnoId, conversaId: m.bot.conversaId };
+      const r = await mudarComentario(m.deps, p, { tipo: "apagar_comentario", tarefa: "T", comentario: c1 });
+      if (!r.data.ok) throw new Error(r.data.detalhe);
+      const vista = (await verComentarios(m.deps, { agenteId: m.bot.agenteId, tarefaId: m.t.id })).data;
+      expect(vista.entregas.map((a) => a.id)).toEqual([outro]);
+      await expect(lerEntregaDaTarefa(m.deps, { agenteId: m.bot.agenteId, tarefaId: m.t.id, anexoId: errado })).rejects.toMatchObject({ codigo: "nao_encontrado" });
+      // O arquivo continua existindo (é da fala do chat) e o bot pode entregá-lo de novo, aqui ou noutra tarefa.
+      const [l] = await trx<{ n: number }[]>`select count(*)::int as n from anexos where id = ${errado}`;
+      expect(l!.n).toBe(1);
+      const r3 = await m.comentar({ texto: "/note agora na U", tarefa: "U", anexos: [errado] });
+      expect(r3.data.ok && r3.data.entregas).toEqual({ presos: 1, faltando: [] });
     });
   });
 

@@ -308,6 +308,8 @@ export async function mudarComentario(deps: Deps, p: PedidoLote, op: Extract<OpQ
   const mesmoTexto = op.tipo === "editar_comentario" && op.texto.trim() === c.texto.trim();
   const ok = op.tipo === "editar_comentario" ? (mesmoTexto && op.refazer ? true : await deps.repos.quadroComentarios.editar(c.id, op.texto)) : await deps.repos.quadroComentarios.apagar(c.id);
   if (!ok) return falha("nao_encontrado", "esse comentário não está nesta tarefa");
+  // QA-245: o que o comentário entregou sai das Entregas do card com ele (continua na fala do chat).
+  if (op.tipo === "apagar_comentario") await deps.repos.anexos.soltarDoComentario(c.id);
   const events: RuntimeEvent[] = [];
   const comecaram: Comecou[] = [];
   if (op.tipo === "editar_comentario" && op.refazer) {
