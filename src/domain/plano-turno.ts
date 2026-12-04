@@ -133,11 +133,15 @@ export const FORA_DO_PEDIDO_DE_OUTRA_PESSOA: readonly NomeFerramentaNod[] = [
   "criar_rotina", "atualizar_rotina", "excluir_rotina", "executar_rotina", "pausar_rotina", "reativar_rotina", "pausar_todas_rotinas", "reativar_lote_rotinas", "atualizar_perfil", "ajustar_barra_lateral",
   // ADR-190 (N): onde o navegador do bot roda é escolha da dona.
   "ajustar_navegador",
+  // XUM-43: os pedidos que esperam a dona são dela; quem os fecha é ela.
+  "fechar_pedido",
   // Revisão 6 do PR #628, achados 2 e 4: nem lê o que é da dona — os bots dela com rotinas e apps (ver_colegas), as rotinas
   // do bot (listar_rotinas) e os artefatos da conversa dela (ler_artefato).
   "ver_colegas", "listar_rotinas", "ler_artefato",
   // ADA-13: os canvas são da dona (protótipos e comentários dela).
   "gerir_canvas",
+  // ADA-252: o workspace do time (pessoas, convites, papéis) é da dona.
+  "gerir_workspace",
 ];
 
 /**
@@ -151,9 +155,9 @@ export function permitidaAPedidoDeOutraPessoa(f: Pick<FerramentaPlano, "nome" | 
 }
 
 export const FERRAMENTAS_NOD_POR_MODO: Record<ModoTurno, readonly NomeFerramentaNod[]> = {
-  criacao: ["atualizar_perfil", "lembrar", "pedir_aprovacao", "pedir_acesso", "pedir_credencial", "criar_rotina", "listar_rotinas", "ver_agenda", "pausar_rotina", "reativar_rotina", "pausar_todas_rotinas", "reativar_lote_rotinas", "atualizar_rotina", "excluir_rotina", "executar_rotina", "ver_colegas", "pedir_a_bot", "pedir_a_pessoa", "publicar_artefato", "ler_artefato", "abrir_frentes", "mandar_para_frente", "me_chame_as", "avisar_pessoa", "mostrar_cartoes", "buscar_conversas", "ler_conversa", "ajustar_barra_lateral", "nao_lidos", "decisoes", "gerir_times", "gerir_acessos", "gerir_maquinas", "remover_computador", "ajustar_navegador"],
+  criacao: ["atualizar_perfil", "lembrar", "pedir_aprovacao", "pedir_acesso", "pedir_credencial", "criar_rotina", "listar_rotinas", "ver_agenda", "pausar_rotina", "reativar_rotina", "pausar_todas_rotinas", "reativar_lote_rotinas", "atualizar_rotina", "excluir_rotina", "executar_rotina", "ver_colegas", "pedir_a_bot", "pedir_a_pessoa", "publicar_artefato", "ler_artefato", "abrir_frentes", "mandar_para_frente", "me_chame_as", "avisar_pessoa", "mostrar_cartoes", "buscar_conversas", "ler_conversa", "ajustar_barra_lateral", "nao_lidos", "decisoes", "gerir_times", "gerir_acessos", "gerir_maquinas", "remover_computador", "ajustar_navegador", "fechar_pedido"],
   // NOD-119: o card da barra lateral só onde a pessoa olha o chat (conversa e criação). NOD-449: nao_lidos também (o card e o recibo). ADA-243: gerir_maquinas também (a máquina padrão é a pedido da pessoa).
-  conversa: ["lembrar", "pedir_aprovacao", "pedir_acesso", "pedir_credencial", "criar_rotina", "listar_rotinas", "ver_agenda", "pausar_rotina", "reativar_rotina", "pausar_todas_rotinas", "reativar_lote_rotinas", "atualizar_rotina", "excluir_rotina", "executar_rotina", "ver_colegas", "pedir_a_bot", "pedir_a_pessoa", "publicar_artefato", "ler_artefato", "abrir_frentes", "mandar_para_frente", "me_chame_as", "avisar_pessoa", "mostrar_cartoes", "buscar_conversas", "ler_conversa", "ajustar_barra_lateral", "nao_lidos", "decisoes", "gerir_times", "gerir_acessos", "gerir_maquinas", "remover_computador", "ajustar_navegador"],
+  conversa: ["lembrar", "pedir_aprovacao", "pedir_acesso", "pedir_credencial", "criar_rotina", "listar_rotinas", "ver_agenda", "pausar_rotina", "reativar_rotina", "pausar_todas_rotinas", "reativar_lote_rotinas", "atualizar_rotina", "excluir_rotina", "executar_rotina", "ver_colegas", "pedir_a_bot", "pedir_a_pessoa", "publicar_artefato", "ler_artefato", "abrir_frentes", "mandar_para_frente", "me_chame_as", "avisar_pessoa", "mostrar_cartoes", "buscar_conversas", "ler_conversa", "ajustar_barra_lateral", "nao_lidos", "decisoes", "gerir_times", "gerir_acessos", "gerir_maquinas", "remover_computador", "ajustar_navegador", "fechar_pedido"],
   sala: ["lembrar", "pedir_aprovacao", "pedir_acesso", "pedir_credencial", "criar_rotina", "listar_rotinas", "pausar_rotina", "reativar_rotina", "pausar_todas_rotinas", "reativar_lote_rotinas", "atualizar_rotina", "excluir_rotina", "executar_rotina", "ver_colegas", "pedir_a_bot", "pedir_a_pessoa", "passar", "encaminhar", "buscar_conversas", "ler_conversa"],
   // NOD-50 (revisão 6 do PR #553): rotina sem pedir_credencial — o cartão não segura a execução seguinte, que abriria outro a cada
   // disparo; a rotina que precisa de chave pede pela pessoa (pedir_a_pessoa) ou pela conversa.
@@ -298,6 +302,8 @@ export type EntradaPlano = {
   calibracao?: boolean;
   /** ADR-112: a chave "Modo WhatsApp" da pessoa (preferencias.exp_whatsapp). Ausente = desligada. */
   whatsapp?: boolean;
+  /** 2026-12-03: o turno da tarefa (delegação) foi aberto pela fala da própria pessoa na tela dela (prompt-sistema.ts). */
+  falaDaPessoaNaTarefa?: boolean;
   /** ADR-115: o revisor do Automático ligado (`NOD_REVISOR`); só muda o texto do Automático no prompt. Ausente = desligado. */
   revisor?: boolean;
   /** NOD-346: o "Sobre mim" da pessoa, só quando o bot é dela (emitir-plano-turno confere). Ausente = sem a linha. */
@@ -358,6 +364,11 @@ export type EntradaPlano = {
    */
   onboardingTexto?: boolean;
   /**
+   * ADA-252 (ADR-201): NOD_WORKSPACES=1 (o serviço do workspace do time ligado) põe gerir_workspace no catálogo de QUALQUER
+   * bot na conversa e na criação (onde a pessoa pede). Desligada, a ferramenta nem aparece (o caso de uso recusa de novo).
+   */
+  workspaces?: boolean;
+  /**
    * NOD-442: o experimento "Quadro" da pessoa ligado. Põe gerir_quadro no catálogo de QUALQUER bot (o Nod também) na
    * conversa, na criação, na rotina e no pedido de colega (a tarefa que o quadro começou é uma delegação). Desligado,
    * a ferramenta nem aparece (o caso de uso recusa de novo).
@@ -412,6 +423,8 @@ export const MODOS_DOS_APPS: readonly ModoTurno[] = ["conversa", "criacao", "rot
  * rc.15 no Windows, a Lia e o Testador QA (os dois em criação) nunca receberam as seu_computador_*.
  */
 export const MODOS_DO_SEU_COMPUTADOR: readonly ModoTurno[] = ["conversa", "criacao"];
+/** ADA-252: onde o gerir_workspace entra (com NOD_WORKSPACES=1): onde a pessoa fala com o bot, como o gerir_times. */
+export const MODOS_DO_WORKSPACE: readonly ModoTurno[] = ["conversa", "criacao"];
 
 export function montarPlano(entrada: EntradaPlano): Omit<PlanoTurno, "tokenDeTurno" | "machineId"> {
   const esforco = entrada.raciocinio ?? entrada.agente.esforco ?? undefined;
@@ -448,8 +461,9 @@ export function montarPlano(entrada: EntradaPlano): Omit<PlanoTurno, "tokenDeTur
   const abreConta: readonly NomeFerramentaNod[] = entrada.contas && MODOS_DA_CONTA.includes(modo) && !entrada.trabalho ? [FERRAMENTA_ABRIR_CONTA] : [];
   const geraQuadro: readonly NomeFerramentaNod[] = entrada.quadro && MODOS_DO_QUADRO.includes(modo) ? ["gerir_quadro", ...(MODOS_DOS_APPS.includes(modo) ? (["gerir_apps"] as const) : [])] : [];
   const usaCanvas: readonly NomeFerramentaNod[] = entrada.canvas && MODOS_DO_CANVAS.includes(modo) ? ["gerir_canvas"] : [];
-  const kitQuadro = kitDoQuadro({ trabalho: entrada.trabalho ?? null, texto: entrada.turno.entradaTexto });
-  const nod = [...(reconfigura ? [FERRAMENTA_RECONFIGURACAO] : []), ...FERRAMENTAS_NOD_POR_MODO[modo], ...esperaComando, ...(modo === "ligacao" && entrada.onboarding ? FERRAMENTAS_NOD_ONBOARDING : []), ...doNod, ...criaBots, ...respondePedido, ...abreConta, ...geraQuadro, ...usaCanvas]
+  const geraWorkspace: readonly NomeFerramentaNod[] = entrada.workspaces && MODOS_DO_WORKSPACE.includes(modo) ? ["gerir_workspace"] : [];
+  const kitQuadro = kitDoQuadro({ trabalho: entrada.trabalho ?? null, texto: entrada.turno.entradaTexto, falaDaPessoa: modo === "delegacao" && entrada.falaDaPessoaNaTarefa === true && !deOutraPessoa && !doSlack });
+  const nod = [...(reconfigura ? [FERRAMENTA_RECONFIGURACAO] : []), ...FERRAMENTAS_NOD_POR_MODO[modo], ...esperaComando, ...(modo === "ligacao" && entrada.onboarding ? FERRAMENTAS_NOD_ONBOARDING : []), ...doNod, ...criaBots, ...respondePedido, ...abreConta, ...geraQuadro, ...usaCanvas, ...geraWorkspace]
     .filter((n) => (n !== "abrir_frentes" || podeAbrirTask(entrada.trabalho ?? null)) && (n !== "mandar_para_frente" || podeMandarParaTask(entrada.trabalho ?? null)))
     .filter((n) => !frente || !FERRAMENTAS_FORA_DA_FRENTE.includes(n))
     .filter((n) => n !== "remover_computador" || entrada.onboardingTexto === true)
@@ -544,7 +558,7 @@ export function montarPlano(entrada: EntradaPlano): Omit<PlanoTurno, "tokenDeTur
   if (pasta && modo !== "sala" && entrada.semAnexarMidia !== true) ferramentas = [...ferramentas, FERRAMENTA_ANEXAR_MIDIA];
   // ADR-200 (D8), QA do PR: no Slack também saem as frentes abertas da dona e os pedidos de colegas na fila do bot (os
   // títulos e as perguntas são trabalho dela; a resposta do turno sai num canal), como no pedido de outra pessoa.
-  const entradaDoPrompt: EntradaPromptSistema = { agente: deOutraPessoa || doSlack ? { ...entrada.agente, modoAprovacao: "manual" } : entrada.agente, memorias: deOutraPessoa ? [] : entrada.memorias, ferramentas, nativas, pastaDoBot: pasta, pessoaNome: entrada.pessoaNome, modo, colegas: deOutraPessoa || doSlack ? [] : entrada.colegas, contextoConversa: entrada.contextoConversa, conectores: conectoresDoTurno, rotinas: deOutraPessoa || doSlack ? [] : entrada.rotinasDoAgente, computadorFora: temComputador ? entrada.computadorFora ?? null : null, delegacao: modo === "delegacao" ? entrada.delegacao ?? null : null, profundidade: entrada.profundidade, semTerminal: motivoSemTerminal({ modo, confianca: entrada.confianca, terminal: entrada.terminal === true, deOutraPessoa }), harness: entrada.harness ?? null, trabalho: entrada.trabalho ?? null, trabalhosAbertos: podeAbrirTask(entrada.trabalho ?? null) && !deOutraPessoa && !doSlack ? entrada.trabalhosAbertos ?? [] : [], ...(comPedidos && !doSlack ? { pedidosPendentes: entrada.pedidosPendentes } : {}), ...(modo === "conversa" && entrada.bastidores?.length ? { bastidores: entrada.bastidores } : {}), ...(ehNod(entrada.agente) ? { manualDoNod: manualDoNod(entrada.revisor === true) } : {}), ...(entrada.maquina ? { maquina: entrada.maquina } : {}), ...(seuComputador.length && entrada.seuComputador ? { aparelhoDaPessoa: entrada.seuComputador.plataforma === "win32" ? "PC" as const : "Mac" as const } : {}), ...(entrada.calibracao ? { calibracao: true } : {}), ...(entrada.whatsapp ? { whatsapp: true } : {}), ...(entrada.revisor ? { revisor: true } : {}), ...(entrada.sobreMim && !deOutraPessoa && !doSlack ? { sobreMim: entrada.sobreMim } : {}), ...(reconfigura ? { reconfiguracao: true } : {}), ...(geraQuadro.length ? { kitQuadro } : {}), ...(entrada.appsSobDemanda ? { appsSobDemanda: { sobDemanda: contarPorConector(sobDemanda) } } : {}) };
+  const entradaDoPrompt: EntradaPromptSistema = { agente: deOutraPessoa || doSlack ? { ...entrada.agente, modoAprovacao: "manual" } : entrada.agente, memorias: deOutraPessoa ? [] : entrada.memorias, ferramentas, nativas, pastaDoBot: pasta, pessoaNome: entrada.pessoaNome, modo, colegas: deOutraPessoa || doSlack ? [] : entrada.colegas, contextoConversa: entrada.contextoConversa, conectores: conectoresDoTurno, rotinas: deOutraPessoa || doSlack ? [] : entrada.rotinasDoAgente, computadorFora: temComputador ? entrada.computadorFora ?? null : null, delegacao: modo === "delegacao" ? entrada.delegacao ?? null : null, profundidade: entrada.profundidade, semTerminal: motivoSemTerminal({ modo, confianca: entrada.confianca, terminal: entrada.terminal === true, deOutraPessoa }), harness: entrada.harness ?? null, trabalho: entrada.trabalho ?? null, trabalhosAbertos: podeAbrirTask(entrada.trabalho ?? null) && !deOutraPessoa && !doSlack ? entrada.trabalhosAbertos ?? [] : [], ...(comPedidos && !doSlack ? { pedidosPendentes: entrada.pedidosPendentes } : {}), ...(modo === "conversa" && entrada.bastidores?.length ? { bastidores: entrada.bastidores } : {}), ...(ehNod(entrada.agente) ? { manualDoNod: manualDoNod(entrada.revisor === true) } : {}), ...(entrada.maquina ? { maquina: entrada.maquina } : {}), ...(seuComputador.length && entrada.seuComputador ? { aparelhoDaPessoa: entrada.seuComputador.plataforma === "win32" ? "PC" as const : "Mac" as const } : {}), ...(entrada.calibracao ? { calibracao: true } : {}), ...(entrada.whatsapp ? { whatsapp: true } : {}), ...(modo === "delegacao" && entrada.falaDaPessoaNaTarefa && !deOutraPessoa && !doSlack ? { falaDaPessoaNaTarefa: true } : {}), ...(entrada.revisor ? { revisor: true } : {}), ...(entrada.sobreMim && !deOutraPessoa && !doSlack ? { sobreMim: entrada.sobreMim } : {}), ...(reconfigura ? { reconfiguracao: true } : {}), ...(geraQuadro.length ? { kitQuadro } : {}), ...(entrada.appsSobDemanda ? { appsSobDemanda: { sobDemanda: contarPorConector(sobDemanda) } } : {}) };
   // NOD-480 (emenda da ADR-040): o orçamento pela janela do modelo. A decisão de enxugar mede só a parte estável (a do
   // bot), para o prompt não mudar de um turno para outro e o cache não se perder. A ligação tem o prompt de voz.
   const { prompt, orcamento } = comOrcamento(entrada, modo, entradaDoPrompt, ferramentas.length);

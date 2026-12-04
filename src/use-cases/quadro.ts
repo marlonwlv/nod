@@ -35,7 +35,7 @@ import { avisarNoLote } from "./avisos-quadro.ts";
 import { esperaPessoa } from "../domain/avisos-quadro.ts";
 import { eventoTrabalhoMudou, sincronizarDasDecisoes, sincronizarTrabalho } from "./trabalhos.ts";
 import { motivosDaFila } from "./fila-da-tarefa.ts";
-import { pastaDoTrabalho, tituloDoTrabalho } from "../domain/trabalho.ts";
+import { nomeDoTrabalho, pastaDoTrabalho } from "../domain/trabalho.ts";
 import { pastaDoBot } from "../domain/nativas.ts";
 import type { Trabalho } from "../contracts/trabalho.ts";
 import { fecharPedidosDeDone, gravarLinhaDaTarefa, pedirODone, responderPelaDecisao, textoDaLinha } from "./tarefa-casa.ts";
@@ -143,7 +143,7 @@ export const pedidoDaPessoa =(p: PedidoLote): boolean => p.autor.tipo === "agent
 export type Comecou = { tarefaId: string; agenteId: string; agenteNome: string; turnoId: string };
 
 export type ResultadoLote =
-  | { ok: true; quadro: QuadroDto | null; lote: LoteQuadro | null; comecaram: Comecou[]; desfeito: boolean; /** NOD-416: a tarefa que mudou de quadro (o código novo e o antigo, que continua abrindo). */ movida?: { tarefaId: string; codigo: string; codigoAntigo: string }; /** No limite da corrente: o que ia começar e ficou em A fazer. */ seguradas?: number; /** Um passo de coluna foi para a posição válida mais próxima (NOD-448). */ ajustada?: boolean; /** NOD-415: o quadro foi removido (o bot voltou a agente comum). */ removido?: boolean; /** Revisão 3 do PR #623: o id da tarefa de cada criar_tarefa, na ordem dos passos (null se o mesmo lote a excluiu). */ criadas?: (string | null)[]; /** NOD-417: o comentário gravado (op comentar) e quantos gatilhos se juntaram a um turno da fila (comentário ou lote). */ comentario?: ComentarioTarefa & { paiId?: string | null }; juntados?: number; /** Revisão do PR #629: o comentário de bot não acionou ninguém porque a tarefa passou do freio da hora. */ freados?: number; /** NOD-418: Repetir, Cancelar ou recado: o trabalho que ficou e a vista da tarefa aberta. */ trabalho?: TrabalhoFeito; trabalhos?: ExecucoesDaTarefa; /** 2026-11-10: quantos chips "manda agora" entraram no turno em andamento (recado), sem abrir turno. */ mandadosAgora?: number; /** 2026-11-10 (ADR-142): quem seguiu trabalhando na etapa de antes (a tarefa mudou de etapa sem parar_anterior). */ seguemNaEtapa?: { tarefaId: string; agenteNome: string }[] }
+  | { ok: true; quadro: QuadroDto | null; lote: LoteQuadro | null; comecaram: Comecou[]; desfeito: boolean; /** NOD-416: a tarefa que mudou de quadro (o código novo e o antigo, que continua abrindo). */ movida?: { tarefaId: string; codigo: string; codigoAntigo: string }; /** No limite da corrente: o que ia começar e ficou em A fazer. */ seguradas?: number; /** Um passo de coluna foi para a posição válida mais próxima (NOD-448). */ ajustada?: boolean; /** NOD-415: o quadro foi removido (o bot voltou a agente comum). */ removido?: boolean; /** Revisão 3 do PR #623: o id da tarefa de cada criar_tarefa, na ordem dos passos (null se o mesmo lote a excluiu). */ criadas?: (string | null)[]; /** NOD-417: o comentário gravado (op comentar) e quantos gatilhos se juntaram a um turno da fila (comentário ou lote). */ comentario?: ComentarioTarefa & { paiId?: string | null }; juntados?: number; /** Revisão do PR #629: o comentário de bot não acionou ninguém porque a tarefa passou do freio da hora. */ freados?: number; /** NOD-418: Repetir, Cancelar ou recado: o trabalho que ficou e a vista da tarefa aberta. */ trabalho?: TrabalhoFeito; trabalhos?: ExecucoesDaTarefa; /** 2026-11-10: quantos chips "manda agora" entraram no turno em andamento (recado), sem abrir turno. */ mandadosAgora?: number; /** 2026-11-10 (ADR-142): quem seguiu trabalhando na etapa de antes (a tarefa mudou de etapa sem parar_anterior). */ seguemNaEtapa?: { tarefaId: string; agenteNome: string }[]; /** XUM-40: os arquivos que o comentário entregou no card e os que não achou. */ entregas?: { presos: number; faltando: string[] } }
   | { ok: false; erro: FalhaQuadro; detalhe: string; /** Revisão 7 do PR #623: a chave da recusa do mover que a tela distingue (a rota não mapeia texto). */ motivo?: RecusaDoMover };
 
 export const falha = (erro: FalhaQuadro, detalhe: string): { data: ResultadoLote } => ({ data: { ok: false, erro, detalhe } });
@@ -558,7 +558,9 @@ export type TarefaDoTurno = Pick<TarefaQuadro, "id" | "titulo">;
 async function trabalhoDaTarefa(deps: Deps, agente: Agente, conversaId: string, tarefa: TarefaDoTurno): Promise<{ trabalho: Trabalho; events: RuntimeEvent[] }> {
   const existente = await deps.repos.trabalhos.daTarefa(agente.id, tarefa.id, { travar: true });
   if (existente) return { trabalho: existente, events: [] };
-  const titulo = tituloDoTrabalho(tarefa.titulo);
+  // revisto em 2026-12-02 (nomes das tarefas): o card longo ("Épico 1: … (e depois do Teams)") dá um trabalho de nome curto;
+  // o título do card não muda.
+  const titulo = nomeDoTrabalho(tarefa.titulo);
   const id = randomUUID();
   const criado = await deps.repos.trabalhos.criar({ id, agenteId: agente.id, conversaId, titulo, origem: "quadro", tarefaId: tarefa.id, forma: "task", pasta: pastaDoTrabalho(pastaDoBot(agente.nome), titulo, id) });
   if (criado) return { trabalho: criado, events: [eventoTrabalhoMudou(deps, criado)] };
@@ -1318,7 +1320,23 @@ async function aplicarNoQuadro(deps: Deps, p: PedidoLote, qSemPrefixo: Quadro, a
   const contexto = comFala && p.falasDaConversa && ultimaFala
     ? contextoDaConversa(p.falasDaConversa, tarefasAntes.map((t) => ({ id: t.id, codigo: codigoDaTarefa(q.prefixo ?? null, t), linearId: t.linearId })), ultimaFala)
     : null;
-  const falas = comFala ? { doTurno: p.falas ?? [], perguntaEm: await perguntasDoQuadro(deps, q.id, tarefasAntes), usadas: await falasUsadas(deps, tarefasAntes, p.falas ?? []), contexto, quadroColetivo: { nome: q.nome ?? "Tarefas", atualizadoEm: q.atualizadoEm, nomeUnico: (await repo.listar()).filter((x) => chaveDeBusca(x.nome ?? "Tarefas") === chaveDeBusca(q.nome ?? "Tarefas")).length === 1, padrao: autorAgenteId !== null && (await repo.doAgente(autorAgenteId))?.id === q.id } } : null;
+  // 2026-12-03 (quadro aceita pedido feito na tarefa): o card que este bot criou depois da fala do turno (a pedido dela,
+  // ainda sem a resposta dele na conversa) é alvo da fala, como o citado por ele. Só com o contexto (nada de fora além do
+  // próprio quadro): depois de ler uma página, criar e mover pela "fala" seria a página pedindo.
+  const criadasNoTurno = contexto && autorAgenteId ? new Set(await repo.criadasPeloBotDesde(q.id, autorAgenteId, ultimaFala)) : null;
+  const falas = comFala ? {
+    doTurno: p.falas ?? [],
+    perguntaEm: await perguntasDoQuadro(deps, q.id, tarefasAntes),
+    usadas: await falasUsadas(deps, tarefasAntes, p.falas ?? []),
+    contexto,
+    ...(criadasNoTurno?.size ? { criadasNoTurno } : {}),
+    quadroColetivo: {
+      nome: q.nome ?? "Tarefas",
+      atualizadoEm: q.atualizadoEm,
+      nomeUnico: (await repo.listar()).filter((x) => chaveDeBusca(x.nome ?? "Tarefas") === chaveDeBusca(q.nome ?? "Tarefas")).length === 1,
+      padrao: autorAgenteId !== null && (await repo.doAgente(autorAgenteId))?.id === q.id,
+    },
+  } : null;
   const comentarios = await comentariosDaJuncao(deps, p.ops, q, tarefasAntes);
   // 0161: os nomes de label viram ids do catálogo (o nome novo vira label, gravada só se o lote passar).
   const labels = await prepararLabels(deps, p, q.id);

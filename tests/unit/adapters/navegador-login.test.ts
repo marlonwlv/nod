@@ -319,7 +319,7 @@ describe("L1: trazer do meu Chrome", () => {
     await n.escolherLogin(MARLON, A, decisao, "chrome");
     await n.esperarLogin(A);
     expect(mac.chamadas.at(-1)).toEqual({ op: "cookies", args: [A, "www.itau.com.br", true] });
-    expect(n.vista(MARLON, A)!.pedido).toMatchObject({ etapa: "escolher", erro: "O seu Chrome não tem uma sessão deste site." });
+    expect(n.vista(MARLON, A)!.pedido).toMatchObject({ etapa: "escolher", erro: "O seu Chrome não tem uma sessão deste site.", chromeSemSessao: true });
   });
 
   it("sem o Mac ligado não há Chrome nem 1Password", async () => {
@@ -448,6 +448,57 @@ describe("L5: entrar eu mesmo e a oferta de guardar", () => {
     agora += DIGITADO_DURA_MS + 1;
     await expect(n.guardarLogin(MARLON, A, true, "nod")).rejects.toThrow("estado_invalido");
     expect(n.vista(MARLON, A)!.ofertaGuardar).toBeNull();
+  });
+
+  // Bug de 02/12 (Marlon, Chico na Orgo): o daemon do agent-browser fechou o Chrome por ociosidade enquanto o cartão
+  // esperava; o "Entrar eu mesmo" mostrava um Chrome novo em about:blank e o login nunca acontecia.
+  it("o Chrome voltou em about:blank: 'Entrar eu mesmo' reabre a página do login e a pessoa entra nela", async () => {
+    const n = criar();
+    const decisao = await noLoginDoItau(n);
+    urlAgora = "about:blank";
+    chamadas = [];
+    const r = await n.escolherLogin(MARLON, A, decisao, "eu_mesmo");
+    expect(chamadas.find((c) => c.op === "abrir")?.args).toEqual(["https://www.itau.com.br/login"]);
+    expect(r.vista).toMatchObject({ controle: "pessoa", pedido: { tipo: "login", etapa: "eu_mesmo" }, abas: [{ url: "https://www.itau.com.br/login" }] });
+    // A oferta de guardar continua valendo: a página do login é a de quando a captura começou.
+    await digitarLogin(n);
+    n.doStream(MARLON, A, { abas: [{ id: "t1", titulo: "Itaú", url: "https://www.itau.com.br/conta", ativa: true }] });
+    expect(n.vista(MARLON, A)!.ofertaGuardar).toMatchObject({ site: "itau.com.br", usuario: "ana@x.com" });
+  });
+
+  it("com a página do login (ou outra do SSO) na aba, 'Entrar eu mesmo' não navega", async () => {
+    const n = criar();
+    const decisao = await noLoginDoItau(n);
+    urlAgora = "https://accounts.google.com/signin";
+    chamadas = [];
+    await n.escolherLogin(MARLON, A, decisao, "eu_mesmo");
+    expect(chamadas.filter((c) => c.op === "abrir" || c.op === "abaTrocar")).toEqual([]);
+  });
+
+  it("esperando a pessoa, o nod cutuca o Chrome antes do daemon fechá-lo, e a aba perdida volta ao login", async () => {
+    const n = criar({ manterVivoMs: 4 * 60_000 });
+    await noLoginDoItau(n);
+    chamadas = [];
+    agora += 3 * 60_000;
+    await n.pausarOciosos();
+    expect(chamadas).toEqual([]);
+    agora += 60_000;
+    await n.pausarOciosos();
+    expect(chamadas.map((c) => c.op)).toEqual(["abas"]);
+    // O Chrome caiu mesmo assim (o Mac dormiu): a próxima cutucada traz a página do login de volta.
+    urlAgora = "about:blank";
+    chamadas = [];
+    agora += 4 * 60_000;
+    await n.pausarOciosos();
+    expect(chamadas.find((c) => c.op === "abrir")?.args).toEqual(["https://www.itau.com.br/login"]);
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo", controle: "pessoa", pedido: { tipo: "login" } });
+    // Com a pessoa no controle (sem pedido), a cutucada é só a URL; com o bot trabalhando, nada.
+    await n.operar(MARLON, A, "resolver");
+    await n.operar(MARLON, A, "assumir");
+    chamadas = [];
+    agora += 4 * 60_000;
+    await n.pausarOciosos();
+    expect(chamadas.map((c) => c.op)).toEqual(["url"]);
   });
 
   it("código de uso único e cartão nunca são capturados como senha", async () => {
@@ -601,3 +652,49 @@ describe("A2: o combinado de antemão", () => {
 });
 
 const ops = () => chamadas.map((c) => c.op);
+
+describe("XUM-34: cancelamento do login", () => {
+  it("cookies que chegam depois da dispensa não são aplicados nem retomam o bot", async () => {
+    let entregar!: (v: typeof mac.cookies) => void;
+    const pendente = new Promise<typeof mac.cookies>((resolve) => { entregar = resolve; });
+    const n = criar({ mac: { ...macFalso, cookies: async () => pendente } });
+    const id = await noLoginDoItau(n);
+    await n.escolherLogin(MARLON, A, id, "chrome");
+    decisoes.set(id, { estado: "decidida" });
+    n.pedidosDispensados(MARLON, [id]);
+    await n.esperarLogin(A); // A espera foi encerrada, sem depender do aparelho responder.
+    entregar([{ name: "session", value: "teste", domain: ".itau.com.br", path: "/", expires: -1, secure: true, httpOnly: true, sameSite: "Lax" }]);
+    await vi.waitFor(() => expect(n.vista(MARLON, A)?.pedido).toBeNull());
+    // A barreira do leitor termina antes da próxima volta do event loop.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(chamadas.filter((x) => x.op === "definirCookies")).toHaveLength(0);
+    expect(retomadas).toHaveLength(0);
+    await expect(n.escolherLogin(MARLON, A, id, "eu_mesmo")).rejects.toMatchObject({ cause: "sem_pedido" });
+  });
+});
+
+it("XUM-34: devolução depois da dispensa não vira login concluído e não fecha sessão", async () => {
+  const n = criar();
+  const id = await noLoginDoItau(n);
+  await n.escolherLogin(MARLON, A, id, "eu_mesmo");
+  decisoes.set(id, { estado: "decidida" });
+  // O banco já confirmou; o callback de pós-commit ainda não chegou ao portão.
+  await expect(n.operar(MARLON, A, "resolver")).rejects.toMatchObject({ cause: "sem_pedido" });
+  n.pedidosDispensados(MARLON, [id]);
+  expect(retomadas).toHaveLength(0);
+  expect(chamadas.filter((x) => ["fechar", "definirCookies"].includes(x.op))).toHaveLength(0);
+});
+
+it("XUM-34: leitura do cofre atrasada não preenche depois da dispensa", async () => {
+  let entregar!: (v: { usuario: string; senha: string }) => void;
+  const pendente = new Promise<{ usuario: string; senha: string }>((resolve) => { entregar = resolve; });
+  const n = criar({ mac: { ...macFalso, ler: async () => pendente } });
+  const id = await noLoginDoItau(n);
+  await n.escolherLogin(MARLON, A, id, { fonte: "1password", ref: "item" });
+  decisoes.set(id, { estado: "decidida" });
+  n.pedidosDispensados(MARLON, [id]);
+  entregar({ usuario: "teste", senha: "teste" });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(chamadas.filter((x) => ["preencher", "inserirTexto"].includes(x.op))).toHaveLength(0);
+  expect(retomadas).toHaveLength(0);
+});

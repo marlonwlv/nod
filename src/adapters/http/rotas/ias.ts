@@ -11,14 +11,14 @@ import { criarExecutor, type DepsRotas } from "./executar-caso.ts";
  * `PUT /preferencias {ordemIas}`; a escolha do bot, por `PUT /agentes/:id/inteligencia`. `inventarios` é o que as
  * máquinas vivas da pessoa anunciaram (no modo local, o deste Mac).
  */
-export function criarRotasIas(d: DepsRotas & { inventarios: (escopo: Escopo) => Partial<Record<IdHarness, Inventario>> }): Rota[] {
+export function criarRotasIas(d: DepsRotas & { inventarios: (escopo: Escopo) => Partial<Record<IdHarness, Inventario>>; prontosPorMaquina?: (escopo: Escopo) => Readonly<Record<string, readonly IdHarness[]>>; preferido?: () => IdHarness | null; maquinaLocal?: string | null }): Rota[] {
   const executar = criarExecutor(d);
   return [
     {
       metodo: "GET",
       padrao: /^\/ias$/,
       async handler(ctx) {
-        ctx.json(200, await executar(ctx.escopo, lerIasDaPessoa, { inventarios: d.inventarios(ctx.escopo) }));
+        ctx.json(200, await executar(ctx.escopo, lerIasDaPessoa, { inventarios: d.inventarios(ctx.escopo), prontosPorMaquina: d.prontosPorMaquina?.(ctx.escopo), preferido: d.preferido?.(), maquinaLocal: d.maquinaLocal }));
       },
     },
   ];

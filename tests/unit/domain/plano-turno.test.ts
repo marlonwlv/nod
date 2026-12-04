@@ -5,7 +5,7 @@ import type { Conector } from "../../../src/contracts/conector.ts";
 import type { Turno } from "../../../src/contracts/turno.ts";
 import { ErroDeDominio } from "../../../src/domain/erro.ts";
 import { NATIVAS_DO_TERMINAL } from "../../../src/domain/nativas.ts";
-import { FERRAMENTAS_NOD_POR_MODO, FORA_DO_PEDIDO_DE_OUTRA_PESSOA, MODOS_DO_QUADRO, montarPlano, permitidaAPedidoDeOutraPessoa, PLANO_SEM_VALIDADE, type EntradaPlano } from "../../../src/domain/plano-turno.ts";
+import { FERRAMENTAS_NOD_POR_MODO, FORA_DO_PEDIDO_DE_OUTRA_PESSOA, MODOS_DO_QUADRO, MODOS_DO_WORKSPACE, montarPlano, permitidaAPedidoDeOutraPessoa, PLANO_SEM_VALIDADE, type EntradaPlano } from "../../../src/domain/plano-turno.ts";
 
 const agora = 1_000_000;
 const agente: Agente = { tenantId: "t", id: "a1", ownerId: "p", visibility: "privado", nome: "Vera", titulo: "", descricao: "revisa PRs", dono: "pessoa", forma: "shape-square", cor: "c-red", fixado: false, oculto: false, confirmado: true, modelo: "claude-haiku-4-5-20251001", duplicadoDe: null, criadoEm: 0 };
@@ -27,6 +27,13 @@ describe("montarPlano", () => {
     expect(nomes(montarPlano(base))).not.toContain("gerir_quadro");
     for (const modo of MODOS_DO_QUADRO) expect(nomes(montarPlano({ ...base, modo, quadro: true }))).toContain("gerir_quadro");
     expect(nomes(montarPlano({ ...base, modo: "sala", quadro: true }))).not.toContain("gerir_quadro");
+  });
+  // ADA-252: gerir_workspace é de QUALQUER bot (o Nod também), mas só com NOD_WORKSPACES=1 e onde a pessoa fala com ele.
+  it("gerir_workspace só com o workspace do time ligado, na conversa e na criação, e nunca a pedido de outra pessoa", () => {
+    expect(nomes(montarPlano(base))).not.toContain("gerir_workspace");
+    for (const modo of MODOS_DO_WORKSPACE) expect(nomes(montarPlano({ ...base, modo, workspaces: true }))).toContain("gerir_workspace");
+    for (const modo of ["sala", "rotina", "delegacao"] as const) expect(nomes(montarPlano({ ...base, modo, workspaces: true }))).not.toContain("gerir_workspace");
+    expect(FORA_DO_PEDIDO_DE_OUTRA_PESSOA).toContain("gerir_workspace");
   });
   it("conversa: ferramentas nod do modo + conector ∩ concessão como slug__tool com nomeMcp exato", () => {
     const p = montarPlano(base);
@@ -437,6 +444,14 @@ describe("montarPlano: o onboarding por ligação (ADR-077)", () => {
     expect(comTerminal.promptSistema).toContain("vai para o chat com anexar_midia");
     // Na sala a fala vai por postarNaSala, que não prende a mídia: a ferramenta não entra (o bot não diria "Anexei abaixo.").
     expect(nomes(montarPlano({ ...base, modo: "sala", terminal: true }))).not.toContain("anexar_midia");
+  });
+
+  it("XUM-40: a instrução de entregar no card mora nas ferramentas (o Quadro ligado não muda o prompt, ADR-111)", () => {
+    const ambos = montarPlano({ ...base, terminal: true, quadro: true });
+    const desc = (n: string) => JSON.stringify(ambos.catalogo.ferramentas.find((f) => f.nome === n)?.schema ?? {});
+    expect(desc("anexar_midia")).toContain("gerir_quadro comentar {anexos}");
+    expect(desc("gerir_quadro")).toContain("comentar {tarefa, texto, anexos?}");
+    expect(ambos.promptSistema).not.toContain("Entrega numa tarefa do quadro");
   });
 });
 

@@ -218,7 +218,8 @@ export function fecharComMovimento(d: HTMLDialogElement): void {
  * Configurações (`secao` recebe o pedido: "geral", "agentes", "feedback", "ajuda", "conexao"); Sair e o convite da conta
  * vão por `conta`; Atalhos de teclado e Sobre o nod, por `acao`. Spec do item 2 (2026-11-12): abre para cima, alinhado à
  * esquerda do gatilho e com a base 4 px acima dele; os submenus abrem à direita (x = 250) no hover, sem atraso, e pelo
- * teclado (teclaDoMenuConta). No celular (`folha`) segue a folha de baixo de antes, sem submenus.
+ * teclado (teclaDoMenuConta); XUM-27: só o Suporte tem submenu, Provedores de IA abre a seção direto. No celular (`folha`)
+ * segue a folha de baixo de antes, sem submenus.
  */
 export function abrirMenuConta(ancora: HTMLElement, dados: DadosMenuConta, acoes: { secao(s: PedidoSecao): void; conta?(qual: string): void; acao?(qual: "atalhos" | "sobre"): void }, folha = false): void {
   const d = dialogo(htmlMenuConta(dados, folha), true, folha ? undefined : fecharComMovimento);

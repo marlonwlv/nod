@@ -324,6 +324,16 @@ describe("ler → agir por referência", () => {
     expect(await n.operar(MARLON, A, "devolver")).toMatchObject({ controle: "bot", estado: "ao_vivo" });
   });
 
+  it("o status antigo do stream não desfaz o viewport que o motor já aplicou", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    n.tamanho(MARLON, A, { w: 500, h: 625 });
+    await n.esperarTamanho(A);
+    n.doStream(MARLON, A, { viewport: { w: 1280, h: 720 } });
+    expect(n.vista(MARLON, A)?.viewport).toEqual({ w: 800, h: 1000 });
+    expect(await n.quadroAgora(MARLON, A)).toMatchObject({ w: 800, h: 1000 });
+  });
+
   it("sem Chrome vivo, o tamanho pedido espera e vale quando ele liga", async () => {
     const n = criar();
     n.tamanho(MARLON, A, { w: 560, h: 700 });
@@ -1201,6 +1211,30 @@ describe("NOD-507: a aba em que o bot está vem para frente, com quadro novo (o 
     expect(chamadas.find((c) => c.op === "abaTrocar")?.args).toEqual(["t2"]);
     expect(renovados).toEqual([{ agenteId: A, ativa: "t2", pedido: "ajuda" }]);
     expect(n.vista(MARLON, A)).toMatchObject({ controle: "pessoa", pedido: { tipo: "ajuda" } });
+  });
+
+  it("XUM-15: o pedido de ajuda adianta o print antes de trazer a aba (no Mac, as idas à fila andam juntas)", async () => {
+    const ordem: string[] = [];
+    const n = comRenovar({ adiantarImagem: (_e, agenteId) => { ordem.push(`adiantar:${agenteId}:${ops().length}`); } });
+    abasFalsas = abasDoCaso();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/", nova_aba: true });
+    expect(ordem).toEqual([]);
+    chamadas = [];
+    renovados = [];
+    await n.chamar(MARLON, plano(A), "navegador_pedir_ajuda", { motivo: "Escaneie o QR code do WhatsApp Web com o celular" });
+    // Antes de qualquer operação do motor (abas, abaTrocar) e antes do renovar.
+    expect(ordem).toEqual([`adiantar:${A}:0`]);
+    expect(ops().slice(0, 2)).toEqual(["abas", "abaTrocar"]);
+    expect(renovados).toHaveLength(1);
+  });
+
+  it("XUM-15: o login também adianta o print antes de trazer a aba", async () => {
+    const adiantados: string[] = [];
+    const n = comRenovar({ adiantarImagem: (_e, agenteId) => { adiantados.push(agenteId); } });
+    abasFalsas = abasDoCaso();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/", nova_aba: true });
+    await n.chamar(MARLON, plano(A), "navegador_entrar", { site: "web.whatsapp.com", motivo: "ler a conversa" });
+    expect(adiantados).toEqual([A]);
   });
 
   it("o motor que falha ao trazer a aba não derruba o pedido de ajuda", async () => {

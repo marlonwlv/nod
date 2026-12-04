@@ -42,9 +42,14 @@ export function assuntoDeQuadro(texto: string | null | undefined): boolean {
   return CODIGO_DE_TAREFA.test(texto) || PALAVRAS_DO_QUADRO.test(semAcento(texto));
 }
 
-/** O kit do turno: a tarefa do quadro manda; senão, o assunto da fala. */
-export function kitDoQuadro(p: { trabalho?: { origem: OrigemTrabalho } | null; texto?: string | null }): KitQuadro {
-  if (p.trabalho?.origem === "quadro") return "tarefa";
+/**
+ * O kit do turno: a tarefa do quadro manda; senão, o assunto da fala. 2026-12-03 (quadro aceita pedido feito na tarefa):
+ * quando a própria pessoa escreveu na tela da tarefa do quadro (`falaDaPessoa`, conferida pelo servidor), o turno é o
+ * pedido dela e leva o kit de gestão, como na conversa: com o da etapa, o bot nem conseguia mudar o status nem usar
+ * `pela_fala` ("aprovar xum 1,2 e 3" virava "arraste as três para Feito direto no quadro").
+ */
+export function kitDoQuadro(p: { trabalho?: { origem: OrigemTrabalho } | null; texto?: string | null; falaDaPessoa?: boolean }): KitQuadro {
+  if (p.trabalho?.origem === "quadro") return p.falaDaPessoa ? "gestao" : "tarefa";
   return assuntoDeQuadro(p.texto) ? "gestao" : "leve";
 }
 
@@ -83,7 +88,7 @@ const ITEM_DA_TAREFA: JsonSchema = {
     acao("mudar_tarefa", { tarefa: PROPRIEDADES_QUADRO.tarefa, pr_url: PROPRIEDADES_QUADRO.pr_url }, ["tarefa", "pr_url"]),
     acao("mudar_tarefa", { tarefa: PROPRIEDADES_QUADRO.tarefa, pergunta: PROPRIEDADES_QUADRO.pergunta }, ["tarefa", "pergunta"]),
     acao("mudar_tarefa", { tarefa: PROPRIEDADES_QUADRO.tarefa, status: { type: "string", enum: ["bloqueado"], description: "Bloqueia esta tarefa." }, pergunta: PROPRIEDADES_QUADRO.pergunta }, ["tarefa", "status", "pergunta"]),
-    acao("comentar", { tarefa: PROPRIEDADES_QUADRO.tarefa, texto: PROPRIEDADES_QUADRO.texto, responder_a: PROPRIEDADES_QUADRO.responder_a }, ["tarefa", "texto"]),
+    acao("comentar", { tarefa: PROPRIEDADES_QUADRO.tarefa, texto: PROPRIEDADES_QUADRO.texto, responder_a: PROPRIEDADES_QUADRO.responder_a, anexos: PROPRIEDADES_QUADRO.anexos }, ["tarefa", "texto"]),
     acao("nao_e_comigo", { tarefa: PROPRIEDADES_QUADRO.tarefa, motivo: PROPRIEDADES_QUADRO.motivo }, ["tarefa", "motivo"]),
   ],
 };
@@ -98,10 +103,10 @@ function schemaDaTarefa(): JsonSchema {
 }
 
 const DESCRICAO_DA_TAREFA =
-  "O quadro da tarefa deste turno. Uma chamada = um lote atômico; acoes vazio ([]) só consulta. Saídas da etapa: terminei {tarefa?} (etapa concluída: vai para a próxima coluna e quem cuida dela começa); mudar_tarefa só como {tarefa, pr_url}, {tarefa, pergunta} ou {tarefa, status: bloqueado, pergunta} (grava o PR; pergunta à pessoa sem mover; ou bloqueia com o motivo e do que você precisa); comentar {tarefa, texto, responder_a?} (sozinho; @Nome aciona aquele bot); nao_e_comigo {tarefa, motivo} (você sai de responsável e o quadro passa a tarefa adiante). Colunas, passagens, pessoas e importar não são do turno de tarefa: são da conversa da pessoa.";
+  "O quadro da tarefa deste turno. Uma chamada = um lote atômico; acoes vazio ([]) só consulta. Saídas da etapa: terminei {tarefa?} (etapa concluída: vai para a próxima coluna e quem cuida dela começa); mudar_tarefa só como {tarefa, pr_url}, {tarefa, pergunta} ou {tarefa, status: bloqueado, pergunta} (grava o PR; pergunta à pessoa sem mover; ou bloqueia com o motivo e do que você precisa); comentar {tarefa, texto, responder_a?, anexos?} (sozinho; @Nome aciona aquele bot; anexos entrega no card a evidência que você anexou com anexar_midia: vídeo, imagem, PDF, .md); nao_e_comigo {tarefa, motivo} (você sai de responsável e o quadro passa a tarefa adiante). Colunas, passagens, pessoas e importar não são do turno de tarefa: são da conversa da pessoa.";
 
 const DESCRICAO_LEVE =
-  "Mexe no quadro de tarefas da pessoa (a aba Quadro de um bot), como ela faria na tela. Uma chamada = um lote atômico com Desfazer; acoes vazio ([]) só consulta e devolve o quadro. Os tipos mais usados: criar_tarefa {titulo, descricao?, status?, agente?} (status afazer faz o responsável começar), mudar_tarefa {tarefa, status?, agente?, pr_url?, pergunta?}, comentar {tarefa, texto}, terminei {tarefa?}, desfazer {lote?}. Também há colunas, passagens (responsável por coluna), pessoas, labels, vários quadros, importar do Linear e exibir: quando a conversa for sobre o quadro, o manual completo de cada tipo vem junto; se precisar de um deles agora, consulte o quadro antes ([]) e siga o que a recusa disser.";
+  "Mexe no quadro de tarefas da pessoa (a aba Quadro de um bot), como ela faria na tela. Uma chamada = um lote atômico com Desfazer; acoes vazio ([]) só consulta e devolve o quadro. Os tipos mais usados: criar_tarefa {titulo, descricao?, status?, agente?} (status afazer faz o responsável começar), mudar_tarefa {tarefa, status?, agente?, pr_url?, pergunta?}, comentar {tarefa, texto, anexos?} (anexos: os ids que o anexar_midia devolveu; a evidência fica no card), terminei {tarefa?}, desfazer {lote?}. Também há colunas, passagens (responsável por coluna), pessoas, labels, vários quadros, importar do Linear e exibir: quando a conversa for sobre o quadro, o manual completo de cada tipo vem junto; se precisar de um deles agora, consulte o quadro antes ([]) e siga o que a recusa disser.";
 
 function semAjuda(props: Record<string, JsonSchema>, manter: readonly string[]): Record<string, JsonSchema> {
   return Object.fromEntries(Object.entries(props).map(([k, s]) => {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { OfertaGuardarLogin, PedidoDaVistaNavegador, TarefaEnsinada } from "../../../src/contracts/navegador-do-bot.ts";
-import { CODIGO_ENVIADO, DO_CHROME, FALA_DA_AJUDA, FALA_DO_CODIGO, FALA_DO_LOGIN, LOGIN_PREENCHIDO, RETOMADA, SO_USUARIO } from "../../../src/adapters/fundo/navegadores.ts";
+import { CODIGO_ENVIADO, DO_CHROME, ERRO_LOGIN, FALA_DA_AJUDA, FALA_DO_CODIGO, FALA_DO_LOGIN, LOGIN_PREENCHIDO, RETOMADA, SO_USUARIO } from "../../../src/adapters/fundo/navegadores.ts";
 import {
-  botoesDoLogin, htmlBarraDeGravacao, htmlCartaoAjudaNavegador, htmlCartaoAprovacao, htmlCartaoAprovacaoSemVista, htmlCartaoCodigo, htmlCartaoPedidoSemVista, htmlCartaoCombinar, htmlCartaoLogin, htmlHabilidades, htmlLinhaGoogleRecusou, htmlLinhaGuardar,
+  botaoFecharPedido, botoesDoLogin, ERRO_CHROME_SEM_SESSAO, htmlBarraDeGravacao, htmlLinhaDoNavegador, htmlLinhaEntrandoEuMesmo, htmlCartaoAjudaNavegador, htmlCartaoAprovacao, htmlCartaoAprovacaoSemVista, htmlCartaoCodigo, htmlCartaoPedidoSemVista, htmlCartaoCombinar, htmlCartaoLogin, htmlHabilidades, htmlLinhaGoogleRecusou, htmlLinhaGuardar,
   htmlPassosGravados, htmlSeloDoLogin, linhaDaRespostaDoNavegador, nomeDoSite, nomeSugeridoDosPassos, noOuNa, pedidoDoNavegadorNaFala, rotuloDaGravacao,
 } from "../../../web/lib/navegador-cartoes.ts";
 import { htmlMenuDoMais } from "../../../web/telas/folha-mais.ts";
@@ -46,18 +46,22 @@ describe("as falas do portão viram o cartão do navegador (cópia conferida com
 });
 
 describe("L1, L2, M4, K3: o cartão de login", () => {
-  it("o item que casa é o botão preto com o usuário mascarado; depois Entrar eu mesmo e Trazer do meu Chrome", () => {
+  it("no molde .cp: o item que casa é o verbo (primeiro) com o usuário mascarado; depois Entrar eu mesmo e Trazer do meu Chrome", () => {
     const html = htmlCartaoLogin(login(), { nome: "Ada", agenteId: "a1", url: "https://www.itau.com.br/login" });
-    // D7 (DS do nod x Grok Bot): o título fala com a pessoa; o nome do bot com o artigo fica no rótulo do grupo.
+    // O título fala com a pessoa; o nome do bot com o artigo fica no rótulo do grupo.
     expect(html).toContain('aria-label="A Ada precisa entrar no Itaú"');
-    expect(html).toContain('<p class="cc-titulo">Entre no Itaú</p>');
-    expect(html).toContain("Para baixar a fatura de novembro · itau.com.br");
-    expect(html).toContain("No 1Password: Itaú · marlon@….");
-    // As pílulas à direita, a preta por último.
-    expect(ordemDosBotoes(html)).toEqual(["Entrar eu mesmo", "Trazer do meu Chrome", "Usar o 1Password"]);
-    expect(html).toMatch(/cc-bt cc-uma pri"[^>]*data-fonte="1password"[^>]*data-ref="op:\/\/Pessoal\/Itau" title="Itaú · marlon@…">Usar o 1Password</);
-    expect(html).toContain('class="cc-cartao cc-molde nvc nvc-login"');
-    expect(html).not.toContain("nvc-ponto");
+    expect(html).toContain('class="cp nvc nvc-login"');
+    // O cabeçalho do cartão de conta (NOD-505, revisão do Gil): o globo dentro do título, sem a linha "Navegador".
+    expect(html).toMatch(/<p class="cp-titulo"><svg class="nvc-ic"[^>]*>.*?<\/svg><span>Entre no Itaú<\/span><\/p>/u);
+    expect(html).not.toContain(">Navegador<");
+    // O porquê e o site numa linha só, o domínio à parte (em --ink-3).
+    expect(html).toContain('<ul class="cp-linhas"><li>Para baixar a fatura de novembro · <span class="nvc-site">itau.com.br</span></li></ul>');
+    expect(html).toContain("No 1Password: Itaú · marlon@…. A senha vai direto para a página; a Ada não vê.");
+    // O verbo primeiro (cp-sim), os outros em contorno (cp-sec), à esquerda.
+    expect(ordemDosBotoes(html)).toEqual(["Usar o 1Password", "Entrar eu mesmo", "Trazer do meu Chrome"]);
+    expect(html).toMatch(/class="cp-sim"[^>]*data-fonte="1password"[^>]*data-ref="op:\/\/Pessoal\/Itau" title="Itaú · marlon@…">Usar o 1Password</);
+    expect(html).not.toContain("cc-molde");
+    expect(html).not.toContain("nvc-erro");
   });
 
   it("M4/K3: o 1Password sem o Mac fica cinza com o motivo; o cofre do nod vira o preto; sem Chrome", () => {
@@ -71,7 +75,7 @@ describe("L1, L2, M4, K3: o cartão de login", () => {
     expect(botoesDoLogin(p).map((b) => [b.tipo, b.principal])).toEqual([["cofre", false], ["cofre", true], ["eu_mesmo", false]]);
     const html = htmlCartaoLogin(p, { nome: "Ada", agenteId: "a1" });
     expect(html).toContain("Entre na TAP");
-    expect(ordemDosBotoes(html)).toEqual(["Usar o 1Password", "Entrar eu mesmo", "Usar o cofre do nod"]);
+    expect(ordemDosBotoes(html)).toEqual(["Usar o cofre do nod", "Usar o 1Password", "Entrar eu mesmo"]);
     expect(html).toMatch(/nvc-op-indisponivel" disabled aria-disabled="true" title="precisa do Mac ligado">Usar o 1Password</);
     expect(html).toContain("1Password indisponível: precisa do Mac ligado.");
     expect(html).not.toContain("Trazer do meu Chrome");
@@ -80,7 +84,17 @@ describe("L1, L2, M4, K3: o cartão de login", () => {
   it("sem nenhum item disponível, o preto vira Entrar eu mesmo", () => {
     const p = login({ opcoes: [{ fonte: "bitwarden", ref: "abc", rotulo: "Itaú · m…", disponivel: false, motivoIndisponivel: "destravar no seu Mac" }] });
     expect(botoesDoLogin(p).find((b) => b.tipo === "eu_mesmo")?.principal).toBe(true);
-    expect(htmlCartaoLogin(p, { nome: "Ada", agenteId: "a1" })).toMatch(/cc-bt cc-uma pri" data-act="nv-login"[^>]*data-escolha="eu_mesmo"/);
+    expect(htmlCartaoLogin(p, { nome: "Ada", agenteId: "a1" })).toMatch(/class="cp-sim" data-act="nv-login"[^>]*data-escolha="eu_mesmo"/);
+  });
+
+  it("bug de 02/12: o Chrome sem a sessão do site põe Entrar eu mesmo como o preto, mesmo com cofre", () => {
+    const p = login({ podeTrazerDoChrome: true, erro: "O seu Chrome não tem uma sessão deste site.", chromeSemSessao: true, opcoes: [{ fonte: "nod", ref: "00000000-0000-4000-8000-000000000001", rotulo: "Itaú · m…", disponivel: true }] });
+    expect(botoesDoLogin(p).map((b) => [b.tipo, b.principal])).toEqual([["cofre", false], ["eu_mesmo", true], ["chrome", false]]);
+    const html = htmlCartaoLogin(p, { nome: "Ada", agenteId: "a1" });
+    // Molde .cp (XUM-22, #443): o principal é o cp-sim e vem primeiro; com o erro do Chrome, "Trazer do meu Chrome" some.
+    expect(html).toMatch(/class="cp-sim" data-act="nv-login"[^>]*data-escolha="eu_mesmo"/);
+    expect(ordemDosBotoes(html)).toEqual(["Entrar eu mesmo", "Usar o cofre do nod"]);
+    expect(html).not.toMatch(/class="cp-sim"[^>]*data-escolha="cofre"/);
   });
 
   it("L2: confirme no Mac no lugar das opções (também no celular); o erro da última tentativa aparece", () => {
@@ -88,7 +102,29 @@ describe("L1, L2, M4, K3: o cartão de login", () => {
     expect(html).toContain("Confirme no seu Mac");
     expect(html).toContain("entrando com o 1Password");
     expect(html).not.toContain('data-act="nv-login"');
-    expect(htmlCartaoLogin(login({ erro: "Você não confirmou no Mac. Escolha de novo." }), { nome: "Ada", agenteId: "a1" })).toContain('role="alert">Você não confirmou no Mac');
+    // O erro é o aviso do DS (o "!" pequeno e a frase), nunca texto vermelho solto.
+    const comErro = htmlCartaoLogin(login({ erro: "Você não confirmou no Mac. Escolha de novo." }), { nome: "Ada", agenteId: "a1" });
+    expect(comErro).toMatch(/<div class="cp-erro cp-solto nvc-aviso" role="alert"><i class="cp-erro-ic" aria-hidden="true">!<\/i><div class="cp-erro-corpo"><p class="cp-erro-frase"><span class="cp-sr">Erro: <\/span>Você não confirmou no Mac\. Escolha de novo\.<\/p><\/div><\/div>/u);
+    expect(comErro).toContain('data-escolha="chrome">Trazer do meu Chrome');
+  });
+
+  it("o Chrome sem a sessão do site: o aviso diz o que fazer e Trazer do meu Chrome some (revisão do Gil: botão morto não leva a nada)", () => {
+    expect(ERRO_CHROME_SEM_SESSAO).toBe(ERRO_LOGIN.sem_cookies);
+    const html = htmlCartaoLogin(login({ site: "orgo.ai", opcoes: [], erro: ERRO_LOGIN.sem_cookies ?? "" }), { nome: "Chico", agenteId: "a1" });
+    expect(html).toContain("O seu Chrome não tem uma sessão deste site.");
+    expect(html).toContain('<p class="cp-erro-mais">Entre você mesmo, ou entre no Orgo no seu Chrome primeiro.</p>');
+    expect(html).not.toContain("Trazer do meu Chrome");
+    expect(ordemDosBotoes(html)).toEqual(["Entrar eu mesmo"]);
+    expect(html).toMatch(/class="cp-sim"[^>]*data-escolha="eu_mesmo">Entrar eu mesmo</u);
+    expect(html).toContain("A senha vai direto para a página; o Chico não vê.");
+  });
+
+  it("os estados recolhidos são a linha do card decidido do DS, à esquerda e com o ícone", () => {
+    expect(htmlLinhaDoNavegador("expirado", "Sem resposta · entrar no Itaú")).toMatch(/^<div class="cp-linha cp-expirado nvc-linha" role="status"><svg[^>]*>.*<\/svg><span class="cp-texto"><span>Sem resposta · entrar no Itaú<\/span><\/span><\/div>$/u);
+    const entrando = htmlLinhaEntrandoEuMesmo({ site: "Itaú" }, { agenteId: "a1" });
+    expect(entrando).toContain('class="cp-linha cp-aguarda nvc-linha"');
+    expect(entrando).toContain("Você está entrando no Itaú no navegador");
+    expect(entrando).toContain('data-act="navegador-ver" data-agente="a1">Abrir</button>');
   });
 
   it("L3: o selo diz a fonte enquanto o Mac confirma ou o segredo está na página", () => {
@@ -258,5 +294,38 @@ describe("M4 e K3: o motivo da opção cinza", () => {
     expect(htmlDoMotivo("precisa do seu Mac ligado")).toBe('precisa do <span class="nvc-so-largo">seu </span>Mac ligado');
     expect(htmlDoMotivo("destravar no seu Mac")).toBe("destravar no seu Mac");
     expect(htmlDoMotivo("<b>")).toBe("&lt;b&gt;");
+  });
+});
+
+it("XUM-34: o × de escolher e confirmar no aparelho usa dispensa, nunca aprovação ou resolver", () => {
+  for (const etapa of ["escolher", "confirme_no_mac"] as const) {
+    const h = htmlCartaoLogin(login({ etapa }), { nome: "Assistente", agenteId: "a1" });
+    expect(h).toContain('data-act="dispensar" data-id="d-1" aria-label="Fechar pedido"');
+    expect(h).not.toContain('data-act="nv-resolver"');
+    expect(h).not.toContain('data-aprovar="1"');
+  }
+});
+
+/**
+ * XUM-43 (pedido do Marlon, 03/12/2026): o caso real era o cartão "Entre no Rh" do Milton só com "Abrir o navegador do
+ * Milton" — sem saída para um pedido que não fazia mais sentido. Todo cartão do navegador que espera a pessoa ganha o
+ * mesmo Fechar: um botão só, discreto, com rótulo acessível, que dispensa ESTA decisão.
+ */
+describe("XUM-43: o Fechar em todo cartão do navegador que espera a pessoa", () => {
+  const o = { decisaoId: "d-9", agenteId: "a1", nome: "Milton" };
+  const fechar = 'data-act="dispensar" data-id="d-9" aria-label="Fechar pedido" title="Fechar pedido"';
+  const contar = (h: string) => h.split('data-act="dispensar"').length - 1;
+  it.each([
+    ["sem a vista (o caso do print: só 'Abrir o navegador do Milton')", htmlCartaoPedidoSemVista({ tipo: "login", site: "rh.leapy.com.br", motivo: "Preciso de uma sessão Backoffice/admin em produção" }, o)],
+    ["sem a vista, ajuda", htmlCartaoPedidoSemVista({ tipo: "ajuda", motivo: "resolver o CAPTCHA" }, o)],
+    ["código", htmlCartaoCodigo({ ...o, motivo: "o banco mandou um código por SMS" })],
+    ["ajuda (CAPTCHA)", htmlCartaoAjudaNavegador({ ...o, motivo: "resolver o CAPTCHA" })],
+    ["login", htmlCartaoLogin(login({ decisaoId: "d-9" }), { nome: "Milton", agenteId: "a1" })],
+  ])("%s", (_nome, h) => {
+    expect(h).toContain(fechar);
+    expect(contar(h)).toBe(1);
+  });
+  it("o rótulo do Fechar é escapado com o id da decisão (nada de HTML do id)", () => {
+    expect(botaoFecharPedido('x"><img>')).toContain('data-id="x&quot;&gt;&lt;img&gt;"');
   });
 });

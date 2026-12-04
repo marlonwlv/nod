@@ -96,3 +96,12 @@ mexe em colunas, meta nem prazo e não remove o quadro.
 
 Se a pessoa pedir progresso sem meta (por exemplo, vazão por semana), ele entra como outra métrica, sem voltar a meta
 obrigatória.
+
+## Emenda de 2026-12-02: liberação geral (XUM-31)
+
+O rollout terminou: o padrão de `NOD_QUADROS` e `NOD_QUADROS_N` passa a `todos`, inclusive em produção.
+O deploy grava ambos como `todos`, sem herdar listas antigas da configuração privada.
+A ativação pessoal de Quadro continua preservada, mas fica acessível em Ajustes sem Modo dev.
+Isso também libera as páginas do Canvas; instalação e nível por bot continuam exigidos (ADR-150).
+Não muda autenticação, RLS, membros do quadro, limites de bots nem origens permitidas para importar Canvas.
+As opções explícitas `admins` e `desligado` continuam disponíveis fora do deploy gerenciado para rollback operacional.

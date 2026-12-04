@@ -17,8 +17,9 @@ import { sincronizarDasDecisoes } from "./trabalhos.ts";
 
 /**
  * Os três tipos de pedir_a_pessoa (EMENDA 16): a resposta é TEXTO da pessoa, nunca um botão.
- * Dispensar (× / "Deixar pra lá", #46 e ADR-045) NÃO é responder: fecha sem texto e sem retomar
- * (dispensar-decisao.ts). definido em 2026-09-24 (emenda da ADR-045): a resposta pronta da pergunta
+ * Dispensar (o × "Fechar pedido", #46 e ADR-045) NÃO é responder: fecha sem texto (dispensar-decisao.ts); desde a
+ * XUM-43 (emenda da ADR-045 de 2026-12-03) a pergunta aberta fechada acorda o turno que pediu com a frase fixa
+ * PEDIDO_FECHADO_PELA_PESSOA, nunca com texto da pessoa. definido em 2026-09-24 (emenda da ADR-045): a resposta pronta da pergunta
  * (`opcoes`) também chega aqui como texto — o toque manda as palavras da opção por esta mesma rota.
  */
 export const TIPOS_RESPONDIVEIS: ReadonlySet<TipoDecisao> = new Set<TipoDecisao>(TIPOS_PEDIDO_A_PESSOA);

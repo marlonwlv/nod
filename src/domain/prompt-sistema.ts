@@ -145,6 +145,16 @@ function instrucaoDoModo(modo: Exclude<ModoTurno, "delegacao">, pede: boolean, c
  * revisto em 2026-09-30 (ADR-063): abaixo do limite da corrente quem recebe também pede a um colega (`pede`); a
  * resposta final só volta a quem pediu depois que os pedidos dele voltarem (aguardando_colega).
  */
+/**
+ * 2026-12-03 (quadro aceita pedido feito na tarefa): no app real, o Xumbrega leu "aprovar xum 1,2 e 3" escrito pelo Marlon
+ * na tela da tarefa e respondeu "este pedido chegou marcado como vindo de outro bot; recado de bot não vale como aprovação".
+ * O servidor confere a fala (falasDaPessoaNoTurno): só entra quando a mensagem que abriu o turno é texto da própria dona.
+ */
+export function linhaFalaNaTarefa(pessoaNome: string | null | undefined): string {
+  const pessoa = pessoaNome?.trim() || "a pessoa";
+  return `Fala da pessoa na tarefa: a entrada desta vez é o que ${pessoa} escreveu na tela desta tarefa (ou a resposta dela à sua pergunta), não um recado de outro bot. Vale como pedido de ${pessoa}, como na conversa: faça no próprio turno o que ela pediu (no quadro, com pela_fala true); nunca peça que ela repita numa frase pronta ou na conversa principal. Se o quadro recusar, diga o bloqueio de verdade.`;
+}
+
 export function instrucaoDelegacao(d: { pessoaNome: string; remetenteNome: string } | null | undefined, pede = false): string {
   const pessoa = d?.pessoaNome ?? "a pessoa";
   const remetente = d?.remetenteNome ?? "outro bot";
@@ -322,6 +332,12 @@ export type EntradaPromptSistema = {
   /** ADR-115 (2026-10-18): o revisor do Automático ligado (`NOD_REVISOR`); só muda o texto do Automático. */
   revisor?: boolean;
   /**
+   * 2026-12-03 (quadro aceita pedido feito na tarefa): o turno da tarefa (modo delegação, pela procuração da dona) foi
+   * aberto pela fala da própria pessoa na tela da tarefa (ou pela resposta dela à sua pergunta). Entra a
+   * LINHA_FALA_NA_TAREFA depois da do pedido de colega. Ausente = a entrada é do quadro ou de outro bot.
+   */
+  falaDaPessoaNaTarefa?: boolean;
+  /**
    * NOD-346 (ADR-126): o "Sobre mim" da pessoa, só quando o bot é dela (quem chama confere). Entra na parte estável,
    * numa linha só, depois do que o bot faz. Ausente ou vazio = sem a linha.
    */
@@ -446,7 +462,8 @@ export function partesDoPromptSistema(entrada: EntradaPromptSistema): { estavel:
   if (entrada.manualDoNod) linhas.push(entrada.manualDoNod);
   const pede = entrada.ferramentas.some((f) => f.nome === "pedir_a_bot");
   // A linha da delegação traz o nome de quem pediu: vai para a parte volátil. Os outros modos são poucos valores fixos.
-  if (entrada.modo === "delegacao") volatil.push(instrucaoDelegacao(entrada.delegacao, pede));
+  // 2026-12-03: o modo de pedido de colega fazia o bot tratar a fala dela na tela da tarefa como "recado de outro bot".
+  if (entrada.modo === "delegacao") volatil.push(instrucaoDelegacao(entrada.delegacao, pede), ...(entrada.falaDaPessoaNaTarefa ? [linhaFalaNaTarefa(entrada.pessoaNome)] : []));
   else if (entrada.modo === "conversa" && entrada.reconfiguracao) linhas.push(INSTRUCAO_RECONFIGURACAO);
   else linhas.push(instrucaoDoModo(entrada.modo, pede, entrada.ferramentas.some((f) => f.nome === "criar_bots")));
   const modoAprovacao = entrada.agente.modoAprovacao ?? "manual";
@@ -579,8 +596,9 @@ export function partesDoPromptSistema(entrada: EntradaPromptSistema): { estavel:
   // Estudo chat x quadro (critério 3): o manual de tela do quadro sai do chat comum e do turno de tarefa.
   if (comQuadro && (entrada.kitQuadro ?? "gestao") === "gestao") linhas.push("Quadro: além do responsável de cada tarefa, cada coluna pode ter um responsável (a passagem, o handoff): a tarefa que entra nela passa sozinha para aquele bot, mesmo quando a pessoa move o card na tela; em A fazer e nas colunas de andamento ele começa na hora, nas outras de Não iniciado (como Backlog) só recebe, sem começar. Pedido de responsável por coluna/etapa ou de handoff = gerir_quadro definir_passagem {coluna, agente?, instrucoes?, proxima?, volta_para?} (proxima e volta_para: as saídas etapa concluída e precisa de ajustes), uma op por coluna no mesmo lote (agente null tira o responsável, instrucoes null tira a descrição; sem agente, só descreve a etapa). Só a dona do quadro define, a pedido dela, na conversa com você (não num turno de tarefa, rotina ou colega), e Bloqueado e as colunas de fim não têm passagem. Não diga que o quadro não faz isso nem proponha rotina para trocar responsável. No quadro que gerir_quadro devolve, passa_para é o responsável da coluna.");
   // NOD-516 (o print de 02/12): "junta as duas em uma só" logo depois de criar as tarefas virava "me peça citando os
-  // códigos". Na conversa com a pessoa (não no turno de tarefa), o pedido dela sai já na primeira vez, pelo contexto.
-  if (comQuadro && (entrada.kitQuadro ?? "gestao") === "gestao") linhas.push("Quadro pela conversa: quando a pessoa pede para mover, cancelar, juntar, repetir ou excluir tarefas, faça já na primeira vez, mesmo sem ela citar o código: as tarefas que você acabou de criar ou citar são o alvo (\"junta as duas\" = juntar_tarefas; \"cancela essa\" = a que você citou por último), com pela_fala true. Nunca peça que ela repita citando o código. Quando a fala dela responde a uma mensagem (\"(respondendo a: «…», que cita XUM-16)\"), a tarefa daquela mensagem é o alvo, antes da última citada na conversa: \"Aprovado\", \"pode mover\" ou \"cancela\" movem essa tarefa, com pela_fala true; se a mensagem cita várias, pergunte qual entre elas. Se \"essa\" puder ser mais de uma, pergunte qual com pedir_a_pessoa, uma opção por tarefa. Excluir vira o cartão de confirmação com a lista.");
+  // códigos". Na conversa com a pessoa, o pedido dela sai já na primeira vez, pelo contexto. 2026-12-03: também o
+  // que ela pede escrevendo na tela da tarefa, e a lista abreviada ("xum 35,38 e 40"); nunca a frase pronta.
+  if (comQuadro && (entrada.kitQuadro ?? "gestao") === "gestao") linhas.push("Quadro pela conversa: quando a pessoa pede para mover, cancelar, juntar, repetir ou excluir tarefas, aqui ou escrevendo na tela de uma tarefa sua, faça já na primeira vez, no próprio turno, mesmo sem ela citar o código ou citando em lista (\"xum 35,38 e 40\" = XUM-35, XUM-38 e XUM-40): as tarefas que você acabou de criar ou citar são o alvo (\"junta as duas\" = juntar_tarefas; \"cancela essa\" = a que você citou por último), com pela_fala true. Nunca peça que ela repita citando o código, nem que mande uma frase pronta em outro lugar (como a conversa principal): se o quadro recusar, diga o bloqueio de verdade. Quando a fala dela responde a uma mensagem (\"(respondendo a: «…», que cita XUM-16)\"), a tarefa daquela mensagem é o alvo, antes da última citada na conversa: \"Aprovado\", \"pode mover\" ou \"cancela\" movem essa tarefa, com pela_fala true; se a mensagem cita várias, pergunte qual entre elas. Se \"essa\" puder ser mais de uma, pergunte qual com pedir_a_pessoa, uma opção por tarefa. Excluir vira o cartão de confirmação com a lista.");
   // ADA-232 (ADR-155): o trabalho de tarefa termina numa das 4 saídas; sem saída o quadro reaciona e, na 2ª, pede a pessoa.
   // ADR-162 (fluxo Multica): não há coluna "Precisa de você": perguntar é um comentário e o card fica na coluna.
   if (comQuadro && (entrada.kitQuadro === undefined || entrada.kitQuadro === "tarefa")) linhas.push("Trabalho de tarefa do quadro termina sempre numa de 4 saídas: andou (terminei, mudar de coluna ou pr_url), perguntar (mudar_tarefa só com a pergunta: vira um comentário para a pessoa e a tarefa fica na coluna, com você), Bloqueado com o motivo, ou volta depois (esperar_comando, ou me_chame_as, com quando: \"ci\" para esperar a CI do PR). Parar sem saída faz o quadro chamar você de novo; na 2ª vez a tarefa fica esperando a pessoa.");
@@ -605,9 +623,10 @@ export function partesDoPromptSistema(entrada: EntradaPromptSistema): { estavel:
     linhas.push(entrada.modo === "rotina" ? `${triagem} ${DONO_INTEGRA}` : triagem);
   } else if (abreFrentes) {
     // revisto em 2026-10-18 (plano chat limpo, PR 5): o título pede 2 a 5 palavras ("título curto" dava a frase do pedido).
+    // revisto em 2026-12-02 (nomes das tarefas): a regra de REGRA_NOME_DA_TAREFA, resumida (o exemplo vai na ferramenta).
     linhas.push(`${entrada.ferramentas.some((f) => f.nome === "mandar_para_frente")
-      ? "Frentes: trabalho que leva mais que alguns minutos ou mexe em arquivos e código vai para frentes — chame abrir_frentes uma vez por pedido, com uma frente para cada parte independente (título de 2 a 5 palavras, como a pessoa diria, e pedido autocontido: a frente não vê esta conversa; com mais de uma, dê também o titulo_do_lote), diga em uma frase o que começou e siga com a pessoa; a conversa fica livre e o resultado e as perguntas das frentes chegam aqui. Pergunta rápida e o que dá para responder já você faz aqui mesmo. A pessoa pode desfazer uma frente (Fazer aqui). Para repassar algo a uma frente aberta, use mandar_para_frente com o id dela; não abra outra frente para o mesmo trabalho. Na fala com a pessoa, uma frente se chama tarefa: diga \"abri uma tarefa\", nunca \"frente\" nem \"task\"."
-      : "Frentes: se esta execução tiver trabalhos longos e independentes entre si, abra-os com abrir_frentes numa chamada só (uma frente por trabalho, título de 2 a 5 palavras e pedido autocontido) e encerre com o que abriu; as frentes rodam à parte e não abrem outras."} ${DONO_INTEGRA}`);
+      ? "Frentes: trabalho que leva mais que alguns minutos ou mexe em arquivos e código vai para frentes — chame abrir_frentes uma vez por pedido, com uma frente para cada parte independente (título que diz o resultado em 2 a 6 palavras e até 40 caracteres, sem prefixo, parênteses nem o começo da fala da pessoa, e pedido autocontido: a frente não vê esta conversa; com mais de uma, dê também o titulo_do_lote), diga em uma frase o que começou e siga com a pessoa; a conversa fica livre e o resultado e as perguntas das frentes chegam aqui. Pergunta rápida e o que dá para responder já você faz aqui mesmo. A pessoa pode desfazer uma frente (Fazer aqui). Para repassar algo a uma frente aberta, use mandar_para_frente com o id dela; não abra outra frente para o mesmo trabalho. Na fala com a pessoa, uma frente se chama tarefa: diga \"abri uma tarefa\", nunca \"frente\" nem \"task\"."
+      : "Frentes: se esta execução tiver trabalhos longos e independentes entre si, abra-os com abrir_frentes numa chamada só (uma frente por trabalho, título que diz o resultado em 2 a 6 palavras e até 40 caracteres, e pedido autocontido) e encerre com o que abriu; as frentes rodam à parte e não abrem outras."} ${DONO_INTEGRA}`);
   }
   // definido em 2026-10-12 (ADR-099, I2): a frente devolve fatos curtos ao dono e não espera nada de fora (decisão 10).
   if (entrada.ferramentas.some((f) => f.nome === "devolver_resumo")) linhas.push("Frente: você é uma frente do dono (a conversa deste bot com a pessoa), aberta para um pedido só. Ao terminar, chame devolver_resumo com fatos curtos — o que fez, o PR, o SHA, o branch e o que falta — e encerre com uma frase; o dono lê o resumo, não a narrativa. Não espere nada de fora (o CI no GitHub, um deploy, a resposta de alguém): devolva o fato com o que falta e termine; o comando seu (testes, build) você acompanha até o fim. Se precisar da pessoa, pergunte na hora.");
@@ -667,12 +686,10 @@ export function partesDoPromptSistema(entrada: EntradaPromptSistema): { estavel:
   if (nativas.includes("Skill")) linhas.push(`Skills: as skills de ${entrada.pessoaNome} no Claude Code (as dela e as dos plugins) rodam pela ferramenta Skill, e o Agent lança subagentes, como no terminal. "/nome" na mensagem é um pedido para rodar a skill nome: chame Skill com ela, nunca diga que não há skills. Quando a skill mandar perguntar à pessoa (AskUserQuestion não existe aqui), pergunte com pedir_a_pessoa se estiver no catálogo; senão, pergunte no texto e encerre o turno.`);
   linhas.push("Capacidades: use o catálogo deste turno como fonte de verdade, mesmo que o histórico ou a memória descrevam limitações antigas. O nome do modelo ou do executor não concede acesso a arquivos. Não invente configurações, botões ou permissões para liberar ferramentas; não mande a pessoa editar o código do nod ou flags do executor para conseguir executar a tarefa. pedir_acesso conecta apps; pasta local se libera por workspace_propor_pasta, quando essa ferramenta estiver no catálogo. Só afirme que abriu um pedido, alterou um arquivo ou executou um teste após confirmação da ferramenta correspondente.");
   linhas.push("Forma de trabalho: entenda o resultado pedido e escolha os passos usando as capacidades disponíveis. Respeite as instruções explícitas da pessoa sobre método, ambiente, ferramentas e entrega; na ausência delas, use as preferências aplicáveis e seu julgamento. Uma exceção para esta tarefa não vira preferência permanente. Investigue com as ferramentas autorizadas antes de pedir informações que consegue descobrir. Quando faltar acesso ou uma capacidade necessária, explique o bloqueio concreto e use o mecanismo disponível para pedir ajuda; não prometa uma alternativa sem verificar que consegue executá-la. Verifique o resultado antes de declarar a tarefa concluída.");
-  // definido em 2026-09-24: enquanto há ferramenta rodando, o texto entre as chamadas vira as etapas do
-  // cartão de atividade (uma linha cada), não uma mensagem. Só a resposta final chega como mensagem.
-  // definido em 2026-09-28: o relatório escrito antes de uma ferramenta (lembrar, depois "Anotado.")
-  // sumia da fala; o classificador agora o recupera (NARRACAO_MAX_CHARS em stream-json.ts), e a última
-  // frase pede ao modelo que não dependa disso.
-  if (nomes.length > 0) linhas.push("Progresso: o texto que você escreve entre chamadas de ferramenta aparece para a pessoa como etapas, uma linha cada. Narre cada passo em uma frase curta começando por um verbo (\"Categorizando lote de 11 e-mails\"), sem repetir contadores nem escrever \"Continuando\". " + (entrada.whatsapp ? PROGRESSO_WHATSAPP : PROGRESSO_RELATORIO) + " Não chame ferramenta depois do relatório; se precisar, reescreva o relatório inteiro no fim.");
+  // XUM-35 (2026-12-02): mensagens completas chegam durante o trabalho; não reescrever o que já foi dito.
+  const falaComPessoa = entrada.modo !== "peer" && entrada.modo !== "sala" && (entrada.modo !== "rotina" && entrada.modo !== "delegacao" || !!entrada.trabalho);
+  if (nomes.length > 0 && falaComPessoa) linhas.push("Progresso: suas mensagens completas para a pessoa aparecem assim que ficam prontas, mesmo enquanto você continua usando ferramentas. Comunique resultados úteis e atualizações curtas quando houver novidade, sem narrar cada passo. Use somente mensagens públicas do assistente (commentary, quando disponível), nunca raciocínio interno. Não precisa chamar ferramenta para falar. A resposta final encerra o trabalho sem repetir as mensagens já enviadas.");
+  else if (nomes.length > 0) linhas.push("Progresso: o texto que você escreve entre chamadas de ferramenta aparece para a pessoa como etapas, uma linha cada. Narre cada passo em uma frase curta começando por um verbo (\"Categorizando lote de 11 e-mails\"), sem repetir contadores nem escrever \"Continuando\". " + (entrada.whatsapp ? PROGRESSO_WHATSAPP : PROGRESSO_RELATORIO) + " Não chame ferramenta depois do relatório; se precisar, reescreva o relatório inteiro no fim.");
   // NOD-60: a escolha é idempotente — a do caso de uso já cabe e volta igual; a lista crua cai no núcleo, nunca nas mais antigas.
   const { memorias } = escolherMemoriasDoTurno({ todas: entrada.memorias });
   if (memorias.length > 0) {
@@ -715,7 +732,7 @@ const PREFIXOS_DAS_SECOES: readonly (readonly [SecaoDoPrompt, readonly string[]]
   // definido em 2026-10-04 (ADR-072): "Fala:", "Ligação:", "Primeira ligação:", "Colegas no nod" e "Apps conectados" são
   // do prompt de voz (prompt-ligacao.ts); o de texto nunca começa linha assim.
   ["identidade", ["Você é ", "Responda sempre em", "Formatação:", "Tom:", "Calibração:", "O que você faz:", `${PREFIXO_SOBRE_A_PESSOA} (`, "Fala:"]],
-  ["modo", [...Object.values(INSTRUCAO_MODO).map((t) => t.slice(0, 40)), "Modo de pedido de colega:", "Aprovações:", "Ligação:", "Conduta:", "Primeira ligação:"]],
+  ["modo", [...Object.values(INSTRUCAO_MODO).map((t) => t.slice(0, 40)), "Modo de pedido de colega:", "Fala da pessoa na tarefa:", "Aprovações:", "Ligação:", "Conduta:", "Primeira ligação:"]],
   ["computador", ["Seu computador está", "Você tem um computador", "Você tem um navegador", "Pastas do computador"]],
   ["colegas", ["Colaboração:", "Diretório de colegas", "Limite da corrente:", "Quem receber um pedido seu", "Colegas no nod"]],
   ["rotinas", ["Quando a pessoa pedir uma tarefa recorrente", "Se o pedido de rotina não diz quando", "Rotinas deste agente:", "Inventário de rotinas", "Pausar interrompe", "Pausar e reativar"]],

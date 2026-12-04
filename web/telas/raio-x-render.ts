@@ -11,6 +11,8 @@ import { ALERTA_JANELA, CUSTO_DESCONHECIDO, custoDoTurno, mil, modeloCurto, usd 
  * a conversa visível ao lado, a parte fixa numa barra só dividida por partes, uma linha por chamada e as cores
  * da paleta do nod (tinta e azul; âmbar só no que passa do limite).
  */
+const nomeDoExecutor = (r: RaioXTurno): string => r.composicao?.harness === "codex-cli" || r.execucao?.versaoCli?.startsWith("codex") ? "Codex" : "Claude Code";
+
 const SECOES: Record<SecaoDoPrompt, string> = {
   identidade: "Identidade e “o que você faz”",
   modo: "Modo do turno",
@@ -78,7 +80,7 @@ export function partesFixas(r: RaioXTurno, x: ExecucaoRaioX, primeira: ChamadaRa
   const doNodEstimado = partes.reduce((s, p) => s + p.tokens, 0);
   partes.push({
     classe: "rx-p-claude",
-    nome: `Claude Code: prompt base, nativas${c.sessaoRetomada ? ", histórico da sessão" : ""} e a mensagem`,
+    nome: `${nomeDoExecutor(r)}: prompt base, nativas${c.sessaoRetomada ? ", histórico da sessão" : ""} e a mensagem`,
     tokens: Math.max(0, primeira.contexto - doNodEstimado),
     nota: "estimado",
   });
@@ -140,7 +142,7 @@ function linhaCompactacao(c: CompactacaoRaioX, inicio: number): string {
 function abaCusto(r: RaioXTurno): string {
   const x = r.execucao;
   if (!x) {
-    return `<p class="rx-intro">Este turno não tem o registro das chamadas: rodou antes do modo dev existir, no Codex ou na simulação, ou caiu antes de chegar ao Claude Code. ${r.custoUsd !== null ? `Custo registrado: ${esc(usd(r.custoUsd))}.` : ""}</p>`;
+    return `<p class="rx-intro">Este turno não tem o registro das chamadas. O executor não enviou essas métricas. ${r.custoUsd !== null ? `Custo registrado: ${esc(usd(r.custoUsd))}.` : ""}</p>`;
   }
   const principais = x.chamadas.filter((c) => !c.subagente);
   const pico = x.chamadas.length ? Math.max(0, ...(principais.length ? principais : x.chamadas).map((c) => c.contexto)) : null;
@@ -152,9 +154,9 @@ function abaCusto(r: RaioXTurno): string {
   const acumulado = x.custoSessaoUsd !== null && r.composicao?.sessaoRetomada ? `<span class="rx-sub">sessão: ${esc(usd(x.custoSessaoUsd))} acumulado</span>` : "";
   const cartoes = `<div class="rx-cartoes">
       <div class="rx-cartao"><span class="rx-rotulo">Custo do turno</span>${r.custoUsd === null && x.chamadas.length + x.chamadasOmitidas > 0 ? `<span class="rx-sub mudo" title="${CUSTO_DESCONHECIDO}">${esc(custoDoTurno(null, true))}</span>` : `<b class="rx-valor">${esc(custoDoTurno(r.custoUsd, x.chamadas.length + x.chamadasOmitidas > 0))}</b>`}${acumulado}</div>
-      <div class="rx-cartao"><span class="rx-rotulo">Chamadas</span><b class="rx-valor">${x.chamadas.length + x.chamadasOmitidas}</b>${x.compactacoes.length ? `<span class="rx-sub rx-atencao">+${ESPACO_FIXO}${x.compactacoes.length}${ESPACO_FIXO}${x.compactacoes.length === 1 ? "compactação" : "compactações"}</span>` : ""}</div>
+      <div class="rx-cartao"><span class="rx-rotulo">Chamadas</span><b class="rx-valor">${x.chamadas.length + x.chamadasOmitidas || "—"}</b>${x.compactacoes.length ? `<span class="rx-sub rx-atencao">+${ESPACO_FIXO}${x.compactacoes.length}${ESPACO_FIXO}${x.compactacoes.length === 1 ? "compactação" : "compactações"}</span>` : ""}</div>
       <div class="rx-cartao"><span class="rx-rotulo">Pico do contexto</span><b class="rx-valor${perto ? " rx-atencao" : ""}">${pico === null ? "—" : esc(mil(pico))}</b>${x.janela ? `<span class="rx-sub">de ${esc(mil(x.janela))}</span>` : ""}</div>
-      <div class="rx-cartao"><span class="rx-rotulo">Tokens</span><span class="rx-tokens">${esc(mil(soma("cacheLido")))} cache<br>${esc(mil(novos))} novos<br>${esc(mil(soma("saida")))} saída</span></div>
+      <div class="rx-cartao"><span class="rx-rotulo">Tokens</span><span class="rx-tokens">${x.chamadas.length ? `${esc(mil(soma("cacheLido")))} cache<br>${esc(mil(novos))} novos<br>${esc(mil(soma("saida")))} saída` : "não informados"}</span></div>
     </div>`;
   const fixa = primeira && r.composicao ? secaoParteFixa(r, x, primeira) : "";
   const escala = x.janela && pico !== null && pico >= x.janela * JANELA_FOLGADA ? x.janela : Math.max(pico ?? 0, 1);
@@ -187,8 +189,8 @@ function abaEnviado(r: RaioXTurno): string {
   const prompt = c.prompt.map((p) => itemDaLista(esc(SECOES[p.secao]), `${mil(p.chars)} caract.`, p.texto, `rx-${p.secao}`, c.promptChars > 0 && p.chars >= c.promptChars * SECAO_PESADA)).join("");
   const totalFerramentas = c.ferramentas.reduce((s, g) => s + g.chars, 0);
   const grupos = c.ferramentas.map((g) => itemDaLista(`${esc(g.origem === "conector" ? g.grupo : GRUPOS_FIXOS[g.origem])} · ${g.quantidade} ${g.quantidade === 1 ? "ferramenta" : "ferramentas"}${g.sobDemanda ? ` + ${g.sobDemanda} sob demanda` : ""}`, `${mil(g.chars)} caract.`, undefined, "")).join("");
-  const nativas = c.nativas.length ? `<div class="rx-item rx-item-bloco"><span class="rx-seta rx-seta-vazia" aria-hidden="true"></span><span class="rx-item-nome">Nativas do Claude Code<span class="rx-nota">${esc(c.nativas.join(", "))}</span></span><span class="rx-num">${c.nativas.length}</span></div>` : "";
-  const busca = r.execucao
+  const nativas = c.nativas.length ? `<div class="rx-item rx-item-bloco"><span class="rx-seta rx-seta-vazia" aria-hidden="true"></span><span class="rx-item-nome">Nativas do ${nomeDoExecutor(r)}<span class="rx-nota">${esc(c.nativas.join(", "))}</span></span><span class="rx-num">${c.nativas.length}</span></div>` : "";
+  const busca = r.execucao && nomeDoExecutor(r) === "Claude Code"
     ? `<p class="rx-quadro">Busca de ferramentas do Claude Code: <b>${r.execucao.buscaDeFerramentas ? "ligada" : "desligada"}</b> ${r.execucao.buscaDeFerramentas ? "— as definições dos apps só entram quando o modelo as busca." : "neste turno — todas as definições foram carregadas de uma vez."}</p>`
     : "";
   const compactacoes = r.execucao?.compactacoes ?? [];
@@ -204,7 +206,7 @@ function abaEnviado(r: RaioXTurno): string {
       ? "Sem a sessão anterior: as últimas falas vão dentro do prompt, na seção “Contexto recente da conversa”; o aviso de recomeço e o resumo do trabalho vão na entrada do turno."
       : "Sem a sessão anterior: as últimas falas vão dentro do prompt, na seção “Contexto recente da conversa”. A entrada começa com “/” e vai crua para a IA, sem o aviso de recomeço."
     : c.sessaoRetomada
-    ? `Fica na sessão do Claude Code no Mac, não no nod.${compactacoes.length ? ` Depois de cada compactação, o que sobrou: ${compactacoes.map((k) => (k.depois !== null ? mil(k.depois) : "?")).join(" → ")} tokens.` : ""}`
+    ? `Fica na sessão do ${nomeDoExecutor(r)} na máquina, não no nod.${compactacoes.length ? ` Depois de cada compactação, o que sobrou: ${compactacoes.map((k) => (k.depois !== null ? mil(k.depois) : "?")).join(" → ")} tokens.` : ""}`
     : "Sessão nova: as últimas falas vão dentro do prompt, na seção “Contexto recente da conversa”.";
   const anexos = c.entrada.anexos ? ` · ${c.entrada.anexos} ${c.entrada.anexos === 1 ? "anexo" : "anexos"}` : "";
   // ADR-111: as chaves de experimento que valeram neste turno — é o que deixa comparar turnos com e sem elas. ADR-112: o
@@ -213,7 +215,7 @@ function abaEnviado(r: RaioXTurno): string {
   const experimentos = x
     ? `<p class="rx-quadro">Experimentos: Calibração <b>${x.calibracao ? "ligada" : "desligada"}</b> · Memória longa <b>${x.memoriaLonga ? "ligada" : "desligada"}</b>${x.memoriaLonga && c.sessaoRetomada ? " (sem efeito: a sessão foi retomada)" : ""}${x.anexosAnteriores ? ` · ${x.anexosAnteriores} ${x.anexosAnteriores === 1 ? "anexo anterior voltou" : "anexos anteriores voltaram"}` : ""} · Modo WhatsApp <b>${x.whatsapp ? "ligado" : "desligado"}</b></p>`
     : "";
-  return `<p class="rx-intro">Na ordem em que o Claude Code monta cada chamada. Tamanho em caracteres, exato; tokens estimados a ${CARACTERES_POR_TOKEN} caracteres por token.</p>${semTexto}${experimentos}${linhaDaMemoriaNoTurno(c.memoria)}
+  return `<p class="rx-intro">Composição enviada ao ${nomeDoExecutor(r)}. Tamanho em caracteres, exato; tokens estimados a ${CARACTERES_POR_TOKEN} caracteres por token.</p>${semTexto}${experimentos}${linhaDaMemoriaNoTurno(c.memoria)}
     <section class="rx-secao rx-lista"><div class="rx-secao-cab"><h3>1 · Prompt de sistema do nod</h3><span class="rx-num">${esc(mil(c.promptChars))} caract.</span></div>${prompt}</section>
     <section class="rx-secao rx-lista"><div class="rx-secao-cab"><h3>2 · Definições de ferramentas</h3><span class="rx-num">${esc(mil(totalFerramentas))} caract.</span></div>${grupos}${nativas}${busca}</section>
     <section class="rx-secao rx-lista"><div class="rx-secao-cab"><h3>3 · Histórico da conversa</h3><span class="rx-num${chip === "sessão nova" ? "" : " p312-chip"}">${esc(chip)}</span></div><p class="rx-texto">${esc(historico)}</p>${falasDoRecomeco}</section>
@@ -249,7 +251,7 @@ function cabecalho(r: RaioXTurno, nome: string, onde: string): string {
   const x = r.execucao;
   const fim = x ? ` → ${new Date(r.criadoEm + x.duracaoMs).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : "";
   const quando = `${new Date(r.criadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}${fim}`;
-  const partes = [nome, quando, modeloCurto(x?.modelo ?? r.composicao?.modelo ?? null), x?.versaoCli ? `Claude Code ${x.versaoCli}` : "", x?.versaoApp ? `app ${x.versaoApp}` : "", r.composicao ? rotuloDaSessao(r.composicao) : "", onde].filter(Boolean);
+  const partes = [nome, quando, modeloCurto(x?.modelo ?? r.composicao?.modelo ?? null), x?.versaoCli ? `${nomeDoExecutor(r)} ${x.versaoCli}` : "", x?.versaoApp ? `app ${x.versaoApp}` : "", r.composicao ? rotuloDaSessao(r.composicao) : "", onde].filter(Boolean);
   return `<header class="rx-cab"><div><h2 id="rx-titulo">Raio-X do turno</h2><p class="rx-meta">${partes.map(esc).join(" · ")}</p></div>${BOTAO_FECHAR}</header>`;
 }
 

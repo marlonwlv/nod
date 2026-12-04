@@ -1,4 +1,4 @@
-import { fonteDoLogin, htmlCartaoAjudaNavegador, htmlCartaoAprovacao, htmlCartaoAprovacaoSemVista, htmlCartaoCodigo, htmlCartaoCombinar, htmlCartaoLogin, htmlCartaoPedidoSemVista, htmlLinhaEntrandoEuMesmo, linhaDaRespostaDoNavegador, nomeDoSite, noOuNa, pedidoDoNavegadorNaFala, type PedidoNaFala } from "../lib/navegador-cartoes.ts";
+import { fonteDoLogin, htmlCartaoAjudaNavegador, htmlCartaoAprovacao, htmlCartaoAprovacaoSemVista, htmlCartaoCodigo, htmlCartaoCombinar, htmlCartaoLogin, htmlCartaoPedidoSemVista, htmlLinhaDoNavegador, htmlLinhaEntrandoEuMesmo, linhaDaRespostaDoNavegador, nomeDoSite, noOuNa, pedidoDoNavegadorNaFala, type PedidoNaFala } from "../lib/navegador-cartoes.ts";
 import { htmlCartaoSeuComputador } from "../lib/seu-computador-cartao.ts";
 import { listaDasColunasParaSuaVez } from "./card-colunas.ts";
 import { oA } from "./desvio.ts";
@@ -7,12 +7,13 @@ import { previaParaSuaVez } from "./card-importacao.ts";
 import { previaAssumirParaSuaVez } from "./card-assumir-quadro.ts";
 import type { SuaVezDto } from "../../src/contracts/api.ts";
 import type { Proposta } from "../../src/contracts/conversa.ts";
+import type { TipoLinha } from "../lib/card-proposta.ts";
 import type { TIPOS_DISPENSAVEIS_ABERTOS, TipoDecisao } from "../../src/contracts/decisao.ts";
 import type { Estado } from "../estado/reducer.ts";
 import { checkboxesDosGrupos, type IdGrupo } from "./app-acesso.ts";
 import { pedidosAbertos } from "../lib/avisos.ts";
 import { desdeDaParada, linhaNaoRodaram } from "../lib/execucao.ts";
-import { chaveDoItem, contarFios, ehPergunta, estadoDaPergunta } from "../lib/perguntas.ts";
+import { chaveDoItem, contarFios, ehPergunta, estadoDaPergunta, PEDIDO_FECHADO } from "../lib/perguntas.ts";
 import { motivoDoPedidoDeTela } from "../lib/computador.ts";
 import type { Mensagem } from "../../src/contracts/mensagem.ts";
 import { botao, esc, hora, iconeAgente } from "../lib/render.ts";
@@ -891,7 +892,8 @@ export function cartaoDoPedidoDeAjuda(m: Mensagem, estado: Estado): { html: stri
     case "respondida":
       return linha(t.entrou);
     case "deixada":
-      return linha(t.naoEntrou);
+      // XUM-43: o × e o "Agora não" são a pessoa fechando o pedido.
+      return linha(PEDIDO_FECHADO);
     case "vencida":
       return linha(`Sem resposta · ${t.titulo}`);
     case "de_outra":
@@ -911,24 +913,27 @@ export function cartaoDoPedidoDoNavegador(m: Mensagem, estado: Estado): { html: 
   const p = pedidoDoNavegadorNaFala(m.texto);
   if (!p) return null;
   const decisaoId = m.payload.decisaoId;
-  const linha = (texto: string) => ({ html: `<div class="msg-sistema nvc-linha">${esc(texto)}</div>`, linha: true });
+  // O estado recolhido é a linha do card decidido do DS (02/12/2026): o ícone diz se entrou, se espera ou se ficou sem resposta.
+  const linha = (texto: string, tipo: TipoLinha = "ok") => ({ html: htmlLinhaDoNavegador(tipo, texto), linha: true });
   const site = p.tipo === "login" ? nomeDoSite(p.site) : "";
   const e = estadoDaPergunta(estado, estado.conversas[m.conversaId]?.mensagens ?? [], decisaoId);
   switch (e.tipo) {
     case "aberta": {
       const agente = estado.frota?.agentes.find((a) => a.id === m.autoria.autor_id);
-      if (!agente || agente.ownerId !== estado.sessao?.pessoaId) return linha(p.tipo === "login" ? `Esperando alguém entrar ${noOuNa(site)} ${site}` : "Esperando alguém no navegador");
+      if (!agente || agente.ownerId !== estado.sessao?.pessoaId) return linha(p.tipo === "login" ? `Esperando alguém entrar ${noOuNa(site)} ${site}` : "Esperando alguém no navegador", "aguarda");
       return { html: htmlDoPedidoAberto(p, decisaoId, agente, estado), linha: false };
     }
     case "respondida":
       return linha(linhaDaRespostaDoNavegador(e.resposta.texto) ?? (p.tipo === "login" ? `Respondido · entrar ${noOuNa(site)} ${site}` : "Respondido"));
     case "deixada":
-      return linha(p.tipo === "login" ? `Você não entrou ${noOuNa(site)} ${site}` : "Você deixou este pedido para depois");
+      // XUM-43 (pedido do Marlon, 03/12/2026): o mesmo recolhido para todo pedido que a pessoa fechou (era "Login no Orgo
+      // recusado" / "Você deixou este pedido para depois"): uma escolha da pessoa, não uma falha.
+      return linha(PEDIDO_FECHADO, "recusado");
     case "vencida":
-      return linha(p.tipo === "login" ? `Sem resposta · entrar ${noOuNa(site)} ${site}` : "Sem resposta");
+      return linha(p.tipo === "login" ? `Sem resposta · entrar ${noOuNa(site)} ${site}` : "Sem resposta", "expirado");
     case "de_outra":
     case "encerrada":
-      return linha("Pedido do navegador fechado");
+      return linha("Pedido do navegador fechado", "recusado");
   }
 }
 

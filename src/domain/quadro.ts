@@ -2,6 +2,7 @@ import type { MovimentoTarefa, NovoMovimento } from "../contracts/freios-quadro.
 import type { AutorLote, ColunaQuadro, ExecucaoTarefa, GrupoColuna, IdColuna, ItemLinear, ModoConversa, OpQuadro, PelaFala, QuemFecha, TarefaQuadro } from "../contracts/quadro.ts";
 import { LIMITES_QUADRO, MODOS_ESCOLHIVEIS } from "../contracts/quadro.ts";
 import { RECADO_MAX } from "../contracts/quadro-execucoes.ts";
+import { ANEXOS_POR_COMENTARIO } from "../contracts/anexo.ts";
 import { MODOS_ACIONAR, type ModoAcionar } from "../contracts/quadro-comentarios.ts";
 import { PRIORIDADES, type Prioridade } from "../contracts/quadro-opcoes.ts";
 import { lerOpcoesDoQuadro, temOpcoes } from "./opcoes-do-quadro.ts";
@@ -66,6 +67,19 @@ function textoOpcional(v: unknown, campo: string, max: number): string | undefin
   if (typeof v !== "string") return { erro: `${campo} não é texto` };
   if (v.length > max) return { erro: `${campo} passa de ${max} caracteres` };
   return v.trim();
+}
+
+/**
+ * XUM-40: os arquivos que o comentário entrega na tarefa — o id que o anexar_midia devolveu ou o nome do arquivo (sem
+ * pasta: o nod guarda só o nome). Até ANEXOS_POR_COMENTARIO, sem repetir; vazio = sem anexos.
+ */
+function lerAnexosDoComentario(v: unknown): string[] | undefined | ErroOp {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || x.trim() === "" || x.length > 200)) return { erro: "anexos é uma lista de ids (o que o anexar_midia devolveu) ou nomes de arquivo" };
+  const lista = [...new Set((v as string[]).map((x) => x.trim()))];
+  if (lista.length > ANEXOS_POR_COMENTARIO) return { erro: `anexos: até ${ANEXOS_POR_COMENTARIO} por comentário` };
+  if (lista.some((x) => x.includes("/"))) return { erro: "anexos: passe o nome do arquivo (ou o id), sem a pasta; antes, anexe o arquivo com anexar_midia" };
+  return lista.length ? lista : undefined;
 }
 
 /** NOD-463: a prioridade (sem, urgente, alta, media, baixa); ausente não mexe. */
@@ -469,7 +483,9 @@ export function lerOp(v: unknown): OpQuadro | ErroOp {
       if (falhou(responderA)) return responderA;
       const acionar = lerAcionar(v.acionar);
       if (falhou(acionar)) return acionar;
-      return { tipo: "comentar", texto, ...(tarefa ? { tarefa } : {}), ...(responderA ? { responder_a: responderA } : {}), ...(acionar ? { acionar } : {}) };
+      const anexos = lerAnexosDoComentario(v.anexos);
+      if (falhou(anexos)) return anexos;
+      return { tipo: "comentar", texto, ...(tarefa ? { tarefa } : {}), ...(responderA ? { responder_a: responderA } : {}), ...(acionar ? { acionar } : {}), ...(anexos ? { anexos } : {}) };
     }
     case "editar_comentario":
     case "apagar_comentario": {
@@ -969,7 +985,14 @@ export function colunaDoBacklog(colunas: readonly ColunaQuadro[]): IdColuna {
  */
 // NOD-516: a pessoa não precisa citar o código: "cancela essa" logo depois de você citar a tarefa também vale (o servidor
 // acha a tarefa pelo contexto da conversa). Se não der para saber qual, a pergunta é "qual delas?", com as opções.
-export const CAMINHO_DA_FALA = "se a pessoa pediu isso nesta conversa (citando a tarefa ou não: 'cancela essa', 'junta as duas', logo depois de você citar as tarefas), mande o mesmo passo com pela_fala: true (vale para o status, para juntar_tarefas e, na tarefa sem responsável, para atribuir); se não der para saber qual tarefa, pergunte a ela qual, com as opções (pedir_a_pessoa). Não peça que ela repita citando o código";
+/**
+ * A tarefa espera a resposta da pessoa (terminei/devolver recusam). 2026-12-03 (quadro aceita pedido feito na tarefa): no app
+ * real o bot ouviu "aprovar xum 1,2 e 3" na tela da tarefa, tentou terminei e, com a recusa sem caminho, pediu que ela
+ * respondesse card por card. Se ela já respondeu, o passo é o responder com a fala dela.
+ */
+export const ERRO_ESPERA_RESPOSTA = "a tarefa espera resposta: ela volta a andar quando for respondida. Se a pessoa já respondeu (nesta conversa ou escrevendo na tarefa, citando a tarefa ou numa lista como \"xum 1,2 e 3\"), mande {tipo: \"responder\", tarefa, pela_fala: true, avancar: true} para esta tarefa (o texto é o dela) ou mudar_tarefa com status e pela_fala true; não peça que ela responda de novo";
+
+export const CAMINHO_DA_FALA = "se a pessoa pediu isso nesta conversa ou escrevendo na tela da tarefa (citando a tarefa ou não: 'cancela essa', 'junta as duas', logo depois de você citar as tarefas), mande o mesmo passo com pela_fala: true (vale para o status, para juntar_tarefas e, na tarefa sem responsável, para atribuir); se não der para saber qual tarefa, pergunte a ela qual, com as opções (pedir_a_pessoa). Não peça que ela repita citando o código";
 /**
  * Revisão do PR #8: o pela_fala só existe no mudar_tarefa (status; agente na tarefa sem dono), no terminei e no responder.
  * As outras recusas (colunas, quadro, criar, excluir, devolver, labels, desfazer) não apontam um caminho que não existe:
@@ -1035,7 +1058,18 @@ export function planejarLote(p: {
    * NOD-516: `contexto` = as tarefas citadas nas falas recentes desta conversa (contexto-da-conversa.ts). Com ele, a fala
    * que não cita o código vale para a tarefa que está no contexto; null = só a fala que cita (o turno leu conteúdo de fora).
    */
-  falas?: { doTurno: readonly Fala[]; perguntaEm: ReadonlyMap<string, number>; usadas?: ReadonlyMap<string, ReadonlySet<string>>; contexto?: ContextoDaConversa | null; quadroColetivo?: { nome: string; padrao: boolean; atualizadoEm?: number; nomeUnico?: boolean } } | null;
+  /**
+   * 2026-12-03: `criadasNoTurno` = as tarefas que este bot criou depois da fala do turno (o card que ela acabou de pedir):
+   * valem como alvo da fala que não cita o código, mesmo antes de a resposta do bot citá-las na conversa.
+   */
+  falas?: {
+    doTurno: readonly Fala[];
+    perguntaEm: ReadonlyMap<string, number>;
+    usadas?: ReadonlyMap<string, ReadonlySet<string>>;
+    contexto?: ContextoDaConversa | null;
+    criadasNoTurno?: ReadonlySet<string>;
+    quadroColetivo?: { nome: string; padrao: boolean; atualizadoEm?: number; nomeUnico?: boolean };
+  } | null;
   /** NOD-516: os comentários das tarefas que um juntar_tarefas leva para dentro da que fica (id da tarefa → comentários). */
   comentarios?: ReadonlyMap<string, readonly { autor: string | null; texto: string; deFora: boolean }[]>;
 }): PlanoLote | (ErroOp & { indice: number }) {
@@ -1152,9 +1186,19 @@ export function planejarLote(p: {
       return null;
     }
     const ctx = p.falas.contexto ?? null;
-    const peloContexto = ctx ? alvoPeloContexto(t.id, ctx, codigos) : null;
+    // 2026-12-03: o card que o bot acabou de criar a pedido dela é o alvo da fala do turno (ainda não está na conversa).
+    // Revisão do PR #470: só quando a fala aponta uma tarefa ("põe ela em A fazer", "move essa"), como o contexto exige
+    // (NOD-516, revisão do PR #436). Sem isso, depois de ler o quadro, a descrição de uma tarefa fazia o bot criar um card
+    // e se atribuir nele (o que o 2º gerir_quadro não faz, 0176) com qualquer fala dela ("o que tem de novo?").
+    const criadaNoTurno = p.falas.criadasNoTurno?.has(t.id) === true;
+    const criadaAgora = criadaNoTurno && ctx?.aponta === true;
+    // O card criado agora, com uma fala que não aponta nada: a pessoa não pediu este passo nele. O caminho é confirmar com
+    // ela num clique (pedir_a_pessoa), nunca "me peça de novo" nem "qual tarefa?" (ela não citou nenhuma).
+    const codigoDaCriada = codigos.get(t.id) ?? codigoDaTarefa(p.quadro?.prefixo ?? null, t);
+    const semPedidoNaCriada = { ok: false as const, opcoes: [codigoDaCriada], erro: `${codigoDaCriada} foi criada agora neste turno, mas a fala da pessoa não pede este passo nela: confirme com ela numa pergunta de um clique (pedir_a_pessoa, com a opção "Sim, ${codigoDaCriada}" e "Não"; a resposta dela cita a tarefa) e, com o sim, mande o mesmo passo com pela_fala true; não peça que ela escreva uma frase pronta` };
+    const peloContexto = criadaAgora ? { ok: true as const } : criadaNoTurno ? semPedidoNaCriada : ctx ? alvoPeloContexto(t.id, ctx, codigos) : null;
     // XUM-24: a fala que responde a uma mensagem aponta as tarefas dela (antes do contexto da conversa).
-    const pelaResposta = (f: Fala) => alvoPelaResposta(t.id, f, citaveis, codigos);
+    const pelaResposta = criadaAgora ? null : (f: Fala) => alvoPelaResposta(t.id, f, citaveis, codigos);
     const r = escolherFala({ falas: p.falas.doTurno, citacoes: { codigo: codigoDaTarefa(p.quadro?.prefixo ?? null, t), linearId: t.linearId }, perguntaEm: p.falas.perguntaEm.get(t.id) ?? null, mensagemId: passo.mensagem_id ?? null, ...(p.falas.usadas?.get(t.id) ? { usadas: p.falas.usadas.get(t.id)! } : {}), peloContexto, pelaResposta });
     if (!r.ok) return r.erro;
     pelaFala.set(t.id, r.fala);
@@ -1427,7 +1471,9 @@ export function planejarLote(p: {
     if (escreveMeta && p.origemConfiavel === false) return erro("a meta só muda num turno limpo, em que a pessoa falou com você e nada de fora entrou: peça a ela");
     // As colunas também (o nome de uma coluna entra no turno das tarefas, NOD-448): só num turno limpo.
     const mexeColuna = op.tipo === "criar_coluna" || op.tipo === "renomear_coluna" || op.tipo === "mover_coluna" || op.tipo === "remover_coluna" || op.tipo === "substituir_colunas" || op.tipo === "definir_passagem" || op.tipo === "travar_coluna";
-    if (mexeColuna && p.origemConfiavel === false) return erro("as colunas só mudam num turno limpo, em que a pessoa falou com você e nada de fora entrou: peça a ela");
+    // 2026-12-03 (o caso da Ada): a recusa aponta o caminho que sobra no mesmo turno — a troca inteira vira o card de um
+    // clique (substituir_colunas) —, nunca "peça a ela de novo" nem "na conversa principal".
+    if (mexeColuna && p.origemConfiavel === false) return erro("as colunas só mudam num turno limpo, na hora (sem nada de fora); este leu algo de fora. Se a pessoa pediu para criar, renomear, mover ou remover colunas, mande o conjunto inteiro como substituir_colunas (vira o card que ela confirma num clique); passagem e trava, diga o que sugere e ela faz direto no quadro. Não peça frase pronta nem mande ela para outra conversa");
     if (sozinho && mexeColuna) return erro(recusaDoLimite("mexer nas colunas"));
     if (sozinho && (op.tipo === "criar_quadro" || op.tipo === "editar_quadro")) return erro(recusaDoLimite("criar ou editar o quadro (meta, prazo)"));
     if (op.tipo === "criar_quadro") {
@@ -1545,7 +1591,7 @@ export function planejarLote(p: {
         if (p.autorAgenteId && !eraDoAutor(t.id) && turnoSujo && !pelaFala.has(t.id)) {
           return erro("terminei de uma tarefa que não é sua só num turno limpo, em que a pessoa falou com você e nada de fora entrou: peça ao responsável ou à pessoa");
         }
-        if (t.status === ESPERA_PESSOA || t.status === "bloqueado") return erro("a tarefa espera resposta: ela volta a andar quando for respondida");
+        if (t.status === ESPERA_PESSOA || t.status === "bloqueado") return erro(ERRO_ESPERA_RESPOSTA);
         if (terminou(colunas, t.status)) return erro("a tarefa já terminou");
         const proxima = proximaDaEtapa(colunas, t.status, t.agenteId);
         if (!proxima) return erro("a tarefa está na última coluna: não há próxima etapa");
@@ -1571,7 +1617,7 @@ export function planejarLote(p: {
         // Quem cuida da etapa devolve, mesmo sozinho (é a saída da etapa que a pessoa configurou); a pessoa, sempre; outro
         // bot só a pedido dela, num turno limpo.
         if (p.autorAgenteId && !(eraDoAutor(t.id) && t.agenteId === p.autorAgenteId) && (sozinho || turnoSujo)) return erro(recusaDoLimite("devolver uma tarefa que não está com você (comente nela, e o responsável decide)"));
-        if (t.status === ESPERA_PESSOA || t.status === "bloqueado") return erro("a tarefa espera resposta: ela volta a andar quando for respondida");
+        if (t.status === ESPERA_PESSOA || t.status === "bloqueado") return erro(ERRO_ESPERA_RESPOSTA);
         if (terminou(colunas, t.status)) return erro("a tarefa já terminou");
         const volta = voltaDaEtapa(colunas, t.status, t.agenteId);
         if (!volta) return erro(`${nomeDa(etapaDaColuna(colunas, t.status, t.agenteId) ?? t.status)} não tem para onde devolver (nenhuma etapa antes com responsável): comente na tarefa, ou peça à pessoa a coluna de volta (definir_passagem com volta_para)`);

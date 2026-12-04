@@ -167,6 +167,20 @@ describe("a vista do navegador (D1–D4)", () => {
     await vi.waitFor(() => expect(ops).toEqual(["resolver"]));
   });
 
+  it("ajuda ainda sem controle: oferece assumir e o toque renova o QR na página", async () => {
+    const { v, ops } = montar(resposta({ controle: "precisa_de_voce", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "Escaneie o QR", codigo: false } }));
+    expect(v.el.querySelector('[data-nv="assumir"]')).not.toBeNull();
+    sockets[0]!.chega({ t: "quadro", seq: 1, jpeg: "QUJD", w: 800, h: 1000 });
+    palcoEm(v.el, 400, 500).dispatchEvent(ponteiro("pointerdown", 200, 175));
+    await vi.waitFor(() => expect(sockets[0]!.enviados).toHaveLength(2));
+    expect(ops).toEqual(["assumir"]);
+    expect(sockets[0]!.enviados).toEqual([
+      { t: "mouse", evento: "mousePressed", x: 400, y: 350, botao: "left", cliques: 1, modificadores: 0 },
+      { t: "mouse", evento: "mouseReleased", x: 400, y: 350, botao: "left", cliques: 1, modificadores: 0 },
+    ]);
+    v.destruir();
+  });
+
   it("a aprovação no ponto sem volta (A1) responde pela mesma decisão; o botão do site em azul", async () => {
     const decidir = vi.fn(async () => undefined);
     const { v } = montar(resposta({ controle: "precisa_de_voce", pedido: { tipo: "aprovacao", decisaoId: "d9", pergunta: "Pagar R$ 3.780 na TAP?", botao: "pagar", classe: "pagar", touchId: true, avisoTouchId: null, caixa: { x: 100, y: 100, w: 200, h: 40 }, lembrar: null } }), { decidir });
@@ -252,12 +266,12 @@ describe("a vista do navegador (D1–D4)", () => {
 
   it("achado 10: o pedido de ajuda vira a faixa só com o motivo; a ação é a da pílula", () => {
     // O pedido de ajuda já entrega o navegador (2026-11-21): controle "pessoa", a faixa com o motivo e a pílula
-    // "Precisa de você · Já resolvi", sem "Assumir".
+    // "Você está no controle · Já resolvi", sem "Assumir".
     const { v } = montar(resposta({ controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "O site quer provar que é uma pessoa (CAPTCHA)", codigo: false } }));
     const faixa = v.el.querySelector(".nv-aviso-site")!;
     expect(faixa.textContent).toContain("O site quer provar que é uma pessoa (CAPTCHA)");
     expect(faixa.querySelector("button")).toBeNull();
-    expect(v.el.querySelector(".nv-pilula")?.textContent).toContain("Precisa de você");
+    expect(v.el.querySelector(".nv-pilula")?.textContent).toContain("Você está no controle");
     expect(v.el.querySelector(".nv-pilula")?.textContent).toContain("Já resolvi");
     expect(v.el.querySelector(".nv-pilula")?.textContent).not.toContain("Assumir o controle");
   });
@@ -709,19 +723,58 @@ describe("NOD-507: a imagem é da aba em que o bot está (o QR do WhatsApp que n
     expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
   });
 
-  it("a imagem não chega em 10 s: 'A imagem da tela não chegou' com Tentar de novo, que pede o focar (c)", async () => {
+  it("XUM-15: sem imagem em 4 s a vista pede de novo sozinha, sem aviso; o QR que chega aparece direto", async () => {
     vi.useFakeTimers();
     const { v, ops } = montar();
     sockets[0]!.chega({ t: "vista", vista: vista({ abas: [{ ...LINKEDIN, ativa: false }, WHATSAPP] }) });
-    vi.advanceTimersByTime(9_999);
+    vi.advanceTimersByTime(3_999);
+    expect(ops).toEqual([]);
+    vi.advanceTimersByTime(1);
+    await vi.waitFor(() => expect(ops).toEqual(["focar"]));
+    expect(v.el.dataset.estado).toBe("conectando");
+    expect(v.el.querySelector(".nv-estado-lugar")?.textContent).not.toContain("A imagem da tela não chegou");
+    sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+    vi.advanceTimersByTime(30_000);
+    expect(v.el.dataset.estado).not.toBe("sem_imagem");
+    expect(ops).toEqual(["focar"]);
+  });
+
+  it("XUM-15: o pedido calado que falha não mostra erro; a aba nova pede de novo (uma vez por aba)", async () => {
+    vi.useFakeTimers();
+    const { api, ops } = apiFalsa();
+    const erros: unknown[] = [];
+    const operar = api.operarNavegador.bind(api);
+    api.operarNavegador = async (id, op) => { await operar(id, op); throw new Error("fila_cheia"); };
+    const v = montarVistaNavegador({ api, agenteId: "a1", nome: () => "Linkedinho", abrirSocket: () => { const s = new SocketFalso(); sockets.push(s); return s; }, menosMovimento: () => true, aoErro: (e) => { erros.push(e); } });
+    document.body.append(v.el);
+    v.atualizar(resposta({ abas: [LINKEDIN] }));
+    v.ligar(true);
+    vi.advanceTimersByTime(4_000);
+    await vi.waitFor(() => expect(ops).toEqual(["focar"]));
+    vi.advanceTimersByTime(4_000);
+    expect(ops).toEqual(["focar"]);
+    expect(erros).toEqual([]);
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [{ ...LINKEDIN, ativa: false }, WHATSAPP] }) });
+    vi.advanceTimersByTime(4_000);
+    await vi.waitFor(() => expect(ops).toEqual(["focar", "focar"]));
+    expect(erros).toEqual([]);
+  });
+
+  it("a imagem não chega nem com o pedido calado: em 15 s 'A imagem da tela não chegou' com Tentar de novo, que pede o focar (c)", async () => {
+    vi.useFakeTimers();
+    const { v, ops } = montar();
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [{ ...LINKEDIN, ativa: false }, WHATSAPP] }) });
+    vi.advanceTimersByTime(14_999);
     expect(v.el.dataset.estado).toBe("conectando");
     vi.advanceTimersByTime(1);
     expect(v.el.dataset.estado).toBe("sem_imagem");
     expect(mostra(v.el)).toBeNull();
     expect(v.el.querySelector(".nv-estado-lugar")?.textContent).toContain("A imagem da tela não chegou");
+    await vi.waitFor(() => expect(ops).toEqual(["focar"]));
     v.el.querySelector<HTMLButtonElement>('[data-nv="tentar_imagem"]')!.click();
     expect(v.el.dataset.estado).not.toBe("sem_imagem");
-    await vi.waitFor(() => expect(ops).toEqual(["focar"]));
+    await vi.waitFor(() => expect(ops).toEqual(["focar", "focar"]));
     sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
     expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
     vi.advanceTimersByTime(20_000);

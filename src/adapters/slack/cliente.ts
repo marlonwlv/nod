@@ -16,11 +16,14 @@ export function criarClienteSlack(opcoes: { base?: string; fetch?: typeof fetch 
   const base = (opcoes.base ?? "https://slack.com/api").replace(/\/$/, "");
   const buscar = opcoes.fetch ?? fetch;
 
-  async function chamar(metodo: string, corpo: Record<string, unknown>, token?: string, forma: "json" | "form" = "json"): Promise<Resposta> {
+  async function chamar(metodo: string, corpo: Record<string, unknown> | FormData, token?: string, forma: "json" | "form" | "multipart" = "json"): Promise<Resposta> {
     const cabecalhos: Record<string, string> = {};
     if (token) cabecalhos.authorization = `Bearer ${token}`;
-    let body: string;
-    if (forma === "form") {
+    let body: string | FormData;
+    if (corpo instanceof FormData) {
+      // O fetch põe o content-type com o boundary.
+      body = corpo;
+    } else if (forma === "form") {
       cabecalhos["content-type"] = "application/x-www-form-urlencoded";
       body = new URLSearchParams(Object.entries(corpo).map(([k, v]): [string, string] => [k, String(v)])).toString();
     } else {
@@ -70,6 +73,12 @@ export function criarClienteSlack(opcoes: { base?: string; fetch?: typeof fetch 
     },
     async apagarApp(tokenConfig, appId) {
       await chamar("apps.manifest.delete", { app_id: appId }, tokenConfig);
+    },
+    async definirIcone(tokenConfig, appId, png) {
+      const corpo = new FormData();
+      corpo.set("app_id", appId);
+      corpo.set("file", new Blob([png], { type: "image/png" }), "icone.png");
+      await chamar("apps.icon.set", corpo, tokenConfig, "multipart");
     },
     async rotacionarTokenDeConfiguracao(refreshToken, agora) {
       const r = await chamar("tooling.tokens.rotate", { refresh_token: refreshToken }, undefined, "form");

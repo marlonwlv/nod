@@ -80,7 +80,7 @@ describe("catálogo do tenant: painel + catálogo público (ADR-057)", () => {
       "/toolkits?limit=1000": { items: [toolkit("slack"), toolkit("asana"), toolkit("notion")] },
     });
     const apps = await criarCatalogoComposio({ decifrar: (s) => s, fetchImpl: f })(randomUUID(), "ak");
-    expect(apps.map((a) => [a.slug, !!a.doCatalogo])).toEqual([["slack", false], ["github", false], ["notion", false], ["asana", true]]);
+    expect(apps.map((a) => [a.slug, !!a.doCatalogo])).toEqual([["paper", false], ["slack", false], ["github", false], ["notion", false], ["asana", true]]);
   });
 
   it("o catálogo público fora do ar não derruba o painel para o piso", async () => {
@@ -89,7 +89,7 @@ describe("catálogo do tenant: painel + catálogo público (ADR-057)", () => {
       "/toolkits?limit=1000": "falha",
     });
     const apps = await criarCatalogoComposio({ decifrar: (s) => s, fetchImpl: f })(randomUUID(), "ak");
-    expect(apps.map((a) => a.slug)).toEqual(["github", "airtable"]);
+    expect(apps.map((a) => a.slug)).toEqual(["paper", "github", "airtable"]);
   });
 
   it("o painel fora do ar continua caindo no piso curado", async () => {

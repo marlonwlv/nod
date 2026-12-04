@@ -1,5 +1,6 @@
 import type { DefinicaoAcao } from "../../contracts/acoes.ts";
 import { FERRAMENTAS_DO_NOD } from "../../contracts/ferramentas-do-nod.ts";
+import { FERRAMENTAS_FECHAR_PEDIDO } from "../../contracts/ferramentas-fechar-pedido.ts";
 import { FERRAMENTAS_FRENTE } from "../../contracts/ferramentas-frente.ts";
 import { PROPRIEDADES_NAO_LIDOS } from "../../contracts/ferramentas-nao-lidos.ts";
 import { PROPRIEDADES_QUADRO } from "../../contracts/ferramentas-quadro.ts";
@@ -45,7 +46,12 @@ export const ACOES_CONVERSA = [
   { id: "cartoes.decidir", titulo: "Aprovar ou recusar um cartão", risco: "pessoa_confirma", cartaoNoChat: true, chat: CARTAO },
   { id: "cartoes.responder", titulo: "Responder a uma pergunta do bot no cartão", risco: "pessoa_confirma", cartaoNoChat: true, chat: CARTAO },
   { id: "cartoes.reabrir", titulo: "Reabrir um cartão", risco: "pessoa_confirma", cartaoNoChat: true, chat: CARTAO },
-  { id: "cartoes.dispensar", titulo: "Dispensar um cartão", risco: "pessoa_confirma", cartaoNoChat: true, chat: CARTAO },
+  // XUM-43 (pedido do Marlon, 03/12/2026): fechar o pedido que espera a pessoa não decide nada (não aprova nem responde) e,
+  // na tela, sai sem confirmação; pelo chat, o bot fecha o PRÓPRIO pedido a pedido dela (fechar_pedido), no mesmo executor.
+  {
+    id: "cartoes.dispensar", titulo: "Fechar um pedido que espera a pessoa", schema: FERRAMENTAS_FECHAR_PEDIDO.fechar_pedido, risco: "muda", cartaoNoChat: false,
+    chat: { estado: "vivo", via: { ferramenta: "fechar_pedido" }, contrato: "tests/integration/paridade-fechar-pedido.test.ts" }, casoDeUso: "cartoes.dispensar",
+  },
   { id: "cartoes.confirmar_proposta", titulo: "Confirmar uma proposta", risco: "pessoa_confirma", cartaoNoChat: true, chat: CARTAO },
   { id: "cartoes.recusar_proposta", titulo: "Recusar uma proposta", risco: "pessoa_confirma", cartaoNoChat: true, chat: CARTAO },
   { id: "cartoes.permitir_pasta", titulo: "Permitir uma pasta pedida pelo bot", risco: "pessoa_confirma", cartaoNoChat: true, chat: CARTAO },

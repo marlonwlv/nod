@@ -100,6 +100,8 @@ export type BancoMemoria = {
     tenantId: string; ownerId: string; id: string; conversaId: string; mensagemId: string | null; nome: string; mime: MimeAnexo; bytes: Buffer; criadoEm: number;
     // NOD-323: a mídia do bot.
     origem?: "bot"; turnoId?: string | null; sha256?: string; semBytes?: boolean; caminhoRelativo?: string; machineId?: string | null; tamanho?: number; largura?: number; altura?: number; duracaoMs?: number;
+    // XUM-40: a entrega no card.
+    quadroTarefaId?: string | null; quadroComentarioId?: string | null; entregueEm?: number;
   }[];
   midiaRecusas: Map<string, { motivo: string; n: number }[]>;
   /** ADR-051 (0031): artefato, versões e o estado por pessoa (UNIQUE tenant+artefato+owner reproduzido). */
@@ -899,11 +901,11 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       },
       async buscar(id) {
         const l = doTenant(b.anexos).find((x) => x.id === id);
-        return l ? { id: l.id, nome: l.nome, mime: l.mime, tamanho: l.bytes.byteLength, conversaId: l.conversaId, mensagemId: l.mensagemId } : null;
+        return l ? { id: l.id, nome: l.nome, mime: l.mime, tamanho: l.bytes.byteLength, conversaId: l.conversaId, mensagemId: l.mensagemId, quadroTarefaId: l.quadroTarefaId ?? null, ...(l.origem ? { origem: l.origem } : {}), semBytes: !!l.semBytes } : null;
       },
       async conteudo(id) {
         const l = doTenant(b.anexos).find((x) => x.id === id);
-        return l ? { meta: { id: l.id, nome: l.nome, mime: l.mime, tamanho: l.bytes.byteLength, conversaId: l.conversaId, mensagemId: l.mensagemId }, bytes: l.bytes } : null;
+        return l ? { meta: { id: l.id, nome: l.nome, mime: l.mime, tamanho: l.bytes.byteLength, conversaId: l.conversaId, mensagemId: l.mensagemId, quadroTarefaId: l.quadroTarefaId ?? null, ...(l.origem ? { origem: l.origem } : {}), semBytes: !!l.semBytes }, bytes: l.bytes } : null;
       },
       async prender(ids, p) {
         return ids.flatMap((id) => {
@@ -920,6 +922,31 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
           saida.set(l.mensagemId, [...(saida.get(l.mensagemId) ?? []), { id: l.id, nome: l.nome, mime: l.mime, tamanho: l.bytes.byteLength }]);
         }
         return saida;
+      },
+      // XUM-40: o espelho do Postgres (o nome repetido pega o mais novo; só os do bot desta conversa e da dona).
+      async entregarNaTarefa(p) {
+        const ehId = (r: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(r);
+        const candidatos = doTenant(b.anexos).filter((x) => x.ownerId === escopo.pessoaId && x.conversaId === p.conversaId && x.origem === "bot" && (!x.quadroTarefaId || x.quadroTarefaId === p.tarefaId)).sort((x, y) => y.criadoEm - x.criadoEm);
+        const escolha = new Map<string, typeof candidatos[number]>();
+        for (const r of p.refs) {
+          const c = ehId(r) ? candidatos.find((x) => x.id === r.toLowerCase()) : candidatos.find((x) => x.nome === r);
+          if (c) escolha.set(r, c);
+        }
+        const alvo = [...new Set(escolha.values())];
+        const agora = Date.now();
+        for (const [k, l] of alvo.entries()) Object.assign(l, { quadroTarefaId: p.tarefaId, quadroComentarioId: p.comentarioId, entregueEm: agora - (k + 1) / 1000 });
+        return { ids: alvo.map((l) => l.id), faltando: p.refs.filter((r) => !escolha.has(r)) };
+      },
+      async daTarefa(tarefaId) {
+        return doTenant(b.anexos).filter((l) => l.quadroTarefaId === tarefaId).sort((x, y) => (y.entregueEm ?? 0) - (x.entregueEm ?? 0)).map((l) => ({
+          id: l.id, nome: l.nome, mime: l.mime, tamanho: l.tamanho ?? l.bytes.byteLength, origem: "bot" as const,
+          ...(l.largura !== undefined ? { largura: l.largura } : {}),
+          ...(l.altura !== undefined ? { altura: l.altura } : {}),
+          ...(l.duracaoMs !== undefined ? { duracaoMs: l.duracaoMs } : {}),
+          ...(l.semBytes ? { semBytes: true as const } : {}),
+          comentarioId: l.quadroComentarioId ?? null, entregueEm: l.entregueEm ?? l.criadoEm,
+          autorNome: doTenant(b.agentes).find((a) => a.id === doTenant(b.turnos).find((t) => t.id === l.turnoId)?.agenteId)?.nome ?? null,
+        }));
       },
       async metas(ids) {
         return ids.flatMap((id) => {
@@ -996,7 +1023,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       async apagarSoltosDoBot(antesDe) {
         const antes = b.anexos.length;
         const vivo = (turnoId: string | null | undefined) => doTenant(b.turnos).some((t) => t.id === turnoId && (t.estado === "pendente" || t.estado === "despachando"));
-        b.anexos = b.anexos.filter((x) => !(x.tenantId === escopo.tenantId && x.origem === "bot" && x.mensagemId === null && x.criadoEm < antesDe.getTime() && !vivo(x.turnoId)));
+        b.anexos = b.anexos.filter((x) => !(x.tenantId === escopo.tenantId && x.origem === "bot" && x.mensagemId === null && !x.quadroTarefaId && x.criadoEm < antesDe.getTime() && !vivo(x.turnoId)));
         return antes - b.anexos.length;
       },
     },
@@ -4414,6 +4441,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       registrarHistorico: soNoPostgres,
       // ADA-15 (revisão do PR #696): o histórico é do Postgres (tests/integration/quadro-aprovacao-pela-fala.test.ts).
       falasUsadas: async () => [],
+      criadasPeloBotDesde: async () => [],
       historico: async () => [],
       buscarVarios: async () => [],
       apagarCodigosEHistorico: soNoPostgres,
