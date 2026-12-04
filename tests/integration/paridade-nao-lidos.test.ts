@@ -270,4 +270,24 @@ describeIntegracao("paridade tela × chat das leituras (NOD-449, ADR-135)", () =
       expect((await retrato(m)).bia).toBe(1);
     });
   });
+
+  it("marcar_nao_lida da própria conversa do turno não diz que deu certo: a tela aberta a lê de novo na resposta (QA-248)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      trxAtual = trx;
+      const m = await montar(trx);
+      const nomeGil = (await m.d.repos.agentes.buscar(m.gil.agenteId))!.nome;
+      await m.d.repos.mensagens.criar({ conversaId: m.gil.conversaId, autoria: autoriaDoAgente(MARLON, m.gil.agenteId), kind: "texto", texto: "Feito.", confianca: "confiavel" });
+      await m.d.repos.leituras.marcarLida(m.gil.conversaId);
+      const ctx = await turnoDe(m.d, m.gil.agenteId, m.gil.conversaId);
+      const so = await executar(m.d, naoLidosNoChat, { ...ctx, acao: "marcar_nao_lida", conversas: [nomeGil] });
+      expect(so.data).toMatchObject({ ok: false, erro: "conversa_aberta" });
+      expect((await listarNaoLidos(m.d, {})).data.conversas.some((c) => c.conversaId === m.gil.conversaId)).toBe(false);
+      // Junto com outra: a outra volta, a deste turno fica como estava e a instrução explica.
+      await m.d.repos.leituras.marcarLida(m.lia.conversaId);
+      const junto = await executar(m.d, naoLidosNoChat, { ...ctx, acao: "marcar_nao_lida", conversas: [nomeGil, m.nomes.lia] });
+      expect(junto.data).toMatchObject({ ok: true, marcadas: [m.nomes.lia] });
+      expect(JSON.stringify(junto.data)).toContain("Marcar como não lida");
+      expect((await retrato(m)).lia).toBe(1);
+    });
+  });
 });
