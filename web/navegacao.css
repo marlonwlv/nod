@@ -1292,7 +1292,7 @@ div.mac-medidor { padding-right: 36px; }
 .slk-ico { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: var(--raio-8); background: var(--hover); color: var(--ink-2); }
 .slk-linha-acoes { display: inline-flex; flex: none; align-items: center; gap: 4px; }
 .slk-sub-erro { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
-.slk-erro-ico { display: inline-grid; flex: none; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--danger); color: var(--surface-elevated); font-size: 10px; font-weight: var(--peso-forte); line-height: 1; }
+.slk-erro-ico { display: inline-grid; flex: none; place-items: center; box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid currentColor; border-radius: 50%; color: var(--danger); font-size: 9px; font-weight: var(--peso-forte); line-height: 1; }
 .slk-quem { margin: 0; padding: 0; border: 0; }
 .slk-quem legend { padding: 0; }
 .slk-radio { display: flex; align-items: flex-start; gap: 10px; padding: 8px 12px; border-radius: var(--raio-10); cursor: pointer; }
@@ -1404,6 +1404,7 @@ div.mac-medidor { padding-right: 36px; }
 .slk-pe .bt.slk-tirar { padding: 0; background: none; color: var(--danger); font-weight: var(--peso-regular); }
 .slk-pe .bt.slk-tirar:hover { text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .slk-janela { animation: none; } }
+@media (forced-colors: active) { .slk-busca-campo, .slk-token-campo input { outline: 2px solid CanvasText; } }
 @media (max-width: 640px) {
   .slk .bt, .slk-canal .bt, .slk-token-campo input,   .slk-pe { flex-wrap: wrap; }
   .slk-pe-esq:has(> svg) { flex-basis: 100%; }
