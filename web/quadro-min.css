@@ -307,6 +307,11 @@
 .qm-barra .qd-busca > .qd-ic { width: 16px; height: 16px; flex: none; }
 /* O véu de 104 px da pílula (que lavava a barra a 60%) sai no quadro, como no canvas: o Paper tem o fundo liso. */
 .stage.qd-no-quadro.palco-barra > .cabecalho-pilula::before { display: none; }
+/* Paper K6-a: no quadro os pontinhos das páginas ficam sempre sob a pílula (dizem em que página você está). Na conversa
+   segue a regra do Paper 17 (casca.css: só com a doca aberta). */
+@media (hover: hover) and (pointer: fine) {
+  .stage.qd-no-quadro .cabecalho-pilula .qd-pil .pg-pontos { opacity: 1; }
+}
 
 /* Rodada 3 (tela 18c do Paper): o popover da passagem com o ícone no título, o selo do grupo da coluna, o mascote no
    seletor do agente (34 de altura, recuado sob as opções) e o contador "N / 500" ao lado do rótulo. */
