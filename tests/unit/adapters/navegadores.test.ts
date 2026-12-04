@@ -1203,6 +1203,30 @@ describe("NOD-507: a aba em que o bot está vem para frente, com quadro novo (o 
     expect(n.vista(MARLON, A)).toMatchObject({ controle: "pessoa", pedido: { tipo: "ajuda" } });
   });
 
+  it("XUM-15: o pedido de ajuda adianta o print antes de trazer a aba (no Mac, as idas à fila andam juntas)", async () => {
+    const ordem: string[] = [];
+    const n = comRenovar({ adiantarImagem: (_e, agenteId) => { ordem.push(`adiantar:${agenteId}:${ops().length}`); } });
+    abasFalsas = abasDoCaso();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/", nova_aba: true });
+    expect(ordem).toEqual([]);
+    chamadas = [];
+    renovados = [];
+    await n.chamar(MARLON, plano(A), "navegador_pedir_ajuda", { motivo: "Escaneie o QR code do WhatsApp Web com o celular" });
+    // Antes de qualquer operação do motor (abas, abaTrocar) e antes do renovar.
+    expect(ordem).toEqual([`adiantar:${A}:0`]);
+    expect(ops().slice(0, 2)).toEqual(["abas", "abaTrocar"]);
+    expect(renovados).toHaveLength(1);
+  });
+
+  it("XUM-15: o login também adianta o print antes de trazer a aba", async () => {
+    const adiantados: string[] = [];
+    const n = comRenovar({ adiantarImagem: (_e, agenteId) => { adiantados.push(agenteId); } });
+    abasFalsas = abasDoCaso();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/", nova_aba: true });
+    await n.chamar(MARLON, plano(A), "navegador_entrar", { site: "web.whatsapp.com", motivo: "ler a conversa" });
+    expect(adiantados).toEqual([A]);
+  });
+
   it("o motor que falha ao trazer a aba não derruba o pedido de ajuda", async () => {
     const n = comRenovar();
     await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://web.whatsapp.com/" });

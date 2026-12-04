@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { BARRA_INTERMEDIARIA, barraNaJanela, gradeDoWorkspace, legendaNaGrade, modoDaJanela } from "../../../web/lib/barra-do-workspace.ts";
+import { BARRA_INTERMEDIARIA, barraNaJanela, modoDaJanela } from "../../../web/lib/barra-do-workspace.ts";
 import { CORES_DE_PESSOA, corDaPessoa, htmlAvatarDaPessoa, inicialDaPessoa, nomeDaPessoa, nomeDoWorkspace } from "../../../web/lib/workspaces.ts";
 import { htmlSeletor } from "../../../web/telas/seletor-workspace.ts";
 
@@ -26,17 +27,14 @@ describe("A01: nome, inicial e cor de pessoa", () => {
   });
 });
 
-describe("B01/A05: a barra do workspace é uma grade só", () => {
-  const a = (id: string, o: { papel?: string; fixado?: boolean } = {}) => ({ id, papel: o.papel ?? "comum", fixado: o.fixado ?? false });
-  it("o Nod primeiro, depois os fixados, depois os outros, sem times", () => {
-    const nod = a("nod", { papel: "nod" });
-    expect(gradeDoWorkspace({ nod, comuns: [a("dante"), a("ada", { fixado: true }), a("clarice")] }).map((x) => x.id)).toEqual(["nod", "ada", "dante", "clarice"]);
-    expect(gradeDoWorkspace({ nod: null, comuns: [a("x")] }).map((x) => x.id)).toEqual(["x"]);
-  });
-  it("a legenda é \"Nome · título\"; o Nod é só \"Nod\" (Paper 00/02)", () => {
-    expect(legendaNaGrade({ nome: "Ada", titulo: "PM" })).toBe("Ada · PM");
-    expect(legendaNaGrade({ nome: "Nod", titulo: "Ajudante", papel: "nod" })).toBe("Nod");
-    expect(legendaNaGrade({ nome: "Dante", titulo: "" })).toBe("Dante");
+describe("B01/A05: o workspace preserva a sidebar configurada", () => {
+  it("mantém somente os fixados na grade e os demais bots nos times", () => {
+    const main = readFileSync(new URL("../../../web/main.ts", import.meta.url), "utf8");
+    expect(main).toContain("const fixados = fixadosDaConta;");
+    expect(main).toContain('const bots = meus.length ? times.map(blocoDoTime).join("")');
+    expect(main).toContain("const nodDiscreto = nod && !nod.fixado && !ehCelular");
+    expect(main).not.toContain('class="fixados${comoWorkspace ? " grade-ws"');
+    expect(main).not.toContain("gradeDoWorkspace({ nod, comuns })");
   });
 });
 

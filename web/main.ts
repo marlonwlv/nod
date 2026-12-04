@@ -113,7 +113,7 @@ import { contaApi, criarApi, minhaContaApi, ErroApi, observarRede, sessao as ses
 import { criarWorkspaces, htmlAvatarDaPessoa, nomeDaPessoa, workspaceAtual, temPonto as temPontoNoWorkspace } from "./lib/workspaces.ts";
 import { criarSeletorNaTela } from "./lib/seletor-workspace-na-tela.ts";
 import { criarTelaPessoas } from "./lib/pessoas-workspace.ts";
-import { barraNaJanela, gradeDoWorkspace, legendaNaGrade, modoDaJanela } from "./lib/barra-do-workspace.ts";
+import { barraNaJanela, modoDaJanela } from "./lib/barra-do-workspace.ts";
 import { renderPessoas, renderWorkspace } from "./telas/config-pessoas.ts";
 import { htmlTopoDoWorkspace, htmlVoltarParaContas } from "./telas/seletor-workspace.ts";
 import { lerSituacaoDosConvites } from "./telas/aviso-workspace.ts";
@@ -3696,8 +3696,7 @@ function renderSidebar(estado: Estado): string {
     const foraDoAr = !ehCelular && !!a.computadorForaDoAr && a.ownerId === estado.sessao?.pessoaId;
     const estadoBarra = ehCelular ? "" : emLigacao ? "ligacao" : foraDoAr ? "fora" : paradas.has(a.id) ? "parada" : "";
     const extraAria = ehCelular ? "" : `${emLigacao ? " (em ligação)" : ""}${foraDoAr ? ", computador fora do ar" : ""}${!foraDoAr && paradas.has(a.id) ? ", rotina parada" : ""}${rotuloDoSinal(sinalDoBot(estado, a))}`;
-    // ADA-252 (Paper 00/02): na grade do workspace o Nod é só "Nod"; os outros, "Nome · título".
-    const nomeCompleto = comoWorkspace ? legendaNaGrade(a) : a.titulo ? `${a.nome} · ${a.titulo}` : a.nome;
+    const nomeCompleto = a.titulo ? `${a.nome} · ${a.titulo}` : a.nome;
     // COP-12 (spec da barra): no computador a legenda do fixado é "Nome · título" numa linha, com reticências; o celular segue só com o nome.
     const legenda = ehCelular ? a.nome : nomeCompleto;
     return `<div class="fixado${emLigacao ? " em-ligacao" : ""}${alem}" data-bot-contexto="${esc(a.id)}"${arrastavel(a)}${estadoBarra ? ` data-estado-barra="${estadoBarra}"` : ""} data-busca="${esc(`${a.nome} ${a.titulo}`.toLowerCase())}"><button class="fixado-bt"${atual(a.conversaId)} data-act="abrir-conversa" data-conversa="${esc(a.conversaId)}" data-agente="${esc(a.id)}"${dadoPendente(a)} data-etiqueta="${esc(nomeCompleto)}" aria-label="Abrir conversa com ${esc(a.nome)}${rotulo}${esc(extraAria)}"${semTitle ? "" : ` title="${esc(nomeCompleto)}"`}>${iconeAgente(a, "lg", novo ? mascote : mascoteComAviso(mascote, aviso), `${motorDaBarra(a.id)}${aviso && !novo ? ` data-aviso="${aviso}"` : ""}`)}${sinalGrade}<b>${esc(legenda)}</b>${emLigacao ? `<i class="chip chip-em-ligacao">${ICONE_LIGACAO.fone(11)}Em ligação</i>` : sinalDoBot(estado, a) || (a.titulo ? `<i class="chip">${esc(a.titulo)}</i>` : "")}</button><button type="button" class="bot-mais bot-mais-fixado" data-act="menu-agente" data-id="${esc(a.id)}" aria-label="Ações de ${esc(a.nome)}" aria-haspopup="menu">⋯</button></div>`;
@@ -3707,10 +3706,10 @@ function renderSidebar(estado: Estado): string {
   // NOD-450: a regra de onde cada bot mora é pura (web/lib/secoes.ts, gruposDaBarra), para o teste provar a barra.
   // NOD-379 (suposição registrada no PR): no celular não há barra de cima para o Nod discreto; ele é sempre o primeiro favorito.
   const { meus, nod, comuns, fixados: fixadosDaConta, equipe: daEquipe } = gruposDaBarra(agentes, pessoaId, ehCelular);
-  const fixados = comoWorkspace ? gradeDoWorkspace({ nod, comuns }) : fixadosDaConta;
+  const fixados = fixadosDaConta;
   const grade = !meus.length ? "" : ehCelular
     ? gradeDoCelular(fixados.map(bloco).join(""), fixados.length)
-    : `<section class="fixados${comoWorkspace ? " grade-ws" : ""}" aria-label="${comoWorkspace ? "Bots" : "Fixados"}" data-grupo="fixados"${fixados.length ? "" : " data-vazio"}>${fixados.map(bloco).join("")}${fixados.length ? "" : '<p class="fixados-vazio">Solte aqui para fixar</p>'}</section>`;
+    : `<section class="fixados" aria-label="Fixados" data-grupo="fixados"${fixados.length ? "" : " data-vazio"}>${fixados.map(bloco).join("")}${fixados.length ? "" : '<p class="fixados-vazio">Solte aqui para fixar</p>'}</section>`;
   // NOD-437 (protótipo aprovado): as seções viraram times, na ordem da conta; o Sem time é um deles (sozinho, sem
   // cabeçalho). Cada time é um alvo de soltar (data-grupo); o "+ Novo time" fica sempre à vista, no fim, e também recebe
   // o bot arrastado (cria o time com ele).
@@ -3728,9 +3727,9 @@ function renderSidebar(estado: Estado): string {
   };
   const novoTime = edicaoTime?.alvo === "novo" ? `<section class="section time time-novo">${campoDoNome({ alvo: "novo", valor: edicaoTime.valor, aviso: avisoDoNome(edicaoTime.valor, times)?.texto ?? null })}</section>` : "";
   const selecao = selecaoBots.size && !ehCelular ? `<div class="selecao-rodape" role="toolbar" aria-label="Bots selecionados"><span>${textoDaSelecao(selecaoBots.size)}</span><button type="button" data-act="mudar-time-selecao" aria-haspopup="menu">Mudar de time…</button><button type="button" class="selecao-limpar" data-act="limpar-selecao" aria-label="Limpar seleção">✕</button></div>` : "";
-  const bots = comoWorkspace ? "" : meus.length ? times.map(blocoDoTime).join("") + novoTime + `<button type="button" class="novo-time nova-secao-alvo" data-act="novo-time" data-grupo="nova-secao"${novoTime ? " hidden" : ""}>+ Novo time</button>` + selecao : "";
+  const bots = meus.length ? times.map(blocoDoTime).join("") + novoTime + `<button type="button" class="novo-time nova-secao-alvo" data-act="novo-time" data-grupo="nova-secao"${novoTime ? " hidden" : ""}>+ Novo time</button>` + selecao : "";
   const avisoNod = nod ? avisoDe(nod) : "";
-  const nodDiscreto = nod && !nod.fixado && !ehCelular && !comoWorkspace
+  const nodDiscreto = nod && !nod.fixado && !ehCelular
     ? `<button class="nod-topo" data-bot-contexto="${esc(nod.id)}"${atual(nod.conversaId)} data-act="abrir-conversa" data-conversa="${esc(nod.conversaId)}" data-agente="${esc(nod.id)}" aria-label="Abrir o Nod${avisoNod ? ` (${ESPERA[avisoNod]})` : ""}" title="Nod">${LOGO_NOD}<span>Nod</span>${avisoNod ? `<span class="nod-topo-aviso" data-aviso="${avisoNod}" aria-hidden="true"></span>` : ""}</button>`
     : "";
   const deOutras = secaoDosCompartilhados(compartilhados, { aberto: t.tipo === "quadro-compartilhado" ? t.quadroId : null, celular: ehCelular });
@@ -3827,7 +3826,7 @@ function renderSidebar(estado: Estado): string {
       ${linhaTrabalhos}
       ${linhaNaoLidos}
       ${linhaProvisoria()}
-      ${bots || (comoWorkspace && meus.length ? "" : listaVaziaDaBarra({ falhou: frotaFalhou, temFrota: !!estado.frota, botsDaEquipe: daEquipe.length }, SILHUETAS_DA_BARRA))}
+      ${bots || listaVaziaDaBarra({ falhou: frotaFalhou, temFrota: !!estado.frota, botsDaEquipe: daEquipe.length }, SILHUETAS_DA_BARRA)}
       ${equipe}
     </div>
     ${ambiente}
