@@ -4,6 +4,7 @@ import { ehCelular } from "../lib/celular.ts";
 import type { AcaoGestao, BotGerido } from "./gestao.ts";
 import type { LinhaDaFolha } from "../lib/atalhos.ts";
 import { htmlFolhaDeAtalhos, htmlMenuConta, informacoesDaVersao, teclaDoMenuConta, type DadosMenuConta } from "./menu-conta.ts";
+import { copiarTexto } from "../lib/copiar.ts";
 
 export type { AcaoGestao, BotGerido } from "./gestao.ts";
 export { textoDuplicar } from "./gestao.ts";
@@ -324,10 +325,7 @@ export function abrirSobreONod(versao: string): void {
   d.querySelector("[data-copiar]")?.addEventListener("click", () => {
     const status = d.querySelector(".mc-sobre-status")!;
     const texto = informacoesDaVersao(versao, navigator.userAgent);
-    void (navigator.clipboard?.writeText(texto) ?? Promise.reject(new Error("sem área de transferência"))).then(
-      () => { status.textContent = "Informações copiadas."; },
-      () => { status.textContent = "Não deu para copiar. Selecione o texto acima."; },
-    );
+    void copiarTexto(texto).then((ok) => { status.textContent = ok ? "Informações copiadas." : "Não deu para copiar. Selecione o texto acima."; });
   });
   d.querySelector<HTMLButtonElement>("[data-copiar]")?.focus();
 }

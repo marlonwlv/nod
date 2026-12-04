@@ -85,6 +85,10 @@
   padding: 0 6px; border: 0; border-radius: 8px; background: var(--surface-elevated); color: var(--cc-tinta-2); font-size: 12px;
   cursor: pointer; opacity: 0;
 }
+.cc-copiar .cc-copiar-check { display: none; color: var(--success); }
+.cc-copiar.copiado > svg:not(.cc-copiar-check) { display: none; }
+.cc-copiar.copiado .cc-copiar-check { display: block; }
+.cc-copiar.copia-falhou { color: var(--danger); }
 .cc-acao:hover .cc-copiar, .cc-acao .cc-copiar:focus-visible { opacity: 1; }
 @media (hover: none) { .cc-acao .cc-copiar { opacity: 1; } }
 

@@ -9,6 +9,7 @@ import {
   estadoDaAbaDeLugar, htmlLugaresFechados, lugarFechadoAMao, tituloDaAbaAtiva, tecla, ariaTecla, definirTecladoDoMac, type LugarDaVista, type ModoDoPainel, type PosicaoDaFolha,
 } from "../lib/navegador-vista.ts";
 import { montarVistaNavegador, type Hospedeiro, type OpcoesDaVista, type VistaMontada } from "./navegador-vista.ts";
+import { copiarTexto } from "../lib/copiar.ts";
 
 /**
  * Onde a vista do navegador do bot mora na tela (ADR-190; Paper linhas 1, 5 e 1+5; D1, D1c, D4 E, D5, D6, D7, D8):
@@ -854,7 +855,7 @@ export function criarNavegadorNaTela(o: OpcoesNavegadorNaTela) {
       }
       fecharMenu();
       if (acao === "recarregar") void vm.operar("recarregar");
-      else if (acao === "copiar") void navigator.clipboard?.writeText(url).catch(() => undefined);
+      else if (acao === "copiar") void copiarTexto(url);
       else if (acao === "abrir-fora" && url) o.abrirFora(url);
       else if (acao === "logins") o.abrirLogins(agenteId, url);
       else if (acao === "trazer-chrome") o.trazerDoChrome?.(agenteId);
