@@ -1,3 +1,4 @@
+import { montarExecucao } from "../../../domain/raio-x.ts";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -195,6 +196,10 @@ async function rodarUmaVez(c: ContextoChatCodex, comTerminal: boolean): Promise<
     const primeira = anexos.length > 0 ? await entradaCodex(plano.entrada.texto, anexos, dir) : { texto: plano.entrada.texto, imagens: [] as string[] };
 
     const eventos: EventoStream[] = [];
+    const momentos: number[] = [];
+    const inicio = Date.now();
+    let janela: number | null = null;
+    let ultimoTotal = "";
     const pendentes: Promise<void>[] = [];
     let sinais: SinaisTurno = { ...SINAIS_ZERADOS, attempted: true };
     const meio = criarFalaDoMeio(FRONTEIRAS_CODEX);
@@ -234,6 +239,7 @@ async function rodarUmaVez(c: ContextoChatCodex, comTerminal: boolean): Promise<
 
     const emitir = (ev: EventoStream) => {
       eventos.push(ev);
+      momentos.push(Date.now() - inicio);
       sinks.evento(ev);
       if (ev.tipo === "delta") sinks.delta(ev.texto);
       // ADR-083 §6: a resposta à mensagem do meio vira fala gravada agora, não passo do card.
@@ -301,6 +307,13 @@ async function rodarUmaVez(c: ContextoChatCodex, comTerminal: boolean): Promise<
           }
           return;
         case "uso":
+          if (ev.janela !== undefined) janela = ev.janela;
+          // definido em 2026-12-02: last é uma chamada, total é acumulado da thread (inclusive antes do resume).
+          if (ev.ultima && JSON.stringify(ev.tokens) !== ultimoTotal) {
+            emitir({ tipo: "chamada", entrada: Math.max(0, ev.ultima.entrada - ev.ultima.cacheLeitura), cacheLido: ev.ultima.cacheLeitura,
+              cacheNovo: 0, saida: ev.ultima.saida, pensamento: 0, subagente: false });
+          }
+          ultimoTotal = JSON.stringify(ev.tokens);
           totalAtual = { ...ev.tokens, cacheCriacao: 0 };
           return;
         case "erro":
@@ -538,7 +551,8 @@ async function rodarUmaVez(c: ContextoChatCodex, comTerminal: boolean): Promise<
     const negacoesDoNod = terminal ? await lerNegacoes(arquivoNegacoes) : [];
     // ADR-103: a thread persiste no Codex da conta; o id é a sessão que o próximo turno continua.
     const sessaoCli = cliente.threadId() || null;
-    return { ...r, erroCru, sessaoCli, ...(causa ? { causa } : {}), ...(negacoesDoNod.length > 0 ? { negacoesDoNod: [...(r.negacoesDoNod ?? []), ...negacoesDoNod] } : {}), ...(usoDoPlano ? { usoDoPlano } : {}) };
+    const execucao = montarExecucao(eventos, momentos, Date.now() - inicio);
+    return { ...r, ...(execucao ? { execucao: { ...execucao, janela } } : {}), erroCru, sessaoCli, ...(causa ? { causa } : {}), ...(negacoesDoNod.length > 0 ? { negacoesDoNod: [...(r.negacoesDoNod ?? []), ...negacoesDoNod] } : {}), ...(usoDoPlano ? { usoDoPlano } : {}) };
   } finally {
     if (timerSaida) clearTimeout(timerSaida);
     // X2: o que ficou na fila ou com o steer no ar quando a sessão acabou não entrou: volta para a fila do servidor.

@@ -1762,7 +1762,13 @@ export function comporApp(o: OpcoesCompor): App {
         ctx.json(200, { atual: iaAtualDoCatalogo(catalogo), opcoes: catalogo.opcoes.filter((h) => h.integrado).map((h) => ({ id: h.id, custo: "real", inventario: h.inventario })), recusa: null, harnesses: catalogo, trocavel: false });
       } } satisfies Rota,
     ] : criarRotasExecutor({ estado: estadoExecutor, trocar: trocarExecutor })),
-    ...criarRotasIas({ ...depsRotas, inventarios: (escopo) => Object.fromEntries(catalogoHarness(escopo.pessoaId).opcoes.map((h) => [h.id, h.inventario])) }),
+    ...criarRotasIas({ ...depsRotas,
+      prontosPorMaquina: (escopo) => ({ ...ponteHttp.prontosPorMaquinaDaPessoa(escopo.pessoaId),
+        ...(compartilhado ? {} : { [machineId]: HARNESSES.filter((h) => inventarioDe(h.id).estado === "pronto").map((h) => h.id) }),
+      }),
+      maquinaLocal: compartilhado ? null : machineId,
+      preferido: () => !compartilhado && driverPreferido !== "catcher" ? driverPreferido : null,
+      inventarios: (escopo) => Object.fromEntries(catalogoHarness(escopo.pessoaId).opcoes.map((h) => [h.id, h.inventario])) }),
     ...criarRotasAgentes(depsRotas, (escopo) => ({
       ...ponteHttp.prontosPorMaquinaDaPessoa(escopo.pessoaId),
       ...(compartilhado ? {} : Object.fromEntries(ponte.maquinasConectadas().map((m) => [m.machineId, (Object.entries(m.harnesses ?? {}) as [IdHarness, Inventario | undefined][]).filter(([, i]) => i?.estado === "pronto").map(([h]) => h)]))),

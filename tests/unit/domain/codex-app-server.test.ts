@@ -197,3 +197,14 @@ describe("uso do plano pelo app-server (NOD-12)", () => {
     }
   });
 });
+
+it("XUM-28: separa a última chamada do total acumulado, preservando janela informada", () => {
+  const ler = (tokenUsage: object) => interpretarLinhaAppServer(JSON.stringify({ method: "thread/tokenUsage/updated", params: { tokenUsage } }));
+  const total = { inputTokens: 900, cachedInputTokens: 700, outputTokens: 60 };
+  expect(ler({ total, last: { inputTokens: 200, cachedInputTokens: 180, outputTokens: 20 }, modelContextWindow: 400000 })).toMatchObject({
+    tipo: "uso", tokens: { entrada: 900 }, ultima: { entrada: 200, cacheLeitura: 180, saida: 20 }, janela: 400000,
+  });
+  expect(ler({ total })).toEqual({ tipo: "uso", tokens: { entrada: 900, cacheLeitura: 700, saida: 60 } });
+  expect(ler({ total, last: {}, modelContextWindow: -1 })).not.toHaveProperty("ultima");
+  expect(ler({ total, modelContextWindow: -1 })).not.toHaveProperty("janela");
+});

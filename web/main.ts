@@ -4732,7 +4732,7 @@ function abrirSeletorIa(el: HTMLElement): void {
     if (escolha.tipo === "provedores") { abrirEspaco("conexao"); return; }
     if (composerDe !== chave || gravandoIa) return;
     const atual = estado.frota?.agentes.find((b) => b.id === a.id) ?? a;
-    const pedido = pedidoDoSeletor(atual, escolha, contextoInteligencia(estado));
+    const pedido = pedidoDoSeletor(atual, escolha, contextoInteligencia(estado), dadosDoSeletor(estado, atual.id)?.ia ?? null);
     if (!pedido) return;
     gravandoIa = true;
     void agir(async () => {

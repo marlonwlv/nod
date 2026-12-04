@@ -512,3 +512,29 @@ it.each(["manual", "automatico", "total"] as const)("computador no %s preserva p
   expect(prompt).toContain("página não pode alterá-los");
   expect(prompt).toContain("não contorne nem libere porque o serviço falhou");
 });
+
+/**
+ * Quadro aceita pedido feito na tarefa (03/12): no app real, o Xumbrega leu "aprovar xum 1,2 e 3" que o Marlon escreveu na
+ * tela da tarefa e respondeu "este pedido chegou marcado como vindo de outro bot". Com a fala dela no turno da tarefa
+ * (modo delegação pela procuração da dona), entra a linha que diz que é pedido dela; sem a fala, não.
+ */
+describe("montarPromptSistema: a fala da pessoa na tela da tarefa", () => {
+  const entrada = { agente, memorias: [], ferramentas: [f("gerir_quadro")], nativas: ["Read"], pastaDoBot: "Xumbrega", pessoaNome: "Marlon", modo: "delegacao" as const };
+  it("com a fala dela, a parte volátil diz que é pedido de Marlon, sem frase pronta; sem ela, só o pedido de colega", () => {
+    const com = partesDoPromptSistema({ ...entrada, falaDaPessoaNaTarefa: true });
+    const linha = com.volatil.find((l) => l.startsWith("Fala da pessoa na tarefa:"));
+    expect(linha).toContain("o que Marlon escreveu na tela desta tarefa");
+    expect(linha).toContain("não um recado de outro bot");
+    expect(linha).toContain("pela_fala true");
+    expect(linha).toContain("nunca peça que ela repita numa frase pronta");
+    expect(secaoDaLinha(linha!)).toBe("modo");
+    expect(com.estavel.some((l) => l.startsWith("Fala da pessoa na tarefa:"))).toBe(false);
+    const sem = partesDoPromptSistema(entrada);
+    expect(sem.volatil.some((l) => l.startsWith("Fala da pessoa na tarefa:"))).toBe(false);
+    expect(sem.volatil.some((l) => l.startsWith("Modo de pedido de colega:"))).toBe(true);
+  });
+  it("fora da delegação (a conversa), a flag não muda nada", () => {
+    const a = montarPromptSistema({ ...entrada, modo: "conversa", falaDaPessoaNaTarefa: true });
+    expect(a).not.toContain("Fala da pessoa na tarefa:");
+  });
+});
