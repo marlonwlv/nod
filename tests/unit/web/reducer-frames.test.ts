@@ -73,7 +73,7 @@ describe("aplicarFrame por TipoFrame", () => {
     expect(e.turnosVivos[TURNO]).toBeUndefined();
     // Plano "tela limpa" (2026-10-16): o turno que termina relê o uso do plano (o anel do seletor de IA).
     // NOD-114: também relê não lidos, de onde nasce o aviso "terminou".
-    expect(e.invalidacoes).toEqual([`conversa:${CONVERSA}`, "trabalhos", "frota", "nao-lidos", "uso-plano"]);
+    expect(e.invalidacoes).toEqual([`conversa:${CONVERSA}`, "trabalhos", "frota", "nao-lidos", "uso-plano", "ias"]);
   });
 
   it("revisão 7 do #508: a chave da fala parada não sobrescreve uma que já existe com o mesmo instante", () => {
@@ -191,13 +191,13 @@ describe("aplicarFrame por TipoFrame", () => {
     e = aplicarFrame(e, frame("turno.interrompido", { conversaId: CONVERSA, turnoId: TURNO, motivo: "parado_pela_pessoa" }), AGORA);
     expect(e.turnosVivos).toEqual({});
     // Revisão do PR 1 da tela limpa (2026-10-16): o turno interrompido também gastou a janela — o anel do seletor relê.
-    expect(e.invalidacoes).toEqual([`conversa:${CONVERSA}`, "trabalhos", "frota", "sua-vez", "uso-plano"]);
+    expect(e.invalidacoes).toEqual([`conversa:${CONVERSA}`, "trabalhos", "frota", "sua-vez", "uso-plano", "ias"]);
   });
 
   it("uso do plano: contas.mudou relê; com o servidor sem a rota (usoDoPlano null) nenhum frame pede de novo", () => {
-    expect(aplicarFrame(estadoInicial, frame("contas.mudou"), AGORA).invalidacoes).toEqual(["contas", "maquinas", "uso-plano"]);
+    expect(aplicarFrame(estadoInicial, frame("contas.mudou"), AGORA).invalidacoes).toEqual(["contas", "maquinas", "uso-plano", "ias"]);
     const semRota: Estado = { ...comConversa(), usoDoPlano: null };
-    expect(aplicarFrame(semRota, frame("contas.mudou"), AGORA).invalidacoes).toEqual(["contas", "maquinas"]);
+    expect(aplicarFrame(semRota, frame("contas.mudou"), AGORA).invalidacoes).toEqual(["contas", "maquinas", "ias"]);
     expect(aplicarFrame(semRota, frame("turno.encerrado", { conversaId: CONVERSA, turnoId: TURNO }), AGORA).invalidacoes).not.toContain("uso-plano");
     expect(aplicarFrame(semRota, frame("turno.interrompido", { conversaId: CONVERSA, turnoId: TURNO }), AGORA).invalidacoes).not.toContain("uso-plano");
     expect(aplicarFrame(semRota, frame("inventario.mudou"), AGORA).invalidacoes).not.toContain("uso-plano");
@@ -241,10 +241,10 @@ describe("aplicarFrame por TipoFrame", () => {
     // ADR-090: a máquina que conecta ou cai muda a tela Máquinas e a linha da fila na conversa.
     expect(aplicarFrame(estadoInicial, frame("inventario.mudou"), AGORA).invalidacoes).toEqual(["inventario", "frota", "executor", "ias", "uso-plano", "maquinas", "trabalhos"]);
     // NOD-374: o app entrou ou saiu de Fora do ar.
-    expect(aplicarFrame(estadoInicial, frame("conector.mudou"), AGORA).invalidacoes).toEqual(["frota", "conectores"]);
-    expect(aplicarFrame(estadoInicial, frame("agente.mudou", { agente_id: "a1", acao: "perfil_confirmado" }), AGORA).invalidacoes).toEqual(["frota", "gestao", "nao-lidos"]);
-    expect(aplicarFrame(estadoInicial, frame("agente.mudou", { agente_id: "a1", acao: "memoria_criada", conversaId: CONVERSA }), AGORA).invalidacoes).toEqual(["frota", "gestao", "nao-lidos", `conversa:${CONVERSA}`, "memoria:a1", "diario:a1"]);
-    expect(aplicarFrame(estadoInicial, frame("agente.mudou", { agente_id: "a1", kind: "concessao_criada" }), AGORA).invalidacoes).toEqual(["frota", "gestao", "nao-lidos", "concessoes:a1"]);
+    expect(aplicarFrame(estadoInicial, frame("conector.mudou"), AGORA).invalidacoes).toEqual(["frota", "conectores", "ias"]);
+    expect(aplicarFrame(estadoInicial, frame("agente.mudou", { agente_id: "a1", acao: "perfil_confirmado" }), AGORA).invalidacoes).toEqual(["frota", "gestao", "nao-lidos", "ias"]);
+    expect(aplicarFrame(estadoInicial, frame("agente.mudou", { agente_id: "a1", acao: "memoria_criada", conversaId: CONVERSA }), AGORA).invalidacoes).toEqual(["frota", "gestao", "nao-lidos", `conversa:${CONVERSA}`, "memoria:a1", "diario:a1", "ias"]);
+    expect(aplicarFrame(estadoInicial, frame("agente.mudou", { agente_id: "a1", kind: "concessao_criada" }), AGORA).invalidacoes).toEqual(["frota", "gestao", "nao-lidos", "concessoes:a1", "ias"]);
   });
 
   it("parada.faixa vira FaixaParada renderizável (nadaRodando escrito, nunca em branco)", () => {
@@ -292,7 +292,7 @@ describe("reduzir: hidratar e navegar", () => {
   it("invalidacoes-tratadas remove só as tratadas; navegar limpa erro e a faixa ao trocar de tipo de tela", () => {
     let e = reduzir(estadoInicial, { tipo: "invalidar", quais: ["frota", "sua-vez"] });
     e = reduzir(e, { tipo: "invalidacoes-tratadas", quais: ["frota"] });
-    expect(e.invalidacoes).toEqual(["sua-vez"]);
+    expect(e.invalidacoes).toEqual(["sua-vez", "ias"]);
     e = reduzir(e, { tipo: "faixa", faixa: { interrompidas: 0, naoInterrompidas: [], jaEntregues: [], nadaRodando: true } });
     e = reduzir(e, { tipo: "erro", erro: { codigo: "nao_encontrado", mensagem: "Não encontramos o que você pediu. Talvez tenha sido apagado; atualize a página." } });
     e = reduzir(e, { tipo: "navegar", tela: { tipo: "sua-vez" } });

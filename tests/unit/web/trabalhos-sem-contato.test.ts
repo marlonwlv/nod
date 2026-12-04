@@ -114,7 +114,7 @@ describe("revisão do Gil no #336: a máquina sem contato é espera em todo luga
 
   it("'custo desconhecido' explica no title", () => {
     const faixa = renderFaixaDev({ turnoId: "t", custoUsd: null, chamadas: 2, compactacoes: 0, picoContexto: null, janela: null, cachePct: null, modelo: null } as never);
-    expect(faixa).toContain('title="O turno caiu antes de informar o custo; os tokens estão somados."');
+    expect(faixa).toContain('title="O provedor não informou o custo deste turno."');
   });
 });
 
