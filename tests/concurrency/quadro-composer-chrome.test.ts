@@ -569,9 +569,10 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
     expect(await valor(sel)).toBe("outra coisa");
   });
 
-  it("revisão 6: a resposta começada no card e mandada pela tarefa aberta não deixa o rascunho do card", async () => {
-    await abrir();
-    const card = "#quadro #qd-cresp-card-t2";
+  it("revisão 6: a resposta começada na linha e mandada pela tarefa aberta não deixa o rascunho da linha", async () => {
+    // Paper ADA-24 (04/12): o card da grade não tem mais o Responder; ele segue na linha da lista (celular).
+    await abrir(390);
+    const card = "#quadro #qd-cresp-linha-t2";
     await ate(`document.querySelector(${JSON.stringify(card)})`);
     await focar(card);
     await digitar("comecei no card");

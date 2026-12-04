@@ -218,7 +218,7 @@ describe("quadro-real (o html)", () => {
     const c = cardDaTarefa(t("1", { prUrl: "https://github.com/gamefik/nod/pull/613", prs }), agente);
     expect(c.pr).toEqual({ texto: "PR #612 +1", tom: "falhou", titulo: "CI falhou · conflito · aberto" });
     expect(c.tags).toBeUndefined();
-    expect(String(card(c))).toContain(`<i class="qd-pr-ponto qd-pr-falhou" aria-hidden="true"></i>PR #612 +1<span class="qd-sr"> (CI falhou · conflito · aberto)</span></span>`);
+    expect(String(card(c))).toContain(`PR #612 +1<i class="qd-pr-ponto qd-pr-falhou" aria-hidden="true"></i><span class="qd-sr"> (CI falhou · conflito · aberto)</span></span>`);
     // Sem PR ligado nem linha: como antes (o pr_url do agente, sem Atividade).
     const antes = String(tarefaAberta({ t: t("1", { prUrl: "https://github.com/o/r/pull/3" }), q: q([]), agente }));
     expect(antes).toContain(`Pull requests <span class="qd-n">1</span>`);
@@ -250,11 +250,11 @@ describe("quadro-real (o html)", () => {
     expect(cardDaTarefa(t("1", { prUrl: "https://github.com/o/r/pull/3" }), agente).tags).toEqual(["PR #3"]);
   });
 
-  it("o Backlog recolhido abre quando tem tarefa; Feito e Cancelado ficam recolhidos mesmo com tarefa (Paper K6-a)", () => {
+  it("Backlog, Feito e Cancelado ficam recolhidos mesmo com tarefa (Paper K6-a)", () => {
     const desenhar = (status: string) => quadroDaMeta({ q: q([t("1"), t("2", { status })]), nome: "Ada", agente, filtro: "todos", alternadas: new Set(), acesas: new Set() });
     const vazio = quadroDaMeta({ q: q([t("1")]), nome: "Ada", agente, filtro: "todos", alternadas: new Set(), acesas: new Set() });
     const recolhidas = (h: unknown) => (String(h).match(/qd-col-recolhida/g) ?? []).length;
-    expect(recolhidas(desenhar("backlog"))).toBe(recolhidas(vazio) - 1);
+    expect(recolhidas(desenhar("backlog"))).toBe(recolhidas(vazio));
     expect(recolhidas(desenhar("feito"))).toBe(recolhidas(vazio));
     expect(recolhidas(desenhar("cancelado"))).toBe(recolhidas(vazio));
     // Um clique inverte: a pessoa abre o Feito com tarefa.
@@ -762,9 +762,11 @@ describe("ADA-232: o card numa linha", () => {
 
 describe("2026-11-10: o aviso do Backlog (o backlog_hint do Multica)", () => {
   it("com tarefa de um responsável parada no Backlog, a coluna diz como começar; sem responsável ou noutra coluna, nada", () => {
-    const h = String(quadroDaMeta({ q: q([t("1", { status: "backlog", agenteId: "a" })]), nome: "Ada", agente, filtro: "todos", alternadas: new Set(), acesas: new Set() }));
+    // Paper K6-a: o Backlog começa recolhido (a tira); a dica aparece com ele aberto, um clique depois.
+    const aberto = new Set(["backlog"]);
+    const h = String(quadroDaMeta({ q: q([t("1", { status: "backlog", agenteId: "a" })]), nome: "Ada", agente, filtro: "todos", alternadas: aberto, acesas: new Set() }));
     expect(h).toContain('<p class="qd-col-dica">Parado no Backlog: mova para A fazer para começar.</p>');
-    expect(String(quadroDaMeta({ q: q([t("1", { status: "backlog", agenteId: null })]), nome: "Ada", agente, filtro: "todos", alternadas: new Set(), acesas: new Set() }))).not.toContain("qd-col-dica");
+    expect(String(quadroDaMeta({ q: q([t("1", { status: "backlog", agenteId: null })]), nome: "Ada", agente, filtro: "todos", alternadas: aberto, acesas: new Set() }))).not.toContain("qd-col-dica");
     expect(String(quadroDaMeta({ q: q([t("1", { status: "afazer", agenteId: "a" })]), nome: "Ada", agente, filtro: "todos", alternadas: new Set(), acesas: new Set() }))).not.toContain("qd-col-dica");
   });
 });

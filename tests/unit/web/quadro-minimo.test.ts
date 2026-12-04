@@ -167,8 +167,9 @@ describe("web/lib/campos-do-filtro (descritores, é / não é, Label e Prazo)", 
 describe("web/telas/opcoes-quadro", () => {
   it("o ícone de prioridade: barrinhas por nível, urgente com cor, sem com traços; o nome para o leitor de tela", () => {
     expect(iconeDaPrioridade("alta")).toContain('aria-label="Prioridade: Alta"');
-    expect(iconeDaPrioridade("alta").match(/opacity/g)).toBeNull();
-    expect(iconeDaPrioridade("baixa").match(/opacity/g)).toHaveLength(2);
+    // Paper K6-a: a barra vazia é pintada com a cor da borda (não a cheia apagada).
+    expect(iconeDaPrioridade("alta").match(/var\(--borda\)/g)).toBeNull();
+    expect(iconeDaPrioridade("baixa").match(/var\(--borda\)/g)).toHaveLength(2);
     expect(iconeDaPrioridade("urgente")).toContain("qm-pri-urgente");
     expect(iconeDaPrioridade("sem", false)).toContain('aria-hidden="true"');
   });
@@ -269,15 +270,14 @@ describe("web/telas/quadro-minimo e o quadro com a barra nova", () => {
     expect(modalDoQuadro({ ui: ui(), q: quadro, cs: colunas, nome: "Ada", agente })).toBe("");
   });
 
-  it("quadroDaMeta com a barra da tela 18 do Paper: pessoas, busca, funil, Quadro | Lista e Nova tarefa; esconde colunas, ordena e filtra", () => {
+  it("quadroDaMeta com a barra da K6-a do Paper: busca, funil, Quadro | Lista e Nova tarefa (sem o filtro por pessoa); esconde colunas, ordena e filtra", () => {
     const ts = [t("1", { titulo: "Zeta", prioridade: "baixa", ordem: 1 }), t("2", { titulo: "Alfa", prioridade: "urgente", ordem: 2 }), t("3", { status: "backlog", titulo: "No backlog" })];
     const h = quadroDaMeta({ q: q(ts), nome: "Ada", agente, filtro: "todos", alternadas: new Set(), acesas: new Set(), podeCriar: true, exibir: { recolhidas: true, compacto: false, ordenar: "prioridade", ocultas: ["backlog"] }, ui: ui({ filtros: [{ campo: "prioridade", valor: "urgente" }, { campo: "prioridade", valor: "baixa" }] }) });
     expect(h).toContain('data-act="fil-abrir"');
-    // As Opções foram para o menu do quadro ("Opções de exibição…"); a barra tem o filtro por pessoa e a visão.
+    // As Opções foram para o menu do quadro ("Opções de exibição…"); o filtro por pessoa saiu da barra (K6-a) e mora no funil.
     expect(h).not.toContain('data-act="ativos-abrir"');
-    expect(h).toContain('class="qm-pes" role="group" aria-label="Filtrar por pessoa"');
-    expect(h).toMatch(/data-filtro="todos" aria-pressed="true"><span>Todos os cards<\/span><span class="qm-pes-n">3<\/span>/);
-    expect(h).toContain('data-filtro="comigo"');
+    expect(h).not.toContain("qm-pes");
+    expect(h).not.toContain('data-filtro="comigo"');
     expect(h).toContain('data-act="op-vista" data-valor="quadro" aria-pressed="true"');
     expect(h).toMatch(/data-act="nt-abrir"[^>]*>.*<span>Novo card<\/span>/);
     expect(h).toContain("Prioridade: Urgente, Baixa");

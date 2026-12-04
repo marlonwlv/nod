@@ -25,7 +25,7 @@ export const PROPRIEDADES_DO_CARD = ["prioridade", "descricao", "responsavel", "
 export type PropriedadeDoCard = (typeof PROPRIEDADES_DO_CARD)[number];
 /** Ausente = estas ligadas (descrição e comentários desligados, como o Multica). Labels e Prazo (a outra frente cria os
  * campos) só aparecem no card e nas Opções quando as tarefas os trazem. */
-export const PROPRIEDADES_PADRAO: readonly PropriedadeDoCard[] = ["prioridade", "responsavel", "datas", "linear", "pr", "labels", "prazo"];
+export const PROPRIEDADES_PADRAO: readonly PropriedadeDoCard[] = ["prioridade", "responsavel", "datas", "linear", "pr", "comentarios", "labels", "prazo"];
 
 /**
  * As Opções do quadro, por pessoa e por quadro (dentro de ExibirDoQuadro). Cada campo ausente = o padrão: visão Quadro,

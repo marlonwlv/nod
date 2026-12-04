@@ -15,7 +15,7 @@ import { abrirChrome, avaliar, type Cdp } from "../../scripts/carga-tela/cdp.ts"
  * string (`?quadro-react=0`; quem monta o quadro sem `gradeReact` tem a por string). Aqui, com o quadro-na-tela, o CSS e o JS do app e uma API falsa na página (sem servidor):
  *  - arrastar um card até outra coluna: o flutuante e a dica no meio, o `mudarTarefa` com a coluna ao soltar;
  *  - a releitura que chega no meio do arrasto: a grade é o mesmo nó (o desenho grava em volta dela) e o arrasto termina;
- *  - apertar no Responder e arrastar seleciona o texto e não pega o card;
+ *  - o botão direito no card abre o "Mover para…" (Paper ADA-223) e o Esc fecha;
  *  - soltar um arquivo no quadro anexa na pílula (o dnd-kit não come o arrasto nativo de arquivo);
  *  - o "Mover para…" pelo teclado: Enter abre, a seta escolhe, Enter move (o foco segue o card, QA-146); Esc fecha e devolve o foco ao botão.
  * Sem Chrome na máquina, o teste é pulado; no CI (NOD_QA_EXIGE_CHROME=1) a falta é erro.
@@ -34,7 +34,7 @@ const tarefa = (i) => ({ id: "t" + i, quadroId: "q1", titulo: "Tarefa " + i, des
   linearId: null, linearUrl: null, prUrl: null, pergunta: null, resposta: null, deFora: false, turnoId: null, criadoEm: agora, mudadoEm: agora, terminadaEm: null,
   execucao: null, agenteNome: null });
 let tarefas = Array.from({ length: 40 }, (_, i) => tarefa(i));
-// t1 em Bloqueado: o Responder no card (NOD-420), como o da quadro-jornada.
+// t1 em Bloqueado (NOD-420): desde o Paper ADA-24 (04/12) o card não tem o Responder; ele segue na linha da lista.
 tarefas[1] = { ...tarefas[1], status: "bloqueado", agenteId: "a", agenteNome: "Ada" };
 let versao = 0;
 const q = () => ({ id: "q1", agenteId: "a", meta: "Meta", prazo: null, cumpridoEm: null, resumo: null, criadoEm: agora, atualizadoEm: agora + versao,
@@ -120,6 +120,9 @@ descrever("ADR-180: a grade do quadro em React no Chrome real, arrastando por po
     await ate("window.__montar");
     await avaliar(cdp, "window.__montar()");
     await ate(`document.querySelector("#quadro [data-react-regiao='quadro-grade'] li.qd-card[data-rx-arrasta]")`);
+    // Paper K6-a: o Backlog começa recolhido mesmo com tarefa; as jornadas daqui arrastam cards dele, então a pessoa o abre.
+    await avaliar(cdp, `document.querySelector('#quadro .qd-col-tira[data-act="abrir-coluna"][data-status="backlog"]').click()`);
+    await ate(`document.querySelector('#quadro section.qd-col[data-coluna="backlog"]:not(.qd-col-recolhida) li.qd-card')`);
     await esperar(150);
   }
 
@@ -175,28 +178,20 @@ descrever("ADR-180: a grade do quadro em React no Chrome real, arrastando por po
       .toEqual({ mesmo: true, saiu: 0 });
   }, 60_000);
 
-  it("apertar no Responder do card e arrastar seleciona o texto e não pega o card (o par do NOD-420 da quadro-jornada)", async () => {
+  it("Paper ADA-223 (04/12): o botão direito no card abre o Mover para… preso ao card; Esc fecha sem mover", async () => {
     await montar();
-    const campo = `#quadro li.qd-card[data-tarefa="t1"] textarea`;
-    await ate(`document.querySelector('${campo}')`);
-    const r = await avaliar<{ x: number; y: number; w: number; h: number }>(cdp, `(() => { const t = document.querySelector('${campo}'); t.scrollIntoView({ block: "center" });
-      const b = t.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; })()`);
-    await mouse("mouseMoved", r.x + r.w / 2, r.y + r.h / 2, false);
-    await mouse("mousePressed", r.x + r.w / 2, r.y + r.h / 2, true);
-    await mouse("mouseReleased", r.x + r.w / 2, r.y + r.h / 2, false);
-    expect(await avaliar<string>(cdp, `document.activeElement?.tagName ?? ""`)).toBe("TEXTAREA");
-    await cdp.enviar("Input.insertText", { text: "Pode publicar sim" });
-    const r1 = await avaliar<{ x: number; y: number; w: number; h: number }>(cdp, `(() => { const b = document.querySelector('${campo}').getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; })()`);
-    await mouse("mouseMoved", r1.x + 6, r1.y + 10, false);
-    await mouse("mousePressed", r1.x + 6, r1.y + 10, true);
-    for (const f of [0.25, 0.5, 0.75, 1]) await mouse("mouseMoved", r1.x + 6 + (r1.w - 10) * f, r1.y + 10 + (r1.h - 16) * f, true);
-    await mouse("mouseReleased", r1.x + r1.w - 4, r1.y + r1.h - 6, false);
-    const sel = await avaliar<{ ini: number; fim: number; flutuantes: number; mudancas: number; valor: string }>(cdp, `(() => { const t = document.querySelector('${campo}');
-      return { ini: t.selectionStart, fim: t.selectionEnd, flutuantes: document.querySelectorAll(".rx-qd-flutuante").length, mudancas: window.__mudancas.length, valor: t.value }; })()`);
-    expect(sel.flutuantes).toBe(0);
-    expect(sel.mudancas).toBe(0);
-    expect(sel.valor).toBe("Pode publicar sim");
-    expect(sel.fim - sel.ini).toBeGreaterThan(5);
+    const card = `#quadro li.qd-card[data-tarefa="t2"]`;
+    await ate(`document.querySelector('${card}')`);
+    const r = await avaliar<{ x: number; y: number }>(cdp, `(() => { const e = document.querySelector('${card} .qd-card-tit'); e.scrollIntoView({ block: "center" }); const b = e.getBoundingClientRect(); return { x: b.left + 8, y: b.top + 6 }; })()`);
+    await cdp.enviar("Input.dispatchMouseEvent", { type: "mouseMoved", x: r.x, y: r.y, button: "none", buttons: 0 });
+    await cdp.enviar("Input.dispatchMouseEvent", { type: "mousePressed", x: r.x, y: r.y, button: "right", buttons: 2, clickCount: 1 });
+    await cdp.enviar("Input.dispatchMouseEvent", { type: "mouseReleased", x: r.x, y: r.y, button: "right", buttons: 0, clickCount: 1 });
+    await ate(`document.querySelector(".rx-qd-menu")`);
+    const itens = await avaliar<string[]>(cdp, `[...document.querySelectorAll(".rx-qd-menu .qd-menu-it")].map((e) => e.textContent.trim())`);
+    expect(itens.length).toBeGreaterThan(2);
+    await tecla("Escape", "Escape", 27);
+    await ate(`!document.querySelector(".rx-qd-menu")`);
+    expect(await avaliar<unknown[]>(cdp, "window.__mudancas")).toEqual([]);
   }, 60_000);
 
   it("soltar um arquivo no quadro anexa na pílula: o dnd-kit não come o arrasto nativo de arquivo (o par da quadro-composer)", async () => {
@@ -264,18 +259,4 @@ descrever("ADR-180: a grade do quadro em React no Chrome real, arrastando por po
     // O Feito segue recolhido: o card não aparece, e o foco não cai no <body>.
     await ate(`document.activeElement === document.querySelector('#quadro .qd-col-tira[data-act="abrir-coluna"][data-status="feito"]')`);
   }, 60_000);
-
-  it("janela de 720 px (ou zoom de 200%): o filtro por pessoa não esconde quem não coube nem rola de lado", async () => {
-    await montar();
-    for (const w of [720, 900, 1024, 1440]) {
-      await cdp.enviar("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: false });
-      await esperar(150);
-      const r = await avaliar<{ escondidos: string[]; rola: boolean }>(cdp, `(() => { const p = document.querySelector("#quadro .qm-pes"); const pr = p.getBoundingClientRect();
-        const escondidos = [...p.querySelectorAll(".qm-pes-bt")].filter((b) => { const r = b.getBoundingClientRect(); return r.right > pr.right + 1 || r.bottom > pr.bottom + 1; })
-          .map((b) => b.getAttribute("aria-label") || b.textContent.trim());
-        return { escondidos, rola: p.scrollWidth > p.clientWidth + 1 }; })()`);
-      expect(r, `a ${w} px`).toEqual({ escondidos: [], rola: false });
-    }
-    await cdp.enviar("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-  });
 });

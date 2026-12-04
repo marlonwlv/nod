@@ -154,14 +154,16 @@ describe("card: parado há e Responder (NOD-420)", () => {
     expect(h).not.toContain('class="qd-col-prazo"');
   });
 
-  it("Bloqueado traz o Responder no card e na linha; a pergunta do bot (ADR-162) só o \"te perguntou\"; as outras nada", () => {
+  it("Bloqueado traz o Responder só na linha (Paper ADA-24: o card não tem campo); a pergunta do bot (ADR-162) é o chip; as outras nada", () => {
     const h = tela([t("1", { status: "fazendo", voltarPara: "fazendo", esperaPessoa: true, pergunta: "Azul?" }), t("2", { status: "bloqueado", pergunta: "Acesso?" }), t("3", { status: "fazendo", titulo: MAL })]);
     expect(h).toContain(`<form class="qd-card-resp" data-form="responder-tarefa" data-id="2">`);
-    expect(h).toContain(`id="qd-cresp-card-2"`);
+    expect(h).not.toContain(`id="qd-cresp-card-2"`);
     expect(h).toContain(`id="qd-cresp-linha-2"`);
     expect(h).not.toContain(`data-form="responder-tarefa" data-id="1"`);
-    // A que espera a pessoa fica na coluna dela, com o chip com sino (2026-11-10), no card e na linha do celular.
-    expect((h.match(/<span class="qd-espera qd-espera-voce" title="Esperando você responder">/g) ?? []).length).toBe(2);
+    // A que espera a pessoa fica na coluna dela, com o chip com sino (2026-11-10): curto no card ("Te perguntou", Paper
+    // ADA-24) e a frase inteira na linha do celular.
+    expect((h.match(/<span class="qd-espera qd-espera-voce" title="Te perguntou">/g) ?? []).length).toBe(1);
+    expect((h.match(/<span class="qd-espera qd-espera-voce" title="Esperando você responder">/g) ?? []).length).toBe(1);
     expect(h).not.toContain("qd-perguntou");
     expect(h).toContain(`aria-label="Responder: Tarefa 2"`);
     // O Enviar diz de qual tarefa é (revisão 3 do PR #624), com o título escapado.

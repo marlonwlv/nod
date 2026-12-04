@@ -14,8 +14,8 @@ import { esc } from "../lib/escape.ts";
 import { htmlBotaoDitado, htmlPilulaDitado } from "./ditado.ts";
 import { NOME_DO_STATUS, type Status } from "../lib/quadro.ts";
 import { dicaDeMover, nomeNaPrevia, previaDaTarefa } from "../lib/acionamento.ts";
-import { comColunas, iconeDaColuna, paradaHa, podeTerPrazo, prazoLegivelMin, inicioDoFimPreso, LIMITE_COLUNAS, type EdicaoDeColuna } from "../lib/colunas.ts";
-import { aposDoCabecalho, botaoDeNova, campoDeRenomear, colunaNova, folhaDasColunas, menuDeMover, naFolha, type AgenteDaPassagem } from "./colunas-quadro.ts";
+import { comColunas, iconeDaColuna, paradaHa, podeTerPrazo, prazoLegivelMin, inicioDoFimPreso, type EdicaoDeColuna } from "../lib/colunas.ts";
+import { aposDoCabecalho, campoDeRenomear, colunaNova, folhaDasColunas, menuDeMover, naFolha, type AgenteDaPassagem } from "./colunas-quadro.ts";
 import { atalhosDePrazo, codigoDaTarefa, faltaParaOPrazo, fraseDaEspera, fraseDoPrazo, linhaDoHistorico, opcoesDeStatus, respostaLonga, tarefasPorStatus, type Faixa } from "../lib/quadro-dados.ts";
 import { textoFormatado } from "../lib/texto-formatado.ts";
 import type { Sugestao } from "../lib/sugestoes-do-quadro.ts";
@@ -26,7 +26,7 @@ import { linhaDaImportacao, painelDeImportacao, type PainelImportacao } from "./
 import { gruposPorResponsavel, opcoesEfetivas, ordenarTarefas, passaNosFiltros } from "../lib/opcoes-do-quadro.ts";
 import { ajustarCard, barraDoQuadroMinimo, campoDePrioridade, contextoDoFiltro, menuDePrioridade, modalDoQuadro, nomeDoResponsavel } from "./quadro-minimo.ts";
 import type { UiDaBarra } from "./opcoes-quadro.ts";
-import { cabecalhoDoQuadro, formDaMeta } from "./menu-do-quadro.ts";
+import { cabecalhoDoQuadro, formDaMeta, type QuadroNoMenu } from "./menu-do-quadro.ts";
 import { maisPropriedade, PROPRIEDADES_OPCIONAIS, propriedadesAVista, propriedadesDeLabelEPrazo } from "./campos-da-tarefa.ts";
 import { avisoDeParada, menuDaTarefa, notaDoSelect } from "./acoes-da-tarefa.ts";
 import { iniciais } from "../lib/render.ts";
@@ -85,13 +85,16 @@ export const prMaisProblematico = (prs: readonly PrDto[]): PrDto =>
   [...prs].sort((a, b) => GRAVIDADE[tomDoPr(a)] - GRAVIDADE[tomDoPr(b)] || b.numero - a.numero)[0]!;
 const horaDaLinha = (ms: number): string => new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
+/** Paper K6-a: no card da grade a fila se lê "na fila · 3 min" (o ponto cinza vem do CSS); fora dele, o rótulo de sempre. */
+const filaNoCard = (rotulo: string, curto: boolean): string => (curto ? rotulo.replace(/^na fila((?: \(\d+ de \d+\))?) há /, "na fila$1 · ") : rotulo);
+
 /**
  * A tarefa como card: o responsável, a execução, o motivo do bloqueio e o "te perguntou" (ADR-162: a tarefa que espera
  * você fica na coluna dela, com o mesmo responsável). NOD-419: `eco`
  * (com as colunas e a hora) põe na linha 1 o "Ada terminou · Desfazer" do último movimento de um agente; `aviso` (a
  * recusa da trava, vinda da tela) passa na frente. NOD-420: `responder`, `agora` e `prazoMin` (o "parada há" e o atraso).
  */
-export function cardDaTarefa(t: TarefaDto, agente: AgenteDoQuadro, acesa = false, o: { eco?: { colunas: readonly { id: string }[]; agora: number }; aviso?: Aviso; agora?: number; prazoMin?: number; responder?: boolean } = {}): Card {
+export function cardDaTarefa(t: TarefaDto, agente: AgenteDoQuadro, acesa = false, o: { eco?: { colunas: readonly { id: string }[]; agora: number }; aviso?: Aviso; agora?: number; prazoMin?: number; responder?: boolean; /** Paper ADA-24: no card da grade, a espera por você curta ("Te perguntou"). */ esperaCurta?: boolean } = {}): Card {
   // NOD-443 (D6): a pendência de outra pessoa não fica azul para quem lê: o card diz quem decide.
   const outro = esperandoOutro(t);
   const resp = t.agenteId ? agente(t.agenteId) : null;
@@ -105,7 +108,10 @@ export function cardDaTarefa(t: TarefaDto, agente: AgenteDoQuadro, acesa = false
   const execucao = t.execucao ?? (trabalhandoAgora(t) ? "rodando" : undefined);
   const situacao = situacaoDoCard({ execucao: execucao ?? null, ...((t as ComOtimista).otimista ? { otimista: true as const } : {}) });
   // 2026-11-10: a espera (a pessoa, a CI, a volta marcada) vai no chip com sino; o "Esperando <nome>" saiu das tags.
-  const espera = fraseDaEspera(t, o.agora ?? Date.now());
+  // Paper ADA-24 (J1-2) na K6-a de 04/12: no card a espera por você é curta, no chip âmbar — "Te perguntou" (com pergunta) ou
+  // "Te espera"; a frase inteira ("Esperando você responder") fica na tarefa aberta e no leitor de tela.
+  const longa = fraseDaEspera(t, o.agora ?? Date.now());
+  const espera = longa?.voce && o.esperaCurta ? { texto: t.pergunta ? "Te perguntou" : "Te espera", voce: true } : longa;
   const tags = [!pr && t.prUrl ? numeroDoPr(t.prUrl) : "", t.linearId ? "Linear" : ""].filter(Boolean);
   return {
     id: t.id,
@@ -116,18 +122,19 @@ export function cardDaTarefa(t: TarefaDto, agente: AgenteDoQuadro, acesa = false
     // 2026-11-10 (uma fonte só, web/lib/estado-do-trabalho.ts): "começando" só no card otimista do mover; a fila do
     // servidor diz "na fila · motivo", o mesmo rótulo da tarefa aberta.
     ...(situacao === "comecando" ? { estadoTexto: rotuloDaSituacao("comecando") } : {}),
-    ...(situacao === "fila" ? { estadoTexto: rotuloDaSituacao("fila", { motivoFila: t.motivoFila, naFilaDesde: t.naFilaDesde, posicaoFila: t.posicaoFila, ...(o.agora ? { agora: o.agora } : {}) }) } : {}),
+    ...(situacao === "fila" ? { estadoTexto: filaNoCard(rotuloDaSituacao("fila", { motivoFila: t.motivoFila, naFilaDesde: t.naFilaDesde, posicaoFila: t.posicaoFila, ...(o.agora ? { agora: o.agora } : {}) }), !!o.esperaCurta) } : {}),
     ...(linha?.tipo === "esperando" ? { esperando: { motivo: linha.motivo } } : {}),
     ...(execucao === "rodando" && o.agora && t.trabalhandoDesde ? { rodandoHa: haQuanto(t.trabalhandoDesde, o.agora) } : {}),
     ...(t.status === "bloqueado" ? { motivo: t.pergunta ?? "bloqueada" } : {}),
     ...(t.esperaPessoa && !outro ? { perguntou: t.pergunta ?? "" } : {}),
-    ...(espera && t.status !== "bloqueado" ? { espera } : {}),
+    ...(espera && (t.status !== "bloqueado" || espera.voce || o.esperaCurta) ? { espera } : {}),
     ...(pr ? { pr } : {}),
     ...(tags.length ? { tags } : {}),
     ...(acesa ? { brilho: true } : {}),
     ...(av ? { aviso: av } : {}),
     // NOD-420: responder sem abrir a tarefa (Bloqueado; a pergunta do bot se responde na tarefa, ADR-162), e há quanto tempo
-    // ela espera (na espera da pessoa ou numa coluna com prazo).
+    // ela espera (na espera da pessoa ou numa coluna com prazo). Paper ADA-24 (04/12): só na linha da lista; o card da grade
+    // não tem campo (não mostra a pergunta) — o chip "Te espera" leva à tarefa, com a pergunta no topo.
     ...(o.responder && t.status === "bloqueado" ? { responder: LIMITE_RESPOSTA } : {}),
     ...(o.agora && t.naColunaDesde && (o.prazoMin || t.esperaPessoa || t.status === "bloqueado")
       ? { quando: paradaHa(t.naColunaDesde, o.agora), ...(o.prazoMin && o.agora - t.naColunaDesde >= o.prazoMin * 60_000 ? { atrasada: true } : {}) } : {}),
@@ -237,7 +244,10 @@ export function topoDoQuadro(q: QuadroDto, o: { agora: number; editandoMeta?: bo
  * Quadro mínimo (2026-11-10): o cabeçalho de uma linha (nome + chevron, meta e prazo em cinza) e o menu do quadro com o
  * que a faixa de cima tinha (web/telas/menu-do-quadro.ts). Nenhuma ação some: só muda de lugar.
  */
-export function cabecalhoMinimo(q: QuadroDto, o: { nome: string; projeto?: string | null; agora: number; ui: UiDaBarra; editandoMeta?: boolean; importando?: PainelImportacao | null; pessoas: boolean; seletor?: Html | string; trocar?: boolean }): Html {
+/** Paper C: os quadros do bot no menu do nome (o seletor do ADA-14 em lista) e se dá para criar outro. */
+export interface MenuDosQuadros { quadros: readonly QuadroNoMenu[]; podeNovo: boolean }
+
+export function cabecalhoMinimo(q: QuadroDto, o: { nome: string; projeto?: string | null; agora: number; ui: UiDaBarra; editandoMeta?: boolean; importando?: PainelImportacao | null; pessoas: boolean; seletor?: Html | string; trocar?: boolean; menu?: MenuDosQuadros }): Html {
   const imp = linhaDaImportacao(q.importacao);
   const total = Math.max(0, q.total);
   const feitas = Math.min(Math.max(0, q.feitas), total);
@@ -245,7 +255,10 @@ export function cabecalhoMinimo(q: QuadroDto, o: { nome: string; projeto?: strin
   const progresso = [q.meta ? (total ? `${feitas} de ${total} feitos` : "nenhum card ainda") : "", falta].filter(Boolean).join(" · ");
   return cabecalhoDoQuadro({
     nome: q.nome?.trim() || `Quadro de ${o.nome}`, projeto: o.projeto ?? null, meta: q.meta, prazoFrase: q.prazo ? fraseDoPrazo(q.prazo) : null, progresso: progresso || null, importacao: imp,
-    aberto: o.ui.aberto === "quadro", passo: o.ui.passo ?? null, editandoMeta: !!o.editandoMeta, campoPrazo: menuDePrazo(q.prazo, o.agora),
+    aberto: o.ui.aberto === "quadro", passo: o.ui.passo ?? null, editandoMeta: !!o.editandoMeta, campoPrazo: menuDePrazo(q.prazo, o.agora, "qm-cfg-prazo"),
+    // Paper C e C2: os quadros do bot no menu e o modal "Configurar quadro".
+    bot: o.nome, atual: q.id, configurando: o.ui.aberto === "config",
+    ...(o.menu ? { quadros: o.menu.quadros, podeNovo: o.menu.podeNovo } : {}),
     pessoas: o.pessoas, nPessoas: q.membros?.length ?? 0,
     // Revisão 11 do NOD-422: trazer do Linear é só da dona; com a importação andando (ou o painel aberto), não oferece.
     trazer: imp?.tipo !== "andando" && !o.importando && q.voce?.papel !== "membro",
@@ -257,10 +270,13 @@ export function cabecalhoMinimo(q: QuadroDto, o: { nome: string; projeto?: strin
  * Se a coluna começa recolhida (a pessoa inverte com um clique). A padrão recolhida fica fechada enquanto vazia. NOD-422
  * (decisão 5 da Ada): no quadro que veio do Linear (11 colunas), a vazia e a sem responsável também começam recolhidas;
  * a coluna da pessoa fica aberta quando tem tarefa. Paper K6-a (decisão do Marlon, 2026-11-20): Feito e Cancelado (os
- * grupos feito e fechado) começam recolhidos mesmo com tarefa; o Backlog segue fechado só enquanto vazio.
+ * grupos feito e fechado) começam recolhidos mesmo com tarefa. Paper K6-a, rodada 2 (2026-12-04, "deixe igual ao
+ * Paper"): na grade do computador (`grade`) o Backlog também começa recolhido com tarefa (a tira "6 · Backlog" à
+ * esquerda); aberto, ele empurrava o Bloqueado para baixo das tiras presas à direita na janela de 1440. A lista (janela
+ * estreita e celular) segue com o Backlog aberto quando tem tarefa: a K6-a é só a grade.
  */
-export function recolhidaPorPadrao(c: Pick<ColunaDto, "recolhida" | "responsavel" | "daPessoa" | "grupo">, tarefas: number, importado: boolean): boolean {
-  if (c.grupo === "feito" || c.grupo === "fechado") return true;
+export function recolhidaPorPadrao(c: Pick<ColunaDto, "id" | "recolhida" | "responsavel" | "daPessoa" | "grupo">, tarefas: number, importado: boolean, grade = false): boolean {
+  if (c.grupo === "feito" || c.grupo === "fechado" || (grade && c.id === "backlog")) return true;
   if (tarefas === 0) return c.recolhida || importado;
   return importado && !c.responsavel && !c.daPessoa;
 }
@@ -294,7 +310,7 @@ export function quadroDaMeta(o: { q: QuadroDto; nome: string; /** Rodada 3: o no
   /** Quadro minimalista (2026-11-10): o estado da barra (funil, Opções, quem trabalha, o modal de Nova tarefa). Sem isto, a barra da NOD-460. */
   ui?: UiDaBarra;
   /** ADA-14: o seletor de quadro (vai para dentro do cabeçalho no quadro mínimo) e se há o que trocar. */
-  seletor?: Html | string; trocar?: boolean;
+  seletor?: Html | string; trocar?: boolean; /** Paper C: os quadros do bot para o menu do nome. */ menu?: MenuDosQuadros;
   /** ADA-18: no celular, o quadro do celular no lugar da grade e da lista estreita. Sem isto, o HTML do computador. */
   celular?: CelularDoQuadro;
   /** ADR-180: a grade em React (web/react/quadro/) no lugar da grade por string; só quando agrupada por status. */
@@ -316,12 +332,14 @@ export function quadroDaMeta(o: { q: QuadroDto; nome: string; /** Rodada 3: o no
   const importado = o.q.importacao?.estado === "aplicada";
   const cols = cs.filter((c) => !op.ocultas.has(c.id)).map((c) => {
     const tarefas = ordenarTarefas((por[c.id] ?? []).filter(passa), op.ordenar, op.inverter);
-    const padrao = recolhidaPorPadrao(c, contagem[c.id] ?? 0, importado);
+    const padrao = recolhidaPorPadrao(c, contagem[c.id] ?? 0, importado, true);
+    const padraoNaLista = recolhidaPorPadrao(c, contagem[c.id] ?? 0, importado);
     // Renomear ou remover (o popover) abre a coluna, para o campo ter onde ficar.
     const editando = !naFolha(ed) && (ed?.tipo === "renomear" || ed?.tipo === "remover" || ed?.tipo === "passagem" || ed?.tipo === "trava" || ed?.tipo === "prazo") && ed.coluna === c.id;
     // NOD-460: a coluna com o "+" aberto fica aberta (criar a 1ª tarefa no Backlog vazio mudaria o padrão e a recolheria).
     const criando = nova?.coluna === c.id;
-    return { c, tarefas, recolhida: !editando && !criando && padrao !== o.alternadas.has(c.id) };
+    const fica = !editando && !criando;
+    return { c, tarefas, recolhida: fica && padrao !== o.alternadas.has(c.id), recolhidaNaLista: fica && padraoNaLista !== o.alternadas.has(c.id) };
   });
   // O prazo dormente (coluna que passou a "só a pessoa tira daqui") não marca atraso (revisão 4 do PR #624).
   const prazoDe = new Map(cs.flatMap((c) => (c.prazoMin && podeTerPrazo(c) ? [[c.id, c.prazoMin] as const] : [])));
@@ -331,7 +349,7 @@ export function quadroDaMeta(o: { q: QuadroDto; nome: string; /** Rodada 3: o no
       : o.agentes && ed?.tipo === "prioridade" && ed.tarefa === t.id && !!ed.estreito === estreito ? { menu: menuDePrioridade(t), priAberta: true } : {};
     const av = o.avisos?.get(t.id);
     const marcado = termo ? { tituloHtml: confiar(marcar(t.titulo, termo)), codigoHtml: confiar(marcar(codigoDaTarefa(t), termo)) } : {};
-    const base = cardDaTarefa(t, o.agente, o.acesas.has(t.id), { eco: { colunas: cs, agora: o.agora ?? Date.now() }, ...(av ? { aviso: av } : {}), ...(o.agora ? { agora: o.agora } : {}), ...(prazoDe.has(t.status) ? { prazoMin: prazoDe.get(t.status)! } : {}), responder: true });
+    const base = cardDaTarefa(t, o.agente, o.acesas.has(t.id), { eco: { colunas: cs, agora: o.agora ?? Date.now() }, ...(av ? { aviso: av } : {}), ...(o.agora ? { agora: o.agora } : {}), ...(prazoDe.has(t.status) ? { prazoMin: prazoDe.get(t.status)! } : {}), responder: estreito, esperaCurta: !estreito });
     return { ...(ui ? ajustarCard(base, t, op, o.q, o.agora ?? Date.now()) : base), ...(o.agentes && op.agrupar === "status" ? { arrastavel: true } : {}), ...menu, ...marcado };
   });
   // NOD-460: com filtro ou busca, a coluna vazia não diz nada (a linha do vazio, sobre a grade, diz uma vez só).
@@ -341,8 +359,10 @@ export function quadroDaMeta(o: { q: QuadroDto; nome: string; /** Rodada 3: o no
   const formDa = (c: (typeof cs)[number], estreito: boolean): Html[] => (nova?.coluna === c.id && !!nova.estreito === estreito ? [formNovaTarefa(c, { onde: estreito ? "lista" : "grade", ...(nova.erro ? { erro: true } : {}) })] : []);
   // NOD-460 (Exibir): sem as recolhidas, as tiras saem e as abertas ganham a largura.
   const vistas = exibir.recolhidas ? cols : cols.filter((x) => !x.recolhida);
+  const vistasNaLista = exibir.recolhidas ? cols : cols.filter((x) => !x.recolhidaNaLista);
   const preso = inicioDoFimPreso(vistas.map((x) => ({ grupo: x.c.grupo, recolhida: x.recolhida })));
-  const larguraPresa = (depois: number) => `calc(${depois} * (var(--qd-tira) + 8px) + var(--qd-tira) + 8px)`;
+  // As tiras presas à direita (Feito, Cancelado) param uma depois da outra, com o vão da grade entre elas.
+  const larguraPresa = (depois: number) => `calc(${depois} * (var(--qd-tira) + var(--qd-col-vao)))`;
   const colunas: Coluna[] = vistas.map(({ c, tarefas, recolhida }, i) => ({
     status: c.id, nome: c.nome, grupo: c.grupo, icone: iconeDaColuna(c), pessoa: c.daPessoa, recolhida, recolhivel: true,
     editavel: { fixa: c.fixa }, ...(c.prazoMin && podeTerPrazo(c) ? { prazo: prazoLegivelMin(c.prazoMin) } : {}), n: tarefas.length,
@@ -354,11 +374,12 @@ export function quadroDaMeta(o: { q: QuadroDto; nome: string; /** Rodada 3: o no
     ...(c.trava && fraseDaTrava(cs, c.trava) ? { trava: `Travada: ${fraseDaTrava(cs, c.trava)}` } : {}),
     ...(dicaDoBacklog(cs, c, tarefas) ? { dica: dicaDoBacklog(cs, c, tarefas)! } : {}),
   }));
-  const cheio = cs.length >= LIMITE_COLUNAS;
-  const extras: ExtraDaGrade[] = [{ html: botaoDeNova(cheio), trilha: "var(--qd-tira)" }];
+  // Paper K6-a: a coluna "+" saiu do fim do quadro; a coluna nova nasce pelo ⋯ da coluna ("Adicionar coluna à direita")
+  // e pela Ordem das colunas. Com o formulário aberto, ele entra na grade no lugar pedido.
+  const extras: ExtraDaGrade[] = [];
   if (ed?.tipo === "nova" && !naFolha(ed)) {
     const depois = ed.depoisDe ? vistas.findIndex((x) => x.c.id === ed.depoisDe) : -1;
-    extras.unshift({ html: confiar(`<section class="qd-col qd-col-nova" aria-label="Nova coluna">${colunaNova(ed)}</section>`), trilha: "minmax(var(--qd-col-min), 1fr)", em: depois >= 0 && depois < preso ? depois + 1 : preso });
+    extras.unshift({ html: confiar(`<section class="qd-col qd-col-nova" aria-label="Nova coluna">${colunaNova(ed)}</section>`), trilha: "minmax(var(--qd-col-min), var(--qd-col-max, 1fr))", em: depois >= 0 && depois < preso ? depois + 1 : preso });
   }
   const ordem = `<button type="button" class="qd-link qd-lg-ordem" data-act="col-folha">Ordem das colunas</button>`;
   // NOD-460: a barra (Todas · Comigo · chips · busca · trabalhando · Exibir) e a linha do vazio inline (sem modal).
@@ -380,7 +401,7 @@ export function quadroDaMeta(o: { q: QuadroDto; nome: string; /** Rodada 3: o no
   const blocoDoCelular = (): string => {
     if (!cel) return "";
     const minhas = cel.visao === "minhas";
-    const grupos = vistas.flatMap(({ c, tarefas, recolhida }) => {
+    const grupos = vistasNaLista.flatMap(({ c, tarefas, recolhidaNaLista: recolhida }) => {
       // Minhas tarefas: só o que está com a pessoa, só os grupos com alguma, todos abertos.
       const ts = minhas ? tarefas.filter((t) => ehComigo(t, cs)) : tarefas;
       if (minhas && !ts.length) return [];
@@ -409,7 +430,7 @@ export function quadroDaMeta(o: { q: QuadroDto; nome: string; /** Rodada 3: o no
   const porResp = ui && op.agrupar === "responsavel" ? gruposPorResponsavel(o.q.tarefas.filter(passa)).map((g) => ({ g, r: nomeDoResponsavel(g.chave, o.q, o.agente), ts: ordenarTarefas(g.tarefas, op.ordenar, op.inverter) })) : null;
   const colunasResp: Coluna[] | null = porResp ? porResp.map(({ g, r, ts }) => ({ status: `resp-${g.chave}`, nome: r.nome, avatar: r.avatar, n: ts.length, cards: cartoes(ts, false).map(card), vazio: nada })) : null;
   // Quadro mínimo: no computador, o nome e o menu do quadro entram na própria barra (nada de faixa em cima).
-  const cab = ui && !cel ? cabecalhoMinimo(o.q, { nome: o.nome, ...(o.projeto ? { projeto: o.projeto } : {}), agora: o.agora ?? Date.now(), ui, ...(o.editandoMeta ? { editandoMeta: true } : {}), ...(o.importando ? { importando: o.importando } : {}), pessoas: !!o.pessoas, ...(o.seletor ? { seletor: o.seletor } : {}), ...(o.trocar ? { trocar: true } : {}) }) : undefined;
+  const cab = ui && !cel ? cabecalhoMinimo(o.q, { nome: o.nome, ...(o.projeto ? { projeto: o.projeto } : {}), agora: o.agora ?? Date.now(), ui, ...(o.editandoMeta ? { editandoMeta: true } : {}), ...(o.importando ? { importando: o.importando } : {}), pessoas: !!o.pessoas, ...(o.seletor ? { seletor: o.seletor } : {}), ...(o.trocar ? { trocar: true } : {}), ...(o.menu ? { menu: o.menu } : {}) }) : undefined;
   const barraHtml = ui ? barraDoQuadroMinimo({ q: o.q, cs, agente: o.agente, voceNome: o.voceNome ?? null, filtro: o.filtro, busca, ui, op, recolhidas: exibir.recolhidas, compacto: exibir.compacto, podeCriar: !!o.podeCriar && !cel, ...(cab ? { cab } : {}) }) : barra({ filtro: o.filtro, trabalhando: trabalhando(o.q, o.agente), comigo: o.q.tarefas.filter((t) => ehComigo(t, cs)).length, chips: chips.vista.map(ag), maisChips: chips.mais.map(ag), busca, exibir, ...(o.maisAberto ? { maisAberto: true } : {}) });
   const topo = (): string => topoDoQuadro(o.q, { agora: o.agora ?? Date.now(), ...(o.editandoMeta ? { editandoMeta: true } : {}), ...(o.importando ? { importando: o.importando } : {}) });
   // Quadro mínimo no celular: o título e o ⋯; ao editar a meta, só o campo; ao trazer do Linear, a linha e o painel.
@@ -428,7 +449,7 @@ export function quadroDaMeta(o: { q: QuadroDto; nome: string; /** Rodada 3: o no
     linhaVazia,
     ...(o.celular ? [blocoDoCelular()] : [
       (o.grade && !colunasResp ? o.grade : quadro)({ rotulo, classe: `qd-so-largo${compacto}`, colunas: colunasResp ?? colunas, extras: colunasResp ? [] : extras }),
-      `<div class="qd-so-estreito${compacto}">${lista({ rotulo, antes: confiar(ordem), ...(o.podeCriar && !porResp ? { novaTarefa: true } : {}), grupos: porResp ? porResp.map(({ g, r, ts }) => ({ status: `resp-${g.chave}`, nome: r.nome, avatar: r.avatar, n: ts.length, linhas: cartoes(ts, true).map(linha), vazio: nada })) : vistas.map(({ c, tarefas, recolhida }) => ({ status: c.id, nome: c.nome, icone: iconeDaColuna(c), pessoa: c.daPessoa, recolhido: recolhida, n: tarefas.length, linhas: [...formDa(c, true), ...cartoes(tarefas, true).map(linha)], vazio: nova?.coluna === c.id && nova.estreito ? "" : vazio(c.id) })) })}` +
+      `<div class="qd-so-estreito${compacto}">${lista({ rotulo, antes: confiar(ordem), ...(o.podeCriar && !porResp ? { novaTarefa: true } : {}), grupos: porResp ? porResp.map(({ g, r, ts }) => ({ status: `resp-${g.chave}`, nome: r.nome, avatar: r.avatar, n: ts.length, linhas: cartoes(ts, true).map(linha), vazio: nada })) : vistasNaLista.map(({ c, tarefas, recolhidaNaLista }) => ({ status: c.id, nome: c.nome, icone: iconeDaColuna(c), pessoa: c.daPessoa, recolhido: recolhidaNaLista, n: tarefas.length, linhas: [...formDa(c, true), ...cartoes(tarefas, true).map(linha)], vazio: nova?.coluna === c.id && nova.estreito ? "" : vazio(c.id) })) })}` +
       `${naFolha(ed) ? folhaDasColunas(cs, ed, contagem, o.nome) : ""}</div>`]),
     ui ? modalDoQuadro({ ui, q: o.q, cs, nome: o.nome, agente: o.agente, ...(o.agentes ? { agentes: o.agentes } : {}) }) : "",
   ].join(""));
@@ -818,7 +839,7 @@ export function cartaoDaResposta(o: { faixa: Faixa; avatarBot: Html | null; lend
 }
 
 /**
- * A pílula: "Nova tarefa ou mensagem" e Enviar. Com uma tarefa aberta, o pedido vai sobre ela (o placeholder diz qual).
+ * A pílula: "Mensagem para <bot>" (Paper K6-a) e Enviar. Com uma tarefa aberta, o pedido vai sobre ela (o placeholder diz qual).
  * ADA-5: as peças do composer do chat (web/lib/composer.ts), por `data-composer` e sem ids que colidam com o `#composer`
  * (os dois ficam no DOM): a lista @, a lista "/", a dica, a fila de anexos, o clipe (`anexos`: o que o bot lê), o 🎤 e a
  * pílula do ditado. O mesmo botão é o Enviar e o Parar (quadro-na-tela troca o rótulo). ADA-4 (revisão 2 do #646): a
@@ -842,7 +863,7 @@ export function pilulaDoQuadro(o: { meta: string | null; nome: string; modo?: st
     `<div class="barra-dica qc-dica" data-composer="dica" hidden></div>` +
     `<div class="anexos-fila qc-anexos" data-composer="fila" hidden></div>` +
     `${clipe}<label class="qd-sr" for="qc-txt">${esc(rot)}</label>` +
-    `<textarea id="qc-txt" class="qc-txt" rows="1" maxlength="${LIMITE_PEDIDO}" placeholder="Novo card ou mensagem"></textarea>` +
+    `<textarea id="qc-txt" class="qc-txt" rows="1" maxlength="${LIMITE_PEDIDO}" placeholder="${esc(`Mensagem para ${o.nome}`)}"></textarea>` +
     `${htmlPilulaDitado(true)}${htmlBotaoDitado()}` +
     `<button type="button" class="qc-bt qc-parar" data-act="parar-conversa" data-composer="parar" aria-label="Parar a resposta" hidden>${ICONE_PARAR_PILULA}</button>` +
     `<button type="submit" class="qc-bt qc-enviar" data-composer="enviar" aria-label="Enviar ao quadro">${ENVIAR}</button></form></div>`);

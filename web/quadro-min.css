@@ -7,7 +7,7 @@
  */
 
 /* ---------- O tom: página clara, colunas um passo abaixo, card branco ---------- */
-.qd-vista:has(.qm-barra) { --qd-fundo: var(--surface); --qd-col-fundo: color-mix(in srgb, var(--surface-side) 85%, var(--surface)); --qd-card: var(--surface); }
+.qd-vista:has(.qm-barra) { --qd-fundo: var(--surface); --qd-col-fundo: color-mix(in srgb, var(--surface-side) 85%, var(--surface)); --qd-card: var(--surface-elevated); }
 :root[data-theme="dark"] .qd-vista:has(.qm-barra) { --qd-fundo: var(--surface); --qd-col-fundo: color-mix(in srgb, var(--surface-side) 70%, var(--surface)); --qd-card: var(--surface-raised); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .qd-vista:has(.qm-barra) { --qd-fundo: var(--surface); --qd-col-fundo: color-mix(in srgb, var(--surface-side) 70%, var(--surface)); --qd-card: var(--surface-raised); }
@@ -18,18 +18,19 @@
 .qd-vista:has(.qm-barra) .qd-col-lista { gap: 8px; }
 .qd-vista:has(.qm-barra) .qd-col-vazio { padding: 18px 6px; font-size: 12.5px; color: var(--ink-3); }
 
-/* O card: branco, borda fina, sem sombra; meta pequena em cima, título em até 2 linhas, rodapé com quem e quando. */
-.qd-vista:has(.qm-barra) .qd-card { gap: 6px; padding: 10px 12px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--qd-card); box-shadow: none; }
-.qd-vista:has(.qm-barra) .qd-card:hover { border-color: color-mix(in srgb, var(--line-strong) 45%, var(--line)); }
+/* O card (Paper K6-a): branco, borda sutil e a sombra de controle; meta pequena em cima, título em até 2 linhas, rodapé
+   com quem e quando, 8 entre as linhas. */
+.qd-vista:has(.qm-barra) .qd-card { gap: 8px; padding: 10px 12px; border: 1px solid var(--borda-sutil); border-radius: var(--raio-12); background: var(--qd-card); box-shadow: var(--sombra-controle); }
+.qd-vista:has(.qm-barra) .qd-card:hover { border-color: var(--borda); }
 .qd-vista:has(.qm-barra) .qd-card-l1 { column-gap: 6px; flex-wrap: nowrap; }
 .qd-vista:has(.qm-barra) .qd-card-l1 > .qd-estado, .qd-vista:has(.qm-barra) .qd-card-l1 > .qd-selo { margin-left: auto; min-width: 0; }
 .qd-vista:has(.qm-barra) .qd-card-l1 .qd-aviso { flex: 1 1 auto; }
-.qd-vista:has(.qm-barra) .qd-card-tit { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 13.5px; line-height: 1.4; }
-.qd-vista:has(.qm-barra) .qd-card-pe { gap: 8px; margin-top: 2px; }
+.qd-vista:has(.qm-barra) .qd-card-tit { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); }
+.qd-vista:has(.qm-barra) .qd-card-pe { gap: 6px; margin-top: 0; }
 .qd-vista:has(.qm-barra) .qd-card-pe .qd-quando { margin-left: auto; }
 .qm-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin: -2px 0 0; font-size: 12px; line-height: 1.4; color: var(--ink-3); overflow-wrap: anywhere; }
-.qm-coms { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; font-size: 11.5px; color: var(--ink-3); }
-.qm-coms + .qd-quando { margin-left: 8px !important; }
+.qm-coms { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; font-size: var(--fs-legenda); line-height: var(--lh-legenda); letter-spacing: .005em; color: var(--ink-3); }
+.qm-coms + .qd-quando { margin-left: 6px !important; }
 .qm-atualizado { color: var(--ink-3); }
 
 /* A prioridade: barrinhas em tinta; urgente é a única com cor (perigo). */
@@ -226,10 +227,11 @@
 /* O "Mover para…" do card não ocupa linha: aparece no canto ao passar o mouse ou com o foco (ADR-142). */
 .qd-vista:has(.qm-barra) .qd-card-mover { position: absolute; top: 6px; right: 8px; padding: 0 6px; border-radius: 6px; background: var(--qd-card); font-size: 11.5px; }
 
-/* O mascote desenha o bicho em ~63% da caixa (viewBox com folga para a animação): nos avatares pequenos do quadro
-   ele cresce até a borda da caixa, para ler como avatar e não como um ponto. */
+/* O mascote de hoje desenha o corpo em 94% da caixa (web/lib/mascote-svg.ts): nos avatares pequenos do quadro ele
+   ocupa a caixa inteira, sem crescer além dela (os 158% eram do mascote antigo, de 63%, e no Paper K6-a o avatar de 18
+   do rodapé passava dos 28 e encostava no nome). */
 .qd-vista:has(.qm-barra) .qd-quem nod-mascote.mascote, .qm-av nod-mascote { overflow: visible; display: inline-grid; place-items: center; }
-.qd-vista:has(.qm-barra) .qd-quem nod-mascote .mascote-svg, .qm-av nod-mascote svg { width: 158% !important; height: 158% !important; margin: -29% !important; flex: none; }
+.qd-vista:has(.qm-barra) .qd-quem nod-mascote .mascote-svg, .qm-av nod-mascote svg { width: 100% !important; height: 100% !important; margin: 0 !important; flex: none; }
 
 /* NOD-463: a prioridade nas Propriedades da tarefa aberta e na linha da lista. */
 .qm-t-pri { display: inline-flex; align-items: center; gap: 6px; }
@@ -257,7 +259,7 @@
 
 /* Labels e Prazo no card (quando a tarefa os traz): a label com o pontinho da cor dela; o prazo vencido em perigo. */
 .qm-label { gap: 5px; }
-.qm-label i { width: 7px; height: 7px; border-radius: 50%; background: var(--qm-cor, var(--ink-3)); }
+.qm-label i { width: 6px; height: 6px; border-radius: 50%; background: var(--qm-cor, var(--ink-3)); }
 .qm-prazo.qm-vencida { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); }
 /* O "é / não é" no topo do submenu do funil. */
 .qm-seg-modo { margin: 0 0 6px; }
@@ -265,7 +267,7 @@
 @media (forced-colors: active) { .qm-label i { forced-color-adjust: none; } }
 
 /* ---------- Tela 18 do Paper (rodada 2): a barra de cima do quadro ----------
-   44 de altura; à esquerda "▯ Produto / Quadro NOD ⌄" (30, raio 8) e o filtro por pessoa em segmentado (26, pílula);
+   44 de altura; à esquerda "▯ Produto / Quadro NOD ⌄" (30, raio 8; o filtro por pessoa saiu na K6-a e mora no funil);
    à direita a busca e o filtro como ícones redondos de 30, Quadro | Lista (24, raio 7 dentro de 9) e "Nova tarefa"
    (28, raio 8, preto). As Opções de exibição foram para o menu do quadro. */
 .qm-barra { min-height: 44px; gap: 12px; }
@@ -277,26 +279,6 @@
 .qm-cab-proj { font-weight: 400; color: var(--ink-3); white-space: nowrap; }
 .qm-cab-sep { font-weight: 400; color: var(--ink-4); }
 .qm-cab-bt .qm-cab-chev { width: 12px; height: 12px; }
-
-/* Sem largura para todos na linha do nome (de ~640 a ~1100 px, ou zoom de 200%), o grupo desce para a linha de baixo e,
- * se ainda não couber, quebra em mais linhas: ninguém fica escondido atrás do corte (nada rola de lado, ADA-6). */
-.qm-pes { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; max-width: 100%; padding: 2px; border-radius: 15px; background: var(--hover); overflow: hidden; }
-.qm-pes-bt { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px 0 4px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--ink-2); font: 400 13px/18px var(--font-sans); white-space: nowrap; cursor: pointer; }
-.qm-pes-todas { padding: 0 10px; }
-.qm-pes-bt:hover { color: var(--ink); }
-.qm-pes-bt[aria-pressed="true"] { background: var(--surface-elevated); box-shadow: var(--sombra-controle); color: var(--ink); font-weight: 500; }
-:root[data-theme="dark"] .qm-pes-bt[aria-pressed="true"] { border-color: var(--borda); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .qm-pes-bt[aria-pressed="true"] { border-color: var(--borda); } }
-.qm-pes-n { font-size: 12px; line-height: 16px; font-weight: 400; color: var(--ink-3); }
-.qm-pes-av { position: relative; flex: none; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; --pes-cor: var(--ink-2); }
-.qm-pes-av > :first-child { width: 20px !important; height: 20px !important; min-width: 0 !important; font-size: 9px; }
-.qm-pes-rodando { position: absolute; top: -1px; right: -1px; width: 7px; height: 7px; box-sizing: border-box; border-radius: 999px; border: 1.5px solid var(--surface); background: var(--pes-cor); }
-.qm-pes-av:has(.c-orange) { --pes-cor: var(--agent-orange); } .qm-pes-av:has(.c-blue) { --pes-cor: var(--agent-bleu); }
-.qm-pes-av:has(.c-purple) { --pes-cor: var(--agent-violet); } .qm-pes-av:has(.c-pink) { --pes-cor: var(--agent-rose); }
-.qm-pes-av:has(.c-teal) { --pes-cor: var(--agent-turquoise); } .qm-pes-av:has(.c-green) { --pes-cor: var(--agent-vert); }
-.qm-pes-av:has(.c-amber) { --pes-cor: var(--agent-ambre); } .qm-pes-av:has(.c-red) { --pes-cor: var(--agent-rouge); }
-.qm-pes-av:has(.c-brown) { --pes-cor: var(--agent-brun); } .qm-pes-av:has(.c-gray) { --pes-cor: var(--agent-gris); }
-.qm-pes-av:has(.c-black) { --pes-cor: var(--ink); }
 
 /* A busca vira o ícone redondo de 30; abre no foco ou com texto (o "/" foca e abre). */
 .qm-barra .qd-busca { width: 30px; height: 30px; padding: 0 0 0 8px; gap: 6px; border-color: transparent; border-radius: 999px; background: transparent; color: var(--ink-2); overflow: hidden; transition: width .16s ease; }
@@ -317,7 +299,7 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .qm-vista-bt[aria-pressed="true"] { border-color: var(--borda); } }
 .qm-nova { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--action); color: var(--on-action); box-shadow: var(--sombra-controle); font: 500 13px/18px var(--font-sans); cursor: pointer; }
 .qm-nova:hover { background: var(--base-hover); }
-.qm-pes-bt:focus-visible, .qm-vista-bt:focus-visible, .qm-nova:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.qm-vista-bt:focus-visible, .qm-nova:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .qm-op-ancora:empty { display: none; }
 /* A barra começa em 64 (o topo da pílula ocupa 64) e as colunas 4 px abaixo dela, como no Paper. */
 .qd-vista:has(.qm-barra) { padding-top: 64px; }
@@ -325,8 +307,6 @@
 .qm-barra .qd-busca > .qd-ic { width: 16px; height: 16px; flex: none; }
 /* O véu de 104 px da pílula (que lavava a barra a 60%) sai no quadro, como no canvas: o Paper tem o fundo liso. */
 .stage.qd-no-quadro.palco-barra > .cabecalho-pilula::before { display: none; }
-/* Rodada 3 (tela 18 do Paper): o "Você" do filtro por pessoa é o anel neutro com as iniciais (MW), não o azul. */
-.qm-pes-av > .qd-anel-voce { background: var(--hover); color: var(--ink-2); border-color: var(--borda-sutil); font-weight: var(--peso-medio); }
 
 /* Rodada 3 (tela 18c do Paper): o popover da passagem com o ícone no título, o selo do grupo da coluna, o mascote no
    seletor do agente (34 de altura, recuado sob as opções) e o contador "N / 500" ao lado do rótulo. */
@@ -356,3 +336,143 @@
 .qd-pop-passa :is(label[for="qd-pas-volta"], #qd-pas-volta) { margin-top: -4px; }
 .qd-pop-passa .qd-pop-bts { margin-top: 4px; }
 .qd-pop-passa :is(#qd-pas-proxima, #qd-pas-volta) { justify-self: end; width: auto; max-width: 200px; }
+
+/* ====================================================================================================================
+   Paper K6-a, rodada 2 (2026-12-04, "deixe igual ao Paper"): a página Tarefas do bot com as medidas do quadro
+   "K6-a · Quadro com cards" (arquivo principal, kit de telas-base). Colunas de 214 que dividem a sobra até 420 (Paper
+   "K6-a · ajustes do quadro (04/12)", A: na tela larga não sobra o vazio à direita; o teto guarda a leitura do card), 10 entre elas, Backlog/Feito/Cancelado em tiras de 40 que descem até o campo, e o card com as
+   linhas de 16 (código e rodapé) e o título 13/18. As regras de cima (camada minimalista) são as do quadro inteiro;
+   aqui só o que o Paper mede diferente.
+   ==================================================================================================================== */
+.qd-vista:has(.qm-barra) > .qd-conteudo:has(.qd-grade) { --qd-col-min: 214px; --qd-col-max: 420px; --qd-col-vao: 10px; }
+/* A grade em React fica num div.rx-qd-grade (display: contents): o "filho" .qd-quadro do quadro.css não a alcançava,
+   e as tiras paravam na altura do card mais alto. */
+.qd-vista > .qd-conteudo:has(.qd-grade) .qd-quadro { flex: 1 0 auto; }
+.qd-vista:has(.qm-barra) .qd-card-l1 { min-height: 16px; line-height: var(--lh-legenda); }
+.qd-vista:has(.qm-barra) .qd-card .qd-id { font-size: var(--fs-legenda); font-weight: var(--peso-regular); line-height: var(--lh-legenda); letter-spacing: .005em; color: var(--ink-3); }
+.qd-vista:has(.qm-barra) .qd-card-pe { min-height: 18px; line-height: var(--lh-legenda); }
+.qd-vista:has(.qm-barra) .qd-card-pe .qd-quem { gap: 6px; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-2); }
+.qd-vista:has(.qm-barra) .qd-card-pe :is(.qd-quando, .qd-perguntou) { font-size: var(--fs-legenda); line-height: var(--lh-legenda); letter-spacing: .005em; color: var(--ink-3); }
+.qd-vista:has(.qm-barra) .qd-card .qd-tag { gap: 5px; height: 20px; padding: 0 7px; border: 1px solid var(--borda); border-radius: var(--raio-full); font-size: var(--fs-legenda); font-weight: var(--peso-medio); line-height: var(--lh-legenda); letter-spacing: .005em; color: var(--ink-2); }
+/* O chip do PR: ramo, número e o ponto do estado depois dele, num retângulo de raio 6 (as labels seguem em pílula). */
+.qd-vista:has(.qm-barra) .qd-card .qd-tag-pr { border-radius: var(--raio-6); }
+.qd-tag-pr > .qd-ic-ramo { flex: none; color: var(--ink-2); }
+/* Paper K6-a: o PR aberto esperando a CI tem o ponto âmbar (o cinza ficava igual ao de "sem estado"). */
+.qd-pr-pendente { background: var(--aguardando-ponto); }
+/* A espera no card (sino + frase) é o chip âmbar do Paper: fundo âmbar claro, sem borda, 22 de altura, 12/500. */
+.qd-vista:has(.qm-barra) .qd-card-l1 .qd-espera { flex: 0 1 auto; white-space: nowrap; gap: 5px; height: 22px; padding: 0 8px; border: 0; border-radius: var(--raio-full); background: var(--aguardando-soft);
+  color: var(--aguardando); font-size: var(--fs-rotulo); font-weight: var(--peso-medio); line-height: var(--lh-rotulo); }
+.qd-vista:has(.qm-barra) .qd-card-l1 .qd-espera .qd-espera-ic { color: var(--aguardando); }
+/* O estado já está na linha 1 do card ("na fila", "falhou"): o selo no canto do avatar do rodapé repetia (o Paper não tem). */
+.qd-vista:has(.qm-barra) .qd-card-pe .qd-av-sel { display: none; }
+/* O campo embaixo (Paper K6-a, "Composer"): o mesmo campo da conversa, 960 no máximo e 44 de altura, branco, a borda e a
+   sombra do campo, raio 22, o "+" e o microfone em círculos cinza de 28 e o Enviar preto de 28. No quadro largo (a tarefa
+   aberta usa o mesmo campo, K6-b; o lugar dele lá segue em tarefa-aberta.css). O celular segue com o seu. Sem :has() no
+   caminho (ADR-189): o sujeito aqui é svg e botão. */
+@container (min-width: 701px) {
+  .qd-vista > .qc-wrap { padding: 0 24px calc(env(safe-area-inset-bottom) + 16px); }
+  .qd-vista > .qc-wrap > .qc-caixa { max-width: 960px; }
+  .qd-vista > .qc-wrap .qc-pil { min-height: 44px; column-gap: 10px; padding: 0 7px; border: 1px solid var(--campo-borda); border-radius: var(--raio-22);
+    background: var(--surface-elevated); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--sombra-campo); }
+  .qd-vista > .qc-wrap .qc-pil:focus-within { border-color: var(--campo-borda-foco); }
+  .qd-vista > .qc-wrap .qc-txt { min-height: 42px; padding: 10px 0; font-size: 15px; line-height: 22px; }
+  .qd-vista > .qc-wrap .qc-pil > .qc-clipe, .qd-vista > .qc-wrap .qc-pil > .mic, .qd-vista > .qc-wrap .qc-pil > .qc-bt.qc-enviar,
+  .qd-vista > .qc-wrap .qc-pil > .qc-bt.qc-parar { width: 28px; height: 28px; margin: 0 0 7px; border-radius: var(--raio-full); }
+  .qd-vista > .qc-wrap .qc-pil > .qc-clipe, .qd-vista > .qc-wrap .qc-pil > .mic { background: var(--hover); color: var(--ink-2); }
+  .qd-vista > .qc-wrap .qc-pil > .qc-clipe:hover, .qd-vista > .qc-wrap .qc-pil > .mic:hover { background: var(--borda); color: var(--ink); }
+  .qd-vista > .qc-wrap .qc-pil > .qc-clipe { box-shadow: inset 0 0 0 .5px var(--borda-sutil); color: var(--ink); }
+  .qd-vista > .qc-wrap .qc-clipe .qc-ic-mais { display: block; }
+  .qd-vista > .qc-wrap .qc-clipe svg:not(.qc-ic-mais) { display: none; }
+  .qd-vista > .qc-wrap .qc-pil > .qc-clipe svg, .qd-vista > .qc-wrap .qc-pil > .mic svg, .qd-vista > .qc-wrap .qc-pil > .qc-bt svg { width: 14px; height: 14px; }
+}
+/* Paper ADA-223 (J1-4, D6) na K6-a de 04/12: no computador o "Mover para…" do card não aparece no hover (cobria o chip da
+   espera). O botão direito no card e o Shift+F10 abrem o mesmo menu (web/lib/quadro-na-tela.ts, abrirMoverDoCard); o
+   botão só fica à vista com o foco do teclado nele. No toque (sem hover) ele segue sempre à vista. */
+@media (hover: hover) and (pointer: fine) {
+  .qd-vista:has(.qm-barra) .qd-so-largo .qd-card .qd-card-mover { opacity: 0; pointer-events: none; }
+  .qd-vista:has(.qm-barra) .qd-so-largo .qd-card .qd-card-mover:focus-visible { opacity: 1; pointer-events: auto; }
+}
+
+/* ---------- Paper C (04/12): o menu do nome do quadro, enxuto ----------
+   O menu do K4-d (raio 16, padding 6, linhas de 32, ícone de 14 numa caixa de 18): o título "Quadros de <bot>", os quadros
+   (o projeto em cinza à direita e o ✓ no aberto), "Novo quadro" e, depois da divisória, "Configurar quadro…". */
+.qm-pop-quadro { left: 0; width: 248px; padding: 6px; border-color: var(--borda-sutil); border-radius: var(--raio-16); background: var(--surface-elevated); box-shadow: var(--shadow-pop); }
+.qm-pop-quadro .qm-qm-tit { display: flex; align-items: center; height: 26px; margin: 0; padding: 0 8px; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-3); }
+.qm-pop-quadro .qm-qm-it { justify-content: flex-start; gap: 5px; min-height: 32px; padding: 6px 8px; font-size: var(--fs-corpo); line-height: 18px; }
+.qm-pop-quadro .qm-qm-ic { flex: none; width: 18px; color: var(--ink-2); }
+.qm-pop-quadro .qm-it-txt { flex: 1 1 auto; }
+.qm-pop-quadro .qm-qm-sub { flex: 0 1 auto; max-width: 40%; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); }
+.qm-pop-quadro .qm-qm-marca { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--ink); }
+.qm-pop-quadro .qm-qm-atual { background: var(--hover); }
+.qm-pop-quadro .qm-qm-novo .qm-it-txt { color: var(--ink-2); }
+.qm-pop-quadro .qm-qm-sep { height: 1px; margin: 6px 8px; background: var(--borda); }
+
+/* ---------- Paper C2 (04/12): o modal "Configurar quadro" ----------
+   O modal pequeno do kit (K5-c): 440, raio 14, borda, cabeçalho de 55 e pé de 57 com divisória, campos de 36 com raio 8, o
+   véu do modal. Remover em vermelho à esquerda do pé; Cancelar (cinza) e Salvar (preto) em pílula de 32. */
+.qm-modal-fundo:has(+ .qm-cfg) { background: var(--veu-modal); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.qm-modal.qm-cfg { width: min(440px, calc(100% - 24px)); overflow: clip; border: 1px solid var(--borda); border-radius: var(--raio-14); background: var(--surface-elevated); box-shadow: none; }
+.qm-cfg-form { display: flex; flex-direction: column; margin: 0; }
+.qm-cfg-cab { display: flex; align-items: center; justify-content: space-between; height: 55px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--borda); }
+.qm-cfg-tit { margin: 0; font-size: var(--fs-corpo); font-weight: var(--peso-forte); line-height: 22px; color: var(--ink); }
+.qm-cfg-x { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--raio-8); background: transparent; color: var(--ink-2); cursor: pointer; }
+.qm-cfg-x:hover { background: var(--hover); color: var(--ink); }
+.qm-cfg-corpo { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
+.qm-cfg-campo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.qm-cfg-rot { font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-2); }
+.qm-cfg-opc { color: var(--ink-3); }
+.qm-cfg-in { height: 36px; padding: 0 10px; border: 1px solid var(--borda-forte); border-radius: var(--raio-8); background: var(--surface-elevated); color: var(--ink); font: inherit; font-size: var(--fs-corpo); }
+.qm-cfg-in::placeholder { color: var(--ink-3); }
+.qm-cfg-linha { display: flex; gap: 10px; }
+.qm-cfg-meta { flex: 1 1 auto; }
+.qm-cfg-prazo { flex: none; width: 140px; }
+.qm-cfg-prazo .qd-prazo { display: flex; flex-direction: column; gap: 6px; }
+.qm-cfg-prazo .qd-prazo-sel, .qm-cfg-prazo .qd-prazo-data { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--borda-forte); border-radius: var(--raio-8); background: var(--surface-elevated); color: var(--ink); font: inherit; font-size: var(--fs-corpo); }
+.qm-cfg-pes { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.qm-cfg-pes-txt { flex: 1 1 auto; font-size: var(--fs-corpo); line-height: 20px; color: var(--ink); }
+.qm-cfg-bt { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 0; border-radius: var(--raio-full); background: var(--hover); box-shadow: inset 0 0 0 .5px var(--borda); color: var(--ink); font: inherit; font-size: var(--fs-corpo); cursor: pointer; }
+.qm-cfg-pes .qm-cfg-bt { height: 28px; padding: 0 10px; box-shadow: none; font-size: var(--fs-corpo-2); }
+.qm-cfg-bt:hover { background: var(--borda); }
+.qm-cfg-salvar { background: var(--action); box-shadow: none; color: var(--on-action); }
+.qm-cfg-salvar:hover { background: var(--action); opacity: .9; }
+.qm-cfg-salvar:disabled { opacity: .5; cursor: default; }
+.qm-cfg-mais { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; padding-top: 4px; border-top: 1px solid var(--borda-sutil); }
+.qm-cfg-it { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px; border: 0; border-radius: var(--raio-8); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-corpo); text-align: left; cursor: pointer; }
+.qm-cfg-it > .qd-ic:first-child { color: var(--ink-2); }
+.qm-cfg-it > span { flex: 1 1 auto; }
+.qm-cfg-it .qm-cfg-segue { color: var(--ink-3); }
+.qm-cfg-it:hover { background: var(--hover); }
+.qm-cfg-pe { display: flex; align-items: center; gap: 8px; height: 57px; padding: 0 12px 0 16px; border-top: 1px solid var(--borda); }
+.qm-cfg-remover { flex: 1 1 auto; padding: 0; border: 0; background: none; color: var(--danger); font: inherit; font-size: var(--fs-corpo); text-align: left; cursor: pointer; }
+.qm-cfg-remover:hover { text-decoration: underline; }
+.qm-cfg-x:focus-visible, .qm-cfg-bt:focus-visible, .qm-cfg-it:focus-visible, .qm-cfg-remover:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.qm-cfg-in:focus-visible, .qm-cfg-prazo .qd-prazo-sel:focus-visible { outline: none; border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal-soft); }
+@media (forced-colors: active) { .qm-cfg-in:focus-visible, .qm-cfg-prazo .qd-prazo-sel:focus-visible { outline: 2px solid CanvasText; } }
+/* O pé do funil: "Limpar filtros" à esquerda e "Opções de exibição…" à direita. */
+.qm-fil-pe { display: flex; align-items: center; gap: 12px; }
+.qm-fil-pe .qm-fil-op { margin-left: auto; }
+/* O modal (Nova tarefa e Configurar quadro) cobre a tela inteira, a pílula de cima inclusive: a vista do quadro sobe acima
+   do cabeçalho enquanto ele está aberto (o véu do Paper K5-c pega tudo). O sujeito do :has() é a própria vista (ADR-189). */
+.qd-vista:has(> .qd-conteudo .qm-modal) { z-index: 20; }
+/* O prazo do modal com o chevron do kit, como os selects da passagem (18c). */
+.qm-cfg-prazo .qd-prazo-sel { -webkit-appearance: none; appearance: none; padding-right: 28px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a8a8a' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center; background-size: 12px 12px; } /* cor-fixa: o chevron cinza do Paper (i3), igual nos dois temas */
+/* Paper K6-a: no rodapé do card o avatar de quem trabalha fica liso (o "Trabalhando · 2 min" da linha 1 já diz); e a fila
+   ganha o ponto cinza antes ("● na fila · 3 min"). */
+.qd-vista:has(.qm-barra) .qd-card-pe .qd-av-rodando { margin: 0; }
+.qd-vista:has(.qm-barra) .qd-card-pe .qd-av-rodando::before, .qd-vista:has(.qm-barra) .qd-card-pe .qd-av-rodando::after { display: none; }
+.qd-vista:has(.qm-barra) .qd-card-l1 > .qd-e-fila::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--borda-forte); }
+/* Paper K6-a: o chip da espera cabe inteiro no card de 214 ("Esperando a CI"): a fonte do sistema é um pouco mais
+   larga que a do gerador do Paper, então o respiro de dentro cede 1 px de cada lado. */
+.qd-vista:has(.qm-barra) .qd-card-l1 .qd-espera { gap: 4px; padding: 0 7px; }
+/* O ⋯ da coluna (só no hover e no foco) não ocupa lugar no cabeçalho: o chip do responsável encosta à direita, como no
+   Paper; o ⋯ aparece por cima dele, no canto. */
+.qd-vista:has(.qm-barra) .qd-so-largo .qd-col-cab > .qd-col-mais { position: absolute; top: 5px; right: 4px; background: var(--qd-fundo); }
+@media (hover: none) { .qd-vista:has(.qm-barra) .qd-so-largo .qd-col-cab > .qd-col-mais { position: static; background: transparent; } }
+/* Paper K6-a: as colunas terminam com o respiro de 20 da grade e o campo vem logo abaixo (sem o vão de 12 da vista). */
+.qd-vista:has(> .qd-conteudo > .qm-barra) { row-gap: 0; }
+/* O Enviar do campo do quadro como o da conversa (casca.css, Paper): o círculo claro com o campo vazio; com texto, o preto. */
+@container (min-width: 701px) {
+  .qd-vista > .qc-wrap .qc-pil:has(.qc-txt:placeholder-shown) > .qc-bt.qc-enviar:not([data-modo="parar"]) { background: var(--hover); color: var(--ink-3); }
+}
