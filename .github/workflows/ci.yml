@@ -75,7 +75,7 @@ jobs:
 
   lint-typecheck:
     needs: equivalente
-    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ always() && !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -91,7 +91,7 @@ jobs:
 
   unit:
     needs: equivalente
-    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ always() && !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -117,7 +117,7 @@ jobs:
   # varredura dos nomes internos fica fora deste repo (a lista é ela mesma interna) e roda agendada sobre a main e os PRs.
   gitleaks:
     needs: equivalente
-    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ always() && !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -134,7 +134,7 @@ jobs:
 
   integracao:
     needs: equivalente
-    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ always() && !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -182,7 +182,7 @@ jobs:
   concorrencia:
     name: e2e ${{ matrix.fatia }}/2
     needs: equivalente
-    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ always() && !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -239,7 +239,7 @@ jobs:
   navegador-fatia:
     name: navegador ${{ matrix.fatia }}/2
     needs: equivalente
-    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ always() && !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -341,7 +341,7 @@ jobs:
   # O check `navegador` é obrigatório na proteção da main. Este job mantém esse nome e só passa se as duas fatias
   # passaram: a proteção não muda, e uma fatia vermelha, cancelada ou pulada no meio reprova o check.
   navegador:
-    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ always() && !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     needs: [equivalente, navegador-fatia]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -359,7 +359,7 @@ jobs:
   # contratos que o preload leva. Mesmo build e mesmo comando do release; sem assinatura, sem secret.
   desktop-filtro:
     needs: equivalente
-    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ always() && !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     outputs:
       roda: ${{ steps.filtro.outputs.roda }}
@@ -382,7 +382,7 @@ jobs:
     needs: desktop-filtro
     # `!cancelled()` e o result do filtro: sem função de status o `if` ganha um success() implícito que olha a cadeia
     # inteira, e o `equivalente` pulado (todo PR, o manual e o noturno) pulava este job mesmo com roda=true.
-    if: ${{ !cancelled() && needs.desktop-filtro.result == 'success' && needs.desktop-filtro.outputs.roda == 'true' }}
+    if: ${{ always() && !cancelled() && needs.desktop-filtro.result == 'success' && needs.desktop-filtro.outputs.roda == 'true' }}
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -422,7 +422,7 @@ jobs:
   # runner próprio) e não em on.paths: um job pulado conta como sucesso, e o ci da main continua liberando o deploy.
   windows-filtro:
     needs: equivalente
-    if: ${{ !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ always() && !cancelled() && needs.equivalente.outputs.dispensar != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     outputs:
       roda: ${{ steps.filtro.outputs.roda }}
@@ -445,7 +445,7 @@ jobs:
     needs: windows-filtro
     # `!cancelled()` e o result do filtro: sem função de status o `if` ganha um success() implícito que olha a cadeia
     # inteira, e o `equivalente` pulado (todo PR, o manual e o noturno) pulava este job mesmo com roda=true.
-    if: ${{ !cancelled() && needs.windows-filtro.result == 'success' && needs.windows-filtro.outputs.roda == 'true' }}
+    if: ${{ always() && !cancelled() && needs.windows-filtro.result == 'success' && needs.windows-filtro.outputs.roda == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
