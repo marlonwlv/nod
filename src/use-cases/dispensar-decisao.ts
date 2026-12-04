@@ -42,7 +42,14 @@ export async function dispensarDecisao(deps: DepsSuaVez, input: { decisaoId: str
   if (!podeDispensar(atual)) throw new ErroDeDominio("estado_invalido", { cause: `decisão ${atual.tipo} ${atual.estado} não se dispensa` });
   const agora = deps.agora();
   const decisao = await deps.repos.decisoes.dispensar(atual.id, { por: deps.escopo.pessoaId, agora, antes: atual.estado });
-  if (!decisao) throw new ErroDeDominio("nao_permitido", { cause: "nem dona nem decisora" });
+  if (!decisao) {
+    // QA r243: o `update` condicional (estado = antes) também volta vazio quando outra transação fechou o pedido entre a
+    // leitura e a escrita (duplo clique no ×, duas abas, o × junto com o fechar_pedido do bot). Isso é "já não está
+    // aberto" (409, que a tela trata como resultado), não falta de permissão (403).
+    const agoraNoBanco = await deps.repos.decisoes.buscar(atual.id);
+    if (agoraNoBanco && agoraNoBanco.estado !== atual.estado) throw new ErroDeDominio("estado_invalido", { cause: `decisão ${agoraNoBanco.tipo} já saiu de ${atual.estado}` });
+    throw new ErroDeDominio("nao_permitido", { cause: "nem dona nem decisora" });
+  }
   const proposta = await deps.repos.propostas.buscar(atual.id);
   if (proposta && proposta.estado === "pendente") await deps.repos.propostas.decidir(proposta.id, "recusada");
   const events = [evento(deps.escopo, { kind: "decisao_decidida", autoria: autoriaPessoa(deps.escopo), agora, conversaId: decisao.conversaId, turnoId: decisao.turnoId, dados: { decisao_id: decisao.id, tipo: decisao.tipo, dispensada: true } })];
