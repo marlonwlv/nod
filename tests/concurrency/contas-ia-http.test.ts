@@ -79,6 +79,10 @@ describeIntegracao("contas de IA pela ponte e pela tela (ADR-102, HTTP real)", (
     expect((await srv.chamar("POST", `agentes/${randomUUID()}/troca-de-ia`, { decisao: "esperar" })).status).toBe(404);
     expect((await srv.chamar("PATCH", `contas-ia/${a!.id}`, { apelido: "x".repeat(41) })).status).toBe(400);
     expect((await srv.chamar("PATCH", `contas-ia/${a!.id}`, { entraNaTrocaAutomatica: "sim" })).status).toBe(400);
+    // QA-247: só invisível não é nome (a linha ficava sem título na lista).
+    expect((await srv.chamar("PATCH", `contas-ia/${a!.id}`, { apelido: "\u200b" })).status).toBe(400);
+    expect((await srv.chamar("PATCH", `maquinas/${machineId}`, { nome: "\u200b\u2060" })).status).toBe(400);
+    expect((await srv.chamar("POST", "maquinas/chaves", { nome: "\u202e" })).status).toBe(400);
     expect((await srv.chamar("PATCH", `contas-ia/${a!.id}`, { apelido: "Lumen" }, outraPessoa())).status).toBe(404);
     expect((await srv.chamar("PUT", "contas-ia/ordem", { ids: [b!.id, a!.id] })).status).toBe(204);
     expect((await srv.chamar("PATCH", `contas-ia/${a!.id}`, { apelido: "Lumen" })).status).toBe(204);

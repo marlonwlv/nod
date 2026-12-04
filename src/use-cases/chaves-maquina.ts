@@ -1,6 +1,7 @@
 import type { ChaveEmitidaDto } from "../contracts/api.ts";
 import type { PapelMaquina } from "../contracts/ponte.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
+import { nomeVisivel } from "../domain/texto-bem-formado.ts";
 import { cunharChaveMaquina } from "../services/token-maquina.ts";
 import { removerMaquina } from "./interromper-por-maquina.ts";
 import type { CasoDeUso } from "./tipos.ts";
@@ -19,7 +20,7 @@ const NOME_MAX = 60;
  * o anterior é revogado na mesma tx, antes de gravar o novo.
  */
 export const emitirChaveMaquina: CasoDeUso<{ nome: unknown; papel?: PapelMaquina; substituir?: boolean }, ChaveEmitidaDto> = async (deps, input) => {
-  const nome = typeof input.nome === "string" ? input.nome.trim() : "";
+  const nome = typeof input.nome === "string" ? nomeVisivel(input.nome) : "";
   if (nome.length === 0 || nome.length > NOME_MAX) throw new ErroDeDominio("entrada_invalida", { cause: "nome da chave" });
   const papel = input.papel ?? "motor";
   if (papel === "computador") {

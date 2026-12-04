@@ -1,5 +1,6 @@
 import type { EpochMs } from "../contracts/ids.ts";
 import type { ContaNoLimite } from "../contracts/turno.ts";
+import { nomeVisivel } from "./texto-bem-formado.ts";
 
 /**
  * Várias contas por IA, com troca manual por padrão (definido em 2026-10-12, ADR-101 item 6, opção 2 do Marlon). Puro:
@@ -191,7 +192,7 @@ function normalizarConta(v: unknown): ContaGuardada | null {
 /** O apelido que a pessoa digitou: sem quebra de linha, até APELIDO_MAX. */
 export function apelidoValido(v: unknown): string | null {
   if (typeof v !== "string") return null;
-  const a = v.replace(/\s+/g, " ").trim();
+  const a = nomeVisivel(v);
   return a === "" || a.length > APELIDO_MAX ? null : a;
 }
 
