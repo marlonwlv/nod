@@ -177,9 +177,11 @@ for (const [ordem, config] of CONFIGURACOES.entries()) {
       // e escreve em `conectores` fora desse pedido; no noturno de 16/11 (semente 2009613902), a volta de 60 s caiu entre
       // um 404 de apps.habilitar e seu retrato e acusou a rota errada. As confirmações disparadas pelas próprias chamadas
       // continuam ativas; só os ticks independentes ficam fora da janela do teste, como os demais laços abaixo.
+      // QA-250: o reconciliador da nuvem (volta de 15 s) reserva e conclui `maquinas_nuvem` fora do pedido; a noturna de
+      // 04/12 (semente 1235382028) acusou o `workspace.trocar` por ele. Fica fora da janela como o disjuntor.
       // ADR-166: a pessoa do fuzz é admin (NOD_ADMINS), para o `aprovacoes.teto` passar da guarda de admin (sem isso, 403 sempre).
       const pessoaDoFuzz = randomUUID();
-      srv = await servidorCompleto({ pessoaId: pessoaDoFuzz, env: { ...config.env, NOD_HOME: home, NOD_ADMINS: pessoaDoFuzz }, capturador: { capturar: async () => ASSINATURA_PNG }, intervalos: { orquestradorMs: 3_600_000, schedulerMs: 3_600_000, expiracaoMs: 3_600_000, outboxMs: 3_600_000, leaseMs: 3_600_000, disjuntorMs: 3_600_000 } });
+      srv = await servidorCompleto({ pessoaId: pessoaDoFuzz, env: { ...config.env, NOD_HOME: home, NOD_ADMINS: pessoaDoFuzz }, capturador: { capturar: async () => ASSINATURA_PNG }, intervalos: { orquestradorMs: 3_600_000, schedulerMs: 3_600_000, expiracaoMs: 3_600_000, outboxMs: 3_600_000, leaseMs: 3_600_000, disjuntorMs: 3_600_000, nuvemMs: 3_600_000 } });
       sessao = srv.pessoa;
       outraEscopo.tenantId = srv.pessoa.tenantId;
       await srv.dbDono`insert into pessoas (tenant_id, id, nome, iniciais) values (${outraEscopo.tenantId}, ${outraEscopo.pessoaId}, 'Outra do fuzz', 'OF') on conflict do nothing`;
@@ -572,6 +574,17 @@ for (const [ordem, config] of CONFIGURACOES.entries()) {
           enxuto.push(c);
         }
         plano.casos.splice(0, plano.casos.length, ...enxuto);
+      } else {
+        // QA-250: na noturna (N > 20) o `quadro.definir_padrao` só tinha os sorteios de (bot, quadro), e nenhum acertava o
+        // quadro semeado: a fuzz-noturno ficou vermelha todo dia desde 25/11 com "ações novas que em nenhum servidor
+        // passaram de 404/403/401/429: quadro.definir_padrao". Os mesmos pares do PR entram na posição do primeiro caso
+        // dela, e os sorteios continuam depois.
+        const i = plano.casos.findIndex((c) => c.acao === "quadro.definir_padrao");
+        if (i >= 0) {
+          const base = plano.casos[i]!;
+          const pares: [string, string][] = [[meu.agente.id, quadroDoFuzz], [segundo.agente.id, quadroDoFuzz], [dela.agente.id, quadroDoFuzz], [meu.agente.id, "nao-e-uuid"]];
+          plano.casos.splice(i, 0, ...pares.map(([b, q]) => ({ ...base, caminho: `/agentes/${b}/quadros/${encodeURIComponent(q)}/padrao` })));
+        }
       }
       // NOD-420: no PR (N ≤ 20) as ações do quadro levam metade das entradas por rota (as fixas e um caso que passa da
       // busca sempre ficam), menos as que a NOD-420 mudou (criar_coluna e renomear_coluna, o prazo_min), que levam N.
