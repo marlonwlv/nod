@@ -166,12 +166,20 @@ describeIntegracao("quadro pela mensagem respondida (XUM-24)", () => {
       // Um item fora da mensagem anterior invalida o lote inteiro: nenhuma mudança parcial.
       const ampliado = await m.gerir(t.id, [passo(propria.codigo), passo(alheia.codigo), passo(semDono.codigo), passo(antiga.codigo)]);
       expect(ampliado.data).toMatchObject({ ok: false });
+      expect(JSON.stringify(ampliado.data)).toContain(`ação 4`);
+      expect(JSON.stringify(ampliado.data)).toContain(antiga.codigo);
       for (const item of [propria, alheia, semDono, antiga]) expect((await m.tarefa(item.id))!.status).toBe("revisao");
 
       const r = await m.gerir(t.id, [passo(propria.codigo), passo(alheia.codigo), passo(semDono.codigo)]);
       expect(r.data, JSON.stringify(r.data)).toMatchObject({ ok: true });
       for (const item of [propria, alheia, semDono]) expect((await m.tarefa(item.id))!.status).toBe("feito");
       expect((await m.tarefa(antiga.id))!.status).toBe("revisao");
+      const trilha = await m.trx<{ tarefa_id: string; mensagem_id: string }[]>`
+        select distinct tarefa_id, mensagem_id from quadro_tarefa_historico
+        where tarefa_id = any(${m.trx.array([propria.id, alheia.id, semDono.id])}::uuid[]) and mensagem_id is not null`;
+      expect(trilha).toHaveLength(3);
+      expect(trilha.map((x) => x.tarefa_id).sort()).toEqual([propria.id, alheia.id, semDono.id].sort());
+      expect(new Set(trilha.map((x) => x.mensagem_id))).toEqual(new Set([f.id]));
 
       // Repetir a mesma fala não aplica de novo nem cria outro lote.
       const retry = await m.gerir(t.id, [passo(propria.codigo), passo(alheia.codigo), passo(semDono.codigo)]);

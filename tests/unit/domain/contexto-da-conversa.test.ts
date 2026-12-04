@@ -121,6 +121,24 @@ describe("contexto da conversa (NOD-516)", () => {
     expect(alvoPeloContexto("a", ctx, CODIGOS).ok).toBe(false);
   });
 
+  it("XUM-47: o CTA não transforma uma simples menção do bot em autorização", () => {
+    const falas = [
+      bot("ADA-338 e ADA-339 continuam em revisão.", T0),
+      pessoa("pode seguir com as recomendações", T0 + 20),
+    ];
+    const ctx = contextoDaConversa(falas, TAREFAS, T0 + 20);
+    expect(ctx.foco).toEqual([]);
+    expect(ctx.aponta).toBe(false);
+    expect(alvoPeloContexto("a", ctx, CODIGOS).ok).toBe(false);
+
+    const comTextoExtra = contextoDaConversa([
+      bot("Recomendações atuais: ADA-338 e ADA-339. Responda \"pode seguir com as recomendações\" para aplicar.", T0),
+      pessoa("pode seguir com as recomendações e depois avise", T0 + 20),
+    ], TAREFAS, T0 + 20);
+    expect(comTextoExtra.aponta).toBe(false);
+    expect(alvoPeloContexto("a", comTextoExtra, CODIGOS).ok).toBe(false);
+  });
+
   it("escolherFala: sem contexto, a fala que não cita recusa; com contexto, vale a mais recente; fora dele, o erro do contexto", () => {
     const falas = [fala("Quero que junte as duas tarefas em uma só", T0 + 1000)];
     const cit = { codigo: "ADA-338", linearId: null };
