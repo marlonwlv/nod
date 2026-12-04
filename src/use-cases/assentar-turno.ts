@@ -750,7 +750,7 @@ async function decidirLimiteNoAssentamento(
   await deps.repos.contasIa.marcarLimite(conta.id, voltaEm);
   if (c.escolhidas[conta.ia] === conta.id) await deps.repos.contasIa.definirEscolhida(conta.ia, null);
   const agente = await deps.repos.agentes.buscar(p.turno.agenteId);
-  const fixo = harnessFixado(p.turno.harness, p.turno.modelo);
+  const fixo = iaFixaDoBot(p.turno, agente);
   // NOD-283: com a IA fixa, só as contas dela (contasDaIaDoTurno, a mesma visão do despacho) e nunca outra IA.
   const iaFixa = fixo && ehIaComConta(fixo) ? fixo : null;
   // NOD-401 (definido em 2026-10-28): no trabalho de fundo, a conta que a leitura dela segura (uso_do_plano_contas) conta
@@ -765,6 +765,23 @@ async function decidirLimiteNoAssentamento(
   // A lista lida antes de marcar o limite: a conta que parou já vai marcada para quem decide depois (R4/R6).
   const daMaquina: ContasDaMaquina = { ...c, contas: c.contas.map((x) => (x.id === conta.id ? { ...x, noLimiteAte: voltaEm } : x)) };
   return { conta, decisao, maquina: c.nomeDaMaquina ? { id: p.machineId, nome: c.nomeDaMaquina } : null, voltaEm, voltaDaFila, semHora: !(p.ate !== null && p.ate > p.agora), daMaquina, iaFixa };
+}
+
+/**
+ * QA-243 (regressão do XUM-42): a IA fixa que vale nas decisões de limite e de conta. Na conversa e no bot de "Uma IA só",
+ * é o harness do turno. Na task de um bot no Automático, o harness ≠ auto do turno é da guarda do despacho (seguiu noutra
+ * conta/IA, `fixarIaDoDespacho`) ou do "Levar" — não do bot: a task segue como o chat principal (outra conta, outra IA)
+ * e nunca ganha o cartão "Este bot usa só o <IA>".
+ */
+function iaFixaDoBot(turno: Pick<Turno, "harness" | "modelo" | "trabalhoId">, agente: Parameters<typeof inteligenciaDoAgente>[0] | null): IdHarness | null {
+  if (turno.trabalhoId && agente && inteligenciaDoAgente(agente).modo === "auto") return null;
+  return harnessFixado(turno.harness, turno.modelo);
+}
+
+/** QA-243: o turno é de uma task de um bot no Automático. */
+async function taskDoAutomatico(deps: Deps, turno: Turno): Promise<boolean> {
+  const agente = turno.trabalhoId ? await deps.repos.agentes.buscar(turno.agenteId) : null;
+  return agente !== null && inteligenciaDoAgente(agente).modo === "auto";
 }
 
 /**
@@ -909,7 +926,7 @@ async function aposLimiteDaIaNoFundo(
 ): Promise<RuntimeEvent[] | null> {
   const { turno } = p;
   const fundo = { turno, executor: p.executor, ia: p.ia, renovaEm: p.renovaEm, motivoInterrupcao: p.motivoInterrupcao, motivoFalha: p.motivoFalha, autoria: p.autoria, agora: p.agora, custoUsd: p.custoUsd };
-  const auto = Boolean(turno.trabalhoId) && harnessFixado(turno.harness, turno.modelo) === null && turno.pararSolicitadoEm === null;
+  const auto = Boolean(turno.trabalhoId) && turno.pararSolicitadoEm === null && iaFixaDoBot(turno, await deps.repos.agentes.buscar(turno.agenteId)) === null;
   if (!auto || !turno.trabalhoId) return aposLimiteNoFundo(deps, fundo);
   const a = await alvoDasTasks(deps, { agenteId: turno.agenteId, machineId: p.machineId, daMaquina: null, prontos: p.prontos, prontosPorMaquina: p.prontosPorMaquina });
   const outra = await outraIaParaAsTasks(deps, { agenteId: turno.agenteId, iaDe: p.ia, prontosDoAlvo: a.prontos, prontosDaPessoa: p.prontos, daMaquina: null, agora: p.agora });
@@ -964,9 +981,9 @@ async function aposContaDaListaSemAcesso(
   if (conta && c.escolhidas[conta.ia] === conta.id) await deps.repos.contasIa.definirEscolhida(conta.ia, null);
   log("aviso", "conta_sem_acesso_na_maquina", { turno_id: turno.id, conta_id: p.contaId, machine_id: p.machineId, causa: p.causa });
   if (turno.pararSolicitadoEm !== null) return null;
-  const fixo = harnessFixado(turno.harness, turno.modelo);
-  const iaFixa = fixo && ehIaComConta(fixo) ? fixo : null;
   const agente = await deps.repos.agentes.buscar(turno.agenteId);
+  const fixo = iaFixaDoBot(turno, agente);
+  const iaFixa = fixo && ehIaComConta(fixo) ? fixo : null;
   const escolhidas = { ...c.escolhidas };
   if (conta && escolhidas[conta.ia] === conta.id) delete escolhidas[conta.ia];
   const r = escolherContaDoTurno({ ...(iaFixa ? contasDaIaDoTurno(c, [iaFixa]) : c), escolhidas }, agente ? inteligenciaDoAgente(agente).ordem : null, agora);
@@ -1294,7 +1311,9 @@ async function aposLimiteNoFundo(
   // A cadeia sem task precisa carregar a IA que está esperando; texto não é estado de controle. A task fica no
   // Automático, inclusive quando segue na outra IA sem sessão (ADR-108 R4, NOD-279 D7): fixar o turno na IA de destino
   // é só do "Levar" do cartão (C6). A guarda do despacho e o plano já não a mandam de volta à IA/conta no limite.
-  const harnessDaCadeia = turno.trabalhoId ? null : p.ia;
+  // QA-243: a task do bot no Automático que a guarda do despacho fixou numa IA (XUM-42) volta ao Automático — herdar o
+  // harness fixo deixava a volta presa à IA que parou e a guarda nunca mais reavaliava.
+  const harnessDaCadeia = !turno.trabalhoId ? p.ia : harnessFixado(turno.harness, turno.modelo) !== null && (await taskDoAutomatico(deps, turno)) ? "auto" : null;
   const volta = await enfileirarVoltaDoFundo(deps, { turno, retomaTurnoId, entradaTexto: entradaDaVoltaDoFundo({ turno, raiz, base, sessaoRetomavel, falas: await falasSemResposta(deps, turno) }), acordarEm: p.renovaEm, ...(harnessDaCadeia ? { harness: harnessDaCadeia } : {}), agora });
   const events: RuntimeEvent[] = [
     evento(deps.escopo, { kind: "turno_interrompido", autoria, agora, conversaId: turno.conversaId, turnoId: turno.id, dados: { motivo: p.motivoInterrupcao, motivo_falha: p.motivoFalha, ia_no_limite: p.ia, renova_em: p.renovaEm, volta_turno_id: volta.id, espera_da_cota: "espera", custo_usd: p.custoUsd } }),
