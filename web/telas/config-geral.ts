@@ -141,9 +141,8 @@ export function renderGeral(d: DadosGeral, ui: ConfigUi, celular = ehCelular(), 
       detalhe: "Mostra, em cada resposta, o custo, os tokens e o que foi enviado ao modelo. Só você vê. O texto enviado fica guardado a partir dos turnos que rodarem com ele ligado.",
       controle: { tipo: "switch", ligado: d.modoDev, acao: "alternar-modo-dev" },
     }),
-    // NOD-429: o Quadro é tela em teste: a linha só aparece com o Modo dev ligado (ou com o Quadro já ligado, para desligar).
-    // NOD-415: e só para quem a flag NOD_QUADROS libera.
-    ...EXPERIMENTOS.filter((e) => e.chave !== "quadro" || (d.quadroLiberado === true && (d.modoDev || d.experimentos.quadro))).map((e) => linhaConfig({
+    // XUM-31: a ativação pessoal fica disponível sem Modo dev após a liberação geral.
+    ...EXPERIMENTOS.filter((e) => e.chave !== "quadro" || d.quadroLiberado === true).map((e) => linhaConfig({
       titulo: e.nome,
       detalhe: e.dica,
       controle: { tipo: "switch", ligado: d.experimentos[e.chave] ?? false, acao: "alternar-experimento", dados: { experimento: e.chave } },

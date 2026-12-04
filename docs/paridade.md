@@ -2,7 +2,7 @@
 
 <!-- Gerado por `npm run paridade` a partir de src/domain/acoes/ (NOD-391, ADR-135). Não edite à mão: a catraca (tests/conformidade/paridade.test.ts) compara. -->
 
-Ações de pessoa que mudam algo: **251**, mais 3 só de leitura. No chat: **82 vivas**, 8 parciais, 108 faltando e 56 que nunca vão para o chat. Piso de vivas: 82.
+Ações de pessoa que mudam algo: **267**, mais 3 só de leitura. No chat: **89 vivas**, 8 parciais, 117 faltando e 56 que nunca vão para o chat. Piso de vivas: 89.
 
 Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrato; **parcial** = o chat faz, mas diverge ou falta parâmetro; **falta** = a onda dona ainda vai ligar; **nunca** = exceção escrita.
 
@@ -440,11 +440,32 @@ Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrat
 | `slack.liberar_pessoa` | Liberar alguém do Slack para falar com o bot | muda | falta (NOD-394) | `POST ^\/slack\/bots\/(?<id>[^/]+)\/liberar$` |
 | `slack.remover` | Tirar o bot do Slack | pessoa_confirma | falta (NOD-394) | `DELETE ^\/slack\/bots\/(?<id>[^/]+)$` |
 
+## workspace
+
+| Ação | O que faz | Risco | No chat | Rotas |
+| --- | --- | --- | --- | --- |
+| `workspace.trocar` | Trocar de workspace | muda | falta (NOD-395) | troca o cookie deste aparelho: mora em /api/conta (rota pública), como a conta (ADR-124) |
+| `workspace.criar` | Criar um workspace | muda | falta (NOD-395) | troca o cookie deste aparelho: mora em /api/conta (rota pública), como a conta (ADR-124) |
+| `workspace.entrar` | Entrar num workspace pelo convite ou pelo domínio | muda | falta (NOD-395) | troca o cookie deste aparelho: mora em /api/conta (rota pública), como a conta (ADR-124) |
+| `workspace.recusar_convite` | Recusar um convite | muda | falta (NOD-395) | troca o cookie deste aparelho: mora em /api/conta (rota pública), como a conta (ADR-124) |
+| `workspace.sair` | Sair do workspace levando os próprios bots | arriscada | falta (NOD-395) | troca o cookie deste aparelho: mora em /api/conta (rota pública), como a conta (ADR-124) |
+| `workspace.excluir` | Excluir o workspace | pessoa_confirma | falta (NOD-395) | troca o cookie deste aparelho: mora em /api/conta (rota pública), como a conta (ADR-124) |
+| `workspace.ajustar` | Renomear o workspace ou mudar o endereço | muda | vivo (`gerir_workspace`) | `POST ^\/workspace$` |
+| `workspace.convidar` | Convidar pessoas por e-mail | muda | vivo (`gerir_workspace`) | `POST ^\/workspace\/convites$` |
+| `workspace.reenviar_convite` | Reenviar um convite | muda | vivo (`gerir_workspace`) | `POST ^\/workspace\/convites\/(?<id>[^/]+)\/reenviar$` |
+| `workspace.cancelar_convite` | Cancelar um convite (ou desfazer) | muda | vivo (`gerir_workspace`) | `POST ^\/workspace\/convites\/(?<id>[^/]+)\/cancelar$` |
+| `workspace.criar_link` | Criar o link de convite | muda | vivo (`gerir_workspace`) | `POST ^\/workspace\/link$` |
+| `workspace.desligar_link` | Desligar o link de convite | muda | vivo (`gerir_workspace`) | `POST ^\/workspace\/link\/desligar$` |
+| `workspace.mudar_papel` | Trocar o papel de alguém | muda | vivo (`gerir_workspace`) | `POST ^\/workspace\/membros\/(?<pid>[^/]+)\/papel$` |
+| `workspace.passar_posse` | Passar ou assumir a posse do workspace | pessoa_confirma | falta (NOD-395) | `POST ^\/workspace\/membros\/(?<pid>[^/]+)\/posse$` |
+| `workspace.remover_membro` | Remover alguém do workspace | arriscada | falta (NOD-395) | `POST ^\/workspace\/membros\/(?<pid>[^/]+)\/remover$` |
+| `workspace.dominio` | Ligar ou desligar a entrada pelo domínio da empresa | arriscada | falta (NOD-395) | `POST ^\/workspace\/dominio$` |
+
 ## O que cada onda leva
 
 - **NOD-393** (Onda 1: bots e rotinas): `bots.definir_inteligencia`, `bots.cobrar_colega`, `memoria.criar`, `memoria.editar`, `memoria.apagar`, `memoria.revisar_diario`, `memoria.desfazer_diario`, `rotinas.mudar_ritmo`, `rotinas.gerar_endereco`, `rotinas.enviar_teste`
 - **NOD-394** (Onda 2: apps e acessos): `acessos.conceder`, `acessos.liberar`, `acessos.dispensar`, `acessos.revogar`, `apps.criar`, `apps.sondar`, `apps.habilitar`, `apps.desabilitar`, `apps.conectar`, `apps.verificar`, `apps.renomear_conta`, `apps.remover_conta`, `canvas.instalar`, `canvas.desinstalar`, `canvas.dar_acesso`, `slack.mudar_acesso`, `slack.mudar_modo`, `slack.liberar_pessoa`, `slack.remover`
-- **NOD-395** (Onda 3: conta e segurança): `cofre.apagar_login`, `cofre.mudar_acesso`, `cofre.remover_chave`, `conta.sair_das_outras`, `conta.editar_perfil`, `conta.trocar_email`, `conta.remover_google`, `conta.exportar`, `conta.excluir`, `mcp.revogar_token`
+- **NOD-395** (Onda 3: conta e segurança): `cofre.apagar_login`, `cofre.mudar_acesso`, `cofre.remover_chave`, `conta.sair_das_outras`, `conta.editar_perfil`, `conta.trocar_email`, `conta.remover_google`, `conta.exportar`, `conta.excluir`, `mcp.revogar_token`, `workspace.trocar`, `workspace.criar`, `workspace.entrar`, `workspace.recusar_convite`, `workspace.sair`, `workspace.excluir`, `workspace.passar_posse`, `workspace.remover_membro`, `workspace.dominio`
 - **NOD-396** (Onda 4: máquinas e computadores): `maquinas.revogar_chave`, `maquinas.convidar`, `maquinas.editar`, `maquinas.desconectar`, `maquinas.atualizar_ia`, `maquinas.escolher_do_bot`, `maquinas.definir_bots`, `maquinas.rodar_desta_vez`, `maquinas.instalar_ssh`, `maquinas.confiar_ssh`, `maquinas.cancelar_ssh`, `nuvem.criar_maquina`, `nuvem.excluir_maquina`, `nuvem.dormir`, `nuvem.acordar`, `nuvem.dormir_apos`, `computador.operar`, `computador.trocar_lugar`, `computador.operar_do_bot`, `navegador.operar`, `navegador.apagar_tarefa`, `seu_computador.tirar_app`
 - **NOD-397** (Onda 5: conversa, salas, voz e preferências): `bots.mudar_voz`, `conversas.reagir`, `conversas.desfazer_turno`, `conversas.parar`, `conversas.parar_tudo`, `conversas.nova_sessao`, `conversas.definir_pasta`, `conversas.criar_pasta`, `conversas.tirar_pasta`, `turnos.retomar_decisao`, `turnos.cancelar`, `turnos.retomar`, `incidentes.dispensar`, `modo.contestar`, `salas.criar`, `salas.adicionar_membro`, `salas.parar`, `trabalhos.renomear`, `trabalhos.parar`, `trabalhos.encerrar`, `trabalhos.depois`, `trabalhos.fazer_aqui`, `voz.ligar`, `voz.encerrar`, `voz.continuar`, `voz.apagar_falas`, `voz.avaliar`, `preferencias.salvar`, `tarefas.criar`, `tarefas.enviar`, `tarefas.resolver`, `tarefas.reabrir`, `tarefas.arquivar`, `tarefas.desarquivar`, `tarefas.renomear`
 - **NOD-400** (Onda 4b: contas de IA): `bots.decidir_troca_de_ia`, `contas_ia.ordenar`, `contas_ia.mudar_modo`, `contas_ia.editar`, `contas_ia.sair`, `contas_ia.remover`, `contas_ia.seguir`, `contas_ia.tentar_de_novo`, `contas_ia.entrar`, `contas_ia.codigo_do_login`, `contas_ia.cancelar_login`, `contas_ia.trocar_executor`
