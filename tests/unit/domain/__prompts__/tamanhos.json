@@ -8,67 +8,67 @@
     "volatil": 1178
   },
   "conversa-automatico": {
-    "estavel": 20010,
+    "estavel": 20026,
     "volatil": 606
   },
   "conversa-automatico-revisor": {
-    "estavel": 20579,
+    "estavel": 20595,
     "volatil": 606
   },
   "conversa-calibracao": {
-    "estavel": 19342,
+    "estavel": 19358,
     "volatil": 606
   },
   "conversa-janela-pequena": {
-    "estavel": 19170,
+    "estavel": 19186,
     "volatil": 606
   },
   "conversa-manual": {
-    "estavel": 18960,
+    "estavel": 18976,
     "volatil": 606
   },
   "conversa-reconfiguracao": {
-    "estavel": 19499,
+    "estavel": 19515,
     "volatil": 606
   },
   "conversa-sobre-mim": {
-    "estavel": 19102,
+    "estavel": 19118,
     "volatil": 606
   },
   "conversa-total": {
-    "estavel": 19935,
+    "estavel": 19951,
     "volatil": 606
   },
   "conversa-whatsapp": {
-    "estavel": 19150,
+    "estavel": 19192,
     "volatil": 606
   },
   "criacao-de-bot": {
-    "estavel": 8314,
+    "estavel": 8330,
     "volatil": 0
   },
   "frente-do-dono": {
-    "estavel": 10748,
+    "estavel": 10764,
     "volatil": 1122
   },
   "nod": {
-    "estavel": 9941,
+    "estavel": 9957,
     "volatil": 0
   },
   "rotina-com-inventario": {
-    "estavel": 9186,
+    "estavel": 9202,
     "volatil": 934
   },
   "segundo-turno": {
-    "estavel": 19935,
+    "estavel": 19951,
     "volatil": 455
   },
   "sem-terminal-computador-fora": {
-    "estavel": 2371,
+    "estavel": 2387,
     "volatil": 1101
   },
   "task-filha-de-rotina": {
-    "estavel": 5126,
+    "estavel": 5142,
     "volatil": 1029
   },
   "triagem-de-colega": {

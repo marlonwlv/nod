@@ -41,3 +41,27 @@ it("Paper tem marca oficial no app e nas contas, sem confundir Paperform", () =>
   expect(fonteDoLogo({ marketplace: [] }, "paperform")).toBeNull();
   expect(existsSync(new URL("../../../web/public/logos/paper.png", import.meta.url))).toBe(true);
 });
+
+describe("XUM-30: marca das contas adicionais", () => {
+  const ctx = { sessao, marketplace: [app("slack", "https://example.org/slack.svg"), app("notion", "https://example.org/notion.svg")] };
+  it.each(["slack", "slack--trabalho", "notion--pessoal"])("resolve a marca de %s sem mudar sua identidade", (slug) => {
+    const base = slug.split("--")[0];
+    expect(fonteDoLogo(ctx, slug)).toBe(`/api/t/t-1/marketplace/${base}/logo`);
+    expect(logoApp(ctx, slug, "Conta escolhida")).toContain(`app-${slug}`);
+  });
+  it("usa também o arquivo oficial na conta adicional", () => {
+    expect(fonteDoLogo(ctx, "linear--trabalho")).toBe("/logos/linear.svg");
+  });
+  it.each(["customizado", "customizado--pessoal", "slack--", "slack--conta--invalida"])("preserva a inicial para %s", (slug) => {
+    expect(fonteDoLogo(ctx, slug)).toBeNull();
+    expect(logoApp(ctx, slug, "Exemplo")).toContain('aria-hidden="true">E</span>');
+  });
+  it("preserva o logo de um app customizado cadastrado pela chave exata", () => {
+    expect(fonteDoLogo({ sessao, marketplace: [app("custom--pessoal", "https://example.org/custom.svg")] }, "custom--pessoal"))
+      .toBe("/api/t/t-1/marketplace/custom--pessoal/logo");
+  });
+  it("sem sessão ou sem logo mantém o fallback", () => {
+    expect(fonteDoLogo({ marketplace: ctx.marketplace }, "slack--trabalho")).toBeNull();
+    expect(fonteDoLogo({ sessao, marketplace: [app("slack", null)] }, "slack--trabalho")).toBeNull();
+  });
+});

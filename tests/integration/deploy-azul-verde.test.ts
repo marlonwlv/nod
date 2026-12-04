@@ -953,3 +953,16 @@ describe.skipIf(process.platform !== "linux")("deploy.sh: um deploy por vez na V
     expect(await marcador()).toBe("azul");
   });
 });
+
+describe("XUM-31: rollout de quadro e Canvas concluído", () => {
+  it("configuração antiga não mantém contas fora das listas bloqueadas no próximo deploy", async () => {
+    await noAr("azul");
+    await writeFile(join(dir, "config.env"), (await ler("config.env")) + "NOD_QUADROS=admins\nNOD_QUADROS_N=admins\nNOD_QUADROS_PESSOAS=piloto@exemplo.com\nNOD_ADMINS=admin@exemplo.com\n");
+    expect(deploy().status).toBe(0);
+    const env = await ler("nod-verde.env");
+    expect(env).toMatch(/^NOD_QUADROS=todos$/m);
+    expect(env).toMatch(/^NOD_QUADROS_N=todos$/m);
+    expect(env).not.toMatch(/^NOD_QUADROS_PESSOAS=/m);
+    expect(env).toMatch(/^NOD_ADMINS=admin@exemplo.com$/m);
+  });
+});

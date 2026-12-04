@@ -152,7 +152,7 @@
   cursor: pointer;
 }
 .rx-mk-trilha-voltar > svg { color: var(--icone-2); }
-.rx-mk-trilha-voltar:hover { color: var(--ink); }
+.rx-mk-trilha-voltar:hover { color: var(--ink-2); }
 .rx-mk-trilha-barra { color: var(--ink-4); font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); }
 .rx-mk-trilha-aqui { margin: 0; font-size: 15px; font-weight: 500; line-height: 20px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 

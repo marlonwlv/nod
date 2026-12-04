@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ContaIa, CotaDaContaDto } from "../../../src/contracts/contas-ia.ts";
-import { hora } from "../../../web/lib/render.ts";
 import { htmlMenuConta, informacoesDaVersao, itensDoMenuConta, ITENS_SUPORTE, provedoresDoMenu, teclaDoMenuConta, type DadosMenuConta } from "../../../web/telas/menu-conta.ts";
 
 /**
- * Spec do item 2 (2026-11-12): o menu da conta no avatar do rodapé — a ordem dos itens (com e sem o espaço provisório), os
- * dois submenus (Provedores de IA e Suporte), o teclado (função pura) e o rodapé sem a engrenagem.
+ * Spec do item 2 (2026-11-12): o menu da conta no avatar do rodapé — a ordem dos itens (com e sem o espaço provisório), o
+ * submenu Suporte, o teclado (função pura) e o rodapé sem a engrenagem. XUM-27 (02/12): Provedores de IA abre a seção
+ * direto, sem submenu (o comportamento com DOM está em xum27-provedores-direto.test.tsx).
  */
 const AGORA = new Date(2026, 10, 12, 15, 0).getTime();
 const RENOVA = new Date(2026, 10, 12, 18, 40).getTime();
@@ -31,7 +31,7 @@ describe("ordem dos itens", () => {
   it("com conta: Provedores de IA, Agentes, Suporte, Configurações, divisória e Sair", () => {
     expect(itensDoMenuConta(base)).toEqual(["provedores", "agentes", "suporte", "configuracoes", "sair"]);
     const h = menuPrincipal(htmlMenuConta(base));
-    expect(itens(h)).toEqual(['data-sub="provedores"', 'data-secao="agentes"', 'data-sub="suporte"', 'data-secao="geral"', 'data-conta="sair"']);
+    expect(itens(h)).toEqual(['data-secao="conexao"', 'data-secao="agentes"', 'data-sub="suporte"', 'data-secao="geral"', 'data-conta="sair"']);
     expect(h.indexOf("<hr>")).toBeGreaterThan(h.indexOf('data-secao="geral"'));
     expect(h.indexOf("<hr>")).toBeLessThan(h.indexOf('data-conta="sair"'));
   });
@@ -51,12 +51,13 @@ describe("ordem dos itens", () => {
     expect(htmlMenuConta({ faixa: null, conexao: "Conectada" })).not.toContain("<hr>");
   });
 
-  it("a meta de Configurações é a tecla (⌘, ou a do lugar) e os itens com submenu têm chevron e aria-haspopup", () => {
+  it("a meta de Configurações é a tecla (⌘, ou a do lugar); só o Suporte tem submenu (chevron e aria-haspopup)", () => {
     const h = htmlMenuConta(base);
     expect(h).toMatch(/data-secao="geral">[\s\S]*?<span class="mc-meta">⌘,<\/span>/);
     expect(htmlMenuConta({ ...base, teclas: { ajustes: "Ctrl+,", atalhos: "Ctrl+/" } })).toContain("Ctrl+,");
-    expect(h).toMatch(/data-sub="provedores" aria-haspopup="menu" aria-expanded="false" aria-controls="mc-sub-provedores">[\s\S]*?mc-chevron/);
-    expect(h).toMatch(/data-sub="suporte" aria-haspopup="menu"/);
+    expect(h).toMatch(/data-sub="suporte" aria-haspopup="menu" aria-expanded="false" aria-controls="mc-sub-suporte">[\s\S]*?mc-chevron/);
+    expect([...h.matchAll(/aria-haspopup/g)]).toHaveLength(1);
+    expect(h).not.toContain("mc-sub-provedores");
   });
 
   it("a faixa de aviso fica acima dos itens, fora do role=menu; o bloco de quem está logado saiu", () => {
@@ -75,34 +76,22 @@ describe("ordem dos itens", () => {
 });
 
 describe("submenus", () => {
-  it("Provedores de IA: uma linha por conta logada (informativa), separadas, e por último Gerenciar provedores", () => {
+  it("Provedores de IA: a meta é o maior uso da conta em uso (a primeira da fila), e o item abre a seção, sem submenu", () => {
     const contas = [conta("a", "Pessoal", { cota: cota(0.42) }), conta("b", "Trabalho", { posicao: 1, cota: cota(0.1, 0.73) }), conta("c", "Fora", { posicao: 2, maquinas: [] })];
     const p = provedoresDoMenu(contas, AGORA);
-    expect(p.linhas).toEqual([
-      { titulo: "Claude · Pessoal", detalhe: `5 h · renova ${hora(RENOVA)}`, pct: 42 },
-      { titulo: "Claude · Trabalho", detalhe: "Semana · renova 16/11 às " + hora(SEMANA), pct: 73 },
-    ]);
-    // A meta do item: o maior uso da conta em uso (a primeira da fila), não da lista toda.
-    expect(p.pct).toBe(42);
+    expect(p).toEqual({ pct: 42 });
     const h = htmlMenuConta({ ...base, provedores: p });
-    expect(h).toContain('<span class="mc-meta">42% usado</span>');
-    const sub = h.slice(h.indexOf('aria-label="Provedores de IA"'), h.indexOf('aria-label="Suporte"'));
-    expect(sub).toContain('id="mc-sub-provedores"');
-    expect([...sub.matchAll(/class="mc-info"/g)]).toHaveLength(2);
-    expect(sub).toMatch(/role="menuitem" aria-disabled="true" class="mc-info">[\s\S]*Claude · Pessoal[\s\S]*5 h · renova[\s\S]*42% usado/);
-    expect(sub.indexOf("Claude · Trabalho")).toBeGreaterThan(sub.indexOf("<hr>"));
-    expect(itens(sub)).toEqual(['data-secao="conexao"']);
-    expect(sub.lastIndexOf("Gerenciar provedores")).toBeGreaterThan(sub.lastIndexOf("mc-info"));
+    expect(h).toMatch(/role="menuitem" data-secao="conexao">[\s\S]*?Provedores de IA<\/span><span class="mc-meta">42% usado<\/span><\/button>/);
+    expect(h).not.toContain("Gerenciar provedores");
+    expect(h).not.toContain("Claude · Pessoal");
+    expect(h).not.toContain("mc-info");
   });
 
-  it("sem leitura de uso: a meta some e a linha mostra só o nome", () => {
+  it("sem leitura de uso: a meta some", () => {
     const p = provedoresDoMenu([conta("a", "Pessoal")], AGORA);
-    expect(p).toEqual({ pct: null, linhas: [{ titulo: "Claude · Pessoal", detalhe: "", pct: null }] });
-    const h = htmlMenuConta({ ...base, provedores: p });
-    expect(h).not.toContain("% usado");
-    expect(h).not.toContain("mc-info-detalhe");
-    expect(provedoresDoMenu([], AGORA)).toEqual({ pct: null, linhas: [] });
-    expect(htmlMenuConta(base)).toMatch(/id="mc-sub-provedores"[^>]*hidden><button[^>]*data-secao="conexao"/);
+    expect(p).toEqual({ pct: null });
+    expect(htmlMenuConta({ ...base, provedores: p })).not.toContain("% usado");
+    expect(provedoresDoMenu([], AGORA)).toEqual({ pct: null });
   });
 
   it("Suporte: Ajuda, Atalhos de teclado (⌘/), Enviar feedback e Sobre o nod", () => {

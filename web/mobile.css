@@ -878,6 +878,8 @@
    embaixo; os links da linha decidida crescem só a área (::after), sem esticar a linha. */
 @media (hover: none) and (pointer: coarse) and (max-width: 600px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
   .cp, .cp-linha, .cp-erro { --cp-recuo: 36px; }
+  /* 02/12/2026: a linha do navegador do bot na conversa segue a mesma coluna da fala do bot e dos cartões. */
+  .timeline .nv-linha { margin-left: 36px; }
   .cp .cp-sim, .cp .cp-nao, .cp-erro .cp-acao { min-height: 36px; padding-inline: 14px; font-size: 14px; }
   .cp .cp-sim::after, .cp .cp-nao::after, .cp-erro .cp-acao::after { content: ""; position: absolute; inset: -4px 0; }
   .cp-detalhes { margin-top: 0; }
@@ -942,6 +944,8 @@
   .nvc, .nvc-guardar { max-width: none; }
   .nvc.cc-cartao { width: 100%; }
   .nvc .cc-bt, .nvc-codigo-campo { height: 44px; min-height: 44px; }
+  /* O login no molde .cp (02/12/2026): os botões com alvo de 44 px, mais específico que o .cp .cp-sim de 36 px. */
+  .nvc.cp .cp-acoes button { min-height: 44px; padding-inline: 14px; font-size: 14px; }
   /* K3 (Paper YQC-0): no celular, "precisa do Mac ligado" (o "seu" é do M4, no computador). */
   .nvc-so-largo { display: none; }
   .nvc-guardar button, .nvc-link { min-width: 44px; min-height: 44px; }

@@ -42,21 +42,28 @@ export type FamiliaArquivo = "planilha" | "documento" | "apresentacao" | "pdf" |
 export const MIMES_VIDEO = ["video/mp4", "video/quicktime", "video/webm"] as const;
 export const MIMES_AUDIO = ["audio/mpeg", "audio/mp4", "audio/wav", "audio/ogg"] as const;
 export const MIME_ZIP = "application/zip";
-export const MIMES_MIDIA_DO_BOT = [...MIMES_IMAGEM, ...MIMES_VIDEO, ...MIMES_AUDIO, MIME_PDF, MIME_ZIP] as const;
+/**
+ * XUM-40: o relatório em markdown que o bot entrega na tarefa (README da evidência). Sem magic bytes: entra só com o
+ * nome `.md`/`.markdown` e bytes UTF-8 de texto (`src/domain/midia.ts`). Na tela é texto: renderizado pelo formatador do
+ * chat (escapa tudo), nunca HTML cru.
+ */
+export const MIME_MARKDOWN = "text/markdown";
+export const MIMES_MIDIA_DO_BOT = [...MIMES_IMAGEM, ...MIMES_VIDEO, ...MIMES_AUDIO, MIME_PDF, MIME_ZIP, MIME_MARKDOWN] as const;
 export type MimeMidia = (typeof MIMES_MIDIA_DO_BOT)[number];
 
-/** Como a mídia aparece: imagem e gif em prévia; vídeo com capa; áudio com player; pdf e zip como cartão de arquivo. */
-export type FamiliaMidia = "imagem" | "gif" | "video" | "audio" | "pdf" | "zip";
+/** Como a mídia aparece: imagem e gif em prévia; vídeo com capa; áudio com player; pdf, zip e markdown como cartão de arquivo. */
+export type FamiliaMidia = "imagem" | "gif" | "video" | "audio" | "pdf" | "zip" | "markdown";
 
 const MIB = 1024 * 1024;
 /** definido em 2026-10-23 (protótipo v3.1, j5-4): acima disso fica só o cartão "grande demais" — os bytes ficam na máquina. */
-export const LIMITE_POR_FAMILIA: Record<FamiliaMidia, number> = { imagem: 20 * MIB, gif: 20 * MIB, video: 50 * MIB, audio: 25 * MIB, pdf: 20 * MIB, zip: 20 * MIB };
+/** XUM-40: markdown até 2 MiB (é a prévia que a tela renderiza inteira; mais que isso não é relatório, é dado). */
+export const LIMITE_POR_FAMILIA: Record<FamiliaMidia, number> = { imagem: 20 * MIB, gif: 20 * MIB, video: 50 * MIB, audio: 25 * MIB, pdf: 20 * MIB, zip: 20 * MIB, markdown: 2 * MIB };
 export const TAMANHO_MAX_MIDIA = 50 * MIB;
 /** Por chamada de `anexar_midia` e por turno (o excedente vira recusa `limite_por_turno`). */
 export const MIDIAS_POR_CHAMADA = 10;
 export const MIDIAS_POR_TURNO = 20;
 
-/** `midia`: prévia no chat; `cartao_grande`: só o cartão (passou do limite, ou é pdf/zip). O modelo lê isto. */
+/** `midia`: prévia no chat; `cartao_grande`: só o cartão (passou do limite, ou é pdf/zip/markdown). O modelo lê isto. */
 export type ExibicaoMidia = "midia" | "cartao_grande" | "cartao";
 
 export type OrigemAnexo = "pessoa" | "captura" | "bot";
@@ -78,6 +85,22 @@ export type AnexoDaConversa = Omit<AnexoMeta, "mime"> & {
   /** A máquina onde o arquivo está (para "Fica na pasta do X no <máquina>" e o Finder). */
   maquina?: { id: string; nome: string };
 };
+
+/**
+ * XUM-40: um arquivo entregue NA tarefa do quadro (as Entregas do card). É a mesma mídia do bot (a tabela `anexos`), presa
+ * ao card e ao comentário em que o bot a entregou (`gerir_quadro comentar {anexos}`). Os bytes saem pela rota do card,
+ * que confere a tarefa a cada leitura; nunca por URL pública.
+ */
+export type AnexoDaTarefa = AnexoDaConversa & {
+  /** O comentário que entregou (null = entregue sem comentário, ou o comentário foi apagado). */
+  comentarioId: string | null;
+  /** Quando foi entregue na tarefa. */
+  entregueEm: number;
+  /** O nome do bot que entregou, se ainda existe. */
+  autorNome: string | null;
+};
+/** Teto de arquivos presos a um comentário (o anexar_midia já limita 20 por turno). */
+export const ANEXOS_POR_COMENTARIO = 20;
 
 /** O cabeçalho `x-nod-midia` do upload do proxy (JSON, url-encoded, até 8 KiB). */
 export type CabecalhoMidia = {

@@ -11,7 +11,7 @@ import type { AtividadeDto, ContagemDaAtividade } from "../../src/contracts/ativ
 import type { DecisoesDto } from "../../src/contracts/decisoes-do-bot.ts";
 import type { PaginaDaBiblioteca } from "../../src/contracts/biblioteca.ts";
 import type { PaginaDaBusca } from "../../src/contracts/busca.ts";
-import type { AnexoMeta } from "../../src/contracts/anexo.ts";
+import type { AnexoDaTarefa, AnexoMeta } from "../../src/contracts/anexo.ts";
 import type { CheckpointDaFala } from "../../src/contracts/checkpoint.ts";
 import type { ArtefatoDto } from "../../src/contracts/artefato.ts";
 import type { AcaoComputador, ComputadorDto, ResultadoComputador } from "../../src/contracts/computador.ts";
@@ -29,6 +29,7 @@ import type { MaquinasDto } from "../../src/contracts/maquina.ts";
 import type { OpcoesOndeRodaDto } from "../../src/contracts/vm-do-nod.ts";
 import type { OpcoesRemover, PreviaRemoverDto, ResultadoRemoverDto } from "../../src/contracts/remover-computador.ts";
 import type { InstalacaoCriadaDto, InstalacaoSshDto, MetodoSsh } from "../../src/contracts/instalacoes-ssh.ts";
+import type { ConviteDto, EnvioDeConviteDto, EventoDto, LinkDto, PreviaConviteDto, SeletorDto, WorkspaceAtualDto } from "../../src/contracts/workspace-time.ts";
 import type { CadastroDto, EntrarDto, EsperaPareamentoDto, EstadoContaDto, EstadoPareamentoDto, ImportarDto, PareamentoAbertoDto, PedirPareamentoDto, RedefinirDto, SessoesDto, TrocarSenhaDto, VerificarDto } from "../../src/contracts/conta.ts";
 import type { ContaNuvemDto, DormirAposMin, MaquinaCriandoDto, TamanhoMaquinaNuvem } from "../../src/contracts/provedor-nuvem.ts";
 import type { CodigoCifrado, ContasIaDto, FrenteAtivaDaConta, IaComConta, LoginNaMaquina, ModoDasContas, MotivoDaNota } from "../../src/contracts/contas-ia.ts";
@@ -423,7 +424,9 @@ export function criarApi(escopo: Escopo) {
       post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/resposta`, { resposta, ...(avancar ? { avancar: true } : {}) }),
     /** NOD-417: os comentários da tarefa; o da pessoa aciona o responsável e @nome aciona outro bot. */
     comentariosDaTarefa: (agenteId: string, tarefaId: string) =>
-      get<{ comentarios: ComentarioDto[]; atividade?: AtividadeTarefa[]; criadaPor?: string | null; runs?: RunDaTarefa[] }>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/comentarios`),
+      get<{ comentarios: ComentarioDto[]; atividade?: AtividadeTarefa[]; criadaPor?: string | null; runs?: RunDaTarefa[]; entregas?: AnexoDaTarefa[] }>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/comentarios`),
+    /** XUM-40: os bytes de um arquivo entregue no card (a rota confere a tarefa a cada leitura; Range para o vídeo). */
+    urlEntrega: (agenteId: string, tarefaId: string, anexoId: string) => `${base}/agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/anexos/${encodeURIComponent(anexoId)}`,
     /** 2026-11-10: responder_a (a thread) e a escolha de cada chip. */
     comentarTarefa: (agenteId: string, tarefaId: string, texto: string, extra: { responderA?: string | null; acionar?: { agente: string; modo: ModoAcionar }[] } = {}) =>
       post<MutacaoQuadro & { comentario: ComentarioTarefa }>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/comentarios`, { texto, ...(extra.responderA ? { responder_a: extra.responderA } : {}), ...(extra.acionar?.length ? { acionar: extra.acionar } : {}) }),
@@ -940,3 +943,50 @@ export const minhaContaApi = {
   excluir: () => pedir<{ pedidaEm: number; purgarEm: number }>("POST", "/api/conta/eu/excluir", {}),
   desfazerExclusao: () => pedir<{ desfeita: boolean }>("POST", "/api/conta/eu/excluir/desfazer", {}),
 };
+
+/** O que volta dos pedidos que trocam a sessão deste aparelho (ADA-252): `trocaApp` só quando o app mandou o desafio. */
+export type TrocaDeSessaoDto = { trocaApp: string | null };
+
+/**
+ * ADA-252 (ADR-201): o seletor de workspaces, a troca, criar, o convite e as outras contas do navegador. Públicas no
+ * servidor (a sessão vem do cookie). Os pedidos que trocam a sessão levam o desafio do app (`doApp`): sem ele, o app
+ * ficaria com a tela num workspace e o executor no outro.
+ */
+export const workspacesApi = {
+  seletor: () => pedirDeNovoSeCair<SeletorDto>("GET", "/api/conta/workspaces"),
+  endereco: (nome: string, endereco: string | null) => pedir<{ endereco: string; livre: boolean; problema: "formato" | "reservado" | "em_uso" | null }>("POST", "/api/conta/workspaces/endereco", { nome, ...(endereco ? { endereco } : {}) }),
+  criar: async (nome: string, endereco: string) => pedir<TrocaDeSessaoDto & { tenantId: string; nome: string; endereco: string }>("POST", "/api/conta/workspaces/criar", { nome, endereco }, await doApp()),
+  trocar: async (tenantId: string, conta?: string) => pedir<TrocaDeSessaoDto & { tenantId: string }>("POST", "/api/conta/workspaces/trocar", { tenantId, ...(conta ? { conta } : {}) }, await doApp()),
+  adicionarConta: () => pedir<{ ok: true }>("POST", "/api/conta/workspaces/adicionar-conta", {}),
+  guardadas: () => pedir<{ contas: string[] }>("GET", "/api/conta/workspaces/guardadas"),
+  voltar: async (conta: string) => pedir<TrocaDeSessaoDto & { ok: true }>("POST", "/api/conta/workspaces/voltar", { conta }, await doApp()),
+  sairDaConta: (o: { conta: string } | { todas: true }) => pedir<{ ok: true; saiu: number }>("POST", "/api/conta/workspaces/sair-da-conta", o),
+  sair: async (sucessor: string | null) => pedir<TrocaDeSessaoDto & { bots: number }>("POST", "/api/conta/workspaces/sair", sucessor ? { sucessor } : {}, await doApp()),
+  excluir: async (confirmacao: string) => pedir<TrocaDeSessaoDto & { ok: true }>("POST", "/api/conta/workspaces/excluir", { confirmacao }, await doApp()),
+  previa: (token: string) => pedirDeNovoSeCair<PreviaConviteDto>("GET", `/api/conta/convite?t=${encodeURIComponent(token)}`),
+  aceitar: async (o: { token: string } | { conviteId: string }) => pedir<TrocaDeSessaoDto & { tenantId: string; workspace: string; novo: boolean }>("POST", "/api/conta/convite/aceitar", o, await doApp()),
+  recusar: (conviteId: string) => pedir<{ ok: true }>("POST", "/api/conta/convite/recusar", { conviteId }),
+  pedirOutro: (token: string) => pedir<{ ok: true }>("POST", "/api/conta/convite/pedir-outro", { token }),
+};
+
+/** ADA-252: Configurações › Workspace e Pessoas, no escopo da sessão (`/api/t/:tenant/workspace/*`). */
+export function workspaceAtualApi(tenantId: string) {
+  const base = `/api/t/${encodeURIComponent(tenantId)}/workspace`;
+  const post = <T>(caminho: string, corpo: unknown = {}) => pedir<T>("POST", `${base}${caminho}`, corpo);
+  const id = (x: string) => encodeURIComponent(x);
+  return {
+    estado: () => pedirDeNovoSeCair<WorkspaceAtualDto>("GET", base),
+    historico: () => pedirDeNovoSeCair<{ eventos: EventoDto[] }>("GET", `${base}/historico`),
+    ajustar: (o: { nome?: string; endereco?: string }) => post<{ nome: string; endereco: string | null }>("", o),
+    convidar: (emails: string[], papel: "admin" | "membro") => post<{ envios: EnvioDeConviteDto[]; invalidos: string[] }>("/convites", { emails, papel }),
+    reenviar: (conviteId: string) => post<ConviteDto & { naoSaiu?: true }>(`/convites/${id(conviteId)}/reenviar`),
+    cancelar: (conviteId: string, desfazer = false) => post<{ ok: true }>(`/convites/${id(conviteId)}/cancelar`, desfazer ? { desfazer: true } : {}),
+    criarLink: (o: { dias: number; limite: number; papel: "admin" | "membro" }) => post<LinkDto>("/link", o),
+    desligarLink: () => post<{ ok: true }>("/link/desligar"),
+    mudarPapel: (pessoaId: string, papel: "admin" | "membro") => post<{ ok: true }>(`/membros/${id(pessoaId)}/papel`, { papel }),
+    passarPosse: (pessoaId: string) => post<{ ok: true }>(`/membros/${id(pessoaId)}/posse`),
+    remover: (pessoaId: string) => post<{ ok: true; bots: number }>(`/membros/${id(pessoaId)}/remover`),
+    dominio: (ligar: boolean) => post<{ dominio: string | null; ligado: boolean }>("/dominio", { ligar }),
+  };
+}
+export type WorkspaceAtualApi = ReturnType<typeof workspaceAtualApi>;

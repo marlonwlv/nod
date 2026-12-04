@@ -16,6 +16,7 @@ import { nomeDe, porqueNaoDesfaz } from "../lib/freios.ts";
 import { eventosDeCampos, juntarAtividades, pedidoNaLinha } from "./eventos-da-linha.ts";
 import type { AgenteDoQuadro } from "./quadro-real.ts";
 import { anel } from "./quadro.ts";
+import { arquivosDaEntrega } from "./entregas-da-tarefa.ts";
 
 export const LIMITE_COMENTARIO = 4000;
 /** A leitura dos comentários da tarefa aberta (era de web/telas/comentarios-tarefa.ts, removido em 2026-11-10). */
@@ -293,6 +294,8 @@ export type DadosDaLinha = {
   pedidos?: readonly ComentarioQuadroDto[];
   /** Os blocos de atividade recolhidos que a pessoa abriu (a chave é o id do primeiro evento do bloco). */
   atividadesAbertas?: ReadonlySet<string>;
+  /** XUM-40: a URL dos bytes de um arquivo entregue no card (sem ela, o comentário mostra só o texto). */
+  urlEntrega?: (anexoId: string) => string;
 };
 
 /**
@@ -421,10 +424,12 @@ function cardDoComentario(c: ComentarioDto, d: DadosDaLinha, run: RunDaTarefa | 
     ? `<form class="ta-editar" data-form="editar-comentario" data-id="${esc(c.id)}" data-tarefa="${esc(c.tarefaId)}"><label class="qd-sr" for="ta-ed-${esc(c.id)}">Editar comentário</label><textarea id="ta-ed-${esc(c.id)}" class="qd-com-in ta-editar-in" name="texto" maxlength="${LIMITE_COMENTARIO}" required>${esc(c.texto)}</textarea>` +
       `<span class="ta-editar-pe"><button type="button" class="qd-link" data-act="com-editar-cancelar">Cancelar</button>${temRunVivo(c, d.runs) ? `<button type="submit" class="qd-link" name="refazer" value="1" title="Cancela o run que este comentário abriu e começa de novo com o texto novo">Salvar e refazer</button>` : ""}<button type="submit" class="qd-com-bt">Salvar</button></span></form>`
     : `<p class="ta-com-txt">${comMencoes(esc(c.texto), d.nomes)}</p>`;
+  // XUM-40: os arquivos que o bot entregou com este comentário (guardados pelo nod), logo abaixo do texto.
+  const arquivos = c.anexos?.length && d.urlEntrega && d.editando !== c.id ? arquivosDaEntrega(c.anexos, { url: d.urlEntrega, casa: `com-${c.id}` }) : "";
   const acionou = c.acionados.length ? `<p class="ta-com-acao">acionou ${esc(c.acionados.map((id) => d.agente(id)?.nome ?? id).join(", "))}</p>` : reciboDoComentario(c);
   return `<article class="ta-com" id="com-${esc(c.id)}"><span class="ta-com-av" aria-hidden="true">${a.avatar}</span><div class="ta-com-corpo">` +
     `<p class="ta-com-cab"><span class="ta-com-nome">${esc(a.nome)}</span>${run ? runNoCabecalho(run, d) : ""}${quando}${editado}${aguardando ? `<span class="qd-sr"> · aguardando sua resposta</span>` : ""}${acoes}</p>` +
-    (run ? detalheDoRun(run, d) : "") + corpo + acionou + `</div></article>`;
+    (run ? detalheDoRun(run, d) : "") + corpo + arquivos + acionou + `</div></article>`;
 }
 
 function pendenteDe(p: NonNullable<DadosDaLinha["pendente"]>, voce?: string | null): string {
