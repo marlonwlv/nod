@@ -730,7 +730,7 @@ html.nv-solta-painel body::after { content: ""; position: fixed; top: 0; right: 
 .nvc.cp .nvc-fechar:hover { background: var(--surface-raised); color: var(--ink); }
 .nvc .nvc-fechar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 @media (pointer: coarse) {
-  .nvc .nvc-fechar { width: 44px; height: 44px; margin: -10px -10px -8px auto; }
+  .nvc.cp .nvc-fechar, .nvc.cc-cartao .nvc-fechar { width: 44px; height: 44px; margin: -10px -10px -8px auto; }
 }
 
 /* XUM-34: recibos do navegador pertencem ao conteúdo do bot, inclusive a devolução. */

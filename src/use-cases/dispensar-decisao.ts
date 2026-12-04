@@ -113,7 +113,11 @@ export async function depoisDeDispensar(deps: DepsSuaVez, input: { decisao: Deci
   const entradaTexto = ajuda.eraAjuda ? RECUSA_DA_AJUDA : d.tipo === "pergunta" && rotinaId === null && !deColega ? PEDIDO_FECHADO_PELA_PESSOA : null;
   if (entradaTexto && !input.semRetomada && d.turnoId && (antes === "pendente" || antes === "reaberta")) {
     const original = await deps.repos.turnos.buscar(d.turnoId);
-    if (original) {
+    // Um trabalho pode ter pedido duas respostas no mesmo turno. Fechar uma não o acorda enquanto a outra continua
+    // aberta: a retomada ganharia da pergunta que vence em seguida e deixaria o trabalho `rodando` em vez de `falhou`
+    // (observado na CI do PR #460, run 47255120020). Fora de trabalho, cada pedido continua acordando o fio de origem.
+    const aindaEsperaOutra = original?.trabalhoId ? (await deps.repos.decisoes.abertasDoTrabalho(original.trabalhoId)).length > 0 : false;
+    if (original && !aindaEsperaOutra) {
       const agora = deps.agora();
       const { turno, nova } = await enfileirarRetomada(deps, { original, prazoEm: agora + PRAZO_DECISAO_PADRAO_MS, entradaTexto, reenvios: original.reenvios + 1 });
       turnoRetomadaId = turno?.id ?? null;
