@@ -22,6 +22,16 @@ export { motivoDaAjuda, semWww };
 const ICONE_GLOBO = '<svg class="cc-ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>';
 const ICONE_X = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
 
+/**
+ * XUM-43 (pedido do Marlon, 03/12/2026): o Fechar de todo pedido do navegador que espera a pessoa (login, código, ajuda e
+ * o pedido sem a vista). É o mesmo × da pergunta e da ajuda do computador (`data-act="dispensar"`, POST
+ * decisoes/:id/dispensar): o pedido sai de "Aguardando você", o cartão recolhe em "Pedido fechado por você" e o bot é
+ * avisado. Rótulo acessível que diz o quê (não só "Fechar").
+ */
+export function botaoFecharPedido(decisaoId: string): string {
+  return `<button type="button" class="cc-x nvc-fechar" data-act="dispensar" data-id="${esc(decisaoId)}" aria-label="Fechar pedido" title="Fechar pedido">${ICONE_X}</button>`;
+}
+
 /** A linha de cima do cartão: o ícone, "Navegador" e, quando houver, o X à direita. */
 function cabecalho(x = ""): string {
   return `<div class="cc-cab">${ICONE_GLOBO}<span class="cc-rotulo">Navegador</span>${x}</div>`;
@@ -98,10 +108,11 @@ export type BotaoDoLogin =
 /**
  * L1 / M4 / K3: as opções na ordem do servidor (o cofre que casa primeiro); o primeiro item DISPONÍVEL é o botão preto; os
  * indisponíveis ficam cinza com o motivo. Depois "Entrar eu mesmo" e, só com o app do Mac, "Trazer do meu Chrome". Sem
- * nenhum item disponível, o preto vira "Entrar eu mesmo".
+ * nenhum item disponível, o preto vira "Entrar eu mesmo". Bug de 02/12: o Chrome da pessoa sem a sessão do site
+ * (`chromeSemSessao`) também põe "Entrar eu mesmo" como o preto: é o caminho que sobra.
  */
-export function botoesDoLogin(p: Pick<PedidoLogin, "opcoes" | "podeTrazerDoChrome">): BotaoDoLogin[] {
-  const primeiro = p.opcoes.findIndex((o) => o.disponivel);
+export function botoesDoLogin(p: Pick<PedidoLogin, "opcoes" | "podeTrazerDoChrome" | "chromeSemSessao">): BotaoDoLogin[] {
+  const primeiro = p.chromeSemSessao ? -1 : p.opcoes.findIndex((o) => o.disponivel);
   const bts: BotaoDoLogin[] = p.opcoes.map((opcao, i) => ({ tipo: "cofre", opcao, principal: i === primeiro }));
   bts.push({ tipo: "eu_mesmo", principal: primeiro < 0 });
   if (p.podeTrazerDoChrome) bts.push({ tipo: "chrome", principal: false });
@@ -139,7 +150,7 @@ export function htmlCartaoLogin(p: PedidoLogin, o: { nome: string; agenteId: str
   const porque = [motivo ? esc(frase(motivo)) : "", host ? `<span class="nvc-site">${esc(host)}</span>` : ""].filter(Boolean).join(" · ");
   const dados = `data-agente="${esc(o.agenteId)}" data-decisao="${esc(p.decisaoId)}"`;
   // O cabeçalho do cartão de conta (NOD-505): o globo dentro do título, ao lado do verbo.
-  const cab = `<p class="cp-titulo">${ICONE_GLOBO_PEQUENO}<span>${esc(titulo)}</span></p>`
+  const cab = `<div class="nvc-topo"><p class="cp-titulo">${ICONE_GLOBO_PEQUENO}<span>${esc(titulo)}</span></p>${botaoFecharPedido(p.decisaoId)}</div>`
     + (porque ? `<ul class="cp-linhas"><li>${porque}</li></ul>` : "");
   const abre = (etapa: string) => `<div class="cp nvc nvc-login" role="group" aria-label="${esc(rotulo)}" ${dados} data-etapa="${etapa}">`;
   if (p.etapa === "confirme_no_mac") {
@@ -205,7 +216,7 @@ export function htmlCartaoCodigo(o: { decisaoId: string; agenteId: string; motiv
   const dados = `data-agente="${esc(o.agenteId)}" data-decisao="${esc(o.decisaoId)}"`;
   const erro = o.erro ? `<p class="nvc-erro" role="alert">${esc(o.erro)}</p>` : "";
   return `<form class="cc-cartao cc-molde nvc nvc-codigo" data-form="nv-codigo" ${dados} autocomplete="off" aria-label="${esc(titulo)}">`
-    + `${cabecalho()}<p class="cc-titulo">${esc(titulo)}</p>${erro}`
+    + `${cabecalho(botaoFecharPedido(o.decisaoId))}<p class="cc-titulo">${esc(titulo)}</p>${erro}`
     + `<div class="nvc-codigo-linha"><input class="nvc-codigo-campo" name="codigo" type="text" inputmode="text" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="64" required aria-label="Código" data-privado="1"${o.enviando ? " disabled" : ""}>`
     + `<button type="submit" class="cc-bt cc-uma pri nvc-enviar"${o.enviando ? ' disabled aria-busy="true"' : ""}>${o.enviando ? "Enviando…" : "Enviar"}</button></div>`
     + `<p class="cc-texto">Vai direto para a página. Não fica na conversa nem chega ${esc(aoNome(o.nome))}.</p></form>`;
@@ -221,7 +232,7 @@ export function htmlCartaoAjudaNavegador(o: { decisaoId: string; agenteId: strin
   const dados = `data-agente="${esc(o.agenteId)}" data-decisao="${esc(o.decisaoId)}"`;
   const motivo = motivoDaAjuda(o.motivo);
   return `<div class="cc-cartao cc-molde nvc nvc-ajuda" role="group" aria-label="${esc(titulo)}" ${dados}>`
-    + `${cabecalho()}<p class="cc-titulo">${esc(titulo)}</p>`
+    + `${cabecalho(botaoFecharPedido(o.decisaoId))}<p class="cc-titulo">${esc(titulo)}</p>`
     + `<p class="cc-texto">${motivo ? `${esc(motivo)}. ` : ""}Faça esse passo no navegador e clique em Já resolvi. ${esc(fraseMaiuscula(comArtigo(o.nome)))} não vê o que você digita.</p>`
     + `<div class="cc-botoes"><button type="button" class="cc-bt cc-resto" data-act="nv-resolver" ${dados}>Já resolvi</button><button type="button" class="cc-bt cc-uma pri" data-act="navegador-ver" data-agente="${esc(o.agenteId)}">Abrir o navegador</button></div></div>`;
 }
@@ -231,7 +242,7 @@ export function htmlCartaoPedidoSemVista(p: PedidoNaFala, o: { decisaoId: string
   const titulo = p.tipo === "login" ? `Entre ${noOuNa(nomeDoSite(p.site))} ${nomeDoSite(p.site)}` : `${fraseMaiuscula(comArtigo(o.nome))} precisa de você no navegador`;
   const texto = p.tipo === "login" ? (p.motivo ? frase(semWww(p.motivo)) : "") : motivoDaAjuda(p.motivo);
   return `<div class="cc-cartao cc-molde nvc nvc-espera" role="group" aria-label="${esc(titulo)}" data-agente="${esc(o.agenteId)}" data-decisao="${esc(o.decisaoId)}">`
-    + `${cabecalho()}<p class="cc-titulo">${esc(titulo)}</p>${texto ? `<p class="cc-texto">${esc(texto)}</p>` : ""}`
+    + `${cabecalho(botaoFecharPedido(o.decisaoId))}<p class="cc-titulo">${esc(titulo)}</p>${texto ? `<p class="cc-texto">${esc(texto)}</p>` : ""}`
     + `<div class="cc-botoes"><button type="button" class="cc-bt cc-uma pri" data-act="navegador-ver" data-agente="${esc(o.agenteId)}">Abrir o navegador ${esc(deNome(o.nome))}</button></div></div>`;
 }
 

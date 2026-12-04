@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { criarRotasSuaVez } from "../../../src/adapters/http/rotas/sua-vez.ts";
 import type { Escopo } from "../../../src/shared/types.ts";
 import { dispararRotina, registrarDesfechoRotina } from "../../../src/use-cases/disparar-rotina.ts";
-import { dispensarDecisao, podeDispensar, RECUSA_DA_AJUDA } from "../../../src/use-cases/dispensar-decisao.ts";
+import { dispensarDecisao, PEDIDO_FECHADO_PELA_PESSOA, podeDispensar, RECUSA_DA_AJUDA } from "../../../src/use-cases/dispensar-decisao.ts";
 import { depsMemoria } from "../../helpers/deps-l7.ts";
 import { PESSOA_ANA, TENANT_PADRAO } from "../../helpers/ids.ts";
 
@@ -151,7 +151,7 @@ describe("dispensar a pergunta do computador (NOD-170)", () => {
   });
 
   // Spec D, item 6: "Agora não" no cartão do pedido de ajuda — o bot recebe a recusa numa retomada do turno que pediu.
-  it("'Agora não' no pedido de ajuda aberto retoma o turno com a recusa; outra pergunta dispensada não retoma", async () => {
+  it("'Agora não' no pedido de ajuda aberto retoma o turno com a recusa (não a frase genérica do Fechar)", async () => {
     const d = depsMemoria({ agora: () => AGORA });
     const agente = await d.deps.repos.agentes.criar({ nome: "Vera", dono: "pessoa", forma: "shape-hex", cor: "c-purple", modelo: "claude-haiku-4-5-20251001" });
     const conversa = await d.deps.repos.conversas.criar({ tipo: "propria", agenteId: agente?.id ?? "" });
@@ -163,13 +163,66 @@ describe("dispensar a pergunta do computador (NOD-170)", () => {
     const c1 = { id: "c1", controle: "aguardando_pessoa", ajudaDecisaoId: ajuda?.id };
     Object.assign(d.deps.repos.computadores, { buscarVinculo: async () => c1, daPessoa: async () => null, travar: async () => c1, configurar: vi.fn(async () => undefined), registrar: vi.fn(async () => undefined) });
 
-    await dispensarDecisao(d.deps, { decisaoId: outra?.id ?? "" });
-    expect(d.banco.turnos.filter((t) => t.origem === "retomada")).toHaveLength(0);
-
     const r = await dispensarDecisao(d.deps, { decisaoId: ajuda?.id ?? "" });
     const retomadas = d.banco.turnos.filter((t) => t.origem === "retomada");
     expect(retomadas).toHaveLength(1);
     expect(retomadas[0]).toMatchObject({ retomaTurnoId: turno?.id, entradaTexto: RECUSA_DA_AJUDA });
     expect(r.events.map((e) => e.kind)).toContain("turno_criado");
+    expect(outra?.estado).toBe("pendente");
+  });
+});
+
+/**
+ * XUM-43 (pedido do Marlon, 03/12/2026): o Fechar (×) de um pedido que espera a pessoa avisa o bot. Antes, só a ajuda do
+ * computador retomava; o login, o código e a ajuda do navegador e a pergunta fechavam calados, e o bot seguia esperando
+ * (ou pedia de novo). A frase é fixa e diz para não abrir outro pedido igual.
+ */
+describe("XUM-43: fechar um pedido que espera a pessoa avisa o bot", () => {
+  const LOGIN = "Preciso entrar em itau.com.br no meu navegador para continuar: ver o extrato. A senha vai do cofre direto para a página; ela não passa por mim.";
+  async function montar() {
+    const aposCommit = vi.fn();
+    const d = depsMemoria({ agora: () => AGORA });
+    Object.assign(d.deps, { aposCommit });
+    const agente = await d.deps.repos.agentes.criar({ nome: "Milton", dono: "pessoa", forma: "shape-hex", cor: "c-purple", modelo: "claude-haiku-4-5-20251001" });
+    const conversa = await d.deps.repos.conversas.criar({ tipo: "propria", agenteId: agente?.id ?? "" });
+    const turno = await d.deps.repos.turnos.enfileirar({ executor: "catcher", conversaId: conversa?.id ?? "", agenteId: agente?.id ?? "", origem: "conversa", prazoEm: AGORA + 10_000, profundidade: 0, entradaTexto: "grave o vídeo", entradaConfianca: "confiavel", modelo: "sonnet" });
+    await d.deps.repos.turnos.assentar(turno?.id ?? "", { estado: "concluido" });
+    const criar = async (frase: string) => (await d.deps.repos.decisoes.criar({ tipo: "pergunta", agenteId: agente?.id ?? "", conversaId: conversa?.id ?? "", turnoId: turno?.id ?? null, prazoDecisaoEm: AGORA + DIA, frase }))?.id ?? "";
+    const retomadas = () => d.banco.turnos.filter((t) => t.origem === "retomada");
+    return { d, aposCommit, turno, criar, retomadas };
+  }
+
+  it("o login do navegador fechado retoma o turno com a frase do Fechar e solta a vista do navegador", async () => {
+    const { d, aposCommit, turno, criar, retomadas } = await montar();
+    const id = await criar(LOGIN);
+    const r = await dispensarDecisao(d.deps, { decisaoId: id });
+    expect(r.data.decisao).toMatchObject({ estado: "decidida", desfecho: { tipo: "dispensada" } });
+    expect(retomadas()).toHaveLength(1);
+    expect(retomadas()[0]).toMatchObject({ retomaTurnoId: turno?.id, entradaTexto: PEDIDO_FECHADO_PELA_PESSOA });
+    expect(r.events.map((e) => e.kind)).toContain("turno_criado");
+    expect(aposCommit).toHaveBeenCalledWith({ tipo: "pedidos_dispensados", decisaoIds: [id] });
+  });
+
+  it("a pergunta de pedir_a_pessoa fechada também avisa o bot", async () => {
+    const { d, criar, retomadas } = await montar();
+    await dispensarDecisao(d.deps, { decisaoId: await criar("Qual planilha uso?") });
+    expect(retomadas().map((t) => t.entradaTexto)).toEqual([PEDIDO_FECHADO_PELA_PESSOA]);
+  });
+
+  it("fechado pelo próprio bot no turno (semRetomada) não cria outro turno, mas a vista do navegador solta", async () => {
+    const { d, aposCommit, criar, retomadas } = await montar();
+    const id = await criar(LOGIN);
+    await dispensarDecisao(d.deps, { decisaoId: id, semRetomada: true });
+    expect(retomadas()).toHaveLength(0);
+    expect(aposCommit).toHaveBeenCalledWith({ tipo: "pedidos_dispensados", decisaoIds: [id] });
+  });
+
+  it("a vencida tirada da tela não acorda o bot (o pedido já tinha caído)", async () => {
+    const { d, criar, retomadas } = await montar();
+    const id = await criar(LOGIN);
+    await d.deps.repos.decisoes.vencerPendentes(AGORA + DIA + 1);
+    expect((await d.deps.repos.decisoes.buscar(id))?.estado).toBe("vencida");
+    await dispensarDecisao(d.deps, { decisaoId: id });
+    expect(retomadas()).toHaveLength(0);
   });
 });

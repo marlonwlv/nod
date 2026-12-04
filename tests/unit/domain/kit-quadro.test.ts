@@ -63,3 +63,26 @@ describe("kits do gerir_quadro por contexto", () => {
     for (const texto of ["faça o relatório", "ficou feito?", "mover o arquivo", "a etapa do funil comercial"]) expect(assuntoDeQuadro(texto), texto).toBe(false);
   });
 });
+
+/**
+ * Quadro aceita pedido feito na tarefa (03/12): no app real, o Marlon escreveu "aprovar xum 1,2 e 3" na tela da tarefa e
+ * o Xumbrega só tinha o kit da etapa (sem status nem pela_fala): respondeu "arraste as três para Feito direto no quadro".
+ * Com a fala dela no turno (o servidor confere), o turno da tarefa leva o kit de gestão, como na conversa.
+ */
+describe("kit do turno de tarefa quando a pessoa escreveu nela", () => {
+  const naTarefa = { ...base, modo: "delegacao" as const, trabalho: { titulo: "Aprovar xum 1,2 e 3", origem: "quadro" as const, trabalhoMaeId: null } };
+  it("com a fala dela: gestão (mudar_tarefa com status e pela_fala passa no schema)", () => {
+    const f = gerirQuadro({ ...naTarefa, falaDaPessoaNaTarefa: true });
+    expect(f.schema).toBe(SCHEMA_DO_KIT.gestao);
+    expect(errosDoSchema(f.schema, { acoes: [{ tipo: "mudar_tarefa", tarefa: "XUM-1", status: "feito", pela_fala: true }] })).toEqual([]);
+  });
+  it("sem a fala dela (a etapa que o quadro abriu): o kit da etapa, como antes", () => {
+    const f = gerirQuadro(naTarefa);
+    expect(tipos(f.schema)).toEqual(TIPOS_DA_TAREFA);
+    expect(errosDoSchema(f.schema, { acoes: [{ tipo: "mudar_tarefa", tarefa: "XUM-1", status: "feito" }] })).not.toEqual([]);
+  });
+  it("a flag fora da delegação ou de outra pessoa não abre o kit da etapa", () => {
+    const deOutra = { ...naTarefa, turno: { ...turno, sobProcuracaoDe: "outra-pessoa" } };
+    expect(tipos(gerirQuadro({ ...deOutra, falaDaPessoaNaTarefa: true }).schema)).toEqual(TIPOS_DA_TAREFA);
+  });
+});

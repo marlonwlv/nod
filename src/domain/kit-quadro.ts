@@ -42,9 +42,14 @@ export function assuntoDeQuadro(texto: string | null | undefined): boolean {
   return CODIGO_DE_TAREFA.test(texto) || PALAVRAS_DO_QUADRO.test(semAcento(texto));
 }
 
-/** O kit do turno: a tarefa do quadro manda; senão, o assunto da fala. */
-export function kitDoQuadro(p: { trabalho?: { origem: OrigemTrabalho } | null; texto?: string | null }): KitQuadro {
-  if (p.trabalho?.origem === "quadro") return "tarefa";
+/**
+ * O kit do turno: a tarefa do quadro manda; senão, o assunto da fala. 2026-12-03 (quadro aceita pedido feito na tarefa):
+ * quando a própria pessoa escreveu na tela da tarefa do quadro (`falaDaPessoa`, conferida pelo servidor), o turno é o
+ * pedido dela e leva o kit de gestão, como na conversa: com o da etapa, o bot nem conseguia mudar o status nem usar
+ * `pela_fala` ("aprovar xum 1,2 e 3" virava "arraste as três para Feito direto no quadro").
+ */
+export function kitDoQuadro(p: { trabalho?: { origem: OrigemTrabalho } | null; texto?: string | null; falaDaPessoa?: boolean }): KitQuadro {
+  if (p.trabalho?.origem === "quadro") return p.falaDaPessoa ? "gestao" : "tarefa";
   return assuntoDeQuadro(p.texto) ? "gestao" : "leve";
 }
 

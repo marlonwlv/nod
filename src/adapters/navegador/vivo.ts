@@ -78,6 +78,8 @@ export type FonteDoVivo = { stream: StreamDoNavegador; relay(comando: Readonly<R
 export const INTERVALO_QUADRO_MS = 100;
 /** definido em 2026-11-20: espectadores por bot e pessoa (abas, reconexões); o mais antigo sai, como na tela do computador. */
 export const POR_BOT = 2;
+/** XUM-15 (definido em 2026-12-02): o print adiantado vale por este tempo (a troca de aba no Mac leva duas idas à fila). */
+export const ADIANTADO_MS = 20_000;
 /** definido em 2026-11-20: o socket da web com mais que isto na fila não recebe o próximo quadro (pula; vem o mais novo). */
 export const FILA_MAX_BYTES = 1024 * 1024;
 /** definido em 2026-11-20: a vista de resposta a uma entrada recusada sai no máximo uma vez por segundo por espectador. */
@@ -97,6 +99,11 @@ type Bot = {
   seq: number;
   /** A última vista tinha segredo na página (os quadros de então foram descartados). */
   segredo: boolean;
+  /** XUM-15: um print da aba de agora está a caminho; outro pedido nesse meio só refaz se este for descartado. */
+  printando: boolean;
+  printDeNovo: boolean;
+  /** XUM-15: a aba cujo print já chegou à web depois do último renovar (a fonte que abre depois não tira outro). */
+  printDaAba: string | null;
 };
 
 const inteiro = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
@@ -122,9 +129,12 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
   const relay = o.relay ?? relayPadrao;
   const intervalo = o.intervaloQuadroMs ?? INTERVALO_QUADRO_MS;
   const bots = new Map<string, Bot>();
+  /** XUM-15: o print tirado antes do pedido (junto com a troca de aba no Mac), à espera do `renovar` ou de quem chega. */
+  const adiantados = new Map<string, { promessa: Promise<{ q: { jpeg: string; w: number; h: number }; aba: string } | null>; em: number }>();
   const chave = (escopo: Escopo, agenteId: string) => `${escopo.tenantId}:${escopo.pessoaId}:${agenteId}`;
 
   const enviar = (e: Espectador, msg: QuadroAoVivoNavegador) => { if (e.aberto) e.canal.enviarJson(msg); };
+  const abaAtiva = (bot: Bot): string => o.portao.vistaDe(bot.escopo, bot.agenteId).abas.find((a) => a.ativa)?.id ?? "";
 
   function encerrar(e: Espectador, codigo: number, motivo: MotivoFimNavegador): void {
     if (!e.aberto) return;
@@ -172,7 +182,9 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     if (!m) return;
     if (m.type === "frame") {
       const q = lerQuadroDoStream(m);
-      if (q) quadro(bot, q);
+      // deviceWidth/Height são o screen do Chrome, não o viewport emulado (800×1000 chega como
+      // 1280×720 no 0.43.0, medido em 2026-12-02). As coordenadas da entrada seguem a página.
+      if (q) quadro(bot, { jpeg: q.jpeg, ...o.portao.vistaDe(bot.escopo, bot.agenteId).viewport });
     } else if (m.type === "tabs") {
       const abas = lerAbasDoStream(m);
       if (abas) o.portao.doStream(bot.escopo, bot.agenteId, { abas });
@@ -207,9 +219,10 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       f.stream.aoFechar(() => {
         if (bot.fonte !== f) return;
         bot.fonte = null;
+        bot.printDaAba = null;
         if (temChromeVivo(o.portao.vistaDe(bot.escopo, bot.agenteId).estado)) agendarReabrir(bot);
       });
-      if (o.portao.vistaDe(bot.escopo, bot.agenteId).lugar.tipo !== "nod") void quadroDoPrint(bot);
+      if (o.portao.vistaDe(bot.escopo, bot.agenteId).lugar.tipo !== "nod" && bot.printDaAba !== abaAtiva(bot)) void quadroDoPrint(bot);
     } catch (e) {
       log("aviso", "navegador_vivo_stream_falhou", { agente_id: bot.agenteId, erro: e instanceof Error ? e.name : "desconhecido" });
       agendarReabrir(bot);
@@ -221,19 +234,45 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
   /**
    * NOD-507 (revisão): na máquina da pessoa, o app até a rc.16 liga o stream local antes de abrir o WebSocket com o servidor
    * e perde o quadro que o agent-browser manda ao conectar; numa página parada (o QR do WhatsApp) não vem outro, e a web,
-   * que soltou o quadro velho (painel aberto de novo, aba trocada, pedido aberto), ficava sem imagem. A cada fonte aberta,
-   * o print da aba de agora (a operação `print`, que o app já atende) vira o quadro, só se nenhum quadro do stream chegou
+   * que soltou o quadro velho (painel aberto de novo, aba trocada, pedido aberto), ficava sem imagem. A cada fonte aberta
+   * (e, desde a XUM-15, já no renovar e em quem chega, junto com o `assistir`), o print da aba de agora (a operação `print`, que o app já atende) vira o quadro, só se nenhum quadro do stream chegou
    * nesse meio e a aba ativa não mudou (um quadro mais novo ou de outra aba não é coberto por ele).
    */
   async function quadroDoPrint(bot: Bot): Promise<void> {
     if (!o.portao.quadroAgora) return;
-    const seq = bot.seq;
-    const ativa = () => o.portao.vistaDe(bot.escopo, bot.agenteId).abas.find((a) => a.ativa)?.id ?? "";
-    const aba = ativa();
-    const q = await o.portao.quadroAgora(bot.escopo, bot.agenteId).catch(() => null);
-    if (!q || q.jpeg.length > QUADRO_MAX || bot.seq !== seq || ativa() !== aba) return;
-    if (!bot.espectadores.length || bots.get(chave(bot.escopo, bot.agenteId)) !== bot) return;
-    quadro(bot, q);
+    // XUM-15: um print por vez por bot (no Mac cada um é uma ida à fila do app); o pedido que chega nesse meio só refaz se
+    // o que está a caminho for descartado (a aba mudou, veio um quadro do stream não conta: esse já é mais novo).
+    if (bot.printando) { bot.printDeNovo = true; return; }
+    bot.printando = true;
+    bot.printDeNovo = false;
+    let entregue = false;
+    try {
+      const seq = bot.seq;
+      const aba = abaAtiva(bot);
+      const q = await printAdiantado(bot, aba) ?? await o.portao.quadroAgora(bot.escopo, bot.agenteId).catch(() => null);
+      if (!q || q.jpeg.length > QUADRO_MAX || abaAtiva(bot) !== aba) return;
+      if (bot.seq !== seq) { entregue = true; return; }
+      if (!bot.espectadores.length || bots.get(chave(bot.escopo, bot.agenteId)) !== bot) return;
+      quadro(bot, q);
+      bot.printDaAba = aba;
+      entregue = true;
+    } finally {
+      const refazer = bot.printDeNovo && !entregue && bot.espectadores.length > 0;
+      bot.printando = false;
+      bot.printDeNovo = false;
+      if (refazer) void quadroDoPrint(bot);
+    }
+  }
+
+  /** XUM-15: o print adiantado desta aba, se ainda vale (ADIANTADO_MS); sai do mapa ao ser usado. null = tirar outro. */
+  async function printAdiantado(bot: Bot, aba: string): Promise<{ jpeg: string; w: number; h: number } | null> {
+    const k = chave(bot.escopo, bot.agenteId);
+    const a = adiantados.get(k);
+    if (!a) return null;
+    adiantados.delete(k);
+    if (agora() - a.em > ADIANTADO_MS) return null;
+    const r = await a.promessa;
+    return r && r.aba === aba ? r.q : null;
   }
 
   /** Uma entrada da pessoa: conferida, só com ela no controle, na ordem em que chegou. */
@@ -283,7 +322,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       o.portao.conferirDona(escopo, agenteId).then(() => {
         if (!e.aberto) return;
         const k = chave(escopo, agenteId);
-        const b = bots.get(k) ?? { escopo, agenteId, espectadores: [], fonte: null, lugarDaFonte: "", conectando: false, reabrir: null, seq: 0, segredo: o.portao.vistaDe(escopo, agenteId).segredoNaPagina };
+        const b = bots.get(k) ?? { escopo, agenteId, espectadores: [], fonte: null, lugarDaFonte: "", conectando: false, reabrir: null, seq: 0, segredo: o.portao.vistaDe(escopo, agenteId).segredoNaPagina, printando: false, printDeNovo: false, printDaAba: null };
         bots.set(k, b);
         bot = b;
         for (const velho of b.espectadores.slice(0, Math.max(0, b.espectadores.length - POR_BOT + 1))) {
@@ -293,6 +332,9 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
         b.espectadores.push(e);
         enviar(e, { t: "vista", vista: o.portao.vistaDe(escopo, agenteId) });
         for (const t of recebidas.splice(0)) entrada(b, e, t);
+        // XUM-15: quem chega com o stream já aberto não recebe quadro numa página parada (o QR); no Mac, o print sai junto
+        // com o `assistir`, sem esperar o WebSocket da máquina (o app atende os dois em paralelo).
+        if (b.fonte || o.portao.vistaDe(escopo, agenteId).lugar.tipo !== "nod") void quadroDoPrint(b);
         void garantirStream(b);
       }, () => encerrar(e, FECHAMENTOS_NAVEGADOR_VIVO.recusado, "nao_permitido"));
     },
@@ -318,8 +360,23 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     renovar(escopo: Escopo, agenteId: string): void {
       const bot = bots.get(chave(escopo, agenteId));
       if (!bot?.espectadores.length) return;
+      bot.printDaAba = null;
+      // XUM-15: no Mac, o print vai à fila antes do `assistir` novo: a imagem chega numa ida ao app, não depois de o
+      // WebSocket da máquina abrir (que era quando o print saía). No nod o stream local manda o quadro ao conectar.
+      if (o.portao.vistaDe(escopo, agenteId).lugar.tipo !== "nod") void quadroDoPrint(bot);
       fecharStream(bot);
       void garantirStream(bot);
+    },
+    /**
+     * XUM-15: o print da aba de agora, já, antes do pedido de ajuda ou de login (no Mac, ele anda na fila junto com a troca
+     * de aba). Fica guardado e vira o quadro no `renovar` que vem com o pedido na vista, ou para quem abre a vista, só se a
+     * aba ativa ainda for a mesma. No nod, nada: o stream local manda o quadro ao conectar.
+     */
+    adiantar(escopo: Escopo, agenteId: string): void {
+      if (!o.portao.quadroAgora || o.portao.vistaDe(escopo, agenteId).lugar.tipo === "nod") return;
+      const aba = o.portao.vistaDe(escopo, agenteId).abas.find((a) => a.ativa)?.id ?? "";
+      const promessa = o.portao.quadroAgora(escopo, agenteId).then((q) => (q ? { q, aba } : null), () => null);
+      adiantados.set(chave(escopo, agenteId), { promessa, em: agora() });
     },
     /** O servidor vai desligar: cada espectador recebe o `fim` e o stream fecha. */
     fechar(): void {
@@ -329,6 +386,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
         bot.espectadores = [];
       }
       bots.clear();
+      adiantados.clear();
     },
     /** Só testes. */
     abertos: () => [...bots.values()].map((b) => ({ agenteId: b.agenteId, espectadores: b.espectadores.length, stream: b.fonte !== null })),

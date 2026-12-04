@@ -4441,6 +4441,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       registrarHistorico: soNoPostgres,
       // ADA-15 (revisão do PR #696): o histórico é do Postgres (tests/integration/quadro-aprovacao-pela-fala.test.ts).
       falasUsadas: async () => [],
+      criadasPeloBotDesde: async () => [],
       historico: async () => [],
       buscarVarios: async () => [],
       apagarCodigosEHistorico: soNoPostgres,

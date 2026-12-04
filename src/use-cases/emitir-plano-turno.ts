@@ -95,6 +95,8 @@ export type EntradaEmitirPlano = {
   contas?: boolean;
   /** ADA-245: NOD_ONBOARDING_TEXTO=1 põe remover_computador no catálogo (desligada, ele não aparece). */
   onboardingTexto?: boolean;
+  /** ADA-252: NOD_WORKSPACES=1 (o serviço do workspace do time) põe gerir_workspace no catálogo da conversa e da criação. */
+  workspaces?: boolean;
   /**
    * XUM-11 (catálogo de apps sob demanda): o teto de diretas por app (NOD_APPS_DIRETAS_TETO); null ou ausente = o catálogo
    * inteiro (NOD_APPS_SOB_DEMANDA=0). O compositor liga por padrão.
@@ -389,6 +391,10 @@ export const emitirPlanoTurno: CasoDeUso<EntradaEmitirPlano, PlanoTurno> = async
   const memoriaLonga = experimentos.memoriaLonga && modo !== "ligacao";
   // ADR-112: a chave "Modo WhatsApp" (0089) — só o prompt de texto; a ligação tem o próprio prompt, que não muda.
   const whatsapp = experimentos.whatsapp && modo !== "ligacao";
+  // 2026-12-03 (quadro aceita pedido feito na tarefa): o turno da tarefa roda no modo delegação (a procuração da dona);
+  // quando a fala dela na tela da tarefa (ou a resposta dela à pergunta) o abriu, o prompt diz que é pedido dela.
+  const falaDaPessoaNaTarefa = modo === "delegacao" && (turno.sobProcuracaoDe == null || turno.sobProcuracaoDe === deps.escopo.pessoaId)
+    && conversa?.tipo === "propria" && (await deps.repos.mensagens.falasDaPessoaNoTurno(turno.id, turno.conversaId)).length > 0;
   // ADR-113 (Parte 3b): a fala da pessoa que respondeu a outra leva "(respondendo a: «trecho»)" também no histórico.
   const cortes = cortarFalas(janela.map(textoParaOBot), memoriaLonga);
   const comAnexo = (m: (typeof janela)[number], i: number) => {
@@ -545,6 +551,7 @@ export const emitirPlanoTurno: CasoDeUso<EntradaEmitirPlano, PlanoTurno> = async
     // experimento e a flag da DONA), mesmo com o experimento dela desligado; o próprio quadro segue o dela.
     ...(experimentos.quadro || (await participaDeQuadroAberto(deps)) ? { quadro: true } : {}),
     ...(whatsapp ? { whatsapp: true } : {}),
+    ...(falaDaPessoaNaTarefa ? { falaDaPessoaNaTarefa: true } : {}),
     // ADA-13: o gerir_canvas só vai ao bot com o app Canvas e o acesso (o nível confere de novo no caso de uso).
     ...((await deps.repos.canvas.nivelDe(agente.id)) ? { canvas: true } : {}),
     ...(deps.services.revisor?.config.ligado ? { revisor: true } : {}),
@@ -568,6 +575,7 @@ export const emitirPlanoTurno: CasoDeUso<EntradaEmitirPlano, PlanoTurno> = async
     semCriarBots: input.semCriarBots === true,
     contas: input.contas === true,
     onboardingTexto: input.onboardingTexto === true,
+    workspaces: input.workspaces === true,
     pastasAutorizadas: pastas !== null,
     // ADR-052: o kit do terminal é do Claude Code real (o driver do Codex não tem hook do nod).
     // ADR-072: a ligação não tem terminal (fala com a pessoa ao vivo; trabalho pesado vai por iniciar_tarefa).

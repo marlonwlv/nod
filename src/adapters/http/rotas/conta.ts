@@ -81,7 +81,7 @@ function agrupar(ip: string): string {
   return `${cheio.slice(0, 4).map((h) => (h || "0").replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
-function origemAceita(req: IncomingMessage): boolean {
+export function origemAceita(req: IncomingMessage): boolean {
   const origem = req.headers.origin;
   if (origem === undefined) return true;
   try {
@@ -91,13 +91,14 @@ function origemAceita(req: IncomingMessage): boolean {
   }
 }
 
-export function rotasConta(d: DepsRotasConta): Rota[] {
+/**
+ * Quem pede. O cookie de antes da 0109 (sem sid) que o servidor ainda aceita vira uma sessão registrada aqui, no
+ * primeiro pedido à conta: sem isso, quem já estava logado ao ligar NOD_CONTAS não veria a conta nem o "sair".
+ * ADA-252: as rotas do workspace (rotas/workspaces-time.ts) leem a sessão do mesmo jeito.
+ */
+export function quemDaSessao(d: Pick<DepsRotasConta, "guarda" | "segredo" | "seguro">): (ctx: CtxPublico) => Promise<Quem> {
   const cookie = (s: SessaoNova) => cabecalhoCookieSessao(s.escopo, d.segredo, d.seguro, PERMANENCIA_SESSAO_S, s.sid);
-  /**
-   * Quem pede. O cookie de antes da 0109 (sem sid) que o servidor ainda aceita vira uma sessão registrada aqui, no
-   * primeiro pedido à conta: sem isso, quem já estava logado ao ligar NOD_CONTAS não veria a conta nem o "sair".
-   */
-  const quem = async (ctx: CtxPublico): Promise<Quem> => {
+  return async (ctx) => {
     const req = ctx.req;
     const aparelho = rotuloDoAparelho(req.headers["user-agent"]);
     const h = req.headers["x-nod-app-desafio"];
@@ -113,6 +114,11 @@ export function rotasConta(d: DepsRotasConta): Rota[] {
     const revogada = !viva && lido?.sid ? { escopo: lido.escopo, sid: lido.sid } : null;
     return { escopo: viva?.escopo ?? null, sid: viva?.sid ?? null, ip: ipDe(req), aparelho, desafioApp, revogada };
   };
+}
+
+export function rotasConta(d: DepsRotasConta): Rota[] {
+  const cookie = (s: SessaoNova) => cabecalhoCookieSessao(s.escopo, d.segredo, d.seguro, PERMANENCIA_SESSAO_S, s.sid);
+  const quem = quemDaSessao(d);
 
   const rota = (metodo: Metodo, caminho: string, fn: (ctx: CtxPublico, q: Quem, corpo: Record<string, unknown>) => Promise<void>): Rota => ({
     metodo,
@@ -162,7 +168,10 @@ export function rotasConta(d: DepsRotasConta): Rota[] {
     rota("GET", "/sessoes", async (ctx, q) => ctx.json(200, await d.servico.sessoes(q))),
     rota("POST", "/sair-das-outras", async (ctx, q) => {
       if (!q.escopo || !q.sid) throw new ErroDeDominio("nao_permitido", { cause: "sem sessão" });
-      ctx.json(200, { encerradas: await d.guarda.revogarOutras(q.escopo, q.sid) });
+      // ADA-252: as sessões da conta em todos os workspaces dela (o serviço), e a guarda esquece o cache de cada pessoa.
+      const r = await d.servico.sairDasOutras(q);
+      for (const e of r.escopos) d.guarda.esquecer?.(e);
+      ctx.json(200, { encerradas: r.encerradas });
     }),
     rota("POST", "/parear", async (ctx, q) => ctx.json(200, await d.servico.gerarPareamento(q))),
     rota("GET", "/parear", async (ctx, q) => ctx.json(200, { pareamento: await d.servico.pareamentoAberto(q) })),

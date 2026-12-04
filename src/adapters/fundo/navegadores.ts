@@ -80,6 +80,11 @@ export type OpcoesNavegadores = {
   /** NOD_NAVEGADORES_MAX: Chromes vivos ao mesmo tempo no servidor (ADR-190, decisão 8; padrão 4). */
   max?: number;
   agora?: () => number;
+  /**
+   * Bug do "Entrar eu mesmo" (02/12): de quanto em quanto tempo o nod cutuca o Chrome de quem espera a pessoa (pedido aberto
+   * ou ela no controle), para o daemon do agent-browser não fechá-lo por ociosidade (padrão MANTER_VIVO_MS, 4 min).
+   */
+  manterVivoMs?: number;
   /** D2 C e D8: quanto o anel fica no alvo antes do clique (padrão MS_MIRAR_ANTES, 300 ms; os testes passam 0). */
   msMirar?: number;
   /** Quanto o nod espera antes de conferir de novo um CAPTCHA visto (o do Cloudflare às vezes passa sozinho; padrão MS_DESAFIO_CONFERIR, os testes passam 0). */
@@ -93,6 +98,11 @@ export type OpcoesNavegadores = {
    * da página atual ao conectar). Ninguém assistindo: nada.
    */
   renovarVista?(escopo: Escopo, agenteId: string): void;
+  /**
+   * XUM-15: o print da aba de agora sai já, antes de trazer a aba e abrir o pedido (no Mac, as duas idas à fila andam
+   * juntas); a vista ao vivo o mostra quando o pedido chega. Ausente: nada.
+   */
+  adiantarImagem?(escopo: Escopo, agenteId: string): void;
   /** O executor vivo (o da retomada do turno e da mensagem "Ensinei: …"); ausente = catcher. */
   executor?: () => Executor;
   /** Costura de teste: fecha o pedido aberto com a frase e retoma o turno (padrão: fecharComResposta + retomarComResposta). */
@@ -141,6 +151,10 @@ type Estado = {
   desvioAvisado: string | null;
   /** L: o host da aba quando o cartão de login foi montado (o preenchimento confere que a página não mudou de site). */
   loginHost: string | null;
+  /** Bug do "Entrar eu mesmo" (02/12): a página do login quando o cartão foi montado; a aba perdida (about:blank) volta a ela. */
+  loginUrl: string | null;
+  /** A última vez que o nod cutucou o Chrome de quem espera a pessoa (`manterVivos`). */
+  cutucadoEm: number;
   /** 2026-11-23: o último site (fora do login do Google) em que o bot esteve: o do "Entrar com o Google" que o Google recusou. */
   siteAntesDoGoogle: string | null;
   /** L2: o preenchimento em segundo plano (o Mac pede o Touch ID ou o Keychain). */
@@ -190,6 +204,16 @@ type Saida = { conteudo: Record<string, unknown>; imagem?: string; isError?: boo
 type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador };
 
 const MAX_PADRAO = 4;
+
+/**
+ * Bug do "Entrar eu mesmo" (02/12, relato do Marlon com o Chico na Orgo): o daemon do agent-browser fecha o Chrome do bot
+ * depois de AGENT_BROWSER_IDLE_TIMEOUT_MS (10 min) sem comando. Medido em 2026-12-02 (agent-browser 0.43.0, Chromium 1243):
+ * comandos e a entrada da pessoa pelo stream contam; a vista aberta sem mexer não conta (o Chrome caiu no prazo com o stream
+ * conectado). Enquanto o bot espera a pessoa (o cartão de login, um pedido de ajuda, ela no controle), nenhum comando chega:
+ * o Chrome caía com a página do login, e o "Entrar eu mesmo" mostrava um Chrome novo em about:blank. Um `url` a cada 4 min
+ * (o varredor passa a cada minuto) o mantém vivo, no servidor e na máquina da pessoa (a operação já existe no app).
+ */
+const MANTER_VIVO_MS = 4 * 60_000;
 /** definido em 2026-11-20 (T): o Desfazer da gravação descartada vale 10 s. */
 export const DESFAZER_DESCARTE_MS = 10_000;
 /** definido em 2026-11-20 (D0): reabrir mais que isto de abas ao retomar pesa mais do que ajuda. */
@@ -413,6 +437,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   const msDesafio = o.msDesafio ?? MS_DESAFIO_CONFERIR;
   const msCarregar = o.msCarregar ?? 1_000;
   const max = Math.max(1, o.max ?? MAX_PADRAO);
+  const manterVivoMs = Math.max(1, o.manterVivoMs ?? MANTER_VIVO_MS);
   const aprovar = o.pedirAprovacao ?? pedirAprovacaoComputador;
   const perguntar = o.pedirAPessoa ?? pedirAPessoa;
   /** Login e código se respondem pelos botões (nunca com texto no chat: a senha e o código não passam por lá). */
@@ -449,7 +474,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     }
     const novo: Estado = {
       escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, refs: null, url: "", urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
-      abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null,
+      abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, loginUrl: null, cutucadoEm: agora(), siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null,
       tamanho: { pedido: null, aplicado: null, mudando: false }, refsPorTamanho: false, turnoId: null, ultimoPasso: null, desafioEm: null, assumidoEm: null, entradaPessoaEm: null, turnoEsperando: null,
       vista: { agenteId, estado: "desligado", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: agora(), erro: null, viewport: { w: 1280, h: 720 } },
     };
@@ -572,6 +597,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   async function pausarOciosos(): Promise<number> {
     await devolverParados();
     await marcarTerminados();
+    await manterVivos();
     let pausados = 0;
     for (const est of estados.values()) {
       if (!est.vivo || !deveriaPausar(est.vista, agora())) continue;
@@ -579,6 +605,51 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       pausados++;
     }
     return pausados;
+  }
+
+  /** Quem espera a pessoa (pedido aberto, ou ela no controle): é aí que nenhum comando do bot chega ao Chrome. */
+  const esperaAPessoa = (est: Estado): boolean => est.vista.pedido !== null || est.vista.controle === "pessoa" || est.vista.controle === "precisa_de_voce";
+
+  /**
+   * MANTER_VIVO_MS: cutuca o Chrome de quem espera a pessoa, para o daemon não fechá-lo por ociosidade. Com o cartão de login
+   * aberto, a cutucada é a lista das abas, e a aba perdida volta à página do login (`garantirPaginaDoLogin`). Em paralelo:
+   * a máquina da pessoa que demora a responder não segura as outras.
+   */
+  async function manterVivos(): Promise<void> {
+    const t = agora();
+    const cutucar = [...estados.values()].filter((est) => est.vivo && temChromeVivo(est.vista.estado) && esperaAPessoa(est) && !est.loginEmCurso && t - est.cutucadoEm >= manterVivoMs);
+    await Promise.all(cutucar.map(async (est) => {
+      est.cutucadoEm = t;
+      const motor = motorDe(est);
+      if (!motor) return;
+      try {
+        if (est.vista.pedido?.tipo === "login") await garantirPaginaDoLogin(est, motor);
+        else await motor.url(sessao(est.vista.agenteId));
+      } catch (e) {
+        log("aviso", "navegador_manter_vivo_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" });
+      }
+    }));
+  }
+
+  /**
+   * Bug do "Entrar eu mesmo" (02/12): a aba ativa tem de ser uma página de verdade. O Chrome que o daemon fechou e o
+   * agent-browser abriu de novo nasce em about:blank (ou o stream fica preso numa aba em branco): a aba do site do login
+   * volta para frente, ou a página do cartão abre de novo. Uma página http(s) qualquer fica (a pessoa pode estar no SSO).
+   */
+  async function garantirPaginaDoLogin(est: Estado, motor: MotorNavegador): Promise<void> {
+    const s = sessao(est.vista.agenteId);
+    const abas = await motor.abas(s);
+    const ativa = abas.find((a) => a.ativa);
+    if (ativa && /^https?:/iu.test(ativa.url)) { aplicarAbas(est, abas); return; }
+    const host = est.loginHost;
+    const doSite = host ? abas.find((a) => /^https?:/iu.test(a.url) && itemCasaComHost(a.url, host)) : undefined;
+    if (doSite) await motor.abaTrocar(s, doSite.id);
+    else if (est.loginUrl) await motor.abrir(s, est.loginUrl);
+    else { aplicarAbas(est, abas); return; }
+    log("info", "navegador_login_reaberto", { agente_id: est.vista.agenteId, como: doSite ? "aba" : "url" });
+    est.refs = null; est.refsPorTamanho = false;
+    await atualizarAbasDe(est, motor);
+    renovarVista(est);
   }
 
   /** Fecha o Chrome do bot: as abas ficam guardadas e o perfil guarda os logins (D0). */
@@ -722,6 +793,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   function renovarVista(est: Estado): void {
     try { o.renovarVista?.(est.escopo, est.vista.agenteId); } catch (e) { log("aviso", "navegador_renovar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }); }
   }
+  /** XUM-15: o print adiantado (antes de trazer a aba e do pedido); falhar não muda nada. */
+  function adiantarImagem(est: Estado): void {
+    try { o.adiantarImagem?.(est.escopo, est.vista.agenteId); } catch (e) { log("aviso", "navegador_adiantar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }); }
+  }
 
   /**
    * As abas de agora (do motor ou do stream ao vivo): a URL ativa mudou, as referências e o segredo na página caem (L3) e,
@@ -844,6 +919,16 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     return { opcoes: ordenarOpcoes([...doMac, ...doNod]).slice(0, OPCOES_MAX), podeTrazerDoChrome: macLigado !== null };
   }
 
+  function dispensarVista(est: Estado): void {
+    est.assumidoEm = null;
+    est.entradaPessoaEm = null;
+    est.turnoEsperando = null;
+    est.loginHost = null;
+    est.loginEmCurso = null;
+    limparCaptura(est);
+    mudar(est, { controle: "bot", pedido: null, devolveEm: null, atividadeEm: agora() });
+  }
+
   /** O pedido aberto com esta decisão (e ainda aberto no banco), de um dos tipos, ou o erro de estado para a rota. */
   async function pedidoAberto<T extends PedidoDaVistaNavegador["tipo"]>(escopo: Escopo, est: Estado, decisaoId: string, tipos: readonly T[]): Promise<Extract<PedidoDaVistaNavegador, { tipo: T }>> {
     const p = est.vista.pedido;
@@ -852,12 +937,14 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const decisao = await d.repos.decisoes.buscar(decisaoId);
       return decisao !== null && (decisao.estado === "pendente" || decisao.estado === "reaberta");
     });
-    if (!aberta) { mudar(est, { pedido: null, controle: est.vista.controle === "precisa_de_voce" || est.vista.controle === "pessoa" ? "bot" : est.vista.controle }); throw new ErroDeDominio("estado_invalido", { cause: "sem_pedido" }); }
+    if (!aberta) { if (est.vista.pedido?.decisaoId === decisaoId) dispensarVista(est); throw new ErroDeDominio("estado_invalido", { cause: "sem_pedido" }); }
+    if (est.vista.pedido?.decisaoId !== decisaoId) throw new ErroDeDominio("estado_invalido", { cause: "sem_pedido" });
     return p as Extract<PedidoDaVistaNavegador, { tipo: T }>;
   }
 
   /** O pedido fecha com a frase e o bot retoma; a vista volta ao bot. */
   async function fecharPedido(est: Estado, decisaoId: string, texto: string): Promise<void> {
+    await pedidoAberto(est.escopo, est, decisaoId, ["login", "ajuda"]);
     mudar(est, { controle: "bot", pedido: null, atividadeEm: agora() });
     est.loginHost = null;
     await (o.retomarPedido ?? retomarDoPedido)(est.escopo, decisaoId, texto);
@@ -890,7 +977,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   function erroNoLogin(est: Estado, decisaoId: string, causa: string, frase?: string): void {
     const p = est.vista.pedido;
     if (p?.tipo !== "login" || p.decisaoId !== decisaoId) return;
-    mudar(est, { pedido: { ...p, etapa: "escolher", erro: frase ?? (causa === "indisponivel" ? textos(est.escopo).aparelhoDesligado : ERRO_LOGIN[causa] ?? ERRO_LOGIN.acao_falhou!) } });
+    mudar(est, { pedido: { ...p, etapa: "escolher", erro: frase ?? (causa === "indisponivel" ? textos(est.escopo).aparelhoDesligado : ERRO_LOGIN[causa] ?? ERRO_LOGIN.acao_falhou!), ...(causa === "sem_cookies" ? { chromeSemSessao: true } : {}) } });
   }
 
   /** Depois de preencher: a trava do segredo (L3) e o pedido fechado com a frase para o bot (sem valor nenhum). */
@@ -1270,6 +1357,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if (!botPodeAgir(c.est.vista.controle)) return;
     c.est.desafioEm = url || null;
     const host = hostDe(url) || "o site";
+    adiantarImagem(c.est);
     await focarAbaAtiva(c.est, c.motor);
     // NOD-507 (revisão): a aba veio do Mac (uma ida e volta); a pessoa pode ter parado o bot ou assumido no meio.
     const p = await o.dentro(c.escopo, async (d) => (botPodeAgir(c.est.vista.controle) && await turnoPermitido(d, c.plano.turnoId, c.plano.agenteId)
@@ -1287,6 +1375,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     // https://…/login". Com esquema ou caminho, o cartão e a fala ficam com o domínio; um nome solto ("Itaú") fica.
     site = /[:/]/.test(site) ? hostDoSite(site) || site : site;
     const motor = motorDe(est);
+    if (motor && est.vivo) adiantarImagem(est);
     // NOD-507: o painel que abre com o pedido mostra a aba em que o bot está, com quadro novo (renovarVista no fim).
     const [{ opcoes, podeTrazerDoChrome }] = await Promise.all([montarOpcoes(escopo, plano.agenteId, host), motor ? focarAbaAtiva(est, motor) : undefined]);
     const r = await o.dentro(escopo, async (d): Promise<ResultadoChamada> => {
@@ -1296,6 +1385,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const p = await perguntarSemTexto(d, { turnoId: plano.turnoId, agenteId: plano.agenteId, conversaId: plano.conversaId, tipo: "pergunta", texto });
       if (p.events?.length) await d.repos.events.gravarComOutbox(p.events);
       est.loginHost = host || null;
+      est.loginUrl = daAba ? est.url : host ? `https://${host}/` : null;
+      est.cutucadoEm = agora();
       // definido em 2026-11-20 (teste do dono): o pedido de login já entrega o navegador à pessoa. O cartão segue com o
       // cofre, o 1Password e o Bitwarden; se ela digitar na página, a captura (L5) já está ligada para o "Guardar no cofre?".
       if (host) comecarCaptura(est, host); else limparCaptura(est);
@@ -1330,6 +1421,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    * e volta pela fila) e, com o pedido já na vista, pede o quadro novo.
    */
   async function pedirAjudaNaAba(escopo: Escopo, plano: PlanoTurno, nome: string, a: { est: Estado; motor: MotorNavegador; motivo: string; codigo: boolean }): Promise<ResultadoChamada> {
+    adiantarImagem(a.est);
     await focarAbaAtiva(a.est, a.motor);
     const r = await o.dentro(escopo, async (d): Promise<ResultadoChamada> => {
       const mudou = await conferirDeNovo(d, plano, a.est, nome);
@@ -1566,10 +1658,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         est.entradaPessoaEm = null;
         est.turnoEsperando = null;
         limparCaptura(est);
-        // O pedido só se dispensa com o turno que pediu já acabado (seguir-conversando.ts): a vista vai a "terminou".
+        // Preserva o encerramento da vista utilizado pela dispensa ao seguir conversando.
         const terminou = est.vivo && est.vista.estado === "ao_vivo" && !est.gravacao;
         if (terminou) est.turnoId = null;
         mudar(est, { controle: "bot", pedido: null, devolveEm: null, atividadeEm: agora(), ...(terminou ? { estado: "terminou" as const, passo: est.ultimoPasso } : {}) });
+        est.loginEmCurso = null;
+        est.loginHost = null;
       }
     },
     /**
@@ -1674,6 +1768,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           });
           if (aberta) { mudar(est, { controle: "precisa_de_voce", atividadeEm: agora() }); return est.vista; }
         }
+        if (pedido && pedido.tipo !== "aprovacao") await pedidoAberto(escopo, est, pedido.decisaoId, ["login", "ajuda", "combinar"]);
         const esperando = soltarDaPessoa(est);
         if (pedido && pedido.tipo !== "aprovacao") await (o.retomarPedido ?? retomarDoPedido)(escopo, pedido.decisaoId, RETOMADA[op]);
         else if (!pedido && esperando) await retomarDevolvido(escopo, esperando, false);
@@ -1803,16 +1898,26 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const pedido = await pedidoAberto(escopo, est, decisaoId, ["login"] as const);
       if (est.loginEmCurso) throw new ErroDeDominio("estado_invalido", { cause: "login_em_curso" });
       if (escolha === "eu_mesmo") {
+        // Bug de 02/12: a pessoa entra na página do login, nunca num Chrome em branco. Antes da captura, que guarda a URL
+        // de quando começou (a oferta de guardar vem quando a página muda depois da senha).
+        const motor = motorDe(est);
+        if (motor && est.vivo) {
+          est.cutucadoEm = agora();
+          await garantirPaginaDoLogin(est, motor).catch((e: unknown) => log("aviso", "navegador_login_reabrir_falhou", { agente_id: agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
+        } else if (est.loginUrl && !est.abasGuardadas.includes(est.loginUrl)) est.abasGuardadas = [est.loginUrl, ...est.abasGuardadas].slice(0, ABAS_GUARDADAS_MAX);
         comecarCaptura(est, est.loginHost ?? hostDoSite(pedido.site));
         mudar(est, { controle: "pessoa", pedido: { ...pedido, etapa: "eu_mesmo", erro: null }, atividadeEm: agora() });
         return { vista: est.vista, aviso: null };
       }
       const { motor, url } = await motorAberto(est);
+      const conferir = async () => { await pedidoAberto(escopo, est, decisaoId, ["login"]); };
+      await conferir();
       const host = hostDe(url);
       if (!est.loginHost || !host || !itemCasaComHost(host, est.loginHost)) { erroNoLogin(est, decisaoId, "site_mudou"); throw new ErroDeDominio("estado_invalido", { cause: "site_mudou" }); }
       const s = sessao(agenteId);
       if (escolha !== "chrome" && escolha.fonte === "nod") {
         const item = await o.dentro(escopo, (d) => d.repos.cofreLogins.paraPreencher(escolha.ref));
+        await conferir();
         const noCartao = (x: OpcaoLogin) => x.fonte === "nod" && x.ref === escolha.ref;
         if (!item && pedido.opcoes.some(noCartao)) {
           // QA-203: o login saiu do cofre (apagado na tela Cofre, noutra aba) depois que o cartão montou as opções. O cartão
@@ -1823,7 +1928,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         if (!item || !itemCasaComHost(item.site, host)) throw new ErroDeDominio("nao_encontrado", { cause: "login" });
         let r: { usuario: boolean; senha: boolean };
         try {
-          r = await preencherLogin(motor, s, { usuario: item.usuario, senha: o.decifrar(item.senhaCifrada) });
+          r = await preencherLogin(motor, s, { usuario: item.usuario, senha: o.decifrar(item.senhaCifrada) }, conferir);
         } catch (e) {
           if (!ehFalhaNavegador(e)) throw e;
           erroNoLogin(est, decisaoId, e.motivo);
@@ -1838,15 +1943,17 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       // O navegador roda neste mesmo Mac: o segredo e os cookies não saem dele.
       const noMac = est.vista.lugar.tipo === "mac" && o.maquinaDoLugar?.(est.vista.lugar, escopo) === macId;
       mudar(est, { pedido: { ...pedido, etapa: "confirme_no_mac", erro: null } });
-      est.loginEmCurso = (async () => {
+      const tentativa = (async () => {
         try {
           if (escolha === "chrome") {
             let n = 0;
             if (noMac) n = Number(await mac.cookies(escopo, agenteId, host, true));
             else {
               const cookies = await mac.cookies(escopo, agenteId, host, false);
+              await conferir();
               if (typeof cookies !== "number" && cookies.length) {
                 await motor.definirCookies(s, cookies);
+                await conferir();
                 await motor.historico(s, "recarregar");
                 n = cookies.length;
               }
@@ -1859,17 +1966,17 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           const fonte = escolha.fonte === "1password" ? "1password" : "bitwarden";
           const r = noMac
             ? await mac.preencher(escopo, agenteId, fonte, escolha.ref, host)
-            : await preencherLogin(motor, s, await mac.ler(escopo, agenteId, fonte, escolha.ref, host));
+            : await preencherLogin(motor, s, await mac.ler(escopo, agenteId, fonte, escolha.ref, host), conferir);
           await depoisDePreencher(est, decisaoId, url, r);
         } catch (e) {
           // A máquina ligada diz o que fazer com o Chrome (instalar a extensão, fechar o Chrome): a frase vai ao cartão.
           const daMaquina = escolha === "chrome" && ehFalhaNavegador(e) && e.motivo === "indisponivel" && mac.maquina(escopo) ? fraseDaMaquina(e.detalhe) : undefined;
           erroNoLogin(est, decisaoId, ehFalhaNavegador(e) ? e.motivo : "acao_falhou", daMaquina);
           if (!ehFalhaNavegador(e)) log("aviso", "navegador_login_falhou", { agente_id: agenteId, erro: e instanceof Error ? e.name : "desconhecido" });
-        } finally {
-          est.loginEmCurso = null;
         }
       })();
+      est.loginEmCurso = tentativa;
+      void tentativa.finally(() => { if (est.loginEmCurso === tentativa) est.loginEmCurso = null; });
       return { vista: est.vista, aviso: textos(escopo).confirmeNoAparelho };
     },
     /**
@@ -1985,7 +2092,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const est = estados.get(agenteId);
       if (!est || est.escopo.pessoaId !== escopo.pessoaId || est.escopo.tenantId !== escopo.tenantId || !est.vivo) return;
       if (m.abas) aplicarAbas(est, m.abas);
-      if (m.viewport && (m.viewport.w !== est.vista.viewport.w || m.viewport.h !== est.vista.viewport.h)) mudar(est, { viewport: m.viewport });
+      // medido em 2026-12-02 (agent-browser 0.43.0): status continua em 1280×720 após set viewport.
+      // O tamanho confirmado pelo motor é a autoridade até o próximo boot, que limpa aplicado.
+      const viewport = est.tamanho.aplicado ?? m.viewport;
+      if (viewport && (viewport.w !== est.vista.viewport.w || viewport.h !== est.vista.viewport.h)) mudar(est, { viewport });
     },
     /**
      * Antes de repassar uma entrada da pessoa ao Chrome (T): gravando, o clique vira "Clicou em …" (o elemento no ponto,

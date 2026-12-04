@@ -165,6 +165,10 @@ export const BOTAO_CHEIO = {
   usos: [
     "web/densidade.css",
     "web/design-system.ts",
+    // ADA-252 (PR #427): escritos antes da regra (#431) e o Paper do workspace pede o primário preto (K5-c Criar, 250 J2-2 Copiar link).
+    "web/telas/config-pessoas.ts",
+    "web/telas/seletor-workspace.ts",
+    "web/workspaces.css",
     "web/ds.css",
     "web/estilos.css",
     "web/interface.css",

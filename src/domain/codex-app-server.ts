@@ -54,7 +54,7 @@ export type EventoAppServer =
   | { tipo: "turno_concluido"; turnId: string | null; status: "completed" | "interrupted" | "failed"; erro: string | null }
   /** Pedido do servidor que EXIGE resposta (sem ela o turno trava). O laço sempre nega. */
   | { tipo: "pedido_servidor"; id: IdRpc; metodo: string }
-  | { tipo: "uso"; tokens: TokensAppServer }
+  | { tipo: "uso"; tokens: TokensAppServer; ultima?: TokensAppServer; janela?: number | null }
   /** Notificação `error` do servidor (a mensagem crua fica só aqui). */
   | { tipo: "erro"; mensagem: string | null; vaiRepetir: boolean }
   /**
@@ -391,7 +391,11 @@ function interpretarNotificacao(metodo: string, params: Obj): EventoAppServer {
     case "thread/tokenUsage/updated": {
       const uso = ehObj(params.tokenUsage) && ehObj(params.tokenUsage.total) ? params.tokenUsage.total : null;
       if (!uso) return { tipo: "ignorado" };
-      return { tipo: "uso", tokens: { entrada: numero(uso.inputTokens), saida: numero(uso.outputTokens), cacheLeitura: numero(uso.cachedInputTokens) } };
+      const detalhe = params.tokenUsage as Obj;
+      const ultima = ehObj(detalhe.last) && ["inputTokens", "outputTokens", "cachedInputTokens"].every((k) => typeof (detalhe.last as Obj)[k] === "number" && Number.isFinite((detalhe.last as Obj)[k]) && Number((detalhe.last as Obj)[k]) >= 0) ? detalhe.last : null;
+      const tokens = (v: Obj): TokensAppServer => ({ entrada: numero(v.inputTokens), saida: numero(v.outputTokens), cacheLeitura: numero(v.cachedInputTokens) });
+      return { tipo: "uso", tokens: tokens(uso), ...(ultima ? { ultima: tokens(ultima) } : {}),
+        ...(typeof detalhe.modelContextWindow === "number" && Number.isFinite(detalhe.modelContextWindow) && detalhe.modelContextWindow > 0 ? { janela: detalhe.modelContextWindow } : {}) };
     }
     case "error": {
       const erro = ehObj(params.error) ? params.error : {};

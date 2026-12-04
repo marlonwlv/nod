@@ -279,7 +279,7 @@ export function pedidoDoRecibo(m: Mensagem): string | null {
  * turno que pediu. Vale para o recibo `pedido_dispensado` e para a aprovação substituída (ADR-184), que fica "não pago".
  * null = o recibo não é desses (segue o cartão encolhido de sempre).
  */
-export type LinhaDispensada = { decisaoId: string; icone: "ponto" | "app" | "pagamento"; titulo: string; sufixo: string; acao: string; slug?: string };
+export type LinhaDispensada = { decisaoId: string; icone: "ponto" | "app" | "pagamento"; titulo: string; sufixo: string; acao: string; ajuda?: true; slug?: string };
 
 /** "Pagar R$ 249,90 na loja" → "não pago": o particípio do verbo do pedido; sem verbo conhecido, "nada rodou". */
 const NAO_FEITO: Readonly<Record<string, string>> = { pagar: "não pago", apagar: "não apagado", excluir: "não excluído", enviar: "não enviado", mandar: "não enviado", publicar: "não publicado", comprar: "não comprado", rodar: "não rodou", executar: "não rodou", criar: "não criado", gravar: "não gravado", salvar: "não salvo", atualizar: "não atualizado", agendar: "não agendado", mover: "não movido", transferir: "não transferido" };
@@ -298,6 +298,24 @@ function pedirDeNovo(decisaoId: string, frase: string): string {
 
 const minusculaDaFrase = (s: string): string => s.charAt(0).toLocaleLowerCase("pt-BR") + s.slice(1);
 
+/**
+ * XUM-43 (pedido do Marlon, 03/12/2026: "entender como fica o design de outros cards quando eles são fechados"): o pedido
+ * que a pessoa fechou pelo × vira a MESMA linha do pedido dispensado ao seguir conversando (ADR-191, C), no lugar da fala:
+ * "Entrar no Rh · você fechou · Pedir de novo". A ajuda do computador mantém o "Fazer agora" (a tela do bot) da ADR-191.
+ */
+export function linhaFechadaPelaPessoa(o: { decisaoId: string; frase: string; telaDoBot?: string }): LinhaDispensada {
+  const titulo = maiusculaInicial(o.frase);
+  const acao = o.telaDoBot
+    ? botao("abrir-computador", "Fazer agora", { classe: "pd-acao", id: o.telaDoBot, dados: { assumir: "1" } })
+    : pedirDeNovo(o.decisaoId, titulo);
+  return { decisaoId: o.decisaoId, ajuda: true, icone: "ponto", titulo, sufixo: "você fechou", acao };
+}
+
+/** O recibo do pedido do navegador dispensado ao seguir conversando: "Pedir de novo" (a vista já soltou o pedido), não a tela do computador. */
+export function comPedirDeNovo(l: LinhaDispensada): LinhaDispensada {
+  return { ...l, acao: pedirDeNovo(l.decisaoId, l.titulo) };
+}
+
 export function linhaDispensada(m: Mensagem, estado: Estado): LinhaDispensada | null {
   const p = m.payload;
   if (p?.kind === "resultado_aprovacao" && p.substituida) {
@@ -307,7 +325,7 @@ export function linhaDispensada(m: Mensagem, estado: Estado): LinhaDispensada | 
   if (p?.kind !== "pedido_dispensado") return null;
   if (p.ajuda) {
     // O "Fazer agora" é o "Abrir computador" do cartão da ajuda: a tela do bot, já no controle da pessoa.
-    return { decisaoId: p.decisaoId, icone: "ponto", titulo: maiusculaInicial(p.frase), sufixo: "você seguiu sem entrar", acao: botao("abrir-computador", "Fazer agora", { classe: "pd-acao", id: p.agenteId, dados: { assumir: "1" } }) };
+    return { decisaoId: p.decisaoId, ajuda: true, icone: "ponto", titulo: maiusculaInicial(p.frase), sufixo: "você seguiu sem entrar", acao: botao("abrir-computador", "Fazer agora", { classe: "pd-acao", id: p.agenteId, dados: { assumir: "1" } }) };
   }
   if (p.conector) {
     const nome = nomeDoApp(estado, p.conector);
