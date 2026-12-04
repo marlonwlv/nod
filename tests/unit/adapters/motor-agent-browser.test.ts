@@ -59,6 +59,7 @@ describe("argv e ambiente", () => {
     expect(r.env).not.toHaveProperty("NOD_CREDENTIAL_KEY");
     expect(r.env).toMatchObject({
       AGENT_BROWSER_SESSION: nomeDaSessao(A), AGENT_BROWSER_PROFILE: join(dados, pastaDoBot(A), "perfil"), AGENT_BROWSER_ENCRYPTION_KEY: chaveDoBot(SEGREDO, A),
+      AGENT_BROWSER_STREAM_MAX_WIDTH: "1440", AGENT_BROWSER_STREAM_MAX_HEIGHT: "2400", AGENT_BROWSER_STREAM_QUALITY: "95", AGENT_BROWSER_SCREENSHOT_QUALITY: "95",
       AGENT_BROWSER_IDLE_TIMEOUT_MS: "600000", AGENT_BROWSER_NO_VERSION_CHECK: "1", AGENT_BROWSER_EXECUTABLE_PATH: "/chrome",
     });
     expect(Object.values(r.env).join("\n")).not.toContain(SEGREDO.toString("hex"));

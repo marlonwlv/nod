@@ -2072,7 +2072,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const est = estados.get(agenteId);
       if (!est || est.escopo.pessoaId !== escopo.pessoaId || est.escopo.tenantId !== escopo.tenantId || !est.vivo) return;
       if (m.abas) aplicarAbas(est, m.abas);
-      if (m.viewport && (m.viewport.w !== est.vista.viewport.w || m.viewport.h !== est.vista.viewport.h)) mudar(est, { viewport: m.viewport });
+      // medido em 2026-12-02 (agent-browser 0.43.0): status continua em 1280×720 após set viewport.
+      // O tamanho confirmado pelo motor é a autoridade até o próximo boot, que limpa aplicado.
+      const viewport = est.tamanho.aplicado ?? m.viewport;
+      if (viewport && (viewport.w !== est.vista.viewport.w || viewport.h !== est.vista.viewport.h)) mudar(est, { viewport });
     },
     /**
      * Antes de repassar uma entrada da pessoa ao Chrome (T): gravando, o clique vira "Clicou em …" (o elemento no ponto,
