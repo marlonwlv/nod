@@ -31,8 +31,8 @@ export function custoDoTurno(v: number | null, gastou: boolean): string {
 
 /** NOD-276 (D10): o total que deixou de fora turno sem custo conhecido diz "parcial". */
 /** Revisão do Gil no #336: o que "(parcial)" e "custo desconhecido" querem dizer, no title de quem os mostra. */
-export const PARCIAL = "Parcial: algum turno caiu antes de informar o custo e ficou fora da soma.";
-export const CUSTO_DESCONHECIDO = "O turno caiu antes de informar o custo; os tokens estão somados.";
+export const PARCIAL = "Parcial: algum turno não informou o custo e ficou fora da soma.";
+export const CUSTO_DESCONHECIDO = "O provedor não informou o custo deste turno.";
 
 export function totalUsd(v: number, parcial: boolean | undefined): string {
   return parcial ? `${usd(v)} (parcial)` : usd(v);
@@ -105,7 +105,7 @@ export function renderFaixaDev(r: ResumoRaioX, onde = ""): string {
   const rotulo = r.compactacoes ? "pico" : "contexto";
   const barra = r.picoContexto !== null && r.janela ? `<span class="faixa-dev-barra" aria-hidden="true"><span style="width:${Math.min(100, (r.picoContexto / r.janela) * 100).toFixed(1)}%"></span></span>` : "";
   const partes = [
-    r.custoUsd === null && r.chamadas > 0 ? `<b title="${CUSTO_DESCONHECIDO}">${esc(custoDoTurno(r.custoUsd, true))}</b>` : `<b>${esc(custoDoTurno(r.custoUsd, r.chamadas > 0))}</b>`,
+    r.custoUsd === null ? `<b title="${CUSTO_DESCONHECIDO}">custo não informado</b>` : `<b>${esc(custoDoTurno(r.custoUsd, r.chamadas > 0))}</b>`,
     r.chamadas ? `<span>${r.chamadas} ${r.chamadas === 1 ? "chamada" : "chamadas"}${r.compactacoes ? ` + ${r.compactacoes} ${r.compactacoes === 1 ? "compactação" : "compactações"}` : ""}</span>` : "",
     r.picoContexto !== null ? `<span class="faixa-dev-ctx${alerta ? " dev-alerta" : ""}">${rotulo}${barra}<span>${esc(mil(r.picoContexto))}${r.janela ? ` / ${esc(mil(r.janela))}` : ""}</span></span>` : "",
     r.cachePct !== null ? `<span>${r.cachePct}% do cache</span>` : "",

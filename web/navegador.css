@@ -364,6 +364,18 @@ dialog.nv-tc[open] { display: flex; flex-direction: column; }
    o mesmo entre dois balões (quem põe é a .bubble-wrap): o cartão não soma margem própria. */
 .nvc.cc-cartao { margin: 0; overflow-wrap: anywhere; }
 .nvc p { margin: 0; }
+/* 02/12/2026 (pedido do Marlon, revisão do Gil): o cartão de login no molde dos cartões do chat, o .cp do card-proposta
+   (web/card-proposta.css), com o cabeçalho do cartão de conta da NOD-505: o globo dentro do título. Caixa de 440 px na
+   coluna da fala do bot, sem recuo próprio (a .bubble-wrap já está na coluna). O respiro acima e abaixo é o de uma fala
+   (chat.css, `.message.pergunta`). Só tokens. */
+.nvc.cp { width: min(440px, 100%); margin: 0; overflow-wrap: anywhere; }
+.nvc.cp .cp-titulo { margin: 0; }
+.nvc.cp .nvc-ic { flex: none; color: var(--ink-2); }
+.nvc.cp .nvc-site { color: var(--ink-3); }
+.nvc.cp .nvc-nota { margin: 6px 0 0; color: var(--ink-3); font-size: 12.5px; line-height: 1.45; }
+.nvc.cp .nvc-mac { margin: 8px 0 0; }
+.nvc.cp .nvc-aviso { margin: 8px 0 0; }
+.nvc.cp .nvc-op-indisponivel { cursor: default; }
 .nvc-nota { color: var(--ink-2); font-size: 13px; line-height: 18px; }
 .nvc-erro { color: var(--danger); font-size: 13px; line-height: 18px; }
 .nvc .cc-bt:focus-visible, .nvc .cc-x:focus-visible, .nvc-link:focus-visible, .nvc-codigo-campo:focus-visible, .nvc-guardar button:focus-visible, .nvc-destino:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -392,7 +404,6 @@ dialog.nv-tc[open] { display: flex; flex-direction: column; }
 .nvc-guardar-sim { color: var(--ink); font-weight: 600; }
 .nvc-guardar-nao { color: var(--ink-3); }
 .nvc-destino { height: 28px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--raio-8); background: var(--surface-elevated); color: var(--ink); font: inherit; font-size: var(--fs-rotulo); }
-.msg-sistema.nvc-linha { font-size: var(--fs-rotulo); line-height: 16px; }
 .nvc-linha .nvc-link { font-size: inherit; line-height: inherit; text-decoration: underline; }
 
 /* L3: o selo "Entrando com o 1Password…" na faixa de baixo, ao lado da pílula. */
@@ -709,3 +720,18 @@ html.nv-solta-painel body::after { content: ""; position: fixed; top: 0; right: 
 @media (forced-colors: active) {
   .pf-ponto-lugar, .botao-abas.vivo .ba-ponto { forced-color-adjust: none; background: CanvasText; }
 }
+
+/* XUM-43: o Fechar (×) dos pedidos que esperam a pessoa. No cartão de login (.cp) ele fica na linha do título, à direita,
+   como o X do cartão de conta (NOD-505, conta.css); nos .cc-cartao o .cc-cab já o põe à direita. Discreto (--ink-3), 24 px
+   no desenho e o alvo de 44 px no toque. */
+.nvc-topo { display: flex; align-items: flex-start; gap: 8px; }
+.nvc-topo .cp-titulo { flex: 1; min-width: 0; }
+.nvc.cp .nvc-fechar { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -2px -4px 0 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink-3); cursor: pointer; }
+.nvc.cp .nvc-fechar:hover { background: var(--surface-raised); color: var(--ink); }
+.nvc .nvc-fechar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (pointer: coarse) {
+  .nvc.cp .nvc-fechar, .nvc.cc-cartao .nvc-fechar { width: 44px; height: 44px; margin: -10px -10px -8px auto; }
+}
+
+/* XUM-34: recibos do navegador pertencem ao conteúdo do bot, inclusive a devolução. */
+.timeline .msg-sistema.nvc-linha { margin-left: 0; margin-right: auto; text-align: left; }

@@ -60,7 +60,11 @@ export interface LinhaAchada {
 }
 
 /** ADA-15: uma fala da pessoa que pode autorizar um passo do quadro. */
-export type FalaDaPessoa = { id: string; conversaId: string; texto: string; criadoEm: number };
+/**
+ * XUM-24: `respondeA` = a mensagem que a fala citou (o "Responder" da barra), com o texto inteiro, quando ela passa no
+ * mesmo corte das falas do contexto (da pessoa dona, ou deste bot num turno dela sem nada de fora). Fora disso, null.
+ */
+export type FalaDaPessoa = { id: string; conversaId: string; texto: string; criadoEm: number; respondeA?: { mensagemId: string; texto: string } | null };
 
 export const COLUNAS_MENSAGEM =
   "tenant_id, id, conversa_id, turno_id, autor_tipo, autor_id, sob_procuracao_de, conta_de_execucao, executor, locality, locality_reason, machine_id, decidido_por, regra_versao, kind, texto, payload, confianca, parcial, criado_em, assunto, id_envio";
@@ -167,6 +171,24 @@ export function colunaPrimeira(conn: Conn, alias: string) {
   return conn`(${m}.assunto is null and ${m}.kind = 'sistema' and ${m}.payload is null and not exists (
     select 1 from mensagens o where o.tenant_id = ${m}.tenant_id and o.conversa_id = ${m}.conversa_id
       and (o.criado_em < ${m}.criado_em or (o.criado_em = ${m}.criado_em and o.id < ${m}.id)))) as primeira`;
+}
+
+/**
+ * NOD-516 / XUM-24: a fala da conversa que diz quais tarefas estão em jogo — a da pessoa dona (texto dela, sem procuração,
+ * confiável) ou a do próprio bot `agenteId` (o que ela viu na tela) que veio de um turno dela, de primeira mão, sem nada de
+ * fora além do próprio quadro, fora de um turno de trabalho. Sem turno (o aviso do servidor), vale. Sem `agenteId`, só a da
+ * pessoa. O mesmo corte vale para o contexto (falasRecentesDaConversa) e para a mensagem citada (falasDaPessoaNoTurno).
+ */
+function falaDoContexto(conn: Conn, escopo: Escopo, agenteId: string | null, alias: string) {
+  const m = conn.unsafe(alias);
+  const daPessoa = conn`(${m}.autor_tipo = 'pessoa' and ${m}.autor_id = ${escopo.pessoaId} and ${m}.sob_procuracao_de is null and ${m}.confianca = 'confiavel')`;
+  if (agenteId === null) return daPessoa;
+  return conn`(${daPessoa}
+    or (${m}.autor_tipo = 'agente' and ${m}.autor_id = ${agenteId}::uuid and ${m}.confianca = 'confiavel' and ${m}.owner_id = ${escopo.pessoaId}::uuid
+      and (${m}.turno_id is null or exists (
+        select 1 from turnos t where t.tenant_id = ${m}.tenant_id and t.id = ${m}.turno_id and t.entrada_confianca = 'confiavel'
+          and t.trabalho_id is null and (t.sob_procuracao_de is null or t.sob_procuracao_de = ${escopo.pessoaId}::uuid)
+          and (t.contaminado_em is null or t.contaminado_so_quadro)))))`;
 }
 
 /**
@@ -418,18 +440,46 @@ export function mensagensRepo(conn: Conn, escopo: Escopo) {
      * ADA-15 (ADR-154): as falas da pessoa que valem como aprovação neste turno, na ordem: a que abriu o turno
      * (`mensagem_origem_id`) e as que entraram nele enquanto rodava (turnos absorvidos por ele). Só texto da própria pessoa,
      * sem procuração, confiável e na conversa do turno: fala de outro bot, de página ou de outra conversa nunca aparece.
+     *
+     * 2026-12-03 (quadro aceita pedido feito na tarefa): a volta (esperar_comando, me_chame_as, cartão) é um turno novo,
+     * sem fala, que retoma o do pedido. Ela continua o mesmo pedido: sobe pela cadeia de retomadas (`retoma_turno_id`) até
+     * o turno que abriu o trecho — o primeiro com mensagem de origem, ou que não é retomada — e as falas valem as desse
+     * trecho. Antes, a volta da CI não tinha fala nenhuma e o pedido "aprovar xum 35,38 e 40" deixava de valer. O trecho
+     * que começa numa delegação, rotina ou recado de bot não tem fala da pessoa (o filtro de autor abaixo). Revisão do
+     * PR #470: a retomada que soma um passe (a resposta de um colega) não sobe: a fala dela não autoriza o texto do colega.
      */
-    async falasDaPessoaNoTurno(turnoId: string, conversaId: string): Promise<FalaDaPessoa[]> {
-      const ls = await conn<{ id: string; conversa_id: string; texto: string; criado_em: Date }[]>`
-        select m.id, m.conversa_id, m.texto, m.criado_em from mensagens m
+    async falasDaPessoaNoTurno(turnoId: string, conversaId: string, agenteId?: string): Promise<FalaDaPessoa[]> {
+      // XUM-24: a mensagem citada (payload resposta_a_fala) entra só se é desta conversa e do corte do contexto (a fala
+      // da pessoa dona ou a deste bot num turno dela, de primeira mão, sem nada de fora além do quadro). Sem agenteId, só
+      // a da pessoa.
+      const ls = await conn<{ id: string; conversa_id: string; texto: string; criado_em: Date; c_id: string | null; c_texto: string | null }[]>`
+        with recursive trecho(id, retoma, origem, msg, prof, n) as (
+          select id, retoma_turno_id, origem, mensagem_origem_id, profundidade, 0 from turnos
+          where tenant_id = ${escopo.tenantId} and id = ${turnoId} and conversa_id = ${conversaId}
+          union all
+          select t.id, t.retoma_turno_id, t.origem, t.mensagem_origem_id, t.profundidade, s.n + 1 from turnos t
+          join trecho s on t.tenant_id = ${escopo.tenantId} and t.id = s.retoma and t.conversa_id = ${conversaId}
+          -- Revisão do PR #470: só sobe pela retomada do mesmo passe. A que soma um passe (ADR-063) é a resposta de um
+          -- colega (entregarRespostaPeer) ou um gatilho de bot juntado (juntarEntrada): o texto dela é de outro bot, e a
+          -- fala da pessoa no turno que pediu não autoriza o que ele diz (ADR-154).
+          where s.n < 50 and s.msg is null and s.origem = 'retomada' and t.profundidade = s.prof
+        )
+        select m.id, m.conversa_id, m.texto, m.criado_em, c.id as c_id, c.texto as c_texto from mensagens m
+        left join mensagens c on m.payload->>'kind' = 'resposta_a_fala'
+          and c.tenant_id = m.tenant_id and c.conversa_id = m.conversa_id and c.criado_em <= m.criado_em
+          and c.id::text = m.payload->'respondeA'->>'mensagemId' and c.kind = 'texto'
+          and (${falaDoContexto(conn, escopo, agenteId ?? null, "c")})
         where m.tenant_id = ${escopo.tenantId} and m.conversa_id = ${conversaId}
           and m.autor_tipo = 'pessoa' and m.autor_id = ${escopo.pessoaId} and m.sob_procuracao_de is null
           and m.confianca = 'confiavel' and m.kind = 'texto'
-          and m.id in (select t.mensagem_origem_id from turnos t
+          and (m.id in (select t.mensagem_origem_id from turnos t
                         where t.tenant_id = ${escopo.tenantId} and t.mensagem_origem_id is not null and t.conversa_id = ${conversaId}
-                          and (t.id = ${turnoId} or t.absorvido_por = ${turnoId}))
+                          and (t.id in (select id from trecho) or t.absorvido_por in (select id from trecho)))
+            -- 2026-12-03: a resposta dela à pergunta do bot (o campo da tarefa com a pergunta aberta, a Sua vez) é a fala
+            -- que abre a retomada; ela grava o turno no payload (retomarComResposta), não em mensagem_origem_id.
+            or (m.payload->>'kind' = 'resposta_a_pedido' and m.payload->>'turnoRetomadaId' in (select id::text from trecho)))
         order by m.criado_em, m.id`;
-      return ls.map((l) => ({ id: l.id, conversaId: l.conversa_id, texto: l.texto, criadoEm: l.criado_em.getTime() }));
+      return ls.map((l) => ({ id: l.id, conversaId: l.conversa_id, texto: l.texto, criadoEm: l.criado_em.getTime(), respondeA: l.c_id && l.c_texto !== null ? { mensagemId: l.c_id, texto: l.c_texto } : null }));
     },
 
     /**
@@ -447,12 +497,7 @@ export function mensagensRepo(conn: Conn, escopo: Escopo) {
         select * from (
           select m.autor_tipo, m.texto, m.criado_em, m.id from mensagens m
           where m.tenant_id = ${escopo.tenantId} and m.conversa_id = ${conversaId} and m.kind = 'texto'
-            and ((m.autor_tipo = 'pessoa' and m.autor_id = ${escopo.pessoaId} and m.sob_procuracao_de is null and m.confianca = 'confiavel')
-              or (m.autor_tipo = 'agente' and m.autor_id = ${agenteId}::uuid and m.confianca = 'confiavel' and m.owner_id = ${escopo.pessoaId}::uuid
-                and (m.turno_id is null or exists (
-                  select 1 from turnos t where t.tenant_id = m.tenant_id and t.id = m.turno_id and t.entrada_confianca = 'confiavel'
-                    and t.trabalho_id is null and (t.sob_procuracao_de is null or t.sob_procuracao_de = ${escopo.pessoaId}::uuid)
-                    and (t.contaminado_em is null or t.contaminado_so_quadro)))))
+            and (${falaDoContexto(conn, escopo, agenteId, "m")})
           order by m.criado_em desc, m.id desc limit ${limite}
         ) recentes order by criado_em, id`;
       return ls.map((l) => ({ autor: l.autor_tipo === "pessoa" ? "pessoa" as const : "bot" as const, texto: l.texto, criadoEm: l.criado_em.getTime() }));

@@ -25,6 +25,8 @@ import { executarItens, type DesfechoExecutado } from "./decidir.ts";
 import { classificarFalhaDaChamada, limparFalhaAposSucesso, registrarFalhaDaChamada } from "./disjuntor-conector.ts";
 import type { gerirQuadroEmFases } from "./gerir-quadro.ts";
 import { concluirImportarCanvas, conferirImportarCanvas } from "./gerir-canvas.ts";
+import { conferirGerirWorkspace, executarPedidoDoWorkspace, resultadoDeFora, type PedidoWorkspace } from "./gerir-workspace.ts";
+import type { ResultadoGerirWorkspace } from "../contracts/ferramentas-workspace-time.ts";
 import type { ResultadoImportarCanvas } from "../contracts/ferramentas-canvas.ts";
 import { buscarPreviaNoLinear, type BuscaDaPrevia } from "./importar-linear.ts";
 import { nomeParaTrilha, registrarNegacao, type EntradaRegistrarNegacao } from "./registrar-negacao.ts";
@@ -84,7 +86,12 @@ export type EfeitoPendente =
    */
   | { tipo: "previa_linear"; entrada: Parameters<typeof gerirQuadroEmFases>[1]; busca: BuscaDaPrevia }
   /** ADA-13 (ADR-150): o gerir_canvas importar. A fase 1 conferiu o acesso; a busca do protótipo roda aqui fora (até 24 MB). */
-  | { tipo: "importar_canvas"; entrada: Parameters<typeof concluirImportarCanvas>[1]; url: string };
+  | { tipo: "importar_canvas"; entrada: Parameters<typeof concluirImportarCanvas>[1]; url: string }
+  /**
+   * ADA-252: o gerir_workspace. A fase 1 conferiu as cercas na tx do turno; o serviço do workspace (o da tela) abre a própria
+   * transação e roda aqui fora (NOD-266). Não há fase 2: o desfecho volta direto ao bot (o histórico do workspace é do serviço).
+   */
+  | { tipo: "workspace"; pedido: PedidoWorkspace; turnoId: string };
 
 /**
  * `emRevisao` (ADR-115, PR 5 dos modos de aprovação): a ação foi ao revisor — a rota responde `{ aguardar }` ao proxy (que
@@ -100,7 +107,8 @@ export type DesfechoEfeito =
   | { tipo: "conector"; ok: false; erro: unknown }
   | { tipo: "lote"; desfechos: DesfechoExecutado[] }
   | { tipo: "previa_linear"; busca: Awaited<ReturnType<typeof buscarPreviaNoLinear>> }
-  | { tipo: "importar_canvas"; resultado: ResultadoImportarCanvas };
+  | { tipo: "importar_canvas"; resultado: ResultadoImportarCanvas }
+  | { tipo: "workspace"; resultado: ResultadoGerirWorkspace };
 
 export const REGRA_CHAMADA = "regra:chamar_ferramenta" as const;
 export const VERSAO_REGRA_CHAMADA = 1 as const;
@@ -199,6 +207,9 @@ const DESPACHO: Despacho = {
   ler_conversa: (deps, ctx, args) => deps.useCases[USE_CASE_POR_FERRAMENTA.ler_conversa](deps, { ...ctx, ...args }),
   ajustar_barra_lateral: (deps, ctx, args) => deps.useCases[USE_CASE_POR_FERRAMENTA.ajustar_barra_lateral](deps, { ...ctx, ...args }),
   ajustar_navegador: (deps, ctx, args) => deps.useCases[USE_CASE_POR_FERRAMENTA.ajustar_navegador](deps, { ...ctx, ...args }),
+  fechar_pedido: (deps, ctx, args) => deps.useCases[USE_CASE_POR_FERRAMENTA.fechar_pedido](deps, { ...ctx, ...args }),
+  // ADA-252: o caso inteiro (as duas fases nos mesmos deps); a rota interna o separa em despacharNod (o efeito fora da tx).
+  gerir_workspace: (deps, ctx, args) => deps.useCases[USE_CASE_POR_FERRAMENTA.gerir_workspace](deps, { ...ctx, ...args }),
 };
 
 /**
@@ -256,13 +267,21 @@ async function despacharNod(deps: Deps, ctx: ContextoFerramenta, nome: NomeFerra
     const r = await conferirImportarCanvas(deps, entrada);
     if ("url" in r) return { resultado: { efeito: { tipo: "importar_canvas", entrada, url: r.url } }, events: [] };
     saida = r;
+  } else if (nome === "gerir_workspace") {
+    // ADA-252: as cercas aqui, na tx do turno; o serviço do workspace (que abre a própria tx) roda como efeito, fora dela.
+    const v = validarArgsNod("gerir_workspace", args);
+    if (!v.ok) return { erros: v.erros };
+    const r = await conferirGerirWorkspace(deps, { ...ctx, ...v.args });
+    if ("pedido" in r) return { resultado: { efeito: { tipo: "workspace", pedido: r.pedido, turnoId: ctx.turnoId } }, events: [] };
+    saida = r;
   } else saida = await rodarValidado(deps, ctx, nome, args);
   if ("erros" in saida) return saida;
   const data: unknown = saida.data;
   if (nome === "pedir_aprovacao" && typeof data === "object" && data !== null && (data as { estado?: unknown }).estado === "pendente") {
     return { resultado: { aguardar: String((data as { decisao_id: string }).decisao_id) }, events: saida.events ?? [] };
   }
-  return { resultado: { ok: true, conteudo: JSON.stringify(data), confianca: NOD_DE_CONTEUDO_NAO_CONFIAVEL.has(nome) || leCanvas(nome, args) ? "nao_confiavel" : "confiavel" }, events: saida.events ?? [] };
+  const deFora = NOD_DE_CONTEUDO_NAO_CONFIAVEL.has(nome) || leCanvas(nome, args) || (nome === "gerir_workspace" && resultadoDeFora(data as ResultadoGerirWorkspace));
+  return { resultado: { ok: true, conteudo: JSON.stringify(data), confianca: deFora ? "nao_confiavel" : "confiavel" }, events: saida.events ?? [] };
 }
 
 /** ADA-13: o ler (e listar, comentar, resolver, que trazem o título) do gerir_canvas traz telas e comentários que podem ter vindo de fora (importados, turno sujo): não confiável. */
@@ -542,7 +561,8 @@ async function usarDoCatalogo(deps: Deps, input: EntradaChamarFerramenta, plano:
  * falha); banco ocupado ou tx encerrada — o `carregar` do conector abre a própria tx curta — é falha NOSSA e relança sem
  * marcar o conector (NOD-266). Quem chama roda isto sob o contexto de log da fase 1 (mesmo correlation_id).
  */
-export async function executarEfeito(services: Pick<Services, "conectores" | "computadores" | "github"> & Partial<Pick<Services, "linear" | "canvas">>, efeito: EfeitoPendente): Promise<DesfechoEfeito> {
+export async function executarEfeito(services: Pick<Services, "conectores" | "computadores" | "github"> & Partial<Pick<Services, "linear" | "canvas" | "workspaceDoTime">>, efeito: EfeitoPendente): Promise<DesfechoEfeito> {
+  if (efeito.tipo === "workspace") return { tipo: "workspace", resultado: await executarPedidoDoWorkspace(services.workspaceDoTime, efeito.pedido) };
   if (efeito.tipo === "importar_canvas") {
     if (!services.canvas) return { tipo: "importar_canvas", resultado: { ok: false, erro: "a importação não está disponível neste servidor" } };
     return { tipo: "importar_canvas", resultado: await services.canvas.importar(efeito.url) };
@@ -562,6 +582,8 @@ export async function executarEfeito(services: Pick<Services, "conectores" | "co
 
 /** O sucesso do app não escreve nada (NOD-263): o conteúdo volta direto, com o rótulo não confiável (ADR-026). */
 export function respostaSemFase2(efeito: EfeitoPendente, desfecho: DesfechoEfeito): ResultadoChamada | null {
+  // ADA-252: o desfecho do workspace volta direto (ver e o histórico trazem o que outras pessoas escreveram: não confiável).
+  if (efeito.tipo === "workspace" && desfecho.tipo === "workspace") return { ok: true, conteudo: JSON.stringify(desfecho.resultado), confianca: resultadoDeFora(desfecho.resultado) ? "nao_confiavel" : "confiavel" };
   if (efeito.tipo !== "conector" || desfecho.tipo !== "conector" || !desfecho.ok) return null;
   const r = desfecho.resposta;
   return { ok: true, conteudo: r.isError ? `erro do conector ${efeito.slug}: ${r.conteudo}` : r.conteudo, confianca: "nao_confiavel" };
@@ -584,6 +606,8 @@ export type EntradaConcluirChamada = { efeito: EfeitoPendente; desfecho: Desfech
  * Lote: assenta os desfechos (idempotente) e responde como o pedir_aprovacao respondia — pendente vira `aguardar`.
  */
 export const concluirChamada: CasoDeUso<EntradaConcluirChamada, ResultadoChamada> = async (deps, { efeito, desfecho }) => {
+  // ADA-252: o workspace não tem fase 2 (a rota responde por respostaSemFase2); aqui só por quem chamar mesmo assim.
+  if (efeito.tipo === "workspace" && desfecho.tipo === "workspace") return { data: respostaSemFase2(efeito, desfecho) ?? { ok: true, conteudo: JSON.stringify(desfecho.resultado), confianca: "confiavel" }, events: [] };
   if (efeito.tipo === "lote" && desfecho.tipo === "lote") {
     const s = await assentarLoteAutomatico(deps, { lote: efeito.lote, desfechos: desfecho.desfechos });
     const data = s.data;

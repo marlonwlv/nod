@@ -5,13 +5,13 @@ import { CATEGORIA_PADRAO, DESCRICAO_PADRAO } from "../../../src/contracts/marke
 describe("catálogo do marketplace (ADR-041)", () => {
   it("quem diz o que existe é o provedor: app curado e ausente lá não aparece (o nativo, sim)", () => {
     const apps = mesclarCatalogo([{ slug: "slack", nome: "Slack", logo: null }]);
-    expect(apps.map((a) => a.slug)).toEqual(["slack", "github"]);
+    expect(apps.map((a) => a.slug)).toEqual(["paper", "slack", "github"]);
   });
 
   it("o GitHub é nativo (ADR-048): aparece sem auth config no Composio e não duplica quando há", () => {
-    expect(mesclarCatalogo([]).map((a) => a.slug)).toEqual(["github"]);
+    expect(mesclarCatalogo([]).map((a) => a.slug)).toEqual(["paper", "github"]);
     const comComposio = mesclarCatalogo([{ slug: "github", nome: "Github", logo: "https://logos.composio.dev/github.png" }]);
-    expect(comComposio).toEqual([expect.objectContaining({ slug: "github", nome: "GitHub", logo: "https://logos.composio.dev/github.png" })]);
+    expect(comComposio).toEqual([expect.objectContaining({ slug: "paper" }), expect.objectContaining({ slug: "github", nome: "GitHub", logo: "https://logos.composio.dev/github.png" })]);
   });
 
   it("a curadoria dá nome e descrição em português ao que o provedor entrega cru", () => {
@@ -42,7 +42,7 @@ describe("catálogo do marketplace (ADR-041)", () => {
       { slug: "airtable", nome: "Airtable", logo: null },
       { slug: "slack", nome: "Slack", logo: null },
     ]);
-    expect(apps.map((a) => a.slug)).toEqual(["slack", "github", "gmail", "airtable", "zendesk"]);
+    expect(apps.map((a) => a.slug)).toEqual(["paper", "slack", "github", "gmail", "airtable", "zendesk"]);
   });
 
   it("o piso é a curadoria inteira, sem logo: grade velha é melhor que grade vazia", () => {
@@ -59,7 +59,7 @@ describe("catálogo público com login gerenciado (ADR-057)", () => {
 
   it("app curado que o Composio conecta sem auth config volta para o dia a dia, com o nome em português", () => {
     const apps = mesclarCatalogo([{ slug: "slack", nome: "Slack", logo: null }], [gerenciado("notion", "Notion"), gerenciado("googlesheets", "Google Sheets")]);
-    expect(apps.map((a) => a.slug)).toEqual(["slack", "github", "notion", "googlesheets"]);
+    expect(apps.map((a) => a.slug)).toEqual(["paper", "slack", "github", "notion", "googlesheets"]);
     expect(apps.every((a) => !a.doCatalogo)).toBe(true);
     expect(apps.find((a) => a.slug === "notion")?.categoria).toBe("Conhecimento");
   });
@@ -72,7 +72,7 @@ describe("catálogo público com login gerenciado (ADR-057)", () => {
         gerenciado("hubspot", "HubSpot", { descricao: "CRM platform.", categorias: ["CRM"], logo: "https://logos.composio.dev/hubspot.png" }),
       ],
     );
-    expect(apps.map((a) => a.slug)).toEqual(["slack", "github", "hubspot", "zendesk"]);
+    expect(apps.map((a) => a.slug)).toEqual(["paper", "slack", "github", "hubspot", "zendesk"]);
     expect(apps.find((a) => a.slug === "hubspot")).toEqual({
       slug: "hubspot", nome: "HubSpot", descricao: "CRM platform.", categoria: "Vendas e marketing",
       logo: "https://logos.composio.dev/hubspot.png", doCatalogo: true,
@@ -88,7 +88,7 @@ describe("catálogo público com login gerenciado (ADR-057)", () => {
 
   it("toolkit cujo slug não cabe num conector fica fora: botão que não conecta não entra na grade", () => {
     const apps = mesclarCatalogo([], [gerenciado("google_maps", "Google Maps"), gerenciado("-x", "X"), gerenciado("asana", "Asana")]);
-    expect(apps.map((a) => a.slug)).toEqual(["github", "asana"]);
+    expect(apps.map((a) => a.slug)).toEqual(["paper", "github", "asana"]);
   });
 
   it("a descrição longa do provedor é cortada na palavra, com reticências", () => {

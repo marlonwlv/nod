@@ -1,3 +1,4 @@
+import { separarChave } from "../react/marketplace/contas.ts";
 import type { AppComLogo } from "../../src/contracts/marketplace.ts";
 import type { Conector } from "../../src/contracts/conector.ts";
 import type { Estado } from "../estado/reducer.ts";
@@ -33,7 +34,11 @@ export function logoApp(ctx: Pick<Estado, "marketplace"> & Partial<Pick<Estado, 
 
 /** A URL do logo do app (a da marca guardada aqui ou a que o servidor busca no provedor), ou null: fica a inicial. */
 export function fonteDoLogo(ctx: Pick<Estado, "marketplace"> & Partial<Pick<Estado, "sessao">>, slug: string): string | null {
+  // XUM-30: só a apresentação resolve a marca; ações continuam usando a chave da conta.
+  // Um app cadastrado com a chave exata preserva a própria identidade visual.
+  if (!ctx.marketplace.some((a) => a.slug === slug)) slug = separarChave(slug)?.app ?? slug;
   const tenant = ctx.sessao?.tenantId;
+  if (slug === "paper" || /^paper--[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return "/logos/paper.png";
   if (LOGOS_OFICIAIS.has(slug)) return `/logos/${slug}.svg`;
   return tenant && ctx.marketplace.some((a) => a.slug === slug && a.logo) ? `/api/t/${encodeURIComponent(tenant)}/marketplace/${encodeURIComponent(slug)}/logo` : null;
 }

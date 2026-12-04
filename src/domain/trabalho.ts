@@ -127,7 +127,9 @@ const ENFASE = /[*`]+/gu;
 // Fim de oração: ponto, exclamação, interrogação, reticências, ponto e vírgula ou dois-pontos seguidos de espaço (ou no
 // fim), a pontuação de largura cheia do chinês e do japonês (sem espaço depois) e a quebra de linha. "v1.2" e "12:30" não
 // cortam.
-const FIM_DE_ORACAO = /[.!?…;:](?=\s|$)|[。！？；：]|\n/gu;
+// revisto em 2026-12-02 (nomes das tarefas): as reticências fecham a oração também coladas na palavra seguinte, como a
+// pessoa escreve na conversa ("Senti falta do link do drive...e tb achei" dava o título "Senti falta do link do drive...e").
+const FIM_DE_ORACAO = /\.{2,}|…|[.!?;:](?=\s|$)|[。！？；：]|\n/gu;
 // A pontuação do fim sai por laço (`semPontuacaoNoFim`), não por /[…]+$/: com a âncora no fim o regex é quadrático numa
 // sequência longa de pontuação no meio do texto (medido em 2026-10-18 na guarda do teste: razão 16 com a entrada 4x).
 const PONTUACAO = /[\s.,;:!?¡¿…\-–—"'“”‘’()[\]*_`。！？；：，、「」『』（）]/u;
@@ -136,6 +138,8 @@ const PONTUACAO_INICIAL = /^[\s.,;:!?¡¿…\-–—"'“”‘’()[\]*_`#>。�
 // entram desde a revisão do PR 5 (2026-10-18: "arregla el login y" acabava no "y").
 const LIGACAO = new Set([
   "a", "o", "as", "os", "ao", "aos", "de", "da", "do", "das", "dos", "e", "ou", "em", "no", "na", "nos", "nas", "para", "pra", "pro", "com", "por", "pelo", "pela", "que", "um", "uma", "se", "mas",
+  // revisto em 2026-12-02 (nomes das tarefas): "Veja o v1.2 às 12:30 sem" acabava no "sem".
+  "sem", "às", "até", "como", "quando", "porque",
   "y", "el", "la", "los", "las", "del", "al", "con", "en", "and", "the", "of", "to", "an", "for", "with", "or", "in", "on",
 ]);
 
@@ -202,15 +206,64 @@ function primeiraOracao(corpo: string): string {
   FIM_DE_ORACAO.lastIndex = 0;
   let inicio = 0;
   let rotulo = true;
+  // revisto em 2026-12-02 (nomes das tarefas): a oração de abertura ("Ta...", "Quero fazer uma mudança importante aqui",
+  // "É, tem uma tarefa para você") é pulada quando vem outra depois — uma vez cada, para o laço seguir linear.
+  let abertura = true;
   for (;;) {
     const m = FIM_DE_ORACAO.exec(corpo);
     const ate = m ? m.index : corpo.length;
     const oracao = aparar(corpo.slice(inicio, ate));
     const ehRotulo = rotulo && m !== null && (m[0] === ":" || m[0] === "：") && TEM_LETRA.test(oracao) && oracao.split(" ").length < 3;
+    const ehAbertura = abertura && m !== null && TEM_LETRA.test(oracao) && ehOracaoDeAbertura(oracao) && TEM_LETRA.test(corpo.slice(ate + m[0].length));
     if (ehRotulo) rotulo = false;
-    else if (TEM_LETRA.test(oracao) || !m) return oracao;
+    else if (ehAbertura) {
+      abertura = false;
+      inicio = ate + m[0].length;
+    } else if (TEM_LETRA.test(oracao) || !m) return oracao;
     else inicio = ate + m[0].length;
   }
+}
+
+/**
+ * definido em 2026-12-02 (nomes das tarefas, pedido com o print da tela Tarefas): o que a pessoa diz antes do
+ * pedido e que, sozinho, não diz o que fazer. A muleta ("Ta", "Boa", "Pronto", "Entendi", "Desculpe"), o nome do bot
+ * chamado com reticências ("Bot...", "Chefe...") e o anúncio de que vem um pedido ("Quero fazer uma mudança importante
+ * aqui", "Tem uma tarefa para você", "Mais uma task").
+ */
+const MULETA = /^(?:[ée]h?|ah|hm+|hum+|t[aá]|ok(?:ay)?|okk+|pronto|boa|beleza|show|certo|entendi|ent[aã]o+|vamos l[aá]|[óo]timo(?: trabalho)?|perfeito|massa|legal|valeu|obrigad[oa]|desculp[ae]|cara|olha|bom|enfim|ali[aá]s|sim|n[aã]o|claro|isso|exato|blz|tranquilo|top)$/iu;
+const ANUNCIO = /^(?:(?:[ée]h?\s+)?(?:eu\s+)?(?:quero|queria|preciso|gostaria\s+de|vou)\s+(?:fazer|pedir|te\s+pedir|passar|te\s+passar)\s+(?:uma?|mais\s+uma?|outra|outro)(?:\s+[\p{L}]+){0,3}?(?:\s+(?:aqui|agora|para\s+(?:você|voce|vc)|pra\s+(?:você|voce|vc)))?|(?:[ée]h?\s+)?(?:tem|tenho|temos)\s+(?:uma?|mais\s+uma?|outra|outro)\s+(?:tarefa|task|coisa|pedido|demanda)(?:\s+(?:para|pra)\s+(?:você|voce|vc))?|mais\s+uma?\s+(?:tarefa|task|coisa|demanda|pedido)(?:\s+[\p{L}]+){0,3}?)$/iu;
+
+function ehOracaoDeAbertura(oracao: string): boolean {
+  const o = oracao.replace(/\s+/g, " ").trim();
+  return MULETA.test(o) || ANUNCIO.test(o);
+}
+
+// O pedido educado do começo, que não é o que fazer: "Você poderia investigar…" → "Investigar…"; "Consegue fazer uma
+// release" → "Fazer uma release"; "Preciso que você revise" → "Revise"; "Bora me ajudar a planejar" → "Planejar".
+const PEDIDO_EDUCADO = /^(?:(?:ser[aá]|ssera)\s+que\s+)?(?:(?:eu\s+)?(?:acho|creio)\s+que\s+)?(?:(?:por\s+favor|pfv|pf)[\s,]+)?(?:(?:(?:(?:você|voce|vc|tu)\s+)?(?:poderia|pode|podia|consegue|conseguiria|conseguir[aá]|consegui)\s+(?:me\s+)?(?:(?:ajudar|ajuda)\s+(?:a|com)\s+)?|(?:eu\s+)?(?:preciso|quero|queria|gostaria)\s+que\s+(?:(?:você|voce|vc|tu)\s+)?|(?:bora\s+)?(?:me\s+)?(?:ajud[ae]r?|ajuda)\s+(?:a|com)\s+|bora\s+(?:me\s+ajudar\s+a\s+)?))?(?:(?:por\s+favor|pfv|pf)[\s,]+)?/iu;
+// O advérbio ou a conjunção solta do começo ("agora monte", "mas tenta", "e o bot-hq", "enquanto isso faça").
+const LIGACAO_DO_COMECO = /^(?:agora|ent[aã]o|a[ií]|mas|e|enquanto\s+isso|depois|tamb[eé]m|tb)\s+(?=\p{L})/iu;
+// A muleta, o nome chamado com reticências e a numeração do começo ("Ta...", "Boa....", "Bot...", "Desculpe ..",
+// "1- ", "2) "); a muleta só sai com pontuação depois ("Ok, faz" sai; "Boa parte do texto" fica).
+const MULETA_DO_COMECO = /^(?:\d{1,2}\s*[-–)]\s+|[\p{L}][\p{L}\p{N}_-]*\s*(?:\.{2,}|…)\s*|(?:[\p{L}]+(?:\s+[\p{L}]+)?)\s*[,!]+\s+(?=\p{L}))/u;
+
+/** Tira, num laço curto, a muleta, o nome chamado, o pedido educado e a ligação do começo (definido em 2026-12-02). */
+function semRodeio(texto: string): string {
+  let t = texto;
+  for (let i = 0; i < 4; i++) {
+    const antes = t;
+    const m = MULETA_DO_COMECO.exec(t);
+    if (m) {
+      const cabeca = m[0].replace(/[\s,!.…]+$/u, "").trim();
+      // "Hoje, refaça" e "Oi, as planilhas" ficam: só sai a muleta conhecida, o nome com reticências e a numeração.
+      const ehReticencias = /(?:\.{2,}|…)\s*$/u.test(m[0]);
+      const ehNumero = /^\d/u.test(m[0]);
+      if (ehReticencias || ehNumero || MULETA.test(cabeca)) t = t.slice(m[0].length);
+    }
+    t = t.replace(PEDIDO_EDUCADO, "").replace(LIGACAO_DO_COMECO, "").replace(PONTUACAO_INICIAL, "");
+    if (t === antes) break;
+  }
+  return TEM_LETRA.test(t) ? t : texto;
 }
 
 /**
@@ -230,22 +283,98 @@ const PEDIDO_TASK_DA_FALA = /^Abre uma (?:task|tarefa) com isto: «([^»]+)»$/u
 export function tituloProvisorio(texto: string): string {
   texto = PEDIDO_TASK_DA_FALA.exec(texto.trim())?.[1] ?? texto;
   const limpo = linhasDoPedido(semInvisiveis(texto).replace(LINK, " ").replace(EMOJI, " ")).join("\n").replace(RESTO_DE_LINK, " ").replace(ENFASE, "");
-  const corpo = semSaudacao(limpo);
-  const frase = primeiraOracao(corpo);
+  const corpo = semRodeio(semSaudacao(limpo.replace(ENTRE_PARENTESES, "")));
+  const frase = semRodeio(primeiraOracao(corpo));
   if (!TEM_LETRA.test(frase)) return TITULO_PROVISORIO_RESERVA;
   // A vírgula fecha a oração quando o que vem antes já diz algo (3 palavras ou mais): "Faz o deploy, depois roda os
   // testes" → "Faz o deploy". Antes disso ela é vocativo ou aposto e fica ("Hoje, refaça os roteiros").
+  // revisto em 2026-12-02 (nomes das tarefas): o " e " e o " mas " também fecham, com 3 palavras antes, quando a frase não cabe
+  // ("Revise o PR #845 e veja se a CI passou" → "Revise o PR #845"); a que cabe fica inteira ("Eu dei um oi e funcionou").
   const virgula = frase.indexOf(", ");
-  const base = virgula > 0 && frase.slice(0, virgula).split(" ").length >= 3 ? frase.slice(0, virgula) : frase;
-  const palavras = base.split(" ").slice(0, PALAVRAS_TITULO_PROVISORIO);
-  while (palavras.length > 1 && palavras.join(" ").length > CARACTERES_TITULO_PROVISORIO) palavras.pop();
-  while (palavras.length > 1 && LIGACAO.has(semPontuacaoNoFim(palavras.at(-1)!.toLowerCase()))) palavras.pop();
-  let titulo = semPontuacaoNoFim(palavras.join(" "));
+  const cabe = frase.split(" ").length <= PALAVRAS_TITULO_PROVISORIO && frase.length <= CARACTERES_TITULO_PROVISORIO;
+  const e = cabe ? -1 : frase.indexOf(" e ");
+  const mas = cabe ? -1 : frase.indexOf(" mas ");
+  const corte = [virgula, e, mas].filter((i) => i > 0 && frase.slice(0, i).split(" ").length >= 3).sort((x, y) => x - y)[0];
+  const base = corte === undefined ? frase : frase.slice(0, corte);
+  return comInicialMaiuscula(nasPalavras(base, PALAVRAS_TITULO_PROVISORIO)) ?? TITULO_PROVISORIO_RESERVA;
+}
+
+/** Até `palavras` palavras e 40 caracteres, sem palavra de ligação nem pontuação no fim; null sem letra. */
+function nasPalavras(base: string, palavras: number): string | null {
+  // Junta do começo enquanto cabe (linear: tirar do fim e medir de novo seria quadrático numa frase longa).
+  const p: string[] = [];
+  let tamanho = -1;
+  for (const w of base.split(" ")) {
+    if (w === "") continue;
+    if (p.length >= palavras || (p.length > 0 && tamanho + 1 + w.length > CARACTERES_TITULO_PROVISORIO)) break;
+    p.push(w);
+    tamanho += 1 + w.length;
+  }
+  while (p.length > 1 && LIGACAO.has(semPontuacaoNoFim(p.at(-1)!.toLowerCase()))) p.pop();
+  let titulo = semPontuacaoNoFim(p.join(" "));
   if (titulo.length > CARACTERES_TITULO_PROVISORIO) titulo = semPontuacaoNoFim(cortar(titulo, CARACTERES_TITULO_PROVISORIO));
-  if (!TEM_LETRA.test(titulo)) return TITULO_PROVISORIO_RESERVA;
+  return TEM_LETRA.test(titulo) ? titulo : null;
+}
+
+function comInicialMaiuscula(titulo: string | null): string | null {
+  if (titulo === null) return null;
   // "ß" e "ﬁ" viram duas letras na maiúscula e passariam dos 40: ficam como estão.
   const inicial = titulo.charAt(0).toLocaleUpperCase("pt-BR");
   return (inicial.length === 1 ? inicial : titulo.charAt(0)) + titulo.slice(1);
+}
+
+/**
+ * O nome da tarefa que um bot dá (definido em 2026-12-02, pedido com o print da tela Tarefas): o `titulo` do
+ * `abrir_frentes`, o `titulo_do_lote` e o título do card do quadro quando ele vira trabalho chegavam longos e cheios de
+ * enfeite ("Épico 1: Bot do time dentro do Slack (e depois do Teams)", "Slack: bot do nod aparece como agente de IA (em
+ * \"Todos os agentes\")") e a tela cortava em 80 com reticências. A regra, a mesma da descrição das ferramentas: até 40
+ * caracteres dizendo o resultado, sem o prefixo genérico ("Épico 1:", "Bug:", "Task:") nem o código do começo
+ * ("NOD-12"), sem parênteses, colchetes, aspas, crase, link e emoji, sem saudação nem pedido educado ("Você poderia").
+ * O que passa de 40 corta numa emenda da frase (" e ", ", ", " / ", " — ", "; ") e, sem emenda, na palavra, sem
+ * ligação no fim e sem reticências. null quando não sobra letra (quem chama cai no reserva).
+ */
+export const CARACTERES_NOME_DA_TAREFA = CARACTERES_TITULO_PROVISORIO;
+const PREFIXO_GENERICO = /^(?:[ée]pico|epic|bug|task|tarefa|card|frente|feature|feat|fix|hotfix|melhoria|pedido|ajuste|chore|story|hist[oó]ria)(?:\s*#?\d+)?\s*[:\-–—·|]\s*/iu;
+const CODIGO_NO_COMECO = /^\[?[A-Z][A-Z0-9]{1,9}-\d{1,6}\]?(?:\s*[:\-–—·|]\s*|\s+)(?!(?:e|ou)\s|,)/u;
+// Sem `\s*` na frente: numa sequência longa de espaços antes de um "(" sem par, cada espaço varreria a sequência inteira.
+const ENTRE_PARENTESES = /\([^()\n]*\)|\[[^[\]\n]*\]/gu;
+const ASPAS = /["“”«»`]|(?<!\p{L})['‘’]|['‘’](?!\p{L})/gu;
+const EMENDA = /\s+(?:e|ou|mas)\s+|\s*[,;:]\s+|\s+[/|—–-]\s+/gu;
+
+export function nomeDaTarefa(texto: string): string | null {
+  const linha = semInvisiveis(texto).split("\n").map((l) => l.trim()).find((l) => TEM_LETRA.test(l)) ?? "";
+  // O link sai antes (o "[texto](url)" de markdown vira o texto); dois passes tiram o parêntese de dentro de outro
+  // ("(a (b))") e o colchete de etiqueta ("[ENG · em revisão]"); o que sobrar sem par sai com as aspas.
+  let t = linha.replace(/\[([^[\]\n]+)\]\([^()\s]*\)/gu, "$1").replace(LINK, " ").replace(EMOJI, " ");
+  t = t.replace(ENTRE_PARENTESES, "").replace(ENTRE_PARENTESES, "").replace(/[()]/gu, " ").replace(RESTO_DE_LINK, " ").replace(ENFASE, "").replace(ASPAS, "");
+  t = aparar(t);
+  for (let i = 0; i < 3; i++) {
+    const antes = t;
+    t = aparar(t.replace(CODIGO_NO_COMECO, "").replace(PREFIXO_GENERICO, ""));
+    if (t === antes) break;
+  }
+  t = aparar(semRodeio(semSaudacao(t))).replace(/\s*(?:\.{2,}|…)$/u, "");
+  if (!TEM_LETRA.test(t)) return null;
+  return comInicialMaiuscula(t.length <= CARACTERES_NOME_DA_TAREFA ? t : naEmenda(t));
+}
+
+/**
+ * O título do trabalho que um bot nomeia (frente, task, card do quadro que vira trabalho): `nomeDaTarefa`, e sem letra
+ * depois de limpar, a regra antiga (`tituloDoTrabalho`, com o reserva). definido em 2026-12-02 (nomes das tarefas).
+ */
+export function nomeDoTrabalho(texto: string, reserva = "Trabalho"): string {
+  return nomeDaTarefa(texto) ?? tituloDoTrabalho(texto, reserva);
+}
+
+/** O maior começo até 40 caracteres que acaba numa emenda da frase e já diz algo (2 palavras e 20 caracteres). */
+function naEmenda(t: string): string | null {
+  EMENDA.lastIndex = 0;
+  let melhor: string | null = null;
+  for (let m = EMENDA.exec(t); m && m.index <= CARACTERES_NOME_DA_TAREFA; m = EMENDA.exec(t)) {
+    const antes = semPontuacaoNoFim(t.slice(0, m.index));
+    if (antes.length >= 20 && antes.split(" ").length >= 2) melhor = antes;
+  }
+  return melhor ? nasPalavras(melhor, Number.MAX_SAFE_INTEGER) : nasPalavras(t, Number.MAX_SAFE_INTEGER);
 }
 
 /**

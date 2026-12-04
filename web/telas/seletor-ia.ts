@@ -189,10 +189,11 @@ export function dadosDoSeletor(estado: Estado, agenteId: string): DadosSeletor |
   const c: ContextoInteligencia = { ias: iasDaTela(estado), ui: estado.iasMac ?? UI_IAS_INICIAL, agora: estado.agora };
   const i = inteligenciaDoBot(a);
   const auto = i.modo === "auto";
-  const uso = iaEmUso(i, c);
+  const previa = estado.ias?.previas?.[a.id];
+  const resolvida = previa?.configuracao === JSON.stringify([a.harness, a.modelo, a.inteligencia, a.maquinaId]) ? previa.escolha : null;
+  const uso = resolvida ? c.ias.find((x) => x.id === resolvida.harness) ?? null : null;
   const ia = uso && ehIaMac(uso.id) ? uso.id : null;
-  const doAuto = auto ? uso : iaEmUso({ ...i, modo: "auto" }, c);
-  const escolha = uso ? escolhaEfetiva(uso, i.escolhas) : null;
+  const escolha = uso && resolvida ? { modelo: resolvida.modelo, raciocinio: resolvida.raciocinio ?? null } : null;
   const dona = a.ownerId === estado.sessao?.pessoaId;
   // O uso e a conta são da pessoa que vê: no bot de outra pessoa, nenhum dos dois (seria o uso do visitante).
   const plano = ia && dona ? estado.usoDoPlano?.planos.find((p) => p.harness === ia) ?? null : null;
@@ -221,7 +222,7 @@ export function dadosDoSeletor(estado: Estado, agenteId: string): DadosSeletor |
     auto,
     ia,
     modelo: uso && escolha ? nomeDoModelo(uso, escolha.modelo) : "",
-    modeloDoAuto: doAuto ? nomeDoModelo(doAuto, escolhaEfetiva(doAuto, i.escolhas).modelo) : "",
+    modeloDoAuto: auto && uso && escolha ? nomeDoModelo(uso, escolha.modelo) : "",
     uso: janela?.utilizacao ?? null,
     renovaEm: janela?.renovaEm ?? null,
     conta: conta?.apelido ?? null,
@@ -258,7 +259,7 @@ export function rotuloDoSeletor(d: Pick<DadosSeletor, "auto" | "modelo" | "ia">)
 export function mioloDoSeletor(d: DadosSeletor, aberto = false): { html: string; titulo: string } {
   const alerta = d.uso !== null && d.uso >= ALERTA_USO;
   const numero = alerta && d.uso !== null ? `<span class="seletor-pct">${pct(d.uso)}</span>` : "";
-  const ia = d.ia ? `${PROVEDOR[d.ia].nome} ${d.modelo}` : "nenhuma IA conectada";
+  const ia = d.ia ? `${PROVEDOR[d.ia].nome} ${d.modelo}` : "IA ainda não resolvida para o próximo envio";
   const titulo = `IA e modelo: ${d.auto ? "Automático, agora " : ""}${ia}${d.uso !== null ? `, ${pct(d.uso)} da janela usada` : ""}${d.dona ? "" : " · só a dona do bot muda"}`;
   return { html: `${anelDeUso(d.ia, d.uso)}<span class="seletor-rotulo">${esc(rotuloDoSeletor(d))}</span>${numero}${d.dona ? SETA(aberto ? "cima" : "baixo") : ""}`, titulo };
 }
@@ -344,7 +345,7 @@ export function escolhaDoItem(dados: { escolha?: string; ia?: string; modelo?: s
  * escolhas das outras. Ao trocar de modelo, o raciocínio guardado da IA só fica se o modelo novo o aceita (senão o
  * servidor recusa com `raciocinio` inválido). null = nada a gravar (a escolha é a atual, ou não há IA em uso).
  */
-export function pedidoDoSeletor(a: Pick<Agente, "id" | "harness" | "modelo" | "esforco" | "inteligencia">, escolha: EscolhaSeletor, c: ContextoInteligencia): PedidoInteligencia | null {
+export function pedidoDoSeletor(a: Pick<Agente, "id" | "harness" | "modelo" | "esforco" | "inteligencia">, escolha: EscolhaSeletor, c: ContextoInteligencia, resolvida?: IaMac | null): PedidoInteligencia | null {
   const i = inteligenciaDoBot(a);
   if (escolha.tipo === "provedores") return null;
   if (escolha.tipo === "auto") return i.modo === "auto" ? null : { modo: "auto" };
@@ -359,7 +360,7 @@ export function pedidoDoSeletor(a: Pick<Agente, "id" | "harness" | "modelo" | "e
     const raciocinio = guardado && ia && niveisDoModelo(ia, escolha.modelo).includes(guardado) ? guardado : undefined;
     return { modo: "fixa", fixa: escolha.ia, escolhas: { ...i.escolhas, [escolha.ia]: { modelo: escolha.modelo, ...(raciocinio ? { raciocinio } : {}) } } };
   }
-  const uso = iaEmUso(i, c);
+  const uso = resolvida === undefined ? iaEmUso(i, c) : c.ias.find((x) => x.id === resolvida) ?? null;
   if (!uso || escolhaEfetiva(uso, i.escolhas).raciocinio === escolha.raciocinio) return null;
   return { escolhas: { ...i.escolhas, [uso.id]: { ...i.escolhas[uso.id], raciocinio: escolha.raciocinio } } };
 }

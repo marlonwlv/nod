@@ -39,7 +39,7 @@ describe("o pedido do navegador na conversa (L1–L4)", () => {
     const comVista = cartaoDoPedidoDoNavegador(pergunta, estadoCom({ mensagens: [pergunta], fio: "esperando_voce", navegador: { vista: vista({ pedido: login }), disponivel: true } }));
     expect(comVista?.linha).toBe(false);
     expect(comVista?.html).toContain("Usar o cofre do nod");
-    expect(comVista?.html).toContain("Para baixar a fatura de novembro · itau.com.br");
+    expect(comVista?.html).toContain('<li>Para baixar a fatura de novembro · <span class="nvc-site">itau.com.br</span></li>');
     const semVista = cartaoDoPedidoDoNavegador(pergunta, estadoCom({ mensagens: [pergunta], fio: "esperando_voce" }));
     expect(semVista?.html).toContain("Abrir o navegador da Ada");
     const euMesmo = cartaoDoPedidoDoNavegador(pergunta, estadoCom({ mensagens: [pergunta], fio: "esperando_voce", navegador: { vista: vista({ pedido: { ...login, etapa: "eu_mesmo" } }), disponivel: true } }));
@@ -51,11 +51,14 @@ describe("o pedido do navegador na conversa (L1–L4)", () => {
     const p = msg({ id: "m2", texto: FALA_DO_CODIGO("O Itaú mandou um código por SMS"), payload: { kind: "pedido_a_pessoa", decisaoId: "d-1", ajudaDoComputador: true } as never });
     expect(cartaoDoPedidoDoNavegador(p, estadoCom({ mensagens: [p], fio: "esperando_voce" }))?.html).toContain('data-form="nv-codigo"');
     const resposta = msg({ id: "m3", autoria: { autor_tipo: "pessoa", autor_id: "p" } as never, texto: CODIGO_ENVIADO, payload: { kind: "resposta_a_pedido", decisaoId: "d-1", agenteId: BOT, perguntaEm: 1_000, retomada: true } as never });
-    expect(cartaoDoPedidoDoNavegador(p, estadoCom({ mensagens: [p, resposta] }))).toEqual({ html: '<div class="msg-sistema nvc-linha">Código enviado</div>', linha: true });
+    const enviado = cartaoDoPedidoDoNavegador(p, estadoCom({ mensagens: [p, resposta] }));
+    expect(enviado?.linha).toBe(true);
+    expect(enviado?.html).toMatch(/^<div class="cp-linha cp-ok nvc-linha" role="status">.*<span>Código enviado<\/span>/u);
   });
 
-  it("deixada vira 'Você não entrou no Itaú'; fala comum do bot não é pedido do navegador", () => {
-    expect(cartaoDoPedidoDoNavegador(pergunta, estadoCom({ mensagens: [pergunta], fio: "deixada_pra_la" }))?.html).toContain("Você não entrou no Itaú");
+  it("deixada (o Fechar, XUM-43) vira 'Pedido fechado por você'; fala comum do bot não é pedido do navegador", () => {
+    expect(cartaoDoPedidoDoNavegador(pergunta, estadoCom({ mensagens: [pergunta], fio: "deixada_pra_la" }))?.html).toContain("Pedido fechado por você");
+    expect(cartaoDoPedidoDoNavegador(pergunta, estadoCom({ mensagens: [pergunta], fio: "deixada_pra_la" }))?.html).toContain('class="cp-linha cp-recusado nvc-linha"');
     const comum = msg({ texto: "Posso seguir?", payload: { kind: "pedido_a_pessoa", decisaoId: "d-1" } as never });
     expect(cartaoDoPedidoDoNavegador(comum, estadoCom({ mensagens: [comum] }))).toBeNull();
   });

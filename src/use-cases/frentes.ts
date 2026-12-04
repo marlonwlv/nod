@@ -7,7 +7,7 @@ import { ErroDeDominio } from "../domain/erro.ts";
 import { conversaDepoisDoFim } from "../domain/fala-na-frente.ts";
 import { ehFrente, entradaDaFrente, instrucaoDoResumoInvalido, textoFrentesAbertas, tituloDoLote } from "../domain/frente.ts";
 import { validarResumo } from "../domain/resumo-da-frente.ts";
-import { podeAbrirTask, TETO_TASKS_POR_EXECUCAO_DE_ROTINA, tituloOuNada, trabalhoAberto } from "../domain/trabalho.ts";
+import { nomeDaTarefa, podeAbrirTask, TETO_TASKS_POR_EXECUCAO_DE_ROTINA, trabalhoAberto } from "../domain/trabalho.ts";
 import { ehUuid } from "./apoio-l7.ts";
 import { origemDasFrentes } from "./pedido-de-colega.ts";
 import { autoriaAgente, evento, PRAZO_DECISAO_PADRAO_MS } from "./autoria-evento.ts";
@@ -80,7 +80,8 @@ async function abrirLote(deps: Deps, ctx: ContextoFerramenta, frentes: readonly 
   const daTarefa = tarefaCasaLigada() && !deRotina ? await tarefaDaFrente(deps, turno.id) : null;
   // Plano chat limpo (PR 5, 2026-10-18): o `titulo_do_lote` passa pela regra do título (primeira linha, até 80, com letra);
   // vazio ou sem letra vira null, e a tela cai no título da frente ou em "N frentes".
-  const titulo = p.tituloDoLote === undefined ? null : tituloOuNada(p.tituloDoLote);
+  // revisto em 2026-12-02 (nomes das tarefas): a mesma regra curta do nome da frente (`nomeDaTarefa`).
+  const titulo = p.tituloDoLote === undefined ? null : nomeDaTarefa(p.tituloDoLote);
   const lote = await deps.repos.frentes.criarLote({ agenteId: turno.agenteId, abertoPorTurnoId: turno.id, trabalhoId: deRotina ? atual.id : null, avisarACadaUma: p.avisarACadaUma, titulo });
   if (!lote) throw new ErroDeDominio("estado_invalido", { cause: "lote de frentes não criado" });
   const agora = deps.agora();

@@ -21,11 +21,13 @@ describe("rotas de conta (HTTP)", () => {
   const vivas = new Set<string>();
   const vistos: Quem[] = [];
   let aceitaSemSid = false;
+  const esquecidas: Escopo[] = [];
   const guarda: GuardaSessao = {
     conferir: async (_e, sid) => (sid === null ? aceitaSemSid : vivas.has(sid)),
     criar: async () => { const s = crypto.randomUUID(); vivas.add(s); return s; },
     revogar: async (_e, sid) => vivas.delete(sid),
     revogarOutras: async (_e, manter) => { let n = 0; for (const s of [...vivas]) if (s !== manter) { vivas.delete(s); n++; } return n; },
+    esquecer: (e) => { esquecidas.push(e); },
   };
   const servico = {
     estado: async (q: Quem) => { vistos.push(q); return { conta: null, escolha: null, verificando: null }; },
@@ -37,6 +39,8 @@ describe("rotas de conta (HTTP)", () => {
     },
     trocarApp: async (_q: Quem, e: { codigo: unknown }) => (e.codigo === "troca-de-uso-unico-0123456789" ? { chave: "nodm_x" } : null),
     provisorio: async () => ({ escopo: ANA, chave: "nodm_prov", sessao: null, novo: true }),
+    // ADA-252: o serviço encerra as sessões da conta em todos os workspaces; aqui, as da guarda falsa.
+    sairDasOutras: async (q: Quem) => ({ encerradas: await guarda.revogarOutras(q.escopo!, q.sid), escopos: [q.escopo!, OUTRA] }),
   } as unknown as ServicoConta;
 
   beforeAll(async () => {
@@ -70,6 +74,8 @@ describe("rotas de conta (HTTP)", () => {
     expect(await r.json()).toMatchObject({ encerradas: expect.any(Number) });
     expect(vivas.has(atual)).toBe(true);
     expect(vivas.has(outra)).toBe(false);
+    // A guarda esquece o cache de cada pessoa da conta (uma por workspace), não só a desta aba.
+    expect(esquecidas).toEqual([ANA, OUTRA]);
   });
 
   it("POST com Origin de outro host → 403; do mesmo host passa", async () => {

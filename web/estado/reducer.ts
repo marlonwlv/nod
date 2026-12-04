@@ -184,7 +184,8 @@ export type ConectarMaquina = {
 
 /** NOD-367 (protótipo v2): as seções das Configurações, nesta ordem na lateral. NOD-85: Rotinas entre Agentes e Feedback. */
 /** ADR-188: "sobre" (Sobre o nod): a versão do app e a atualização, antes de Feedback. */
-export type SecaoEspaco = "conta" | "geral" | "conexao" | "maquinas" | "computador" | "agentes" | "aprovacoes" | "cofre" | "rotinas" | "sobre" | "feedback";
+/** ADA-252: `workspace` e `pessoas` só existem com a flag dos workspaces ligada, num workspace que não é o Pessoal. */
+export type SecaoEspaco = "conta" | "geral" | "conexao" | "maquinas" | "computador" | "agentes" | "aprovacoes" | "cofre" | "rotinas" | "sobre" | "feedback" | "workspace" | "pessoas";
 /**
  * O que um ponto de entrada pode pedir: as 6 seções, as de antes da NOD-367 (avisos, preferências, este Mac,
  * computadores, computador do bot, relatos), que caem na seção que as absorveu, e "ajuda" (Geral, no bloco Ajuda).
@@ -922,7 +923,8 @@ function texto(v: unknown): string | null {
 
 function invalidar(estado: Estado, ...pedidas: (Invalidacao | null)[]): Estado {
   // NOD-85: o que muda uma rotina (pausar, ativar, rodar, criar, excluir o bot) muda a agenda também.
-  const quais = pedidas.includes("rotinas") && !pedidas.includes("agenda") ? [...pedidas, "agenda" as const] : pedidas;
+  const relacionadas = pedidas.some((q) => q === "frota" || q === "maquinas" || q === "contas") && !pedidas.includes("ias") ? [...pedidas, "ias" as const] : pedidas;
+  const quais = relacionadas.includes("rotinas") && !relacionadas.includes("agenda") ? [...relacionadas, "agenda" as const] : relacionadas;
   const novas = quais.filter((q): q is Invalidacao => q !== null && !estado.invalidacoes.includes(q));
   return novas.length === 0 ? estado : { ...estado, invalidacoes: [...estado.invalidacoes, ...novas] };
 }

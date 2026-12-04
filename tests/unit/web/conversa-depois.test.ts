@@ -83,7 +83,7 @@ describe("2. a parte ao vivo é o indicador da Ada (COP-14, item 2)", () => {
     expect(html).toMatch(/^<article class="message bot fala-viva ao-vivo indicador blue" data-turno="tc\d+" data-morfar aria-live="polite" aria-label="Ada está usando GitHub"><nod-mascote [^>]*\bsm\b[^>]*data-parte="mascote"/);
     expect(html).toContain('state="orbit"');
     expect(html).toContain(`data-turno="${T}"`);
-    expect(html).toContain('<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado brilho" data-chave="ferramenta-Usando-GitHub">Usando GitHub</span></span>');
+    expect(html).toContain('<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado brilho" data-chave="rotulo-do-turno">Usando GitHub</span></span>');
     // Sem o nome da IA, sem nome do bot, sem a narração, sem pensamento e sem balão.
     for (const fora of ["catcher", "Claude", "msg-autor", "Lendo o PR", "fala-narracao", 'class="pensar"', "data-desde"]) expect(html).not.toContain(fora);
     expect(html).not.toMatch(/class="bubble[ "]/);
@@ -93,7 +93,7 @@ describe("2. a parte ao vivo é o indicador da Ada (COP-14, item 2)", () => {
     expect(blocos[0]!.morfar?.mascote).toMatchObject({ state: "orbit", "data-estado": "trabalhando", "aria-label": "Ada está usando GitHub" });
     // Texto chegando depois da ferramenta: "Digitando…", cinza fixo (sem brilho), e o texto não aparece.
     const narrando = blocosAoVivo(c, { ...e, agora: AGORA + 120_000 + PASSOU, atividades: { [C]: { [T]: { ...atividade, atual: "Abrindo https://github.com/acme/loja/pull/481 agora" } } } })[0]!;
-    expect(narrando.html).toContain('<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado" data-chave="digitando">Digitando…</span></span>');
+    expect(narrando.html).toContain('<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado" data-chave="rotulo-do-turno">Digitando…</span></span>');
     expect(narrando.html).toContain('aria-label="Ada está digitando"');
     expect(narrando.html).not.toContain("Abrindo https://");
     expect(narrando.morfar?.partes.map((p) => p.chave)).toEqual(["rotulo"]);
@@ -104,19 +104,19 @@ describe("2. a parte ao vivo é o indicador da Ada (COP-14, item 2)", () => {
     const usando = comFerramenta(ATIVIDADE_VAZIA, "Consultou GitHub", { texto: "Usando GitHub", frentes: false });
     const em = (a: ReturnType<typeof comTexto>, agora: number) => blocosAoVivo(c, { ...rodando(base, a), agora })[0]!;
     tomarTrocaDoIndicador();
-    expect(em(usando, AGORA).html).toContain('<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado brilho" data-chave="ferramenta-Usando-GitHub">Usando GitHub</span></span>');
+    expect(em(usando, AGORA).html).toContain('<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado brilho" data-chave="rotulo-do-turno">Usando GitHub</span></span>');
     expect(tomarTrocaDoIndicador()).toBeNull();
     // 500 ms depois o texto chega: o rótulo antigo fica, e a troca fica marcada para os 800 ms da entrada dele.
     const cedo = em(comTexto(usando, "Fechei o PR."), AGORA + 500);
-    expect(cedo.html).toContain('<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado brilho" data-chave="ferramenta-Usando-GitHub">Usando GitHub</span></span>');
+    expect(cedo.html).toContain('<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado brilho" data-chave="rotulo-do-turno">Usando GitHub</span></span>');
     expect(cedo.html).not.toContain(">Digitando…</span>");
     expect(cedo.html).not.toContain("data-estado-pendente");
     expect(cedo.morfar!.mascote).toMatchObject({ "aria-label": "Ada está usando GitHub" });
     expect(tomarTrocaDoIndicador()).toBe(AGORA + PASSOU);
-    // Aos 799 ms ainda espera; aos 800 ms o novo entra, com outra `data-chave` (o rótulo é refeito e sobe).
+    // Aos 799 ms ainda espera; aos 800 ms o novo entra, com a mesma `data-chave` (XUM-35: o lugar do rótulo é estável e só o texto troca, sem piscar).
     expect(em(comTexto(usando, "Fechei o PR."), AGORA + 799).html).toContain(">Usando GitHub</span>");
     const depois = em(comTexto(usando, "Fechei o PR."), AGORA + PASSOU);
-    expect(depois.html).toContain('<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado" data-chave="digitando">Digitando…</span></span>');
+    expect(depois.html).toContain('<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado" data-chave="rotulo-do-turno">Digitando…</span></span>');
     tomarTrocaDoIndicador();
     // A troca rápida não pisca: a ferramenta seguinte, 300 ms depois, espera de novo (contada desde a entrada do "Digitando…").
     const outra = em(comFerramenta(ATIVIDADE_VAZIA, "Consultou Linear", { texto: "Usando Linear", frentes: false }), AGORA + PASSOU + 300);
@@ -168,7 +168,7 @@ describe("2. a parte ao vivo é o indicador da Ada (COP-14, item 2)", () => {
   it("sem ferramenta e sem texto: 'Trabalhando' (5 variantes, 5 s) antes de tudo; depois de uma ação, 'Refletindo' (3 variantes, 2,5 s)", () => {
     const { e: base, c } = cenario([msg("m1", "pessoa", 1)]);
     const comeco = blocosAoVivo(c, rodando(base, undefined, AGORA))[0]!;
-    expect(comeco.html).toContain(`<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado brilho" data-chave="trabalhando" data-variantes="Trabalhando|Cuidando disso|Organizando|Seguindo com isso|Ainda nisso" data-periodo="5000" data-variantes-desde="${AGORA}">Trabalhando</span></span>`);
+    expect(comeco.html).toContain(`<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado brilho" data-chave="rotulo-do-turno" data-variantes="Trabalhando|Cuidando disso|Organizando|Seguindo com isso|Ainda nisso" data-periodo="5000" data-variantes-desde="${AGORA}">Trabalhando</span></span>`);
     expect(comeco.morfar!.mascote).toMatchObject({ state: "orbit", "data-estado": "trabalhando", "aria-label": "Ada está trabalhando" });
     expect(comeco.html).not.toContain("Cuidando disso<");
     // A variante da vez conta desde que o rótulo entrou (o relógio da tela troca no lugar; o render já sai com a da vez).
@@ -176,7 +176,7 @@ describe("2. a parte ao vivo é o indicador da Ada (COP-14, item 2)", () => {
     // Já fez uma ação e não está com ferramenta em uso nem texto chegando (ex.: depois de um turno.fala): "Refletindo".
     const fez = { ...comFerramenta(ATIVIDADE_VAZIA, "Consultou GitHub", { texto: "Usando GitHub", frentes: false }), emUso: null };
     const depois = blocosAoVivo(c, { ...rodando(base, fez, AGORA), agora: AGORA + 10_000 })[0]!;
-    expect(depois.html).toContain(`<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado brilho" data-chave="refletindo" data-variantes="Refletindo|Pensando|Ponderando" data-periodo="2500" data-variantes-desde="${AGORA + 10_000}">Refletindo</span></span>`);
+    expect(depois.html).toContain(`<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado brilho" data-chave="rotulo-do-turno" data-variantes="Refletindo|Pensando|Ponderando" data-periodo="2500" data-variantes-desde="${AGORA + 10_000}">Refletindo</span></span>`);
     expect(depois.morfar!.mascote).toMatchObject({ state: "thinking", "data-estado": "pensando", "aria-label": "Ada está refletindo" });
     expect(depois.html).not.toContain("catcher");
   });

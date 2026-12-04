@@ -4,6 +4,9 @@ import type { Mensagem } from "../../src/contracts/mensagem.ts";
 import type { FioDaPergunta, TIPOS_PEDIDO_A_PESSOA } from "../../src/contracts/pedido.ts";
 import type { Estado } from "../estado/reducer.ts";
 
+/** XUM-43 (pedido do Marlon, 03/12/2026): o recolhido de todo pedido que a pessoa fechou pelo × (pergunta, navegador, computador). */
+export const PEDIDO_FECHADO = "Pedido fechado por você";
+
 /**
  * Perguntas viram conversa (emenda da ADR-045, definido em 2026-09-24): a pergunta de pedir_a_pessoa
  * é a fala do agente na conversa, e a próxima mensagem da pessoa responde. Aqui mora o que é DERIVADO

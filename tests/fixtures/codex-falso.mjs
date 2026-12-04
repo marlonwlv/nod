@@ -45,6 +45,22 @@ else {
     }
     process.exit(0);
   }
+  if (process.env.TESTE_NOD_FALAS_URL) {
+    const { etapa, temFerramenta, falas } = await import("./falas-trabalho-real.mjs");
+    emit({ type: "thread.started", thread_id: "falas-fallback" });
+    emit({ type: "item.completed", item: { type: "reasoning", text: "SEGREDO_INTERNO" } });
+    for (const [i, text] of falas.entries()) {
+      emit({ type: "item.completed", item: { id: `msg${i}`, type: "agent_message", text } });
+      if (i < 2) {
+        if (temFerramenta) emit({ type: "item.started", item: { id: `t${i}`, type: "command_execution", command: "verificar", status: "in_progress" } });
+        const resposta = await etapa(i);
+        if (resposta === "falhar") { emit({ type: "turn.failed", error: { message: "erro simulado" } }); process.exit(1); }
+        if (temFerramenta) emit({ type: "item.completed", item: { id: `t${i}`, type: "command_execution", command: "verificar", status: resposta === "erro-ferramenta" ? "failed" : "completed", exit_code: resposta === "erro-ferramenta" ? 1 : 0 } });
+      }
+    }
+    emit({ type: "turn.completed", usage: { input_tokens: 3, output_tokens: 3 } });
+    process.exit(0);
+  }
   const arquivo = join(process.cwd(), "proxy.mjs");
   const child = spawn(process.execPath, [arquivo], { stdio: ["pipe", "pipe", "inherit"] });
   let resposta = "";
@@ -221,11 +237,11 @@ async function appServer() {
   const ferramenta = async (threadId, turnId, tool, terminaCom = null) => {
     const id = `mcp_${turnId}_${tool}`;
     notificar("item/started", { threadId, turnId, item: { type: "mcpToolCall", id, server: "nod", tool, status: "inProgress", arguments: {} } });
-    await (terminaCom ?? dormirMs(5)); // o relógio só espaça; quem decide ordem passa `terminaCom`
-    notificar("item/completed", { threadId, turnId, item: { type: "mcpToolCall", id, server: "nod", tool, status: "completed", arguments: {} } });
+    const resultado = await (terminaCom ?? dormirMs(5)); // o relógio só espaça; quem decide ordem passa `terminaCom`
+    notificar("item/completed", { threadId, turnId, item: { type: "mcpToolCall", id, server: "nod", tool, status: resultado === "erro-ferramenta" ? "failed" : "completed", arguments: {} } });
   };
   const concluir = (threadId, turnId, status) => {
-    notificar("thread/tokenUsage/updated", { threadId, turnId, tokenUsage: { total: { inputTokens: 100 * proximoTurno, cachedInputTokens: 80, outputTokens: 10 * proximoTurno, totalTokens: 0 } } });
+    notificar("thread/tokenUsage/updated", { threadId, turnId, tokenUsage: { last: { inputTokens: 100, cachedInputTokens: 80, outputTokens: 10 }, modelContextWindow: 400000, total: { inputTokens: 100 * proximoTurno, cachedInputTokens: 80, outputTokens: 10 * proximoTurno, totalTokens: 0 } } });
     notificar("turn/completed", { threadId, turn: { id: turnId, status, items: [] } });
     if (ativo?.id === turnId) ativo = null;
   };
@@ -238,6 +254,21 @@ async function appServer() {
     }
     turnosAntesDoResumo++;
     if (turnosAntesDoResumo === 1) notificar("account/rateLimits/updated", { rateLimits: { primary: { usedPercent: 12, conteudo: "não logar" } } });
+    if (process.env.TESTE_NOD_FALAS_URL) {
+      const { etapa, temFerramenta, falas } = await import("./falas-trabalho-real.mjs");
+      notificar("item/completed", { threadId, turnId, item: { type: "reasoning", id: "interno", text: "SEGREDO_INTERNO" } });
+      for (const [i, text] of falas.entries()) {
+        await falar(threadId, turnId, [text]);
+        if (i < 2) {
+          let resposta;
+          const trabalho = etapa(i).then((t) => { resposta = t; return t; });
+          if (temFerramenta) await ferramenta(threadId, turnId, `verificar${i}`, trabalho);
+          else await trabalho;
+          if (resposta === "falhar") return concluir(threadId, turnId, "failed");
+        }
+      }
+      return concluir(threadId, turnId, "completed");
+    }
     if (texto.includes("[[mudo]]")) {
       // O interrupt pode ter chegado antes deste ponto (ativo ainda sem gancho): vale como já interrompido.
       const jaInterrompido = ativo?.id === turnId && ativo.interrompido === true;

@@ -279,7 +279,7 @@ na decisão 4:
 
 - **O quadro vale para uma chave** (`chaveDaImagem`): o lugar, o Chrome ligado ou não, a aba ativa e o pedido de ajuda ou
   login que abre. Quando a chave muda, ou quando o painel reabre, o quadro sai, e a vista espera um novo. Sem quadro em
-  `MS_SEM_IMAGEM` (10 s), com o Chrome ligado, ela mostra "A imagem da tela não chegou" com Tentar de novo (estado
+  `MS_SEM_IMAGEM` (10 s; 15 s desde a XUM-15), com o Chrome ligado, ela mostra "A imagem da tela não chegou" com Tentar de novo (estado
   `sem_imagem`, operação `focar`). Navegar na mesma aba não muda a chave.
 - **O portão traz a aba e pede quadro novo.** `focarAbaAtiva` (`abas` + `abaTrocar`, que o app já tem) roda depois de
   abrir com `nova_aba` e de `navegador_abas`, e antes dos pedidos de ajuda, login e CAPTCHA. A conferência de turno e de
@@ -290,6 +290,25 @@ na decisão 4:
   servidor. A partir da rc.17 ele guarda esse quadro até o WebSocket abrir. Para o app de hoje, a cada fonte aberta numa
   máquina, o print da aba de agora vira o quadro, só se nenhum quadro do stream chegou e a aba não mudou. Nunca com
   segredo na página.
+
+## Revisão de 2026-12-02 (XUM-15): o QR aparece direto, sem o aviso no meio
+O Marlon viu o vídeo da NOD-507 e pediu que o QR aparecesse sem passar por "A imagem da tela não chegou". No Mac, o print
+só saía depois de o `assistir` novo abrir o WebSocket da máquina: eram duas idas à fila, uma depois da outra. Mudanças:
+
+- **O print sai junto com o `assistir`.** Fora do lugar "nod", o `renovar` põe o print na fila antes de reabrir o stream,
+  e quem abre a vista também pede o print logo, em vez de esperar a fonte. O app atende o `assistir` fora da fila do bot,
+  então os dois andam juntos. A fonte que abre depois não tira outro print se o da mesma aba já chegou.
+- **Quem chega com o stream já aberto recebe o print**, inclusive no "nod". Numa página parada, o stream não manda nada a
+  quem entra depois.
+- **O print é adiantado nos pedidos.** Antes de trazer a aba para a ajuda, o login ou o CAPTCHA, o portão pede o print
+  da aba (`adiantarImagem` → `vivo.adiantar`, fora do "nod"). Ele fica guardado por até `ADIANTADO_MS` (20 s) e vira o
+  quadro no `renovar` que vem com o pedido, ou para quem abre a vista, só se a aba ativa ainda for a mesma. O pedido
+  continua depois de trazer a aba. Medido no ensaio do Mac (ponte de verdade, 1 s por ida): o painel deixa de ficar sem
+  imagem entre o pedido e o QR. O pedido aparece uma ida depois, porque o app atende os comandos de um bot em ordem.
+- **Um print por vez por bot.** O pedido que chega com um print a caminho só tira outro se esse for descartado, por
+  exemplo porque a aba mudou.
+- **A web pede de novo sozinha antes de avisar.** Sem quadro em `MS_PEDIR_IMAGEM` (4 s), a vista chama o `focar` sem
+  mostrar nada, uma vez por chave. "A imagem da tela não chegou" passa de 10 s para `MS_SEM_IMAGEM` (15 s).
 
 ## Gatilhos de reversão
 
@@ -305,3 +324,20 @@ O ícone do navegador aparece para todo bot da dona, mesmo sem primeira leitura 
 painel lateral em Navegador e reutiliza `navegador.operar` para ligar e assumir, sem mensagem ou turno de IA. A
 visibilidade não concede acesso: o portão continua conferindo dona, escopo e lugar. Cliques repetidos compartilham
 uma abertura, e chamadas simultâneas de ligar compartilham o boot do Chrome. Falhas mantêm o ícone para nova tentativa.
+
+### Emenda de 2026-12-02 — pixels e coordenadas na ajuda (XUM-29)
+
+Medido com agent-browser 0.43.0 e Chrome real, pelo relay da máquina (o mesmo caminho do app, executado no Linux):
+`set viewport 800 1000` resulta em `innerWidth=800`, `innerHeight=1000`, mas `status.viewport*` e
+`frame.metadata.device*` continuam em 1280×720. O JPEG chega em 576×720. No painel, o clique sobre
+"Recarregar QR" erra o botão porque a imagem e as coordenadas têm proporções diferentes.
+
+O tamanho confirmado pelo motor prevalece sobre o status do stream até o próximo boot. Os quadros enviados à web
+levam esse viewport CSS para o cálculo do clique. O daemon recebe limites de stream 1440×2400 (os tetos do viewport
+do nod), qualidade JPEG 95 no stream e no print. Na mesma prova, o JPEG passou a 800×1000, o QR de teste foi
+decodificado e o clique renovou o código. Isso não comprova um login real nem a execução do binário no macOS.
+A mudança de resolução exige o motor/app atualizado e um daemon novo; coordenadas e interface são do servidor/web.
+
+Com ajuda e controle entregue, a pílula diz "Você está no controle" e oferece "Já resolvi · devolver". Se ainda está
+em `precisa_de_voce`, oferece Assumir e o primeiro toque assume antes de repassar o clique. Aprovação e login mantêm
+suas decisões próprias. Não há rota nem ação nova: assumir, recarregar e devolver usam as ações já registradas.

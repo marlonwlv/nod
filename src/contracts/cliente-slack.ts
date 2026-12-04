@@ -29,6 +29,11 @@ export interface ClienteSlack {
   /** ADA-338: o manifesto atual do app (`apps.manifest.export`), para atualizar sem perder o endereço de eventos. */
   exportarManifesto(tokenConfig: string, appId: string): Promise<Record<string, unknown>>;
   apagarApp(tokenConfig: string, appId: string): Promise<void>;
+  /**
+   * ADA-341: o ícone do app (`apps.icon.set`, PNG de 512 a 2000 px), com o token de configuração do app que criamos.
+   * Vale para o app já instalado, sem reinstalar.
+   */
+  definirIcone(tokenConfig: string, appId: string, png: Uint8Array): Promise<void>;
   rotacionarTokenDeConfiguracao(refreshToken: string, agora: number): Promise<TokenDeConfiguracao>;
   trocarCodigoOAuth(e: { clientId: string; clientSecret: string; code: string; redirectUri: string }): Promise<Instalacao>;
   postarMensagem(botToken: string, m: { canal: string; texto: string; threadTs: string | null }): Promise<{ ts: string }>;

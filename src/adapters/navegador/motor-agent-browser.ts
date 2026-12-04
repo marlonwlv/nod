@@ -579,7 +579,12 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       AGENT_BROWSER_NO_VERSION_CHECK: "1",
       AGENT_BROWSER_NO_WEBMCP: "1",
       AGENT_BROWSER_SCREENSHOT_FORMAT: "jpeg",
-      AGENT_BROWSER_SCREENSHOT_QUALITY: "70",
+      AGENT_BROWSER_SCREENSHOT_QUALITY: "95",
+      // medido em 2026-12-02 (0.43.0): depois de set viewport 800×1000, o stream ainda limita a 720 px
+      // e entrega 576×720. Tetos do viewport do nod preservam os pixels também nos painéis altos.
+      AGENT_BROWSER_STREAM_QUALITY: "95",
+      AGENT_BROWSER_STREAM_MAX_WIDTH: "1440",
+      AGENT_BROWSER_STREAM_MAX_HEIGHT: "2400",
       ...(o.chrome ? { AGENT_BROWSER_EXECUTABLE_PATH: o.chrome } : {}),
       AGENT_BROWSER_ARGS: ARGS_CHROME_DO_BOT.join(","),
       ...(agente ? { AGENT_BROWSER_USER_AGENT: agente } : {}),

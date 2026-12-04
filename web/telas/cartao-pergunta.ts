@@ -1,4 +1,5 @@
 import { esc } from "../lib/render.ts";
+import { PEDIDO_FECHADO } from "../lib/perguntas.ts";
 import { textoFormatado } from "../lib/texto-formatado.ts";
 
 /**
@@ -66,7 +67,7 @@ function corpo(d: DadosDoCartao): string {
     case "vencida":
       return `<p class="pq-estado">${esc(s.linha)}${s.reabrir ? `<button type="button" class="bt link sm" data-act="reabrir" data-id="${esc(d.decisaoId)}">Reabrir</button>` : ""}</p>`;
     case "deixada":
-      return '<p class="pq-estado">Deixada pra lá</p>';
+      return `<p class="pq-estado">${esc(PEDIDO_FECHADO)}</p>`;
     case "encerrada":
       return s.linha ? `<p class="pq-estado">${esc(s.linha)}</p>` : "";
   }
@@ -82,7 +83,7 @@ export function renderCartaoPergunta(d: DadosDoCartao): string {
   const titulo = `pq-t-${esc(d.decisaoId)}`;
   const tirar = d.situacao.tipo === "vencida" && d.situacao.dispensar === true;
   const fechar = aberta
-    ? `<button type="button" class="pq-fechar" data-act="dispensar" data-id="${esc(d.decisaoId)}" aria-label="Deixar a pergunta pra lá" title="Fecha sem responder; nada é retomado">${X}</button>`
+    ? `<button type="button" class="pq-fechar" data-act="dispensar" data-id="${esc(d.decisaoId)}" aria-label="Fechar pedido" title="Fecha sem responder; o bot fica sabendo">${X}</button>`
     : tirar ? `<button type="button" class="pq-fechar" data-act="dispensar" data-id="${esc(d.decisaoId)}" aria-label="Tirar a pergunta vencida da tela" title="Tirar da tela">${X}</button>` : "";
   const rodada = d.rodada > 1 ? `<p class="pq-rodada">${d.rodada}ª rodada</p>` : "";
   const classe = d.situacao.tipo === "respondida_opcao" || d.situacao.tipo === "respondida_texto" ? "respondida" : d.situacao.tipo;

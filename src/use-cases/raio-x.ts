@@ -108,7 +108,7 @@ export const raioXDaConversa: CasoDeUso<{ conversaId: string; desde: number }, R
   const desde = parcial ? { ...total, parcial: true } : total;
   return {
     data: {
-      turnos: turnos.filter((t) => t.execucao !== null || t.custoUsd !== null).map((t) => resumoDoRaioX(t.turnoId, t.custoUsd, t.execucao)),
+      turnos: turnos.filter((t) => t.execucao !== null || t.custoUsd !== null || (t.harness === "codex-cli" && (t.estado === "concluido" || t.estado === "interrompido"))).map((t) => ({ ...resumoDoRaioX(t.turnoId, t.custoUsd, t.execucao), modelo: t.execucao?.modelo ?? (t.modelo !== "auto" ? t.modelo : null) ?? null })),
       desde,
     },
   };

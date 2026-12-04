@@ -5,10 +5,10 @@ import type { Estado, MostrarTarefas, Tela } from "../estado/reducer.ts";
 import { acaoLocal, comAcaoLocal, htmlDasAcoes } from "../lib/esperas-de-colega.ts";
 import { conversaViva, esperaNaTela, grupoDaLinha, linhaDoDono, quemPediu, temDonos, type GrupoDoBot, type LinhaDoDono } from "../lib/dono.ts";
 import { avatarDoBot } from "../lib/mascote.ts";
-import { duracaoCurta } from "../lib/relogio.ts";
+import { haQuanto } from "../lib/relogio.ts";
 import { switchLinha } from "../lib/linha-config.ts";
 import { esc, hora, horaSemZero, iconeAgente } from "../lib/render.ts";
-import { aberto, agrupar, trabalhosDaTela, dicaSemContato, emEspera, filtrar, meiaNoiteDe, naFilaDaCota, pilulaDaCota, situacaoDe, tempoDe, textoNaFilaDaCota, tituloCurto, type GruposTrabalhos } from "../lib/trabalhos.ts";
+import { aberto, agrupar, inicioDe, trabalhosDaTela, dicaSemContato, emEspera, filtrar, meiaNoiteDe, naFilaDaCota, pilulaDaCota, situacaoDe, tempoDe, textoNaFilaDaCota, tituloCurto, type GruposTrabalhos } from "../lib/trabalhos.ts";
 import { iconeDaAba } from "./abas-de-tarefa.ts";
 import { botAceitaTarefa } from "./nova-tarefa.ts";
 import { ANEL_FILA, ANEL_RODANDO, PONTO_PRECISA } from "./icones-da-tarefa.ts";
@@ -229,13 +229,13 @@ export function prontas(doBot: readonly TrabalhoDto[], hoje: number): string {
   return [semTarefa ? plural(semTarefa, "pronta", "prontas") : "", entregues ? plural(entregues, "entregue", "entregues") : "", resolvidas ? plural(resolvidas, "resolvida", "resolvidas") : ""].filter(Boolean).join(" · ");
 }
 
-/** O tempo à direita: "há 9 min" (menos de uma hora) ou "desde 9:14"; a espera de colega vencida, "sem resposta há 26h". */
+/** O tempo à direita: "agora" (menos de 1 min, XUM-25), "há 9 min" (menos de uma hora) ou "desde 9:14"; a espera de colega vencida, "sem resposta há 26h". */
 export function tempoDoBot(estado: Estado, x: LinhaDoBot): string {
   const desde = x.dono.estado.desde ?? estado.agora;
   if (x.grupo === "precisa") {
     const ds = decisoesDoBot(estado, x.bot.id);
     const pedido = x.dono.estado.frentes > 0 || !ds.length ? desde : Math.min(...ds.map((d) => d.desde));
-    return `há ${duracaoCurta(estado.agora - pedido)}`;
+    return haQuanto(estado.agora - pedido);
   }
   if (x.grupo === "esperando") {
     // NOD-377: a única espera, de colega vencida, diz "sem resposta há 26h" no lugar do "desde".
@@ -244,7 +244,7 @@ export function tempoDoBot(estado: Estado, x: LinhaDoBot): string {
     const vencida = esperas.length === 1 && unica?.tipo === "colega" && unica.colega?.vencida === true && unica.colega.tarefaId ? esperaNaTela(unica, estado.agora).colega?.resumo : undefined;
     return vencida ?? horaSemZero(desde);
   }
-  return estado.agora - desde < 60 * 60_000 ? `há ${duracaoCurta(estado.agora - desde)}` : `desde ${horaSemZero(desde)}`;
+  return estado.agora - desde < 60 * 60_000 ? haQuanto(estado.agora - desde) : `desde ${horaSemZero(desde)}`;
 }
 
 export const ICONE_DO_GRUPO: Record<GrupoDoBot | "feitas", string> = { precisa: PONTO_PRECISA, trabalhando: ANEL_RODANDO, esperando: ANEL_ESPERANDO, feitas: `<span class="pf-aba-ic at-feita">${IC_OK}</span>` };
@@ -380,10 +380,14 @@ export function passoDaTarefa(t: TrabalhoDto, todos: readonly TrabalhoDto[], est
   return { passo, dica: passo.includes(" · sem contato") ? dicaSemContato(t, estado.agora) : "" };
 }
 
-/** O tempo à direita: rodando, há quanto ("22 min"); na fila, nada; terminada, a hora. */
+/**
+ * O tempo à direita: rodando, há quanto ("22 min"); na fila, nada; terminada, a hora. XUM-25 (print do Marlon, 2026-12-02):
+ * abaixo de 1 min é "agora", no padrão curto dos outros ("7 min", "3h", "22 d"); "menos de 1 min" não cabia na coluna.
+ */
 export function tempoDaTarefa(t: TrabalhoDto, agora: number): string {
   if (!aberto(t)) return hora(t.terminadoEm ?? t.criadoEm);
-  return t.estado === "na_fila" ? "" : tempoDe(t, agora);
+  if (t.estado === "na_fila") return "";
+  return agora - inicioDe(t) < 60_000 ? "agora" : tempoDe(t, agora);
 }
 
 /** Uma linha por tarefa (Paper 5b): ícone (16), título e passo, o bot (120), a origem (120) e o tempo (60). */

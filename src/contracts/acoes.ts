@@ -95,4 +95,6 @@ export type EfeitoAposCommit =
   /** ADA-245: o computador removido sem o app dele na frente (outra tela, o chat): ligado, a limpeza vai na puxada; desligado, sai da conta agora. */
   | { tipo: "remover_computador"; maquinaId: string; manterIas: boolean; manterConexao: boolean }
   /** ADR-191 no navegador (2026-11-22): a mensagem nova dispensou estes pedidos; a vista do bot solta o pedido e o controle. */
-  | { tipo: "pedidos_dispensados"; decisaoIds: string[] };
+  | { tipo: "pedidos_dispensados"; decisaoIds: string[] }
+  /** ADA-341: o perfil do bot mudou; o app do Slack dele (se houver) recebe o ícone e/ou os textos novos. */
+  | { tipo: "slack_aparencia"; agenteId: string; icone: boolean; textos: boolean };

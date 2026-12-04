@@ -36,7 +36,7 @@ export const LinhaDoApp = memo(function LinhaDoApp({ app, acoes, realce = false 
   else pilula = <button type="button" className="rx-mk-pilula" aria-label={`Conectar ${app.nome}`} onClick={() => acoes.conectar(app)}>Conectar</button>;
   const detalhe = falhou ?? (app.desligado ? `Desligado · ${detalheDaLinha(app)}` : app.situacao === "atencao" && app.falha ? app.falha : detalheDaLinha(app));
   return (
-    <li className={`rx-mk-linha${realce ? " rx-mk-realce" : ""}`} data-app={app.slug}>
+    <li className={`rx-mk-linha${realce ? " rx-mk-realce" : ""}${falhou ? " rx-mk-linha-falhou" : ""}`} data-app={app.slug}>
       <Logo app={app} />
       <div className="rx-mk-linha-texto">
         <h4 className="rx-mk-linha-nome">{app.nome}</h4>
@@ -57,7 +57,7 @@ export function Topo({ titulo, conectados, aoVerConectados, aoFechar, trilha }: 
     <div className="rx-mk-topo">
       {trilha ? (
         <div className="rx-mk-trilha">
-          <button type="button" className="rx-mk-trilha-voltar" onClick={trilha}><IconeVoltar />Apps</button>
+          <button type="button" className="rx-mk-trilha-voltar" aria-label="Voltar para Apps" onClick={trilha}><IconeVoltar />Apps</button>
           <span className="rx-mk-trilha-barra" aria-hidden="true">/</span>
           <h2 className="rx-mk-trilha-aqui" id="rx-mk-titulo">{titulo}</h2>
         </div>

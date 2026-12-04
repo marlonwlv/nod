@@ -1,3 +1,4 @@
+import { htmlAvisoDoWorkspace, situacaoDoConvite } from "./aviso-workspace.ts";
 import { cartaoSemIaPronta, desvioNaConversa, encolhidoDoDesvio, faseDoCartao } from "./desvio.ts";
 import { textoAberto } from "../lib/textos-abertos.ts";
 import { avisoNaFila } from "../lib/executar-rotina.ts";
@@ -40,7 +41,7 @@ import { htmlFalhaDoComputador, htmlLinhaDeSistemaDoComputador, rotuloDaEsperaDo
 import { htmlLinhaDoLugarDoNavegador } from "../lib/navegador-conversa.ts";
 import { htmlCartaoDaPergunta } from "../lib/navegador-lugar-tela.ts";
 import { htmlLinhaDoNavegador, linhaDoNavegadorVisivel } from "../lib/navegador-vista.ts";
-import { htmlLinhaGoogleRecusou, htmlLinhaGuardar, linhaDaRespostaDoNavegador, pedidoDoNavegadorNaFala } from "../lib/navegador-cartoes.ts";
+import { htmlLinhaGoogleRecusou, htmlLinhaGuardar, linhaDaRespostaDoNavegador, motivoDaAjuda, nomeDoSite, noOuNa, pedidoDoNavegadorNaFala } from "../lib/navegador-cartoes.ts";
 import { cartaoDaPergunta, desenharFios, linhaDaRetomada, respostaPorOpcao, rotuloDaResposta, tempoDasLinhas, type LinhaDaConversa } from "./pergunta.ts";
 import { comDivisores, type TempoDoBloco } from "./divisores-de-data.ts";
 import { cartaoDeBoasVindas, faseDasBoasVindas } from "./boas-vindas.ts";
@@ -58,7 +59,7 @@ import { renderBarraRascunhos } from "./rascunhos-de-envio.ts";
 import { renderMensagemCartoes } from "./cartoes-ricos.ts";
 import { acaoHumana, cartaoDoPedidoDeAjuda, cartaoDoPedidoDoNavegador, idsGemeas, marcaGemeas, marcaRotinaParada, ancoradosComIguais, pedidosAncoraveis, renderDecisoesDaConversa, rotulosAcesso } from "./sua-vez.ts";
 import { renderCardPasta } from "./card-pasta.ts";
-import { dadosDoEncolhido, linhaDispensada, pedidoDoRecibo, renderCartaoEncolhido, renderLinhaDispensada, turnoDoEncolhido } from "./cartao-encolhido.ts";
+import { comPedirDeNovo, dadosDoEncolhido, linhaDispensada, linhaFechadaPelaPessoa, pedidoDoRecibo, renderCartaoEncolhido, renderLinhaDispensada, turnoDoEncolhido } from "./cartao-encolhido.ts";
 import { renderCardLote } from "./card-lote.ts";
 import { docaDePaginas, type PedirApp } from "./paginas.ts";
 import type { Pagina } from "../lib/paginas.ts";
@@ -281,6 +282,8 @@ function corpoMensagem(m: Mensagem, estado: Estado): string {
   if (p?.kind === "cartoes") return renderMensagemCartoes(m, p);
   // definido em 2026-10-04 (ADR-075): a linha "Chat de voz · mm:ss"; a ligação aberta nesta página oferece voltar a ela.
   if (p?.kind === "ligacao") return renderLinhaLigacao(m, p, estado.ligacaoViva?.local === true && estado.ligacaoViva.ligacaoId === p.ligacaoId);
+  // ADA-252 (Paper 251 J1-1): o aviso do Nod sobre um workspace; o convite vira cartão com Recusar / Entrar.
+  if (p?.kind === "workspace") return htmlAvisoDoWorkspace(p, m.texto, situacaoDoConvite(p, estado.agora || Date.now()));
   // NOD-119 (C1): o card que propõe mudar a barra lateral; a barra é deste computador, então lê a daqui.
   if (m.kind === "sistema" && p?.kind === "ajuste_barra") {
     return cartaoAjusteBarra(m, { barra: lerBarra(), celular: ehCelular() }) ?? "";
@@ -769,7 +772,8 @@ export function renderMensagem(m: Mensagem, estado: Estado, sala = false, opcoes
     // não sai duas vezes.
     const dispensada = linhaDispensada(m, estado);
     if (dispensada) {
-      if (m.payload?.kind === "pedido_dispensado" && m.payload.ajuda && mensagemDaPergunta(estado.conversas[m.conversaId]?.mensagens ?? [], m.payload.decisaoId)) return "";
+      // XUM-43: vale para todo pedido que é uma fala do bot (ajuda do computador e pedidos do navegador): a linha fica no lugar da fala.
+      if (m.payload?.kind === "pedido_dispensado" && mensagemDaPergunta(estado.conversas[m.conversaId]?.mensagens ?? [], m.payload.decisaoId)) return "";
       return linhaDoDispensadoHtml(m.id, dispensada, estado);
     }
     // Chat limpo (PR 4): o recibo da decisão é o cartão do pedido, encolhido com o resultado — alinhado às falas do bot,
@@ -810,10 +814,18 @@ export function renderMensagem(m: Mensagem, estado: Estado, sala = false, opcoes
   // a fala vira o cartão da pergunta no lugar do balão (o texto não sai duas vezes), e a resposta que foi uma das opções
   // não sai como balão — o cartão já mostra a escolhida com ✓ (tela "Depois de responder").
   const pergunta = !ehPessoa && m.payload?.kind === "pedido_a_pessoa" ? m.payload : null;
-  // ADR-191: a ajuda do computador que a pessoa deixou para trás ao seguir conversando — a linha cinza no lugar da fala.
-  const ajudaDispensada = pergunta?.ajudaDoComputador ? (estado.conversas[m.conversaId]?.mensagens ?? []).find((x) => x.payload?.kind === "pedido_dispensado" && x.payload.decisaoId === pergunta.decisaoId) : undefined;
+  // ADR-191: o pedido que a pessoa deixou para trás ao seguir conversando — a linha cinza no lugar da fala. XUM-43: vale
+  // para a ajuda do computador e para os pedidos do navegador (antes só a ajuda; o do navegador virava outra linha).
+  const doNavegadorNaFala = pergunta ? pedidoDoNavegadorNaFala(m.texto) : null;
+  const ajudaDispensada = pergunta ? (estado.conversas[m.conversaId]?.mensagens ?? []).find((x) => x.payload?.kind === "pedido_dispensado" && x.payload.decisaoId === pergunta.decisaoId) : undefined;
   const linhaDaAjuda = ajudaDispensada ? linhaDispensada(ajudaDispensada, estado) : null;
-  if (linhaDaAjuda) return linhaDoDispensadoHtml(m.id, linhaDaAjuda, estado);
+  if (linhaDaAjuda) return linhaDoDispensadoHtml(m.id, doNavegadorNaFala ? comPedirDeNovo(linhaDaAjuda) : linhaDaAjuda, estado);
+  // XUM-43: fechado pelo × (ou "Agora não"), o pedido vira a mesma linha, com "você fechou".
+  if (pergunta && estadoDaPergunta(estado, estado.conversas[m.conversaId]?.mensagens ?? [], pergunta.decisaoId).tipo === "deixada") {
+    const tela = motivoDoPedidoDeTela(m.texto);
+    const telaDoBot = tela !== null && m.autoria.autor_tipo === "agente" ? m.autoria.autor_id : undefined;
+    return linhaDoDispensadoHtml(m.id, linhaFechadaPelaPessoa({ decisaoId: pergunta.decisaoId, frase: fraseDoPedidoFechado(m.texto, doNavegadorNaFala, tela), ...(telaDoBot ? { telaDoBot } : {}) }), estado);
+  }
   const resposta = ehPessoa && m.payload?.kind === "resposta_a_pedido" ? m.payload : null;
   if (resposta && respostaPorOpcao(m, estado)) return "";
   // ADR-190: a resposta que o portão do navegador gravou ao fechar um pedido (login preenchido, código enviado) é para o
@@ -869,9 +881,20 @@ export function renderMensagem(m: Mensagem, estado: Estado, sala = false, opcoes
   </article>${fila?.cartao ? `<div class="msg-linha">${fila.cartao}</div>` : ""}${ehPessoa ? "" : desfazerDaFala(m, estado, agente?.nome ?? "o bot")}${resposta ? linhaDaRetomada(m, estado) : ""}`;
 }
 
+/** XUM-43: o nome curto do pedido fechado, como a pessoa o leria ("Entrar no Rh", "Resolver o CAPTCHA…", a pergunta). */
+function fraseDoPedidoFechado(texto: string, nav: ReturnType<typeof pedidoDoNavegadorNaFala>, tela: string | null): string {
+  if (nav?.tipo === "login") {
+    const site = nomeDoSite(nav.site);
+    return `Entrar ${noOuNa(site)} ${site}`;
+  }
+  if (nav?.tipo === "codigo") return fraseCurta(nav.motivo) || "Digitar o código";
+  if (nav?.tipo === "ajuda") return fraseCurta(motivoDaAjuda(nav.motivo)) || "Ajudar no navegador";
+  return fraseCurta(tela ?? texto);
+}
+
 /** A linha do pedido dispensado na timeline (ADR-191): o bloco `.msg-dispensado`, que a timeline junta com as vizinhas. */
 function linhaDoDispensadoHtml(mensagemId: string, l: NonNullable<ReturnType<typeof linhaDispensada>>, estado: Estado): string {
-  return `<div class="msg-linha msg-dispensado" data-mensagem="${esc(mensagemId)}">${renderLinhaDispensada(l, mensagemId, estado)}</div>`;
+  return `<div class="msg-linha msg-dispensado"${l.ajuda ? ' data-aviso-tela="1"' : ""} data-mensagem="${esc(mensagemId)}">${renderLinhaDispensada(l, mensagemId, estado)}</div>`;
 }
 
 /** Paper 15: o bloco "da frente" (from_frente do gerador): rótulo, a pergunta com o fio laranja e as opções em botões de 28 px. */
@@ -1217,11 +1240,9 @@ export function renderFalaViva(t: TurnoVivo, a: AtividadeTurno | undefined, agen
   // O rótulo que espera a permanência entra num render na hora certa (`tomarTrocaDoIndicador`, main.ts): o mesmo caminho
   // de toda troca, sem o relógio escrever o texto novo dentro do nó velho.
   if (pendente) TROCA.em = Math.min(TROCA.em ?? Infinity, atual.desde + PERMANENCIA_MS);
-  const id = r.id.replace(/[^a-z0-9-]+/gi, "-");
-  // Chat (polimento, como o Grok Bot): o lugar do rótulo fica (`data-no-lugar`) e entra uma vez, esperando o personagem; o
-  // rótulo dentro dele fica enquanto a etapa é a mesma (`data-chave`: variante e tempo trocam no lugar) e é refeito quando a
-  // etapa muda — o novo sobe 4 px em 180 ms, sem o atraso da entrada, e o brilho recomeça com ele.
-  partes.push({ chave: "rotulo", html: `<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado${r.brilho ? " brilho" : ""}" data-chave="${esc(id)}"${variantes}>${esc(texto)}</span></span>` });
+
+  // XUM-35: a etapa troca texto/atributos no mesmo nó; só a entrada do turno anima.
+  partes.push({ chave: "rotulo", html: `<span class="indicador-rotulo-lugar" data-parte="rotulo" data-no-lugar><span class="indicador-rotulo fala-viva-estado${r.brilho ? " brilho" : ""}" data-chave="rotulo-do-turno"${variantes}>${esc(texto)}</span></span>` });
   // `saindo` vai na classe (não num atributo): o morph copia a classe da raiz, e o anunciador pula a fala que saiu.
   const raiz = `message bot fala-viva ao-vivo indicador${saindo && !saindo.parado ? " saindo" : ""}${agente?.cor ? ` ${esc(agente.cor)}` : ""}`;
   const mascote: Record<string, string> = { state: r.state, "data-estado": r.mascote, "aria-label": falado, title: falado };
@@ -1533,13 +1554,8 @@ function blocoDaFalaSaindo(s: FalaSaindo, c: ConversaEstado, estado: Estado, cha
   const { texto } = falaNoBalao(s.atividade, true);
   const id = s.turno.agenteId ?? c.conversa.agenteId;
   const agente = id ? agenteDe(estado, id) : undefined;
-  if (!texto.trim()) {
-    // Chat (polimento): o turno acabou sem texto ao vivo (o normal desde o corte do `turno.delta`): o indicador fica
-    // parado, com a chave da fala viva (o mesmo nó, o mesmo rótulo), até a releitura trazer a resposta.
-    if (!chave.startsWith("vivo:")) return [];
-    const fala = renderFalaViva(s.turno, s.atividade, agente, estado, "", { em: s.em, chave, parado: true });
-    return [{ chave, html: fala.html, morfar: fala.morfar }];
-  }
+  // XUM-35: um turno encerrado sem texto não promete outra resposta enquanto o REST relê.
+  if (!texto.trim()) return [];
   // C1: o retrato conserva a chave da fala viva; o morph troca indicador por balão sem recriar o nó.
   const k = chave;
   const leitor = `<span class="sr-only">Mensagem de ${esc(agente?.nome ?? "o bot")}</span>`;
@@ -1699,6 +1715,8 @@ function linhaDeSistema(m: Mensagem): boolean {
   if (m.kind === "sistema" && m.payload?.kind === "troca_de_ia" && !m.payload.decisao) return false;
   // NOD-313: o card de ritmo da rotina ainda sem clique pede uma escolha — fica à vista, fora do "N avisos".
   if (m.kind === "sistema" && m.payload?.kind === "rotina_ritmo" && !m.payload.decisao && !m.payload.invalida) return false;
+  // ADA-252: o convite para um workspace pede Recusar / Entrar — fica à vista.
+  if (m.kind === "sistema" && m.payload?.kind === "workspace" && m.payload.tipo === "convite") return false;
   return (m.kind === "sistema" && m.payload?.kind !== "computador_fora_do_ar" && m.payload?.kind !== "pasta_aberta" && m.payload?.kind !== "proposta_decidida" && m.payload?.kind !== "pedido_dispensado" && m.payload?.kind !== "ligacao") || m.kind === "rotina_execucao";
 }
 

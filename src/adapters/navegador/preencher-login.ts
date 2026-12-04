@@ -11,13 +11,17 @@ import { FalhaNavegador, SELETOR_CAMPO, type MotorNavegador, type SessaoNavegado
  */
 export type ResultadoPreencher = { usuario: boolean; senha: boolean };
 
-export async function preencherLogin(m: MotorNavegador, s: SessaoNavegador, c: { usuario: string; senha: string }): Promise<ResultadoPreencher> {
+export async function preencherLogin(m: MotorNavegador, s: SessaoNavegador, c: { usuario: string; senha: string }, conferir?: () => Promise<void>): Promise<ResultadoPreencher> {
+  await conferir?.();
   const campos = await m.camposDeLogin(s);
   if (!campos.senha && !campos.usuario) throw new FalhaNavegador("alvo_invalido", "não achei o campo de login nesta página");
   const usuario = campos.usuario && c.usuario !== "";
+  await conferir?.();
   if (usuario) await m.preencher(s, SELETOR_CAMPO.usuario, c.usuario);
   if (!campos.senha) return { usuario, senha: false };
+  await conferir?.();
   await m.preencher(s, SELETOR_CAMPO.senha, "");
+  await conferir?.();
   await m.inserirTexto(s, SELETOR_CAMPO.senha, c.senha);
   return { usuario, senha: true };
 }
