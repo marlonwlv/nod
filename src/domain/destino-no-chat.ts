@@ -261,7 +261,9 @@ export function assuntoDe(kind: KindMensagem, payload: PayloadMensagem | null, a
         return "frentes.recado";
       case "pedido_respondido":
         return "pedido.respondido";
+      // ADA-252: o aviso do workspace (convite, quem entrou, papel) é do Nod para a pessoa, no chat.
       case "aviso_pessoa":
+      case "workspace":
         return "aviso.pessoa";
       case "ajuste_barra":
         return "barra.ajuste";

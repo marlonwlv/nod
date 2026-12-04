@@ -3,6 +3,7 @@ import type { DetalheDaConta, DetalhesDasContas } from "../../src/contracts/desk
 import type { CausaFalhaLogin, ResultadoColarCodigo } from "../../src/contracts/estado-ia.ts";
 import type { MaquinaDto } from "../../src/contracts/maquina.ts";
 import { ICONE } from "../lib/icones.ts";
+import { migalhaDeVolta } from "../lib/migalha.ts";
 import { campoDeNome } from "../lib/nome-editavel.ts";
 import { esc } from "../lib/render.ts";
 import { haQuanto } from "../lib/relogio.ts";
@@ -449,7 +450,7 @@ export function renderContaAberta(c: ContaIa, x: ContextoContas, usada: string |
   const prefixo = !apelido ? prov : nome === apelido ? "" : `${prov} ·`;
   const titulo = `${prefixo ? `<span class="cl-nome-prov">${esc(prefixo)}</span>` : ""}${campoDeNome({ dono: "conta", campo: "apelido", id: c.id, valor: c.apelido, rotulo: `Nome da conta ${nome}`, maxlength: 40, inputId: "cl-conta-nome", classe: "cl-nome-campo", placeholder: "Dar um nome", extra: 'data-manter-foco="cl-conta-nome"' })}`;
   return `<div class="cl-conta-pag" data-pagina="cl-conta" data-id="${esc(c.id)}">
-      <div class="cl-np-cab"><button type="button" class="cl-np-voltar" data-act="cl-fechar-conta" aria-label="Voltar para Provedores de IA">${ICONE_VOLTAR}</button><span class="cl-np-mig">Provedores de IA</span><span class="cl-np-sep" aria-hidden="true">/</span><h2 class="cl-nova-tit">${esc(nome)}</h2></div>
+      <div class="cl-np-cab">${migalhaDeVolta({ acao: "cl-fechar-conta", pai: "Provedores de IA", icone: ICONE_VOLTAR, classe: "cl-np-voltar" })}<span class="cl-np-sep" aria-hidden="true">/</span><h2 class="cl-nova-tit">${esc(nome)}</h2></div>
       <div class="cl-conta-id">${logoDaIa(c.ia, "cl-logo grande")}<div class="cl-conta-id-txt"><div class="cl-nome">${titulo}${c.plano ? `<span class="cl-plano">${esc(planoNaTela(c.plano))}</span>` : ""}${c.corporativa ? '<span class="selo">Corporativa</span>' : ""}</div><small>${esc(ident)}</small></div><label class="cl-conta-fila"><span>Bots podem usar</span>${chaveDaFila(c)}</label></div>
       ${limite}${semAcesso}
       <section class="cl-conta-sec" aria-label="Uso"><h3${c.cota !== undefined && !x.simulacao ? ` title="${esc(DE_ONDE_VEM_O_USO[c.ia])}"` : ""}>Uso${medido ? `<small>${esc(medido)}</small>` : ""}</h3>${uso || '<p class="mudo">O uso aparece depois do primeiro trabalho com esta conta.</p>'}</section>
@@ -584,7 +585,7 @@ function formNova(x: ContextoContas): string {
   // some no parser — o "Enviar" do código mandaria a Nova conta.
   const tag = entrando ? "div" : "form";
   return `<${tag} class="cl-nova cl-nova-pag" data-form="cl-nova" aria-labelledby="cl-nova-tit">
-      <div class="cl-np-cab"><button type="button" class="cl-np-voltar" data-act="cl-nova-fechar" aria-label="Voltar para Provedores de IA">${ICONE_VOLTAR}</button><span class="cl-np-mig">Provedores de IA</span><span class="cl-np-sep" aria-hidden="true">/</span><h2 class="cl-nova-tit" id="cl-nova-tit">Nova conta</h2></div>
+      <div class="cl-np-cab">${migalhaDeVolta({ acao: "cl-nova-fechar", pai: "Provedores de IA", icone: ICONE_VOLTAR, classe: "cl-np-voltar" })}<span class="cl-np-sep" aria-hidden="true">/</span><h2 class="cl-nova-tit" id="cl-nova-tit">Nova conta</h2></div>
       <span class="cl-campo-tit" id="cl-np-forn">Fornecedor</span>
       ${provedor}
       <label class="cl-campo"><span class="cl-campo-tit">Apelido</span><input name="apelido" maxlength="40" placeholder="ex.: Lumen, Pessoal, Freela" value="${esc(n.apelido)}" data-cl-nova-apelido data-manter-foco="cl-nova-apelido" aria-describedby="cl-np-apelido-dica"${entrando ? " readonly" : ""}></label>

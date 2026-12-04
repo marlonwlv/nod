@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { AppComLogo } from "../../../src/contracts/marketplace.ts";
-import { logoApp } from "../../../web/telas/marketplace.ts";
+import { fonteDoLogo, logoApp } from "../../../web/telas/marketplace.ts";
 
 const app = (slug: string, logo: string | null): AppComLogo => ({ slug, nome: slug, descricao: "", categoria: "", logo });
 const sessao = { tenantId: "t-1", pessoaId: "p-1" };
@@ -29,5 +29,30 @@ describe("logo do app (revisto em 2026-09-29)", () => {
   it("sem logo (ou sem sessão), só a inicial do nome: nenhum símbolo desenhado à mão", () => {
     expect(logoApp({ sessao, marketplace: [app("slack", null)] }, "slack", "Slack")).toBe('<span class="app-logo app-slack" aria-hidden="true">S</span>');
     expect(logoApp({ marketplace: [app("github", "https://logos.composio.dev/api/github")] }, "github", "GitHub")).toBe('<span class="app-logo app-github" aria-hidden="true">G</span>');
+  });
+});
+
+
+describe("XUM-30: marca das contas adicionais", () => {
+  const ctx = { sessao, marketplace: [app("slack", "https://example.org/slack.svg"), app("notion", "https://example.org/notion.svg")] };
+  it.each(["slack", "slack--trabalho", "notion--pessoal"])("resolve a marca de %s sem mudar sua identidade", (slug) => {
+    const base = slug.split("--")[0];
+    expect(fonteDoLogo(ctx, slug)).toBe(`/api/t/t-1/marketplace/${base}/logo`);
+    expect(logoApp(ctx, slug, "Conta escolhida")).toContain(`app-${slug}`);
+  });
+  it("usa também o arquivo oficial na conta adicional", () => {
+    expect(fonteDoLogo(ctx, "linear--trabalho")).toBe("/logos/linear.svg");
+  });
+  it.each(["customizado", "customizado--pessoal", "slack--", "slack--conta--invalida"])("preserva a inicial para %s", (slug) => {
+    expect(fonteDoLogo(ctx, slug)).toBeNull();
+    expect(logoApp(ctx, slug, "Exemplo")).toContain('aria-hidden="true">E</span>');
+  });
+  it("preserva o logo de um app customizado cadastrado pela chave exata", () => {
+    expect(fonteDoLogo({ sessao, marketplace: [app("custom--pessoal", "https://example.org/custom.svg")] }, "custom--pessoal"))
+      .toBe("/api/t/t-1/marketplace/custom--pessoal/logo");
+  });
+  it("sem sessão ou sem logo mantém o fallback", () => {
+    expect(fonteDoLogo({ marketplace: ctx.marketplace }, "slack--trabalho")).toBeNull();
+    expect(fonteDoLogo({ sessao, marketplace: [app("slack", null)] }, "slack--trabalho")).toBeNull();
   });
 });

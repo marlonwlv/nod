@@ -19,6 +19,11 @@
  *   curl -XPOST 127.0.0.1:8894/ajuda     # D3, 8: "O site quer provar que é uma pessoa (CAPTCHA)" (precisa de você)
  *   curl -XPOST 127.0.0.1:8894/caixavoo  # a caixa do voo da TAP no viewport de agora (o cursor do print)
  *   curl -XPOST 127.0.0.1:8894/desligar  # D3, 7: encerra o Chrome do bot (a vista diz "desligado" com [Ligar])
+ *   curl -XPOST 127.0.0.1:8894/entrar-local # bug de 02/12: o site de login de teste (cookie de sessão de verdade) e o cartão
+ *   curl -XPOST 127.0.0.1:8894/reabrir   # o bot abre o site de teste de novo e lê se está logado (depois do "Pronto")
+ *   O site de teste sobe neste processo (NOD_DEMO_SITE_PORTA, padrão 4878) e abre por orgo.127.0.0.1.nip.io (o nome público
+ *   que o DNS manda para 127.0.0.1: o portão recusa localhost). NOD_NAVEGADOR_OCIOSO_MS=60000 faz o daemon fechar o Chrome
+ *   parado em 1 min, como faz em 10 min por padrão.
  * Onde o navegador mora (M, J, K, N; pede NOD_MODO=compartilhado e NOD_NAVEGADOR_NA_MAQUINA=1, para as máquinas Linux
  * de mentira contarem como "ligadas" pelo long-poll de verdade):
  *   curl -XPOST 127.0.0.1:8894/maquinas0 # o app do Mac na conta (desligado), nenhuma máquina sempre ligada
@@ -175,7 +180,38 @@ const VOO = (cor: string, horas: string, linha: string, preco: string, destaque 
 const CHIP = (t: string) => `<span style="display:inline-block;margin:0 8px 0 0;padding:7px 12px;border:1px solid #d6d6d6;border-radius:6px;font-size:13px">${t}</span>`;
 const PAGINA_VOOS = `<div style="padding:22px 24px;max-width:1100px"><p style="margin:0 0 18px">${CHIP("São Paulo (GRU)")}${CHIP("Lisboa (LIS)")}${CHIP("10 mar – 24 mar")}</p><h3 style="margin:0 0 14px;font-weight:600;font-size:16px">Melhores voos</h3>${VOO("#d0443b", "21:40 – 11:15⁺¹", "TAP · direto · 9 h 35 min", "R$ 3.780", true)}${VOO("#1d1a5c", "18:05 – 10:50⁺¹", "LATAM · 1 parada · 12 h 45 min", "R$ 3.420")}${VOO("#b8232f", "23:55 – 18:20⁺¹", "Iberia · 1 parada · 14 h 25 min", "R$ 3.190")}</div>`;
 const CAIXA = "max-width:520px;margin:48px auto;padding:0 24px";
+/**
+ * Bug de 02/12 ("Entrar eu mesmo" abre o navegador em branco): um site de login de teste com cookie de sessão de verdade
+ * (um persistente e um de sessão), como a tela "Welcome to Orgo". Sobe aqui, em loopback.
+ */
+const PORTA_SITE = Number(process.env.NOD_DEMO_SITE_PORTA ?? 4878);
+const SITE = `http://orgo.127.0.0.1.nip.io:${PORTA_SITE}/`;
+const ESTILO_SITE = "body{margin:0;font:16px system-ui,sans-serif;background:#0f1115;color:#e8e8ea;display:grid;place-items:center;min-height:100vh}main{width:360px}h1{font-size:28px;margin:0 0 6px}p{color:#9a9aa3;margin:0 0 22px}input{display:block;width:100%;box-sizing:border-box;padding:12px;margin:0 0 12px;border-radius:10px;border:1px solid #33343a;background:#17181d;color:#fff;font-size:15px}button{width:100%;padding:12px;border:0;border-radius:10px;background:#3dd68c;color:#0f1115;font-weight:600;font-size:15px}";
+const site = createServer((req, res) => {
+  const ck = req.headers.cookie ?? "";
+  if (req.url === "/login" && req.method === "POST") {
+    res.writeHead(303, { location: "/", "set-cookie": ["orgo_sessao=ok; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax", "orgo_aba=ok; Path=/; HttpOnly; SameSite=Lax"] }).end();
+    return;
+  }
+  const logado = /(?:^|; )orgo_sessao=ok/.test(ck);
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(logado
+    ? `<!doctype html><title>Orgo · Seus computadores</title><style>${ESTILO_SITE}</style><main><h1>Seus computadores</h1><p>Você está logado (site de teste).</p><button>computer-2511</button></main>`
+    : `<!doctype html><title>Welcome to Orgo</title><style>${ESTILO_SITE}</style><main><h1>Welcome to Orgo</h1><p>Entre para continuar (site de teste).</p><form method="post" action="/login"><input name="email" type="email" placeholder="E-mail" autocomplete="username"><input name="senha" type="password" placeholder="Senha" autocomplete="current-password"><button>Entrar</button></form></main>`);
+});
+site.listen(PORTA_SITE, "127.0.0.1");
+
 const ESTADOS: Record<string, () => Promise<unknown>> = {
+  async "entrar-local"() {
+    await limpar();
+    await chamar("navegador_abrir", { url: SITE });
+    return chamar("navegador_entrar", { site: "Orgo", motivo: "Para abrir o computador do Chico" });
+  },
+  async reabrir() {
+    turnoId = await turnoVivo();
+    await chamar("navegador_abrir", { url: SITE });
+    const l = await chamar("navegador_ler", {});
+    return { url: l.url, logado: /Seus computadores/.test(String(l.arvore ?? "")), arvore: String(l.arvore ?? "").slice(0, 300) };
+  },
   async login() {
     await limpar();
     await chamar("navegador_abrir", { url: "https://www.itau.com.br/" });
@@ -303,6 +339,6 @@ const controle = createServer((req, res) => {
 });
 controle.listen(PORTA_CONTROLE, "127.0.0.1", () => log("info", "demo_no_ar", { app: s.url, controle: `http://127.0.0.1:${PORTA_CONTROLE}`, cookie: cookie.split("=")[0] ?? "" }));
 
-const sair = () => { controle.close(); void s.fechar().finally(() => process.exit(0)); };
+const sair = () => { controle.close(); site.close(); void s.fechar().finally(() => process.exit(0)); };
 process.on("SIGINT", sair);
 process.on("SIGTERM", sair);
