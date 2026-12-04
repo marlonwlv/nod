@@ -2255,7 +2255,8 @@ const telaPessoas = criarTelaPessoas({
   excluir: (confirmacao) => workspacesApi.excluir(confirmacao),
   conferirEndereco: (nome, endereco) => workspacesApi.endereco(nome, endereco),
   depoisDaTroca: depoisDaTrocaDeWorkspace,
-  copiar: (texto) => navigator.clipboard?.writeText(texto) ?? Promise.reject(new Error("sem área de transferência")),
+  // QA-244: o Copiar link do convite usa o mesmo plano B do XUM-44 (#471).
+  copiar: async (texto) => { if (!(await copiarTexto(texto))) throw new Error("nao_copiou"); },
   mudouNome: () => void workspaces.ler(),
   campoDeEmails: (valor) => { const c = document.querySelector<HTMLInputElement>("#espaco #wsp-emails"); if (c) c.value = valor; },
   agendar: agendarWs,
@@ -10242,8 +10243,8 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   "slack-pessoa-tirar": (el) => { const id = el.dataset.agente ?? ""; void slack.removerPessoa(id, el.dataset.usuario ?? "").then(() => focarBuscaDoSlack(id)); },
   "slack-copiar": (el) => {
     const texto = el.dataset.texto ?? "";
-    if (!navigator.clipboard) { mostrarAvisoDesfazer({ texto: `Não deu para copiar. Digite ${texto} no canal.` }); return; }
-    void navigator.clipboard.writeText(texto).then(() => mostrarAvisoDesfazer({ texto: "Copiado" }), () => mostrarAvisoDesfazer({ texto: `Não deu para copiar. Digite ${texto} no canal.` }));
+    // QA-244: o mesmo plano B do XUM-44 (#471); só fala em falha quando a API e a seleção falham.
+    void copiarTexto(texto).then((ok) => mostrarAvisoDesfazer({ texto: ok ? "Copiado" : `Não deu para copiar. Digite ${texto} no canal.` }));
   },
   "slack-liberar": (el) => {
     const agenteId = el.dataset.agente ?? "";
