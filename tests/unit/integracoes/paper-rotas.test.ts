@@ -12,6 +12,7 @@ async function montar(ligado = true, sondaOk = true) {
   let desafio = "";
   let trocas = 0;
   let registros = 0;
+  const descartados: string[] = [];
   const chave = chaveDe("paper-falso-local");
   const memoria = dentroEmMemoria({ services: servicosDeTeste({ sonda: () => sondaOk ? { ok: true, ferramentas: [{ nome: "get_tree", descricao: "Ler design", readOnlyHint: true, schema: { type: "object" } }] } : { ok: false, motivo: "conector_indisponivel" } }) });
   const f: typeof fetch = async (url, init) => {
@@ -28,7 +29,7 @@ async function montar(ligado = true, sondaOk = true) {
     trocas++;
     return Response.json({ access_token: "segredo-acesso-falso", refresh_token: "segredo-renovacao-falso", token_type: "Bearer", expires_in: 3600 });
   };
-  const op = { dentro: memoria.dentro, cifrar: (s: string) => cifrar(s, chave), decifrar: (s: string) => decifrar(s, chave), fetchImpl: f, agora: () => agora, ...(ligado ? { paperUrlPublica: "https://nod.example" } : {}) };
+  const op = { dentro: memoria.dentro, cifrar: (s: string) => cifrar(s, chave), decifrar: (s: string) => decifrar(s, chave), fetchImpl: f, agora: () => agora, aoMudarConector: (id: string) => { descartados.push(id); }, ...(ligado ? { paperUrlPublica: "https://nod.example" } : {}) };
   const srv = await servidorDeTeste([...rotasMarketplace(op), ...rotasConectores(op)]);
   const sessao = await srv.entrar("ana");
   async function iniciar(slug = "paper") {
@@ -42,7 +43,7 @@ async function montar(ligado = true, sondaOk = true) {
     return { state: login.searchParams.get("state")!, cookie: r.headers.get("set-cookie")!.split(";")[0]! };
   }
   const callback = (p: { state: string; cookie: string }, cookie = p.cookie, iss = PAPER_ISSUER) => fetch(`${srv.url}/api/marketplace/paper/callback?${new URLSearchParams({ state: p.state, code: "codigo-falso", iss })}`, { headers: { cookie } });
-  return { srv, sessao, memoria, iniciar, callback, op, trocas: () => trocas, registros: () => registros, vencer: () => { agora += 600_001; } };
+  return { srv, sessao, memoria, iniciar, callback, op, descartados, trocas: () => trocas, registros: () => registros, vencer: () => { agora += 600_001; } };
 }
 
 it("flag desligada explica o bloqueio e não inventa login ou conexão", async () => {
@@ -141,6 +142,7 @@ it("conta adicional exige primeira conectada, isola credenciais e pode ser remov
     const extra = t.memoria.banco.conectores.find((c) => c.slug === "paper--trabalho")!;
     expect((await t.srv.chamar(t.sessao, "DELETE", `marketplace/contas/${extra.id}`)).status).toBe(200);
     expect(t.memoria.banco.conectores.find((c) => c.slug === "paper")?.habilitado).toBe(true);
-    expect(t.memoria.banco.conectores.find((c) => c.slug === "paper--trabalho")?.removidoEm).not.toBeNull();
+    expect(t.memoria.banco.conectores.find((c) => c.slug === "paper--trabalho")).toMatchObject({ removidoEm: expect.any(Number), envCifrado: null, env: {} });
+    expect(t.descartados).toContain(extra.id);
   } finally { await t.srv.close(); }
 });

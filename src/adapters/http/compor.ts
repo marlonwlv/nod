@@ -1888,7 +1888,7 @@ export function comporApp(o: OpcoesCompor): App {
     // serviço, que receberia o cookie da pessoa. Só liga quando o servidor escuta no loopback (ou em todas as interfaces).
     // Revisão 12: o boot passa o host EFETIVO do listen (`o.host` vence o env); flag ligada e host recusado deixam aviso.
     ...rotasTela({ capturador: capturaDeTelaLigada(env, compartilhado) ? (o.capturador ?? criarCapturadorCdp()) : null }),
-    ...rotasMarketplace({ dentro, ...(env.NOD_PAPER_REMOTO === "1" ? { paperUrlPublica: env.NOD_URL_PUBLICA } : {}), cifrar: (t) => cifrar(t, chave), decifrar: (t) => decifrar(t, chave), admins: (env.NOD_ADMINS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean), aoTrocarApp: (t) => cofreDoApp.esquecer(t) }),
+    ...rotasMarketplace({ dentro, ...(env.NOD_PAPER_REMOTO === "1" ? { paperUrlPublica: env.NOD_URL_PUBLICA } : {}), cifrar: (t) => cifrar(t, chave), decifrar: (t) => decifrar(t, chave), admins: (env.NOD_ADMINS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean), aoTrocarApp: (t) => cofreDoApp.esquecer(t), aoMudarConector: (id) => conectoresVivos.descartar?.(id) }),
     ...rotasConectores({ dentro, cifrar: (t) => cifrar(t, chave), decifrar: (t) => decifrar(t, chave), aoMudarEstado: (id) => conectoresVivos.descartar?.(id) }),
     ...rotasCredencial({ dentro, cifrar: (t) => cifrar(t, chave), decifrar: (t) => decifrar(t, chave) }, cofreEnvelope),
     ...rotasTrilha({ dentro }),

@@ -44,6 +44,8 @@ export type OpcoesRotasMarketplace = {
   apiGithub?: string;
   /** O App do tenant mudou: o token de instalação guardado em memória deixa de valer. */
   aoTrocarApp?: (tenantId: string) => void;
+  /** Uma conta removida não pode conservar um cliente MCP autenticado em memória. */
+  aoMudarConector?: (conectorId: string) => void | Promise<void>;
   /** Espera entre as tentativas de sonda do `verificar` (NOD-208); default setTimeout. Injetável no teste. */
   esperar?: (ms: number) => Promise<void>;
   /** Relógio do teto do `verificar` (NOD-208); default Date.now. */
@@ -382,6 +384,9 @@ export function rotasMarketplace(op: OpcoesRotasMarketplace): Rota[] {
         if (!partes?.conta) throw new ErroDeDominio("entrada_invalida", { cause: "a primeira conta sai pelo Desconectar" });
         // Só conta do Composio: um MCP registrado à mão com `--` no slug não sai por aqui (revisão do PR).
         if (conector.comando !== COMANDO_PAPER_NATIVO && (await d.repos.composio.sessao(conector.slug))?.conectorId !== conector.id) throw new ErroDeDominio("entrada_invalida", { cause: "não é uma conta do Marketplace" });
+        if (conector.comando === COMANDO_PAPER_NATIVO) {
+          await d.repos.conectores.atualizarEnv(id, { envCifrado: null, envChaves: [] });
+        }
         const removido = await d.repos.conectores.remover(id, agora());
         if (!removido) throw new ErroDeDominio("nao_encontrado");
         return { ...removido, cifrada: await d.repos.composio.chave(), toolkit: partes.app };
@@ -390,6 +395,7 @@ export function rotasMarketplace(op: OpcoesRotasMarketplace): Rota[] {
         const removida = await cliente(op.decifrar(r.cifrada)).removerConta(r.contaComposio);
         log(removida ? "info" : "aviso", "marketplace_conta_removida", { toolkit: r.toolkit, removida_no_composio: removida });
       }
+      await op.aoMudarConector?.(id);
       ctx.json(200, { ok: true, ids: { conector: id } });
     } },
   ];
