@@ -95,6 +95,32 @@ describe("contexto da conversa (NOD-516)", () => {
     if (!velha.ok) expect(velha.opcoes).toEqual(["ADA-338", "ADA-339", "ADA-12"]);
   });
 
+  it("XUM-47: a resposta curta ao CTA aprova só o lote da mensagem imediatamente anterior", () => {
+    const falas = [
+      bot("Antes eu também recomendei mexer na NOD-7.", T0),
+      bot("Recomendações atuais: ADA-338 e ADA-339. Responda \"pode seguir com as recomendações\" para aplicar.", T0 + 10),
+      pessoa("pode seguir com as recomendações", T0 + 20),
+    ];
+    const ctx = contextoDaConversa(falas, TAREFAS, T0 + 20);
+    expect(ctx.foco).toEqual(["a", "b"]);
+    expect(ctx.aponta).toBe(true);
+    expect(alvoPeloContexto("a", ctx, CODIGOS)).toEqual({ ok: true });
+    expect(alvoPeloContexto("b", ctx, CODIGOS)).toEqual({ ok: true });
+    const fora = alvoPeloContexto("c", ctx, CODIGOS);
+    expect(fora.ok).toBe(false);
+    if (!fora.ok) expect(fora.opcoes).toEqual(["ADA-338", "ADA-339", "ADA-12"]);
+  });
+
+  it("XUM-47: o CTA não pula uma mensagem intermediária nem autoriza uma recomendação antiga", () => {
+    const ctx = contextoDaConversa([
+      bot("Recomendo mover ADA-338 e ADA-339.", T0),
+      bot("Antes de aplicar, preciso de uma decisão de produto.", T0 + 10),
+      pessoa("pode seguir com as recomendações", T0 + 20),
+    ], TAREFAS, T0 + 20);
+    expect(ctx.foco).toEqual([]);
+    expect(alvoPeloContexto("a", ctx, CODIGOS).ok).toBe(false);
+  });
+
   it("escolherFala: sem contexto, a fala que não cita recusa; com contexto, vale a mais recente; fora dele, o erro do contexto", () => {
     const falas = [fala("Quero que junte as duas tarefas em uma só", T0 + 1000)];
     const cit = { codigo: "ADA-338", linearId: null };
