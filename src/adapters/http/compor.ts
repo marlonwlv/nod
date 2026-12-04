@@ -918,18 +918,28 @@ export function comporApp(o: OpcoesCompor): App {
   /** A foto do supervisor: a primeira X25519 que ele mostra fica (TOFU); outra é só registrada — o `iniciar` recusa. */
   async function reconciliarComputador(escopo: Escopo, maquinaId: string, relato: EstadoComputadorRelatado): Promise<void> {
     if (!relato.computadorId) return;
-    const desfecho = await dentro(escopo, async (d) => {
-      const daPessoa = await d.repos.computadores.daPessoa();
-      if (daPessoa?.id !== relato.computadorId) return null;
+    const { desfecho, restaurouSaude } = await dentro(escopo, async (d) => {
+      // XUM-48: o heartbeat é também a prova de recuperação da saúde persistida. A linha fica travada para uma falha
+      // que começou antes da reconexão terminar primeiro; o heartbeat novo limpa depois, sem deixar o preview offline.
+      const daPessoaLido = await d.repos.computadores.daPessoa();
+      const daPessoa = daPessoaLido && await d.repos.computadores.travarDaPessoa(daPessoaLido.id);
+      if (daPessoa?.id !== relato.computadorId) return { desfecho: null, restaurouSaude: false };
       // NOD-365: depois de uma troca, a foto que a origem ainda manda não mexe nas telas nem fixa a X25519 dela: só a
       // máquina onde o computador mora agora fala por ele.
       const atual = daPessoa.maquinaId ?? daPessoa.hospedeiraId;
-      if (atual && atual !== maquinaId) return daPessoa.saidasPendentesDe.includes(maquinaId) ? "saida_pendente" as const : null;
+      if (atual && atual !== maquinaId) return { desfecho: daPessoa.saidasPendentesDe.includes(maquinaId) ? "saida_pendente" as const : null, restaurouSaude: false };
       await reconciliarTelas(d, relato.computadorId, relato);
       // NOD-96 PR 5: o progresso da operação em curso (o painel o lê no GET /computador); só vale com a mesma operação.
       if (relato.operacao) await d.repos.computadores.progredirOperacao(relato.computadorId, relato.operacao.tipo, { pct: relato.operacao.pct, etapa: relato.operacao.etapa });
-      return d.repos.computadores.fixarSupervisor(relato.computadorId, Buffer.from(relato.supervisorPub, "base64"));
+      // O anúncio prova que a máquina voltou a falar, não que o navegador/boot do computador se recuperou. Só a
+      // indisponibilidade transitória causada pela perda desse contato pode ser limpa por um heartbeat genérico.
+      const restaurouSaude = relato.ligado && daPessoa.falhaMotivo === "maquina_sem_contato"
+        ? await d.repos.computadores.registrarSucesso(relato.computadorId)
+        : false;
+      return { desfecho: await d.repos.computadores.fixarSupervisor(relato.computadorId, Buffer.from(relato.supervisorPub, "base64")), restaurouSaude };
     });
+    // Um computador por pessoa pode servir vários bots: a frota relida projeta a mesma saúde limpa para todos eles.
+    if (restaurouSaude) barramento.publicar(escopo.pessoaId, "computador.mudou", { agenteId: "", saude: true });
     if (desfecho === "saida_pendente") {
       await driverMotor?.reconciliarSaidasPendentes?.(relato.computadorId, escopo);
       return;
