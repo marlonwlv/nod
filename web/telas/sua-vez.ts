@@ -13,7 +13,7 @@ import type { Estado } from "../estado/reducer.ts";
 import { checkboxesDosGrupos, type IdGrupo } from "./app-acesso.ts";
 import { pedidosAbertos } from "../lib/avisos.ts";
 import { desdeDaParada, linhaNaoRodaram } from "../lib/execucao.ts";
-import { chaveDoItem, contarFios, ehPergunta, estadoDaPergunta } from "../lib/perguntas.ts";
+import { chaveDoItem, contarFios, ehPergunta, estadoDaPergunta, PEDIDO_FECHADO } from "../lib/perguntas.ts";
 import { motivoDoPedidoDeTela } from "../lib/computador.ts";
 import type { Mensagem } from "../../src/contracts/mensagem.ts";
 import { botao, esc, hora, iconeAgente } from "../lib/render.ts";
@@ -893,7 +893,8 @@ export function cartaoDoPedidoDeAjuda(m: Mensagem, estado: Estado): { html: stri
     case "respondida":
       return linha(t.entrou);
     case "deixada":
-      return linha(t.naoEntrou);
+      // XUM-43: o × e o "Agora não" são a pessoa fechando o pedido.
+      return linha(PEDIDO_FECHADO);
     case "vencida":
       return linha(`Sem resposta · ${t.titulo}`);
     case "de_outra":
@@ -926,8 +927,9 @@ export function cartaoDoPedidoDoNavegador(m: Mensagem, estado: Estado): { html: 
     case "respondida":
       return linha(linhaDaRespostaDoNavegador(e.resposta.texto) ?? (p.tipo === "login" ? `Respondido · entrar ${noOuNa(site)} ${site}` : "Respondido"));
     case "deixada":
-      // "Login no Orgo recusado" (revisão do Gil): uma escolha da pessoa, não uma falha.
-      return linha(p.tipo === "login" ? `Login ${noOuNa(site)} ${site} recusado` : "Você deixou este pedido para depois", "recusado");
+      // XUM-43 (pedido do Marlon, 03/12/2026): o mesmo recolhido para todo pedido que a pessoa fechou (era "Login no Orgo
+      // recusado" / "Você deixou este pedido para depois"): uma escolha da pessoa, não uma falha.
+      return linha(PEDIDO_FECHADO, "recusado");
     case "vencida":
       return linha(p.tipo === "login" ? `Sem resposta · entrar ${noOuNa(site)} ${site}` : "Sem resposta", "expirado");
     case "de_outra":

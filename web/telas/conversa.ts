@@ -41,7 +41,7 @@ import { htmlFalhaDoComputador, htmlLinhaDeSistemaDoComputador, rotuloDaEsperaDo
 import { htmlLinhaDoLugarDoNavegador } from "../lib/navegador-conversa.ts";
 import { htmlCartaoDaPergunta } from "../lib/navegador-lugar-tela.ts";
 import { htmlLinhaDoNavegador, linhaDoNavegadorVisivel } from "../lib/navegador-vista.ts";
-import { htmlLinhaGoogleRecusou, htmlLinhaGuardar, linhaDaRespostaDoNavegador, pedidoDoNavegadorNaFala } from "../lib/navegador-cartoes.ts";
+import { htmlLinhaGoogleRecusou, htmlLinhaGuardar, linhaDaRespostaDoNavegador, motivoDaAjuda, nomeDoSite, noOuNa, pedidoDoNavegadorNaFala } from "../lib/navegador-cartoes.ts";
 import { cartaoDaPergunta, desenharFios, linhaDaRetomada, respostaPorOpcao, rotuloDaResposta, tempoDasLinhas, type LinhaDaConversa } from "./pergunta.ts";
 import { comDivisores, type TempoDoBloco } from "./divisores-de-data.ts";
 import { cartaoDeBoasVindas, faseDasBoasVindas } from "./boas-vindas.ts";
@@ -59,7 +59,7 @@ import { renderBarraRascunhos } from "./rascunhos-de-envio.ts";
 import { renderMensagemCartoes } from "./cartoes-ricos.ts";
 import { acaoHumana, cartaoDoPedidoDeAjuda, cartaoDoPedidoDoNavegador, idsGemeas, marcaGemeas, marcaRotinaParada, ancoradosComIguais, pedidosAncoraveis, renderDecisoesDaConversa, rotulosAcesso } from "./sua-vez.ts";
 import { renderCardPasta } from "./card-pasta.ts";
-import { dadosDoEncolhido, linhaDispensada, pedidoDoRecibo, renderCartaoEncolhido, renderLinhaDispensada, turnoDoEncolhido } from "./cartao-encolhido.ts";
+import { comPedirDeNovo, dadosDoEncolhido, linhaDispensada, linhaFechadaPelaPessoa, pedidoDoRecibo, renderCartaoEncolhido, renderLinhaDispensada, turnoDoEncolhido } from "./cartao-encolhido.ts";
 import { renderCardLote } from "./card-lote.ts";
 import { docaDePaginas, type PedirApp } from "./paginas.ts";
 import type { Pagina } from "../lib/paginas.ts";
@@ -772,7 +772,8 @@ export function renderMensagem(m: Mensagem, estado: Estado, sala = false, opcoes
     // não sai duas vezes.
     const dispensada = linhaDispensada(m, estado);
     if (dispensada) {
-      if (m.payload?.kind === "pedido_dispensado" && m.payload.ajuda && mensagemDaPergunta(estado.conversas[m.conversaId]?.mensagens ?? [], m.payload.decisaoId)) return "";
+      // XUM-43: vale para todo pedido que é uma fala do bot (ajuda do computador e pedidos do navegador): a linha fica no lugar da fala.
+      if (m.payload?.kind === "pedido_dispensado" && mensagemDaPergunta(estado.conversas[m.conversaId]?.mensagens ?? [], m.payload.decisaoId)) return "";
       return linhaDoDispensadoHtml(m.id, dispensada, estado);
     }
     // Chat limpo (PR 4): o recibo da decisão é o cartão do pedido, encolhido com o resultado — alinhado às falas do bot,
@@ -813,10 +814,18 @@ export function renderMensagem(m: Mensagem, estado: Estado, sala = false, opcoes
   // a fala vira o cartão da pergunta no lugar do balão (o texto não sai duas vezes), e a resposta que foi uma das opções
   // não sai como balão — o cartão já mostra a escolhida com ✓ (tela "Depois de responder").
   const pergunta = !ehPessoa && m.payload?.kind === "pedido_a_pessoa" ? m.payload : null;
-  // ADR-191: a ajuda do computador que a pessoa deixou para trás ao seguir conversando — a linha cinza no lugar da fala.
-  const ajudaDispensada = pergunta?.ajudaDoComputador ? (estado.conversas[m.conversaId]?.mensagens ?? []).find((x) => x.payload?.kind === "pedido_dispensado" && x.payload.decisaoId === pergunta.decisaoId) : undefined;
+  // ADR-191: o pedido que a pessoa deixou para trás ao seguir conversando — a linha cinza no lugar da fala. XUM-43: vale
+  // para a ajuda do computador e para os pedidos do navegador (antes só a ajuda; o do navegador virava outra linha).
+  const doNavegadorNaFala = pergunta ? pedidoDoNavegadorNaFala(m.texto) : null;
+  const ajudaDispensada = pergunta ? (estado.conversas[m.conversaId]?.mensagens ?? []).find((x) => x.payload?.kind === "pedido_dispensado" && x.payload.decisaoId === pergunta.decisaoId) : undefined;
   const linhaDaAjuda = ajudaDispensada ? linhaDispensada(ajudaDispensada, estado) : null;
-  if (linhaDaAjuda) return linhaDoDispensadoHtml(m.id, linhaDaAjuda, estado);
+  if (linhaDaAjuda) return linhaDoDispensadoHtml(m.id, doNavegadorNaFala ? comPedirDeNovo(linhaDaAjuda) : linhaDaAjuda, estado);
+  // XUM-43: fechado pelo × (ou "Agora não"), o pedido vira a mesma linha, com "você fechou".
+  if (pergunta && estadoDaPergunta(estado, estado.conversas[m.conversaId]?.mensagens ?? [], pergunta.decisaoId).tipo === "deixada") {
+    const tela = motivoDoPedidoDeTela(m.texto);
+    const telaDoBot = tela !== null && m.autoria.autor_tipo === "agente" ? m.autoria.autor_id : undefined;
+    return linhaDoDispensadoHtml(m.id, linhaFechadaPelaPessoa({ decisaoId: pergunta.decisaoId, frase: fraseDoPedidoFechado(m.texto, doNavegadorNaFala, tela), ...(telaDoBot ? { telaDoBot } : {}) }), estado);
+  }
   const resposta = ehPessoa && m.payload?.kind === "resposta_a_pedido" ? m.payload : null;
   if (resposta && respostaPorOpcao(m, estado)) return "";
   // ADR-190: a resposta que o portão do navegador gravou ao fechar um pedido (login preenchido, código enviado) é para o
@@ -872,9 +881,20 @@ export function renderMensagem(m: Mensagem, estado: Estado, sala = false, opcoes
   </article>${fila?.cartao ? `<div class="msg-linha">${fila.cartao}</div>` : ""}${ehPessoa ? "" : desfazerDaFala(m, estado, agente?.nome ?? "o bot")}${resposta ? linhaDaRetomada(m, estado) : ""}`;
 }
 
+/** XUM-43: o nome curto do pedido fechado, como a pessoa o leria ("Entrar no Rh", "Resolver o CAPTCHA…", a pergunta). */
+function fraseDoPedidoFechado(texto: string, nav: ReturnType<typeof pedidoDoNavegadorNaFala>, tela: string | null): string {
+  if (nav?.tipo === "login") {
+    const site = nomeDoSite(nav.site);
+    return `Entrar ${noOuNa(site)} ${site}`;
+  }
+  if (nav?.tipo === "codigo") return fraseCurta(nav.motivo) || "Digitar o código";
+  if (nav?.tipo === "ajuda") return fraseCurta(motivoDaAjuda(nav.motivo)) || "Ajudar no navegador";
+  return fraseCurta(tela ?? texto);
+}
+
 /** A linha do pedido dispensado na timeline (ADR-191): o bloco `.msg-dispensado`, que a timeline junta com as vizinhas. */
 function linhaDoDispensadoHtml(mensagemId: string, l: NonNullable<ReturnType<typeof linhaDispensada>>, estado: Estado): string {
-  return `<div class="msg-linha msg-dispensado" data-mensagem="${esc(mensagemId)}">${renderLinhaDispensada(l, mensagemId, estado)}</div>`;
+  return `<div class="msg-linha msg-dispensado"${l.ajuda ? ' data-aviso-tela="1"' : ""} data-mensagem="${esc(mensagemId)}">${renderLinhaDispensada(l, mensagemId, estado)}</div>`;
 }
 
 /** Paper 15: o bloco "da frente" (from_frente do gerador): rótulo, a pergunta com o fio laranja e as opções em botões de 28 px. */

@@ -35,6 +35,11 @@ export async function registrarVersaoDoPerfil(
   const depois = perfilDoAgente(e.depois);
   const campos = camposQueMudaram(antes, depois);
   if (campos.length === 0) return null;
+  // ADA-341: todo caminho que muda o perfil passa aqui (tela, chat, proposta, restauração): o app do Slack do bot segue
+  // a foto (forma e cor) e os textos (nome, título e descrição) depois do commit. Sem app no Slack, o efeito não faz nada.
+  const icone = campos.includes("forma") || campos.includes("cor");
+  const textos = campos.includes("nome") || campos.includes("titulo") || campos.includes("descricao");
+  if (icone || textos) deps.aposCommit?.({ tipo: "slack_aparencia", agenteId: e.depois.id, icone, textos });
   const repo = deps.repos.versoesPerfil;
   const ultima = await repo.ultima(e.depois.id);
   if (!ultima) await repo.inserir({ agenteId: e.depois.id, versao: 1, origem: "inicial", perfil: redigirPerfil(antes), campos: [] });

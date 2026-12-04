@@ -505,3 +505,26 @@ parou de responder" — culpando a máquina pela falha do servidor. Diagnóstico
 `quedas_esgotadas`, a espera ou o teto estão curtos: subir. Se a pessoa clicar "Retomar" numa conversa cuja frase diz
 "o servidor do nod não respondeu" e a máquina de fato estava fora (presença mentiu), voltar a culpar a máquina e revisar
 `OFFLINE_MS`.
+
+## Emenda de 2026-12-03 — fechar o pedido avisa o bot (XUM-43)
+
+**Contexto.** O print do Marlon (03/12): o cartão "Navegador · Entre no Rh" só tinha "Abrir o navegador", a barra dizia
+"Aguardando você" e a conversa já tinha seguido. A pergunta tinha o × ("Deixar pra lá"), que fechava **sem retomada**
+(emenda de 2026-09-24, acima): o turno que pediu encerrou esperando e o bot nunca sabia que a pessoa desistiu — às vezes
+pedia de novo.
+
+**Decisão.** Revê a frase "Deixar pra lá continua não sendo responder: fecha sem texto e sem retomada":
+
+- Continua não sendo responder (EMENDA 16 intacta): fecha sem texto da pessoa, `decidir` segue recusando.
+- Mas a **pergunta aberta** fechada pelo × (o "Fechar pedido" de todo cartão que espera a pessoa: pedir_a_pessoa, login,
+  código e ajuda do navegador) acorda o turno que pediu com a frase FIXA `PEDIDO_FECHADO_PELA_PESSOA`
+  (`src/use-cases/dispensar-decisao.ts`), como já fazia o "Agora não" da ajuda do computador (`RECUSA_DA_AJUDA`).
+- Sem retomada: a execução de rotina (a janela já fica `passou_em_branco`), o pedido de colega (quem pediu é avisado), a
+  vencida tirada da tela e o pedido dispensado ao seguir conversando (ADR-191: a mensagem já cria o turno).
+- Pelo chat, `fechar_pedido` (a pedido da pessoa, turno confiável dela) roda o mesmo executor. Do mesmo fio (conversa e
+  frente) não acorda de novo o bot, que já está no turno; de outro fio, acorda o fio que pediu, como o × da tela.
+- O recolhido de todo pedido fechado pela pessoa é "Pedido fechado por você".
+
+**Gatilho de reversão.** Se em 14 dias aparecerem 3 relatos de bot que, acordado pela frase, pede de novo o mesmo
+pedido no mesmo turno, ou de turnos de retomada que só repetem "ok, fechei" sem valor, volta a fechar sem retomada e o
+aviso passa a ir só na sessão seguinte (como a linha do pedido dispensado da ADR-191).

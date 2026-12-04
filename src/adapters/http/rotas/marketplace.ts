@@ -1,3 +1,5 @@
+import { rotasPaper } from "./paper.ts";
+import { COMANDO_PAPER_NATIVO } from "../../../contracts/paper.ts";
 import { COMANDO_GITHUB_NATIVO, ENV_TOKEN_GITHUB, SLUG_GITHUB } from "../../../contracts/github.ts";
 import { APPS_MARKETPLACE, type CampoDeConexao } from "../../../contracts/marketplace.ts";
 import { chaveDaConta, LIMITE_CONTAS_POR_APP, nomeDaConta, normalizarConta, rotuloValido, separarChave } from "../../../domain/contas-do-app.ts";
@@ -27,6 +29,8 @@ const CONECTAR_COM_CHAVE_TETO_MS = VERIFICAR_TETO_MS + 15_000;
 
 export type OpcoesRotasMarketplace = {
   dentro: DentroDeTx;
+  /** Presente apenas com NOD_PAPER_REMOTO=1 e NOD_URL_PUBLICA configurada. */
+  paperUrlPublica?: string;
   cifrar: (s: string) => string;
   decifrar: (s: string) => string;
   fetchImpl?: typeof fetch;
@@ -40,6 +44,8 @@ export type OpcoesRotasMarketplace = {
   apiGithub?: string;
   /** O App do tenant mudou: o token de instalação guardado em memória deixa de valer. */
   aoTrocarApp?: (tenantId: string) => void;
+  /** Uma conta removida não pode conservar um cliente MCP autenticado em memória. */
+  aoMudarConector?: (conectorId: string) => void | Promise<void>;
   /** Espera entre as tentativas de sonda do `verificar` (NOD-208); default setTimeout. Injetável no teste. */
   esperar?: (ms: number) => Promise<void>;
   /** Relógio do teto do `verificar` (NOD-208); default Date.now. */
@@ -176,6 +182,7 @@ export function rotasMarketplace(op: OpcoesRotasMarketplace): Rota[] {
     return r;
   };
   return [
+    ...rotasPaper({ dentro: op.dentro, cifrar: op.cifrar, urlPublica: op.paperUrlPublica, fetchImpl: op.fetchImpl, agora: op.agora }),
     /**
      * Jeito 3 (ADR-048): token pessoal no campo avançado. O GitHub é perguntado ANTES de guardar
      * (GET /user): token recusado não vira conector "conectado" que falha na primeira chamada. Guardar
@@ -304,7 +311,7 @@ export function rotasMarketplace(op: OpcoesRotasMarketplace): Rota[] {
      */
     { metodo: "POST", acao: "apps.conectar_com_chave", padrao: /^\/marketplace\/(?<slug>[a-z0-9-]+)\/conectar-com-chave$/, async handler(ctx) {
       const app = acharApp(ctx.params.slug ?? "");
-      if (app.slug === SLUG_GITHUB) throw new ErroDeDominio("entrada_invalida");
+      if (app.slug === SLUG_GITHUB || app.slug === "paper") throw new ErroDeDominio("entrada_invalida");
       const body = await ctx.corpo() as { campos?: unknown } | null;
       const cifrada = await op.dentro(ctx.escopo, (d) => d.repos.composio.chave());
       if (!cifrada) throw new ErroDeDominio("integracao_nao_configurada");
@@ -376,7 +383,10 @@ export function rotasMarketplace(op: OpcoesRotasMarketplace): Rota[] {
         const partes = separarChave(conector.slug);
         if (!partes?.conta) throw new ErroDeDominio("entrada_invalida", { cause: "a primeira conta sai pelo Desconectar" });
         // Só conta do Composio: um MCP registrado à mão com `--` no slug não sai por aqui (revisão do PR).
-        if ((await d.repos.composio.sessao(conector.slug))?.conectorId !== conector.id) throw new ErroDeDominio("entrada_invalida", { cause: "não é uma conta do Marketplace" });
+        if (conector.comando !== COMANDO_PAPER_NATIVO && (await d.repos.composio.sessao(conector.slug))?.conectorId !== conector.id) throw new ErroDeDominio("entrada_invalida", { cause: "não é uma conta do Marketplace" });
+        if (conector.comando === COMANDO_PAPER_NATIVO) {
+          await d.repos.conectores.atualizarEnv(id, { envCifrado: null, envChaves: [] });
+        }
         const removido = await d.repos.conectores.remover(id, agora());
         if (!removido) throw new ErroDeDominio("nao_encontrado");
         return { ...removido, cifrada: await d.repos.composio.chave(), toolkit: partes.app };
@@ -385,6 +395,7 @@ export function rotasMarketplace(op: OpcoesRotasMarketplace): Rota[] {
         const removida = await cliente(op.decifrar(r.cifrada)).removerConta(r.contaComposio);
         log(removida ? "info" : "aviso", "marketplace_conta_removida", { toolkit: r.toolkit, removida_no_composio: removida });
       }
+      await op.aoMudarConector?.(id);
       ctx.json(200, { ok: true, ids: { conector: id } });
     } },
   ];

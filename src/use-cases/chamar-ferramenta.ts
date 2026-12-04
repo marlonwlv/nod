@@ -207,6 +207,7 @@ const DESPACHO: Despacho = {
   ler_conversa: (deps, ctx, args) => deps.useCases[USE_CASE_POR_FERRAMENTA.ler_conversa](deps, { ...ctx, ...args }),
   ajustar_barra_lateral: (deps, ctx, args) => deps.useCases[USE_CASE_POR_FERRAMENTA.ajustar_barra_lateral](deps, { ...ctx, ...args }),
   ajustar_navegador: (deps, ctx, args) => deps.useCases[USE_CASE_POR_FERRAMENTA.ajustar_navegador](deps, { ...ctx, ...args }),
+  fechar_pedido: (deps, ctx, args) => deps.useCases[USE_CASE_POR_FERRAMENTA.fechar_pedido](deps, { ...ctx, ...args }),
   // ADA-252: o caso inteiro (as duas fases nos mesmos deps); a rota interna o separa em despacharNod (o efeito fora da tx).
   gerir_workspace: (deps, ctx, args) => deps.useCases[USE_CASE_POR_FERRAMENTA.gerir_workspace](deps, { ...ctx, ...args }),
 };

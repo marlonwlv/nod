@@ -56,8 +56,8 @@ describe("o pedido do navegador na conversa (L1–L4)", () => {
     expect(enviado?.html).toMatch(/^<div class="cp-linha cp-ok nvc-linha" role="status">.*<span>Código enviado<\/span>/u);
   });
 
-  it("deixada vira 'Login no Itaú recusado'; fala comum do bot não é pedido do navegador", () => {
-    expect(cartaoDoPedidoDoNavegador(pergunta, estadoCom({ mensagens: [pergunta], fio: "deixada_pra_la" }))?.html).toContain("Login no Itaú recusado");
+  it("deixada (o Fechar, XUM-43) vira 'Pedido fechado por você'; fala comum do bot não é pedido do navegador", () => {
+    expect(cartaoDoPedidoDoNavegador(pergunta, estadoCom({ mensagens: [pergunta], fio: "deixada_pra_la" }))?.html).toContain("Pedido fechado por você");
     expect(cartaoDoPedidoDoNavegador(pergunta, estadoCom({ mensagens: [pergunta], fio: "deixada_pra_la" }))?.html).toContain('class="cp-linha cp-recusado nvc-linha"');
     const comum = msg({ texto: "Posso seguir?", payload: { kind: "pedido_a_pessoa", decisaoId: "d-1" } as never });
     expect(cartaoDoPedidoDoNavegador(comum, estadoCom({ mensagens: [comum] }))).toBeNull();

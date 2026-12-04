@@ -12,6 +12,8 @@ export type SlackFalso = ClienteSlack & {
   /** ADA-338: as chamadas do painel de agente (prompts e status), na ordem. */
   doAgente: { tipo: "prompts" | "status"; canal: string; threadTs: string; valor: string }[];
   chamadas: string[];
+  /** ADA-341: o último ícone de cada app (`apps.icon.set`). */
+  icones: Map<string, Uint8Array>;
   usuarios: Map<string, string>;
   canais: Map<string, { nome: string; proposito: string; topico: string; privado: boolean }>;
   threads: Map<string, { user: string | null; botId: string | null; texto: string; ts: string }[]>;
@@ -28,6 +30,7 @@ export function criarSlackFalso(): SlackFalso {
     postadas: [],
     doAgente: [],
     chamadas: [],
+    icones: new Map(),
     usuarios: new Map(),
     canais: new Map(),
     threads: new Map(),
@@ -58,6 +61,11 @@ export function criarSlackFalso(): SlackFalso {
     async apagarApp(_t, appId) {
       registrar("apagarApp");
       if (!s.apps.delete(appId)) throw new ErroSlack("app_not_found");
+    },
+    async definirIcone(_t, appId, png) {
+      registrar("definirIcone");
+      if (!s.apps.has(appId)) throw new ErroSlack("invalid_app_id");
+      s.icones.set(appId, png);
     },
     async rotacionarTokenDeConfiguracao(_refresh, agora) {
       registrar("rotacionarTokenDeConfiguracao");

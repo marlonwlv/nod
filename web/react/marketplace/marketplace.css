@@ -269,6 +269,8 @@
 .rx-mk-linha-nome { margin: 0; font-size: var(--fs-corpo); font-weight: 400; line-height: 19px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rx-mk-linha-detalhe { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; color: var(--ink-2); font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); }
 .rx-mk-linha-detalhe > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rx-mk-linha-falhou { grid-column: 1 / -1; }
+.rx-mk-linha-falhou .rx-mk-linha-detalhe > span { white-space: normal; overflow: visible; text-overflow: clip; }
 .rx-mk-linha-detalhe a { color: var(--ink); white-space: nowrap; }
 
 .rx-mk-pilula {

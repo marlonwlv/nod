@@ -391,10 +391,11 @@ describe("NOD-155: o prompt em parte estável e parte volátil (cache por prefix
     // 2026-11-18: catálogo Microsoft/reuniões da main (#171) somado ao da preview; só a linha de apps/slugs mudou.
     // 2026-12-01 (NOD-505): linha nova da conta a mais de um app (pedir_acesso com <app>--<nome>) onde há pedir_acesso fora da rotina.
     // XUM-35: só a conversa muda para falas completas durante o trabalho.
+    // XUM-36: Paper entra no catálogo nativo da loja e no caminho de pedir_acesso.
     const esperado = {
-      conversa: "0ce2fac0efcc56f4cbabf567890b08d2dae5e810e999dbb429e7a9fed6b18fa3",
-      rotina: "cbe1d81d75841457541db8596e8dd6e4f6d26b35b04b691c7e6068b05ee57ac9",
-      delegacao: "fe599b96dd54ca22f5b2b64f7a1feb12c2c0e0448629a8ac95467145e80fd2c7",
+      conversa: "852ee6ac441461a72c80ce065fe0ee5b7ee385ab6f148a7ce3287573c1874d15",
+      rotina: "71a9e548c8ea13462fa3961c1f2484becf0240b28bc13b4254023d11a2e6fbca",
+      delegacao: "190225cd8cdd9c90aeb0303d57cad346b3c4c5cf50adeefd0dd861c5c098bd32",
     };
     const obtido = { conversa: "", rotina: "", delegacao: "" };
     for (const modo of ["conversa", "rotina", "delegacao"] as const) obtido[modo] = digital(montarPromptSistema({ ...base, ...turnoA, profundidade: 1, modo }));

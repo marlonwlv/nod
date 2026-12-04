@@ -137,10 +137,10 @@ describe("ci-equivalente: a CI da main só pula com a CI do PR provando o mesmo 
     }
   });
 
-  it("todo job com `needs` usa `always()`: o `equivalente` pulado no PR não pode pular a cadeia", () => {
-    // No PR, no manual e no noturno o `equivalente` fica `skipped`. Só `!cancelled()` não faz o Actions avaliar o job
-    // depois de um `needs` pulado (observado no run 47255098505); `always()` remove o `success()` implícito da cadeia.
-    // Quem depende de outro job que pode pular também confere o `result` dele.
+  it("todo job com `needs` usa `always()` no `if`: o `equivalente` pulado no PR não pode pular a cadeia", () => {
+    // No PR, no manual e no noturno o `equivalente` fica `skipped`. `!cancelled()` sozinho ainda recebe o `success()`
+    // implícito do job e não chega a avaliar a expressão (observado no run 47254815608 em 2026-12-04: a suíte inteira
+    // pulou). `always()` remove esse bloqueio; `!cancelled()` continua impedindo trabalho depois de cancelamento.
     const ci = readFileSync(`${raiz}/.github/workflows/ci.yml`, "utf8");
     const jobs = [...ci.slice(ci.indexOf("\njobs:\n")).matchAll(/^ {2}([a-z-]+):\n((?: {4}.*\n|\n)*)/gm)].map((m) => ({ id: m[1]!, corpo: m[2]! }));
     const comNeeds = jobs.filter((j) => /^ {4}needs: /m.test(j.corpo));
@@ -148,6 +148,7 @@ describe("ci-equivalente: a CI da main só pula com a CI do PR provando o mesmo 
     for (const j of comNeeds) {
       const se = /^ {4}if: (.*)$/m.exec(j.corpo)?.[1] ?? "";
       expect(se, j.id).toContain("always()");
+      expect(se, j.id).toContain("!cancelled()");
       const deps = (/^ {4}needs: (.*)$/m.exec(j.corpo)?.[1] ?? "").replace(/[[\]]/g, "").split(",").map((d) => d.trim()).filter((d) => d && d !== "equivalente");
       // Um `needs` além do equivalente: o `if` (ou um passo, como o `navegador`) tem de exigir o sucesso dele.
       for (const d of deps) expect(j.corpo, `${j.id} → ${d}`).toContain(`needs.${d}.result`);

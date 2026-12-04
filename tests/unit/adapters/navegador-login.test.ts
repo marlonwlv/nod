@@ -652,3 +652,49 @@ describe("A2: o combinado de antemão", () => {
 });
 
 const ops = () => chamadas.map((c) => c.op);
+
+describe("XUM-34: cancelamento do login", () => {
+  it("cookies que chegam depois da dispensa não são aplicados nem retomam o bot", async () => {
+    let entregar!: (v: typeof mac.cookies) => void;
+    const pendente = new Promise<typeof mac.cookies>((resolve) => { entregar = resolve; });
+    const n = criar({ mac: { ...macFalso, cookies: async () => pendente } });
+    const id = await noLoginDoItau(n);
+    await n.escolherLogin(MARLON, A, id, "chrome");
+    decisoes.set(id, { estado: "decidida" });
+    n.pedidosDispensados(MARLON, [id]);
+    await n.esperarLogin(A); // A espera foi encerrada, sem depender do aparelho responder.
+    entregar([{ name: "session", value: "teste", domain: ".itau.com.br", path: "/", expires: -1, secure: true, httpOnly: true, sameSite: "Lax" }]);
+    await vi.waitFor(() => expect(n.vista(MARLON, A)?.pedido).toBeNull());
+    // A barreira do leitor termina antes da próxima volta do event loop.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(chamadas.filter((x) => x.op === "definirCookies")).toHaveLength(0);
+    expect(retomadas).toHaveLength(0);
+    await expect(n.escolherLogin(MARLON, A, id, "eu_mesmo")).rejects.toMatchObject({ cause: "sem_pedido" });
+  });
+});
+
+it("XUM-34: devolução depois da dispensa não vira login concluído e não fecha sessão", async () => {
+  const n = criar();
+  const id = await noLoginDoItau(n);
+  await n.escolherLogin(MARLON, A, id, "eu_mesmo");
+  decisoes.set(id, { estado: "decidida" });
+  // O banco já confirmou; o callback de pós-commit ainda não chegou ao portão.
+  await expect(n.operar(MARLON, A, "resolver")).rejects.toMatchObject({ cause: "sem_pedido" });
+  n.pedidosDispensados(MARLON, [id]);
+  expect(retomadas).toHaveLength(0);
+  expect(chamadas.filter((x) => ["fechar", "definirCookies"].includes(x.op))).toHaveLength(0);
+});
+
+it("XUM-34: leitura do cofre atrasada não preenche depois da dispensa", async () => {
+  let entregar!: (v: { usuario: string; senha: string }) => void;
+  const pendente = new Promise<{ usuario: string; senha: string }>((resolve) => { entregar = resolve; });
+  const n = criar({ mac: { ...macFalso, ler: async () => pendente } });
+  const id = await noLoginDoItau(n);
+  await n.escolherLogin(MARLON, A, id, { fonte: "1password", ref: "item" });
+  decisoes.set(id, { estado: "decidida" });
+  n.pedidosDispensados(MARLON, [id]);
+  entregar({ usuario: "teste", senha: "teste" });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(chamadas.filter((x) => ["preencher", "inserirTexto"].includes(x.op))).toHaveLength(0);
+  expect(retomadas).toHaveLength(0);
+});

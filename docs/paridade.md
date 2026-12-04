@@ -2,7 +2,7 @@
 
 <!-- Gerado por `npm run paridade` a partir de src/domain/acoes/ (NOD-391, ADR-135). Não edite à mão: a catraca (tests/conformidade/paridade.test.ts) compara. -->
 
-Ações de pessoa que mudam algo: **267**, mais 3 só de leitura. No chat: **89 vivas**, 8 parciais, 117 faltando e 56 que nunca vão para o chat. Piso de vivas: 89.
+Ações de pessoa que mudam algo: **267**, mais 3 só de leitura. No chat: **90 vivas**, 8 parciais, 117 faltando e 55 que nunca vão para o chat. Piso de vivas: 90.
 
 Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrato; **parcial** = o chat faz, mas diverge ou falta parâmetro; **falta** = a onda dona ainda vai ligar; **nunca** = exceção escrita.
 
@@ -71,8 +71,8 @@ Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrat
 | `apps.sondar` | Testar um app de novo | muda | falta (NOD-394) | `POST ^\/conectores\/(?<id>[^/]+)\/sondar$` |
 | `apps.habilitar` | Ligar um app | muda | falta (NOD-394) | `POST ^\/conectores\/(?<id>[^/]+)\/habilitar$` |
 | `apps.desabilitar` | Desligar um app | muda | falta (NOD-394) | `POST ^\/conectores\/(?<id>[^/]+)\/desabilitar$` |
-| `apps.conectar` | Conectar um app do Marketplace | muda | falta (NOD-394) | `POST ^\/marketplace\/(?<slug>[a-z0-9-]+)\/conectar$` |
-| `apps.verificar` | Verificar a conexão de um app do Marketplace | leitura | falta (NOD-394) | `POST ^\/marketplace\/(?<slug>[a-z0-9-]+)\/verificar$` |
+| `apps.conectar` | Conectar um app do Marketplace | muda | falta (NOD-394) | `POST ^\/marketplace\/(?<slug>[a-z0-9-]+)\/conectar$`<br>`POST ^\/marketplace\/(?<slug>paper(?:--[a-z0-9-]+)?)\/conectar$` |
+| `apps.verificar` | Verificar a conexão de um app do Marketplace | leitura | falta (NOD-394) | `POST ^\/marketplace\/(?<slug>[a-z0-9-]+)\/verificar$`<br>`POST ^\/marketplace\/(?<slug>paper(?:--[a-z0-9-]+)?)\/verificar$` |
 | `apps.renomear_conta` | Trocar o nome que aparece de uma conta de um app | muda | falta (NOD-394) | `PATCH ^\/conectores\/(?<id>[^/]+)\/nome$` |
 | `apps.remover_conta` | Remover uma conta a mais de um app (os bots perdem o acesso a ela) | arriscada | falta (NOD-394) | `DELETE ^\/marketplace\/contas\/(?<id>[^/]+)$` |
 | `apps.conectar_com_chave` | Conectar um app com a chave de API da pessoa | pessoa_confirma | nunca: leva um segredo (token, chave ou credencial): só pelo campo seguro da tela, nunca pela conversa | `POST ^\/marketplace\/(?<slug>[a-z0-9-]+)\/conectar-com-chave$` |
@@ -200,7 +200,7 @@ Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrat
 | `cartoes.decidir` | Aprovar ou recusar um cartão | pessoa_confirma | nunca: cartão se decide no cartão: aprovar pelo chat não (decisão do Marlon) | `POST ^\/decisoes\/(?<id>[^/]+)\/decidir$` |
 | `cartoes.responder` | Responder a uma pergunta do bot no cartão | pessoa_confirma | nunca: cartão se decide no cartão: aprovar pelo chat não (decisão do Marlon) | `POST ^\/decisoes\/(?<id>[^/]+)\/responder$` |
 | `cartoes.reabrir` | Reabrir um cartão | pessoa_confirma | nunca: cartão se decide no cartão: aprovar pelo chat não (decisão do Marlon) | `POST ^\/decisoes\/(?<id>[^/]+)\/reabrir$` |
-| `cartoes.dispensar` | Dispensar um cartão | pessoa_confirma | nunca: cartão se decide no cartão: aprovar pelo chat não (decisão do Marlon) | `POST ^\/decisoes\/(?<id>[^/]+)\/dispensar$` |
+| `cartoes.dispensar` | Fechar um pedido que espera a pessoa | muda | vivo (`fechar_pedido`) | `POST ^\/decisoes\/(?<id>[^/]+)\/dispensar$` |
 | `cartoes.confirmar_proposta` | Confirmar uma proposta | pessoa_confirma | nunca: cartão se decide no cartão: aprovar pelo chat não (decisão do Marlon) | `POST ^\/propostas\/(?<id>[^/]+)\/confirmar$` |
 | `cartoes.recusar_proposta` | Recusar uma proposta | pessoa_confirma | nunca: cartão se decide no cartão: aprovar pelo chat não (decisão do Marlon) | `POST ^\/propostas\/(?<id>[^/]+)\/recusar$` |
 | `cartoes.permitir_pasta` | Permitir uma pasta pedida pelo bot | pessoa_confirma | nunca: cartão se decide no cartão: aprovar pelo chat não (decisão do Marlon) | `POST ^\/propostas\/(?<id>[^/]+)\/permitir-pasta$` |

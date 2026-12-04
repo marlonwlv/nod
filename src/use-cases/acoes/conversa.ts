@@ -1,4 +1,5 @@
 import type { IdAcao } from "../../domain/acoes/index.ts";
+import { dispensarDecisaoComoCaso } from "../dispensar-decisao.ts";
 import { exibirDoQuadro } from "../raio-x.ts";
 import { desfazerLeitura, marcarConversaLida, marcarConversaNaoLida, marcarTudoLido } from "../nao-lidos.ts";
 import type { CasoDeUso } from "../tipos.ts";
@@ -15,4 +16,6 @@ export const EXECUTORES_CONVERSA = {
   "conversas.desfazer_leitura": desfazerLeitura,
   // ADA-18: o PUT /preferencias/quadros/:id/exibir e a op exibir do gerir_quadro.
   "preferencias.exibir_quadro": exibirDoQuadro,
+  // XUM-43: o × do cartão que espera a pessoa (POST decisoes/:id/dispensar) e a ferramenta fechar_pedido do bot.
+  "cartoes.dispensar": dispensarDecisaoComoCaso,
 } as const satisfies Partial<Record<IdAcao, CasoDeUso<never, unknown>>>;
