@@ -161,7 +161,7 @@ descrever("NOD-416 no Chrome real: criar, abrir pelo link, mudar status e respon
     ({ cdp } = await abrirChrome(9000 + (process.pid % 400), join(dir, "perfil")));
     await cdp.enviar("Page.enable");
   }, 120_000);
-  afterAll(() => { cdp?.fechar(); rmSync(dir, { recursive: true, force: true }); });
+  afterAll(() => { cdp?.fechar(); rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 }); });
 
   const ate = async (expr: string, ms = 5000): Promise<void> => {
     for (let i = 0; i < ms / 50; i++) { if (await avaliar<boolean>(cdp, `!!(${expr})`)) return; await esperar(50); }
@@ -171,6 +171,16 @@ descrever("NOD-416 no Chrome real: criar, abrir pelo link, mudar status e respon
   const chamadas = () => avaliar<unknown[][]>(cdp, "window.__chamadas");
   const tecla = async (key: string, code: string, keyCode: number): Promise<void> => {
     for (const type of ["rawKeyDown", "keyUp"]) await cdp.enviar("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
+  };
+  /**
+   * A seta ↓ no select fechado (com o foco nele). No Mac a seta abre o menu nativo em vez de trocar o valor (a convenção do
+   * macOS, que o Chrome segue): lá a troca do teclado é feita à mão — a marca e o change, como o keydown da tela faria.
+   */
+  const setaNoSelect = async (sel: string, valor: string): Promise<void> => {
+    await avaliar(cdp, `document.querySelector(${JSON.stringify(sel)}).focus()`);
+    if (await avaliar<boolean>(cdp, "/Mac/.test(navigator.platform)")) {
+      await avaliar(cdp, `(() => { const s = document.querySelector(${JSON.stringify(sel)}); s.dataset.teclado = "1"; s.value = ${JSON.stringify(valor)}; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    } else await tecla("ArrowDown", "ArrowDown", 40);
   };
   const mudancas = async () => (await chamadas()).filter((c) => c[0] === "mudar").map((c) => c[2]);
   /** Paper K6-a: o Backlog começa recolhido mesmo com tarefa; a tarefa criada sem status cai nele e a pessoa o abre. */
@@ -227,8 +237,7 @@ descrever("NOD-416 no Chrome real: criar, abrir pelo link, mudar status e respon
     expect(await texto("#quadro .qd-branch")).toBe("ada-1-revisar-a-copy");
 
     // Status pelo teclado (WCAG 3.2.2): a seta troca o valor no select fechado, mas nada sai até o Enter.
-    await avaliar(cdp, `document.querySelector("#qd-t-status").focus()`);
-    await tecla("ArrowDown", "ArrowDown", 40);
+    await setaNoSelect("#qd-t-status", "afazer");
     expect(await avaliar<string>(cdp, `document.querySelector("#qd-t-status").value`)).toBe("afazer");
     await esperar(300);
     expect(await mudancas()).toEqual([]);
@@ -241,8 +250,7 @@ descrever("NOD-416 no Chrome real: criar, abrir pelo link, mudar status e respon
     expect(await avaliar<boolean>(cdp, `!!document.querySelector('#qc-faixa [data-act="qc-desfazer"]')`)).toBe(true);
 
     // Responsável pelo teclado: a seta só escolhe; sair do campo aplica. Na tarefa em A fazer, Caio começa.
-    await avaliar(cdp, `document.querySelector("#qd-t-resp").focus()`);
-    await tecla("ArrowDown", "ArrowDown", 40);
+    await setaNoSelect("#qd-t-resp", "c");
     expect(await avaliar<string>(cdp, `document.querySelector("#qd-t-resp").value`)).toBe("c");
     await esperar(300);
     expect(await mudancas()).toEqual([{ status: "afazer" }]);

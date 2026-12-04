@@ -93,7 +93,7 @@ descrever("ADR-180: a grade do quadro em React no Chrome real, arrastando por po
     await cdp.enviar("Page.enable");
     await cdp.enviar("Runtime.enable");
   }, 120_000);
-  afterAll(() => { cdp?.fechar(); if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });
+  afterAll(() => { cdp?.fechar(); if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 }); });
 
   const ate = async (expr: string): Promise<void> => {
     for (let i = 0; i < 100; i++) { if (await avaliar<boolean>(cdp, `!!(${expr})`)) return; await esperar(50); }

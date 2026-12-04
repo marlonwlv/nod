@@ -172,7 +172,7 @@ descrever("ADA-7: a atualização do quadro preserva a rolagem (Chrome real)", (
     ({ cdp } = await abrirChrome(9800 + (process.pid % 150), join(dir, "perfil")));
     await cdp.enviar("Page.enable");
   }, 120_000);
-  afterAll(() => { cdp?.fechar(); if (dir) rmSync(dir, { recursive: true, force: true }); });
+  afterAll(() => { cdp?.fechar(); if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 }); });
 
   const ate = async (expr: string): Promise<void> => {
     for (let i = 0; i < 100; i++) { if (await avaliar<boolean>(cdp, `!!(${expr})`)) return; await esperar(50); }

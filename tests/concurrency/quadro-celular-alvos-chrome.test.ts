@@ -104,7 +104,7 @@ descrever("celular: aviso do Backlog, prioridade, alvos de 44 px e a máquina em
 
   afterAll(async () => {
     cdp?.fechar();
-    if (dir) rmSync(dir, { recursive: true, force: true });
+    if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 });
     if (!srv) return;
     await srv.db.begin(async (trx) => {
       await trx`select set_config('nod.tenant_id', ${srv.pessoa.tenantId}, true), set_config('nod.pessoa_id', ${srv.pessoa.pessoaId}, true)`;
