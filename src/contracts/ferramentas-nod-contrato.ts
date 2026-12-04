@@ -8,6 +8,7 @@ import type { ContratoFerramentasCanvas } from "./ferramentas-canvas.ts";
 import type { ContratoFerramentasComputadores } from "./ferramentas-computadores.ts";
 import type { ContratoFerramentasNavegadorLugar } from "./ferramentas-navegador-lugar.ts";
 import type { ContratoFerramentasFecharPedido } from "./ferramentas-fechar-pedido.ts";
+import type { ContratoFerramentasWorkspaceTime } from "./ferramentas-workspace-time.ts";
 import type { ContratoFerramentasConta } from "./ferramentas-conta.ts";
 import type { ContratoFerramentasConversas } from "./ferramentas-conversas.ts";
 import type { ContratoFerramentasCredencial } from "./ferramentas-credencial.ts";
@@ -67,7 +68,7 @@ export type ResultadoPedirABot = { ok: true; tarefa_id: string; instrucao: strin
 
 import type { ContratoFerramentasCartoes } from "./ferramentas-cartoes.ts";
 
-export type ContratoFerramentaNod = ContratoFerramentasCartoes & ContratoFerramentasArtefato & ContratoFerramentasLigacao & ContratoFerramentasTrabalho & ContratoFerramentasFrente & ContratoFerramentasDoNod & ContratoFerramentasCriarBots & ContratoFerramentasResponderPedido & ContratoFerramentasCredencial & ContratoFerramentasAviso & ContratoFerramentasBarra & ContratoFerramentasConta & ContratoFerramentasConversas & ContratoFerramentasQuadro & ContratoFerramentasApps & ContratoFerramentasNaoLidos & ContratoFerramentasTimes & ContratoFerramentasAcessos & ContratoFerramentasCanvas & ContratoFerramentasMaquinas & ContratoFerramentasComputadores & ContratoFerramentasDecisoes & ContratoFerramentasNavegadorLugar & ContratoFerramentasFecharPedido & {
+export type ContratoFerramentaNod = ContratoFerramentasCartoes & ContratoFerramentasArtefato & ContratoFerramentasLigacao & ContratoFerramentasTrabalho & ContratoFerramentasFrente & ContratoFerramentasDoNod & ContratoFerramentasCriarBots & ContratoFerramentasResponderPedido & ContratoFerramentasCredencial & ContratoFerramentasAviso & ContratoFerramentasBarra & ContratoFerramentasConta & ContratoFerramentasConversas & ContratoFerramentasQuadro & ContratoFerramentasApps & ContratoFerramentasNaoLidos & ContratoFerramentasTimes & ContratoFerramentasAcessos & ContratoFerramentasCanvas & ContratoFerramentasMaquinas & ContratoFerramentasComputadores & ContratoFerramentasDecisoes & ContratoFerramentasNavegadorLugar & ContratoFerramentasWorkspaceTime & ContratoFerramentasFecharPedido & {
   lembrar: { args: ArgsLembrar; resultado: ResultadoLembrar };
   atualizar_perfil: { args: ArgsAtualizarPerfil; resultado: ResultadoAtualizarPerfil };
   pedir_acesso: { args: ArgsPedirAcesso; resultado: ResultadoPedirAcesso | RecusaPedirAcesso };

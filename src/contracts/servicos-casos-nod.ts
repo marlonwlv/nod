@@ -71,4 +71,6 @@ export interface UseCasesNod<Deps> {
   ajustarNavegador: CasoNod<Deps, "ajustar_navegador">;
   /** XUM-43: o Fechar (×) do pedido que espera a pessoa, pelo chat e a pedido dela. */
   fecharPedido: CasoNod<Deps, "fechar_pedido">;
+  /** ADA-252: o workspace do time (Ajustes › Pessoas) pela conversa, com NOD_WORKSPACES=1. */
+  gerirWorkspace: CasoNod<Deps, "gerir_workspace">;
 }

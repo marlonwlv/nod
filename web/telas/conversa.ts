@@ -1,3 +1,4 @@
+import { htmlAvisoDoWorkspace, situacaoDoConvite } from "./aviso-workspace.ts";
 import { cartaoSemIaPronta, desvioNaConversa, encolhidoDoDesvio, faseDoCartao } from "./desvio.ts";
 import { textoAberto } from "../lib/textos-abertos.ts";
 import { avisoNaFila } from "../lib/executar-rotina.ts";
@@ -281,6 +282,8 @@ function corpoMensagem(m: Mensagem, estado: Estado): string {
   if (p?.kind === "cartoes") return renderMensagemCartoes(m, p);
   // definido em 2026-10-04 (ADR-075): a linha "Chat de voz · mm:ss"; a ligação aberta nesta página oferece voltar a ela.
   if (p?.kind === "ligacao") return renderLinhaLigacao(m, p, estado.ligacaoViva?.local === true && estado.ligacaoViva.ligacaoId === p.ligacaoId);
+  // ADA-252 (Paper 251 J1-1): o aviso do Nod sobre um workspace; o convite vira cartão com Recusar / Entrar.
+  if (p?.kind === "workspace") return htmlAvisoDoWorkspace(p, m.texto, situacaoDoConvite(p, estado.agora || Date.now()));
   // NOD-119 (C1): o card que propõe mudar a barra lateral; a barra é deste computador, então lê a daqui.
   if (m.kind === "sistema" && p?.kind === "ajuste_barra") {
     return cartaoAjusteBarra(m, { barra: lerBarra(), celular: ehCelular() }) ?? "";
@@ -1712,6 +1715,8 @@ function linhaDeSistema(m: Mensagem): boolean {
   if (m.kind === "sistema" && m.payload?.kind === "troca_de_ia" && !m.payload.decisao) return false;
   // NOD-313: o card de ritmo da rotina ainda sem clique pede uma escolha — fica à vista, fora do "N avisos".
   if (m.kind === "sistema" && m.payload?.kind === "rotina_ritmo" && !m.payload.decisao && !m.payload.invalida) return false;
+  // ADA-252: o convite para um workspace pede Recusar / Entrar — fica à vista.
+  if (m.kind === "sistema" && m.payload?.kind === "workspace" && m.payload.tipo === "convite") return false;
   return (m.kind === "sistema" && m.payload?.kind !== "computador_fora_do_ar" && m.payload?.kind !== "pasta_aberta" && m.payload?.kind !== "proposta_decidida" && m.payload?.kind !== "pedido_dispensado" && m.payload?.kind !== "ligacao") || m.kind === "rotina_execucao";
 }
 
