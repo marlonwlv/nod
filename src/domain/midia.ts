@@ -1,4 +1,4 @@
-import { LIMITE_POR_FAMILIA, MIME_PDF, MIME_ZIP, MIMES_AUDIO, MIMES_IMAGEM, MIMES_MIDIA_DO_BOT, MIMES_VIDEO, type ExibicaoMidia, type FamiliaMidia, type MimeMidia, type MotivoRecusaMidia } from "../contracts/anexo.ts";
+import { LIMITE_POR_FAMILIA, MIME_MARKDOWN, MIME_PDF, MIME_ZIP, MIMES_AUDIO, MIMES_IMAGEM, MIMES_MIDIA_DO_BOT, MIMES_VIDEO, type ExibicaoMidia, type FamiliaMidia, type MimeMidia, type MotivoRecusaMidia } from "../contracts/anexo.ts";
 import { duracaoMs } from "./duracao-audio.ts";
 
 /**
@@ -18,12 +18,13 @@ export function familiaDaMidia(mime: string): FamiliaMidia | null {
   if ((MIMES_AUDIO as readonly string[]).includes(mime)) return "audio";
   if (mime === MIME_PDF) return "pdf";
   if (mime === MIME_ZIP) return "zip";
+  if (mime === MIME_MARKDOWN) return "markdown";
   return null;
 }
 
 export function exibicaoDe(familia: FamiliaMidia, semBytes: boolean): ExibicaoMidia {
   if (semBytes) return "cartao_grande";
-  return familia === "pdf" || familia === "zip" ? "cartao" : "midia";
+  return familia === "pdf" || familia === "zip" || familia === "markdown" ? "cartao" : "midia";
 }
 
 const ascii = (b: Uint8Array, i: number, s: string): boolean => {
@@ -133,12 +134,61 @@ export function medidasDe(mime: MimeMidia, b: Uint8Array): Medidas {
 
 export type Classificacao = { mime: MimeMidia; familia: FamiliaMidia; semBytes: boolean };
 
-/** O tipo pelos bytes e se cabe no limite da família; null = tipo que o chat não mostra. */
-export function classificar(cabeca: Uint8Array, tamanho: number): Classificacao | null {
+/** XUM-40: o relatório que a tela renderiza: `.md` ou `.markdown` (nunca pelo conteúdo: texto não tem magic bytes). */
+export const EXT_MARKDOWN = /\.(?:md|markdown)$/i;
+
+/**
+ * XUM-40: os bytes são texto UTF-8 (o markdown não tem magic bytes)? UTF-8 bem formado (sem sobrelongo, sem surrogate,
+ * até U+10FFFF), sem NUL e sem controle além de tab, LF, FF e CR. `cabecaCortada`: a sequência multibyte incompleta no fim
+ * (a cabeça de 64 KiB cortou um caractere) não reprova. Puro (o domínio não tem TextDecoder).
+ */
+export function pareceTextoUtf8(b: Uint8Array, cabecaCortada: boolean): boolean {
+  if (b.length === 0) return false;
+  let i = 0;
+  while (i < b.length) {
+    const c = b[i]!;
+    if (c < 0x80) {
+      if (c === 0x7f || (c < 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0c && c !== 0x0d)) return false;
+      i++;
+      continue;
+    }
+    const n = c >= 0xc2 && c <= 0xdf ? 1 : c >= 0xe0 && c <= 0xef ? 2 : c >= 0xf0 && c <= 0xf4 ? 3 : -1;
+    if (n < 0) return false;
+    // Faltam bytes da sequência (só pode ser no fim): vale só quando é a cabeça cortada.
+    if (i + n >= b.length) return cabecaCortada && primeiroOk(c, b[i + 1]) && seguintesOk(b, i + 1, b.length);
+    if (!primeiroOk(c, b[i + 1]) || !seguintesOk(b, i + 1, i + 1 + n)) return false;
+    i += n + 1;
+  }
+  return true;
+}
+
+/** O 2º byte de E0/ED/F0/F4 tem faixa própria (sem sobrelongo, sem surrogate, até U+10FFFF); ausente = ainda não chegou. */
+function primeiroOk(c: number, d: number | undefined): boolean {
+  if (d === undefined) return true;
+  if (c === 0xe0) return d >= 0xa0 && d <= 0xbf;
+  if (c === 0xed) return d >= 0x80 && d <= 0x9f;
+  if (c === 0xf0) return d >= 0x90 && d <= 0xbf;
+  if (c === 0xf4) return d >= 0x80 && d <= 0x8f;
+  return d >= 0x80 && d <= 0xbf;
+}
+
+function seguintesOk(b: Uint8Array, de: number, ate: number): boolean {
+  for (let k = de; k < Math.min(ate, b.length); k++) if ((b[k]! & 0xc0) !== 0x80) return false;
+  return true;
+}
+
+/**
+ * O tipo pelos bytes e se cabe no limite da família; null = tipo que o chat não mostra. XUM-40: sem magic bytes, o
+ * markdown entra pelo nome (`nome`) com bytes de texto; `cabeca` menor que `tamanho` é a cabeça do arquivo (o proxy).
+ */
+export function classificar(cabeca: Uint8Array, tamanho: number, nome?: string): Classificacao | null {
   const mime = farejarMidia(cabeca);
   const familia = mime ? familiaDaMidia(mime) : null;
-  if (!mime || !familia) return null;
-  return { mime, familia, semBytes: tamanho > LIMITE_POR_FAMILIA[familia] };
+  if (mime && familia) return { mime, familia, semBytes: tamanho > LIMITE_POR_FAMILIA[familia] };
+  if (nome && EXT_MARKDOWN.test(nome) && pareceTextoUtf8(cabeca, cabeca.byteLength < tamanho)) {
+    return { mime: MIME_MARKDOWN, familia: "markdown", semBytes: tamanho > LIMITE_POR_FAMILIA.markdown };
+  }
+  return null;
 }
 
 /**
@@ -150,7 +200,7 @@ export const DICA_RECUSA: Record<MotivoRecusaMidia, string> = {
   credencial: "É um arquivo de credencial (chaves, tokens): o nod nunca o mostra no chat. Não tente de novo.",
   nao_existe: "O arquivo não existe nesse caminho. Confira o nome com ls e anexe de novo.",
   nao_e_arquivo: "O caminho é uma pasta ou um arquivo especial. Anexe arquivos, um por caminho.",
-  tipo_nao_suportado: "O conteúdo não é imagem, gif, vídeo, áudio, pdf nem zip (SVG e HTML não entram). Converta (por exemplo para PNG ou PDF) ou diga à pessoa onde o arquivo está.",
+  tipo_nao_suportado: "O conteúdo não é imagem, gif, vídeo, áudio, pdf, zip nem markdown (.md em UTF-8; SVG e HTML não entram). Converta (por exemplo para PNG ou PDF) ou diga à pessoa onde o arquivo está.",
   vazio: "O arquivo está vazio. Gere-o de novo antes de anexar.",
   falha_envio: "O envio ao nod falhou. Tente anexar de novo uma vez; se falhar de novo, diga à pessoa onde o arquivo está.",
   limite_por_turno: "Passou do limite de mídias por turno. Anexe só as mais importantes.",

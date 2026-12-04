@@ -1,4 +1,5 @@
 import type { FonteCofre, GravacaoNavegador, OfertaGuardarLogin, OpcaoLogin, PedidoDaVistaNavegador, TarefaEnsinada, VistaNavegador } from "../../src/contracts/navegador-do-bot.ts";
+import { avisoErro, linhaProposta, type TipoLinha } from "./card-proposta.ts";
 import { esc } from "./escape.ts";
 import { aoNome, aspasCurvas, comArtigo, deNome, dominioDe, fraseMaiuscula, motivoDaAjuda, nomeDoSite, noOuNa, rotuloDaAprovacao, semWww, textosDoAparelhoNaWeb } from "./navegador-vista.ts";
 
@@ -97,10 +98,11 @@ export type BotaoDoLogin =
 /**
  * L1 / M4 / K3: as opções na ordem do servidor (o cofre que casa primeiro); o primeiro item DISPONÍVEL é o botão preto; os
  * indisponíveis ficam cinza com o motivo. Depois "Entrar eu mesmo" e, só com o app do Mac, "Trazer do meu Chrome". Sem
- * nenhum item disponível, o preto vira "Entrar eu mesmo".
+ * nenhum item disponível, o preto vira "Entrar eu mesmo". Bug de 02/12: o Chrome da pessoa sem a sessão do site
+ * (`chromeSemSessao`) também põe "Entrar eu mesmo" como o preto: é o caminho que sobra.
  */
-export function botoesDoLogin(p: Pick<PedidoLogin, "opcoes" | "podeTrazerDoChrome">): BotaoDoLogin[] {
-  const primeiro = p.opcoes.findIndex((o) => o.disponivel);
+export function botoesDoLogin(p: Pick<PedidoLogin, "opcoes" | "podeTrazerDoChrome" | "chromeSemSessao">): BotaoDoLogin[] {
+  const primeiro = p.chromeSemSessao ? -1 : p.opcoes.findIndex((o) => o.disponivel);
   const bts: BotaoDoLogin[] = p.opcoes.map((opcao, i) => ({ tipo: "cofre", opcao, principal: i === primeiro }));
   bts.push({ tipo: "eu_mesmo", principal: primeiro < 0 });
   if (p.podeTrazerDoChrome) bts.push({ tipo: "chrome", principal: false });
@@ -112,51 +114,78 @@ const ROTULO_DA_FONTE: Readonly<Record<FonteCofre, string>> = { nod: "Usar o cof
 const ICONE_GIRO = '<span class="nvc-giro" aria-hidden="true"></span>';
 
 /**
- * O cartão "● A Ada precisa entrar no Itaú / Para baixar a fatura de novembro · itau.com.br" (L1). Na etapa
- * `confirme_no_mac`, "Confirme no seu Mac" no lugar das opções (L2, também no celular). `eu_mesmo` não chega aqui: a
- * conversa desenha a linha e a pílula assume o pedido (D4, D).
+ * A frase do servidor quando o Chrome da pessoa não tem a sessão do site (ERRO_LOGIN.sem_cookies em
+ * src/adapters/fundo/navegadores.ts; tests/unit/web/navegador-cartoes.test.ts confere a cópia). Com ela, "Trazer do meu
+ * Chrome" some e fica só o aviso com "Entrar eu mesmo": tentar de novo daria o mesmo erro.
+ */
+export const ERRO_CHROME_SEM_SESSAO = "O seu Chrome não tem uma sessão deste site.";
+
+const ICONE_GLOBO_PEQUENO = '<svg class="nvc-ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>';
+
+/**
+ * O cartão "Entre no Itaú" (L1) no molde dos cartões do chat (o .cp do card-proposta, como o cartão de conta da NOD-505;
+ * pedido do Marlon de 02/12/2026; revisão do Gil): o globo dentro do título com o verbo, o porquê e o site numa linha,
+ * a nota de que a senha vai direto para a página (dica, em --ink-3), o erro da última tentativa como aviso (o "!" pequeno, nunca
+ * texto vermelho solto) e as ações à esquerda com o verbo primeiro (o cofre que casa, ou "Entrar eu mesmo"), os outros
+ * em contorno. Na etapa `confirme_no_mac`, "Confirme no seu Mac" no lugar das ações (L2, também no celular). `eu_mesmo`
+ * não chega aqui: a conversa desenha a linha e a pílula assume o pedido (D4, D).
  */
 export function htmlCartaoLogin(p: PedidoLogin, o: { nome: string; agenteId: string; url?: string; fonte?: FonteCofre | null; aparelho?: "mac" | "pc" }): string {
   const site = nomeDoSite(p.site);
   const host = (o.url ? dominioDe(o.url) : "") || (/\./u.test(p.site) ? p.site.replace(/^www\./u, "") : "");
-  // D7 (DS): o título fala com a pessoa, "Entre no Itaú"; o motivo e o domínio vêm no texto.
   const titulo = `Entre ${noOuNa(site)} ${site}`;
   const rotulo = `${fraseMaiuscula(comArtigo(o.nome))} precisa entrar ${noOuNa(site)} ${site}`;
   const motivo = semWww(p.motivo.trim().replace(/\.$/u, ""));
-  const sub = [motivo ? frase(motivo) : "", host].filter(Boolean).join(" · ");
+  // O porquê e o site numa linha só, o domínio em --ink-3 (revisão do Gil, 02/12/2026).
+  const porque = [motivo ? esc(frase(motivo)) : "", host ? `<span class="nvc-site">${esc(host)}</span>` : ""].filter(Boolean).join(" · ");
   const dados = `data-agente="${esc(o.agenteId)}" data-decisao="${esc(p.decisaoId)}"`;
-  const cab = `${cabecalho()}<p class="cc-titulo">${esc(titulo)}</p>${sub ? `<p class="cc-texto">${esc(sub)}</p>` : ""}`;
-  const erro = p.erro ? `<p class="nvc-erro" role="alert">${esc(p.erro)}</p>` : "";
+  // O cabeçalho do cartão de conta (NOD-505): o globo dentro do título, ao lado do verbo.
+  const cab = `<p class="cp-titulo">${ICONE_GLOBO_PEQUENO}<span>${esc(titulo)}</span></p>`
+    + (porque ? `<ul class="cp-linhas"><li>${porque}</li></ul>` : "");
+  const abre = (etapa: string) => `<div class="cp nvc nvc-login" role="group" aria-label="${esc(rotulo)}" ${dados} data-etapa="${etapa}">`;
   if (p.etapa === "confirme_no_mac") {
     const com = o.fonte ? ` · entrando com ${NOME_DA_FONTE[o.fonte]}` : "";
-    return `<div class="cc-cartao cc-molde nvc nvc-login" role="group" aria-label="${esc(rotulo)}" ${dados} data-etapa="confirme_no_mac">${cab}<p class="nvc-mac" role="status">${ICONE_GIRO}<span><b>${esc(textosDoAparelhoNaWeb(o.aparelho).confirmeNoAparelho)}</b>${esc(com)}</span></p><p class="nvc-nota">${esc(textosDoAparelhoNaWeb(o.aparelho).pedeNoLogin)}</p></div>`;
+    return `${abre("confirme_no_mac")}${cab}<p class="nvc-mac" role="status">${ICONE_GIRO}<span><b>${esc(textosDoAparelhoNaWeb(o.aparelho).confirmeNoAparelho)}</b>${esc(com)}</span></p><p class="nvc-nota">${esc(textosDoAparelhoNaWeb(o.aparelho).pedeNoLogin)}</p></div>`;
   }
-  const bts = botoesDoLogin(p);
-  // As pílulas à direita, a preta por último (DS): fora da ordem do servidor só na tela; a ordem de leitura segue a mesma.
-  const pilula = (b: BotaoDoLogin): string => {
-    const cls = b.principal ? "cc-bt cc-uma pri" : "cc-bt cc-resto";
+  const semSessao = p.erro === ERRO_CHROME_SEM_SESSAO;
+  const erro = p.erro
+    ? avisoErro({ frase: p.erro, solto: true, role: "alert", classe: "nvc-aviso", ...(semSessao ? { mais: `Entre você mesmo, ou entre ${noOuNa(site)} ${site} no seu Chrome primeiro.` } : {}) })
+    : "";
+  // O verbo primeiro (cp-sim), os outros em contorno (cp-sec), na ordem do servidor; o indisponível fica com o motivo.
+  // Sem a sessão do site no Chrome, "Trazer do meu Chrome" some (como sem o app do Mac): o aviso já diz o porquê.
+  const bts = botoesDoLogin(semSessao ? { ...p, podeTrazerDoChrome: false } : p);
+  const botao = (b: BotaoDoLogin): string => {
+    const cls = b.principal ? "cp-sim" : "cp-sec";
     if (b.tipo === "cofre") {
       const op = b.opcao;
       const r = ROTULO_DA_FONTE[op.fonte];
-      if (!op.disponivel) return `<button type="button" class="cc-bt cc-resto nvc-op-indisponivel" disabled aria-disabled="true" title="${esc(op.motivoIndisponivel ?? "indisponível agora")}">${esc(r)}</button>`;
+      if (!op.disponivel) return `<button type="button" class="cp-sec nvc-op-indisponivel" disabled aria-disabled="true" title="${esc(op.motivoIndisponivel ?? "indisponível agora")}">${esc(r)}</button>`;
       return `<button type="button" class="${cls}" data-act="nv-login" ${dados} data-escolha="cofre" data-fonte="${esc(op.fonte)}" data-ref="${esc(op.ref)}" title="${esc(op.rotulo)}">${esc(r)}</button>`;
     }
-    if (b.tipo === "eu_mesmo") return `<button type="button" class="${b.principal ? cls : "cc-bt cc-ver"}" data-act="nv-login" ${dados} data-escolha="eu_mesmo">Entrar eu mesmo</button>`;
-    return `<button type="button" class="cc-bt cc-ver" data-act="nv-login" ${dados} data-escolha="chrome">Trazer do meu Chrome</button>`;
+    if (b.tipo === "eu_mesmo") return `<button type="button" class="${cls}" data-act="nv-login" ${dados} data-escolha="eu_mesmo">Entrar eu mesmo</button>`;
+    return `<button type="button" class="cp-sec" data-act="nv-login" ${dados} data-escolha="chrome">Trazer do meu Chrome</button>`;
   };
-  // A conta de cada cofre e o porquê dos indisponíveis, numa linha só embaixo do motivo.
+  // A conta de cada cofre e o porquê dos indisponíveis, junto da nota da senha.
   const contas = p.opcoes.map((op) => op.disponivel
     ? `No ${esc(NOME_DA_FONTE[op.fonte].replace(/^o /u, ""))}: ${esc(op.rotulo)}.`
     : `${esc(fraseMaiuscula(NOME_DA_FONTE[op.fonte].replace(/^o /u, "")))} indisponível: ${htmlDoMotivo(op.motivoIndisponivel ?? "tente de novo daqui a pouco")}.`).join(" ");
-  const nota = `<p class="cc-texto nvc-contas">${contas ? `${contas} ` : ""}A senha vai direto para a página; ${esc(comArtigo(o.nome))} não vê.</p>`;
-  const ordem = [...bts.filter((b) => !b.principal), ...bts.filter((b) => b.principal)];
-  return `<div class="cc-cartao cc-molde nvc nvc-login" role="group" aria-label="${esc(rotulo)}" ${dados} data-etapa="escolher">${cab}${nota}${erro}<div class="cc-botoes">${ordem.map(pilula).join("")}</div></div>`;
+  const nota = `<p class="nvc-nota nvc-contas">${contas ? `${contas} ` : ""}A senha vai direto para a página; ${esc(comArtigo(o.nome))} não vê.</p>`;
+  const ordem = [...bts.filter((b) => b.principal), ...bts.filter((b) => !b.principal)];
+  return `${abre("escolher")}${cab}${nota}${erro}<div class="cp-acoes">${ordem.map(botao).join("")}</div></div>`;
+}
+
+/**
+ * Os estados recolhidos do pedido do navegador na conversa (resolvido, entrando, deixado, vencido): a linha do card
+ * decidido do DS (`linhaProposta`), à esquerda e com o ícone, como as outras propostas — não a frase centrada solta.
+ */
+export function htmlLinhaDoNavegador(tipo: TipoLinha, texto: string, link = ""): string {
+  return linhaProposta({ tipo, texto: esc(texto), classe: "nvc-linha", ...(link ? { link } : {}) });
 }
 
 /** D4, D: a pessoa escolheu "Entrar eu mesmo" — o cartão fecha e a pílula assume. Na conversa fica esta linha. */
 export function htmlLinhaEntrandoEuMesmo(p: Pick<PedidoLogin, "site">, o: { agenteId: string }): string {
   const site = nomeDoSite(p.site);
-  return `<div class="msg-sistema nvc-linha" role="status">Você está entrando ${esc(noOuNa(site))} ${esc(site)} no navegador · <button type="button" class="nvc-link" data-act="navegador-ver" data-agente="${esc(o.agenteId)}">Abrir</button></div>`;
+  return htmlLinhaDoNavegador("aguarda", `Você está entrando ${noOuNa(site)} ${site} no navegador`, `<button type="button" class="bt cp-link nvc-link" data-act="navegador-ver" data-agente="${esc(o.agenteId)}">Abrir</button>`);
 }
 
 // ---- L4: o código --------------------------------------------------------------------------------------------------------

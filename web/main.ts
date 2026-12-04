@@ -1,3 +1,4 @@
+import { ligarSpinnersSincronizados } from "./lib/spinners-sincronizados.ts";
 import { criarSugestoesDaNovaConversa } from "./lib/sugestao-nova-conversa.ts";
 import { htmlPainelSeuComputador } from "./lib/seu-computador-painel.ts";
 import type { RespostaVistaSeuComputador } from "../src/contracts/seu-computador.ts";
@@ -62,6 +63,7 @@ import type { Mensagem } from "../src/contracts/mensagem.ts";
 import type { EscolhaLoginNavegador, FonteCofre, MudancaLugarNavegador, VistaNavegador } from "../src/contracts/navegador-do-bot.ts";
 import { lembrarFonteDoLogin, NOME_DA_FONTE } from "./lib/navegador-cartoes.ts";
 import { barraSoComAvatares, comArtigo } from "./lib/navegador-vista.ts";
+import { gravarVistaDasTarefas, telaDasTarefas } from "./lib/vista-das-tarefas.ts";
 import { registrarHabilidades } from "./lib/habilidades.ts";
 import { lerRetornoDoSlack, limparRetornoDoSlack, registrarSlack, retornoComoConsulta, type JanelaSlack, type RetornoSlack } from "./lib/slack.ts";
 import type { CanalSlack, ModoResposta, OndeFala, QuemFala } from "../src/contracts/slack.ts";
@@ -107,7 +109,15 @@ import type { ConversaComCursor } from "../src/contracts/estado-vivo.ts";
 import { armazemIndexedDb } from "./lib/cache-conversas-idb.ts";
 import { agenteDaTela, bibliotecaAberta, conversaAbertaTemNotaDeContas, conversaDaTela, estadoInicial, acoesAoMudarConexao, invalidacoesAoRetomar, sempreRelevante, invalidacoesDaTela, mudouNaTela, reduzir, secaoAberta, secaoDoPedido, type Acao, type Estado, type FalaPendente, type Invalidacao, type NivelGaveta, type PedidoSecao, type PerfilCelular, type SecaoEspaco, type Tela } from "./estado/reducer.ts";
 import { mascararDormindo, RetryDoAcordar, type PassosDoRetry } from "./lib/retry-computador.ts";
-import { contaApi, criarApi, minhaContaApi, ErroApi, observarRede, sessao as sessaoApi, type Api } from "./lib/api.ts";
+import { contaApi, criarApi, minhaContaApi, ErroApi, observarRede, sessao as sessaoApi, workspaceAtualApi, workspacesApi, type Api } from "./lib/api.ts";
+import { criarWorkspaces, htmlAvatarDaPessoa, nomeDaPessoa, workspaceAtual, temPonto as temPontoNoWorkspace } from "./lib/workspaces.ts";
+import { criarSeletorNaTela } from "./lib/seletor-workspace-na-tela.ts";
+import { criarTelaPessoas } from "./lib/pessoas-workspace.ts";
+import { barraNaJanela, modoDaJanela } from "./lib/barra-do-workspace.ts";
+import { renderPessoas, renderWorkspace } from "./telas/config-pessoas.ts";
+import { htmlTopoDoWorkspace, htmlVoltarParaContas } from "./telas/seletor-workspace.ts";
+import { lerSituacaoDosConvites } from "./telas/aviso-workspace.ts";
+import { abrirPaginaDoConvite, conviteGuardado, guardarConvite, tokenDoCaminho } from "./lib/convite-na-tela.ts";
 import { reagirACota } from "./lib/cota-provisorio.ts";
 import { resolverProvaNoNavegador } from "./lib/prova-trabalho.ts";
 import { abreProvisorio, CHAVE_EQUIPE, decidirPareamento, criarContaNoChat, equipeNoApp, FOCO_DO_CARTAO, fraseDoErro as fraseDoErroDeConta, linkDaEquipe, saidaParaConta, type PassoPareamento } from "./telas/conta-no-chat.ts";
@@ -179,6 +189,7 @@ import { blocosMudariam, devolverRegiao, entregarRegiao, esquecerRegiao, focarDe
 import { reactNaRegiao, type RegiaoReact } from "./lib/react-na-regiao.ts";
 import { reactNoQuadro } from "./lib/react-no-quadro.ts";
 import { mudancaSujaAGaveta, reporSeletor, salvarOuRepor } from "./lib/salvar-ou-repor.ts";
+import { prepararTransicaoDoIndicador } from "./lib/transicao-do-indicador.ts";
 import { PERMANENCIA_MS } from "./lib/estado-do-indicador.ts";
 import { criarAnunciador, criarRelogioDaFala, escreverEstados, escreverTempos, escreverVariantes, lerFalasNaTela, TICK_CURTO_MS, type FalaNaTela } from "./lib/fala-viva.ts";
 import { criarRascunhos } from "./lib/rascunhos.ts";
@@ -319,6 +330,7 @@ import { DICA_MS, MARCA_CUTUCAO, MARCA_DICA, deveCutucar, criarFiltroDeEco, deve
 import { comVerificadorDoProvisorio, criarTravaDeSessao } from "./lib/trava-sessao.ts";
 import { dispensarVencidos } from "./lib/limpar-vencidos.ts";
 // NOD-117: as teclas dos atalhos mudam com o lugar (app do Mac, navegador no Mac, Windows/Linux): web/lib/atalhos.ts.
+ligarSpinnersSincronizados();
 const LUGAR_TECLADO = lugarAtual();
 /** COP-12: ⌘/, "?", Suporte › Atalhos de teclado e a paleta abrem o diálogo de atalhos com as teclas deste lugar. */
 const abrirAtalhos = (): void => abrirFolhaDeAtalhos(linhasDaFolha(LUGAR_TECLADO));
@@ -413,7 +425,7 @@ function executarDaPaleta(item: ItemPaleta): void {
     case "nova-sala": navegar({ tipo: "nova-sala" }); return;
     case "barra": executarAtalho({ tipo: "barra" }); return;
     case "ajustes": abrirEspaco(secaoInicialDasConfiguracoes(estado)); return;
-    case "trabalhos": navegar({ tipo: "trabalhos" }); return;
+    case "trabalhos": navegar(telaDasTarefas(guardadoDoNavegador())); return;
     case "tarefas": navegar({ tipo: "tarefas" }); return;
     case "sua-vez": navegar({ tipo: "sua-vez" }); return;
     case "nao-lidos": navegar({ tipo: "nao-lidos" }); return;
@@ -471,8 +483,12 @@ function extrasDoDs(): { balaoCor: boolean; sons: ReturnType<typeof lerSons>; bu
 }
 /** O que as Configurações ganharam na frente nova: o visual (ADR-167), Aprovações (ADR-166) e o Mac (ADR-173). Num só
  * extra para o render() de Seu espaço caber na guarda da NOD-370. */
-function extrasDasConfiguracoes(): ReturnType<typeof extrasDoDs> & { aprovacoes: () => string; cofre: () => string; mac: AjustesMac | null; permissoesSeuComputador: PermissoesDoMac | null; sobre: () => string } {
-  return { ...extrasDoDs(), aprovacoes: htmlAprovacoes, cofre: () => renderCofre(telaCofre.estado(), estado.agora || Date.now(), fusoLocal(), botsDoCofre()), mac: ajustesMac, permissoesSeuComputador, sobre: () => renderSobre(atualizacaoNaWeb.tela(), atualizacaoNaWeb.temPonte(), Date.now()) };
+function extrasDasConfiguracoes(): ReturnType<typeof extrasDoDs> & { aprovacoes: () => string; cofre: () => string; mac: AjustesMac | null; permissoesSeuComputador: PermissoesDoMac | null; sobre: () => string; workspaceTime: { workspace: () => string; pessoas: () => string } | null } {
+  return {
+    ...extrasDoDs(), aprovacoes: htmlAprovacoes, cofre: () => renderCofre(telaCofre.estado(), estado.agora || Date.now(), fusoLocal(), botsDoCofre()), mac: ajustesMac, permissoesSeuComputador, sobre: () => renderSobre(atualizacaoNaWeb.tela(), atualizacaoNaWeb.temPonte(), Date.now()),
+    // ADA-252: Workspace e Pessoas, só com a flag e fora do Pessoal.
+    workspaceTime: temSecoesDoWorkspace() ? { workspace: () => renderWorkspace(telaPessoas.estado()), pessoas: () => renderPessoas(telaPessoas.estado(), Date.now()) } : null,
+  };
 }
 /** ADR-167: o termo da busca das Configurações; fechar as Configurações ou escolher um achado o limpa. */
 let termoAjustes = "";
@@ -576,6 +592,16 @@ const REGIOES_NO_REACT: readonly (readonly [string, RegiaoReact])[] = [["sidebar
 function guardadoDoNavegador(): Storage | null {
   try { return window.localStorage; } catch { return null; }
 }
+/**
+ * XUM (02/12/2026): a vista da tela Tarefas. O switch "Por bot" (sem `bot`) guarda a escolha neste navegador; o
+ * "+ N tarefas" de um bot (com `bot`) só leva à Por estado dele, sem mudar a vista com que a tela abre.
+ */
+function trocarVistaDasTarefas(porEstado: boolean, botEscolhido?: string): void {
+  const t = estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" as const };
+  const bot = botEscolhido ?? t.bot;
+  if (!botEscolhido) gravarVistaDasTarefas(guardadoDoNavegador(), porEstado ? "por-estado" : "por-bot");
+  navegar({ tipo: "trabalhos", ...(porEstado ? {} : { porBot: true as const }), ...(t.mostrar ? { mostrar: t.mostrar } : {}), ...(bot ? { bot } : {}) });
+}
 const regioesLigadas = new Set(REGIOES_NO_REACT.filter(([, nome]) => reactNaRegiao(nome, window.location.href, guardadoDoNavegador())).map(([id]) => id));
 let moduloDoHtml: typeof import("./react/html/regiao-por-html.tsx") | null = null;
 
@@ -662,11 +688,7 @@ if (telasNoReact) {
       },
       tarefas: { fonte: tarefasDeTodos, avatar: depsDasTarefas.avatar, voce: depsDasTarefas.voce, abrirTarefa: depsDasTarefas.abrirTarefa, abrirPagina: depsDasTarefas.abrirPagina },
       trabalhos: {
-        vista: (porEstado, botEscolhido) => {
-          const t = estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" as const };
-          const bot = botEscolhido ?? t.bot;
-          navegar({ tipo: "trabalhos", ...(porEstado ? { filtro: "todos" as const } : {}), ...(t.mostrar ? { mostrar: t.mostrar } : {}), ...(bot ? { bot } : {}) });
-        },
+        vista: (porEstado, botEscolhido) => trocarVistaDasTarefas(porEstado, botEscolhido),
         mostrar: (m) => { const t = estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" as const }; navegar({ ...t, mostrar: m }); if (m === "arquivadas") void carregarArquivadas(); },
         menuDeBots: (botao) => abrirMenuDeBotsDasTarefas(botao),
         novaTarefa: (botao) => abrirNovaTarefa(botao),
@@ -982,7 +1004,7 @@ function taskLembrada(): Extract<Tela, { tipo: "trabalho" }> | null {
     const v = JSON.parse(window.sessionStorage.getItem(CHAVE_TASK_ABERTA) ?? "null") as { id?: unknown; voltar?: { tipo?: unknown; conversaId?: unknown; agenteId?: unknown } } | null;
     if (!v || typeof v.id !== "string") return null;
     const w = v.voltar;
-    const voltar: Tela = w?.tipo === "conversa" && typeof w.conversaId === "string" && typeof w.agenteId === "string" ? { tipo: "conversa", conversaId: w.conversaId, agenteId: w.agenteId } : w?.tipo === "trabalhos" ? { tipo: "trabalhos" } : { tipo: "inicio" };
+    const voltar: Tela = w?.tipo === "conversa" && typeof w.conversaId === "string" && typeof w.agenteId === "string" ? { tipo: "conversa", conversaId: w.conversaId, agenteId: w.agenteId } : w?.tipo === "trabalhos" ? telaDasTarefas(guardadoDoNavegador()) : { tipo: "inicio" };
     return { tipo: "trabalho", id: v.id, voltar };
   } catch {
     return null;
@@ -998,6 +1020,10 @@ let entrada: {
   redefinir?: { token: string; erro: string | null; vencido: boolean; ocupado: boolean } | null;
   /** #81: a tela "Já usa o nod?" da primeira visita na web, antes do espaço provisório. */
   primeiro?: { ocupado: boolean; erro: string | null } | null;
+  /** ADA-252 (255 J1-2): as contas que este navegador guarda (Adicionar conta): "Voltar para <e-mail>". */
+  guardadas?: string[];
+  /** A volta para uma conta guardada em voo, ou o erro dela. */
+  voltando?: { conta: string | null; erro: string | null };
 } = { modo: null, recusado: false };
 /** Login e criação do espaço mudam o mesmo cookie; nunca podem correr em paralelo nesta aba. */
 const travaDaSessao = criarTravaDeSessao();
@@ -1041,13 +1067,26 @@ function medidasDaBarra(): { janela: number; painel: number } {
 let navegadorCobrindo: () => boolean = () => false;
 /** A barra como a tela mostra: a guardada, ou só com avatares enquanto o painel do navegador cobre a conversa (D6 B). */
 function barraNaTela(): Barra {
-  return !celular.ativo() && barraSoComAvatares(window.innerWidth, navegadorCobrindo()) ? { ...barraAtual, compacta: true } : barraAtual;
+  const b = !celular.ativo() && barraSoComAvatares(window.innerWidth, navegadorCobrindo()) ? { ...barraAtual, compacta: true } : barraAtual;
+  // M04 (ADA-252): com o workspace do time, a janela de 600–1279 px encolhe a barra expandida para 280 px.
+  return workspacesLigados() && !celular.ativo() ? barraNaJanela(b, window.innerWidth) : b;
+}
+/** B03 (ADA-252, Paper 00/23): a janela do computador abaixo de 600 px troca a barra pelo topo de 52 px. */
+const janelaEstreita = (): boolean => workspacesLigados() && !celular.ativo() && modoDaJanela(window.innerWidth) === "estreita";
+function marcarJanelaEstreita(): void {
+  const raiz = document.documentElement;
+  const estreita = janelaEstreita();
+  if (estreita === (raiz.dataset.estreita === "1")) { if (estreita) raiz.style.setProperty("--largura-barra", "0px"); return; }
+  if (estreita) { raiz.dataset.estreita = "1"; raiz.style.setProperty("--largura-barra", "0px"); } else { delete raiz.dataset.estreita; }
+  seletorDeWorkspace.fechar();
+  pintarBarraAgora();
 }
 let compactaNaTela = barraAtual.compacta;
 function pintarBarraAgora(): void {
   const m = medidasDaBarra();
   compactaNaTela = barraNaTela().compacta;
   pintarBarra(barraNaTela(), document.documentElement, celular.ativo(), buscaAberta || termoBusca() !== "", m.janela, m.painel);
+  if (janelaEstreita()) document.documentElement.style.setProperty("--largura-barra", "0px");
   const borda = document.getElementById("borda-barra");
   if (borda) atualizarBorda(borda, barraAtual, m);
 }
@@ -1074,7 +1113,7 @@ function animarTrocaDaBarra(compacta: boolean): void {
 }
 // A janela mudou: o máximo da barra também (o chat nunca fica com menos de 424 px).
 // D6 B: a janela cruzou 900 ou 1180 px com o painel cobrindo: a barra troca de desenho (o render repinta).
-window.addEventListener("resize", () => { if (barraNaTela().compacta !== compactaNaTela) render(); else pintarBarraAgora(); });
+window.addEventListener("resize", () => { marcarJanelaEstreita(); if (barraNaTela().compacta !== compactaNaTela) render(); else pintarBarraAgora(); });
 // A etiqueta e a prévia só valem com a barra desenhada compacta (com a busca por cima, a barra está aberta).
 const recolhida = () => document.documentElement.dataset.largura === "recolhida";
 let etiquetaDaBarra: { esconder(): void } | null = null;
@@ -2063,7 +2102,7 @@ function desenharModalDoMarketplace(): void {
  */
 /** O app não conseguiu trocar a chave de máquina: não recarrega com a conta nova na tela e o executor na antiga. */
 const FALHA_TROCA_APP = "O app não conseguiu trocar de conta. Feche e abra o nod para tentar de novo.";
-let contas: { google: boolean; bootstrap: boolean; minhaConta?: boolean; onboardingTexto?: boolean } | null = null;
+let contas: { google: boolean; bootstrap: boolean; minhaConta?: boolean; workspaces?: boolean; onboardingTexto?: boolean } | null = null;
 /** NOD-406: o servidor entra pelo Google (modo "google" de /api/sessao/modo); lido junto com `contas`. */
 let loginGoogle = false;
 let contaAtual: EstadoContaDto | null = null;
@@ -2123,6 +2162,97 @@ const telaMinhaConta = criarMinhaConta({
   agendar: (fn, ms) => { const id = window.setInterval(fn, ms); return () => window.clearInterval(id); },
   focar: (seletor) => document.querySelector<HTMLElement>(seletor.split(",").map((x) => `#espaco ${x.trim()}`).join(", "))?.focus(),
 });
+/**
+ * ADA-252 (ADR-201): o workspace do time — o nome no topo da barra, o seletor, a troca, o convite e Configurações ›
+ * Workspace e Pessoas. Tudo só com a flag (`contas.workspaces` do modo da sessão); desligada, a web fica como antes.
+ */
+const workspacesLigados = (): boolean => contas?.workspaces === true;
+/** Depois de trocar a sessão (trocar, criar, entrar, sair, excluir): o app troca a chave; a web recarrega no `/`. */
+async function depoisDaTrocaDeWorkspace(trocaApp: string | null): Promise<boolean> {
+  if (trocaApp && window.nodDesktop?.trocarConta) return window.nodDesktop.trocarConta(trocaApp).catch(() => false);
+  window.location.assign("/");
+  return true;
+}
+const agendarWs = (fn: () => void, ms: number): (() => void) => { const id = window.setTimeout(fn, ms); return () => window.clearTimeout(id); };
+const workspaces = criarWorkspaces({
+  api: () => workspacesApi,
+  aoMudar: () => { render(); seletorDeWorkspace.redesenhar(); },
+  depoisDaTroca: depoisDaTrocaDeWorkspace,
+  avisar: (texto) => { mostrarAvisoDesfazer({ texto }); },
+  agendar: agendarWs,
+  irParaEntrar: () => window.location.replace("/?saiu=1"),
+  agora: () => Date.now(),
+});
+const seletorDeWorkspace = criarSeletorNaTela({
+  doc: document,
+  ws: workspaces,
+  // B04: no celular e na janela estreita (B03) o seletor é a folha de baixo; no computador, o menu ancorado.
+  celular: () => celular.ativo() || janelaEstreita(),
+  agora: () => Date.now(),
+  abrirSecao: (secao, convidar) => {
+    // Pessoas e Ajustes do seletor abrem as Configurações de sempre, já na seção do workspace (decisão do Marlon em 03/12).
+    abrirEspaco(secao);
+    // A04: "Convidar pessoas" já abre o campo; "Pessoas" abre a lista enxuta, com Convidar no cabeçalho.
+    if (convidar) void telaPessoas.acoes["wsp-convidar-abrir"]?.(document.body);
+    // A seção chega depois da leitura de `GET workspace`: o foco espera o campo existir (até ~2 s).
+    if (convidar) {
+      const ate = Date.now() + 2000;
+      const focar = () => { const c = document.querySelector<HTMLInputElement>("#espaco #wsp-emails"); if (c) c.focus(); else if (Date.now() < ate) window.setTimeout(focar, 100); };
+      requestAnimationFrame(focar);
+    }
+  },
+  conferirEndereco: (nome, endereco) => workspacesApi.endereco(nome, endereco),
+  criar: (nome, endereco) => workspacesApi.criar(nome, endereco),
+  depoisDaTroca: depoisDaTrocaDeWorkspace,
+  agendar: agendarWs,
+});
+const telaPessoas = criarTelaPessoas({
+  api: () => (estado.sessao ? workspaceAtualApi(estado.sessao.tenantId) : null),
+  render: () => render(),
+  sair: (sucessor) => workspacesApi.sair(sucessor),
+  excluir: (confirmacao) => workspacesApi.excluir(confirmacao),
+  conferirEndereco: (nome, endereco) => workspacesApi.endereco(nome, endereco),
+  depoisDaTroca: depoisDaTrocaDeWorkspace,
+  copiar: (texto) => navigator.clipboard?.writeText(texto) ?? Promise.reject(new Error("sem área de transferência")),
+  mudouNome: () => void workspaces.ler(),
+  campoDeEmails: (valor) => { const c = document.querySelector<HTMLInputElement>("#espaco #wsp-emails"); if (c) c.value = valor; },
+  agendar: agendarWs,
+});
+/** O workspace aberto não é o Pessoal: as seções Workspace e Pessoas existem. */
+function temSecoesDoWorkspace(): boolean {
+  if (!workspacesLigados()) return false;
+  const atual = workspaceAtual(workspaces.estado().seletor);
+  return atual ? !atual.pessoal : telaPessoas.estado().dados ? !telaPessoas.estado().dados!.pessoal : false;
+}
+/** ADA-252 (Paper 00/05, 13, 15, 21): o nome do workspace no topo da barra, com o ponto âmbar; nada antes de a lista chegar. */
+function htmlDoTopoDoWorkspace(): string {
+  if (!workspacesLigados()) return "";
+  const nome = workspaces.nomeNoTopo();
+  if (!nome) return "";
+  const e = workspaces.estado();
+  return htmlTopoDoWorkspace({ nome, ponto: temPontoNoWorkspace(e.seletor, Date.now()), aberto: seletorDeWorkspace.aberto(), trocando: !!e.trocando });
+}
+/** ADA-252 (Paper 251 J2/J5): o link do convite guardado no boot segue depois da sessão. */
+function seguirConviteGuardado(): void {
+  if (!workspacesLigados()) return;
+  let armazem: Storage;
+  try { armazem = window.localStorage; } catch { return; }
+  const g = conviteGuardado(armazem);
+  if (!g) return;
+  const sessao = contaAtual?.conta || contaAtual?.legado ? "conta" : "provisoria";
+  abrirPaginaDoConvite({
+    doc: document,
+    armazem,
+    token: g.token,
+    sessao,
+    automatico: g.viaLogin,
+    api: workspacesApi,
+    depoisDaTroca: depoisDaTrocaDeWorkspace,
+    entrarNaConta: () => void telaConta.abrir("inicio", true),
+    adicionarConta: () => void workspaces.adicionarConta(),
+  });
+}
+
 /** A fala única do lembrete (opção 2 do Gil): na conversa do Nod, uma vez por instalação, depois da primeira rotina. */
 function blocoDoLembrete(conversaId: string): string | null {
   if (conversaDoNod()?.conversaId !== conversaId) return null;
@@ -3463,6 +3593,8 @@ function renderSidebar(estado: Estado): string {
   // NOD-379: no celular a barra é a tela inicial (topo do web, favoritos em grade, conversas como num mensageiro e a barra
   // flutuante de Buscar). O HTML do computador não muda.
   const ehCelular = celular.ativo();
+  // ADA-252 (B01/A05): com o workspace do time ligado, todos os bots moram na grade, sem times nem "+ Novo time".
+  const comoWorkspace = workspacesLigados();
   // NOD-119: na barra recolhida a etiqueta própria (web/lib/borda-barra.ts) substitui o title.
   const semTitle = !ehCelular && barraNaTela().compacta && !(buscaAberta || termoBusca() !== "");
   const agentes = estado.frota?.agentes ?? [];
@@ -3573,7 +3705,8 @@ function renderSidebar(estado: Estado): string {
   // vira o botão com o logo e o nome na barra de cima, à esquerda da lupa (canvas "Nod — bot fixo", Alt E).
   // NOD-450: a regra de onde cada bot mora é pura (web/lib/secoes.ts, gruposDaBarra), para o teste provar a barra.
   // NOD-379 (suposição registrada no PR): no celular não há barra de cima para o Nod discreto; ele é sempre o primeiro favorito.
-  const { meus, nod, comuns, fixados, equipe: daEquipe } = gruposDaBarra(agentes, pessoaId, ehCelular);
+  const { meus, nod, comuns, fixados: fixadosDaConta, equipe: daEquipe } = gruposDaBarra(agentes, pessoaId, ehCelular);
+  const fixados = fixadosDaConta;
   const grade = !meus.length ? "" : ehCelular
     ? gradeDoCelular(fixados.map(bloco).join(""), fixados.length)
     : `<section class="fixados" aria-label="Fixados" data-grupo="fixados"${fixados.length ? "" : " data-vazio"}>${fixados.map(bloco).join("")}${fixados.length ? "" : '<p class="fixados-vazio">Solte aqui para fixar</p>'}</section>`;
@@ -3651,7 +3784,8 @@ function renderSidebar(estado: Estado): string {
     // O erro com cache fica acima da lista; sem cache, é tudo o que há.
     const erroFrota = frotaFalhou ? '<p class="inicio-aviso" role="status">Não deu para carregar seus bots · <button type="button" class="inicio-link" data-act="tentar-frota">Tentar de novo</button></p>' : "";
     return `<div class="inicio-topo">
-      <button class="me me-topo${falhaMotor ? " me-falha" : ""}" data-act="menu-conta" aria-haspopup="menu" aria-expanded="${estado.espaco ? "true" : "false"}" aria-label="Menu da conta: ${esc(situacaoMotor)}${avisoUso ? ` · ${esc(avisoUso.resumo)}` : ""}"><span class="av-me">eu</span>${avisoUso ? '<span class="me-ponto" aria-hidden="true"></span>' : ""}</button>
+      <button class="me me-topo${falhaMotor ? " me-falha" : ""}" data-act="menu-conta" aria-haspopup="menu" aria-expanded="${estado.espaco ? "true" : "false"}" aria-label="Menu da conta: ${esc(situacaoMotor)}${avisoUso ? ` · ${esc(avisoUso.resumo)}` : ""}">${comoWorkspace ? avatarDoRodape() : '<span class="av-me">eu</span>'}${avisoUso ? '<span class="me-ponto" aria-hidden="true"></span>' : ""}</button>
+      ${htmlDoTopoDoWorkspace()}
       ${renderTituloCompacto(abaDoInicio)}
       <span class="inicio-topo-acoes">${renderIconeTrabalhos(estado)}<button class="create-trigger" data-act="novo-bot-dialogo" data-segurar="segurar-mais" aria-label="Novo bot (segure para criar na hora)">${MAIS}</button></span>
     </div>
@@ -3673,15 +3807,16 @@ function renderSidebar(estado: Estado): string {
   const irAoPedido = pedidos.length === 1 && primeiroPedido
     ? `data-act="abrir-conversa" data-conversa="${esc(primeiroPedido.conversaId)}" data-agente="${esc(primeiroPedido.agenteId)}" data-pendente="${esc(primeiroPedido.id)}"`
     : 'data-act="navegar" data-tela="sua-vez"';
-  const linhaTrabalhos = meus.length ? `<div class="linha-fixa linha-trabalhos"><button type="button" class="linha-fixa-bt" data-act="navegar" data-tela="trabalhos" aria-current="${t.tipo === "trabalhos" ? "page" : "false"}" aria-label="${esc(rotuloDosTrabalhos({ abertos: nAbertos, aguardando: pedidos.length }))}" data-etiqueta="Tarefas">${ICONE_TRABALHOS_LINHA}<span class="linha-fixa-nome">Tarefas</span>${contTrab?.tom === "neutro" ? `<span class="linha-fixa-cont" aria-hidden="true">${esc(contTrab.texto)}</span>` : ""}</button>${contTrab?.tom === "aguardando" ? `<button type="button" class="linha-fixa-aguardando" ${irAoPedido} aria-label="${esc(pedidos.length === 1 && pedidos[0] ? `${pedidos[0].agenteNome} precisa de você` : `${pedidos.length} pedidos esperando por você`)}"><i class="ponto-aguardando" aria-hidden="true"></i><span>${esc(contTrab.texto)}</span></button>` : ""}</div>` : "";
+  const linhaTrabalhos = meus.length ? `<div class="linha-fixa linha-trabalhos"><button type="button" class="linha-fixa-bt" data-act="navegar" data-tela="trabalhos" aria-current="${t.tipo === "trabalhos" ? "page" : "false"}" aria-label="${esc(rotuloDosTrabalhos({ abertos: nAbertos, aguardando: pedidos.length }))}" data-etiqueta="Tarefas">${comoWorkspace ? IC_QUADRO.replace("<svg ", '<svg class="linha-fixa-ic" ') : ICONE_TRABALHOS_LINHA}<span class="linha-fixa-nome">Tarefas</span>${contTrab?.tom === "neutro" ? `<span class="linha-fixa-cont" aria-hidden="true">${esc(contTrab.texto)}</span>` : ""}</button>${contTrab?.tom === "aguardando" ? `<button type="button" class="linha-fixa-aguardando" ${irAoPedido} aria-label="${esc(pedidos.length === 1 && pedidos[0] ? `${pedidos[0].agenteNome} precisa de você` : `${pedidos.length} pedidos esperando por você`)}"><i class="ponto-aguardando" aria-hidden="true"></i><span>${esc(contTrab.texto)}</span></button>` : ""}</div>` : "";
   // Tela 18d do Paper (rodada 2): a linha "Tarefas" abre a página Tarefas de todos os bots (`{ tipo: "tarefas" }`).
   // ADR-167 (telas 02–05 do Paper): a linha fixa fica acima de "Trabalhos"; o número é o de tarefas abertas que a tela já conhece.
   const nTarefas = tarefasAbertasConhecidas();
   const linhaTarefas = meus.length && estado.experimentos.quadro ? `<div class="linha-fixa linha-tarefas"><button type="button" class="linha-fixa-bt" data-act="navegar" data-tela="tarefas" aria-current="${t.tipo === "tarefas" ? "page" : "false"}" aria-label="Cards${nTarefas ? `, ${nTarefas} abertos` : ""}" data-etiqueta="Cards">${IC_QUADRO.replace("<svg ", '<svg class="linha-fixa-ic" ')}<span class="linha-fixa-nome">Cards</span>${nTarefas ? `<span class="linha-fixa-cont" aria-hidden="true">${nTarefas}</span>` : ""}</button></div>` : "";
   const quem = quemEsta();
-  const nomeRodape = quem?.nome ?? quem?.email ?? "";
+  // A01 (Paper 00/02): com o workspace, o rodapé diz o nome (ou o e-mail antes do @), não o e-mail inteiro.
+  const nomeRodape = comoWorkspace && quem ? nomeDaPessoa(quem.nome, quem.email) : quem?.nome ?? quem?.email ?? "";
   const html = `<div class="search-wrap">
-      <div class="sh">${nodDiscreto}<button type="button" class="icone-topo barra-alternar" data-act="alternar-barra" aria-label="${barraAtual.compacta ? "Abrir a barra" : "Recolher a barra"}" aria-keyshortcuts="Meta+B" title="Barra só com avatares (⌘B)">${IC_BARRA}</button><button class="icone-topo icone-flutua" data-act="abrir-busca" aria-label="Buscar bots, conversas, ajustes e ações" aria-keyshortcuts="Meta+K Control+K" title="Buscar (⌘K)">${IC_LUPA}</button><span class="create-actions"><button class="create-trigger icone-flutua" data-act="novo-bot-dialogo" data-segurar="segurar-mais" aria-label="Novo bot (segure para criar na hora)" aria-keyshortcuts="${ATALHO_NOVO_BOT.aria} Shift+Enter Shift+Space" title="Novo bot (${ATALHO_NOVO_BOT.texto}) · segure para criar na hora"><span class="segurar-liquido" aria-hidden="true"><span class="sl-tinta"><span class="sl-onda"></span></span></span>${IC_MAIS}</button></span></div>
+      <div class="sh">${comoWorkspace ? `<button type="button" class="me ws-me-estreita" data-act="menu-conta" aria-haspopup="menu" aria-label="Menu da conta${nomeRodape ? ` de ${esc(nomeRodape)}` : ""}">${avatarDoRodape()}</button>` : ""}${htmlDoTopoDoWorkspace()}${nodDiscreto}<button type="button" class="icone-topo barra-alternar" data-act="alternar-barra" aria-label="${barraAtual.compacta ? "Abrir a barra" : "Recolher a barra"}" aria-keyshortcuts="Meta+B" title="Barra só com avatares (⌘B)">${IC_BARRA}</button><button class="icone-topo icone-flutua" data-act="abrir-busca" aria-label="Buscar bots, conversas, ajustes e ações" aria-keyshortcuts="Meta+K Control+K" title="Buscar (⌘K)">${IC_LUPA}</button><span class="create-actions"><button class="create-trigger icone-flutua" data-act="novo-bot-dialogo" data-segurar="segurar-mais" aria-label="Novo bot (segure para criar na hora)" aria-keyshortcuts="${ATALHO_NOVO_BOT.aria} Shift+Enter Shift+Space" title="Novo bot (${ATALHO_NOVO_BOT.texto}) · segure para criar na hora"><span class="segurar-liquido" aria-hidden="true"><span class="sl-tinta"><span class="sl-onda"></span></span></span>${IC_MAIS}</button></span></div>
       <label class="search"${buscando ? "" : " hidden"}><span>⌕</span><input id="busca-bots" placeholder="Buscar agentes…" aria-label="Buscar agentes" autocomplete="off" /><kbd>esc</kbd></label>
     </div>
     ${renderIncidentes(estado)}
@@ -3698,7 +3833,7 @@ function renderSidebar(estado: Estado): string {
     ${avisoDoMotor}
     ${cartaoAtualizacao(atualizacaoNaWeb.tela(), barraNaTela().compacta)}
     <div class="rodape">
-      <button type="button" class="me conta-pilula${falhaMotor ? " me-falha" : ""}" data-act="menu-conta" aria-haspopup="menu" aria-expanded="${menuContaAberto() ? "true" : "false"}"${falhaMotor ? ' data-etiqueta="Sua IA não está conectada"' : ""} aria-label="Menu da conta${nomeRodape ? ` de ${esc(nomeRodape)}` : ""}: ${esc(situacaoMotor)}${avisoUso ? ` · ${esc(avisoUso.resumo)}` : ""}" title="${esc(nomeRodape || "Menu da conta")}"><span class="av-me">${esc(iniciaisDe(quem?.nome))}</span>${falhaMotor ? '<span class="me-fora" aria-hidden="true">!</span>' : avisoUso ? '<span class="me-ponto" aria-hidden="true"></span>' : ""}<span class="me-conexao conexao-${esc(estado.conexao.estado)}" title="eventos ao vivo: ${esc(estado.conexao.estado)}"></span>${nomeRodape ? `<span class="me-nome">${esc(nomeRodape)}</span>` : ""}</button>
+      <button type="button" class="me conta-pilula${falhaMotor ? " me-falha" : ""}" data-act="menu-conta" aria-haspopup="menu" aria-expanded="${menuContaAberto() ? "true" : "false"}"${falhaMotor ? ' data-etiqueta="Sua IA não está conectada"' : ""} aria-label="Menu da conta${nomeRodape ? ` de ${esc(nomeRodape)}` : ""}: ${esc(situacaoMotor)}${avisoUso ? ` · ${esc(avisoUso.resumo)}` : ""}" title="${esc(nomeRodape || "Menu da conta")}">${comoWorkspace ? avatarDoRodape() : `<span class="av-me">${esc(iniciaisDe(quem?.nome))}</span>`}${falhaMotor ? '<span class="me-fora" aria-hidden="true">!</span>' : avisoUso ? '<span class="me-ponto" aria-hidden="true"></span>' : ""}<span class="me-conexao conexao-${esc(estado.conexao.estado)}" title="eventos ao vivo: ${esc(estado.conexao.estado)}"></span>${nomeRodape ? `<span class="me-nome">${esc(nomeRodape)}</span>` : ""}</button>
       ${linhaTarefas ? `<button type="button" class="rodape-ic rodape-tarefas" data-act="navegar" data-tela="tarefas" aria-label="Cards" data-etiqueta="Cards">${IC_QUADRO}</button>` : ""}
       <button type="button" class="rodape-ic conectar-bt" data-act="navegar" data-tela="conectores" aria-current="${t.tipo === "conectores" ? "true" : "false"}" aria-label="Conectar aplicativos" title="Conectar aplicativos" data-etiqueta="Conectar aplicativos">${IC_GRADE}</button>
     </div>`;
@@ -3981,7 +4116,7 @@ function renderPrincipal(): void {
       break;
     // ADR-083 (#195/#196): "Todos os trabalhos", a tela da task e a tela provisória de uma linha do chat.
     case "trabalhos":
-      // ADR-187 §8 (Paper 5a e 5b): abre em "Por bot" (com o dono de cada bot no servidor); "Por estado" é a outra vista.
+      // ADR-187 §8 (emenda XUM, 02/12/2026): abre em "Por estado"; "Por bot" é o switch (lembrado em web/lib/vista-das-tarefas.ts).
       corpo = moduloDasTelas && telasReact ? moduloDasTelas.vagaDaTela("trabalhos") : renderTelaTarefas(estado, t);
       break;
     case "trabalho": {
@@ -4230,7 +4365,7 @@ function partesDaTimeline(): PartesDaTimeline | null {
   // O chip de link do Slack diz "mensagem das HH:MM" no mesmo dia e "de DD/MM" depois: o dia é um extra.
   // Chat limpo (PR 7): o progresso das frentes na fala lê o ao vivo e o relógio, então não entra aqui — a fala leva só o
   // lugar dele, que `progressoNaTela` enche depois (web/telas/progresso-na-fala.ts); a fala não é regravada quando uma frente anda.
-  const historico = lembrar("timeline-historico", estado, [new Date().toDateString(), versaoDasFases(), versaoDasDecisoesDaBarra(), barraNaConversa, ehCelular(), versaoDosTextos()], (e) => {
+  const historico = lembrar("timeline-historico", estado, [new Date().toDateString(), versaoDasFases(), versaoDasDecisoesDaBarra(), barraNaConversa, ehCelular(), workspaces.versao(), versaoDosTextos()], (e) => {
     const conversa = conversaDaTela(e);
     return conversa ? blocosDoHistorico(conversa, e) : [];
   });
@@ -4257,7 +4392,7 @@ function partesDaTimeline(): PartesDaTimeline | null {
  */
 /**
  * Chat (polimento, protótipo C2b "passagem para a resposta"): a resposta do bot que acabou de entrar na conversa aberta
- * sobe 12 px com fade (`.chegou`, web/chat.css), ~100 ms depois de o indicador sair; a fala que a pessoa acabou de mandar
+ * sobe 12 px sem fade nem atraso (`.chegou`, web/chat.css); a fala que a pessoa acabou de mandar
  * (a pendente) sobe na hora. Só os blocos novos (`regiaoPorBlocos`); abrir a conversa ou carregar o histórico não anima.
  * A classe é da tela: `morfarDom` a preserva quando a pendente vira a gravada no mesmo nó.
  */
@@ -4315,10 +4450,12 @@ function regravarTimeline(corpo: string, partes: PartesDaTimeline | null, muda: 
     esquecerRegiao("timeline-historico");
     esquecerRegiao("timeline-ao-vivo");
   }
+  const concluirTransicao = !muda.cascaMuda ? prepararTransicaoDoIndicador(timeline) : () => {};
   if (partes) {
     if (muda.historicoMuda) animarChegada(desenharBlocosDaConversa("timeline-historico", partes.historico));
     if (muda.aoVivoMuda) desenharBlocosDaConversa("timeline-ao-vivo", partes.aoVivo);
   }
+  concluirTransicao();
   // O progresso das frentes entra nos lugares da fala antes de reabrir os <details> e de contar as linhas mostradas.
   if (muda.historicoMuda) {
     progressoNaTela.achar(partes ? document.getElementById("timeline-historico") : null);
@@ -4894,7 +5031,9 @@ async function abrirDoMenuConta(qual: string): Promise<void> {
     }
     const url = linkEquipe(); if (url) window.location.assign(url); return;
   }
-  if (qual !== "sair") return telaConta.abrir(qual, true);
+  if (qual !== "sair" && qual !== "sair-todas") return telaConta.abrir(qual, true);
+  // ADA-252 (255): "Sair de todas as contas" tira antes as outras contas guardadas neste navegador; depois, o Sair de sempre.
+  if (qual === "sair-todas") await workspaces.sairDeTodas();
   await contaApi.sair().catch(() => undefined);
   // Quem sai cai na tela de entrada, não num espaço provisório novo; e este navegador esquece o verificador.
   try { window.localStorage.removeItem(CHAVE_VERIFICADOR); } catch { /* sem storage */ }
@@ -4924,14 +5063,16 @@ function renderEntrada(): string {
       erro: p.erro,
     });
   }
+  // ADA-252 (255 J1-2): depois de Adicionar conta, a primeira conta continua a um clique.
+  const voltar = htmlVoltarParaContas(entrada.guardadas ?? [], entrada.voltando);
   if (m.modo === "google") {
     // NOD-345: com contas, quem não é da equipe entra com o e-mail (o Google da equipe continua aqui).
-    return `<section class="tela entrar"><h1>nod</h1><p>Entre com a sua conta Google.</p>${doMac}${recusa}<a class="bt pri" href="${esc(sessaoApi.urlGoogle)}">Entrar com Google</a>${m.contas ? htmlEntradaConta() : ""}</section>`;
+    return `<section class="tela entrar"><h1>nod</h1>${voltar}<p>Entre com a sua conta Google.</p>${doMac}${recusa}<a class="bt pri" href="${esc(sessaoApi.urlGoogle)}">Entrar com Google</a>${m.contas ? htmlEntradaConta() : ""}</section>`;
   }
   const pessoas = m.pessoas.length
     ? m.pessoas.map((p, i) => botao("entrar", `Entrar como ${esc(p.nome)}`, { classe: i === 0 ? "pri" : undefined, dados: { pessoa: p.id } })).join(" ")
     : '<p class="mudo">Nenhuma pessoa no cadastro. Rode <code>npm run db:seed</code>.</p>';
-  return `<section class="tela entrar"><h1>nod</h1><p>Login de desenvolvimento (só nesta máquina): entre como uma pessoa do cadastro.</p>${pessoas}${m.contas ? htmlEntradaConta() : ""}</section>`;
+  return `<section class="tela entrar"><h1>nod</h1>${voltar}<p>Login de desenvolvimento (só nesta máquina): entre como uma pessoa do cadastro.</p>${pessoas}${m.contas ? htmlEntradaConta() : ""}</section>`;
 }
 
 /**
@@ -5104,8 +5245,9 @@ function prenderFocoNaGaveta(slug: string | null): void {
  * (digitar na busca filtra direto, no ouvinte de input).
  */
 function redesenharSidebar(): void {
-  const html = lembrar("sidebar", estado, [ambienteBanco, buscaAberta, termoBusca() !== "", naFrente(), deixarNaoLida, secoesRecolhidas, edicaoTime?.alvo ?? "", [...selecaoBots].join(","), celular.ativo(), celular.botsAbertos(), frotaFalhou, favoritosTodos, celular.ativo() ? new Date().toDateString() : "", barraNaTela().compacta, JSON.stringify(compartilhados), abaDoInicio, suaVezFalhou, quadrosDaAba.tipo === "pronto" ? quadrosDaAba.em : quadrosDaAba.tipo, botProvisorio ? `${botProvisorio.nome}:${botProvisorio.agenteId ?? ""}` : "", JSON.stringify(atualizacaoNaWeb.tela())], renderSidebar);
+  const html = lembrar("sidebar", estado, [ambienteBanco, buscaAberta, termoBusca() !== "", naFrente(), deixarNaoLida, secoesRecolhidas, edicaoTime?.alvo ?? "", [...selecaoBots].join(","), celular.ativo(), celular.botsAbertos(), frotaFalhou, favoritosTodos, celular.ativo() ? new Date().toDateString() : "", barraNaTela().compacta, JSON.stringify(compartilhados), workspaces.versao(), seletorDeWorkspace.aberto(), abaDoInicio, suaVezFalhou, quadrosDaAba.tipo === "pronto" ? quadrosDaAba.em : quadrosDaAba.tipo, botProvisorio ? `${botProvisorio.nome}:${botProvisorio.agenteId ?? ""}` : "", JSON.stringify(atualizacaoNaWeb.tela())], renderSidebar);
   // NOD-119/ADR-179: no celular a barra é a gaveta de sempre; o <html> só leva a largura no computador (virar o aparelho muda).
+  marcarJanelaEstreita();
   pintarBarraAgora();
   if (!regiaoMudaria("sidebar", html)) return;
   const busca = document.getElementById("busca-bots") as HTMLInputElement | null;
@@ -5398,6 +5540,14 @@ async function boot(): Promise<void> {
   // #84: o link do QR do pareamento (`/#parear=<6 números>`). O código sai da URL na hora (não fica no histórico) e espera
   // a sessão na sessionStorage da aba: a da pessoa, ou o espaço provisório da primeira visita do celular.
   if (guardarCodigoDoLink(window)) url.hash = "";
+  // ADA-252 (Paper 251): o link do convite (`/c/<token>`) espera a sessão (e o login, que recarrega) no localStorage; o
+  // caminho sai da URL na hora, para o token não ficar no histórico.
+  const tokenDoConvite = tokenDoCaminho(url.pathname);
+  if (tokenDoConvite) {
+    try { guardarConvite(window.localStorage, tokenDoConvite, false); } catch { /* sem storage: o link não segue */ }
+    url.pathname = "/";
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }
   // NOD-455: o link direto /quadros/:qid (no recarregar e no celular) abre o quadro compartilhado depois da sessão.
   const quadroNaUrl = quadroDaUrl(url.pathname);
   if (quadroNaUrl) { try { window.sessionStorage.setItem(CHAVE_QUADRO_LINK, quadroNaUrl); } catch { /* sem storage: o link não abre */ } }
@@ -5467,6 +5617,12 @@ async function boot(): Promise<void> {
       try {
         const modo = await sessaoApi.modo();
         entrada = { ...entrada, modo };
+        // ADA-252: sem sessão, o convite guardado espera o login e depois entra sozinho (Paper 251 J2); a tela de entrar
+        // oferece voltar para as contas que este navegador guarda (255 J1-2).
+        if (modo.contas?.workspaces) {
+          try { const g = conviteGuardado(window.localStorage); if (g) guardarConvite(window.localStorage, g.token, true); } catch { /* sem storage */ }
+          void workspacesApi.guardadas().then((r) => { if (r.contas.length) { entrada = { ...entrada, guardadas: r.contas }; render(); } }).catch(() => undefined);
+        }
         // NOD-345: com o espaço provisório ligado, a primeira visita chega à conversa sem cadastro: o verificador desta
         // instalação (localStorage) pede o espaço e volta ao mesmo espaço depois. Fora isso, a tela de entrada de antes.
         // No app, o espaço provisório vem pelo processo principal (com a chave de máquina); aqui seria um espaço só da
@@ -5587,6 +5743,27 @@ const LIMITE_PROVISORIO = "Muitos espaços novos foram abertos desta rede agora.
 
 /** NOD-345: com sessão, o que as contas dizem (o menu, o lembrete, o cartão que ficou aberto, a volta do Google). */
 async function lerContas(volta: string | null): Promise<void> {
+  await lerContasDaSessao(volta);
+  // ADA-252: com a flag, o seletor (o nome no topo) e o link do convite guardado no boot, que pede a conta já lida.
+  if (!workspacesLigados()) return;
+  lerSituacaoDosConvites((p) => {
+    const e = workspaces.estado();
+    const atual = workspaceAtual(e.seletor);
+    const conta = e.seletor?.contas.find((c) => c.atual);
+    const jaEsta = (conta?.workspaces ?? []).some((w) => w.tenantId === p.tenantId);
+    // O convite chegou pelo SSE com a tela aberta: o seletor (o ponto âmbar e a linha do convite) relê uma vez.
+    if (p.tipo === "convite" && p.conviteId && (p.expiraEm ?? Infinity) > Date.now() && e.seletor && !jaEsta && !conta?.convites.some((c) => c.id === p.conviteId) && !convitesRelidos.has(p.conviteId)) {
+      convitesRelidos.add(p.conviteId);
+      queueMicrotask(() => void workspaces.ler());
+    }
+    return { resolvido: p.conviteId ? workspaces.resolvido(p.conviteId) : null, jaEsta, atual: atual?.tenantId === p.tenantId, ocupado: !!p.conviteId && e.ocupado === p.conviteId };
+  });
+  void workspaces.ler();
+  seguirConviteGuardado();
+}
+/** Os convites do chat que já pediram uma releitura do seletor (uma vez por convite). */
+const convitesRelidos = new Set<string>();
+async function lerContasDaSessao(volta: string | null): Promise<void> {
   const modo = entrada.modo ?? (await sessaoApi.modo().catch(() => null));
   // ADA-245: o texto do onboarding (Computadores, remover deste computador); sem a flag, as telas de antes.
   dispatch({ tipo: "onboarding-texto", ligado: modo?.onboardingTexto === true });
@@ -6213,7 +6390,7 @@ function abrirMenuDaAba(id: string, ancora: HTMLElement, ponto?: { x: number; y:
       dispatch({ tipo: "invalidar", quais: ["trabalhos", `trabalho:${id}`] });
       if (tr) voltarParaAConversa(tr.agenteId);
     });
-    else if (acao === "tarefas") navegar({ tipo: "trabalhos" });
+    else if (acao === "tarefas") navegar(telaDasTarefas(guardadoDoNavegador()));
     else if (acao === "fechar") fecharAbaDeTarefa(id);
     else if (acao === "parar") void agir(async () => {
       await api!.pararTrabalho(id);
@@ -6272,7 +6449,7 @@ function abrirMenuDasOutras(agenteId: string, ancora: HTMLElement): void {
   menuDasOutras = aberto;
   abrirMenuDaBarra(html, ancora, { x: r.left - 4, y: r.bottom }, (b) => {
     if (b.dataset.lugarAgente) navegadorNaTela.reabrirFechada(b.dataset.lugarAgente);
-    else if (b.hasAttribute("data-tela-tarefas")) navegar({ tipo: "trabalhos" });
+    else if (b.hasAttribute("data-tela-tarefas")) navegar(telaDasTarefas(guardadoDoNavegador()));
     else if (b.hasAttribute("data-tirar-feitas")) tirarAsFeitas(agenteId, aberto.feitas);
     else if (b.dataset.id) abrirTrabalho(b.dataset.id);
   }, false, () => { if (menuDasOutras === aberto) menuDasOutras = null; }, controle);
@@ -8920,7 +9097,8 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     const tela = el.dataset.tela;
     if (tela === "conectores") abrirMarketplace();
     else if (tela === "rotinas") abrirRotinas();
-    else if (tela === "sua-vez" || tela === "nao-lidos" || tela === "nova-sala" || tela === "novo-bot" || tela === "nova-rotina" || tela === "trabalhos" || tela === "tarefas") navegar({ tipo: tela });
+    else if (tela === "trabalhos") navegar(telaDasTarefas(guardadoDoNavegador()));
+    else if (tela === "sua-vez" || tela === "nao-lidos" || tela === "nova-sala" || tela === "novo-bot" || tela === "nova-rotina" || tela === "tarefas") navegar({ tipo: tela });
     // As antigas telas da conta são seções de Seu espaço desde 2026-09-30.
     else if (tela === "chaves") abrirEspaco("computadores");
     else if (tela === "relatos") abrirEspaco("relatos");
@@ -8929,6 +9107,27 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   },
   // NOD-383: no celular, "Configurações" (a Geral do menu) abre a lista das seções; os outros itens abrem a seção direto.
   // Spec do item 2: Atalhos de teclado abre o diálogo de atalhos (o mesmo do ⌘/), não a Ajuda; Sobre o nod, o diálogo da versão.
+  // ADA-252: o nome do workspace no topo da barra abre o seletor; o cartão do convite no chat; a volta para uma conta guardada.
+  "ws-seletor": (el) => seletorDeWorkspace.abrir(el),
+  "ws-convite-entrar": (el) => workspaces.aceitar(el.dataset.convite ?? "", el.dataset.nome ?? ""),
+  "ws-convite-recusar": (el) => workspaces.recusar(el.dataset.convite ?? ""),
+  "ws-abrir": (el) => workspaces.trocar({ tenantId: el.dataset.tenant ?? "", conta: null, nome: el.dataset.nome ?? "" }),
+  "ws-voltar-conta": async (el) => {
+    const conta = el.dataset.conta ?? "";
+    if (!conta || entrada.voltando?.conta) return;
+    entrada = { ...entrada, voltando: { conta, erro: null } };
+    render();
+    try {
+      const r = await workspacesApi.voltar(conta);
+      if (await depoisDaTrocaDeWorkspace(r.trocaApp)) return;
+      entrada = { ...entrada, voltando: { conta: null, erro: FALHA_TROCA_APP } };
+    } catch {
+      entrada = { ...entrada, guardadas: (entrada.guardadas ?? []).filter((c) => c !== conta), voltando: { conta: null, erro: `A sessão de ${conta} expirou. Entre com ela de novo.` } };
+    }
+    render();
+  },
+  // ADA-252: Configurações › Workspace e Pessoas (web/lib/pessoas-workspace.ts).
+  ...telaPessoas.acoes,
   "menu-conta": (el) => abrirMenuConta(el, dadosMenuConta(), {
     secao: (s) => abrirEspaco(s, s === "geral" && celular.ativo()),
     conta: (qual) => void abrirDoMenuConta(qual),
@@ -10161,11 +10360,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   // "Esperando você" leva à mensagem do bot com a pergunta (a decisão fica na conversa, nunca acima do campo).
   "ir-a-pergunta": (el) => irAoQueEsperaVoce(el.dataset.id ?? null),
   // ADR-187 §8 (Paper 5a e 5b): a vista, os chips e o bot da tela Tarefas trocam a tela e guardam o resto da escolha.
-  "vista-tarefas": (el) => {
-    const t = estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" as const };
-    const bot = el.dataset.bot ?? t.bot;
-    navegar({ tipo: "trabalhos", ...(el.dataset.id === "por-estado" ? { filtro: "todos" as const } : {}), ...(t.mostrar ? { mostrar: t.mostrar } : {}), ...(bot ? { bot } : {}) });
-  },
+  "vista-tarefas": (el) => trocarVistaDasTarefas(el.dataset.id === "por-estado", el.dataset.bot),
   "mostrar-tarefas": (el) => {
     const t = estado.tela.tipo === "trabalhos" ? estado.tela : { tipo: "trabalhos" as const };
     const m = el.dataset.id;
@@ -10776,6 +10971,8 @@ const emitirChavePelaTela = umaPorVez(async (form: HTMLFormElement) => {
 });
 
 const FORMS: Record<string, (form: HTMLFormElement) => Promise<void>> = {
+  // ADA-252: convidar, renomear, mudar o endereço e excluir o workspace.
+  ...telaPessoas.forms,
   // NOD-94: o formulário do SSH e a senha do sudo (os valores já estão no controlador, pelo `input`).
   "instalar-ssh": () => agir(async () => { await instalarSsh.enviar(); focarNovo(); }),
   "ssh-sudo": () => agir(async () => { await instalarSsh.enviarSudo(); focarNovo(); }),
@@ -12971,6 +13168,8 @@ function escolherTema(valor: string | undefined): EscolhaTema {
 
 /** NOD-367: as trocas dos seletores das Configurações (`data-act-change`), com o valor escolhido. */
 const ACOES_CHANGE: Record<string, (valor: string, el: HTMLSelectElement) => Promise<void> | void> = {
+  // ADA-252: o papel de quem se convida, o papel de cada pessoa, a validade e o limite do link e quem fica com o workspace.
+  ...telaPessoas.change,
   // ADR-195 (Entrega 3, Paper C2): Sempre, Perguntar antes ou Tirar o acesso de um bot à chave aberta.
   "cofre-modo-acesso": (valor, el) => telaCofre.mudarAcesso(el.dataset.id ?? "", el.dataset.agente ?? "", valor === "sempre" || valor === "perguntar" ? valor : null),
   // Paper C3: trocar o app redesenha a ajuda e o nome da variável; o valor digitado volta ao campo (não passa por estado).
@@ -13094,6 +13293,7 @@ function abrirEspaco(pedido: PedidoSecao, lista = false): void {
   if (secao === "geral") void canalAvisos.reler();
   if (secao === "aprovacoes") telaAprovacoes.abrir();
   if (secao === "cofre") void telaCofre.abrir();
+  if ((secao === "workspace" || secao === "pessoas") && estado.espaco?.secao !== "workspace" && estado.espaco?.secao !== "pessoas") telaPessoas.abrir();
   const jaAberto = !!estado.espaco;
   if (secao === "conta" && contas?.minhaConta) telaMinhaConta.abrir();
   else if (estado.espaco?.secao === "conta" && contas?.minhaConta) telaMinhaConta.fechar();
@@ -13154,6 +13354,8 @@ function dadosMenuConta(): DadosMenuConta {
     // NOD-345: com contas no servidor, Sair por último (ou o convite, no espaço provisório).
     ...(contas && contaAtual ? { conta: { email: contaAtual.conta?.email ?? contaAtual.legado?.email ?? null, senha: contaAtual.conta?.senha ?? false, legado: !contaAtual.conta && !!contaAtual.legado } } : {}),
     equipe: contas ? (linkEquipe() ?? (equipeDoApp() ? "app" : null)) : null,
+    // ADA-252 (255 J3-1): com outra conta guardada neste navegador, "Sair de <e-mail>" e "Sair de todas as contas".
+    sairDeTodas: workspacesLigados() && (workspaces.estado().seletor?.contas.length ?? 0) > 1,
   };
 }
 
@@ -13189,6 +13391,12 @@ function nomeDoRodape(): string | null {
 }
 
 /** NOD-367: quem está logado (o topo do menu e a seção Conta). O nome vem de Minha conta, quando já lido. */
+/** A01 (Paper 00/02 rodapé, 00/23 topo do celular): o avatar de quem usa, com a inicial real na cor da pessoa. */
+function avatarDoRodape(): string {
+  const q = quemEsta();
+  return htmlAvatarDaPessoa({ nome: q?.nome, email: q?.email, chave: q?.email ?? estado.sessao?.pessoaId ?? "", classe: "av-me av-me-ws" });
+}
+
 function quemEsta(): { nome: string | null; email: string | null } | null {
   const nome = contas?.minhaConta ? telaMinhaConta.vista().dados?.perfil.nome ?? nomeDoRodape() : null;
   const email = contaAtual?.conta?.email ?? contaAtual?.legado?.email ?? null;
@@ -13801,4 +14009,10 @@ document.addEventListener("keydown", (ev) => {
   ev.preventDefault();
   dispatch({ tipo: "lugar-navegador-aberto", chave: null });
   document.querySelector<HTMLElement>(`[data-act="nv-lugar-abrir"][data-chave="${CSS.escape(chave)}"]`)?.focus();
+});
+
+// ADA-252: o endereço do workspace confere enquanto a pessoa digita (Configurações › Workspace), sem redesenhar a cada tecla.
+document.addEventListener("input", (ev) => {
+  const el = ev.target;
+  if (el instanceof HTMLInputElement && el.hasAttribute("data-wsp-endereco")) telaPessoas.conferirEndereco(el.value);
 });

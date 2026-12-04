@@ -91,11 +91,12 @@ export type Tela =
   /** Tela 18d do Paper: as tarefas dos quadros de todos os bots da pessoa (web/lib/tarefas-de-todos-na-tela.ts). */
   | { tipo: "tarefas" }
   /**
-   * ADR-083 (#196) e ADR-187 §8 (lote B, passo 5, 2026-11-18; Paper 5a e 5b): a tela Tarefas. Sem `filtro`, "Por bot" (a
-   * vista com que ela abre); com ele, "Por estado" (De você / Rotinas / Entre bots ficaram só no estado, sem chip).
+   * ADR-083 (#196) e ADR-187 §8 (lote B, passo 5, 2026-11-18; Paper 5a e 5b): a tela Tarefas. XUM (02/12/2026, pedido do
+   * Marlon): abre em "Por estado"; `porBot` é a outra vista, ligada pelo switch "Por bot" (e lembrada neste navegador,
+   * web/lib/vista-das-tarefas.ts). `filtro` (De você / Rotinas / Entre bots, só no estado, sem chip) é sempre Por estado.
    * `mostrar`: os chips Abertas (ausente) / Feitas / Todas; `bot`: o "Todos os bots ▾" com um bot escolhido.
    */
-  | { tipo: "trabalhos"; filtro?: FiltroTrabalhos; mostrar?: MostrarTarefas; bot?: string }
+  | { tipo: "trabalhos"; porBot?: true; filtro?: FiltroTrabalhos; mostrar?: MostrarTarefas; bot?: string }
   /**
    * ADR-083 (#195): a tela da task. `voltar` é a tela de onde a pessoa veio (o Fechar e o Esc voltam para ela); abrir
    * outra task de dentro de uma task mantém o `voltar` de fora.
@@ -183,7 +184,8 @@ export type ConectarMaquina = {
 
 /** NOD-367 (protótipo v2): as seções das Configurações, nesta ordem na lateral. NOD-85: Rotinas entre Agentes e Feedback. */
 /** ADR-188: "sobre" (Sobre o nod): a versão do app e a atualização, antes de Feedback. */
-export type SecaoEspaco = "conta" | "geral" | "conexao" | "maquinas" | "computador" | "agentes" | "aprovacoes" | "cofre" | "rotinas" | "sobre" | "feedback";
+/** ADA-252: `workspace` e `pessoas` só existem com a flag dos workspaces ligada, num workspace que não é o Pessoal. */
+export type SecaoEspaco = "conta" | "geral" | "conexao" | "maquinas" | "computador" | "agentes" | "aprovacoes" | "cofre" | "rotinas" | "sobre" | "feedback" | "workspace" | "pessoas";
 /**
  * O que um ponto de entrada pode pedir: as 6 seções, as de antes da NOD-367 (avisos, preferências, este Mac,
  * computadores, computador do bot, relatos), que caem na seção que as absorveu, e "ajuda" (Geral, no bloco Ajuda).

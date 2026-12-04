@@ -121,9 +121,12 @@ describeIntegracao("bot no Slack no servidor completo (ADR-200, QA)", () => {
     criados.conversas.push(plano.conversaId);
     const sinais = { attempted: true, rejected: false, promptSubmitted: true, producedOutput: true };
     const fala = "**Resumo**: tudo certo";
+    // Regressão de 03/12/2026: no executor local, a última volta pode sair pela renovação e já ficar na conversa;
+    // a entrega final vem vazia para não duplicá-la. O gancho depoisDoCommit ainda precisa publicar essa fala no Slack.
+    expect((await pedir("renovar", { turnoId: plano.turnoId, machineId: dados.id, sinais, eventos: [], falas: [{ seq: 1, texto: fala }] })).status).toBe(200);
     const entrega: Entrega = {
-      turnoId: plano.turnoId, machineId: dados.id, seqLocal: 1, fala: { tipo: "texto", texto: fala },
-      resultado: { desfecho: "sucesso", texto: fala, sessaoCli: null, sinais, custoUsd: 0, tokens: { entrada: 0, saida: 0, cacheLeitura: 0, cacheCriacao: 0 }, ferramentasChamadas: [], negacoesPermissao: [] },
+      turnoId: plano.turnoId, machineId: dados.id, seqLocal: 1, fala: { tipo: "texto", texto: "" },
+      resultado: { desfecho: "sucesso", texto: "", sessaoCli: null, sinais, custoUsd: 0, tokens: { entrada: 0, saida: 0, cacheLeitura: 0, cacheCriacao: 0 }, ferramentasChamadas: [], negacoesPermissao: [] },
     };
     expect((await pedir("entregar", entrega)).status).toBe(200);
     const resposta = await s.esperar(async () => slack.postadas.find((m) => m.threadTs === "20.2"), { nome: "a fala na thread" });

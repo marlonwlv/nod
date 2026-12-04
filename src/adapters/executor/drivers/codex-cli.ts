@@ -1,4 +1,6 @@
 import { montarExecucao } from "../../../domain/raio-x.ts";
+import { criarFalaPorBloco } from "../../../domain/fala-por-bloco.ts";
+import { criarFalaDoMeio } from "../../../domain/mensagem-no-meio.ts";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { PlanoTurno } from "../../../contracts/plano-turno.ts";
@@ -283,10 +285,15 @@ export function criarCodexCliDriver(lig: LigacaoClaudeCli): Driver {
                 const pendentes: Promise<void>[] = [];
                 // O que o Codex disse de errado (item `error`, evento `error`): hoje é a única pista de um turno que falha.
                 let ultimoErro: string | null = null;
+                const meio = criarFalaDoMeio();
+                const porBloco = criarFalaPorBloco(meio);
+                const falaNaHora = plano.modoTurno !== "sala" && !plano.bastidores && sinks.falaIntermediaria !== undefined;
                 proc = iniciarProcesso({ bin, args, env, cwd: dir, sigtermParaSigkillMs: lig.sigtermParaSigkillMs, aoLinha(linha) {
                   ultimoErro = erroDoCodex(linha) ?? ultimoErro;
                   for (const ev of interpretarCodex(linha)) {
                     eventos.push(ev); momentos.push(Date.now() - inicio); sinks.evento(ev);
+                    const fala = falaNaHora ? porBloco.avaliar(ev) : null;
+                    if (fala !== null) sinks.falaIntermediaria!(fala);
                     if (ev.tipo === "delta") sinks.delta(ev.texto);
                     const novos = reduzirSinais(sinais, ev);
                     for (const k of Object.keys(novos) as (keyof SinaisTurno)[]) if (novos[k] && !sinais[k]) pendentes.push(sinks.sinal(k));
@@ -300,7 +307,7 @@ export function criarCodexCliDriver(lig: LigacaoClaudeCli): Driver {
                 }
                 const fim = await proc.fim;
                 await Promise.all(pendentes);
-                const r = classificarResultado({ eventos, ...fim, sinais, interrompidoPeloDriver: proc.interrompido(), driver: "codex-cli" });
+                const r = classificarResultado({ eventos, ...fim, sinais, falaDoMeio: meio, interrompidoPeloDriver: proc.interrompido(), driver: "codex-cli" });
                 // definido em 2026-10-05: turno que não deu certo leva o motivo cru para o diagnóstico (o `turn.failed`
                 // do Codex, senão o último erro que ele emitiu, senão a última linha do stderr). Antes o `erro_cru`
                 // do Codex era sempre nulo e um turno que morria em 5 s não deixava pista.

@@ -9,11 +9,11 @@ import { reencontrarCardDaPrevia, type ModuloPrevia } from "../../telas/previa-a
  * ADR-179 (item 4): a prévia de um arquivo da conversa (NOD-327; web/telas/previa-arquivo.ts, a volta com
  * `?dialogos-react=0`) pelo Dialog do Base UI. A mesma casca (o topo com o nome, a contagem, Baixar e ×; o corpo com o
  * "Carregando…"), o mesmo carregamento (a rota de anexos, os limites de tamanho e de 15 s) e os mesmos módulos de formato
- * (`previa-csv`, `previa-pdf`), que desenham por conta própria no nó que o componente lhes entrega. O erro e a contagem
+ * (`previa-csv`, `previa-pdf`, `previa-markdown`), que desenham por conta própria no nó que o componente lhes entrega. O erro e a contagem
  * são estado. Fechar (Esc, ×, o fundo) cancela o carregamento e devolve o foco ao card — ou ao card novo do mesmo anexo,
  * se a conversa redesenhou com a prévia aberta (`reencontrar`).
  */
-const carregar = (f: FormatoPrevia): Promise<ModuloPrevia> => (f === "csv" ? import("../../lib/previa-csv.ts") : import("../../lib/previa-pdf.ts"));
+const carregar = (f: FormatoPrevia): Promise<ModuloPrevia> => (f === "csv" ? import("../../lib/previa-csv.ts") : f === "markdown" ? import("../../lib/previa-markdown.ts") : import("../../lib/previa-pdf.ts"));
 class Sem404 extends Error {}
 type Estado = { tipo: "carregando" } | { tipo: "pronto"; contagem: string } | { tipo: "erro"; comBaixar: boolean };
 

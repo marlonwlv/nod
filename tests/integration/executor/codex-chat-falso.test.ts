@@ -107,10 +107,12 @@ it("mensagem no meio entra por turn/steer e a resposta vira fala na hora; a fala
   const reg = await registro();
   expect(reg.steers).toHaveLength(1);
   expect(reg.steers[0]).toContain("«e o prazo?»");
-  expect(falas).toHaveLength(1);
-  expect(falas[0]).toMatch(/^Recebi: A pessoa escreveu enquanto você trabalhava: «e o prazo\?»/);
-  // "Começando." é narração curta antes de ferramenta; a resposta do meio já foi fala.
-  expect(r).toMatchObject({ desfecho: "sucesso", texto: "Terminei.", ferramentasChamadas: ["mcp__nod__consultar", "mcp__nod__lembrar"] });
+  expect(falas).toHaveLength(3);
+  expect(falas[0]).toBe("Começando.");
+  expect(falas[2]).toBe("Terminei.");
+  expect(falas[1]).toMatch(/^Recebi: A pessoa escreveu enquanto você trabalhava: «e o prazo\?»/);
+  // XUM-35: todas as falas completas já saíram, inclusive a resposta do meio.
+  expect(r).toMatchObject({ desfecho: "sucesso", texto: "", ferramentasChamadas: ["mcp__nod__consultar", "mcp__nod__lembrar"] });
   expect(adapter.aceitaMensagens?.()).toBe(false);
 });
 
@@ -190,9 +192,11 @@ it("X1: steer aceito enquanto a narração ainda sai — \"Começando.\" não vi
     falaIntermediaria: (t) => falas.push(t),
   });
   expect(entregue).toBe(true);
-  expect(falas).toHaveLength(1);
-  expect(falas[0]).toMatch(/^Recebi: A pessoa escreveu enquanto você trabalhava: «e o prazo\?»/);
-  expect(r).toMatchObject({ desfecho: "sucesso", texto: "Terminei." });
+  expect(falas).toHaveLength(3);
+  expect(falas[0]).toBe("Começando.");
+  expect(falas[2]).toBe("Terminei.");
+  expect(falas[1]).toMatch(/^Recebi: A pessoa escreveu enquanto você trabalhava: «e o prazo\?»/);
+  expect(r).toMatchObject({ desfecho: "sucesso", texto: "" });
 });
 
 it("NOD-402: no turno dos bastidores (rotina) o codex não fala no meio — tudo vai junto na entrega", async () => {
