@@ -391,3 +391,141 @@ describe("NOD-507: renovar (o quadro novo da aba de agora)", () => {
     web.ws.close();
   });
 });
+
+describe("XUM-15: o QR aparece direto (o print não espera o stream)", () => {
+  type Print = (q: { jpeg: string; w: number; h: number } | null) => void;
+  const WHATS = { id: "t2", titulo: "WhatsApp", url: "https://web.whatsapp.com/", ativa: true, carregando: false, inseguro: false };
+  const canalWeb = (web: Record<string, unknown>[]) => ({ enviarJson: (m: object) => { web.push(m as Record<string, unknown>); }, fechar: () => {}, aoMensagem: () => {}, aoFechar: () => {}, pendente: () => 0 });
+  const esperar = async (fn: () => boolean) => { for (let i = 0; i < 200 && !fn(); i++) await new Promise((r) => setTimeout(r, 5)); };
+  const fonteFalsa = (fontes: ((t: string) => void)[]) => ({ stream: { enviar: () => {}, fechar: () => {}, aoMensagem: (fn: (t: string) => void) => { fontes.push(fn); }, aoFechar: () => {} }, relay: async () => true });
+
+  it("no Mac, o renovar pede o print antes do `assistir` novo: a imagem chega sem esperar o WebSocket da máquina, e a fonte que abre depois não tira outro", async () => {
+    const vista = vistaBase({ lugar: { tipo: "mac", nome: "seu Mac" }, controle: "precisa_de_voce", abas: [WHATS] });
+    const prints: Print[] = [];
+    const portao: PortaoDoVivo = { conferirDona: async () => {}, vistaDe: () => vista, portaDoStream: async () => null, doStream: () => {}, antesDaEntrada: async () => {}, quadroAgora: () => new Promise((r) => { prints.push(r); }) };
+    const fontes: ((t: string) => void)[] = [];
+    const aberturas: ((f: ReturnType<typeof fonteFalsa>) => void)[] = [];
+    const vivo = criarVivoNavegador({ portao, intervaloQuadroMs: 0, reabrirMs: 20, maquina: { abrir: () => new Promise((r) => { aberturas.push(r); }) } });
+    const web: Record<string, unknown>[] = [];
+    vivo.web(ESCOPO, BOT, canalWeb(web));
+    // O painel abre: o print sai junto com o `assistir` (os dois a caminho ao mesmo tempo).
+    await esperar(() => aberturas.length === 1 && prints.length === 1);
+    prints[0]!({ jpeg: "/9j/QUJD", w: 1280, h: 720 });
+    await esperar(() => web.some((m) => m.t === "quadro"));
+    aberturas[0]!(fonteFalsa(fontes));
+    await esperar(() => fontes.length === 1);
+    // O pedido de ajuda: o print vai antes; o `assistir` novo ainda não voltou e o QR já está na web.
+    vivo.renovar(ESCOPO, BOT);
+    await esperar(() => prints.length === 2 && aberturas.length === 2);
+    prints[1]!({ jpeg: "/9j/UVI=", w: 1280, h: 720 });
+    await esperar(() => web.filter((m) => m.t === "quadro").length === 2);
+    expect(web.filter((m) => m.t === "quadro").map((m) => m.jpeg)).toEqual(["/9j/QUJD", "/9j/UVI="]);
+    aberturas[1]!(fonteFalsa(fontes));
+    await esperar(() => fontes.length === 2);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(prints).toHaveLength(2);
+    vivo.fechar();
+  });
+
+  it("no Mac, o print que volta depois de a aba mudar não vale, e o pedido que chegou nesse meio tira um novo (um por vez)", async () => {
+    let vista = vistaBase({ lugar: { tipo: "mac", nome: "seu Mac" }, abas: [{ ...WHATS, id: "t1", titulo: "LinkedIn", url: "https://www.linkedin.com/feed/" }] });
+    const prints: Print[] = [];
+    const portao: PortaoDoVivo = { conferirDona: async () => {}, vistaDe: () => vista, portaDoStream: async () => null, doStream: () => {}, antesDaEntrada: async () => {}, quadroAgora: () => new Promise((r) => { prints.push(r); }) };
+    const vivo = criarVivoNavegador({ portao, intervaloQuadroMs: 0, reabrirMs: 20, maquina: { abrir: async () => fonteFalsa([]) } });
+    const web: Record<string, unknown>[] = [];
+    vivo.web(ESCOPO, BOT, canalWeb(web));
+    await esperar(() => prints.length === 1);
+    // O bot abriu o WhatsApp numa aba nova enquanto o print do LinkedIn estava a caminho.
+    vista = { ...vista, abas: [{ ...WHATS, id: "t1", titulo: "LinkedIn", url: "https://www.linkedin.com/feed/", ativa: false }, WHATS] };
+    vivo.renovar(ESCOPO, BOT);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(prints).toHaveLength(1);
+    prints[0]!({ jpeg: "/9j/TElOSw==", w: 1280, h: 720 });
+    await esperar(() => prints.length === 2);
+    prints[1]!({ jpeg: "/9j/UVI=", w: 1280, h: 720 });
+    await esperar(() => web.some((m) => m.t === "quadro"));
+    expect(web.filter((m) => m.t === "quadro").map((m) => m.jpeg)).toEqual(["/9j/UVI="]);
+    vivo.fechar();
+  });
+
+  it("no nod, quem abre o painel com o stream já aberto recebe o print da aba de agora (numa página parada o stream não manda nada)", async () => {
+    const vista = vistaBase({ abas: [WHATS] });
+    const prints: Print[] = [];
+    const portao: PortaoDoVivo = { conferirDona: async () => {}, vistaDe: () => vista, portaDoStream: async () => 9999, doStream: () => {}, antesDaEntrada: async () => {}, quadroAgora: () => new Promise((r) => { prints.push(r); }) };
+    const fontes: ((t: string) => void)[] = [];
+    let conexoes = 0;
+    const vivo = criarVivoNavegador({ portao, intervaloQuadroMs: 0, reabrirMs: 20, conectar: async () => { conexoes++; return fonteFalsa(fontes).stream; } });
+    const aba: Record<string, unknown>[] = [];
+    vivo.web(ESCOPO, BOT, canalWeb(aba));
+    await esperar(() => fontes.length === 1);
+    // O primeiro espectador: o quadro vem do stream que conectou (sem print).
+    fontes[0]!(JSON.stringify({ type: "frame", data: JPEG, metadata: { deviceWidth: 1280, deviceHeight: 720 } }));
+    expect(prints).toHaveLength(0);
+    // O painel abre ao lado (a aba do navegador já assistia): o stream é o mesmo e a página está parada.
+    const painel: Record<string, unknown>[] = [];
+    vivo.web(ESCOPO, BOT, canalWeb(painel));
+    await esperar(() => prints.length === 1);
+    prints[0]!({ jpeg: "/9j/UVI=", w: 1280, h: 720 });
+    await esperar(() => painel.some((m) => m.t === "quadro"));
+    expect(painel.filter((m) => m.t === "quadro").map((m) => m.jpeg)).toEqual(["/9j/UVI="]);
+    expect(conexoes).toBe(1);
+    vivo.fechar();
+  });
+
+  it("o print adiantado (antes do pedido, junto com a troca de aba) vira o quadro no renovar do pedido, sem tirar outro", async () => {
+    const vista = vistaBase({ lugar: { tipo: "mac", nome: "seu Mac" }, abas: [WHATS] });
+    const prints: Print[] = [];
+    const portao: PortaoDoVivo = { conferirDona: async () => {}, vistaDe: () => vista, portaDoStream: async () => null, doStream: () => {}, antesDaEntrada: async () => {}, quadroAgora: () => new Promise((r) => { prints.push(r); }) };
+    const vivo = criarVivoNavegador({ portao, intervaloQuadroMs: 0, reabrirMs: 20, maquina: { abrir: async () => fonteFalsa([]) } });
+    const web: Record<string, unknown>[] = [];
+    vivo.web(ESCOPO, BOT, canalWeb(web));
+    await esperar(() => prints.length === 1);
+    prints[0]!({ jpeg: "/9j/QUJD", w: 1280, h: 720 });
+    await esperar(() => web.some((m) => m.t === "quadro"));
+    // O bot pede ajuda: o print sai já, a troca de aba anda junto e o pedido entra na vista depois.
+    vivo.adiantar(ESCOPO, BOT);
+    expect(prints).toHaveLength(2);
+    prints[1]!({ jpeg: "/9j/UVI=", w: 1280, h: 720 });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(web.filter((m) => m.t === "quadro")).toHaveLength(1);
+    vivo.renovar(ESCOPO, BOT);
+    await esperar(() => web.filter((m) => m.t === "quadro").length === 2);
+    expect(web.filter((m) => m.t === "quadro").map((m) => m.jpeg)).toEqual(["/9j/QUJD", "/9j/UVI="]);
+    expect(prints).toHaveLength(2);
+    vivo.fechar();
+  });
+
+  it("o print adiantado de outra aba, ou vencido, não vale: o renovar tira um novo; no nod não há adiantado", async () => {
+    let agora = 1_000;
+    let vista = vistaBase({ lugar: { tipo: "mac", nome: "seu Mac" }, abas: [{ ...WHATS, id: "t1" }] });
+    const prints: Print[] = [];
+    const portao: PortaoDoVivo = { conferirDona: async () => {}, vistaDe: () => vista, portaDoStream: async () => null, doStream: () => {}, antesDaEntrada: async () => {}, quadroAgora: () => new Promise((r) => { prints.push(r); }) };
+    const vivo = criarVivoNavegador({ portao, intervaloQuadroMs: 0, reabrirMs: 20, agora: () => agora, maquina: { abrir: async () => fonteFalsa([]) } });
+    const web: Record<string, unknown>[] = [];
+    vivo.web(ESCOPO, BOT, canalWeb(web));
+    await esperar(() => prints.length === 1);
+    prints[0]!(null);
+    // Adiantado na t1; quando o pedido chega, a aba ativa é a t2.
+    vivo.adiantar(ESCOPO, BOT);
+    prints[1]!({ jpeg: "/9j/TElOSw==", w: 1280, h: 720 });
+    vista = { ...vista, abas: [{ ...WHATS, id: "t1", ativa: false }, WHATS] };
+    vivo.renovar(ESCOPO, BOT);
+    await esperar(() => prints.length === 3);
+    prints[2]!({ jpeg: "/9j/UVI=", w: 1280, h: 720 });
+    await esperar(() => web.some((m) => m.t === "quadro"));
+    expect(web.filter((m) => m.t === "quadro").map((m) => m.jpeg)).toEqual(["/9j/UVI="]);
+    // Vencido: passou de ADIANTADO_MS até o renovar.
+    vivo.adiantar(ESCOPO, BOT);
+    prints[3]!({ jpeg: "/9j/VkVMSE8=", w: 1280, h: 720 });
+    agora += 20_001;
+    vivo.renovar(ESCOPO, BOT);
+    await esperar(() => prints.length === 5);
+    vivo.fechar();
+    // No nod, adiantar não tira print.
+    const nod: Print[] = [];
+    const v2 = criarVivoNavegador({ portao: { ...portao, vistaDe: () => vistaBase({ abas: [WHATS] }), quadroAgora: () => new Promise((r) => { nod.push(r); }) } });
+    v2.adiantar(ESCOPO, BOT);
+    expect(nod).toHaveLength(0);
+    v2.fechar();
+  });
+});

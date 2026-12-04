@@ -58,7 +58,7 @@ describe("as contas de um app (ADR-196)", () => {
     expect(regiao.textContent).toContain("pessoal@exemplo.com");
     expect(regiao.textContent).toContain("Vale só para esta conta.");
     // O "Apps" da trilha volta às contas do app, não ao início.
-    fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: "Apps" }));
+    fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: "Voltar para Apps" }));
     expect(screen.getByRole("list", { name: "Contas do Gmail" }).textContent).toContain("Gmail (Pessoal)");
   });
 

@@ -31,6 +31,7 @@ import { removerComputadorPeloChat } from "../../../src/use-cases/remover-comput
 import { ajustarNavegador } from "../../../src/use-cases/ajustar-navegador.ts";
 import { gerirAcessos } from "../../../src/use-cases/gerir-acessos.ts";
 import { gerirMaquinas } from "../../../src/use-cases/gerir-maquinas.ts";
+import { gerirWorkspace } from "../../../src/use-cases/gerir-workspace.ts";
 import { naoLidosNoChat } from "../../../src/use-cases/nao-lidos-no-chat.ts";
 import { decisoesNoChat } from "../../../src/use-cases/decisoes-no-chat.ts";
 import { buscarConversas, lerConversa } from "../../../src/use-cases/buscar-conversas.ts";
@@ -135,6 +136,7 @@ export function depsFalsos(opcoes: OpcoesDepsFalsos = {}): { deps: Deps; banco: 
     ajustarNavegador,
     gerirAcessos,
     gerirMaquinas,
+    gerirWorkspace,
     buscarConversas,
     lerConversa,
     abrirConta,
