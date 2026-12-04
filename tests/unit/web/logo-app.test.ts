@@ -32,6 +32,15 @@ describe("logo do app (revisto em 2026-09-29)", () => {
   });
 });
 
+// Paper é nativo: a marca não depende de Composio, inclusive nos acessos da conta adicional.
+it("Paper tem marca oficial no app e nas contas, sem confundir Paperform", () => {
+  for (const slug of ["paper", "paper--trabalho", "paper--pessoal"]) {
+    expect(fonteDoLogo({ marketplace: [] }, slug)).toBe("/logos/paper.png");
+    expect(logoApp({ marketplace: [] }, slug, "Paper")).toContain('src="/logos/paper.png"');
+  }
+  expect(fonteDoLogo({ marketplace: [] }, "paperform")).toBeNull();
+  expect(existsSync(new URL("../../../web/public/logos/paper.png", import.meta.url))).toBe(true);
+});
 
 describe("XUM-30: marca das contas adicionais", () => {
   const ctx = { sessao, marketplace: [app("slack", "https://example.org/slack.svg"), app("notion", "https://example.org/notion.svg")] };

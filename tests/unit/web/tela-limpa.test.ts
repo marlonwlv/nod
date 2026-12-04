@@ -1,3 +1,4 @@
+import { iaEmUso, inteligenciaDoBot, escolhaEfetiva } from "../../../web/telas/inteligencia.ts";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Agente } from "../../../src/contracts/agente.ts";
@@ -45,7 +46,7 @@ function cenario(bot: Partial<Agente> = {}, extra: Partial<Estado> = {}): Estado
     mensagens: [], turnosPendentes: [], turnosEmCurso: [], turnosCancelados: [], propostas: [], fios: [],
   };
   const e = reduzir(estadoInicial, { tipo: "hidratar-conversa", conversa, agora: AGORA });
-  return {
+  const resultado: Estado = {
     ...e,
     agora: AGORA,
     sessao: { pessoaId: "p", tenantId: "t" } as never,
@@ -56,6 +57,15 @@ function cenario(bot: Partial<Agente> = {}, extra: Partial<Estado> = {}): Estado
     contasIa: { disponivel: true, modo: "perguntar", contas: [conta("marlonwlv (20x)"), conta("gfk", { ia: "codex-cli", apelido: "Assinaturas GFK", posicao: 1 })] },
     ...extra,
   };
+  // Fixture do contrato: a prévia vem do servidor; estes testes cobrem o menu, não o roteador.
+  const a = resultado.frota!.agentes[0]!;
+  const c = { ias: resultado.ias?.ias ?? [], ui: resultado.iasMac ?? UI_IAS_INICIAL, agora: AGORA };
+  const uso = iaEmUso(inteligenciaDoBot(a), c);
+  if (resultado.ias) resultado.ias = { ...resultado.ias, previas: { [a.id]: {
+    configuracao: JSON.stringify([a.harness, a.modelo, a.inteligencia, a.maquinaId]),
+    escolha: uso ? { harness: uso.id, ...escolhaEfetiva(uso, inteligenciaDoBot(a).escolhas), raciocinio: escolhaEfetiva(uso, inteligenciaDoBot(a).escolhas).raciocinio ?? undefined } : null,
+  } } };
+  return resultado;
 }
 const ctx = (e: Estado): ContextoInteligencia => ({ ias: e.ias?.ias ?? [], ui: UI_IAS_INICIAL, agora: e.agora });
 const vivo = (estado: TurnoVivo["estado"] = "rodando"): Record<string, TurnoVivo> => ({ t1: { turnoId: "t1", conversaId: C, estado, executor: null, machineId: null, desde: AGORA } });
@@ -457,7 +467,7 @@ describe("T6: o seletor de IA no campo", () => {
     const depois = reduzir(comGestao, { tipo: "agente-gravado", agente: devolvido });
     expect(depois.frota!.agentes[0]).toMatchObject({ conversaId: C, harness: "codex-cli", inteligencia: { modo: "fixa", fixa: "codex-cli" } });
     expect(depois.gestao!.agentes[0]).toMatchObject({ harness: "codex-cli" });
-    expect(dadosDoSeletor(depois, "a")).toMatchObject({ auto: false, ia: "codex-cli" });
+    expect(dadosDoSeletor(depois, "a")).toMatchObject({ auto: false, ia: null });
   });
 
   it("a conta em uso: a primeira da fila fora do limite e logada; sem fila, a primeira da IA só se livre (E4, NOD-390)", () => {
@@ -582,5 +592,29 @@ describe("NOD-503: o Fable no seletor do campo", () => {
     expect(pedidoDoSeletor(e.frota!.agentes[0]!, { tipo: "modelo", ia: "claude-cli", modelo: "fable" }, ctx(e))).toBeNull();
     // Os outros modelos do Claude seguem escolhíveis.
     expect(renderMenuIa(dadosDoSeletor(e, "a")!)).not.toMatch(/data-modelo="sonnet"[^>]*aria-disabled/);
+  });
+});
+
+describe("XUM-28: o composer usa a resolução do servidor", () => {
+  it("a ordem geral Claude/ChatGPT não substitui ChatGPT resolvido pelas contas", () => {
+    const e = cenario();
+    e.ias!.previas!.a!.escolha = { harness: "codex-cli", modelo: "gpt-5.6-sol", raciocinio: "high" };
+    const d = dadosDoSeletor(e, "a")!;
+    expect(d).toMatchObject({ ia: "codex-cli", modelo: "GPT-5.6 Sol", raciocinio: "high" });
+    expect(mioloDoSeletor(d).titulo).toContain("ChatGPT");
+    expect(mioloDoSeletor(d).html).not.toContain("Opus");
+    expect(pedidoDoSeletor(e.frota!.agentes[0]!, { tipo: "raciocinio", raciocinio: "max" }, ctx(e), d.ia)).toEqual({ escolhas: { "codex-cli": { raciocinio: "max" } } });
+  });
+  it("prévia ausente, indisponível ou de configuração anterior não inventa provedor", () => {
+    for (const caso of ["ausente", "indisponivel", "antiga"]) {
+      const e = cenario();
+      if (caso === "ausente") delete e.ias!.previas;
+      if (caso === "indisponivel") e.ias!.previas!.a!.escolha = null;
+      if (caso === "antiga") e.ias!.previas!.a!.configuracao = "anterior";
+      const d = dadosDoSeletor(e, "a")!;
+      expect(d.ia).toBeNull();
+      expect(rotuloDoSeletor(d)).toBe("Automático");
+      expect(mioloDoSeletor(d).titulo).toContain("ainda não resolvida");
+    }
   });
 });

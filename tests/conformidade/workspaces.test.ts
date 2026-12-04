@@ -37,7 +37,7 @@ describeIntegracao("gate: workspaces (0191)", () => {
         expect(r?.tem, `${tabela} ${priv}`).toBe(false);
       }
     }
-     
+
     const [d] = await db`select has_table_privilege('nod_app', 'conta_pessoas', 'DELETE') as tem`;
     expect(d?.tem).toBe(false);
   });

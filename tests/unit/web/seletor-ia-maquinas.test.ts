@@ -52,9 +52,21 @@ function cenario(ui: UiIas, inv: Partial<Record<IaMac, Inventario>> = {}): Estad
   };
 }
 
+/** XUM-28: o chip usa a decisão real do servidor, não volta a inferir o roteamento na web. */
+function comPrevia(e: Estado, harness: IaMac, modelo: string): Estado {
+  const a = e.frota!.agentes[0]!;
+  return {
+    ...e,
+    ias: {
+      ...e.ias!,
+      previas: { [a.id]: { configuracao: JSON.stringify([a.harness, a.modelo, a.inteligencia, a.maquinaId]), escolha: { harness, modelo } } },
+    },
+  };
+}
+
 describe("NOD-424: a IA serve se estiver pronta numa máquina da pessoa, não só no Mac da tela", () => {
   it("o menu do campo: o grupo do Claude serve e os modelos podem ser escolhidos", () => {
-    const d = dadosDoSeletor(cenario(noMacSemClaude()), "a")!;
+    const d = dadosDoSeletor(comPrevia(cenario(noMacSemClaude()), "claude-cli", "opus"), "a")!;
     expect(d.grupos.find((g) => g.ia === "claude-cli")?.serve).toBe(true);
     const html = renderMenuIa(d);
     expect(html).not.toContain("não conectado");
@@ -62,14 +74,14 @@ describe("NOD-424: a IA serve se estiver pronta numa máquina da pessoa, não s�
   });
 
   it("o chip mostra a IA que o Automático usa de fato (Claude, primeira da ordem pronta na máquina)", () => {
-    const d = dadosDoSeletor(cenario(noMacSemClaude()), "a")!;
+    const d = dadosDoSeletor(comPrevia(cenario(noMacSemClaude()), "claude-cli", "opus"), "a")!;
     expect(d.ia).toBe("claude-cli");
   });
 
   it("o menu não se contradiz: a IA do 'segue no …' nunca aparece como 'não conectado'", () => {
     // O Claude em uso; se acabar, segue no ChatGPT, que só está pronto na máquina (o Mac não tem o Codex).
     const ui: UiIas = { ...UI_IAS_INICIAL, noApp: true, estados: { "claude-cli": mac("claude-cli", "pronta"), "codex-cli": mac("codex-cli", "nao_instalada") } };
-    const d = dadosDoSeletor(cenario(ui), "a")!;
+    const d = dadosDoSeletor(comPrevia(cenario(ui), "claude-cli", "opus"), "a")!;
     const html = renderMenuIa(d);
     expect(html).toContain("segue no");
     for (const g of d.grupos) if (html.includes(`segue no <span class="ia-sel-forte">${g.ia === "claude-cli" ? "Claude" : "ChatGPT"}`)) expect(g.serve).toBe(true);
@@ -138,7 +150,7 @@ describe("NOD-424: a IA serve se estiver pronta numa máquina da pessoa, não s�
       expect(renderMenuIa(dadosDoSeletor(e2, "a")!)).not.toContain("segue no <span class=\"ia-sel-forte\">ChatGPT");
     }
     // Viva, motor e com a IA pronta: segue no ChatGPT, e o grupo dele serve.
-    const ok: Estado = { ...cenario(ui), frota: e.frota, contasIa: { ...base.contasIa!, contas }, maquinas: { padraoId: null, maquinas: [{ id: "m-mac", conectada: true, ias: { "claude-cli": "pronto" } }, { id: "m-off", conectada: true, ias: { "codex-cli": "pronto" } }] } as never };
+    const ok: Estado = comPrevia({ ...cenario(ui), frota: e.frota, contasIa: { ...base.contasIa!, contas }, maquinas: { padraoId: null, maquinas: [{ id: "m-mac", conectada: true, ias: { "claude-cli": "pronto" } }, { id: "m-off", conectada: true, ias: { "codex-cli": "pronto" } }] } as never }, "claude-cli", "opus");
     const htmlOk = renderMenuIa(dadosDoSeletor(ok, "a")!);
     expect(htmlOk).toContain("segue no <span class=\"ia-sel-forte\">ChatGPT");
     expect(htmlOk).not.toContain("não conectado");
@@ -166,7 +178,7 @@ describe("NOD-424: a IA serve se estiver pronta numa máquina da pessoa, não s�
 
   it("revisão: com a IA fixa, o 'segue no …' também só aponta para conta de IA conectada", () => {
     const e = cenario(noMacSemClaude());
-    const fixo: Estado = { ...e, frota: { agentes: [{ ...e.frota!.agentes[0]!, harness: "claude-cli", modelo: "opus" }] } as never, contasIa: { ...e.contasIa!, contas: [...e.contasIa!.contas, conta("cl2", { apelido: "Conta 2", posicao: 3 })] } };
+    const fixo: Estado = comPrevia({ ...e, frota: { agentes: [{ ...e.frota!.agentes[0]!, harness: "claude-cli", modelo: "opus" }] } as never, contasIa: { ...e.contasIa!, contas: [...e.contasIa!.contas, conta("cl2", { apelido: "Conta 2", posicao: 3 })] } }, "claude-cli", "opus");
     const d = dadosDoSeletor(fixo, "a")!;
     expect(d.ia).toBe("claude-cli");
     const html = renderMenuIa(d);

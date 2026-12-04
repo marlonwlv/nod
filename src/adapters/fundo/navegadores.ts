@@ -919,6 +919,16 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     return { opcoes: ordenarOpcoes([...doMac, ...doNod]).slice(0, OPCOES_MAX), podeTrazerDoChrome: macLigado !== null };
   }
 
+  function dispensarVista(est: Estado): void {
+    est.assumidoEm = null;
+    est.entradaPessoaEm = null;
+    est.turnoEsperando = null;
+    est.loginHost = null;
+    est.loginEmCurso = null;
+    limparCaptura(est);
+    mudar(est, { controle: "bot", pedido: null, devolveEm: null, atividadeEm: agora() });
+  }
+
   /** O pedido aberto com esta decisão (e ainda aberto no banco), de um dos tipos, ou o erro de estado para a rota. */
   async function pedidoAberto<T extends PedidoDaVistaNavegador["tipo"]>(escopo: Escopo, est: Estado, decisaoId: string, tipos: readonly T[]): Promise<Extract<PedidoDaVistaNavegador, { tipo: T }>> {
     const p = est.vista.pedido;
@@ -927,12 +937,14 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const decisao = await d.repos.decisoes.buscar(decisaoId);
       return decisao !== null && (decisao.estado === "pendente" || decisao.estado === "reaberta");
     });
-    if (!aberta) { mudar(est, { pedido: null, controle: est.vista.controle === "precisa_de_voce" || est.vista.controle === "pessoa" ? "bot" : est.vista.controle }); throw new ErroDeDominio("estado_invalido", { cause: "sem_pedido" }); }
+    if (!aberta) { if (est.vista.pedido?.decisaoId === decisaoId) dispensarVista(est); throw new ErroDeDominio("estado_invalido", { cause: "sem_pedido" }); }
+    if (est.vista.pedido?.decisaoId !== decisaoId) throw new ErroDeDominio("estado_invalido", { cause: "sem_pedido" });
     return p as Extract<PedidoDaVistaNavegador, { tipo: T }>;
   }
 
   /** O pedido fecha com a frase e o bot retoma; a vista volta ao bot. */
   async function fecharPedido(est: Estado, decisaoId: string, texto: string): Promise<void> {
+    await pedidoAberto(est.escopo, est, decisaoId, ["login", "ajuda"]);
     mudar(est, { controle: "bot", pedido: null, atividadeEm: agora() });
     est.loginHost = null;
     await (o.retomarPedido ?? retomarDoPedido)(est.escopo, decisaoId, texto);
@@ -1646,10 +1658,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         est.entradaPessoaEm = null;
         est.turnoEsperando = null;
         limparCaptura(est);
-        // O pedido só se dispensa com o turno que pediu já acabado (seguir-conversando.ts): a vista vai a "terminou".
+        // Preserva o encerramento da vista utilizado pela dispensa ao seguir conversando.
         const terminou = est.vivo && est.vista.estado === "ao_vivo" && !est.gravacao;
         if (terminou) est.turnoId = null;
         mudar(est, { controle: "bot", pedido: null, devolveEm: null, atividadeEm: agora(), ...(terminou ? { estado: "terminou" as const, passo: est.ultimoPasso } : {}) });
+        est.loginEmCurso = null;
+        est.loginHost = null;
       }
     },
     /**
@@ -1754,6 +1768,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           });
           if (aberta) { mudar(est, { controle: "precisa_de_voce", atividadeEm: agora() }); return est.vista; }
         }
+        if (pedido && pedido.tipo !== "aprovacao") await pedidoAberto(escopo, est, pedido.decisaoId, ["login", "ajuda", "combinar"]);
         const esperando = soltarDaPessoa(est);
         if (pedido && pedido.tipo !== "aprovacao") await (o.retomarPedido ?? retomarDoPedido)(escopo, pedido.decisaoId, RETOMADA[op]);
         else if (!pedido && esperando) await retomarDevolvido(escopo, esperando, false);
@@ -1895,11 +1910,14 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         return { vista: est.vista, aviso: null };
       }
       const { motor, url } = await motorAberto(est);
+      const conferir = async () => { await pedidoAberto(escopo, est, decisaoId, ["login"]); };
+      await conferir();
       const host = hostDe(url);
       if (!est.loginHost || !host || !itemCasaComHost(host, est.loginHost)) { erroNoLogin(est, decisaoId, "site_mudou"); throw new ErroDeDominio("estado_invalido", { cause: "site_mudou" }); }
       const s = sessao(agenteId);
       if (escolha !== "chrome" && escolha.fonte === "nod") {
         const item = await o.dentro(escopo, (d) => d.repos.cofreLogins.paraPreencher(escolha.ref));
+        await conferir();
         const noCartao = (x: OpcaoLogin) => x.fonte === "nod" && x.ref === escolha.ref;
         if (!item && pedido.opcoes.some(noCartao)) {
           // QA-203: o login saiu do cofre (apagado na tela Cofre, noutra aba) depois que o cartão montou as opções. O cartão
@@ -1910,7 +1928,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         if (!item || !itemCasaComHost(item.site, host)) throw new ErroDeDominio("nao_encontrado", { cause: "login" });
         let r: { usuario: boolean; senha: boolean };
         try {
-          r = await preencherLogin(motor, s, { usuario: item.usuario, senha: o.decifrar(item.senhaCifrada) });
+          r = await preencherLogin(motor, s, { usuario: item.usuario, senha: o.decifrar(item.senhaCifrada) }, conferir);
         } catch (e) {
           if (!ehFalhaNavegador(e)) throw e;
           erroNoLogin(est, decisaoId, e.motivo);
@@ -1925,15 +1943,17 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       // O navegador roda neste mesmo Mac: o segredo e os cookies não saem dele.
       const noMac = est.vista.lugar.tipo === "mac" && o.maquinaDoLugar?.(est.vista.lugar, escopo) === macId;
       mudar(est, { pedido: { ...pedido, etapa: "confirme_no_mac", erro: null } });
-      est.loginEmCurso = (async () => {
+      const tentativa = (async () => {
         try {
           if (escolha === "chrome") {
             let n = 0;
             if (noMac) n = Number(await mac.cookies(escopo, agenteId, host, true));
             else {
               const cookies = await mac.cookies(escopo, agenteId, host, false);
+              await conferir();
               if (typeof cookies !== "number" && cookies.length) {
                 await motor.definirCookies(s, cookies);
+                await conferir();
                 await motor.historico(s, "recarregar");
                 n = cookies.length;
               }
@@ -1946,17 +1966,17 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           const fonte = escolha.fonte === "1password" ? "1password" : "bitwarden";
           const r = noMac
             ? await mac.preencher(escopo, agenteId, fonte, escolha.ref, host)
-            : await preencherLogin(motor, s, await mac.ler(escopo, agenteId, fonte, escolha.ref, host));
+            : await preencherLogin(motor, s, await mac.ler(escopo, agenteId, fonte, escolha.ref, host), conferir);
           await depoisDePreencher(est, decisaoId, url, r);
         } catch (e) {
           // A máquina ligada diz o que fazer com o Chrome (instalar a extensão, fechar o Chrome): a frase vai ao cartão.
           const daMaquina = escolha === "chrome" && ehFalhaNavegador(e) && e.motivo === "indisponivel" && mac.maquina(escopo) ? fraseDaMaquina(e.detalhe) : undefined;
           erroNoLogin(est, decisaoId, ehFalhaNavegador(e) ? e.motivo : "acao_falhou", daMaquina);
           if (!ehFalhaNavegador(e)) log("aviso", "navegador_login_falhou", { agente_id: agenteId, erro: e instanceof Error ? e.name : "desconhecido" });
-        } finally {
-          est.loginEmCurso = null;
         }
       })();
+      est.loginEmCurso = tentativa;
+      void tentativa.finally(() => { if (est.loginEmCurso === tentativa) est.loginEmCurso = null; });
       return { vista: est.vista, aviso: textos(escopo).confirmeNoAparelho };
     },
     /**
@@ -2072,7 +2092,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const est = estados.get(agenteId);
       if (!est || est.escopo.pessoaId !== escopo.pessoaId || est.escopo.tenantId !== escopo.tenantId || !est.vivo) return;
       if (m.abas) aplicarAbas(est, m.abas);
-      if (m.viewport && (m.viewport.w !== est.vista.viewport.w || m.viewport.h !== est.vista.viewport.h)) mudar(est, { viewport: m.viewport });
+      // medido em 2026-12-02 (agent-browser 0.43.0): status continua em 1280×720 após set viewport.
+      // O tamanho confirmado pelo motor é a autoridade até o próximo boot, que limpa aplicado.
+      const viewport = est.tamanho.aplicado ?? m.viewport;
+      if (viewport && (viewport.w !== est.vista.viewport.w || viewport.h !== est.vista.viewport.h)) mudar(est, { viewport });
     },
     /**
      * Antes de repassar uma entrada da pessoa ao Chrome (T): gravando, o clique vira "Clicou em …" (o elemento no ponto,

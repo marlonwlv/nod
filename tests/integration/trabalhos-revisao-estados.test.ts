@@ -138,7 +138,8 @@ describeIntegracao("revisão #188 — estados do trabalho", () => {
       await sincronizarTrabalho(m.deps, c.id);
       expect(await m.estado(c.id)).toBe("precisa_de_voce");
       await dispensarDecisao(m.deps, { decisaoId: dc.id });
-      expect(await m.estado(c.id)).toBe("terminado");
+      // XUM-43: fechar a pergunta acorda o bot para ele seguir sem a resposta; a task volta a rodar.
+      expect(await m.estado(c.id)).toBe("rodando");
 
       // Aprovação decidida com o turno já acabado: a retomada nasce e a task volta a rodar.
       const e = await m.task("E");

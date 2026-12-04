@@ -38,7 +38,7 @@ export type LeituraDasContas = {
   contas: ContaGuardadaNoServidor[];
   vinculos: VinculoDaConta[];
   escolhidas: Partial<Record<IaComConta, string>>;
-  chaves: readonly { id: string; nome: string; revogadaEm: number | null; ultimoUsoEm: number | null }[];
+  chaves: readonly { id: string; nome: string; revogadaEm: number | null; ultimoUsoEm: number | null; papel?: "motor" | "computador" }[];
 };
 
 export async function lerContas(deps: Pick<Deps, "repos">): Promise<LeituraDasContas> {

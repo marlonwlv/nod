@@ -122,6 +122,17 @@ describe("navegador ao vivo pelo WebSocket", () => {
     await ate(() => ab.abertas() === 0);
   });
 
+  it("o clique usa o viewport aplicado, não o screen fixo dos metadados do screencast", async () => {
+    const { ab, host, mudar } = await montar();
+    const web = await abrirWeb(host);
+    await ate(() => ab.abertas() === 1);
+    mudar({ controle: "pessoa", viewport: { w: 800, h: 1000 } });
+    ab.mandar({ type: "frame", data: JPEG, metadata: { deviceWidth: 1280, deviceHeight: 720 } });
+    await ate(() => quadros(web).length === 1);
+    expect(quadros(web)[0]).toMatchObject({ w: 800, h: 1000 });
+    web.ws.close();
+  });
+
   it("teto de taxa por espectador e nada de quadro com segredo na página", async () => {
     const { ab, host, mudar } = await montar({ intervaloQuadroMs: 60_000 });
     const web = await abrirWeb(host);
@@ -267,7 +278,7 @@ describe("a vista de um bot que roda na máquina da pessoa (lugar mac/maquina)",
     const ate = async (fn: () => boolean) => { for (let i = 0; i < 200 && !fn(); i++) await new Promise((r) => setTimeout(r, 5)); };
     await ate(() => doStream.length === 1);
     doStream[0]!(JSON.stringify({ type: "frame", data: JPEG, metadata: { deviceWidth: 800, deviceHeight: 600 } }));
-    expect(web.at(-1)).toMatchObject({ t: "quadro", jpeg: JPEG, w: 800, h: 600 });
+    expect(web.at(-1)).toMatchObject({ t: "quadro", jpeg: JPEG, w: 1280, h: 720 });
     ouvintes[0]!({ texto: JSON.stringify({ t: "mouse", evento: "mousePressed", x: 5, y: 5, botao: "left", cliques: 1 }) });
     ouvintes[0]!({ texto: JSON.stringify({ t: "tecla", evento: "char", texto: "oi" }) });
     await ate(() => relays.length === 1);

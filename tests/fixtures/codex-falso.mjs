@@ -241,7 +241,7 @@ async function appServer() {
     notificar("item/completed", { threadId, turnId, item: { type: "mcpToolCall", id, server: "nod", tool, status: resultado === "erro-ferramenta" ? "failed" : "completed", arguments: {} } });
   };
   const concluir = (threadId, turnId, status) => {
-    notificar("thread/tokenUsage/updated", { threadId, turnId, tokenUsage: { total: { inputTokens: 100 * proximoTurno, cachedInputTokens: 80, outputTokens: 10 * proximoTurno, totalTokens: 0 } } });
+    notificar("thread/tokenUsage/updated", { threadId, turnId, tokenUsage: { last: { inputTokens: 100, cachedInputTokens: 80, outputTokens: 10 }, modelContextWindow: 400000, total: { inputTokens: 100 * proximoTurno, cachedInputTokens: 80, outputTokens: 10 * proximoTurno, totalTokens: 0 } } });
     notificar("turn/completed", { threadId, turn: { id: turnId, status, items: [] } });
     if (ativo?.id === turnId) ativo = null;
   };

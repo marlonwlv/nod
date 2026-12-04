@@ -14,6 +14,8 @@ export type TurnoComRaioX = {
   criadoEm: number;
   composicao: ComposicaoRaioX | null;
   execucao: ExecucaoRaioX | null;
+  modelo?: string | null;
+  harness?: string | null;
 };
 
 interface Linha {
@@ -24,6 +26,8 @@ interface Linha {
   criado_em: Date;
   composicao: ComposicaoRaioX | null;
   execucao: ExecucaoRaioX | null;
+  modelo?: string | null;
+  harness?: string | null;
 }
 
 function paraTurno(l: Linha): TurnoComRaioX {
@@ -35,6 +39,8 @@ function paraTurno(l: Linha): TurnoComRaioX {
     criadoEm: ms(l.criado_em),
     composicao: l.composicao,
     execucao: l.execucao,
+    modelo: l.modelo,
+    harness: l.harness,
   };
 }
 
@@ -67,7 +73,7 @@ export function raioXRepo(conn: Conn, escopo: Escopo) {
 
     async doTurno(turnoId: string): Promise<TurnoComRaioX | null> {
       const [l] = await conn<Linha[]>`
-        select t.id, t.agente_id, t.estado, t.custo_usd, t.criado_em, r.composicao, r.execucao
+        select t.id, t.agente_id, t.estado, t.custo_usd, t.criado_em, r.composicao, r.execucao, coalesce(r.composicao->>'modelo', t.modelo) as modelo, coalesce(r.composicao->>'harness', t.harness) as harness
         from turnos t
         left join turno_raio_x r on r.tenant_id = t.tenant_id and r.turno_id = t.id
         where t.tenant_id = ${escopo.tenantId} and t.id = ${turnoId}`;
@@ -105,7 +111,7 @@ export function raioXRepo(conn: Conn, escopo: Escopo) {
     /** Os turnos mais recentes da conversa, sem a composição (a faixa dev só precisa da execução). */
     async daConversa(conversaId: string, limite: number): Promise<TurnoComRaioX[]> {
       const linhas = await conn<Linha[]>`
-        select t.id, t.agente_id, t.estado, t.custo_usd, t.criado_em, null as composicao, r.execucao
+        select t.id, t.agente_id, t.estado, t.custo_usd, t.criado_em, null as composicao, r.execucao, coalesce(r.composicao->>'modelo', t.modelo) as modelo, coalesce(r.composicao->>'harness', t.harness) as harness
         from turnos t
         left join turno_raio_x r on r.tenant_id = t.tenant_id and r.turno_id = t.id
         where t.tenant_id = ${escopo.tenantId} and t.conversa_id = ${conversaId}

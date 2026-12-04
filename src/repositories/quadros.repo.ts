@@ -933,6 +933,19 @@ export function quadrosRepo(conn: Conn, escopo: Escopo) {
         where ${dona()} and tarefa_id = any(${conn.array([...tarefaIds])}::uuid[]) and mensagem_id = any(${conn.array([...mensagemIds])}::uuid[])`;
       return ls.map((l) => ({ tarefaId: l.tarefa_id, mensagemId: l.mensagem_id }));
     },
+    /**
+     * 2026-12-03 (quadro aceita pedido feito na tarefa): as tarefas deste quadro que o bot `agenteId` criou desde `desde`
+     * (epoch ms: a fala da pessoa que abriu o turno). É o card que ele acabou de criar a pedido dela, ainda sem a resposta
+     * dele na conversa: o contexto da conversa não o cita, e o passo seguinte nele ("cria e já põe em Implementando") vale
+     * pela fala que pediu.
+     */
+    async criadasPeloBotDesde(quadroId: string, agenteId: string, desde: number): Promise<string[]> {
+      const ls = await conn<{ tarefa_id: string }[]>`
+        select distinct tarefa_id from quadro_tarefa_historico
+        where ${dona()} and quadro_id = ${quadroId} and campo = 'criada' and autor = 'agente' and autor_agente_id = ${agenteId}::uuid
+          and criado_em >= ${new Date(desde)}`;
+      return ls.map((l) => l.tarefa_id);
+    },
     /** O histórico da tarefa, mais antigo primeiro (até 200 linhas, as mais recentes). */
     /** `quadroId` = o quadro em que a mudança foi registrada (no mover, o destino; a origem vai em `de` da linha `quadro`). */
     /** `pedidoPor`: quem pediu o lote da mudança (quem participa do quadro, NOD-443); null = a dona ou sem lote. */

@@ -41,6 +41,8 @@ it("com app-server, o chat abre uma thread que fica (ADR-103), nega a aprovaçã
   const r = await instance.adapter(planoHarness({ texto: "olá", esforco: "max" })).rodarTurno({ sinal: async () => {}, delta: (d) => deltas.push(d), evento: () => {} });
   expect(r).toMatchObject({ desfecho: "sucesso", texto: "Entendi: olá.", sessaoCli: "thr_falso", custoUsd: null });
   expect(deltas.join("")).toBe("Entendi: olá.");
+  expect(r.execucao).toMatchObject({ modelo: "gpt-5.6-sol", janela: 400000, custoSessaoUsd: null,
+    chamadas: [{ contexto: 100, entrada: 20, cacheLido: 80, saida: 10 }] });
   const reg = await registro();
   expect(reg.args).toContain("app-server");
   expect(reg.args).toContain('sandbox_mode="read-only"');

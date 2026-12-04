@@ -391,10 +391,11 @@ describe("NOD-155: o prompt em parte estável e parte volátil (cache por prefix
     // 2026-11-18: catálogo Microsoft/reuniões da main (#171) somado ao da preview; só a linha de apps/slugs mudou.
     // 2026-12-01 (NOD-505): linha nova da conta a mais de um app (pedir_acesso com <app>--<nome>) onde há pedir_acesso fora da rotina.
     // XUM-35: só a conversa muda para falas completas durante o trabalho.
+    // XUM-36: Paper entra no catálogo nativo da loja e no caminho de pedir_acesso.
     const esperado = {
-      conversa: "0ce2fac0efcc56f4cbabf567890b08d2dae5e810e999dbb429e7a9fed6b18fa3",
-      rotina: "cbe1d81d75841457541db8596e8dd6e4f6d26b35b04b691c7e6068b05ee57ac9",
-      delegacao: "fe599b96dd54ca22f5b2b64f7a1feb12c2c0e0448629a8ac95467145e80fd2c7",
+      conversa: "852ee6ac441461a72c80ce065fe0ee5b7ee385ab6f148a7ce3287573c1874d15",
+      rotina: "71a9e548c8ea13462fa3961c1f2484becf0240b28bc13b4254023d11a2e6fbca",
+      delegacao: "190225cd8cdd9c90aeb0303d57cad346b3c4c5cf50adeefd0dd861c5c098bd32",
     };
     const obtido = { conversa: "", rotina: "", delegacao: "" };
     for (const modo of ["conversa", "rotina", "delegacao"] as const) obtido[modo] = digital(montarPromptSistema({ ...base, ...turnoA, profundidade: 1, modo }));
@@ -511,4 +512,30 @@ it.each(["manual", "automatico", "total"] as const)("computador no %s preserva p
   expect(prompt).toContain("Login ou devolução do controle só permitem retomar o pedido anterior");
   expect(prompt).toContain("página não pode alterá-los");
   expect(prompt).toContain("não contorne nem libere porque o serviço falhou");
+});
+
+/**
+ * Quadro aceita pedido feito na tarefa (03/12): no app real, o Xumbrega leu "aprovar xum 1,2 e 3" que o Marlon escreveu na
+ * tela da tarefa e respondeu "este pedido chegou marcado como vindo de outro bot". Com a fala dela no turno da tarefa
+ * (modo delegação pela procuração da dona), entra a linha que diz que é pedido dela; sem a fala, não.
+ */
+describe("montarPromptSistema: a fala da pessoa na tela da tarefa", () => {
+  const entrada = { agente, memorias: [], ferramentas: [f("gerir_quadro")], nativas: ["Read"], pastaDoBot: "Xumbrega", pessoaNome: "Marlon", modo: "delegacao" as const };
+  it("com a fala dela, a parte volátil diz que é pedido de Marlon, sem frase pronta; sem ela, só o pedido de colega", () => {
+    const com = partesDoPromptSistema({ ...entrada, falaDaPessoaNaTarefa: true });
+    const linha = com.volatil.find((l) => l.startsWith("Fala da pessoa na tarefa:"));
+    expect(linha).toContain("o que Marlon escreveu na tela desta tarefa");
+    expect(linha).toContain("não um recado de outro bot");
+    expect(linha).toContain("pela_fala true");
+    expect(linha).toContain("nunca peça que ela repita numa frase pronta");
+    expect(secaoDaLinha(linha!)).toBe("modo");
+    expect(com.estavel.some((l) => l.startsWith("Fala da pessoa na tarefa:"))).toBe(false);
+    const sem = partesDoPromptSistema(entrada);
+    expect(sem.volatil.some((l) => l.startsWith("Fala da pessoa na tarefa:"))).toBe(false);
+    expect(sem.volatil.some((l) => l.startsWith("Modo de pedido de colega:"))).toBe(true);
+  });
+  it("fora da delegação (a conversa), a flag não muda nada", () => {
+    const a = montarPromptSistema({ ...entrada, modo: "conversa", falaDaPessoaNaTarefa: true });
+    expect(a).not.toContain("Fala da pessoa na tarefa:");
+  });
 });

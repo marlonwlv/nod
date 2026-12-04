@@ -16,7 +16,7 @@ import { TIPOS_RESPONDIVEIS } from "./responder-decisao.ts";
 import type { CasoDeUso, Deps } from "./tipos.ts";
 
 /** O que "Sua vez" e "reabrir" precisam de Deps: a rota (e o teste) montam só isto. */
-export type DepsSuaVez = Pick<Deps, "repos" | "escopo" | "agora" | "tx">;
+export type DepsSuaVez = Pick<Deps, "repos" | "escopo" | "agora" | "tx" | "aposCommit">;
 
 /**
  * Tipos cuja decisão nasce com o MESMO id de uma proposta (confirmar-proposta.ts, criar-rotina.ts,

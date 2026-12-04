@@ -98,12 +98,12 @@ describe("item 6: o pedido de ajuda", () => {
     expect(r?.html).toContain('data-act="dispensar" data-id="h">Agora não</button>');
   });
 
-  it("depois de Parar, 'Entrou no {site}'; depois de 'Agora não', 'Você não entrou no {site}'; outra fala, null", () => {
+  it("depois de Parar, 'Entrou no {site}'; depois de 'Agora não' ou do ×, 'Pedido fechado por você' (XUM-43); outra fala, null", () => {
     const m = falaDeAjuda("Entrar no portal de vendas");
     const respondida: Mensagem = { tenantId: "t", id: "m2", conversaId: "c", turnoId: "t1", autoria: daPessoa, kind: "texto", texto: "Concluí o passo no computador e devolvi o controle. Observe a tela e continue.", payload: { kind: "resposta_a_pedido", decisaoId: "h", agenteId: "a", perguntaEm: AGORA - 60_000, retomada: true }, confianca: "confiavel", parcial: false, criadoEm: AGORA };
     expect(cartaoDoPedidoDeAjuda(m, cenario([], [m, respondida]))).toEqual({ html: '<div class="msg-sistema cc-linha">Entrou no portal de vendas</div>', linha: true });
     const deixada = cenario([], [m], [{ id: "h", agenteId: "a", estado: "deixada_pra_la", rodada: 1, decisoes: ["h"], mensagens: ["m1"] }]);
-    expect(cartaoDoPedidoDeAjuda(m, deixada)?.html).toContain("Você não entrou no portal de vendas");
+    expect(cartaoDoPedidoDeAjuda(m, deixada)?.html).toContain("Pedido fechado por você");
     expect(cartaoDoPedidoDeAjuda({ ...m, texto: "outra pergunta" }, deixada)).toBeNull();
   });
 

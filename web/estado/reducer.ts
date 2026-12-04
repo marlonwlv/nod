@@ -923,7 +923,8 @@ function texto(v: unknown): string | null {
 
 function invalidar(estado: Estado, ...pedidas: (Invalidacao | null)[]): Estado {
   // NOD-85: o que muda uma rotina (pausar, ativar, rodar, criar, excluir o bot) muda a agenda também.
-  const quais = pedidas.includes("rotinas") && !pedidas.includes("agenda") ? [...pedidas, "agenda" as const] : pedidas;
+  const relacionadas = pedidas.some((q) => q === "frota" || q === "maquinas" || q === "contas") && !pedidas.includes("ias") ? [...pedidas, "ias" as const] : pedidas;
+  const quais = relacionadas.includes("rotinas") && !relacionadas.includes("agenda") ? [...relacionadas, "agenda" as const] : relacionadas;
   const novas = quais.filter((q): q is Invalidacao => q !== null && !estado.invalidacoes.includes(q));
   return novas.length === 0 ? estado : { ...estado, invalidacoes: [...estado.invalidacoes, ...novas] };
 }

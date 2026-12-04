@@ -113,3 +113,30 @@ recusas mandavam "pergunte a ela citando o código".
 
 Gatilho de reversão: um caso de passo aplicado na tarefa errada a partir do contexto (a pessoa falava de outra), ou de
 conteúdo de fora que fez uma tarefa entrar no contexto sem a pessoa ver.
+
+## Emenda XUM-41 (2026-12-03): a fala na tela da tarefa e a volta que continua o pedido
+
+Na tela da tarefa, o Marlon pediu "aprovar xum 35,38 e 40" e o bot respondeu que dali o quadro não aceitava e pediu uma
+frase pronta na conversa principal. O turno da tarefa nasce como retomada (ou delegação) com a procuração da própria
+dona, e o §1.3 só aceitava conversa ou ligação de profundidade 0.
+
+1. **§1.3, o turno que tem fala.** Além de `naConversa`, vale o turno do bot da própria dona, na conversa própria dele
+   (nunca sala nem peer), sem procuração de outra pessoa, cuja fala de origem é texto dela pelas condições do §1.1: a
+   que ela escreveu na tela da tarefa (`mensagem_origem_id` da retomada), a resposta dela à pergunta do bot
+   (`resposta_a_pedido.turnoRetomadaId`), ou a do trecho de retomadas que o turno continua (`retoma_turno_id`, até o
+   primeiro turno com mensagem de origem ou que não é retomada). A volta marcada (esperar_comando, me_chame_as, a cota, a
+   queda) continua o pedido dela. Vale para tudo que pedia "turno em que ela falou" no `gerir_quadro` (colunas, labels,
+   `pela_fala`, trabalho da tarefa), sempre com o corte de turno limpo de cada passo (ADR-062, a marca herdada).
+2. **O trecho não atravessa outro bot.** A subida só passa por retomada do mesmo passe (profundidade igual): a
+   continuação que soma um passe (a resposta de um colega, ADR-063, ou um gatilho de bot juntado) não herda a fala dela.
+   Rotina, delegação de colega, procuração de quem participa e bot de outro dono seguem sem fala, como antes.
+3. **Lista abreviada.** O código PREFIXO-NÚMERO vale sem o hífen (prefixo de 3 letras ou mais: "xum 35") e em lista
+   ("xum 35,38 e 40", "XUM-35/38 & 40"); o §1.5 continua com fronteira.
+4. **O card que o bot acabou de criar.** O card criado por este bot depois da fala do turno é alvo dela sem estar na
+   conversa, no mesmo corte do contexto (§2 da emenda NOD-516) e só quando a fala aponta uma tarefa (§1(a) da emenda
+   NOD-516: "põe ela em A fazer", "move essa"): depois de ler o quadro, a descrição de uma tarefa não escolhe criar e
+   atribuir.
+5. **Recusas.** Nenhuma recusa pede frase pronta ou manda a pessoa à conversa principal: dizem o bloqueio real.
+
+Gatilho de reversão: um passo aplicado a partir de uma retomada cujo texto veio de outro bot ou de fora sem a pessoa ter
+pedido aquilo, ou um card criado pelo bot sozinho que andou pela fala dela.

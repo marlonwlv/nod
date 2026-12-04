@@ -38,6 +38,7 @@ export function fonteDoLogo(ctx: Pick<Estado, "marketplace"> & Partial<Pick<Esta
   // Um app cadastrado com a chave exata preserva a própria identidade visual.
   if (!ctx.marketplace.some((a) => a.slug === slug)) slug = separarChave(slug)?.app ?? slug;
   const tenant = ctx.sessao?.tenantId;
+  if (slug === "paper" || /^paper--[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return "/logos/paper.png";
   if (LOGOS_OFICIAIS.has(slug)) return `/logos/${slug}.svg`;
   return tenant && ctx.marketplace.some((a) => a.slug === slug && a.logo) ? `/api/t/${encodeURIComponent(tenant)}/marketplace/${encodeURIComponent(slug)}/logo` : null;
 }

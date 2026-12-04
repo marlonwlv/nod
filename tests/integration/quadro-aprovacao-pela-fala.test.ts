@@ -43,11 +43,11 @@ describeIntegracao("aprovação da pessoa no chat vale no quadro (ADA-15)", () =
     const fala = async (texto: string, conversaId = ada.conversaId) =>
       (await d.repos.mensagens.criar({ conversaId, autoria: autoriaPessoa(d.escopo), kind: "texto", texto, payload: null, confianca: "confiavel" }))!;
     /** O turno da Ada que a fala abriu (ou nenhuma, para rotina, tarefa e colega). */
-    const turno = async (o: { origem?: OrigemTurno; profundidade?: number; mensagemId?: string | null; sujo?: boolean; procuracao?: boolean } = {}) => {
+    const turno = async (o: { origem?: OrigemTurno; profundidade?: number; mensagemId?: string | null; sujo?: boolean; procuracao?: boolean | string } = {}) => {
       const t = await d.repos.turnos.enfileirar({
         executor: "catcher", conversaId: ada.conversaId, agenteId: ada.agenteId, origem: o.origem ?? "conversa", prazoEm: Date.now() + 600_000,
         profundidade: (o.profundidade ?? 0) as never, entradaTexto: "fala", entradaConfianca: "confiavel", modelo: "auto",
-        ...(o.mensagemId ? { mensagemOrigemId: o.mensagemId } : {}), ...(o.procuracao ? { sobProcuracaoDe: MARLON.pessoaId } : {}),
+        ...(o.mensagemId ? { mensagemOrigemId: o.mensagemId } : {}), ...(o.procuracao ? { sobProcuracaoDe: typeof o.procuracao === "string" ? o.procuracao : MARLON.pessoaId } : {}),
       });
       // Ler o quadro (com tarefa do Linear) contamina o turno: é o caso do Gil (ADR-154, contexto).
       if (o.sujo !== false) await d.repos.turnos.contaminar(t!.id, Date.now());
@@ -120,7 +120,9 @@ describeIntegracao("aprovação da pessoa no chat vale no quadro (ADA-15)", () =
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);
       const f = await m.fala(`${m.codigo} aprovado`);
-      const t = await m.turno({ mensagemId: f.id, procuracao: true });
+      // 2026-12-03: a procuração da própria dona é o turno da tarefa dela (a fala dela na tarefa vale, quadro-pedido-na-
+      // tarefa.test.ts); quem participa é outra pessoa (Ana), e aí a fala da dona no turno não vale.
+      const t = await m.turno({ mensagemId: f.id, procuracao: ANA.pessoaId });
       recusou(await m.gerir(t.id, [m.responder()]), ERROS_FALA.semFala);
       expect((await m.tarefa()).status).toBe("voce");
     });

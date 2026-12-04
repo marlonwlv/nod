@@ -157,8 +157,8 @@ descrever("conversa: o cartão de login do navegador não cola no cartão de bai
   it("no molde dos cartões do chat: o erro do Chrome é aviso, Trazer do meu Chrome some sem a sessão, e Tab e Enter entram", async () => {
     const m = await medir();
     expect(m).toMatchObject({ noMolde: true, erroComoAviso: true });
-    const botoes = await avaliar<string[]>(cdp, `[...document.querySelectorAll('#timeline .nvc-login button')].map((b) => b.textContent.trim())`);
-    expect(botoes).toEqual(["Entrar eu mesmo"]);
+    const botoes = await avaliar<{ texto: string; rotulo: string }[]>(cdp, `[...document.querySelectorAll('#timeline .nvc-login button')].map((b) => ({ texto: b.textContent.trim(), rotulo: b.getAttribute('aria-label') ?? '' }))`);
+    expect(botoes).toEqual([{ texto: "", rotulo: "Fechar pedido" }, { texto: "Entrar eu mesmo", rotulo: "" }]);
     expect(await avaliar<string>(cdp, `document.querySelector('#timeline .nvc-login .nvc-aviso')?.textContent ?? ""`)).toContain(ERRO.replace(/\.$/u, ""));
     // Teclado: o primário recebe o foco com o anel visível, e o Enter nele é o clique (aqui só observado, sem ir ao servidor).
     await avaliar(cdp, `(() => { window.__escolha = ""; document.addEventListener("click", (e) => { const b = e.target.closest?.('[data-act="nv-login"]'); if (b) { window.__escolha = b.dataset.escolha; e.stopImmediatePropagation(); e.preventDefault(); } }, { capture: true, once: true }); document.querySelector('#timeline .nvc-login .cp-sim').focus(); })()`);

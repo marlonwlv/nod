@@ -176,3 +176,12 @@ describe("NOD-352: o Raio-X mostra o id técnico e o nome amigável no title", (
     expect(html).toContain('<code title="&quot;&gt;&lt;script&gt;">Bash</code>');
   });
 });
+
+it("XUM-28: Raio-X identifica o Codex e não inventa tokens sem chamadas medidas", () => {
+  const r: RaioXTurno = { ...CLARICE, custoUsd: null, composicao: { ...CLARICE.composicao!, harness: "codex-cli", modelo: "gpt-5.6-sol" }, execucao: { ...CLARICE.execucao!, modelo: "gpt-5.6-sol", versaoCli: "codex-app-server", chamadas: [], chamadasOmitidas: 0, custoSessaoUsd: null } };
+  const html = renderRaioX(r, "Bot de teste");
+  expect(html).toContain("Codex");
+  expect(html).not.toContain("Claude Code");
+  expect(html).toContain("não informados");
+  expect(html).not.toContain("0 cache");
+});
