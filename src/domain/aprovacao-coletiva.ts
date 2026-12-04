@@ -18,7 +18,11 @@ export function aprovacaoColetiva(e: {
   if (!f) return null;
   const texto = normalizar(f.texto);
   // Mesmo uma frase incompleta/negativa não pode cair no caminho de citação da exceção.
-  const coletiva = (t: string) => /\b(todas|todos|tudo|exceto|menos|excecao)\b/.test(t) && /\b(aprov[a-z]*|etapa|coluna)\b/.test(t);
+  // QA-242: "aprova todas" (as citadas na conversa), "ADA-2 aprovado, valeu por todas" e "menos mal" seguem o caminho
+  // comum. Coletiva é "todas/tudo" + etapa/coluna, ou uma exceção com código (essa falha fechado se sair da gramática).
+  const coletiva = (t: string) =>
+    (/\b(todas|todos|tudo)\b/.test(t) && /\b(etapa|coluna)\b/.test(t)) ||
+    (/\b(exceto|menos|excecao)\b[^.!?]*#?\b[a-z][a-z0-9]*-\d+/.test(t) && /\b(aprov[a-z]*|etapa|coluna)\b/.test(t));
   if (!coletiva(texto)) return e.falas.some((x) => coletiva(normalizar(x.texto))) ? { erro: "há uma fala posterior à seleção coletiva; confirme qual pedido vale antes de aprovar" } : null;
   if (!e.permitida) return { erro: "a seleção por etapa só vale na conversa da pessoa sem conteúdo externo além do próprio quadro" };
   const m = /^(?:pode |podem |quero que voce )?(?:aprovar|aprove|aprova|aprovo) (?:todas|todos)(?: as tarefas| os cards)?(?: que estao| que est[aã]o)? (?:na|da) (?:etapa|coluna)(?: de)? (.+?)(?:\s*,?\s+(?:exceto|menos|com excecao d[ae])\s+(.+))?[.!]?$/.exec(texto);
