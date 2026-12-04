@@ -21,6 +21,8 @@ import type { Relogio } from "../shared/types.ts";
  */
 export type ContextoChamada = {
   rotina: boolean;
+  /** A sonda precisa carregar conectores ainda desligados; chamadas normais não. */
+  sonda?: boolean;
   /** NOD-157: o readOnlyHint da ferramenta decide se uma falha transitória pode ser repetida. Ausente = escrita. */
   somenteLeitura?: boolean;
 };
@@ -165,7 +167,7 @@ export function criarConectoresVivos(opcoes: OpcoesConectoresVivos): ConectoresV
       if (conector.comando === COMANDO_GITHUB_NATIVO) return (await opcoes.sondarNativo?.(conector)) ?? { ok: false, motivo: "conector_indisponivel" };
       // ADR-173: o `mac` nunca roda no servidor; o catálogo é o contrato (como o gh, ADR-048).
       if (conector.comando === COMANDO_MAC_NATIVO) return sondaMacNativa();
-      const guardada = (await opcoes.carregar(conector.id, { rotina: false })) ?? { nome: conector.slug, transporte: conector.transporte, comando: conector.comando, args: conector.args, url: conector.url, env: {} };
+      const guardada = (await opcoes.carregar(conector.id, { rotina: false, sonda: true })) ?? { nome: conector.slug, transporte: conector.transporte, comando: conector.comando, args: conector.args, url: conector.url, env: {} };
       // NOD-50: o cartão de credencial sonda a chave CANDIDATA antes de gravá-la (só o env muda; comando, args e url são os guardados).
       const cfg = o?.env ? { ...guardada, env: o.env } : guardada;
       return sondarConector(cfg, { ambiente: opcoes.ambiente, fetchImpl: opcoes.fetchImpl, ...(o?.orcamentoMs !== undefined ? { orcamentoMs: o.orcamentoMs } : {}) });

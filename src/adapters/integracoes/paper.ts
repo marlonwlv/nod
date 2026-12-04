@@ -3,7 +3,6 @@ import { ErroDeDominio } from "../../domain/erro.ts";
 /** Conferidos em 2026-12-02: paper.design/docs/mcp e metadados OAuth do recurso e do emissor. */
 export const PAPER_MCP = "https://mcp.paper.design";
 export const PAPER_ISSUER = "https://login.paper.design";
-export const PAPER_COMANDO = "nod:paper";
 export type CredencialPaper = { clientId: string; accessToken: string; refreshToken?: string; expiraEm: number };
 
 export function criarOAuthPaper(fetchImpl: typeof fetch = fetch, agora = Date.now) {

@@ -17,6 +17,8 @@ export type DepsRotasConectores = {
   /** Decifra a chave Composio do tenant para pedir o catálogo ao provedor (ADR-041). */
   decifrar: (texto: string) => string;
   fetchImpl?: typeof fetch;
+  /** Derruba clientes já autenticados quando a pessoa liga ou desliga o conector. */
+  aoMudarEstado?: (conectorId: string) => void | Promise<void>;
 };
 
 /**
@@ -164,6 +166,7 @@ export function rotasConectores(deps: DepsRotasConectores): Rota[] {
       padrao: /^\/conectores\/(?<id>[^/]+)\/habilitar$/,
       async handler(ctx) {
         const conector = await deps.dentro(ctx.escopo, (d) => executar(d, habilitarConector, { conectorId: ctx.params.id ?? "", habilitado: true }));
+        await deps.aoMudarEstado?.(conector.id);
         ctx.json(200, { ok: true, ids: { conector: conector.id }, conector });
       },
     },
@@ -172,6 +175,7 @@ export function rotasConectores(deps: DepsRotasConectores): Rota[] {
       padrao: /^\/conectores\/(?<id>[^/]+)\/desabilitar$/,
       async handler(ctx) {
         const conector = await deps.dentro(ctx.escopo, (d) => executar(d, habilitarConector, { conectorId: ctx.params.id ?? "", habilitado: false }));
+        await deps.aoMudarEstado?.(conector.id);
         ctx.json(200, { ok: true, ids: { conector: conector.id }, conector });
       },
     },

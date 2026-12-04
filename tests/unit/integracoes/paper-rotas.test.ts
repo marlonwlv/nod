@@ -11,11 +11,13 @@ async function montar(ligado = true, sondaOk = true) {
   let agora = 1000;
   let desafio = "";
   let trocas = 0;
+  let registros = 0;
   const chave = chaveDe("paper-falso-local");
   const memoria = dentroEmMemoria({ services: servicosDeTeste({ sonda: () => sondaOk ? { ok: true, ferramentas: [{ nome: "get_tree", descricao: "Ler design", readOnlyHint: true, schema: { type: "object" } }] } : { ok: false, motivo: "conector_indisponivel" } }) });
   const f: typeof fetch = async (url, init) => {
     expect(init?.redirect).toBe("error");
     if (String(url) === `${PAPER_ISSUER}/oauth2/register`) {
+      registros++;
       expect(JSON.parse(String(init?.body))).toMatchObject({ token_endpoint_auth_method: "none" });
       return Response.json({ client_id: "client-falso", token_endpoint_auth_method: "none" });
     }
@@ -40,7 +42,7 @@ async function montar(ligado = true, sondaOk = true) {
     return { state: login.searchParams.get("state")!, cookie: r.headers.get("set-cookie")!.split(";")[0]! };
   }
   const callback = (p: { state: string; cookie: string }, cookie = p.cookie, iss = PAPER_ISSUER) => fetch(`${srv.url}/api/marketplace/paper/callback?${new URLSearchParams({ state: p.state, code: "codigo-falso", iss })}`, { headers: { cookie } });
-  return { srv, sessao, memoria, iniciar, callback, op, trocas: () => trocas, vencer: () => { agora += 600_001; } };
+  return { srv, sessao, memoria, iniciar, callback, op, trocas: () => trocas, registros: () => registros, vencer: () => { agora += 600_001; } };
 }
 
 it("flag desligada explica o bloqueio e não inventa login ou conexão", async () => {
@@ -49,6 +51,23 @@ it("flag desligada explica o bloqueio e não inventa login ou conexão", async (
     const r = await t.srv.chamar(t.sessao, "POST", "marketplace/paper/conectar");
     expect(await r.json()).toMatchObject({ conectado: false, frase: expect.stringContaining("não foi habilitado") });
     expect(t.memoria.banco.conectores).toHaveLength(0);
+  } finally { await t.srv.close(); }
+});
+
+it("URL pública inválida mantém Paper desligado e repetição do clique não registra outro cliente", async () => {
+  const memoria = dentroEmMemoria({ services: servicosDeTeste() });
+  const invalido = await servidorDeTeste(rotasMarketplace({ dentro: memoria.dentro, cifrar: String, decifrar: String, paperUrlPublica: "não é URL" }));
+  try {
+    const sessao = await invalido.entrar("ana");
+    expect(await (await invalido.chamar(sessao, "POST", "marketplace/paper/conectar")).json()).toMatchObject({ conectado: false });
+  } finally { await invalido.close(); }
+
+  const t = await montar();
+  try {
+    const a = await t.iniciar();
+    const b = await t.iniciar();
+    expect(b.state).toBe(a.state);
+    expect(t.registros()).toBe(1);
   } finally { await t.srv.close(); }
 });
 
@@ -96,6 +115,17 @@ it("login sem ferramentas não aparece conectado", async () => {
     await t.callback(await t.iniciar());
     expect(await (await t.srv.chamar(t.sessao, "POST", "marketplace/paper/verificar")).json()).toMatchObject({ conectado: false, falhou: true });
     expect(t.memoria.banco.conectores[0]?.habilitado).toBe(false);
+  } finally { await t.srv.close(); }
+});
+
+it("desligar Paper apaga o OAuth e exige novo login para religar", async () => {
+  const t = await montar();
+  try {
+    await t.callback(await t.iniciar());
+    const ligado = await (await t.srv.chamar(t.sessao, "POST", "marketplace/paper/verificar")).json() as { conectorId: string };
+    expect((await t.srv.chamar(t.sessao, "POST", `conectores/${ligado.conectorId}/desabilitar`)).status).toBe(200);
+    expect(t.memoria.banco.conectores.find((c) => c.id === ligado.conectorId)).toMatchObject({ habilitado: false, envCifrado: null, env: {} });
+    expect((await t.srv.chamar(t.sessao, "POST", `conectores/${ligado.conectorId}/habilitar`)).status).toBe(409);
   } finally { await t.srv.close(); }
 });
 

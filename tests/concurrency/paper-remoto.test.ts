@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { PAPER_ISSUER, PAPER_MCP } from "../../src/adapters/integracoes/paper.ts";
-import { abrirTxEscopada } from "../../src/db/tx.ts";
+import { abrirTxEscopada, exigirForaDaTx } from "../../src/db/tx.ts";
 import { cifrar, decifrar, chaveDe } from "../../src/db/cifra.ts";
 import { describeIntegracao } from "../helpers/integracao.ts";
 import { CHAVE_DE_TESTE, servidorCompleto } from "../helpers/servidor-completo.ts";
@@ -16,7 +16,11 @@ describeIntegracao("Paper com servidor completo e banco real", () => {
       if (u === `${PAPER_ISSUER}/oauth2/register`) return Response.json({ client_id: "client-falso", token_endpoint_auth_method: "none" });
       if (u === `${PAPER_ISSUER}/oauth2/token`) {
         const p = new URLSearchParams(String(init?.body));
-        if (p.get("grant_type") === "refresh_token") { renovacoes++; expect(p.get("refresh_token")).toBe("refresh-falso"); }
+        if (p.get("grant_type") === "refresh_token") {
+          exigirForaDaTx({ conector_id: "paper-teste", ferramenta: "oauth_refresh" });
+          renovacoes++;
+          expect(p.get("refresh_token")).toBe("refresh-falso");
+        }
         return Response.json({ access_token: `acesso-falso-${renovacoes}`, refresh_token: renovacoes ? "refresh-novo-falso" : "refresh-falso", token_type: "bearer", expires_in: 3600 });
       }
       if (u === PAPER_MCP) {

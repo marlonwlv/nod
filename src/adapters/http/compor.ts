@@ -1,4 +1,5 @@
-import { criarOAuthPaper, PAPER_COMANDO, PAPER_MCP, type CredencialPaper } from "../integracoes/paper.ts";
+import { criarOAuthPaper, PAPER_MCP, type CredencialPaper } from "../integracoes/paper.ts";
+import { COMANDO_PAPER_NATIVO } from "../../contracts/paper.ts";
 import type { EfeitoAposCommit } from "../../contracts/acoes.ts";
 import { criarLoginsNaMaquina, PRAZO_DESCONEXAO_MS, PRAZO_REMOCAO_MS } from "../../services/logins-na-maquina.ts";
 import { anunciarContasDaMaquina } from "../../use-cases/contas-ia.ts";
@@ -613,33 +614,65 @@ export function comporApp(o: OpcoesCompor): App {
       return null;
     }
   }
+  const renovacoesPaper = new Map<string, Promise<CredencialPaper>>();
+  const lerCredencialPaper = async (conectorId: string, escopo: Escopo): Promise<{ cifrada: string; token: CredencialPaper }> =>
+    abrirTxEscopada(db, escopo)(async (trx) => {
+      const atual = await criarRepos(trx, escopo).conectores.buscar(conectorId);
+      if (!atual?.envCifrado || atual.ownerId !== escopo.pessoaId || atual.comando !== COMANDO_PAPER_NATIVO || atual.removidoEm) throw new ErroDeDominio("integracao_autenticacao");
+      const token = JSON.parse(decifrar(atual.envCifrado, chave)) as CredencialPaper;
+      if (typeof token.clientId !== "string" || typeof token.accessToken !== "string" || !Number.isFinite(token.expiraEm)) throw new ErroDeDominio("integracao_autenticacao");
+      return { cifrada: atual.envCifrado, token };
+    });
+  /** Refresh fica fora da transação; o CAS impede uma resposta atrasada de sobrescrever a vencedora. */
+  async function credencialPaper(conectorId: string, escopo: Escopo): Promise<CredencialPaper> {
+    const lida = await lerCredencialPaper(conectorId, escopo);
+    if (lida.token.expiraEm > relogio()) return lida.token;
+    const k = `${escopo.tenantId}:${escopo.pessoaId}:${conectorId}`;
+    const emCurso = renovacoesPaper.get(k);
+    if (emCurso) return emCurso;
+    const renovacao = (async () => {
+      let nova: CredencialPaper;
+      try {
+        nova = await criarOAuthPaper().renovar(lida.token);
+      } catch (erro) {
+        // Outra instância pode ter consumido o refresh rotativo; aguarda o CAS vencedor, sem segurar conexão.
+        for (let i = 0; i < 150; i++) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 100));
+          const atual = await lerCredencialPaper(conectorId, escopo);
+          if (atual.cifrada !== lida.cifrada && atual.token.expiraEm > relogio()) return atual.token;
+        }
+        throw erro;
+      }
+      const novaCifrada = cifrar(JSON.stringify(nova), chave);
+      const gravou = await abrirTxEscopada(db, escopo)((trx) => criarRepos(trx, escopo).conectores.atualizarEnvSe(conectorId, lida.cifrada, { envCifrado: novaCifrada, envChaves: ["OAuth"] }));
+      if (gravou) return nova;
+      const vencedora = await lerCredencialPaper(conectorId, escopo);
+      if (vencedora.token.expiraEm <= relogio()) throw new ErroDeDominio("integracao_autenticacao");
+      return vencedora.token;
+    })();
+    renovacoesPaper.set(k, renovacao);
+    try { return await renovacao; }
+    finally { if (renovacoesPaper.get(k) === renovacao) renovacoesPaper.delete(k); }
+  }
   // ADR-048: a marca `nod:github` vira o servidor stdio nativo com o jeito DO SERVIDOR escolhido agora
   // (token → Composio → App só em rotina); o resto dos conectores sai como foi registrado.
-  async function configDe(conectorId: string, c: Pick<Conector, "slug" | "transporte" | "comando" | "args" | "url">, envDecifrado: Record<string, string>, escopo: Escopo, rotina: boolean): Promise<ConfigConectorVivo | null> {
-    if (c.comando === PAPER_COMANDO) {
+  async function configDe(conectorId: string, c: Pick<Conector, "slug" | "transporte" | "comando" | "args" | "url" | "habilitado">, envDecifrado: Record<string, string>, escopo: Escopo, contexto: { rotina: boolean; sonda?: boolean }): Promise<ConfigConectorVivo | null> {
+    if (c.comando === COMANDO_PAPER_NATIVO) {
+      if (!c.habilitado && !contexto.sonda) throw new ErroDeDominio("integracao_nao_configurada");
       if (env.NOD_PAPER_REMOTO !== "1" || c.url !== PAPER_MCP) throw new ErroDeDominio("integracao_nao_configurada");
-      // Serializa refresh rotativo entre processos e relê a credencial após obter a trava.
-      const cred = await txEscopadaOuDoContexto(db, escopo)(async (trx) => {
-        const repos = criarRepos(trx, escopo);
-        await repos.composio.travarApp("paper");
-        const atual = await repos.conectores.buscar(conectorId);
-        if (!atual?.envCifrado || atual.ownerId !== escopo.pessoaId || atual.comando !== PAPER_COMANDO || atual.removidoEm) throw new ErroDeDominio("integracao_autenticacao");
-        let token = JSON.parse(decifrar(atual.envCifrado, chave)) as CredencialPaper;
-        if (token.expiraEm <= relogio()) {
-          token = await criarOAuthPaper().renovar(token);
-          await repos.conectores.atualizarEnv(conectorId, { envCifrado: cifrar(JSON.stringify(token), chave), envChaves: ["OAuth"] });
-        }
-        return token;
-      });
+      const lida = await lerCredencialPaper(conectorId, escopo);
+      // A sonda roda numa transação do use-case: não faz refresh remoto enquanto segura essa conexão.
+      if (contexto.sonda && lida.token.expiraEm <= relogio()) throw new ErroDeDominio("integracao_autenticacao");
+      const cred = lida.token.expiraEm > relogio() ? lida.token : await credencialPaper(conectorId, escopo);
       return { nome: c.slug, transporte: "http", url: PAPER_MCP, env: { Authorization: `Bearer ${cred.accessToken}` }, expiraEm: cred.expiraEm };
     }
     if (c.comando !== COMANDO_GITHUB_NATIVO) return { nome: c.slug, transporte: c.transporte, comando: c.comando, args: c.args, url: c.url, env: envDecifrado };
-    const r = configGithubNativo({ envConector: envDecifrado, app: rotina ? await tokenDoApp(escopo) : null, rotina, ambiente: env });
+    const r = configGithubNativo({ envConector: envDecifrado, app: contexto.rotina ? await tokenDoApp(escopo) : null, rotina: contexto.rotina, ambiente: env });
     if (!r.ok) {
-      log("aviso", "github_sem_jeito", { conector_id: conectorId, rotina });
+      log("aviso", "github_sem_jeito", { conector_id: conectorId, rotina: contexto.rotina });
       return null;
     }
-    log("info", "github_jeito_escolhido", { conector_id: conectorId, jeito: r.cfg.jeito, rotina });
+    log("info", "github_jeito_escolhido", { conector_id: conectorId, jeito: r.cfg.jeito, rotina: contexto.rotina });
     return { nome: c.slug, transporte: "stdio", comando: r.cfg.comando, args: r.cfg.args, url: null, env: r.cfg.env, ...(r.cfg.expiraEm !== undefined ? { expiraEm: r.cfg.expiraEm } : {}) };
   }
   const conectoresVivos = criarConectoresVivos({
@@ -660,7 +693,7 @@ export function comporApp(o: OpcoesCompor): App {
         const dono = { tenantId: c.tenantId, pessoaId: c.ownerId };
         donoDoConector.set(conectorId, dono);
         const envDecifrado = c.envCifrado ? (JSON.parse(decifrar(c.envCifrado, chave)) as Record<string, string>) : {};
-        return configDe(conectorId, c, envDecifrado, dono, contexto.rotina);
+        return configDe(conectorId, c, envDecifrado, dono, contexto);
       }
       return null;
     },
@@ -1856,7 +1889,7 @@ export function comporApp(o: OpcoesCompor): App {
     // Revisão 12: o boot passa o host EFETIVO do listen (`o.host` vence o env); flag ligada e host recusado deixam aviso.
     ...rotasTela({ capturador: capturaDeTelaLigada(env, compartilhado) ? (o.capturador ?? criarCapturadorCdp()) : null }),
     ...rotasMarketplace({ dentro, ...(env.NOD_PAPER_REMOTO === "1" ? { paperUrlPublica: env.NOD_URL_PUBLICA } : {}), cifrar: (t) => cifrar(t, chave), decifrar: (t) => decifrar(t, chave), admins: (env.NOD_ADMINS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean), aoTrocarApp: (t) => cofreDoApp.esquecer(t) }),
-    ...rotasConectores({ dentro, cifrar: (t) => cifrar(t, chave), decifrar: (t) => decifrar(t, chave) }),
+    ...rotasConectores({ dentro, cifrar: (t) => cifrar(t, chave), decifrar: (t) => decifrar(t, chave), aoMudarEstado: (id) => conectoresVivos.descartar?.(id) }),
     ...rotasCredencial({ dentro, cifrar: (t) => cifrar(t, chave), decifrar: (t) => decifrar(t, chave) }, cofreEnvelope),
     ...rotasTrilha({ dentro }),
     // ADR-090: o motor sem janela da versão deste servidor (dist/motor) e o script que o instala numa máquina Linux.

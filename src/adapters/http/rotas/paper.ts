@@ -4,13 +4,14 @@ import { ErroDeDominio } from "../../../domain/erro.ts";
 import type { Escopo } from "../../../shared/types.ts";
 import { aoConectarApp } from "../../../use-cases/ao-conectar-app.ts";
 import { sondarConector } from "../../../use-cases/sondar-conector.ts";
-import { criarOAuthPaper, PAPER_COMANDO, PAPER_ISSUER, PAPER_MCP, type CredencialPaper } from "../../integracoes/paper.ts";
+import { COMANDO_PAPER_NATIVO } from "../../../contracts/paper.ts";
+import { criarOAuthPaper, PAPER_ISSUER, PAPER_MCP, type CredencialPaper } from "../../integracoes/paper.ts";
 import type { Rota } from "../roteador.ts";
 import { lerCookies } from "../util.ts";
 import { executar, type DentroDeTx } from "./dentro-de-tx.ts";
 
 type Opcoes = { dentro: DentroDeTx; cifrar: (s: string) => string; urlPublica?: string; fetchImpl?: typeof fetch; agora?: () => number };
-type Pendente = { escopo: Escopo; slug: string; state: string; verificador: string; clientId: string; expira: number; recebido?: boolean; falhou?: boolean; credencial?: CredencialPaper };
+type Pendente = { escopo: Escopo; slug: string; state: string; verificador: string; clientId: string; expira: number; login?: string; recebido?: boolean; falhou?: boolean; credencial?: CredencialPaper };
 const COOKIE = "nod_paper_oauth";
 const VALIDADE = 10 * 60_000;
 
@@ -21,34 +22,47 @@ export function rotasPaper(op: Opcoes): Rota[] {
   const pendentes = new Map<string, Pendente>();
   const chave = (e: Escopo, slug: string) => `${e.tenantId}:${e.pessoaId}:${slug}`;
   const base = op.urlPublica?.replace(/\/$/, "");
-  const url = base ? new URL(base) : null;
+  let url: URL | null = null;
+  try { url = base ? new URL(base) : null; } catch { /* configuração inválida mantém a integração desligada */ }
   const valido = url && !url.username && !url.password && !url.search && !url.hash && url.pathname === "/" && (url.protocol === "https:" || (url.protocol === "http:" && url.hostname === "127.0.0.1"));
   const redirectUri = valido ? `${base}/api/marketplace/paper/callback` : null;
   const atributos = `Path=/api/marketplace/paper/callback; HttpOnly; SameSite=Lax${url?.protocol === "https:" ? "; Secure" : ""}`;
   const limpar = () => { for (const [k, p] of pendentes) if (p.expira <= agora()) pendentes.delete(k); };
+  const responderLogin = (ctx: Parameters<Rota["handler"]>[0], p: Pendente) => {
+    if (!p.login) throw new ErroDeDominio("estado_invalido");
+    ctx.res.setHeader("set-cookie", `${COOKIE}=${p.state}; Max-Age=600; ${atributos}`);
+    ctx.json(200, { url: p.login });
+  };
   return [
     { metodo: "POST", acao: "apps.conectar", padrao: /^\/marketplace\/(?<slug>paper(?:--[a-z0-9-]+)?)\/conectar$/, async handler(ctx) {
       if (!redirectUri) { ctx.json(200, { conectado: false, frase: "O Paper remoto ainda não foi habilitado neste servidor. A conexão usa login no Paper e não precisa do aplicativo Desktop." }); return; }
       const slug = ctx.params.slug ?? "";
       const partes = separarChave(slug);
       if (!partes || slug.length > 64) throw new ErroDeDominio("entrada_invalida");
-      await op.dentro(ctx.escopo, async (d) => {
+      const contasAtuais = await op.dentro(ctx.escopo, async (d) => {
         const c = await d.repos.conectores.buscarPorSlug(slug);
-        if (c && (c.ownerId !== ctx.escopo.pessoaId || c.comando !== PAPER_COMANDO)) throw new ErroDeDominio("estado_invalido");
+        if (c && (c.ownerId !== ctx.escopo.pessoaId || c.comando !== COMANDO_PAPER_NATIVO)) throw new ErroDeDominio("estado_invalido");
         if (partes.conta) {
           const primeira = await d.repos.conectores.buscarPorSlug("paper");
-          if (!primeira?.habilitado || primeira.ownerId !== ctx.escopo.pessoaId || primeira.comando !== PAPER_COMANDO) throw new ErroDeDominio("estado_invalido");
+          if (!primeira?.habilitado || primeira.ownerId !== ctx.escopo.pessoaId || primeira.comando !== COMANDO_PAPER_NATIVO) throw new ErroDeDominio("estado_invalido");
         }
+        return (await d.repos.conectores.listar()).filter((x) => x.ownerId === ctx.escopo.pessoaId && x.comando === COMANDO_PAPER_NATIVO && !x.removidoEm).length;
       });
       limpar();
+      const k = chave(ctx.escopo, slug);
+      const existente = pendentes.get(k);
+      // Repetir o clique reutiliza a mesma autorização: não registra clientes sem limite no provedor.
+      if (existente && !existente.recebido && !existente.falhou) { responderLogin(ctx, existente); return; }
+      const pendentesDaPessoa = [...pendentes.values()].filter((x) => x.escopo.tenantId === ctx.escopo.tenantId && x.escopo.pessoaId === ctx.escopo.pessoaId && !x.recebido && !x.falhou).length;
+      if (contasAtuais + pendentesDaPessoa >= LIMITE_CONTAS_POR_APP && !existente) throw new ErroDeDominio("limite_atingido");
       if (pendentes.size >= 1000) throw new ErroDeDominio("limite_atingido");
       const p: Pendente = { escopo: ctx.escopo, slug, state: randomBytes(32).toString("base64url"), verificador: randomBytes(32).toString("base64url"), clientId: "", expira: agora() + VALIDADE };
-      pendentes.set(chave(ctx.escopo, slug), p);
+      pendentes.set(k, p);
       try { p.clientId = await oauth.registrar(redirectUri); } catch { p.falhou = true; throw new ErroDeDominio("integracao_autenticacao"); }
       const login = new URL(`${PAPER_ISSUER}/oauth2/authorize`);
       login.search = new URLSearchParams({ client_id: p.clientId, response_type: "code", redirect_uri: redirectUri, scope: "openid profile email offline_access", resource: PAPER_MCP, state: p.state, code_challenge_method: "S256", code_challenge: createHash("sha256").update(p.verificador).digest("base64url") }).toString();
-      ctx.res.setHeader("set-cookie", `${COOKIE}=${p.state}; Max-Age=600; ${atributos}`);
-      ctx.json(200, { url: login.toString() });
+      p.login = login.toString();
+      responderLogin(ctx, p);
     } },
     { metodo: "GET", publica: true, padrao: /^\/marketplace\/paper\/callback$/, async handler(ctx) {
       limpar();
@@ -81,8 +95,8 @@ export function rotasPaper(op: Opcoes): Rota[] {
         await d.repos.composio.travarApp("paper");
         if (pendentes.has(k)) throw new ErroDeDominio("estado_invalido");
         const atual = await d.repos.conectores.buscarPorSlug(slug);
-        if (atual && (atual.ownerId !== ctx.escopo.pessoaId || atual.comando !== PAPER_COMANDO)) throw new ErroDeDominio("estado_invalido");
-        const contas = (await d.repos.conectores.listar()).filter((c) => c.ownerId === ctx.escopo.pessoaId && c.comando === PAPER_COMANDO && !c.removidoEm && c.slug !== slug);
+        if (atual && (atual.ownerId !== ctx.escopo.pessoaId || atual.comando !== COMANDO_PAPER_NATIVO)) throw new ErroDeDominio("estado_invalido");
+        const contas = (await d.repos.conectores.listar()).filter((c) => c.ownerId === ctx.escopo.pessoaId && c.comando === COMANDO_PAPER_NATIVO && !c.removidoEm && c.slug !== slug);
         if (contas.length >= LIMITE_CONTAS_POR_APP) throw new ErroDeDominio("estado_invalido");
         const conta = separarChave(slug)?.conta;
         if (conta && !contas.some((c) => c.slug === "paper" && c.habilitado)) throw new ErroDeDominio("estado_invalido");
@@ -95,7 +109,7 @@ export function rotasPaper(op: Opcoes): Rota[] {
           await d.repos.conectores.habilitar(atual.id, false);
           return atual.id;
         }
-        const c = await d.repos.conectores.criar({ nome: conta ? nomeDaConta("Paper", conta) : "Paper", slug, transporte: "http", comando: PAPER_COMANDO, url: PAPER_MCP, envCifrado, envChaves: ["OAuth"], declaracao: "toca" });
+        const c = await d.repos.conectores.criar({ nome: conta ? nomeDaConta("Paper", conta) : "Paper", slug, transporte: "http", comando: COMANDO_PAPER_NATIVO, url: PAPER_MCP, envCifrado, envChaves: ["OAuth"], declaracao: "toca" });
         if (!c) throw new ErroDeDominio("estado_invalido");
         return c.id;
       });

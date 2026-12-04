@@ -19,11 +19,11 @@ Com a flag desligada, Paper é descoberto na loja e no chat, mas Conectar inform
 
 ## Segurança e limites
 
-Tokens ficam cifrados no conector privado da pessoa. Só Authorization/Bearer é enviado ao endpoint MCP oficial. URLs de autenticação são fixas, sem redirecionamentos de HTTP; callback valida state, cookie HttpOnly/SameSite, validade de dez minutos, uso único e emissor; a troca usa PKCE. O callback guarda o resultado temporário, e a verificação autenticada da pessoa original o persiste. A renovação de token rotativo usa trava transacional por pessoa/app e releitura sob a trava. Tokens, codes e respostas de erro do provedor não são logados nem devolvidos ao modelo.
+Tokens ficam cifrados no conector privado da pessoa. Só Authorization/Bearer é enviado ao endpoint MCP oficial. URLs de autenticação são fixas, sem redirecionamentos de HTTP; callback valida state, cookie HttpOnly/SameSite, validade de dez minutos, uso único e emissor; a troca usa PKCE. O callback guarda o resultado temporário, e a verificação autenticada da pessoa original o persiste. A renovação de token rotativo ocorre fora da transação e grava por compare-and-set; chamadas simultâneas no processo compartilham a mesma renovação e outra instância relê a vencedora. Tokens, codes e respostas de erro do provedor não são logados nem devolvidos ao modelo.
 
 Contas adicionais usam os conectores `paper--<conta>` e o limite existente. Reconectar limpa permissões anteriores, para uma conta OAuth diferente não herdar concessões. Remover conta adicional elimina os acessos locais; revogar a autorização no Paper continua sendo uma ação no Paper.
 
-Pendências OAuth ficam em memória, com prazo e teto. Reiniciar ou trocar de instância durante o login exige tentar novamente; não há afinidade/distribuição de pendências entre réplicas. Refresh precisa de rede dentro da transação escopada para serializar o token rotativo, com teto de 15 segundos. A flag permanece desligada até validar o fluxo real.
+Pendências OAuth ficam em memória, com prazo e teto por pessoa; repetir o clique reutiliza a autorização em curso, sem registrar outro cliente no provedor. Reiniciar ou trocar de instância durante o login exige tentar novamente; não há afinidade/distribuição de pendências entre réplicas. Desligar Paper apaga a credencial local e exige novo OAuth para religar. A flag permanece desligada até validar o fluxo real.
 
 ## Ações
 
