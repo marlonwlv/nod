@@ -69,4 +69,6 @@ export interface UseCasesNod<Deps> {
   removerComputador: CasoNod<Deps, "remover_computador">;
   /** ADR-190 (N): onde o navegador do bot roda com o Mac desligado, a pedido da pessoa. */
   ajustarNavegador: CasoNod<Deps, "ajustar_navegador">;
+  /** ADA-252: o workspace do time (Ajustes › Pessoas) pela conversa, com NOD_WORKSPACES=1. */
+  gerirWorkspace: CasoNod<Deps, "gerir_workspace">;
 }

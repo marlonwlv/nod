@@ -3,7 +3,7 @@ import type { Api } from "../lib/api.ts";
 import { movimentoReduzido } from "../lib/movimento.ts";
 import {
   aoNome, avisoDoPedido, botaoDoMouse, caixaNaVista, chaveDaBarra, chaveDaImagem, comArtigo, deNome, fraseMaiuscula, duracaoDoCursor, estadoDaPilula, estadoDaTela, htmlAvisoDoSite, htmlBarraDoNavegador, htmlEstadoDaTela,
-  htmlPilula, legendaDoPasso, MS_ASSUMINDO_VISIVEL, MS_DICA_ASSUMIR, MS_SEM_IMAGEM, modificadoresDe, pedidoDaImagem, pontoNoViewport, type EstadoDaTela, type EstadoPilula,
+  htmlPilula, legendaDoPasso, MS_ASSUMINDO_VISIVEL, MS_DICA_ASSUMIR, MS_PEDIR_IMAGEM, MS_SEM_IMAGEM, modificadoresDe, pedidoDaImagem, pontoNoViewport, type EstadoDaTela, type EstadoPilula,
 } from "../lib/navegador-vista.ts";
 import { pulsarHalo } from "./tela-cheia.ts";
 import { fonteDoLogin, htmlSeloDoLogin } from "../lib/navegador-cartoes.ts";
@@ -168,6 +168,9 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
   let vistaDoCanal: VistaNavegador | null = null;
   let semImagem = false;
   let timerSemImagem = 0;
+  /** XUM-15: o pedido calado da imagem (uma vez por aba/pedido), antes de qualquer aviso. */
+  let timerPedirImagem = 0;
+  let pediuImagem = false;
 
   const vista = (): VistaNavegador | null => r?.vista ?? null;
   const controla = (): boolean => vista()?.controle === "pessoa";
@@ -197,10 +200,12 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
   }
   function pararSemImagem(): void {
     if (timerSemImagem) { window.clearTimeout(timerSemImagem); timerSemImagem = 0; }
+    if (timerPedirImagem) { window.clearTimeout(timerPedirImagem); timerPedirImagem = 0; }
   }
   /**
    * NOD-507: confere a chave da imagem antes de pintar. Mudou, o quadro sai. Sem quadro, com a tela visível e o Chrome
-   * ligado, conta MS_SEM_IMAGEM até "A imagem da tela não chegou" com Tentar de novo (nunca o quadro velho).
+   * ligado, conta MS_SEM_IMAGEM até "A imagem da tela não chegou" com Tentar de novo (nunca o quadro velho). XUM-15: antes
+   * disso, em MS_PEDIR_IMAGEM, pede a imagem de novo sem mostrar nada (o QR aparece direto, sem o aviso no meio).
    */
   function conferirImagem(): void {
     const v = vista();
@@ -211,11 +216,23 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
       if (pedido) pedidoImagem = pedido;
       if (temQuadro) soltarQuadro();
       semImagem = false;
+      pediuImagem = false;
       pararSemImagem();
     }
     const esperando = visivel && !temQuadro && !!v && !v.segredoNaPagina && (v.estado === "ao_vivo" || v.estado === "terminou" || v.estado === "rede_fraca" || v.estado === "conectando");
     if (!esperando) { semImagem = false; pararSemImagem(); return; }
-    if (!semImagem && !timerSemImagem) timerSemImagem = window.setTimeout(() => { timerSemImagem = 0; if (!temQuadro && !destruida) { semImagem = true; pintar(); } }, MS_SEM_IMAGEM);
+    if (!semImagem && !timerSemImagem) {
+      timerSemImagem = window.setTimeout(() => { timerSemImagem = 0; if (!temQuadro && !destruida) { semImagem = true; pintar(); } }, MS_SEM_IMAGEM);
+      if (!pediuImagem) timerPedirImagem = window.setTimeout(() => { timerPedirImagem = 0; if (!temQuadro && !destruida && visivel) { pediuImagem = true; void pedirImagemCalado(); } }, MS_PEDIR_IMAGEM);
+    }
+  }
+
+  /** XUM-15: o `focar` sem aviso: a falha não vira erro na tela (o aviso de MS_SEM_IMAGEM, com Tentar de novo, cobre). */
+  async function pedirImagemCalado(): Promise<void> {
+    try {
+      const resp = await o.api.operarNavegador(o.agenteId, "focar");
+      if (!destruida) mudouVista(resp.vista);
+    } catch { /* o aviso de MS_SEM_IMAGEM cobre */ }
   }
 
   /** NOD-507: o Tentar de novo da imagem que não chegou: o servidor traz a aba e reabre o stream; o canal caído religa. */
@@ -715,7 +732,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
       if (visivel === v) return;
       visivel = v;
       // NOD-507: a tela que volta a aparecer espera o quadro de agora (o canal novo traz um), sem o da última vez.
-      if (v) { soltarQuadro(); semImagem = false; tentativas = 0; ligarCanal(); pintar(); } else { desligarCanal(); pararSemImagem(); }
+      if (v) { soltarQuadro(); semImagem = false; pediuImagem = false; tentativas = 0; ligarCanal(); pintar(); } else { desligarCanal(); pararSemImagem(); }
     },
     assumir,
     devolver,

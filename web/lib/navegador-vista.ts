@@ -377,7 +377,12 @@ export function pedidoDaImagem(v: Pick<VistaNavegador, "pedido"> | null): string
 }
 
 /** NOD-507: sem quadro por este tempo com o Chrome ligado, a vista diz que a imagem não chegou e oferece Tentar de novo. */
-export const MS_SEM_IMAGEM = 10_000;
+export const MS_SEM_IMAGEM = 15_000;
+/**
+ * XUM-15: sem quadro por este tempo, a vista pede a imagem de novo sozinha (o `focar`, sem aviso): a pessoa continua vendo o
+ * "Conectando à tela" e o QR aparece direto. O "A imagem da tela não chegou" só vem em MS_SEM_IMAGEM, se nem isso trouxe.
+ */
+export const MS_PEDIR_IMAGEM = 4_000;
 
 export function estadoDaTela(r: Pick<RespostaNavegador, "disponivel"> & { vista: Pick<VistaNavegador, "estado" | "segredoNaPagina"> } | null, canal: { temQuadro: boolean; redeFraca: boolean; semImagem?: boolean }): EstadoDaTela {
   if (!r) return "conectando";

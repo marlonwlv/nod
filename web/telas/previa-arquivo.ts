@@ -15,7 +15,7 @@ import { abrirSobreposicao } from "../lib/sobreposicao.ts";
 /** O contrato de todo módulo de prévia (ADR-120): desenha no corpo e lança se não conseguir. */
 export type ModuloPrevia = { desenhar(corpo: HTMLElement, bytes: ArrayBuffer, ctx: ContextoPrevia): Promise<{ contagem?: string }> };
 
-const carregar = (f: FormatoPrevia): Promise<ModuloPrevia> => (f === "csv" ? import("../lib/previa-csv.ts") : import("../lib/previa-pdf.ts"));
+const carregar = (f: FormatoPrevia): Promise<ModuloPrevia> => (f === "csv" ? import("../lib/previa-csv.ts") : f === "markdown" ? import("../lib/previa-markdown.ts") : import("../lib/previa-pdf.ts"));
 
 class Sem404 extends Error {}
 

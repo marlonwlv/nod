@@ -2,6 +2,7 @@ import { nesteAparelho } from "../lib/aparelho.ts";
 import { ehCelular } from "../lib/celular.ts";
 import { ICONE } from "../lib/icones.ts";
 import { grupoConfig, linhaConfig } from "../lib/linha-config.ts";
+import { migalhaDeVolta } from "../lib/migalha.ts";
 import { esc } from "../lib/render.ts";
 import { iniciaisDeQuem } from "./menu-conta.ts";
 
@@ -96,7 +97,7 @@ export function renderConta(d: DadosConta, celular = ehCelular()): string {
 /** A página de Minha conta dentro da seção, com o caminho de volta para a lista. */
 export function renderContaPagina(minhaConta: string): string {
   return `<section class="espaco-secao cfg-secao cfg-conta cfg-conta-pagina">
-    <button type="button" class="cfg-voltar" data-act="cfg-conta-voltar">${ICONE.voltar}<span>Conta</span></button>
+    ${migalhaDeVolta({ acao: "cfg-conta-voltar", pai: "Conta", icone: ICONE.voltar, classe: "cfg-voltar" })}
     ${minhaConta}
   </section>`;
 }

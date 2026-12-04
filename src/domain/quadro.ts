@@ -2,6 +2,7 @@ import type { MovimentoTarefa, NovoMovimento } from "../contracts/freios-quadro.
 import type { AutorLote, ColunaQuadro, ExecucaoTarefa, GrupoColuna, IdColuna, ItemLinear, ModoConversa, OpQuadro, PelaFala, QuemFecha, TarefaQuadro } from "../contracts/quadro.ts";
 import { LIMITES_QUADRO, MODOS_ESCOLHIVEIS } from "../contracts/quadro.ts";
 import { RECADO_MAX } from "../contracts/quadro-execucoes.ts";
+import { ANEXOS_POR_COMENTARIO } from "../contracts/anexo.ts";
 import { MODOS_ACIONAR, type ModoAcionar } from "../contracts/quadro-comentarios.ts";
 import { PRIORIDADES, type Prioridade } from "../contracts/quadro-opcoes.ts";
 import { lerOpcoesDoQuadro, temOpcoes } from "./opcoes-do-quadro.ts";
@@ -12,7 +13,7 @@ import {
 import { conferirExclusao, conferirSaidaDaEspera, conferirTravas, type DadoDoMovimento, desfazerMovimento, esperar, frearDepois, limparPerguntaDoFreio, movimentosDoLote, nomeDaParada, paradaDaPessoa, recusarTarefa, travarColuna } from "./freios-quadro.ts";
 import { codigoDaTarefa, formatarCodigo, lerCodigo } from "./codigo-tarefa.ts";
 import { ERROS_FALA, escolherFala, type Fala } from "./fala-da-pessoa.ts";
-import { alvoPeloContexto, type ContextoDaConversa } from "./contexto-da-conversa.ts";
+import { alvoPelaResposta, alvoPeloContexto, type ContextoDaConversa } from "./contexto-da-conversa.ts";
 import { descricaoJuntada, motivoDaJuncao } from "./juntar-tarefas.ts";
 import { identificadorDaUrl } from "./importar-linear.ts";
 import { validarNomeQuadro } from "./quadros-do-bot.ts";
@@ -65,6 +66,19 @@ function textoOpcional(v: unknown, campo: string, max: number): string | undefin
   if (typeof v !== "string") return { erro: `${campo} não é texto` };
   if (v.length > max) return { erro: `${campo} passa de ${max} caracteres` };
   return v.trim();
+}
+
+/**
+ * XUM-40: os arquivos que o comentário entrega na tarefa — o id que o anexar_midia devolveu ou o nome do arquivo (sem
+ * pasta: o nod guarda só o nome). Até ANEXOS_POR_COMENTARIO, sem repetir; vazio = sem anexos.
+ */
+function lerAnexosDoComentario(v: unknown): string[] | undefined | ErroOp {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || x.trim() === "" || x.length > 200)) return { erro: "anexos é uma lista de ids (o que o anexar_midia devolveu) ou nomes de arquivo" };
+  const lista = [...new Set((v as string[]).map((x) => x.trim()))];
+  if (lista.length > ANEXOS_POR_COMENTARIO) return { erro: `anexos: até ${ANEXOS_POR_COMENTARIO} por comentário` };
+  if (lista.some((x) => x.includes("/"))) return { erro: "anexos: passe o nome do arquivo (ou o id), sem a pasta; antes, anexe o arquivo com anexar_midia" };
+  return lista.length ? lista : undefined;
 }
 
 /** NOD-463: a prioridade (sem, urgente, alta, media, baixa); ausente não mexe. */
@@ -468,7 +482,9 @@ export function lerOp(v: unknown): OpQuadro | ErroOp {
       if (falhou(responderA)) return responderA;
       const acionar = lerAcionar(v.acionar);
       if (falhou(acionar)) return acionar;
-      return { tipo: "comentar", texto, ...(tarefa ? { tarefa } : {}), ...(responderA ? { responder_a: responderA } : {}), ...(acionar ? { acionar } : {}) };
+      const anexos = lerAnexosDoComentario(v.anexos);
+      if (falhou(anexos)) return anexos;
+      return { tipo: "comentar", texto, ...(tarefa ? { tarefa } : {}), ...(responderA ? { responder_a: responderA } : {}), ...(acionar ? { acionar } : {}), ...(anexos ? { anexos } : {}) };
     }
     case "editar_comentario":
     case "apagar_comentario": {
@@ -1128,6 +1144,7 @@ export function planejarLote(p: {
   const pelaFala = new Map<string, Fala>();
   // NOD-516: o código de cada tarefa (o que a pessoa vê), para o contexto da conversa e as opções da pergunta "qual?".
   const codigos = new Map(p.tarefas.map((t) => [t.id, codigoDaTarefa(p.quadro?.prefixo ?? null, t)]));
+  const citaveis = p.tarefas.map((t) => ({ id: t.id, codigo: codigos.get(t.id)!, linearId: t.linearId }));
   const fotoDaFala = new Map<string, string>();
   const ERRO_FALA_SOZINHA = (titulo: string) => `tarefa "${titulo}": o passo com pela_fala vai sozinho para ela neste lote (sem outro passo na mesma tarefa)`;
   const autorizarPelaFala = (t: TarefaPlanejada, passo: PelaFala): string | null => {
@@ -1137,7 +1154,9 @@ export function planejarLote(p: {
     if (tocadas.includes(t.id) || mexidas.has(t.id) || pelaFala.has(t.id)) return ERRO_FALA_SOZINHA(t.titulo);
     const ctx = p.falas.contexto ?? null;
     const peloContexto = ctx ? alvoPeloContexto(t.id, ctx, codigos) : null;
-    const r = escolherFala({ falas: p.falas.doTurno, citacoes: { codigo: codigoDaTarefa(p.quadro?.prefixo ?? null, t), linearId: t.linearId }, perguntaEm: p.falas.perguntaEm.get(t.id) ?? null, mensagemId: passo.mensagem_id ?? null, ...(p.falas.usadas?.get(t.id) ? { usadas: p.falas.usadas.get(t.id)! } : {}), peloContexto });
+    // XUM-24: a fala que responde a uma mensagem aponta as tarefas dela (antes do contexto da conversa).
+    const pelaResposta = (f: Fala) => alvoPelaResposta(t.id, f, citaveis, codigos);
+    const r = escolherFala({ falas: p.falas.doTurno, citacoes: { codigo: codigoDaTarefa(p.quadro?.prefixo ?? null, t), linearId: t.linearId }, perguntaEm: p.falas.perguntaEm.get(t.id) ?? null, mensagemId: passo.mensagem_id ?? null, ...(p.falas.usadas?.get(t.id) ? { usadas: p.falas.usadas.get(t.id)! } : {}), peloContexto, pelaResposta });
     if (!r.ok) return r.erro;
     pelaFala.set(t.id, r.fala);
     return null;

@@ -38,7 +38,7 @@ export const FERRAMENTA_ANEXAR_MIDIA: FerramentaPlano = {
   schema: {
     type: "object",
     description:
-      "Mostra no chat, junto da sua resposta, a imagem, gif, vídeo, áudio, PDF ou zip que você gerou na sua pasta (~/nod/<sua pasta>). Chame depois de o arquivo estar pronto, com os caminhos (relativos à sua pasta ou começando por ~/nod/). Arquivo fora da sua pasta, credencial, SVG e HTML não entram: a resposta diz o motivo de cada um.",
+      "Mostra no chat, junto da sua resposta, a imagem, gif, vídeo, áudio, PDF, zip ou relatório markdown (.md) que você gerou na sua pasta (~/nod/<sua pasta>). Chame depois de o arquivo estar pronto, com os caminhos (relativos à sua pasta ou começando por ~/nod/). Arquivo fora da sua pasta, credencial, SVG e HTML não entram: a resposta diz o motivo de cada um. Numa tarefa do quadro, a resposta traz o id de cada arquivo: passe-os em gerir_quadro comentar {anexos} para a evidência ficar no card (não linke o GitHub).",
     properties: {
       caminhos: { type: "array", minItems: 1, maxItems: 10, items: { type: "string" }, description: "Até 10 caminhos de arquivo, por exemplo grafico.png ou ~/nod/<sua pasta>/demo.mp4." },
     },

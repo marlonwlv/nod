@@ -390,8 +390,9 @@ describe("NOD-155: o prompt em parte estável e parte volátil (cache por prefix
     // 2026-11-18: atualização deliberada da política do computador (gateway único e confirmação explícita).
     // 2026-11-18: catálogo Microsoft/reuniões da main (#171) somado ao da preview; só a linha de apps/slugs mudou.
     // 2026-12-01 (NOD-505): linha nova da conta a mais de um app (pedir_acesso com <app>--<nome>) onde há pedir_acesso fora da rotina.
+    // XUM-35: só a conversa muda para falas completas durante o trabalho.
     const esperado = {
-      conversa: "345734ec7569dc8e8bd43e685e4f7ea3c13c3272b51334e5dc86c53a0768deec",
+      conversa: "0ce2fac0efcc56f4cbabf567890b08d2dae5e810e999dbb429e7a9fed6b18fa3",
       rotina: "cbe1d81d75841457541db8596e8dd6e4f6d26b35b04b691c7e6068b05ee57ac9",
       delegacao: "fe599b96dd54ca22f5b2b64f7a1feb12c2c0e0448629a8ac95467145e80fd2c7",
     };

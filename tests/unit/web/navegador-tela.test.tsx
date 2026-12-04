@@ -723,19 +723,58 @@ describe("NOD-507: a imagem é da aba em que o bot está (o QR do WhatsApp que n
     expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
   });
 
-  it("a imagem não chega em 10 s: 'A imagem da tela não chegou' com Tentar de novo, que pede o focar (c)", async () => {
+  it("XUM-15: sem imagem em 4 s a vista pede de novo sozinha, sem aviso; o QR que chega aparece direto", async () => {
     vi.useFakeTimers();
     const { v, ops } = montar();
     sockets[0]!.chega({ t: "vista", vista: vista({ abas: [{ ...LINKEDIN, ativa: false }, WHATSAPP] }) });
-    vi.advanceTimersByTime(9_999);
+    vi.advanceTimersByTime(3_999);
+    expect(ops).toEqual([]);
+    vi.advanceTimersByTime(1);
+    await vi.waitFor(() => expect(ops).toEqual(["focar"]));
+    expect(v.el.dataset.estado).toBe("conectando");
+    expect(v.el.querySelector(".nv-estado-lugar")?.textContent).not.toContain("A imagem da tela não chegou");
+    sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
+    expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
+    vi.advanceTimersByTime(30_000);
+    expect(v.el.dataset.estado).not.toBe("sem_imagem");
+    expect(ops).toEqual(["focar"]);
+  });
+
+  it("XUM-15: o pedido calado que falha não mostra erro; a aba nova pede de novo (uma vez por aba)", async () => {
+    vi.useFakeTimers();
+    const { api, ops } = apiFalsa();
+    const erros: unknown[] = [];
+    const operar = api.operarNavegador.bind(api);
+    api.operarNavegador = async (id, op) => { await operar(id, op); throw new Error("fila_cheia"); };
+    const v = montarVistaNavegador({ api, agenteId: "a1", nome: () => "Linkedinho", abrirSocket: () => { const s = new SocketFalso(); sockets.push(s); return s; }, menosMovimento: () => true, aoErro: (e) => { erros.push(e); } });
+    document.body.append(v.el);
+    v.atualizar(resposta({ abas: [LINKEDIN] }));
+    v.ligar(true);
+    vi.advanceTimersByTime(4_000);
+    await vi.waitFor(() => expect(ops).toEqual(["focar"]));
+    vi.advanceTimersByTime(4_000);
+    expect(ops).toEqual(["focar"]);
+    expect(erros).toEqual([]);
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [{ ...LINKEDIN, ativa: false }, WHATSAPP] }) });
+    vi.advanceTimersByTime(4_000);
+    await vi.waitFor(() => expect(ops).toEqual(["focar", "focar"]));
+    expect(erros).toEqual([]);
+  });
+
+  it("a imagem não chega nem com o pedido calado: em 15 s 'A imagem da tela não chegou' com Tentar de novo, que pede o focar (c)", async () => {
+    vi.useFakeTimers();
+    const { v, ops } = montar();
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [{ ...LINKEDIN, ativa: false }, WHATSAPP] }) });
+    vi.advanceTimersByTime(14_999);
     expect(v.el.dataset.estado).toBe("conectando");
     vi.advanceTimersByTime(1);
     expect(v.el.dataset.estado).toBe("sem_imagem");
     expect(mostra(v.el)).toBeNull();
     expect(v.el.querySelector(".nv-estado-lugar")?.textContent).toContain("A imagem da tela não chegou");
+    await vi.waitFor(() => expect(ops).toEqual(["focar"]));
     v.el.querySelector<HTMLButtonElement>('[data-nv="tentar_imagem"]')!.click();
     expect(v.el.dataset.estado).not.toBe("sem_imagem");
-    await vi.waitFor(() => expect(ops).toEqual(["focar"]));
+    await vi.waitFor(() => expect(ops).toEqual(["focar", "focar"]));
     sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
     expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
     vi.advanceTimersByTime(20_000);

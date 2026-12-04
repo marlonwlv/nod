@@ -40,6 +40,8 @@ export type KindMensagem =
 
 /** Payload tipado por kind: estado de controle nunca se lê do texto (Regra 9, GRUPO.passe-tipado). */
 export type PayloadMensagem =
+  /** ADA-252 (ADR-201): o aviso do workspace no chat; `convite` traz Entrar/Recusar, os outros são uma linha só. */
+  | { kind: "workspace"; tipo: "convite" | "entrou" | "papel" | "posse" | "saiu" | "excluido"; workspace: string; tenantId: string; conviteId?: string; papel?: "admin" | "membro"; expiraEm?: number }
   /** ADR-186 (definido em 2026-11-16): a fala do bot que a mensagem nova da pessoa interrompeu no meio (`parcial` = true). */
   | { kind: "fala_interrompida"; por: "mensagem_nova"; /** O bot retomou depois de responder (pergunta à parte, acréscimo): só pausada. */ retomou?: true }
   | { kind: "boas_vindas"; pergunta?: string; opcoes?: { rotulo: string; texto: string }[] } // botão +, tela 5; as gravadas antes não têm pergunta/opções
@@ -133,8 +135,10 @@ export type PayloadMensagem =
   /**
    * definido em 2026-10-18 (ADR-113, Parte 3b): a fala da pessoa que responde a outra (o "Responder" da barra). O servidor
    * recalcula o `trecho` da fala citada (mesma conversa); a entrada e o histórico levam "(respondendo a: «trecho»)".
+   * XUM-24 (2026-12-02): `tarefas` = os códigos de tarefa da fala citada inteira (só a confiável), e a citação diz
+   * "(respondendo a: «trecho», que cita XUM-16)": "Aprovado" em resposta move a tarefa daquela mensagem. As antigas não têm.
    */
-  | { kind: "resposta_a_fala"; respondeA: { mensagemId: string; trecho: string } }
+  | { kind: "resposta_a_fala"; respondeA: { mensagemId: string; trecho: string; tarefas?: string[] } }
   /**
    * definido em 2026-09-25 (card de pasta simplificado): o registro de que a pessoa abriu uma pasta
    * para o agente. O card da proposta some ao permitir; esta linha fica na conversa ("acme aberta
