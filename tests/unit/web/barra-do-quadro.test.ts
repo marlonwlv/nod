@@ -114,7 +114,7 @@ describe("web/lib/barra-do-quadro", () => {
     b.aoClicar(el(FalsoEl, { chave: "compacto" }), "exibir-alternar");
     expect(gravados).toEqual([
       { vista: "lista" }, { inverter: true }, { ocultas: ["backlog"] }, { ocultas: ["backlog"] },
-      { propriedades: ["prioridade", "descricao", "responsavel", "datas", "linear", "pr", "labels", "prazo"] }, { propriedades: ["descricao", "responsavel", "datas", "linear", "pr", "labels", "prazo"] },
+      { propriedades: ["prioridade", "descricao", "responsavel", "datas", "linear", "pr", "comentarios", "labels", "prazo"] }, { propriedades: ["descricao", "responsavel", "datas", "linear", "pr", "comentarios", "labels", "prazo"] },
       { compacto: true },
     ]);
     expect(b.aoMudar(el(FalsoSelect, { campo: "op-ordenar" }, { value: "prioridade" }))).toBe(true);

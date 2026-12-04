@@ -588,16 +588,16 @@ describe("NOD-460: a barra do quadro em tela cheia", () => {
     expect(String(quadroDaMeta({ ...base, q: q(comFeita), filtro: "todos", busca: "zebra", alternadas: new Set(["feito"]) }))).not.toContain("qd-vazio-1");
   });
 
-  it("o card rodando diz \"Trabalhando · há N min\"; Exibir compacto e sem recolhidas mudam a grade", () => {
+  it("o card rodando diz \"Trabalhando · N min\" (Paper K6-a); Exibir compacto e sem recolhidas mudam a grade", () => {
     const html = String(quadroDaMeta({ ...base, q: q(ts), filtro: "todos", agora: 1 + 5 * 60_000 }));
-    expect(html).toContain("Trabalhando · há 5 min");
+    expect(html).toContain("Trabalhando · 5 min");
     // Revisão 2 do PR #645: conta do começo do trabalho, não de quando a tarefa entrou na coluna.
     const velha = ts.map((x) => (x.id === "2" ? { ...x, naColunaDesde: 1, trabalhandoDesde: 1 + 3 * 60_000 } : x));
-    expect(String(quadroDaMeta({ ...base, q: q(velha), filtro: "todos", agora: 1 + 5 * 60_000 }))).toContain("Trabalhando · há 2 min");
+    expect(String(quadroDaMeta({ ...base, q: q(velha), filtro: "todos", agora: 1 + 5 * 60_000 }))).toContain("Trabalhando · 2 min");
     const semInicio = ts.map((x) => (x.id === "2" ? { ...x, trabalhandoDesde: null } : x));
     const so = String(quadroDaMeta({ ...base, q: q(semInicio), filtro: "todos", agora: 1 + 5 * 60_000 }));
     expect(so).toContain("Trabalhando");
-    expect(so).not.toContain("Trabalhando · há");
+    expect(so).not.toContain("Trabalhando ·");
     const ajust = String(quadroDaMeta({ ...base, q: q(ts), filtro: "todos", exibir: { recolhidas: false, compacto: true } }));
     expect(ajust).toContain("qd-compacto");
     expect(ajust).toContain("qd-ponto");
@@ -686,8 +686,8 @@ describe("ADA-16 (ADR-163): o card diz rodando, na fila há X min ou esperando",
   const html = (x: Partial<TarefaDto>) => String(quadroDaMeta({ ...base, q: q([t("2", { titulo: "Tela", agenteId: "b", agenteNome: "Bia", status: "fazendo", ...x })]), filtro: "todos", agora }));
 
   it("na fila com motivo real: \"na fila há 12 min\" e diz qual (a mesma tarefa em série ou o portão da máquina)", () => {
-    expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: "mesma_tarefa" })).toContain("na fila há 12 min · termina a etapa anterior deste card");
-    expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: "memoria" })).toContain("na fila há 12 min · a máquina está sem memória livre");
+    expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: "mesma_tarefa" })).toContain("na fila · 12 min · termina a etapa anterior deste card");
+    expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: "memoria" })).toContain("na fila · 12 min · a máquina está sem memória livre");
     expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: "processador" })).toContain("o processador da máquina está ocupado");
     expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: "disco" })).toContain("o disco da máquina está cheio");
   });
@@ -696,12 +696,12 @@ describe("ADA-16 (ADR-163): o card diz rodando, na fila há X min ou esperando",
   // T4 (comparação Multica × nod, 2026-11-10, aprovada pelo Marlon): com o relógio da tela a fila sem motivo também diz há quanto tempo.
   it("na fila sem motivo: \"na fila há X\", sem falar de vaga ou limite", () => {
     const h = html({ execucao: "fila", naFilaDesde: 1, motivoFila: null });
-    expect(h).toContain("na fila há 12 min");
+    expect(h).toContain("na fila · 12 min");
     expect(h).not.toMatch(/limite|vaga/);
   });
 
   it("2026-11-13: o card mostra a posição da tarefa quando há mais de uma na fila", () => {
-    expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: null, posicaoFila: { n: 2, m: 5 } })).toContain("na fila (2 de 5) há 12 min");
+    expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: null, posicaoFila: { n: 2, m: 5 } })).toContain("na fila (2 de 5) · 12 min");
   });
 
   it("2026-11-10 (uma fonte só): \"começando\" só no card otimista do mover; a fila do servidor diz \"na fila · motivo\"", () => {
@@ -722,7 +722,7 @@ describe("ADA-16 (ADR-163): o card diz rodando, na fila há X min ou esperando",
 
   it("o \"na fila há\" não vaza para o card rodando", () => {
     const h = html({ execucao: "rodando", trabalhandoDesde: 1, naFilaDesde: 1, motivoFila: "mesma_tarefa" });
-    expect(h).toContain("Trabalhando · há 12 min");
+    expect(h).toContain("Trabalhando · 12 min");
     expect(h).not.toContain("na fila");
   });
 });
