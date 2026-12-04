@@ -137,18 +137,17 @@ describe("ci-equivalente: a CI da main só pula com a CI do PR provando o mesmo 
     }
   });
 
-  it("todo job com `needs` traz uma função de status no `if`: o `equivalente` pulado no PR não pode pular a cadeia", () => {
-    // No PR, no manual e no noturno o `equivalente` fica `skipped`. Sem `!cancelled()`/`always()` o `if` ganha um
-    // `success()` implícito, que olha a cadeia INTEIRA de `needs` (docs do Actions: "a failure or skip applies to all jobs
-    // in the dependency chain"; actions/runner#491): o desktop-smoke e o windows pulavam em todo PR, mesmo com o filtro
-    // dizendo roda=true. Quem depende de um job que pode pular confere o `result` dele.
+  it("todo job com `needs` usa `always()`: o `equivalente` pulado no PR não pode pular a cadeia", () => {
+    // No PR, no manual e no noturno o `equivalente` fica `skipped`. Só `!cancelled()` não faz o Actions avaliar o job
+    // depois de um `needs` pulado (observado no run 47255098505); `always()` remove o `success()` implícito da cadeia.
+    // Quem depende de outro job que pode pular também confere o `result` dele.
     const ci = readFileSync(`${raiz}/.github/workflows/ci.yml`, "utf8");
     const jobs = [...ci.slice(ci.indexOf("\njobs:\n")).matchAll(/^ {2}([a-z-]+):\n((?: {4}.*\n|\n)*)/gm)].map((m) => ({ id: m[1]!, corpo: m[2]! }));
     const comNeeds = jobs.filter((j) => /^ {4}needs: /m.test(j.corpo));
     expect(comNeeds.map((j) => j.id)).toEqual(expect.arrayContaining(["desktop-smoke", "windows", "navegador"]));
     for (const j of comNeeds) {
       const se = /^ {4}if: (.*)$/m.exec(j.corpo)?.[1] ?? "";
-      expect(se, j.id).toMatch(/!cancelled\(\)|always\(\)/);
+      expect(se, j.id).toContain("always()");
       const deps = (/^ {4}needs: (.*)$/m.exec(j.corpo)?.[1] ?? "").replace(/[[\]]/g, "").split(",").map((d) => d.trim()).filter((d) => d && d !== "equivalente");
       // Um `needs` além do equivalente: o `if` (ou um passo, como o `navegador`) tem de exigir o sucesso dele.
       for (const d of deps) expect(j.corpo, `${j.id} → ${d}`).toContain(`needs.${d}.result`);
