@@ -17,8 +17,12 @@ export type Plataforma = NodeJS.Platform;
  */
 export const RESPOSTA_DO_AUTOTESTE = "nod-hook-ok";
 type Env = Readonly<Record<string, string | undefined>>;
-export type Disco = { existe(p: string): boolean; ler(p: string): string };
-const DISCO_REAL: Disco = { existe: (p) => { try { return statSync(p).isFile(); } catch { return false; } }, ler: (p) => readFileSync(p, "utf8") };
+export type Disco = { existe(p: string): boolean; ler(p: string): string; tamanho?(p: string): number };
+const DISCO_REAL: Disco = {
+  existe: (p) => { try { return statSync(p).isFile(); } catch { return false; } },
+  ler: (p) => readFileSync(p, "utf8"),
+  tamanho: (p) => statSync(p).size,
+};
 
 export const ehWindows = (plataforma: Plataforma = process.platform): boolean => plataforma === "win32";
 
@@ -170,7 +174,20 @@ export function comoRodar(bin: string, o: { env?: Env; plataforma?: Plataforma; 
 
 function alvoDoArquivo(arquivo: string, o: { env: Env; disco: Disco; plataforma: Plataforma; node?: string }): Alvo {
   const ext = win32.extname(arquivo).toLowerCase();
-  if (ext === ".exe" || ext === ".com") return { bin: arquivo, args: [] };
+  if (ext === ".exe" || ext === ".com") {
+    // Medido em 2026-12-02 com @anthropic-ai/claude-code 2.1.334: quando o postinstall do npm falha no Windows,
+    // `bin/claude.exe` fica sendo um script de texto de 500 bytes. O Windows não o executa, mas existência + extensão
+    // faziam o nod escolhê-lo e parar a busca antes de outra instalação saudável no PATH (#96265 da Anthropic).
+    // Só lemos arquivos pequenos no caminho exato do pacote; um binário real tem centenas de MB.
+    const ehClaudeDoPacote = /[\\/]@anthropic-ai[\\/]claude-code[\\/]bin[\\/]claude\.exe$/i.test(arquivo);
+    if (ehClaudeDoPacote && o.disco.tamanho && o.disco.tamanho(arquivo) <= 4_096) {
+      const conteudo = o.disco.ler(arquivo);
+      if (conteudo.includes("claude native binary not installed")) {
+        throw new BinarioSemSuporte(`${arquivo} é o stub do npm sem o binário nativo do Claude Code.`);
+      }
+    }
+    return { bin: arquivo, args: [] };
+  }
   if (ext === ".ps1") return { bin: powershellDoSistema(o.env), args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", arquivo] };
   if (ext === ".cmd" || ext === ".bat") {
     const pasta = win32.dirname(arquivo);
@@ -178,7 +195,7 @@ function alvoDoArquivo(arquivo: string, o: { env: Env; disco: Disco; plataforma:
     const script = scriptDoShimDoNpm(conteudo, pasta);
     if (script === null) {
       const exe = exeDoShimDoNpm(conteudo, pasta);
-      if (exe !== null && o.disco.existe(exe)) return { bin: exe, args: [] };
+      if (exe !== null && o.disco.existe(exe)) return alvoDoArquivo(exe, o);
       const doNod = nodeEScriptDoShimDoNod(conteudo);
       if (doNod !== null && o.disco.existe(doNod.node) && o.disco.existe(doNod.script)) return { bin: doNod.node, args: [doNod.script] };
     }
