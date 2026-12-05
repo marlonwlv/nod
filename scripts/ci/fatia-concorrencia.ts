@@ -25,6 +25,41 @@ export function ehDeNavegador(arquivo: string): boolean {
 
 export type Arquivo = { caminho: string; bytes: number };
 
+/**
+ * definido em 2026-12-03 (vazão da esteira): o tamanho não prevê bem o tempo dos arquivos de navegador. As três
+ * jornadas mais pesadas (jornadas-ia-b 205 s, falas-durante-trabalho 158 s, comportamentos 144 s) caíam juntas na
+ * fatia 2: 651 s de testes contra 308 s da fatia 1, e o `navegador 2/2` virou o caminho crítico da CI (11,2 min de
+ * média contra 7,0 min). Os arquivos com tempo medido (segundos, run 47188249867 de 03/12, só os ≥ 10 s) entram na
+ * gulosa pelo tempo (convertido em bytes equivalentes por BYTES_POR_SEGUNDO); os outros, pelo tamanho. Arquivo novo pesado:
+ * acrescente aqui o tempo do log do vitest.
+ */
+export const SEGUNDOS_MEDIDOS: Readonly<Record<string, number>> = {
+  "tests/concurrency/jornadas-ia-b-chrome.test.ts": 205,
+  "tests/concurrency/quadro-rolagem-chrome.test.ts": 168,
+  "tests/concurrency/falas-durante-trabalho-chrome.test.ts": 158,
+  "tests/concurrency/comportamentos-chrome.test.ts": 144,
+  "tests/concurrency/quadro-chrome.test.ts": 49,
+  "tests/concurrency/quadro-pilula-chrome.test.ts": 34,
+  "tests/concurrency/entregas-card-chrome.test.ts": 19,
+  "tests/concurrency/quadro-jornada-chrome.test.ts": 13,
+  "tests/concurrency/dialogos-react-chrome.test.ts": 13,
+  "tests/concurrency/quadro-composer-chrome.test.ts": 12,
+  "tests/concurrency/conversa-ada2-f5-chrome.test.ts": 12,
+  "tests/concurrency/qa-pelas-acoes.test.ts": 11,
+};
+
+/** Bytes por segundo de teste: a ordem de grandeza dos arquivos leves medidos. */
+export const BYTES_POR_SEGUNDO = 4000;
+
+/**
+ * Peso do arquivo na gulosa, na escala de bytes (inteiro, para empate exato): o tempo medido convertido em bytes
+ * equivalentes, senão o próprio tamanho.
+ */
+export function peso(a: Arquivo): number {
+  const medido = SEGUNDOS_MEDIDOS[a.caminho];
+  return medido === undefined ? a.bytes : medido * BYTES_POR_SEGUNDO;
+}
+
 export function listarArquivos(raiz: string): Arquivo[] {
   return readdirSync(join(raiz, PASTA))
     .filter((n) => n.endsWith(".test.ts"))
@@ -49,15 +84,15 @@ export function fatia(arquivos: Arquivo[], pedido: string): string[] {
   return distribuir(m[1] ? deNavegador : arquivos.filter((a) => !ehDeNavegador(a.caminho)), total)[n - 1]!.sort();
 }
 
-/** Gulosa pelo tamanho: do maior para o menor, cada arquivo vai para a fatia mais leve até ali (empate: a de menor índice). */
+/** Gulosa pelo peso (tempo medido ou estimado): do mais pesado para o mais leve, cada arquivo vai para a fatia mais leve até ali (empate: a de menor índice). */
 function distribuir(arquivos: Arquivo[], total: number): string[][] {
   const carga = new Array<number>(total).fill(0);
   const fatias = Array.from({ length: total }, () => [] as string[]);
-  const porTamanho = [...arquivos].sort((a, b) => b.bytes - a.bytes || a.caminho.localeCompare(b.caminho));
-  for (const a of porTamanho) {
+  const porPeso = [...arquivos].sort((a, b) => peso(b) - peso(a) || a.caminho.localeCompare(b.caminho));
+  for (const a of porPeso) {
     const i = carga.indexOf(Math.min(...carga));
     fatias[i]!.push(a.caminho);
-    carga[i]! += a.bytes;
+    carga[i]! += peso(a);
   }
   return fatias;
 }
