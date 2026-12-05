@@ -41,6 +41,7 @@ import { identidadeDoEmail } from "../../domain/identidade-do-email.ts";
 import { encerrarLigacao } from "../../use-cases/ligacoes.ts";
 import { criarBatimentos, criarVerificacaoSaude, INTERVALOS_ATE_LACO_PARADO } from "./rotas/saude.ts";
 import { listen } from "./servidor.ts";
+import { escutarPonte, type PonteEscutando } from "./ponte-escuta.ts";
 import { recusasDasFlagsDeConta } from "./compor-contas.ts";
 import { recusasDoCofre } from "../cofre/chave-mestra.ts";
 import { iniciarCorAtiva, type CorAtiva } from "./cor-ativa.ts";
@@ -63,6 +64,12 @@ export type OpcoesBoot = {
   dbDono?: Db;
   porta?: number;
   host?: string;
+  /**
+   * Emenda de 2026-11-30 à ADR-092 (#418): a porta da escuta própria da ponte de máquina, no modo local. Ausente = o que
+   * `NOD_PONTE_PORTA` disser (vazia ou 0 = desligada, como antes). Dada, liga sempre — e `0` pede porta efêmera, como
+   * `porta`, que é como os testes a alcançam sem disputar número com outro processo.
+   */
+  pontePorta?: number;
   /** Intervalos dos laços (testes encurtam). */
   intervalos?: { orquestradorMs?: number; schedulerMs?: number; leaseMs?: number; expiracaoMs?: number; outboxMs?: number; ociosidadeMs?: number; navegadoresMs?: number; disjuntorMs?: number; prsDoQuadroMs?: number };
   listarPessoas?: () => Promise<{ tenantId: string; id: string }[]>;
@@ -135,6 +142,8 @@ export type ServidorNod = {
   registry: Registry;
   url: string;
   port: number;
+  /** Emenda de 2026-11-30 à ADR-092 (#418): a porta da escuta própria da ponte, ou `null` quando ela não subiu. */
+  pontePorta: number | null;
   machineId: string;
   inventario: Inventario;
   /** NOD-218: pronto/drenando/ativa/cor e se os laços de fundo já foram ligados (a cor passiva não liga). */
@@ -252,6 +261,19 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
   });
   const url = `http://127.0.0.1:${srv.port}`;
   app.ligarUrlLocal(url);
+  // Emenda de 2026-11-30 à ADR-092 (#418): no modo local, a ponte de máquina também numa porta própria, com um conjunto
+  // de rotas restrito (ponte-escuta.ts). É o que deixa `tailscale serve` pôr a ponte na tailnet sem levar junto o diário
+  // e o login stub, que seguem só em 127.0.0.1. Falhar aqui (porta ocupada) não derruba o nod: a ponte é um extra.
+  const porEnv = Number(env.NOD_PONTE_PORTA ?? 0);
+  const pontePorta = o.pontePorta ?? (Number.isInteger(porEnv) && porEnv > 0 ? porEnv : null);
+  let ponte: PonteEscutando | null = null;
+  if (!app.compartilhado && pontePorta !== null && Number.isInteger(pontePorta) && pontePorta >= 0) {
+    try {
+      ponte = await escutarPonte(pontePorta, { rotas: app.rotas, autorizarMaquina: app.autorizarMaquina, autorizarTokenTurno: app.tokens.autorizarComBanco });
+    } catch (e) {
+      log("aviso", "ponte_escuta_falhou", { porta: pontePorta, erro: e instanceof Error ? e.message : String(e) });
+    }
+  }
   // NOD-267: o Docker só reinicia processo morto; travado, o processo do compartilhado se derruba (exit 1) e o
   // `unless-stopped` sobe outro. Liga logo depois do listen (revisão do PR): o registry, o inventário e o fechamento das
   // ligações abaixo vão ao banco, e um boot pendurado no pool esgotado também precisa reiniciar. O próprio boot é um
@@ -464,6 +486,7 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
     registry,
     url,
     port: srv.port,
+    pontePorta: ponte?.porta ?? null,
     machineId,
     inventario,
     estado: () => ({ pronto, drenando, ativa: corAtiva.ativa(), cor: corAtiva.cor, lacosLigados }),
@@ -523,6 +546,7 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
       await app.fechar();
       await canaisVoz?.fechar();
       for (const r of Object.values(registry)) if (r?.estado === "pronto") await r.instance.dispose();
+      await ponte?.fechar();
       await srv.close();
       if (!dbEmprestado) await db.end({ timeout: 2 });
       log("info", "nod_encerrado", { machine_id: machineId });
