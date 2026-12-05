@@ -160,6 +160,33 @@ describe("Seu espaço › Máquinas (ADR-090)", () => {
     expect(confirmar).toContain('data-act="aprovar-maquina"');
   });
 
+  // NOD-418 (parte 2): o caso da issue é o desktop de casa, em outra rede. A tela precisa dizer que isso vale.
+  it("conectar: a linha diz que a máquina pode estar em outra rede, nos dois modos de texto", () => {
+    expect(renderMaquinas(com([maquina("vm", "vm-sp")]))).toMatch(/outra rede/i);
+    expect(renderMaquinas({ ...com([maquina("vm", "vm-sp")]), onboardingTexto: true } as Estado)).toMatch(/outra rede/i);
+  });
+
+  // ADR-151: o Windows é suportado; o passo "comando" não pode falar só de Linux.
+  it("conectar: o passo do comando traz também o comando do Windows, com e sem convite, mas não no túnel do Mac", () => {
+    const sem = renderMaquinas(com([], { conectar: conectar() }));
+    expect(sem).toContain("/windows | iex");
+    expect(sem).not.toContain("na sua máquina Linux");
+    const comC = renderMaquinas(com([], { conectar: conectar({ convite: "C0NV1TE" }) }));
+    expect(comC).toContain("/windows?convite=C0NV1TE&quot; | iex");
+    expect(renderMaquinas(com([], { noMac: true, conectar: conectar() }))).not.toContain("| iex");
+  });
+
+  // NOD-418 (parte 2): a nota do fim do passo encosta no comando do Windows, que não cria usuário nod. Ela vale para os
+  // dois comandos, e o detalhe do usuário fica no parágrafo do Linux, onde é verdade.
+  it("conectar: a nota do fim do passo não promete o usuário nod para o Windows", () => {
+    const sem = renderMaquinas(com([], { conectar: conectar() }));
+    const nota = /<p class="cx-nota">([^<]*)<\/p>/.exec(sem)?.[1] ?? "";
+    expect(nota).toMatch(/motor/i);
+    expect(nota).toMatch(/código/i);
+    expect(nota).not.toMatch(/usuário nod/i);
+    expect(sem).toMatch(/No Linux o script cria o usuário nod/i);
+  });
+
   it("depois de aprovar, o Continuar espera a máquina nova aparecer; a escolha dos bots conta os marcados", () => {
     const esperando = renderMaquinas(com([maquina("mac", "MacBook")], { conectar: conectar({ passo: "ias", chavesAntes: ["mac"] }) }));
     expect(esperando).toContain("esperando a máquina terminar de conectar");
