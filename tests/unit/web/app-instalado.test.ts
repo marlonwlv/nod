@@ -66,3 +66,15 @@ describe("ADA-351: a fila que o app vê", () => {
     expect(pendenciasParaApp({ suaVez, quadros: [quadro], nomes: new Map(), dadas: ["quadro.ler"] }).map((i) => i.tipo)).toEqual(["tarefa"]);
   });
 });
+
+describe("ADA-351: o card Instalar", () => {
+  it("cabe nas 3 linhas do cardProposta e escapa o texto do pacote", async () => {
+    const { renderCardApp } = await import("../../../web/telas/card-app.ts");
+    const pac = { repo: "a/b", slug: "a/b", versao: "1.0.0", hash: "h", autor: "Ana", descricao: "<img src=x onerror=alert(1)>", permissoes: [{ id: "conversa.ler", motivo: "ver <b>", frase: "Ver as perguntas" }], conteudo: {} };
+    const html = renderCardApp({ id: "p1", estado: "pendente" }, { kind: "app", alvoId: "x", alvoNome: "Vera", nome: "Inbox", icone: "lista", fonte: "pacote", fonteRef: "a/b", forma: "html", quemVe: "so_eu", regraPede: null, pacote: pac }, true);
+    expect(html).toContain("Instalar o app Inbox em Vera");
+    expect(html).toContain('data-act="recusar-decisao"');
+    expect(html).not.toContain("<img src=x");
+    expect(html).toContain("Detalhes");
+  });
+});

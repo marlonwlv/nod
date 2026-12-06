@@ -45,9 +45,13 @@ export function renderCardApp(p: Pick<Proposta, "id" | "estado">, c: PayloadProp
 function renderCardInstalar(p: Pick<Proposta, "id" | "estado">, c: PayloadPropostaApp, pac: NonNullable<PayloadPropostaApp["pacote"]>, aberto: boolean): string {
   const linhas = [
     esc(`${pac.repo} · v${pac.versao}${pac.autor ? ` · de ${pac.autor}` : ""}`),
-    ...(pac.descricao ? [esc(pac.descricao.length > 240 ? `${pac.descricao.slice(0, 239)}…` : pac.descricao)] : []),
     esc(pac.permissoes.length ? `Vai pedir: ${pac.permissoes.map((x) => x.frase.toLowerCase()).join("; ")}` : "Não pede permissão nenhuma"),
     esc("App da comunidade, não revisado pelo nod. Instalar não dá acesso a nada: a página do app pede cada permissão."),
+  ];
+  // O texto do pacote (a descrição e o motivo de cada permissão) fica nos Detalhes, escapado.
+  const detalhes: [string, string][] = [
+    ...(pac.descricao ? [["O que faz", esc(pac.descricao)] as [string, string]] : []),
+    ...pac.permissoes.map((x) => [x.frase, esc(x.motivo ? `“${x.motivo}”, diz o app (${x.id})` : x.id)] as [string, string]),
   ];
   const desfecho = p.estado === "confirmada" ? `<p class="cp-rodape">${esc(`${c.nome} está na pílula de ${c.alvoNome}.`)}</p>`
     : p.estado === "recusada" ? '<p class="cp-rodape">App não instalado.</p>' : "";
@@ -57,6 +61,7 @@ function renderCardInstalar(p: Pick<Proposta, "id" | "estado">, c: PayloadPropos
     logo: `<span class="cp-logo cp-app-ic" aria-hidden="true">${ICONE_DA_PAGINA[c.icone] ?? ICONE_DA_PAGINA.app}</span>`,
     titulo: aberto ? `Instalar o app ${c.nome} em ${c.alvoNome}` : `App ${c.nome} de ${c.alvoNome}`,
     linhas,
+    detalhes,
     acoes: aberto ? `${botao("decidir-proposta", "Instalar", { classe: "cp-sim", id: p.id })}${botao("recusar-decisao", "Agora não", { classe: "cp-nao", id: p.id })}` : "",
     rodape: desfecho,
   });

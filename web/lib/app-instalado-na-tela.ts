@@ -43,19 +43,27 @@ export function temaDoDocumento(doc: Document): TemaDoApp {
 
 /** A faixa de permissões (UI do núcleo, fora do iframe): o que falta permitir, com a frase do nod e o motivo do app. */
 export function htmlDaFaixa(nome: string, p: PacoteDoAppDto, adiada: boolean): string {
-  const faltam = p.permissoes.filter((x) => !p.dadas.includes(x.id));
+  const faltam = p.permissoes.filter((x) => !p.dadas.includes(x.id)).sort((a, b) => ordemDaPermissao(a.id) - ordemDaPermissao(b.id));
   if (!faltam.length) {
-    return p.dadas.length ? `<p class="ai-dadas">${esc(nome)} pode: ${esc(p.permissoes.filter((x) => p.dadas.includes(x.id)).map((x) => x.frase.toLowerCase()).join("; "))}. <button type="button" class="pg-link" data-ai="revogar">Tirar as permissões</button></p>` : "";
+    // Tudo dado: uma linha curta (o detalhe de cada uma ficou na faixa, quando a pessoa permitiu).
+    return p.dadas.length ? `<p class="ai-dadas">${esc(nome)} tem ${p.dadas.length === 1 ? "a permissão" : `as ${p.dadas.length} permissões`} que pediu, só para você. <button type="button" class="pg-link" data-ai="revogar">Tirar as permissões</button></p>` : "";
   }
   if (adiada) return `<p class="ai-dadas">${esc(nome)} está sem permissão e não mostra nada. <button type="button" class="pg-link" data-ai="mostrar">Ver o que ele pede</button></p>`;
   const itens = faltam.map((x) => `<li><span class="ai-perm">${esc(x.frase)}</span>${x.motivo ? `<span class="ai-motivo">“${esc(x.motivo)}”, diz o app</span>` : ""}</li>`).join("");
   return `<div class="ai-faixa" role="region" aria-label="Permissões de ${esc(nome)}"><p class="ai-faixa-tit">${esc(nome)} pede para:</p><ul class="ai-lista">${itens}</ul><p class="ai-faixa-pe">Vale só para você, nesta página. Dá para tirar quando quiser.</p><div class="ai-acoes"><button type="button" class="bt ai-bt ai-bt-sim" data-ai="permitir">Permitir</button><button type="button" class="bt ai-bt" data-ai="adiar">Agora não</button></div></div>`;
 }
 
+/**
+ * O topo é só a origem do app (o título é da tela dele): de onde veio, a versão, o autor e que é da comunidade. Fica fora
+ * do iframe, então o app não o imita nem o esconde.
+ */
 export function htmlDoTopo(app: AppDto, p: PacoteDoAppDto): string {
-  const sub = [p.autor ? `de ${p.autor}` : "", p.versao ? `v${p.versao}` : "", p.repo].filter(Boolean).join(" · ");
-  return `<header class="pg-app-topo ai-topo"><span class="pg-app-titulos"><h2 id="ai-tit-${esc(app.id)}">${esc(app.nome)}</h2><span class="pg-app-sub">${esc(sub)} · app da comunidade</span></span></header>`;
+  const origem = ["App da comunidade", p.repo, p.versao ? `v${p.versao}` : "", p.autor ? `de ${p.autor}` : ""].filter(Boolean).join(" · ");
+  return `<header class="ai-topo"><h2 class="qd-sr" id="ai-tit-${esc(app.id)}">${esc(app.nome)}</h2><p class="ai-origem">${esc(origem)}</p></header>`;
 }
+
+/** Ver vem antes de responder na faixa (a ordem em que a pessoa pensa). */
+const ordemDaPermissao = (id: string): number => (id.endsWith(".ler") ? 0 : 1);
 
 type Montado = { host: HTMLElement; agenteId: string; app: AppDto; iframe: HTMLIFrameElement | null; adiada: boolean; carregando: boolean };
 
