@@ -22,14 +22,14 @@ ALTER TABLE apps_do_bot ADD CONSTRAINT apps_do_bot_fonte_check CHECK (fonte IN (
 ALTER TABLE apps_do_bot DROP CONSTRAINT apps_do_bot_forma_check;
 ALTER TABLE apps_do_bot ADD CONSTRAINT apps_do_bot_forma_check CHECK (forma IN ('lista', 'quadro', 'painel', 'doc', 'html'));
 -- O app de pacote sempre leva o pacote e o hash, e só ele os leva.
-ALTER TABLE apps_do_bot ADD CONSTRAINT apps_do_bot_pacote_check CHECK ((fonte = 'pacote') = (pacote IS NOT NULL AND pacote_hash IS NOT NULL AND forma = 'html'));
+ALTER TABLE apps_do_bot ADD CONSTRAINT apps_do_bot_app_de_pacote CHECK ((fonte = 'pacote') = (pacote IS NOT NULL AND pacote_hash IS NOT NULL AND forma = 'html'));
 
 -- ROLLBACK:
 -- -- O código anterior não conhece fonte 'pacote': os apps instalados saem antes de os CHECKs antigos voltarem (o dado de
 -- -- origem é o repositório público, que continua lá).
 -- SET LOCAL lock_timeout = '5s';
 -- DELETE FROM apps_do_bot WHERE fonte = 'pacote';
--- ALTER TABLE apps_do_bot DROP CONSTRAINT apps_do_bot_pacote_check;
+-- ALTER TABLE apps_do_bot DROP CONSTRAINT apps_do_bot_app_de_pacote;
 -- ALTER TABLE apps_do_bot DROP CONSTRAINT apps_do_bot_forma_check;
 -- ALTER TABLE apps_do_bot ADD CONSTRAINT apps_do_bot_forma_check CHECK (forma IN ('lista', 'quadro', 'painel', 'doc'));
 -- ALTER TABLE apps_do_bot DROP CONSTRAINT apps_do_bot_fonte_check;

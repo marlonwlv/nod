@@ -58,12 +58,16 @@ export const EXECUTORES_APPS = {
     const r = await restaurarApp(deps, input);
     return r.data.ok ? { data: { paginas: r.data.paginas, app: r.data.app }, events: r.events } : lancar(r.data);
   }) as CasoDeUso<{ agenteId: string; app: string }, SaidaApp>,
-  // ADA-351: a faixa da página do app instalado (Permitir / Tirar as permissões).
-  "paginas.permitir_app": (async (deps, input) => {
-    const r = await permitirApp(deps, input);
-    return r.data.ok ? { data: { app: r.data.app }, events: r.events } : lancar(r.data);
-  }) as CasoDeUso<{ agenteId: string; app: string; permitir?: unknown[]; revogar?: boolean }, { app: AppDto }>,
 } as const satisfies Partial<Record<IdAcao, CasoDeUso<never, unknown>>>;
+
+/**
+ * ADA-351: a faixa da página do app instalado (Permitir / Tirar as permissões). Fora da tabela dos executores: a ação é
+ * `nunca` no chat (ADR-164: só a pessoa dá permissão a um app de terceiro), então não tem par no gerir_apps.
+ */
+export const permitirAppPelaTela: CasoDeUso<{ agenteId: string; app: string; permitir?: unknown[]; revogar?: boolean }, { app: AppDto }> = async (deps, input) => {
+  const r = await permitirApp(deps, input);
+  return r.data.ok ? { data: { app: r.data.app }, events: r.events } : lancar(r.data);
+};
 
 /** ADA-351: GET da tela do app instalado (não muda nada). */
 export const verTelaDoApp: CasoDeUso<{ agenteId: string; app: string }, { tela: TelaDoAppDto }> = async (deps, input) => {

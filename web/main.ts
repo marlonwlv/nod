@@ -171,6 +171,7 @@ import { criarQuadroNaTela } from "./lib/quadro-na-tela.ts";
 import { comAbertaNaFrente } from "./lib/fila-do-reidratar.ts";
 import { criarLeiturasEmVoo } from "./lib/leituras-em-voo.ts";
 import { criarCanvasNaTela } from "./lib/canvas-na-tela.ts";
+import { criarAppInstaladoNaTela } from "./lib/app-instalado-na-tela.ts";
 import { configurarAppCanvas, esquecerErroDoCanvas, guardarAppCanvas } from "./telas/marketplace-canvas.ts";
 import { conversaDaTrilha, criarTrilhaDaConversa } from "./lib/trilha-conversa.ts";
 import { criarQuadroCompartilhadoNaTela } from "./lib/quadro-compartilhado-na-tela.ts";
@@ -1502,6 +1503,16 @@ window.matchMedia("(max-width: 1099px)").addEventListener("change", marcarPainel
 // NOD-429: de volta à Conversa, a conversa passa a estar "na tela" de novo e é lida.
 // ADA-13 (ADR-150): a página Canvas do bot (a pílula a mostra quando o bot tem acesso ao app).
 // ADA-228: o recibo da rodada e o input de vidro vão para a conversa do bot à vista; "ver na conversa" volta à Conversa.
+// ADA-351: a página do app instalado de um pacote (o iframe sem rede e a ponte das pendências).
+const appInstaladoNaTela = criarAppInstaladoNaTela(document, {
+  api: () => api,
+  abrirDecisao: ({ agenteId, conversaId }) => {
+    const bot = botGerido(agenteId);
+    navegar({ tipo: "conversa", conversaId: bot?.conversaId ?? conversaId, agenteId });
+    quadroNaTela.irPara(0);
+  },
+  abrirTarefa: (dono, tarefa, quadro) => depsDasTarefas.abrirTarefa(dono, tarefa, quadro),
+});
 const canvasNaTela = criarCanvasNaTela(document, { api: () => api, conversa: () => conversaAtual()?.conversaId ?? null, irParaConversa: () => quadroNaTela.irPara(0),
   mascote: (id) => { const a = estado.frota?.agentes.find((x) => x.id === id); return a ? iconeAgente(a, "sm") : null; } });
 configurarAppCanvas({ ler: () => (api ? api.appCanvas() : null), aoMudar: () => render() });
@@ -1551,6 +1562,7 @@ const quadroNaTela = criarQuadroNaTela(document, {
     reconectar: (p) => fraseNaConversa(fraseDeReconectar(p.nome)),
     lendo: (agenteId) => paginasDoServidor.lendo(agenteId),
     canvas: { montar: (host, agenteId, nome) => canvasNaTela.montar(host, agenteId, nome) },
+    appInstalado: { montar: (host, agenteId, app) => appInstaladoNaTela.montar(host, agenteId, app) },
   },
   // NOD-442: o quadro de verdade (busca, frames, a pílula). O avatar é o mascote do próprio nod (HTML que o nod gera).
   dados: {
@@ -2573,6 +2585,7 @@ function receberFrame(frame: FrameSse): void {
   if (mudouNaTela(antes, estado)) renderNoQuadro();
   quadroNaTela.aoFrame(frame);
   canvasNaTela.aoFrame(frame);
+  appInstaladoNaTela.aoFrame(frame);
   quadroCompartilhado.aoFrame(frame);
   tarefasDeTodos.aoFrame(frame);
   // NOD-455: o quadro de outra dona mudou (alguém entrou, saiu, o modo mudou): a barra relê os compartilhados.

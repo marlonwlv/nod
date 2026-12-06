@@ -185,3 +185,26 @@
 
 /* O ícone do app no título do card Criar / Ajustar (web/telas/card-app.ts): o mesmo traço da doca, no quadrado do logo. */
 .card-app .cp-app-ic { display: grid; place-items: center; color: var(--ink-2); }
+
+/* ADA-351: a página de um app instalado de um pacote. O host ocupa a vista (como o do Canvas); o topo e a faixa de
+   permissões são UI do núcleo, fora do iframe do app. A faixa parece continuação da mensagem: sem fundo chapado e sem
+   botão cheio (o Permitir é a pílula com borda). */
+.qd-vista > .ai-host { display: flex; flex-direction: column; width: 100%; min-height: 100%; }
+.ai-pagina { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.ai-faixa { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--raio-16); background: var(--surface); }
+.ai-faixa-tit { margin: 0; font-size: var(--fs-corpo); line-height: var(--lh-corpo); font-weight: var(--peso-medio); color: var(--ink); }
+.ai-lista { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.ai-lista li { display: flex; flex-direction: column; gap: 2px; padding-left: 14px; position: relative; }
+.ai-lista li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 5px; height: 5px; border-radius: var(--raio-full); background: var(--ink-3); }
+.ai-perm { font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink); }
+.ai-motivo { font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-3); }
+.ai-faixa-pe, .ai-dadas { margin: 0; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-3); }
+.ai-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.ai-bt { min-height: 32px; padding: 0 14px; border-radius: var(--raio-full); }
+.ai-bt-sim { border: 1px solid var(--line-strong); color: var(--ink); background: transparent; }
+.ai-tela { flex: 1; display: flex; min-height: 420px; }
+.ai-quadro { flex: 1; width: 100%; min-height: 420px; border: 0; border-radius: var(--raio-12); background: transparent; color-scheme: normal; }
+@media (max-width: 600px) {
+  .qd-vista .ai-pagina { padding: 0 12px; }
+  .ai-bt { min-height: 44px; }
+}

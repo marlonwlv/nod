@@ -10,6 +10,7 @@
  *   onde ela está (sem salto).
  * - O modo é por conversa e só em memória: trocar de conversa (ou sair dela) volta para Conversa, sem animação.
  */
+import type { AppDto } from "../../src/contracts/apps.ts";
 import { iniciais } from "./render.ts";
 import { previaDoComentario, textoDaPrevia } from "./previa-comentario.ts";
 import { direcaoDaTroca, ehModo, turnoDoQuadro, ADIAR_ATE_MS, ARRASTO_ATE_MS, ECO_DA_PESSOA_MS, GESTO_MS, RESERVA_MS, movimentoDaTroca, releComecando, TURNO_MUDA_A_EXECUCAO, VIGIA_DO_QUADRO_MS, deveVigiarQuadro, type ModoDaConversa } from "./quadro.ts";
@@ -285,6 +286,8 @@ export interface AcoesDasPaginas {
   lendo?(agenteId: string): boolean;
   /** ADA-13 (ADR-150): a página Canvas mora num host estável (o módulo dela cuida do DOM de dentro e dos frames). */
   canvas?: { montar(host: HTMLElement, agenteId: string, nome: string): void };
+  /** ADA-351: a página de um app instalado (pacote) mora num host estável (o iframe não é regravado a cada frame). */
+  appInstalado?: { montar(host: HTMLElement, agenteId: string, app: AppDto): void };
 }
 
 export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; menuDaPilula?: PilulaDePaginas["menuDaPilula"]; reduzido?: () => boolean; aoTrocar?: (m: ModoDaConversa) => void; aoMudarOrdem?: () => void; aoTarefasPedirem?: (pedem: boolean) => void; dados?: DadosDoQuadro; paginas?: AcoesDasPaginas;
@@ -832,7 +835,21 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       o.paginas.canvas.montar(host, agenteId, nome);
       return;
     }
-    if (v.querySelector(":scope > .cv-host")) v.innerHTML = "";
+    const appPacote = paginas[pagina]?.app;
+    if (appPacote?.pacote && o.paginas?.appInstalado && agenteId) {
+      let host = v.querySelector<HTMLElement>(":scope > .ai-host");
+      if (!host || host.dataset["agente"] !== agenteId) {
+        v.innerHTML = "";
+        host = doc.createElement("div");
+        host.className = "ai-host";
+        host.dataset["agente"] = agenteId;
+        v.append(host);
+        vistaDesenhada = null;
+      }
+      o.paginas.appInstalado.montar(host, agenteId, appPacote);
+      return;
+    }
+    if (v.querySelector(":scope > .cv-host, :scope > .ai-host")) v.innerHTML = "";
     if (!dd) { v.innerHTML = conteudoHtml(); vistaDesenhada = null; return; }
     let conteudo = v.querySelector<HTMLElement>(":scope > .qd-conteudo");
     if (!conteudo) {
