@@ -4,7 +4,7 @@ import { lerReferenciaGithub, nomeNaPilula, pacoteDoAppDto, permissoesParaGravar
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const inbox = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
-  formato: 1, tipo: "app", slug: "marlonwlv/inbox", nome: "Inbox", descricao: "Tudo o que os bots esperam de você.", autor: { nome: "Marlon" },
+  formato: 1, tipo: "app", slug: "marlonwlv/inbox", nome: "Inbox", descricao: "Tudo o que os bots esperam de você.", autor: { nome: "Maria" },
   versao: "1.0.0", nodMinimo: "1.0.0-rc.17", preco: { modelo: "gratis" },
   permissoes: [{ id: "conversa.ler", motivo: "Listar as perguntas." }, { id: "conversa.escrever", motivo: "Responder daqui." }, { id: "quadro.ler", motivo: "Ver as tarefas que perguntaram." }],
   apps_conectados: [], ferramentas: [], telas: [{ id: "principal", titulo: "Inbox", html: "<p>oi</p>" }], ...extra,
@@ -51,7 +51,7 @@ describe("ADA-351: a página e a faixa de permissões", () => {
   const { telas: _telas, ...manifesto } = r.pronto.pacote;
   it("a página só considera dadas as permissões que o pacote pede", () => {
     const dto = pacoteDoAppDto({ repo: "marlonwlv/nod-app-inbox", manifesto: manifesto as Record<string, unknown>, dadas: ["conversa.ler", "arquivos.ler"] });
-    expect(dto).toMatchObject({ slug: "marlonwlv/inbox", versao: "1.0.0", autor: "Marlon", dadas: ["conversa.ler"] });
+    expect(dto).toMatchObject({ slug: "marlonwlv/inbox", versao: "1.0.0", autor: "Maria", dadas: ["conversa.ler"] });
   });
   it("permitir só o que é pedido; responder já inclui ver", () => {
     expect(permissoesParaGravar(r.pronto.permissoes, ["conversa.escrever"], [])).toEqual(["conversa.escrever", "conversa.ler"]);

@@ -16,7 +16,7 @@ import type { Tx } from "../../src/shared/types.ts";
  * sai só pela rota dela; a faixa dá só o que o pacote pede; o app instalado não vira app de retrato.
  */
 const inbox = {
-  formato: 1, tipo: "app", slug: "marlonwlv/inbox", nome: "Inbox", descricao: "As pendências.", autor: { nome: "Marlon" }, versao: "1.0.0", nodMinimo: "1.0.0-rc.1", preco: { modelo: "gratis" },
+  formato: 1, tipo: "app", slug: "marlonwlv/inbox", nome: "Inbox", descricao: "As pendências.", autor: { nome: "Maria" }, versao: "1.0.0", nodMinimo: "1.0.0-rc.1", preco: { modelo: "gratis" },
   permissoes: [{ id: "conversa.ler", motivo: "Listar." }, { id: "conversa.escrever", motivo: "Responder." }], apps_conectados: [], ferramentas: [],
   telas: [{ id: "principal", titulo: "Inbox", html: "<p>inbox</p>" }],
 };
@@ -25,7 +25,7 @@ describeIntegracao("instalar app de terceiro (ADA-351)", () => {
   async function montar(trx: Tx) {
     const d = depsSobreTrx(trx, MARLON);
     await d.repos.preferencias.gravar({ experimentos: { quadro: true } });
-    const bot = await agenteComConversa(trx, MARLON, { nome: `Ada ${Math.random().toString(36).slice(2, 7)}` });
+    const bot = await agenteComConversa(trx, MARLON, { nome: `Bia ${Math.random().toString(36).slice(2, 7)}` });
     const t = await d.repos.turnos.enfileirar({ executor: "catcher", conversaId: bot.conversaId, agenteId: bot.agenteId, origem: "conversa", prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "instala o app marlonwlv/nod-app-inbox", entradaConfianca: "confiavel", modelo: "auto" });
     return { d, bot, ctx: { turnoId: t!.id, agenteId: bot.agenteId, conversaId: bot.conversaId } };
   }

@@ -49,17 +49,17 @@ describe("ADA-351: a fila que o app vê", () => {
   const decisao = (tipo: string, id = D) => ({ id, tipo, agenteId: "a1", conversaId: "c1", frase: `frase ${tipo}`, criadoEm: "2026-12-06T10:00:00.000Z" });
   const suaVez = {
     itens: [
-      { decisao: decisao("pergunta"), estadoColuna: "pendente", agenteNome: "Ada", pedido: { texto: "Qual prazo?", opcoes: ["Hoje", "Amanhã"], recomendada: 0, origem: null } },
-      { decisao: decisao("aprovacao", "44444444-4444-4444-8444-444444444444"), estadoColuna: "pendente", agenteNome: "Gil", pedido: null },
-      { decisao: decisao("pergunta", "55555555-5555-4555-8555-555555555555"), estadoColuna: "vencido", agenteNome: "Gil", pedido: null },
+      { decisao: decisao("pergunta"), estadoColuna: "pendente", agenteNome: "Bia", pedido: { texto: "Qual prazo?", opcoes: ["Hoje", "Amanhã"], recomendada: 0, origem: null } },
+      { decisao: decisao("aprovacao", "44444444-4444-4444-8444-444444444444"), estadoColuna: "pendente", agenteNome: "Leo", pedido: null },
+      { decisao: decisao("pergunta", "55555555-5555-4555-8555-555555555555"), estadoColuna: "vencido", agenteNome: "Leo", pedido: null },
     ],
   } as unknown as SuaVezDto;
-  const quadro = { id: Q, agenteId: "a1", tarefas: [{ id: T, codigo: "ADA-1", titulo: "Logo", esperaPessoa: true, pergunta: "Azul ou preto?", agenteId: "a1", agenteNome: "Ada", mudadoEm: 1, decide: null }, { id: "x", esperaPessoa: false, pergunta: null }] } as unknown as QuadroDto;
+  const quadro = { id: Q, agenteId: "a1", tarefas: [{ id: T, codigo: "TAR-1", titulo: "Logo", esperaPessoa: true, pergunta: "Azul ou preto?", agenteId: "a1", agenteNome: "Bia", mudadoEm: 1, decide: null }, { id: "x", esperaPessoa: false, pergunta: null }] } as unknown as QuadroDto;
   it("com as duas leituras: perguntas, aprovações (só abrir) e tarefas; vencida fora", () => {
     const itens = pendenciasParaApp({ suaVez, quadros: [quadro], nomes: new Map(), dadas: ["conversa.ler", "quadro.ler"] });
     expect(itens.map((i) => [i.tipo, i.respondivel])).toEqual([["tarefa", true], ["pergunta", true], ["aprovacao", false]]);
-    expect(itens[1]).toMatchObject({ texto: "Qual prazo?", opcoes: ["Hoje", "Amanhã"], recomendada: 0, bot: "Ada" });
-    expect(itens[0]).toMatchObject({ id: `t:${Q}:${T}`, contexto: "Tarefa ADA-1 · Logo" });
+    expect(itens[1]).toMatchObject({ texto: "Qual prazo?", opcoes: ["Hoje", "Amanhã"], recomendada: 0, bot: "Bia" });
+    expect(itens[0]).toMatchObject({ id: `t:${Q}:${T}`, contexto: "Tarefa TAR-1 · Logo" });
   });
   it("sem permissão de leitura, nada", () => {
     expect(pendenciasParaApp({ suaVez, quadros: [quadro], nomes: new Map(), dadas: [] })).toEqual([]);
