@@ -4322,6 +4322,8 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       apagarRemovidosAntigos: soNoPostgres,
       ordem: async () => null,
       gravarOrdem: soNoPostgres,
+      telaDoApp: async () => null,
+      gravarPermissoes: soNoPostgres,
     },
     // ADA-241 (0156): padrão por app e lotes são do Postgres (tests/integration/acessos-lote.test.ts); aqui, sem padrão.
     acessos: {

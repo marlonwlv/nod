@@ -1,4 +1,4 @@
-import { EXECUTORES_APPS, RecusaDasPaginas, verPaginas } from "../../../use-cases/acoes/apps.ts";
+import { EXECUTORES_APPS, RecusaDasPaginas, verPaginas, verTelaDoApp } from "../../../use-cases/acoes/apps.ts";
 import { responderErro } from "../erros.ts";
 import type { Ctx, Rota } from "../roteador.ts";
 import { corpoObjeto, criarExecutor, type DepsRotas } from "./executar-caso.ts";
@@ -43,6 +43,17 @@ export function rotasApps(d: DepsRotas): Rota[] {
     } },
     { metodo: "DELETE", acao: "paginas.remover_app", padrao: new RegExp(`^/agentes/${ID}/apps/${AID}$`), async handler(ctx) {
       await comMotivo(ctx, async () => ctx.json(200, await executar(ctx.escopo, EXECUTORES_APPS["paginas.remover_app"], { agenteId: ctx.params.id ?? "", app: ctx.params.app ?? "" })));
+    } },
+    // ADA-351: a tela do app instalado (o HTML do pacote vai só para o iframe sandbox da página) e a faixa de permissões.
+    { metodo: "GET", padrao: new RegExp(`^/agentes/${ID}/apps/${AID}/tela$`), async handler(ctx) {
+      ctx.json(200, await executar(ctx.escopo, verTelaDoApp, { agenteId: ctx.params.id ?? "", app: ctx.params.app ?? "" }));
+    } },
+    { metodo: "PUT", acao: "paginas.permitir_app", padrao: new RegExp(`^/agentes/${ID}/apps/${AID}/permissoes$`), async handler(ctx) {
+      const c = corpoObjeto(await ctx.corpo());
+      ctx.json(200, await executar(ctx.escopo, EXECUTORES_APPS["paginas.permitir_app"], {
+        agenteId: ctx.params.id ?? "", app: ctx.params.app ?? "",
+        ...(Array.isArray(c.permitir) ? { permitir: c.permitir as unknown[] } : {}), ...(c.revogar === true ? { revogar: true } : {}),
+      }));
     } },
     { metodo: "POST", acao: "paginas.restaurar_app", padrao: new RegExp(`^/agentes/${ID}/apps/${AID}/restaurar$`), async handler(ctx) {
       await comMotivo(ctx, async () => ctx.json(200, await executar(ctx.escopo, EXECUTORES_APPS["paginas.restaurar_app"], { agenteId: ctx.params.id ?? "", app: ctx.params.app ?? "" })));

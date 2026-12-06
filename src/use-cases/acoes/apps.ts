@@ -1,8 +1,8 @@
-import { MOTIVOS_RECUSA_APP, type AppDto, type MotivoRecusaApp, type PaginasDto } from "../../contracts/apps.ts";
+import { MOTIVOS_RECUSA_APP, type AppDto, type MotivoRecusaApp, type PaginasDto, type TelaDoAppDto } from "../../contracts/apps.ts";
 import type { IdAcao } from "../../domain/acoes/index.ts";
 import type { CodigoErro } from "../../domain/erro.ts";
 import { ErroDeDominio } from "../../domain/erro.ts";
-import { decidirApp, editarApp, listarPaginas, ordenarPaginas, removerApp, restaurarApp, type CamposPedidos, type Falha, type FalhaApps, type PedidoOrdem } from "../apps-do-bot.ts";
+import { decidirApp, editarApp, listarPaginas, ordenarPaginas, permitirApp, removerApp, restaurarApp, telaDoApp, type CamposPedidos, type Falha, type FalhaApps, type PedidoOrdem } from "../apps-do-bot.ts";
 import type { CasoDeUso } from "../tipos.ts";
 
 /**
@@ -58,7 +58,18 @@ export const EXECUTORES_APPS = {
     const r = await restaurarApp(deps, input);
     return r.data.ok ? { data: { paginas: r.data.paginas, app: r.data.app }, events: r.events } : lancar(r.data);
   }) as CasoDeUso<{ agenteId: string; app: string }, SaidaApp>,
+  // ADA-351: a faixa da página do app instalado (Permitir / Tirar as permissões).
+  "paginas.permitir_app": (async (deps, input) => {
+    const r = await permitirApp(deps, input);
+    return r.data.ok ? { data: { app: r.data.app }, events: r.events } : lancar(r.data);
+  }) as CasoDeUso<{ agenteId: string; app: string; permitir?: unknown[]; revogar?: boolean }, { app: AppDto }>,
 } as const satisfies Partial<Record<IdAcao, CasoDeUso<never, unknown>>>;
+
+/** ADA-351: GET da tela do app instalado (não muda nada). */
+export const verTelaDoApp: CasoDeUso<{ agenteId: string; app: string }, { tela: TelaDoAppDto }> = async (deps, input) => {
+  const r = await telaDoApp(deps, input);
+  return r.ok ? { data: { tela: r.tela } } : lancar(r);
+};
 
 /** GET das páginas pela tela: a mesma leitura do gerir_apps listar (fora da tabela: não muda nada). */
 export const verPaginas: CasoDeUso<{ agenteId: string }, SaidaPaginas> = async (deps, input) => {

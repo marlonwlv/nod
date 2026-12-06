@@ -1,4 +1,4 @@
-import { MOTIVOS_RECUSA_APP, type AppDto, type MotivoRecusaApp, type PaginasDto, type PayloadPropostaApp } from "../contracts/apps.ts";
+import { MOTIVOS_RECUSA_APP, type AppDto, type MotivoRecusaApp, type PaginasDto, type PayloadPropostaApp, type TelaDoAppDto } from "../contracts/apps.ts";
 import type { Autoria, RuntimeEvent } from "../contracts/evento.ts";
 import type { AppDoBot, FonteDoApp, FormaDoApp, IconeDoApp, PedeQuando, RetratoDoApp } from "../domain/apps-do-bot.ts";
 import {
@@ -6,6 +6,7 @@ import {
   LIMITE_DE_APPS, MAX_ORDEM_GUARDADA, MAX_REGRA, moverPagina, moverRelativo, normalizarPedeQuando, normalizarRetrato, ordemParaGravar, ordemPedida, ordemQueVale, PAGINA_CANVAS, PAGINA_CONVERSA, PAGINA_TAREFAS, paginasPadrao, validarNome,
 } from "../domain/apps-do-bot.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
+import { pacoteDoAppDto, permissoesParaGravar } from "../domain/instalar-app.ts";
 import { log } from "../obs/log.ts";
 import { autoriaPessoa, evento, PRAZO_DECISAO_PADRAO_MS } from "./autoria-evento.ts";
 import { autoriaDoAgente } from "./registrar-negacao.ts";
@@ -68,6 +69,7 @@ export const paraDto = (a: AppDoBot, agora: number): AppDto => ({
   id: a.id, nome: a.nome, icone: a.icone, fonte: a.fonte, fonteRef: a.fonteRef, forma: a.forma, quemVe: a.quemVe, regraPede: a.regraPede, pedeQuando: a.pedeQuando,
   dados: a.dados ? { ...a.dados, itens: itensComPede(a, agora) } : null, erroFonte: a.erroFonte, pedeVoce: appPedeVoce(a, agora), estado: estadoDoApp(a),
   criadoEm: a.criadoEm, atualizadoEm: a.atualizadoEm,
+  ...(a.pacote ? { pacote: pacoteDoAppDto(a.pacote) } : {}),
 });
 
 /** As páginas que valem agora para o bot: a ordem guardada normalizada, os apps vivos e se Tarefas existe. */
@@ -275,6 +277,10 @@ export async function editarApp(deps: Deps, input: Comum & { app: string } & Cam
   if (f) return { data: f, events: [] };
   const app = await acharApp(deps, input.agenteId, input.app);
   if (!app) return { data: falha("nao_encontrado", `o app ${input.app} não existe neste bot`), events: [] };
+  // ADA-351: o app instalado de um pacote mostra a tela dele; só o nome e o ícone mudam (o resto é do pacote).
+  if (app.fonte === "pacote" && [input.forma, input.fonte, input.fonte_ref, input.regra_pede, input.pede_quando, input.dados, input.erro_fonte].some((x) => x !== undefined)) {
+    return { data: falha("entrada_invalida", `${app.nome} é um app instalado de ${app.pacote?.repo ?? "um pacote"}: só o nome e o ícone mudam por aqui`), events: [] };
+  }
   const c: Parameters<typeof deps.repos.appsDoBot.salvar>[1] = {};
   if (input.nome !== undefined) {
     if (typeof input.nome !== "string") return { data: falha("entrada_invalida", "nome: texto"), events: [] };
@@ -461,12 +467,18 @@ export const decidirApp: CasoDeUso<{ decisaoId: string; recusar: boolean }, { cr
   let criado: AppDto | null = null;
   let texto: string;
   if (input.recusar) {
-    texto = `App ${payload.nome} não criado.`;
+    texto = payload.pacote ? `App ${payload.nome} não instalado.` : `App ${payload.nome} não criado.`;
   } else {
     // A trava do bot antes de contar (o Desfazer e outro card confirmado ao mesmo tempo esperam esta transação).
     await deps.repos.appsDoBot.travar(payload.alvoId);
-    const v = await validarCriacao(deps, { alvoId: payload.alvoId, nome: payload.nome, icone: payload.icone, fonte: payload.fonte, fonte_ref: payload.fonteRef, forma: payload.forma, regra_pede: payload.regraPede, pede_quando: payload.pedeQuando ?? undefined });
-    const novo = "ok" in v ? null : await deps.repos.appsDoBot.criar({ agenteId: v.alvo.id, nome: v.nome, icone: v.icone, fonte: v.fonte, fonteRef: v.fonteRef, forma: v.forma, quemVe: "so_eu", regraPede: v.regraPede, pedeQuando: v.pedeQuando });
+    // ADA-351: o card Instalar confere o nome e o limite como o Criar (a forma e a fonte do pacote são fixas: html e pacote).
+    const pac = payload.pacote;
+    const v = await validarCriacao(deps, pac
+      ? { alvoId: payload.alvoId, nome: payload.nome, icone: payload.icone, fonte: "bot", forma: "lista" }
+      : { alvoId: payload.alvoId, nome: payload.nome, icone: payload.icone, fonte: payload.fonte, fonte_ref: payload.fonteRef, forma: payload.forma, regra_pede: payload.regraPede, pede_quando: payload.pedeQuando ?? undefined });
+    const novo = "ok" in v ? null : await deps.repos.appsDoBot.criar(pac
+      ? { agenteId: v.alvo.id, nome: v.nome, icone: v.icone, fonte: "pacote", fonteRef: pac.slug, forma: "html", quemVe: "so_eu", regraPede: null, pacote: { conteudo: pac.conteudo, hash: pac.hash, repo: pac.repo } }
+      : { agenteId: v.alvo.id, nome: v.nome, icone: v.icone, fonte: v.fonte, fonteRef: v.fonteRef, forma: v.forma, quemVe: "so_eu", regraPede: v.regraPede, pedeQuando: v.pedeQuando });
     if (!novo) {
       const motivo = "ok" in v ? v.detalhe : "outro app acabou de ganhar esse nome";
       const fechada = await deps.repos.decisoes.decidir(input.decisaoId, { por: deps.escopo.pessoaId, agora });
@@ -483,12 +495,15 @@ export const decidirApp: CasoDeUso<{ decisaoId: string; recusar: boolean }, { cr
     // removidos cedem lugar no teto de 20: nenhuma página viva, nem a Conversa, é cortada. Sem ordem guardada, a padrão
     // já o põe no fim.
     if (await deps.repos.appsDoBot.ordem(novo.agenteId)) await gravar(deps, novo.agenteId, (await montar(deps, novo.agenteId)).ordem);
-    texto = `App ${novo.nome} criado em ${payload.alvoNome}: é a última página da pílula.`;
+    texto = payload.pacote
+      ? `App ${novo.nome} (${payload.pacote.repo}, v${payload.pacote.versao}) instalado em ${payload.alvoNome}: é a última página da pílula. Ele ainda não tem nenhuma permissão; a página pede cada uma.`
+      : `App ${novo.nome} criado em ${payload.alvoNome}: é a última página da pílula.`;
     events.push(eventoPaginas(deps, { tipo: "pessoa" }, novo.agenteId, "criar", proposta.conversaId));
   }
   const decidida = await deps.repos.decisoes.decidir(input.decisaoId, { por: deps.escopo.pessoaId, agora });
   if (!decidida) throw new ErroDeDominio("estado_invalido", { cause: "decisão já fechada" });
-  await deps.repos.propostas.atualizarPayload(proposta.id, { ...payload, appId: criado?.id ?? null });
+  // ADA-351: decidido, o card não carrega mais o pacote inteiro (as telas já estão no app, ou não serão instaladas).
+  await deps.repos.propostas.atualizarPayload(proposta.id, { ...payload, appId: criado?.id ?? null, ...(payload.pacote ? { pacote: { ...payload.pacote, conteudo: {} } } : {}) });
   await deps.repos.propostas.decidir(proposta.id, input.recusar ? "recusada" : "confirmada");
   await registrar(deps, proposta.conversaId, texto, events);
   events.push(evento(deps.escopo, { kind: "decisao_decidida", autoria, agora, conversaId: proposta.conversaId, turnoId: decidida.turnoId, dados: { decisao_id: decidida.id, tipo: "app", recusada: input.recusar } }));
@@ -500,4 +515,32 @@ async function registrar(deps: Deps, conversaId: string, texto: string, events: 
   const autoria = autoriaPessoa(deps.escopo);
   const msg = await deps.repos.mensagens.criar({ conversaId, autoria, kind: "sistema", assunto: "aprovacao.recibo", texto, confianca: "confiavel" });
   if (msg) events.push(evento(deps.escopo, { kind: "mensagem_criada", autoria, agora: deps.agora(), conversaId, dados: { mensagem_id: msg.id, kind: "sistema" } }));
+}
+
+/**
+ * ADA-351: a tela do app instalado (o HTML do pacote, para o iframe sem rede) e o que a página sabe do pacote. Só a dona do
+ * bot lê (a RLS e o `dona()` do repositório); o app de outro bot ou removido = não encontrado.
+ */
+export async function telaDoApp(deps: Deps, input: { agenteId: string; app: string }): Promise<Resultado<{ tela: TelaDoAppDto }>> {
+  const app = await acharApp(deps, input.agenteId, input.app);
+  if (!app?.pacote) return falha("nao_encontrado", `o app ${input.app} não é um app instalado deste bot`);
+  const t = await deps.repos.appsDoBot.telaDoApp(app.id);
+  if (!t) return falha("nao_encontrado", `o app ${app.nome} não tem tela`);
+  return { ok: true, tela: { appId: app.id, titulo: t.titulo || app.nome, html: t.html, pacote: pacoteDoAppDto(app.pacote) } };
+}
+
+/**
+ * ADA-351 (ADR-164: instalar não concede nada): a pessoa dá ao app instalado as permissões que o pacote pede, na faixa
+ * nativa da página (fora do iframe). Só o que o pacote pede; o que já foi dado continua. `revogar` tira tudo.
+ */
+export async function permitirApp(deps: Deps, input: { agenteId: string; app: string; permitir?: readonly unknown[]; revogar?: boolean }): Promise<{ data: Resultado<{ app: AppDto }>; events: RuntimeEvent[] }> {
+  const app = await acharApp(deps, input.agenteId, input.app);
+  if (!app?.pacote) return { data: falha("nao_encontrado", `o app ${input.app} não é um app instalado deste bot`), events: [] };
+  const dto = pacoteDoAppDto(app.pacote);
+  const dadas = input.revogar ? [] : permissoesParaGravar(dto.permissoes, input.permitir ?? [], dto.dadas);
+  if (!dadas) return { data: falha("entrada_invalida", "o app não pede essa permissão"), events: [] };
+  const novo = await deps.repos.appsDoBot.gravarPermissoes(app.id, dadas);
+  if (!novo) return { data: falha("nao_encontrado", `o app ${app.nome} saiu`), events: [] };
+  log("info", "nod_app_permissoes", { quantas: dadas.length });
+  return { data: { ok: true, app: paraDto(novo, deps.agora()) }, events: [eventoPaginas(deps, { tipo: "pessoa" }, app.agenteId, "permitir")] };
 }
