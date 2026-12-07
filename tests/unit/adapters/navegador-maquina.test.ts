@@ -87,6 +87,14 @@ describe("o motor remoto (motor-remoto)", () => {
     canal.resultado(ESCOPO, MAQ, { id: c!.id, ok: true, valor: { url: "https://a.com/", arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" }, lixo: { papel: "x" } } } });
     expect(await lendo).toEqual({ url: "https://a.com/", arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" } } });
 
+    const valorSnapshot = { snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 3, url: "https://a.com/", viewport: { w: 1280, h: 720 }, dialogos: [], arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" } }, jpeg: "/9j/AAAA" };
+    const capturando = m.snapshot({ agenteId: BOT }, { soInterativos: false });
+    await ate(() => canal.temPara(ESCOPO, MAQ));
+    const [cs] = canal.puxar(ESCOPO, MAQ);
+    expect(cs).toMatchObject({ tipo: "motor", operacao: "snapshot", agenteId: BOT, args: [{ soInterativos: false }] });
+    canal.resultado(ESCOPO, MAQ, { id: cs!.id, ok: true, valor: valorSnapshot });
+    expect(await capturando).toEqual(valorSnapshot);
+
     const clicando = m.clicar({ agenteId: BOT }, "@e9");
     await ate(() => canal.temPara(ESCOPO, MAQ));
     const [c2] = canal.puxar(ESCOPO, MAQ);
@@ -102,6 +110,10 @@ describe("o motor remoto (motor-remoto)", () => {
     expect(lerValor("abas", [{ id: "t1", titulo: "A", url: "https://a.com/", ativa: true }, { titulo: "sem id" }])).toEqual([{ id: "t1", titulo: "A", url: "https://a.com/", ativa: true }]);
     expect(lerValor("clicar", { qualquer: 1 })).toBeUndefined();
     expect(lerValor("focado", null)).toBeNull();
+    const snap = { snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 7, url: "https://a.com/", viewport: { w: 1280, h: 720 }, dialogos: [{ tipo: "alert", mensagem: "Oi", textoPadrao: null }], arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" } }, jpeg: "/9j/AAAA" };
+    expect(lerValor("snapshot", snap)).toEqual(snap);
+    expect(() => lerValor("snapshot", { ...snap, navigationGeneration: 0 })).toThrow("navegador_acao_falhou");
+    expect(() => lerValor("snapshot", { ...snap, jpeg: "png" })).toThrow("navegador_acao_falhou");
   });
 });
 
