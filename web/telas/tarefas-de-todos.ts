@@ -38,11 +38,12 @@ const VISTAS: readonly [VistaDasTarefas, string][] = [["quadro", "Por quadro"], 
 
 function linha(l: LinhaDaTarefa, avatar: OpcoesDaTela["avatar"], voce: string): string {
   const quem = l.agenteId ? `<span class="tdt-av" aria-hidden="true">${avatar(l.agenteId)}</span><span class="tdt-quem-nome">${esc(l.agenteNome ?? "")}</span>` : `<span class="tdt-voce" aria-hidden="true">${esc(voce)}</span><span class="tdt-quem-nome">Você</span>`;
+  const nome = l.agenteId ? l.agenteNome ?? "" : "Você";
   return `<li class="tdt-linha"><button type="button" class="tdt-linha-bt" data-act="tdt-abrir" data-tarefa="${esc(l.id)}" data-quadro="${esc(l.quadroId)}" data-dono="${esc(l.donoId)}" aria-label="${esc(rotuloDaLinha(l))}">` +
-    `${iconeDaPrioridade(l.prioridade)}<span class="tdt-cod">${esc(l.codigo)}</span><span class="tdt-tit">${esc(l.titulo)}</span>` +
-    `<span class="tdt-col"><i class="tdt-ponto tdt-ponto-${l.tom}" aria-hidden="true"></i>${esc(l.coluna)}</span>` +
-    `<span class="tdt-quem">${quem}</span>` +
-    `<span class="tdt-dir${l.direita.tom === "aguardando" ? " tdt-dir-aguardando" : ""}">${esc(l.direita.texto)}</span></button></li>`;
+    `${iconeDaPrioridade(l.prioridade)}<span class="tdt-cod">${esc(l.codigo)}</span><span class="tdt-tit" title="${esc(l.titulo)}">${esc(l.titulo)}</span>` +
+    `<span class="tdt-col" title="${esc(l.coluna)}"><i class="tdt-ponto tdt-ponto-${l.tom}" aria-hidden="true"></i><span class="tdt-col-nome">${esc(l.coluna)}</span></span>` +
+    `<span class="tdt-quem" title="${esc(nome)}">${quem}</span>` +
+    `<span class="tdt-dir${l.direita.tom === "aguardando" ? " tdt-dir-aguardando" : ""}" title="${esc(l.direita.texto)}">${esc(l.direita.texto)}</span></button></li>`;
 }
 
 function grupo(g: GrupoDasTarefas, avatar: OpcoesDaTela["avatar"], voce: string): string {
