@@ -21,7 +21,7 @@ import { IAS_COM_CONTA } from "../contracts/contas-ia.ts";
 import { PRAZO_SEM_HORARIO_MS } from "../domain/contas-da-ia.ts";
 import { inteligenciaDoAgente } from "../domain/inteligencia.ts";
 import { log } from "../obs/log.ts";
-import { contasDaMaquinaDe, criarNotaDeContas, escolherContaDoTurno, lerContas, notaIgualAberta, semContaParaOTurno, voltaDaNota, type LeituraDasContas } from "./contas-do-turno.ts";
+import { contasDaMaquinaDe, outraComSaldoPelaCota, criarNotaDeContas, escolherContaDoTurno, lerContas, notaIgualAberta, semContaParaOTurno, voltaDaNota, type LeituraDasContas } from "./contas-do-turno.ts";
 import { esperarContaNaFrente } from "./assentar-turno.ts";
 import { fundoNaCadeia } from "./volta-do-fundo.ts";
 import { registrarRecusaDaRotina } from "./disparar-rotina.ts";
@@ -460,7 +460,9 @@ async function segurarTaskNaIaDaSessao(
   const assentado = await deps.repos.turnos.assentar(turno.id, { estado: "interrompido", motivoInterrupcao: "executor_indisponivel", motivoFalha: "limite_do_plano" });
   // A espera da task tenta de novo em 1 h quando ninguém disse a hora; o aviso grava a volta vazia (I6). XUM-42: sem saída
   // nesta máquina, a linha diz que não há outra conta nem outra IA e aponta o seletor da tarefa.
-  const espera = await esperarContaNaFrente(deps, { turno, executor: p.executor, ia, renovaEm: volta ?? agora + PRAZO_SEM_HORARIO_MS, autoria, agora, semSaida: para === null });
+  // XUM-77: sem saída nesta máquina, mas outro provedor com saldo (pela cota medida) — a linha diz qual, não "nem outra IA".
+  const outraComSaldo = para === null && ehIaComConta(ia) ? await outraComSaldoPelaCota(deps, l.contas, ia, agora) : null;
+  const espera = await esperarContaNaFrente(deps, { turno, executor: p.executor, ia, renovaEm: volta ?? agora + PRAZO_SEM_HORARIO_MS, autoria, agora, semSaida: para === null, outraComSaldo });
   if (!espera) throw new ErroDeDominio("estado_invalido", { cause: "task com sessão na IA no limite sem retomada" });
   let aviso: RuntimeEvent[] = [];
   if (contaParada) {

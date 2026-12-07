@@ -749,4 +749,33 @@ describe("XUM-77: o aviso de cota diz qual provedor", () => {
     await c.despachar();
     expect(linhas()).toHaveLength(1);
   });
+
+  // Revisão do PR #506: o "não repetir" vale para a MESMA fala (ou a mesma task), não para o mesmo texto de outra.
+  it("duas tarefas do mesmo bot que param com a mesma hora: cada uma fica com a linha dela (a da 2ª não some por ser igual à da 1ª)", async () => {
+    const c = await cenario({ origem: "rotina", comTask: true, pedido: { modo: "fixa", fixa: "codex-cli" } });
+    const t1 = c.banco.turnos.find((t) => t.id === c.turnoId)!;
+    const task2 = await c.deps.repos.trabalhos.criar({ agenteId: c.agenteId, conversaId: c.conversaId, titulo: "Revisar o #862", origem: "rotina", rotinaId: null, forma: "frente" });
+    await c.deps.repos.turnos.enfileirar({ conversaId: c.conversaId, agenteId: c.agenteId, origem: "rotina", prazoEm: T0 + 86_400_000, profundidade: 0, entradaTexto: "revisa o #862", mensagemOrigemId: null, entradaConfianca: "confiavel", modelo: t1.modelo, harness: t1.harness, executor: "local", trabalhoId: task2!.id });
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    await c.despachar();
+    await c.despachar();
+    const linhas = c.banco.mensagens.slice(c.antes).filter((m) => m.kind === "sistema" && /chegou ao limite/.test(m.texto));
+    const tarefaDa = (turnoId: string | null) => c.banco.turnos.find((t) => t.id === turnoId)?.trabalhoId;
+    expect(new Set(linhas.map((m) => tarefaDa(m.turnoId)))).toEqual(new Set([t1.trabalhoId, task2!.id]));
+  });
+
+  it("duas falas diferentes do bot paradas sem conta: a nota da 1ª não passa a apontar a 2ª (a 2ª espera calada, NOD-268)", async () => {
+    const c = await cenario({ pedido: { modo: "fixa", fixa: "codex-cli" } });
+    const t1 = c.banco.turnos.find((t) => t.id === c.turnoId)!;
+    const m2 = await c.deps.repos.mensagens.criar({ conversaId: c.conversaId, autoria: { autor_tipo: "pessoa", autor_id: MARLON.pessoaId, sob_procuracao_de: null, conta_de_execucao: MARLON.pessoaId, executor: "local", locality: "local", locality_reason: "tudo_local_nesta_rodada", machine_id: null, decidido_por: "pessoa", regra_versao: 1 }, kind: "texto", texto: "e o #862?", confianca: "confiavel" });
+    const t2 = (await c.deps.repos.turnos.enfileirar({ conversaId: c.conversaId, agenteId: c.agenteId, origem: "conversa", prazoEm: T0 + 86_400_000, profundidade: 0, entradaTexto: "e o #862?", mensagemOrigemId: m2!.id, entradaConfianca: "confiavel", modelo: t1.modelo, harness: t1.harness, executor: "local" }))!;
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    await c.despachar();
+    await c.despachar();
+    expect(c.banco.turnos.find((t) => t.id === t2.id)?.estado).toBe("interrompido");
+    // NOD-268 (antes deste PR): a nota igual e aberta não se repete — a 2ª fala espera a conta voltar numa cópia adiada.
+    // XUM-77: e o "não repetir" não reaponta a nota da 1ª fala para a 2ª (os botões dela seguem refazendo a 1ª).
+    expect(notas(c).map((m) => (m as { turnoId: string | null }).turnoId)).toEqual([t1.id]);
+    expect(c.banco.turnos.some((t) => t.mensagemOrigemId === m2!.id && t.estado === "pendente" && t.acordarEm)).toBe(true);
+  });
 });

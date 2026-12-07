@@ -23,12 +23,12 @@ import { usoDoPlanoValido, voltaPelaLeituraDaCota } from "../domain/uso-do-plano
 import { trabalhoAberto } from "../domain/trabalho.ts";
 import { cadeiaJaEsperou, contasPelaCota, cotaDasContas, ehVoltaDoFundo, ENTRADA_DA_VOLTA_DA_COTA, entradaDaNovaTentativa, entradaDoRecomecoPorAutocompactacao, entradaDaTrocaDeConta, entradaDaTrocaDeIa, entradaDaVoltaDaCota } from "../domain/cota-da-ia.ts";
 import { fraseDaDecisao } from "../domain/contas-da-ia.ts";
-import { decidirLimiteDaConta, ehIaComConta, fraseDoLimiteDaConta, outraIaComSaldo, voltaDaIa, type ContaDaPessoa, type DecisaoDoLimiteDaConta } from "../domain/contas-da-pessoa.ts";
+import { decidirLimiteDaConta, ehIaComConta, fraseDoLimiteDaConta, voltaDaIa, type ContaDaPessoa, type DecisaoDoLimiteDaConta } from "../domain/contas-da-pessoa.ts";
 import type { IaComConta } from "../contracts/contas-ia.ts";
 import { harnessFixado } from "../domain/harness.ts";
 import { iaDoModelo } from "../domain/ia-do-modelo.ts";
 import { temSessaoNaIa } from "../domain/troca-de-ia.ts";
-import { avisoRepetido, contasDaIaDoTurno, criarNotaDeContas, escolherContaDoTurno, lerContasDaMaquina, type ContasDaMaquina } from "./contas-do-turno.ts";
+import { avisoRepetido, contasDaIaDoTurno, outraComSaldoPelaCota, criarNotaDeContas, escolherContaDoTurno, lerContasDaMaquina, type ContasDaMaquina } from "./contas-do-turno.ts";
 import { avisarTrocaDeIa, contaForaDaFila, contaQueParou, lerIas, maquinaDasTasks, outraIaParaAsTasks, quandoAIaVolta } from "./trocas-de-ia.ts";
 import { adiarFala } from "./adiar-fala.ts";
 import { alvoDoBot } from "./alvo-do-bot.ts";
@@ -818,7 +818,7 @@ async function aposLimiteDaConta(
       if (!espera) return null;
       return [...espera, ...((await avisoDoBotFixo(deps, { turno, turnoId: null, ia: p.conta.ia, voltaEm: volta, alvo: a, prontosDaPessoa: p.prontos, autoria, agora })) ?? [])];
     }
-    return aposLimiteNoFundo(deps, { ...fundo, renovaEm: segue ? agora : (p.voltaDaFila ?? p.voltaEm), semSaida: decisao.tipo === "todas_no_limite", outraComSaldo: outraIaComSaldo(p.daMaquina.contas, p.conta.ia, agora), ...(decisao.tipo === "trocou" ? { seguiu: { de: p.conta, para: decisao.para, maquina: p.maquina?.nome ?? null, voltaEm: p.voltaEm } } : {}) });
+    return aposLimiteNoFundo(deps, { ...fundo, renovaEm: segue ? agora : (p.voltaDaFila ?? p.voltaEm), semSaida: decisao.tipo === "todas_no_limite", outraComSaldo: ehIaComConta(p.conta.ia) ? await outraComSaldoPelaCota(deps, p.daMaquina.contas, p.conta.ia, agora) : null, ...(decisao.tipo === "trocou" ? { seguiu: { de: p.conta, para: decisao.para, maquina: p.maquina?.nome ?? null, voltaEm: p.voltaEm } } : {}) });
   }
   // NOD-274: todo fundo (não só a task) espera a conta voltar — a rotina e o pedido de colega também não ganham a nota.
   // O fundo sem task nunca troca de IA (NOD-224): só a conta "na fila" da mesma IA (ADR-108) segue na hora.
@@ -1317,7 +1317,7 @@ async function aposLimiteNoFundo(
     // XUM-42: a task sem outra conta nem outra IA livre diz isso e aponta o seletor (só a frente; o fundo sem task não tem seletor).
     : { texto: levada ? redigir("cota-no-limite-segue", agora, { ia: nomeDaIa(p.ia), para: nomeDaIa(levada) }) : semSaida ? semSaida : conta && chave !== "-rotina" ? redigir(chave === "-pedido" ? "conta-no-limite-espera-pedido" : "conta-no-limite-espera", agora, { de: String(conta.de), ia: nomeDaIa(p.ia), quando }) : redigir(chave === "-rotina" ? "cota-no-limite-espera-rotina" : chave === "-pedido" ? "cota-no-limite-espera-pedido" : "cota-no-limite-espera", agora, { ia: nomeDaIa(p.ia), quando }) };
   // XUM-77 (critério 3, "hoje saiu 4x"): a frente que bate de novo com a mesma hora não repete a linha logo abaixo dela.
-  const repetida = await avisoRepetido(deps, turno.conversaId, conteudo.texto);
+  const repetida = await avisoRepetido(deps, turno, conteudo.texto);
   const linha = (chave !== "" && jaEsperou && !trocouDeConta) || repetida ? null : await deps.repos.mensagens.criar({
     conversaId: turno.conversaId,
     turnoId: turno.id,

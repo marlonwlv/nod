@@ -123,6 +123,16 @@ describe("o fundo que a cota por conta segura (NOD-302, CAs 3–6 da NOD-253)", 
     expect(nota.texto).not.toMatch(/ChatGPT/);
   });
 
+  it("XUM-77 (revisão do PR #506): com o ChatGPT livre, a nota do fundo diz o provedor ('Suas contas do Claude'), não 'Todas as suas contas' — e não oferece responder com ele (o turno segurado está pendente, não há fala a refazer)", async () => {
+    const c = await cenario();
+    await c.uso(c.contas.cPessoal.id, 1, T0 + 2 * HORA);
+    await c.uso(c.contas.cLumen.id, 1, T0 + 3 * HORA);
+    await c.avisar();
+    const nota = c.notas()[0]!;
+    expect(nota.texto).toBe("Suas contas do Claude estão no limite. A primeira volta às 14:00.");
+    expect(nota.payload?.kind === "limite_do_plano" ? nota.payload.contas?.outraIa : "sem contas").toBeUndefined();
+  });
+
   it("CA8: a reserva da conta (99%) segura só o fundo novo — o fundo que já começou segue", async () => {
     const c = await cenario({ comTask: true });
     await c.uso(c.contas.cPessoal.id, 0.995, T0 + 2 * HORA);
