@@ -1,4 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
+import { tickPessoa } from "../../src/adapters/fundo/scheduler-rotina.ts";
+import type { Transacao } from "../../src/shared/types.ts";
 import { ativarRotina } from "../../src/use-cases/ativar-rotina.ts";
 import { criarRotina, criarRotinaPelaPessoa } from "../../src/use-cases/criar-rotina.ts";
 import { pausarRotina } from "../../src/use-cases/pausar-rotina.ts";
@@ -56,6 +59,28 @@ describeIntegracao("rotinas: proposta tipada, confirmação, fuso nomeado, pausa
       expect(de_novo.data.jaExistia).toBe(true);
       expect(await repos.rotinas.listar()).toHaveLength(1);
       expect((await listarRotinas(deps, {})).data.rotinas.map((x) => x.proximaExecucao)).toEqual([r.data.proxima_execucao]);
+    });
+  });
+
+  it("XUM-76: criação com primeiro ciclo agora vence imediatamente, dispara uma vez e volta ao cron", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const { agenteId, conversaId } = await agenteComConversa(trx, MARLON, { nome: "Vera" });
+      const { deps, repos } = depsSobre(trx, MARLON, { agora: () => AGORA });
+      const turno = await repos.turnos.enfileirar({ executor: "catcher", conversaId, agenteId, origem: "conversa", prazoEm: AGORA + 1, profundidade: 0, entradaTexto: "comece a rotina agora", entradaConfianca: "confiavel", modelo: "m" });
+      const proposta = await criarRotina(deps, { ...contexto(agenteId, conversaId, turno?.id), ...rotinaValida(), primeiro_ciclo_agora: true });
+      if ("erro" in proposta.data) throw new Error(`erro inesperado: ${proposta.data.erro}`);
+
+      const rotina = await deps.services.rotinas.ativar(trx, proposta.data.proposta_id);
+      expect(rotina.proximaExecucao).toBe(AGORA);
+      const tx: Transacao = (fn) => fn(trx);
+      const opcoes = { machineId: randomUUID(), executor: "catcher" as const, services: deps.services, useCases: deps.useCases, agora: () => AGORA };
+      expect((await tickPessoa(MARLON, tx, opcoes)).disparadas).toEqual([rotina.id]);
+      expect((await repos.turnos.listarDaConversa(conversaId)).filter((t) => t.origem === "rotina")).toHaveLength(1);
+      expect((await repos.rotinaJanelas.listar(rotina.id)).map((j) => j.instanteAgendado)).toEqual([AGORA]);
+      expect(new Date((await repos.rotinas.buscar(rotina.id))!.proximaExecucao).toISOString()).toBe("2026-09-17T11:00:00.000Z");
+
+      expect((await tickPessoa(MARLON, tx, opcoes)).disparadas).toEqual([]);
+      expect(await repos.rotinaJanelas.listar(rotina.id)).toHaveLength(1);
     });
   });
 

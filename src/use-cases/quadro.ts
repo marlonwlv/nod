@@ -22,7 +22,7 @@ import { autoriaAgente, autoriaPessoa, ehUuid, evento, PRAZO_DECISAO_MS } from "
 import { quadroDoCriar, quadroPeloNome, renomeDoLote } from "./quadros-do-bot.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
 import { podeRepassar, proximaProfundidade } from "../domain/profundidade.ts";
-import type { Profundidade } from "../contracts/turno.ts";
+import type { OrigemTurno, Profundidade } from "../contracts/turno.ts";
 import type { CasoDeUso, Deps } from "./tipos.ts";
 import { etapaPresaDoTurno } from "./etapa-presa.ts";
 import { recusaDaEtapaMovida } from "../domain/etapa-presa.ts";
@@ -74,6 +74,8 @@ export type PedidoLote = {
    * (PROFUNDIDADE_MAXIMA, ADR-063) nada começa sozinho — senão dois bots se passavam a tarefa sem fim (revisão do PR #612).
    */
   profundidade?: Profundidade;
+  /** XUM-76: permite à rotina confiável assumir para si uma tarefa sem responsável no Backlog. */
+  origemTurno?: OrigemTurno;
   /**
    * O turno de quem fez o lote era confiável e limpo (ADR-062). A pessoa pela tela: true (o padrão). O bot: o turno dele
    * confiável e não contaminado. Falso contamina o turno que o lote começa, como o pedir_a_bot (revisão do PR #612).
@@ -1350,7 +1352,7 @@ async function aplicarNoQuadro(deps: Deps, p: PedidoLote, qSemPrefixo: Quadro, a
     if (nasceuAgora) await repo.apagar(q.id);
     return falha("entrada_invalida", labels.indice >= 0 ? `ação ${labels.indice + 1}: ${labels.erro}` : labels.erro);
   }
-  const plano = planejarLote({ quadro: { meta: q.meta, prazo: q.prazo, colunas: q.colunas, prefixo: q.prefixo, ...(q.quemFecha ? { quemFecha: q.quemFecha } : {}) }, quadroId: q.id, tarefas: tarefasAntes, agentes: agentes.map(paraAgenteDoQuadro), autorAgenteId, ops: labels.ops, agora, podeComecar, vivas, origemConfiavel, turnoConfiavel: p.origemConfiavel !== false, autorNaConversa: p.autorNaConversa === true, codigosAntigos, limite: limiteDe(p), tarefaDoTurno, historico, acionamentosNaHora, falas, comentarios });
+  const plano = planejarLote({ quadro: { meta: q.meta, prazo: q.prazo, colunas: q.colunas, prefixo: q.prefixo, ...(q.quemFecha ? { quemFecha: q.quemFecha } : {}) }, quadroId: q.id, tarefas: tarefasAntes, agentes: agentes.map(paraAgenteDoQuadro), autorAgenteId, ops: labels.ops, agora, podeComecar, vivas, origemConfiavel, turnoConfiavel: p.origemConfiavel !== false, autorNaConversa: p.autorNaConversa === true, origemRotina: p.origemTurno === "rotina", codigosAntigos, limite: limiteDe(p), tarefaDoTurno, historico, acionamentosNaHora, falas, comentarios });
   if ("erro" in plano) {
     // O quadro que nasceu neste lote não fica de pé sem o resto (tudo ou nada). Não acontece: criarComLote já planejou.
     if (nasceuAgora) await repo.apagar(q.id);
