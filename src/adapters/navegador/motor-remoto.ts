@@ -36,7 +36,7 @@ export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maq
 
   return {
     lugar: o.lugar,
-    abrir: async (s, url, novaAba) => (await chamar("abrir", s, [url, novaAba === true])) as { url: string; titulo: string },
+    abrir: async (s, url, novaAba) => (await chamar("abrir", s, [url, novaAba === true])) as { url: string; titulo: string; targetId?: string },
     ler: async (s, l) => (await chamar("ler", s, [l ?? {}])) as LeituraNavegador,
     clicar: (s, alvo, duplo) => vazio("clicar", s, [alvo, duplo === true]),
     preencher: (s, alvo, t) => vazio("preencher", s, [alvo, t]),
