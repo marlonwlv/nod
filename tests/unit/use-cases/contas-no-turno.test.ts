@@ -7,9 +7,10 @@ import type { ResultadoTurno } from "../../../src/contracts/turno.ts";
 import { assentarTurno } from "../../../src/use-cases/assentar-turno.ts";
 import { destinoDe } from "../../../src/domain/destino-no-chat.ts";
 import { ENTRADA_DA_VOLTA_DA_COTA } from "../../../src/domain/cota-da-ia.ts";
-import { anunciarContasDaMaquina, rodarDestaVezComConta, seguirComConta, tentarDeNovoComConta } from "../../../src/use-cases/contas-ia.ts";
+import { anunciarContasDaMaquina, responderComOutraIa, rodarDestaVezComConta, seguirComConta, tentarDeNovoComConta } from "../../../src/use-cases/contas-ia.ts";
 import { criarAgente } from "../../../src/use-cases/criar-agente.ts";
 import { despacharTurno } from "../../../src/use-cases/despachar-turno.ts";
+import { emitirPlanoTurno } from "../../../src/use-cases/emitir-plano-turno.ts";
 import { definirInteligenciaDoBot } from "../../../src/use-cases/inteligencia.ts";
 import { parar } from "../../../src/use-cases/parar.ts";
 import { depsEmMemoria, executar, MARLON } from "../../helpers/deps-l6.ts";
@@ -724,6 +725,30 @@ describe("XUM-77: o aviso de cota diz qual provedor", () => {
     expect(nota?.texto).toMatch(/^Sua conta do ChatGPT está no limite\. Volta .*14:50\.$/);
     expect(nota?.texto).not.toContain("Todas as suas contas");
     expect(nota?.payload).toMatchObject({ kind: "limite_do_plano", contas: { de: { id: c.contas.gPessoal.id, ia: "codex-cli" }, outraIa: { ia: "claude-cli", apelido: "Pessoal" } } });
+  });
+
+  // QA do PR #506: o botão da nota (data-act="responder-com-outra-ia", data-turno = o turno da nota) vai à mesma rota do
+  // cartão do desvio. O turno parado sem conta (sem_conta) é aceito e a fala sai no Claude, uma vez; o bot segue no ChatGPT.
+  it("o clique em 'Responder com o Claude desta vez' refaz a fala parada sem conta no Claude (o bot não muda)", async () => {
+    const c = await cenario({ pedido: { modo: "fixa", fixa: "codex-cli" } });
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    await c.despachar();
+    const [nota] = notas(c) as { turnoId: string | null; payload: { contas?: { outraIa?: { ia: IdHarness } } } }[];
+    expect(c.banco.turnos.find((t) => t.id === nota!.turnoId)).toMatchObject({ estado: "interrompido", motivoFalha: "sem_conta" });
+    const r = await executar(c.deps, responderComOutraIa, { conversaId: c.conversaId, turnoId: nota!.turnoId!, ia: nota!.payload.contas!.outraIa!.ia, prontos: ["claude-cli", "codex-cli"] });
+    expect(r.data.motivo).toBeNull();
+    const novo = c.banco.turnos.find((t) => t.id === r.data.turnoId)!;
+    expect(novo).toMatchObject({ estado: "pendente", harness: "claude-cli", entradaTexto: "revisa o #861" });
+    // A cópia adiada à espera da conta do ChatGPT sai da fila: só a fala refeita fica pendente.
+    expect(c.banco.turnos.filter((t) => t.estado === "pendente").map((t) => t.id)).toEqual([novo.id]);
+    const pronto = { estado: "pronto" as const, versao: "2.1.296", em: T0 };
+    // O plano de verdade (não o dublê catcher): diz a IA e a conta em que a fala sai.
+    c.deps.services.planos.emitir = async (_trx, turnoId, machineId) => (await executar(c.deps, emitirPlanoTurno, { turnoId, machineId, executor: "local", harnesses: { "claude-cli": pronto, "codex-cli": pronto } })).data;
+    const d = await executar(c.deps, despacharTurno, { machineId: c.vm, executor: "local", inventario: pronto, harnessesProntos: ["claude-cli", "codex-cli"], harnessesDaPessoa: { "claude-cli": pronto, "codex-cli": pronto } });
+    expect(d.data.plano).toMatchObject({ turnoId: novo.id, harness: "claude-cli", conta: { id: c.contas.cPessoal.id } });
+    expect((await c.deps.repos.agentes.buscar(c.agenteId))?.harness).toBe("codex-cli");
+    // O 2º clique (outra aba) não refaz de novo.
+    expect((await executar(c.deps, responderComOutraIa, { conversaId: c.conversaId, turnoId: nota!.turnoId!, ia: "claude-cli", prontos: ["claude-cli", "codex-cli"] })).data.motivo).toBe("ja_refeito");
   });
 
   it("todos os provedores no limite: aí sim 'Todas as suas contas', sem oferecer outro provedor", async () => {
