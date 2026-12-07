@@ -24,6 +24,8 @@ export const OPERACOES_MOTOR_NAVEGADOR = [
   "selecionar", "marcar", "passarMouse", "arrastar", "mouse", "historico", "abas", "abaNova", "abaTrocar", "abaFechar",
   "quadro", "dialogo", "baixar", "enviarArquivo", "pdf", "procurar", "avaliar", "focado", "descreverElemento", "url", "fechar",
   "camposDeLogin", "inserirTexto", "definirCookies", "tamanho",
+  // XUM-58: a fatia de um recurso (download/PDF) para a rota autenticada. O app antigo responde "operação desconhecida".
+  "lerRecurso",
 ] as const;
 export type OperacaoMotorNavegador = (typeof OPERACOES_MOTOR_NAVEGADOR)[number];
 

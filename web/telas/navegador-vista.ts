@@ -31,7 +31,7 @@ export type SocketDaVista = {
 };
 
 export type OpcoesDaVista = {
-  api: Pick<Api, "operarNavegador" | "irParaNoNavegador" | "trocarAbaDoNavegador" | "urlVivoNavegador" | "navegador">;
+  api: Pick<Api, "operarNavegador" | "irParaNoNavegador" | "trocarAbaDoNavegador" | "urlVivoNavegador" | "navegador"> & Partial<Pick<Api, "urlArquivoDoNavegador">>;
   agenteId: string;
   nome: () => string;
   /** A vista mudou por fora do REST (o canal trouxe uma nova, ou uma operação respondeu): quem hospeda redesenha. */
@@ -259,7 +259,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     legenda.textContent = host === "aba" ? legendaDoPasso(nome, v, "aba") : "";
     legenda.hidden = host !== "aba";
     // Os avisos do site (D2, D): a faixa fina entre o cabeçalho e a vista. Rede fraca também mora aqui (sem selo na imagem).
-    const avisoHtml = e === "rede_fraca" ? '<div class="nv-aviso-site" data-tipo="rede" role="status"><b>Imagem a cada 2 s</b><span class="nv-aviso-txt">A conexão está fraca; volta ao vivo sozinha.</span></div>' : htmlAvisoDoSite(v?.aviso ?? (v ? avisoDoPedido(v) : null));
+    const avisoHtml = e === "rede_fraca" ? '<div class="nv-aviso-site" data-tipo="rede" role="status"><b>Imagem a cada 2 s</b><span class="nv-aviso-txt">A conexão está fraca; volta ao vivo sozinha.</span></div>' : htmlAvisoDoSite(v?.aviso ?? (v ? avisoDoPedido(v) : null), o.api.urlArquivoDoNavegador ? (id) => o.api.urlArquivoDoNavegador!(o.agenteId, id) : undefined);
     if (avisoHtml !== pintadoAviso) { avisoLugar.innerHTML = avisoHtml; pintadoAviso = avisoHtml; }
     // A barra: só com o navegador ligado (no desligado, na pausa e no erro, a vista é o estado).
     const comBarra = !!v && (v.abas.length > 0 || v.estado === "ao_vivo" || v.estado === "terminou" || v.estado === "rede_fraca");

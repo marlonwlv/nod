@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -135,17 +136,20 @@ describe("argv e ambiente", () => {
       return { codigo: 0, saida: ok({ path: caminho }), erro: "", estourou: false };
     } });
     const pasta = join(dados, pastaDoBot(A), "arquivos");
-    expect((await m.baixar(s, "e1", "fatura.pdf")).nome).toBe("fatura.pdf");
-    expect((await m.baixar(s, "e2", "fatura.pdf")).nome).toBe("fatura-2.pdf");
-    expect(await readFile(join(pasta, "fatura.pdf"), "utf8")).toBe("%PDF-1.4 outubro");
-    expect(await readFile(join(pasta, "fatura-2.pdf"), "utf8")).toBe("%PDF-1.4 novembro");
+    // XUM-58: cada download vira um recurso com id próprio; o mesmo nome não apaga o anterior (são dois ids).
+    const a = await m.baixar(s, "e1", "fatura.pdf");
+    const b = await m.baixar(s, "e2", "fatura.pdf");
+    expect([a.nome, b.nome]).toEqual(["fatura.pdf", "fatura.pdf"]);
+    expect(a.recurso!.id).not.toBe(b.recurso!.id);
+    expect(await readFile(join(dados, pastaDoBot(A), "recursos", a.recurso!.id), "utf8")).toBe("%PDF-1.4 outubro");
+    expect(await readFile(join(dados, pastaDoBot(A), "recursos", b.recurso!.id), "utf8")).toBe("%PDF-1.4 novembro");
     // Sem nome o nod manda "download-<ms>": a extensão vem da assinatura do PDF.
     expect((await m.baixar(s, "e3", "download-1795584067399")).nome).toBe("download-1795584067399.pdf");
     // Conteúdo sem assinatura conhecida fica com o nome que veio.
     expect((await m.baixar(s, "e4", "notas")).nome).toBe("notas");
-    // navegador_pdf repetido também numera.
-    expect((await m.pdf(s, "fatura")).nome).toBe("fatura-3.pdf");
-    expect((await readdir(pasta)).sort()).toEqual(["download-1795584067399.pdf", "fatura-2.pdf", "fatura-3.pdf", "fatura.pdf", "notas"]);
+    expect((await m.pdf(s, "fatura")).nome).toBe("fatura.pdf");
+    // A pasta de downloads não guarda mais nada: o arquivo só se alcança pelo id.
+    expect(await readdir(pasta)).toEqual([]);
   });
 
   it("QA-216: download que falha não deixa o arquivo reservado na pasta", async () => {
@@ -163,24 +167,30 @@ describe("argv e ambiente", () => {
 });
 
 describe("upload seguro da pasta do bot (NOD-524)", () => {
-  it("aceita arquivo regular do próprio bot e envia uma cópia interna", async () => {
+  it("aceita arquivo regular do próprio bot e envia uma cópia privada com o nome original (XUM-58)", async () => {
     const raizBots = join(dados, "bots");
     const arquivo = join(raizBots, "Linkedinho", "video-matchmaker", "final", "matchmaker-leapy.mp4");
     await mkdir(dirname(arquivo), { recursive: true });
     await writeFile(arquivo, "video");
     const m = criarMotorAgentBrowser({ dados, raizBots, segredo: SEGREDO, binario: "/bin/agent-browser-falso", executor, dirSocket: null });
-    await m.enviarArquivo({ agenteId: A, pastaDoBot: "Linkedinho/video-matchmaker" }, "input[type=file]", [arquivo]);
-    const upload = recebidos.find((r) => r.args[0] === "upload")!;
+    const r = await m.enviarArquivo({ agenteId: A, pastaDoBot: "Linkedinho/video-matchmaker" }, "input[type=file]", [arquivo]);
+    const upload = recebidos.find((x) => x.args[0] === "upload")!;
     expect(upload.args[1]).toBe("input[type=file]");
-    expect(upload.args[2]).toContain(join(dados, pastaDoBot(A), "arquivos", "envio-"));
-    expect(existsSync(String(upload.args[2]))).toBe(false);
+    const copia = String(upload.args[2]);
+    expect(copia.startsWith(join(dados, pastaDoBot(A), "envios"))).toBe(true);
+    expect(copia.endsWith("/matchmaker-leapy.mp4")).toBe(true);
+    // O Chrome lê o arquivo quando o site envia o formulário: a cópia fica (até STAGING_TTL_MS ou fechar).
+    expect(await readFile(copia, "utf8")).toBe("video");
+    expect((await stat(copia)).mode & 0o777).toBe(0o600);
+    expect((await stat(dirname(copia))).mode & 0o777).toBe(0o700);
+    expect(r).toEqual([{ nome: "matchmaker-leapy.mp4", bytes: 5, sha256: createHash("sha256").update("video").digest("hex") }]);
   });
 
   it.each([
     ["fora", (raiz: string, fora: string) => fora],
     ["traversal", (raiz: string) => `${join(raiz, "Linkedinho")}/../fora.mp4`],
     ["symlink", (raiz: string) => join(raiz, "Linkedinho", "atalho.mp4")],
-  ])("recusa %s e informa a raiz permitida", async (_caso, caminho) => {
+  ])("recusa %s e diz a pasta relativa, nunca o caminho do host (XUM-58)", async (_caso, caminho) => {
     const raizBots = join(dados, "bots");
     const raiz = join(raizBots, "Linkedinho");
     const fora = join(dados, "fora.mp4");
@@ -188,8 +198,10 @@ describe("upload seguro da pasta do bot (NOD-524)", () => {
     await writeFile(fora, "video");
     if (_caso === "symlink") await symlink(fora, join(raiz, "atalho.mp4"));
     const m = criarMotorAgentBrowser({ dados, raizBots, segredo: SEGREDO, binario: "/bin/agent-browser-falso", executor, dirSocket: null });
-    await expect(m.enviarArquivo({ agenteId: A, pastaDoBot: "Linkedinho/video-matchmaker" }, "input", [caminho(raizBots, fora)]))
-      .rejects.toMatchObject({ motivo: "recusado", detalhe: expect.stringContaining(raiz) });
+    const erro = await m.enviarArquivo({ agenteId: A, pastaDoBot: "Linkedinho/video-matchmaker" }, "input", [caminho(raizBots, fora)]).catch((e: unknown) => e);
+    expect(erro).toMatchObject({ motivo: "recusado", detalhe: expect.stringContaining("Linkedinho/") });
+    expect(String((erro as FalhaNavegador).detalhe)).not.toContain(dados);
+    expect(recebidos.some((x) => x.args[0] === "upload")).toBe(false);
   });
 });
 
@@ -435,7 +447,7 @@ describe("baixar: o download direto quando o do agent-browser falha (QA do naveg
     return { codigo: 0, saida: ok({}) };
   };
 
-  it("\"Download was canceled\": segue o href do alvo com os cookies do perfil que valem para o site e grava em arquivos/", async () => {
+  it("\"Download was canceled\": segue o href do alvo com os cookies do perfil que valem para o site e vira recurso (XUM-58)", async () => {
     respostas.push(falha("Download was canceled"), respondeA, respondeA);
     const pedidos: { url: string; cookie: string | null }[] = [];
     const buscar = (async (url: string, init?: RequestInit) => {
@@ -444,9 +456,9 @@ describe("baixar: o download direto quando o do agent-browser falha (QA do naveg
     }) as typeof fetch;
     const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/agent-browser-falso", executor, chrome: "/chrome", dirSocket: null, buscar });
     const r = await m.baixar(s, "@e5", "relatorio.pdf");
-    expect(r).toEqual({ nome: "relatorio.pdf", bytes: 14 });
+    expect(r).toMatchObject({ nome: "relatorio.pdf", bytes: 14, recurso: { nome: "relatorio.pdf", mime: "application/pdf", bytes: 14 } });
     expect(pedidos).toEqual([{ url: "https://www.exemplo.com.br/docs/relatorio.pdf", cookie: "sessao=abc" }]);
-    expect((await stat(join(dados, pastaDoBot(A), "arquivos", "relatorio.pdf"))).size).toBe(14);
+    expect((await stat(join(dados, pastaDoBot(A), "recursos", r.recurso!.id))).size).toBe(14);
   });
 
   it("redirecionamento para a rede de dentro é recusado; alvo inválido não cai no download direto", async () => {

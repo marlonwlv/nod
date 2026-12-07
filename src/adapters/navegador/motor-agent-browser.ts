@@ -1,11 +1,10 @@
 import { spawn } from "node:child_process";
 import { createHash, hkdfSync, randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
-import { constants, createWriteStream, existsSync } from "node:fs";
+import { constants, existsSync, type Stats } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
-import { pipeline } from "node:stream/promises";
 import type { LugarNavegador, RecursoArquivoNavegador } from "../../contracts/navegador-do-bot.ts";
 import type { CookieNavegador, MotivoFalhaNavegador } from "../../contracts/navegador-maquina.ts";
 import { relayPadrao } from "./stream-local.ts";
@@ -438,7 +437,7 @@ export function nomeComNumero(nome: string, n: number): string {
 }
 
 /** XUM-58: um arquivo aberto para o envio (o descritor já conferido, o nome que o site verá e o stat de quando abriu). */
-type Origem = { fd: Awaited<ReturnType<typeof open>>; nome: string; info: Awaited<ReturnType<typeof stat>> };
+type Origem = { fd: Awaited<ReturnType<typeof open>>; nome: string; info: Stats };
 
 /** XUM-58: o nome que ainda não está entre `usados` (dois arquivos com o mesmo nome no mesmo envio viram "nome-2.ext"). */
 export function nomeLivre(nome: string, usados: readonly string[]): string {
@@ -893,7 +892,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     }
   }
   /** O recurso válido pelo id (o manifesto e o arquivo conferidos: tamanho, não é link). Vencido ou de outro bot: não existe. */
-  async function abrirRecurso(s: SessaoNavegador, id: string): Promise<{ recurso: RecursoArquivoNavegador; fd: Awaited<ReturnType<typeof open>>; info: Awaited<ReturnType<typeof stat>> }> {
+  async function abrirRecurso(s: SessaoNavegador, id: string): Promise<{ recurso: RecursoArquivoNavegador; fd: Awaited<ReturnType<typeof open>>; info: Stats }> {
     if (!ehIdDeRecurso(id)) throw new FalhaNavegador("alvo_invalido", "id de arquivo inválido");
     const dir = dirRecursos(s);
     const recurso = lerManifesto(await readFile(join(dir, `${id}.json`), "utf8").then(JSON.parse).catch(() => null));

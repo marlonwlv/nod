@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { FERRAMENTAS_NAVEGADOR, FERRAMENTAS_NAVEGADOR_DIRETAS, NAVEGADOR_SO_LEITURA, type NomeFerramentaNavegador } from "../../contracts/ferramentas-navegador.ts";
 import type { JsonSchema } from "../../contracts/json-schema.ts";
 import type { Executor } from "../../contracts/evento.ts";
-import type { AbaNavegador, CaixaNavegador, EntradaNavegador, EscolhaLoginNavegador, FonteCofre, GravacaoNavegador, LugarNavegador, OpcaoLogin, OperacaoEnsinar, OperacaoNavegador, PassoNavegador, PedidoDaVistaNavegador, TarefaEnsinada, VistaNavegador } from "../../contracts/navegador-do-bot.ts";
+import type { AbaNavegador, CaixaNavegador, EntradaNavegador, EscolhaLoginNavegador, FonteCofre, GravacaoNavegador, LugarNavegador, OpcaoLogin, OperacaoEnsinar, OperacaoNavegador, PassoNavegador, PedidoDaVistaNavegador, RecursoArquivoNavegador, TarefaEnsinada, VistaNavegador } from "../../contracts/navegador-do-bot.ts";
 import type { PlanoTurno } from "../../contracts/plano-turno.ts";
 import { ErroDeDominio } from "../../domain/erro.ts";
 import { modoNoTurno } from "../../domain/modo-aprovacao.ts";
@@ -10,6 +10,7 @@ import { motorLe, tipoDoAnexo } from "../../domain/anexo.ts";
 import { classificarAcao, decidirNoNavegador, juntarLiberacoes, perguntaDaAcao, SEM_LIBERACOES, siteLegivel, type AlvoResolvido, type LiberacoesNavegador } from "../../domain/navegador-aprovacao.ts";
 import { aplicarDigitacao, codigoValido, destinoNaPagina, DIGITADO_DURA_MS, dominioRegistravel, ehLoginDoGoogle, googleRecusouOLogin, hostDoSite, itemCasaComHost, textosDoAparelho, type AparelhoDaPessoa, OPCOES_MAX, ordenarOpcoes, rotuloDoItem, textoDoCombinar, textoDoLembrar, type Digitado } from "../../domain/navegador-cofre.ts";
 import { entradaDigita } from "../../domain/navegador-entrada.ts";
+import { ehIdDeRecurso, recursoVale, seletorVale, tamanhoLegivel, type SeletorArquivo } from "../../domain/navegador-recursos.ts";
 import { arquivoDosPassos, campoDoElemento, mensagemDoEnsinado, nomeDoArquivoDosPassos, eventoDoClique, gravar, nomeSugerido, novaGravacao, passosDaGravacao, type ElementoNaPagina, type EventoGravado, type Gravacao } from "../../domain/navegador-ensinar.ts";
 import { buscarNoCatalogo, ehDoCatalogo } from "../../domain/navegador-catalogo.ts";
 import { campoEhSecreto, JS_CAMPO_PREENCHIDO, JS_SEGREDO_MARCADO, paginaSemFragmento, redigirArvore, segredoAindaNaPagina, segredoEmAlgumaAba } from "../../domain/navegador-sensivel.ts";
@@ -26,7 +27,7 @@ import { avisarForaDoAr, type LugarDecidido } from "../../use-cases/navegador-lu
 import { cartaoDaEspera } from "../../use-cases/navegador-mac-desligado.ts";
 import { registrarNegacao } from "../../use-cases/registrar-negacao.ts";
 import type { Deps } from "../../use-cases/tipos.ts";
-import { ehFalhaNavegador, FalhaNavegador, type AbaMotor, type MotorNavegador, type RefLida, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
+import { ehFalhaNavegador, FalhaNavegador, type AbaMotor, type FatiaRecurso, type MotorNavegador, type RefLida, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
 import type { MacDaPessoa } from "../navegador/mac-da-pessoa.ts";
 import { inserirCodigo, preencherLogin } from "../navegador/preencher-login.ts";
 import { turnoPermitido } from "./computadores.ts";
@@ -131,8 +132,13 @@ type Estado = {
   /** As referências da última leitura (`e3` → papel e nome). null = ainda não leu nesta página. */
   refs: Readonly<Record<string, RefLida>> | null;
   url: string;
-  /** Um input de arquivo interceptado no último clique, válido somente nesta URL. */
-  seletorArquivo: { url: string; alvo: string } | null;
+  /** Um input de arquivo interceptado no último clique: vale nesta URL, por SELETOR_ARQUIVO_TTL_MS e uma vez só (XUM-58). */
+  seletorArquivo: SeletorArquivo | null;
+  /**
+   * XUM-58: os downloads e PDFs deste bot (o id é o handle). A ACL é o próprio estado: ele é de uma pessoa num tenant
+   * (`estadoDe` recusa outra), e a rota ainda confere a dona do bot. `lugar` = onde o arquivo está (o motor que o lê).
+   */
+  recursos: Map<string, { recurso: RecursoArquivoNavegador; lugar: string; onde: LugarNavegador }>;
   /** L3: a URL em que o nod pôs um segredo; enquanto a página não muda, leitura, print e eval travam. */
   urlDoSegredo: string | null;
   /** As páginas (URL sem fragmento) em que o nod já pôs um segredo: voltar a uma delas com o campo cheio religa a trava (QA-210). */
@@ -313,6 +319,17 @@ export const INSTRUCAO_DO_DESAFIO = "A página mostra uma verificação de human
  * O que baixar e PDF devolvem ao bot (QA-205): o arquivo fica na pasta do navegador, fora dos Arquivos do bot e da
  * conversa, até o TODO de levar o arquivo aos Arquivos sair. Sem isso o bot conta à pessoa que guardou onde ela não vê.
  */
+/**
+ * XUM-58: o que baixar e PDF devolvem quando o arquivo virou recurso. A pessoa baixa pelo botão do painel; o bot envia a um
+ * site pelo id. Não vai aos Arquivos do bot nem à conversa (anexo público só por ação explícita).
+ */
+export const ARQUIVO_COMO_RECURSO = "O arquivo ficou guardado no navegador do bot por 24 h, com o id acima. A pessoa já pode baixá-lo pelo botão Baixar no painel do navegador. Para enviá-lo a um site, use navegador_enviar_arquivo com arquivos: [id]. Ele não está nos Arquivos do bot nem na conversa: não diga que está.";
+/** definido em 2026-12-07 (XUM-58): o estado lembra até 50 recursos por bot (o mesmo teto do disco, RECURSOS_POR_BOT). */
+const RECURSOS_NA_MEMORIA = 50;
+/** O lugar de um recurso: o motor que o lê (o servidor, o aparelho da pessoa ou uma máquina dela). */
+export function chaveDoLugar(l: LugarNavegador): string {
+  return l.tipo === "maquina" ? `maquina:${l.maquinaId}` : l.tipo;
+}
 export const ARQUIVO_SO_NO_NAVEGADOR = "O arquivo ficou na pasta do navegador do bot: dá para enviá-lo a um site com navegador_enviar_arquivo, mas ele ainda não aparece nos Arquivos do bot nem dá para anexá-lo na conversa. Não diga à pessoa que ele está nos Arquivos.";
 
 const FERRAMENTAS_COM_ALVO_NA_TELA: ReadonlySet<string> = new Set(["navegador_clicar", "navegador_preencher", "navegador_digitar", "navegador_selecionar", "navegador_marcar", "navegador_passar_mouse", "navegador_baixar", "navegador_enviar_arquivo", "navegador_rolar"]);
@@ -478,7 +495,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       return e;
     }
     const novo: Estado = {
-      escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, refs: null, url: "", seletorArquivo: null, urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
+      escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, refs: null, url: "", seletorArquivo: null, recursos: new Map(), urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
       abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, loginUrl: null, cutucadoEm: agora(), siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null,
       tamanho: { pedido: null, aplicado: null, mudando: false }, refsPorTamanho: false, turnoId: null, ultimoPasso: null, desafioEm: null, assumidoEm: null, entradaPessoaEm: null, turnoEsperando: null,
       vista: { agenteId, estado: "desligado", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: agora(), erro: null, viewport: { w: 1280, h: 720 } },
@@ -506,8 +523,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     // O aviso de Desfazer some sozinho na próxima mudança depois do prazo.
     const descarte = est.descartada && est.descartada.ate < agora() ? { descarte: null } : {};
     if ("descarte" in descarte) est.descartada = null;
+    // XUM-58: o aviso do download sai quando o arquivo vence (o Baixar daria 404).
+    const vencido = est.vista.aviso?.arquivo && !("aviso" in parcial) && est.vista.aviso.arquivo.expiraEm <= agora() ? { aviso: null } : {};
     const antes = est.vista.estado;
-    est.vista = { ...est.vista, ...descarte, ...parcial };
+    est.vista = { ...est.vista, ...descarte, ...vencido, ...parcial };
     // O Chrome novo nasce no tamanho padrão; quando fica ao vivo, ganha o tamanho de quem assiste (se alguém pediu).
     if (est.vista.estado === "ligando" && antes !== "ligando") est.tamanho.aplicado = null;
     if (est.vista.estado === "ao_vivo" && antes !== "ao_vivo" && est.tamanho.pedido) void aplicarTamanho(est);
@@ -1179,7 +1198,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         await m.clicar(s, alvo, args.duplo === true);
         const chooser = await m.avaliar(s, JS_LER_FILE_CHOOSER).catch(() => null) as { alvo?: unknown } | null;
         if (chooser && typeof chooser.alvo === "string") {
-          c.est.seletorArquivo = { url: c.est.url, alvo: chooser.alvo };
+          c.est.seletorArquivo = { url: c.est.url, alvo: chooser.alvo, em: agora() };
           return { conteudo: { ok: true, seletor_arquivo: { estado: "interceptado", alvo: chooser.alvo }, instrucao: "O seletor de arquivo abriu e foi interceptado. Chame navegador_enviar_arquivo; o alvo pode ser omitido." } };
         }
         // Um clique novo invalida o chooser anterior na mesma página. Sem isto, o envio seguinte poderia usar um input
@@ -1238,20 +1257,30 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       case "navegador_dialogo": await m.dialogo(s, args.aceitar === true, typeof args.texto === "string" ? args.texto : undefined); break;
       case "navegador_baixar": {
         const r = await m.baixar(s, alvo, typeof args.nome === "string" && args.nome ? args.nome : `download-${agora()}`);
-        // TODO(2026-11-20): levar o arquivo aos Arquivos do bot (hoje fica na pasta do navegador no servidor).
-        return { conteudo: { ok: true, arquivo: r.nome, bytes: r.bytes, instrucao: ARQUIVO_SO_NO_NAVEGADOR } };
+        return { conteudo: arquivoGuardado(c, r) };
       }
       case "navegador_enviar_arquivo": {
-        const alvoDoChooser = c.est.seletorArquivo?.url === c.est.url ? c.est.seletorArquivo.alvo : null;
-        const destino = alvo || alvoDoChooser;
-        if (!destino) return { conteudo: { erro: "seletor_ausente", instrucao: "Clique no botão de upload primeiro ou informe o alvo do campo de arquivo." }, isError: true };
-        await m.enviarArquivo(s, destino, (args.arquivos as string[]) ?? []);
+        // XUM-58: o seletor interceptado vale uma vez, nesta URL e dentro do prazo; o alvo explícito dispensa o seletor.
+        const seletor = c.est.seletorArquivo;
         c.est.seletorArquivo = null;
+        const destino = alvo || (seletorVale(seletor, c.est.url, agora()) ? seletor.alvo : null);
+        if (!destino) return { conteudo: { erro: "seletor_ausente", instrucao: "O seletor de arquivo não está aberto (ou venceu: vale 2 min e um envio). Clique no botão de upload de novo ou informe o alvo do campo input[type=file]." }, isError: true };
+        const itens = ((args.arquivos as string[]) ?? []).map((x) => x.trim());
+        // XUM-58: um id só vale se é um recurso deste bot, dentro da validade. O que não é id segue como nome ou caminho
+        // na pasta do bot, conferido pelo motor.
+        for (const item of itens) {
+          if (!ehIdDeRecurso(item)) continue;
+          const reg = c.est.recursos.get(item);
+          if (!reg || !recursoVale(reg.recurso, agora())) return { conteudo: { erro: "arquivo_desconhecido", instrucao: "Esse id não é de um arquivo deste navegador (ou já venceu: os downloads valem 24 h). Baixe de novo ou use um arquivo da sua pasta." }, isError: true };
+          if (reg.lugar !== chaveDoLugar(m.lugar)) return { conteudo: { erro: "arquivo_noutro_lugar", instrucao: "Esse arquivo foi baixado quando o navegador rodava em outro lugar. Baixe de novo aqui." }, isError: true };
+        }
+        const enviados = await m.enviarArquivo(s, destino, itens);
+        if (Array.isArray(enviados)) return { conteudo: { ok: true, enviados: enviados.map((e) => ({ nome: e.nome, bytes: e.bytes, sha256: e.sha256 })), instrucao: "Os arquivos estão no campo do site. Confira na página (navegador_ler) e conclua o envio do formulário." } };
         break;
       }
       case "navegador_pdf": {
         const r = await m.pdf(s, typeof args.nome === "string" && args.nome ? args.nome : `pagina-${agora()}`);
-        return { conteudo: { ok: true, arquivo: r.nome, bytes: r.bytes, instrucao: ARQUIVO_SO_NO_NAVEGADOR } };
+        return { conteudo: arquivoGuardado(c, r) };
       }
       case "navegador_procurar": await m.procurar(s, { por: args.por as "texto", valor: String(args.valor), acao: args.acao as "clicar", ...(typeof args.texto === "string" ? { texto: args.texto } : {}), ...(typeof args.nome === "string" ? { nome: args.nome } : {}) }); break;
       case "navegador_avaliar": {
@@ -1274,6 +1303,21 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if (c.est.vista.googleRecusou) return { conteudo: { ok: true, url: c.est.url, instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } };
     if (seletorArquivoNaoInterceptado) return { conteudo: { ok: true, url: c.est.url, seletor_arquivo: { estado: "nao_interceptado" }, instrucao: `${c.est.refs ? "" : "A página mudou: leia de novo antes do próximo passo. "}Se este era um botão de upload, o seletor não foi interceptado. Leia a página e informe o alvo do campo input[type=file] ao chamar navegador_enviar_arquivo.` } };
     return { conteudo: { ok: true, url: c.est.url, ...(c.est.refs ? {} : { instrucao: "A página mudou: leia de novo (navegador_ler) antes do próximo passo." }) } };
+  }
+
+  /**
+   * XUM-58: o download (ou PDF) vira um recurso do bot: entra no estado (a ACL), o aviso "Download" da vista ganha o botão
+   * Baixar (a rota autenticada pelo id) e o bot recebe o id, nunca um caminho. O app antigo da máquina não manda o recurso:
+   * fica a frase de antes.
+   */
+  function arquivoGuardado(c: Contexto, r: { nome: string; bytes: number; recurso?: RecursoArquivoNavegador }): Record<string, unknown> {
+    if (!r.recurso) return { ok: true, arquivo: r.nome, bytes: r.bytes, instrucao: ARQUIVO_SO_NO_NAVEGADOR };
+    const rec = r.recurso;
+    c.est.recursos.set(rec.id, { recurso: rec, lugar: chaveDoLugar(c.motor.lugar), onde: c.motor.lugar });
+    for (const [id, reg] of c.est.recursos) if (!recursoVale(reg.recurso, agora())) c.est.recursos.delete(id);
+    while (c.est.recursos.size > RECURSOS_NA_MEMORIA) c.est.recursos.delete(c.est.recursos.keys().next().value as string);
+    mudar(c.est, { aviso: { tipo: "download", texto: `${rec.nome} · ${tamanhoLegivel(rec.bytes)}`, acao: "Baixar", em: agora(), arquivo: { id: rec.id, nome: rec.nome, mime: rec.mime, bytes: rec.bytes, expiraEm: rec.expiraEm } } });
+    return { ok: true, arquivo: { id: rec.id, nome: rec.nome, mime: rec.mime, bytes: rec.bytes, sha256: rec.sha256, expira_em: new Date(rec.expiraEm).toISOString() }, instrucao: ARQUIVO_COMO_RECURSO };
   }
 
   /** A3: o destino que o bot disse aparece na página (texto do corpo ou título da aba)? */
@@ -1813,6 +1857,21 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     },
     pausarOciosos,
     conferirDona,
+    /**
+     * XUM-58: GET /agentes/:id/navegador/arquivos/:aid. O recurso só abre para a dona do bot (a rota e o estado conferem),
+     * dentro da validade, e é lido pelo motor do lugar onde foi baixado, em fatias. Fora disso: não existe (404).
+     */
+    async abrirArquivo(escopo: Escopo, agenteId: string, id: string): Promise<{ recurso: RecursoArquivoNavegador; lerFatia(inicio: number): Promise<FatiaRecurso> }> {
+      await conferirDona(escopo, agenteId);
+      const est = estados.get(agenteId);
+      if (!est || est.escopo.pessoaId !== escopo.pessoaId || est.escopo.tenantId !== escopo.tenantId || !ehIdDeRecurso(id)) throw new ErroDeDominio("nao_encontrado");
+      const reg = est.recursos.get(id);
+      if (!reg || !recursoVale(reg.recurso, agora())) { est.recursos.delete(id); throw new ErroDeDominio("nao_encontrado"); }
+      const motor = o.motor(reg.onde, escopo);
+      const ler = motor?.lerRecurso?.bind(motor);
+      if (!ler) throw new ErroDeDominio("estado_invalido", { cause: "indisponivel" });
+      return { recurso: reg.recurso, lerFatia: (inicio: number) => ler(sessao(agenteId), id, inicio) };
+    },
     /** A vista de um bot, criada se ainda não existe (o canal ao vivo, depois de conferir a dona). */
     vistaDe: (escopo: Escopo, agenteId: string): VistaNavegador => estadoDe(escopo, agenteId).vista,
     /**

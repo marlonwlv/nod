@@ -1,7 +1,8 @@
 import { OPERACOES_MOTOR_NAVEGADOR, type OperacaoMotorNavegador } from "../../contracts/navegador-maquina.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
 import type { CookieNavegador } from "../../contracts/navegador-maquina.ts";
-import { FalhaNavegador, type AbaMotor, type AlvoProcurar, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador, type SnapshotNavegador } from "./motor-agent-browser.ts";
+import { ehIdDeRecurso, lerManifesto, RECURSO_FATIA_BYTES } from "../../domain/navegador-recursos.ts";
+import { FalhaNavegador, type AbaMotor, type ArquivoEnviado, type ArquivoSalvo, type FatiaRecurso, type AlvoProcurar, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador, type SnapshotNavegador } from "./motor-agent-browser.ts";
 
 /**
  * As chamadas do `MotorNavegador` que atravessam a fila da máquina (ADR-190, decisão 5), dos dois lados:
@@ -140,7 +141,33 @@ export async function executarOperacao(m: MotorNavegador, s: SessaoNavegador, op
       if (!Number.isInteger(w) || !Number.isInteger(h) || w < 320 || h < 200 || w > 4096 || h > 4096) throw invalido(op);
       return m.tamanho(s, w, h);
     }
+    case "lerRecurso": {
+      const id = texto(op, a[0], false);
+      const inicio = numero(op, a[1]);
+      if (!ehIdDeRecurso(id) || !Number.isSafeInteger(inicio) || inicio < 0) throw invalido(op);
+      if (!m.lerRecurso) throw new FalhaNavegador("indisponivel", "este navegador não lê arquivos");
+      return m.lerRecurso(s, id, inicio);
+    }
   }
+}
+
+/** XUM-58: o que baixar/PDF devolvem pela ponte. O recurso torto vira null (o portão cai na frase antiga), nunca um caminho. */
+function arquivoSalvo(v: unknown): ArquivoSalvo {
+  const o = obj(v);
+  const recurso = o.recurso === undefined ? null : lerManifesto(o.recurso);
+  return { nome: str(o.nome).slice(0, 255), bytes: num(o.bytes), ...(recurso ? { recurso } : {}) };
+}
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+function fatiaRecurso(v: unknown): FatiaRecurso {
+  const o = obj(v);
+  const base64 = str(o.base64);
+  if (!Number.isSafeInteger(o.total) || Number(o.total) < 0 || typeof o.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(o.sha256)
+    || base64.length > Math.ceil(RECURSO_FATIA_BYTES / 3) * 4 || !BASE64.test(base64)) throw new FalhaNavegador("acao_falhou", "a fatia do arquivo veio inválida da máquina");
+  return { total: Number(o.total), sha256: o.sha256, base64 };
+}
+function arquivosEnviados(v: unknown): ArquivoEnviado[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  return v.slice(0, 50).map(obj).map((a) => ({ nome: str(a.nome).slice(0, 255), bytes: num(a.bytes), sha256: /^[0-9a-f]{64}$/.test(str(a.sha256)) ? str(a.sha256) : "" }));
 }
 
 const vazio = (): undefined => undefined;
@@ -176,7 +203,7 @@ const LEITORES: { [K in OperacaoMotorNavegador]: (v: unknown) => unknown } = {
     return { ...leitura, snapshotId: s.snapshotId, navigationGeneration: Number(s.navigationGeneration), viewport: { w: Number(viewport.w), h: Number(viewport.h) }, dialogos, jpeg };
   },
   clicar: vazio, preencher: vazio, digitar: vazio, tecla: vazio, rolar: vazio, esperar: vazio, selecionar: vazio, marcar: vazio, passarMouse: vazio,
-  arrastar: vazio, mouse: vazio, historico: vazio, abaNova: vazio, abaTrocar: vazio, abaFechar: vazio, quadro: vazio, dialogo: vazio, enviarArquivo: vazio,
+  arrastar: vazio, mouse: vazio, historico: vazio, abaNova: vazio, abaTrocar: vazio, abaFechar: vazio, quadro: vazio, dialogo: vazio, enviarArquivo: arquivosEnviados, lerRecurso: fatiaRecurso,
   procurar: vazio, fechar: vazio, inserirTexto: vazio, definirCookies: vazio, tamanho: vazio,
   camposDeLogin: (v) => ({ usuario: obj(v).usuario === true, senha: obj(v).senha === true, codigo: obj(v).codigo === true }),
   print: (v) => {
@@ -189,8 +216,8 @@ const LEITORES: { [K in OperacaoMotorNavegador]: (v: unknown) => unknown } = {
   avaliar: (v) => v ?? null,
   estilos: (v) => Object.fromEntries(Object.entries(obj(v)).filter(([, x]) => typeof x === "string")),
   abas: (v): AbaMotor[] => (Array.isArray(v) ? v.slice(0, 100).map(obj).filter((a) => typeof a.id === "string").map((a) => ({ id: str(a.id), titulo: str(a.titulo), url: str(a.url), ativa: a.ativa === true })) : []),
-  baixar: (v) => ({ nome: str(obj(v).nome), bytes: num(obj(v).bytes) }),
-  pdf: (v) => ({ nome: str(obj(v).nome), bytes: num(obj(v).bytes) }),
+  baixar: arquivoSalvo,
+  pdf: arquivoSalvo,
   focado: refLida,
   descreverElemento: (v): ElementoNaPagina | null => {
     const r = obj(v);
