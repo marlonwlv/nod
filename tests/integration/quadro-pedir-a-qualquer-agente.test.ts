@@ -140,6 +140,28 @@ describeIntegracao("pedir a qualquer agente para mexer num quadro (NOD-430)", ()
     });
   });
 
+  it("XUM-52: rotina confiável assume para si um card do Backlog, move para Implementando e registra o motivo uma vez", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      ok(await m.pessoa([
+        { tipo: "criar_quadro" },
+        { tipo: "renomear_coluna", coluna: "fazendo", nome: "Implementando" },
+        { tipo: "criar_tarefa", titulo: "Processar lote P0" },
+      ]));
+      const movimento = [{ tipo: "mudar_tarefa", tarefa: "Processar lote P0", status: "Implementando", agente: m.nomeAda, motivo: "primeiro card do lote P0 elegível" }];
+      ok(await m.pela(movimento, { origem: "rotina" }));
+      const [tarefa] = await m.tarefas();
+      expect(tarefa).toMatchObject({ status: "fazendo", agenteId: m.ada.agenteId });
+      const atividade = await executar(m.d, verComentarios, { agenteId: m.eng.agenteId, tarefaId: tarefa!.id });
+      expect(JSON.stringify(atividade.data.atividade)).toContain("primeiro card do lote P0 elegível");
+
+      // Retry do mesmo ciclo: nenhuma segunda movimentação nem segundo trabalho.
+      ok(await m.pela(movimento, { origem: "rotina" }));
+      expect((await executar(m.d, verComentarios, { agenteId: m.eng.agenteId, tarefaId: tarefa!.id })).data.atividade).toHaveLength(2);
+      expect((await m.tarefas())[0]).toMatchObject({ status: "fazendo", agenteId: m.ada.agenteId });
+    });
+  });
+
   for (const caso of [
     { nome: "rotina", o: { origem: "rotina" as const } },
     { nome: "colega (pedir_a_bot)", o: { origem: "peer" as const, profundidade: 1 } },

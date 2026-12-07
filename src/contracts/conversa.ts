@@ -66,11 +66,10 @@ export type PayloadPropostaRotina = {
   politicaSemDado: string;
   proximaExecucao: EpochMs;
   resumo: string;
-  /**
-   * definido em 2026-09-24 (emenda da ADR-044, "rotina nasce com o acesso"): o que a rotina declarou ler
-   * ou alterar, JÁ normalizado (leitura com [] num app conectado já traz as ferramentas de leitura).
-   * Confirmar concede o que estiver conectado. Ausente = a rotina não declarou (proposta anterior).
-   */
+  primeiroCicloAgora?: true; // XUM-52: 1ª janela vence na ativação; depois, o cron
+  /** definido em 2026-09-24 (emenda da ADR-044, "rotina nasce com o acesso"): o que a rotina declarou ler ou alterar,
+   * JÁ normalizado (leitura com [] num app conectado já traz as ferramentas de leitura). Confirmar concede o que
+   * estiver conectado. Ausente = a rotina não declarou (proposta anterior). */
   acessos?: AcessoPedido[];
   /** NOD-84 (ADR-139): rotina por webhook. Ausente = de horário. O endereço só nasce na ativação, nunca no payload. */
   gatilho?: "webhook";
