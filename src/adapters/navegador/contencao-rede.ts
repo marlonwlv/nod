@@ -148,6 +148,10 @@ export async function criarContencaoRede(o: OpcoesContencao = {}): Promise<Conte
   }
 
   const servidor = createServer();
+  // medido em 2026-12-07 (Chrome real): o túnel do CONNECT sai do controle do servidor HTTP, então o
+  // `closeAllConnections` não o fecha e o `close` esperava para sempre. Cada socket fica anotado até fechar.
+  const sockets = new Set<Duplex>();
+  servidor.on("connection", (s: Socket) => { sockets.add(s); s.once("close", () => sockets.delete(s)); });
   // O HTTPS e o WebSocket: túnel CONNECT para host:porta (o TLS fica de ponta a ponta; o proxy não vê o conteúdo).
   servidor.on("connect", (req: IncomingMessage, cliente: Duplex, cabeca: Buffer) => {
     const alvo = alvoDoConnect(req.url);
@@ -207,7 +211,7 @@ export async function criarContencaoRede(o: OpcoesContencao = {}): Promise<Conte
     porta,
     argsChrome: argsChromeContido(porta),
     get bloqueios() { return bloqueios; },
-    fechar: () => new Promise<void>((ok) => { agente.destroy(); servidor.close(() => ok()); servidor.closeAllConnections(); }),
+    fechar: () => new Promise<void>((ok) => { agente.destroy(); servidor.close(() => ok()); for (const s of sockets) s.destroy(); }),
   };
 }
 
