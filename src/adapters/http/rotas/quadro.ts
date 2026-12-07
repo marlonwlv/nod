@@ -102,13 +102,16 @@ export function cacheDaPrevia(agora: () => number = Date.now) {
  * NOD-443 (revisão 1, achado 8): o PATCH da tarefa lê só os campos da tarefa. O resto do corpo (anfitriaoId, quadroId,
  * executor) não chega à ação: o quadro vem da URL.
  */
-const CAMPOS_DA_TAREFA = ["titulo", "descricao", "status", "agente", "pr_url", "prioridade", "pergunta", "excluir", "parar_anterior", "labels", "por_labels", "tirar_labels", "prazo_em"] as const;
+const CAMPOS_DA_TAREFA = ["titulo", "descricao", "status", "agente", "pr_url", "prioridade", "pergunta", "excluir", "parar_anterior", "labels", "por_labels", "tirar_labels", "prazo_em", "duplicada_de", "mae", "etapa", "bloquear", "desbloquear"] as const;
 function camposDaTarefa(c: Record<string, unknown>): Partial<Record<(typeof CAMPOS_DA_TAREFA)[number], never>> {
   return Object.fromEntries(CAMPOS_DA_TAREFA.filter((k) => k in c).map((k) => [k, c[k]])) as never;
 }
 
 /** 0161: as labels e o prazo da tarefa nova no corpo (ausente não mexe; o tipo é do lerOp). */
 const labelsEPrazo = (c: Record<string, unknown>) => ({ ...(c.labels !== undefined ? { labels: c.labels as string[] } : {}), ...(c.prazo_em !== undefined ? { prazo_em: c.prazo_em as string | null } : {}) });
+
+/** ADR-203 (0196): a mãe, a etapa e os bloqueios da tarefa nova no corpo (ausente não mexe; o tipo é do lerOp). */
+const etapaDoCorpo = (c: Record<string, unknown>) => Object.fromEntries((["mae", "etapa", "bloquear"] as const).filter((k) => c[k] !== undefined).map((k) => [k, c[k]])) as { mae?: string | null; etapa?: number | null; bloquear?: string[] };
 
 /** ADA-14: o nome e o projeto do quadro no corpo (ausente não mexe; o tipo é do lerOp). */
 const nomeEProjeto = (c: Record<string, unknown>) => ({ ...(c.nome !== undefined ? { nome: c.nome as string } : {}), ...(c.projeto !== undefined ? { projeto: c.projeto as string | null } : {}) });
@@ -159,7 +162,7 @@ export function rotasQuadro(d: DepsRotas): Rota[] {
     } },
     { metodo: "POST", acao: "quadro.criar_tarefa", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas$`), async handler(ctx) {
       const c = corpoObjeto(await ctx.corpo());
-      ctx.json(201, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.criar_tarefa"], { titulo: c.titulo as string, descricao: c.descricao as string | undefined, status: c.status as never, agente: c.agente as string | null | undefined, prioridade: c.prioridade as string | undefined, ...labelsEPrazo(c), ...base(ctx) }));
+      ctx.json(201, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.criar_tarefa"], { titulo: c.titulo as string, descricao: c.descricao as string | undefined, status: c.status as never, agente: c.agente as string | null | undefined, prioridade: c.prioridade as string | undefined, ...labelsEPrazo(c), ...etapaDoCorpo(c), ...base(ctx) }));
     } },
     { metodo: "POST", acao: "quadro.importar_linear", padrao: new RegExp(`^/agentes/${ID}/quadro/linear$`), async handler(ctx) {
       const c = corpoObjeto(await ctx.corpo());
@@ -240,6 +243,28 @@ export function rotasQuadro(d: DepsRotas): Rota[] {
     { metodo: "PATCH", acao: "quadro.editar_comentario", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas/${TID}/comentarios/${CID}$`), async handler(ctx) {
       const c = corpoObjeto(await ctx.corpo());
       ctx.json(200, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.editar_comentario"], { ...base(ctx), tarefa: ctx.params.tid ?? "", comentario: ctx.params.cid ?? "", texto: c.texto as string, ...(c.refazer === true ? { refazer: true } : {}) }));
+    } },
+    // ADR-203 (regra 1, fase 2): os despertadores da tarefa.
+    { metodo: "POST", acao: "quadro.despertar", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas/${TID}/despertadores$`), async handler(ctx) {
+      const c = corpoObjeto(await ctx.corpo());
+      const campos = Object.fromEntries((["pedido", "em", "a_cada_min", "ate", "teto", "agente", "quando", "vale", "ao_vencer"] as const).filter((k) => c[k] !== undefined).map((k) => [k, c[k]])) as { pedido: string };
+      ctx.json(201, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.despertar"], { ...base(ctx), tarefa: ctx.params.tid ?? "", ...campos }));
+    } },
+    { metodo: "DELETE", acao: "quadro.parar_despertador", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas/${TID}/despertadores/(?<did>[^/]+)$`), async handler(ctx) {
+      ctx.json(200, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.parar_despertador"], { ...base(ctx), tarefa: ctx.params.tid ?? "", despertador: ctx.params.did ?? "" }));
+    } },
+    { metodo: "POST", acao: "quadro.retomar_despertador", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas/${TID}/despertadores/(?<did>[^/]+)/retomar$`), async handler(ctx) {
+      ctx.json(200, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.retomar_despertador"], { ...base(ctx), tarefa: ctx.params.tid ?? "", despertador: ctx.params.did ?? "" }));
+    } },
+    // ADR-203 (regra 10): o nível de seguir de quem lê (tudo, importante, nao).
+    { metodo: "POST", acao: "quadro.seguir_tarefa", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas/${TID}/seguir$`), async handler(ctx) {
+      const c = corpoObjeto(await ctx.corpo());
+      ctx.json(200, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.seguir_tarefa"], { ...base(ctx), tarefa: ctx.params.tid ?? "", nivel: c.nivel as string }));
+    } },
+    // ADR-203 (regra 7): resolver ou reabrir a thread (resolvida false reabre).
+    { metodo: "POST", acao: "quadro.resolver_conversa", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas/${TID}/comentarios/${CID}/resolvida$`), async handler(ctx) {
+      const c = corpoObjeto(await ctx.corpo());
+      ctx.json(200, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.resolver_conversa"], { ...base(ctx), tarefa: ctx.params.tid ?? "", comentario: ctx.params.cid ?? "", resolvida: c.resolvida !== false }));
     } },
     { metodo: "DELETE", acao: "quadro.apagar_comentario", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas/${TID}/comentarios/${CID}$`), async handler(ctx) {
       ctx.json(200, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.apagar_comentario"], { ...base(ctx), tarefa: ctx.params.tid ?? "", comentario: ctx.params.cid ?? "" }));

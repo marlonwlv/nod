@@ -118,7 +118,7 @@ export async function responderPelaDecisao(deps: Deps, p: { tarefaId: string; re
   const seguinte = abertas.find((d) => d.id !== respondivel.id);
   const t = seguinte ? await deps.repos.quadros.tarefa(p.tarefaId) : null;
   if (seguinte && t && t.status !== "voce") {
-    const salva = await deps.repos.quadros.salvarTarefa(t.id, { ...t, status: "voce", voltarPara: t.status, pergunta: [...seguinte.frase].slice(0, LIMITES_QUADRO.pergunta).join(""), resposta: null });
+    const salva = await deps.repos.quadros.salvarTarefa(t.id, { ...t, status: "voce", voltarPara: t.status, pergunta: [...seguinte.frase].slice(0, LIMITES_QUADRO.pergunta).join(""), resposta: null, perguntaOpcoes: null });
     // ADR-162: a pergunta seguinte também vira comentário (o card fica na coluna, esperando a pessoa).
     if (salva) await comentarPergunta(deps, salva, { tipo: "agente", agenteId: seguinte.agenteId });
   }

@@ -211,6 +211,15 @@ describe("negações do portão (molde de computadores.chamar)", () => {
     expect(n.vivos()).toBe(0);
   });
 
+  it("redige query, fragmento e userinfo na saída da ferramenta", async () => {
+    const n = criar();
+    const segredo = "https://ana:senha@exemplo.com/cb?code=oauth123&pagina=2#estado";
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_abrir", { url: segredo }));
+    expect(JSON.stringify(r)).not.toContain("oauth123");
+    expect(JSON.stringify(r)).not.toContain("ana:senha");
+    expect(r.url).toContain("redigido");
+  });
+
   it("bot em só leitura lê, mas clicar é negado (ADR-166)", async () => {
     soLeitura = true;
     const n = criar();

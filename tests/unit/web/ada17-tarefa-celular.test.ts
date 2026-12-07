@@ -135,9 +135,9 @@ describe("ADA-17: a tarefa aberta no celular", () => {
     expect(h).toContain('data-act="cel-responder"');
   });
 
-  it("critério 13: o computador continua com a tarefa de sempre (select, lado), sem bandeja", () => {
+  it("critério 13: o computador continua com a tarefa de sempre (os seletores da lateral, P5), sem bandeja", () => {
     const h = String(tarefaAberta({ t: t(), q: q(), agente }));
-    expect(h).toContain("<select");
+    expect(h).toContain('id="ta-sel-status"');
     expect(h).not.toContain("qd-bandeja");
     expect(h).not.toContain("qd-cel-composer");
   });
