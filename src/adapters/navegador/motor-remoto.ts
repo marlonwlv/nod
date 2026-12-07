@@ -2,7 +2,7 @@ import type { LugarNavegador } from "../../contracts/navegador-do-bot.ts";
 import type { OperacaoMotorNavegador } from "../../contracts/navegador-maquina.ts";
 import type { Escopo } from "../../shared/types.ts";
 import type { CanalNavegador } from "./canal-maquina.ts";
-import { FalhaNavegador, type AbaMotor, type CamposDeLogin, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador } from "./motor-agent-browser.ts";
+import { FalhaNavegador, type AbaMotor, type CamposDeLogin, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador, type SnapshotNavegador } from "./motor-agent-browser.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
 import { lerValor } from "./operacoes-remotas.ts";
 
@@ -28,7 +28,7 @@ export function prazoDaOperacao(op: OperacaoMotorNavegador): number {
 
 export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maquinaId: string; lugar: LugarNavegador }): MotorNavegador {
   async function chamar(op: OperacaoMotorNavegador, s: SessaoNavegador, args: readonly unknown[]): Promise<unknown> {
-    const r = await o.canal.enviar(o.escopo, o.maquinaId, { tipo: "motor", agenteId: s.agenteId, operacao: op, args }, prazoDaOperacao(op));
+    const r = await o.canal.enviar(o.escopo, o.maquinaId, { tipo: "motor", agenteId: s.agenteId, ...(s.pastaDoBot ? { pastaDoBot: s.pastaDoBot } : {}), operacao: op, args }, prazoDaOperacao(op));
     if (!r.ok) throw new FalhaNavegador(r.motivo, r.detalhe);
     return lerValor(op, r.valor);
   }
@@ -38,6 +38,7 @@ export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maq
     lugar: o.lugar,
     abrir: async (s, url, novaAba) => (await chamar("abrir", s, [url, novaAba === true])) as { url: string; titulo: string },
     ler: async (s, l) => (await chamar("ler", s, [l ?? {}])) as LeituraNavegador,
+    snapshot: async (s, l) => (await chamar("snapshot", s, [l ?? {}])) as SnapshotNavegador,
     clicar: (s, alvo, duplo) => vazio("clicar", s, [alvo, duplo === true]),
     preencher: (s, alvo, t) => vazio("preencher", s, [alvo, t]),
     digitar: (s, alvo, t) => vazio("digitar", s, [alvo, t]),

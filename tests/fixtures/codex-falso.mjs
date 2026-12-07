@@ -227,11 +227,11 @@ async function appServer() {
   const responder = (id, result) => emit({ jsonrpc: "2.0", id, result });
   const notificar = (method, params) => emit({ jsonrpc: "2.0", method, params });
   let mensagensFaladas = 0;
-  const falar = async (threadId, turnId, partes) => {
+  const falar = async (threadId, turnId, partes, phase = "commentary") => {
     const itemId = `msg_${turnId}_${++mensagensFaladas}`;
-    notificar("item/started", { threadId, turnId, item: { type: "agentMessage", id: itemId, text: "" } });
+    notificar("item/started", { threadId, turnId, item: { type: "agentMessage", id: itemId, text: "", ...(phase ? { phase } : {}) } });
     for (const delta of partes) { notificar("item/agentMessage/delta", { threadId, turnId, itemId, delta }); await dormirMs(5); } // só espaça os deltas (ver acima)
-    notificar("item/completed", { threadId, turnId, item: { type: "agentMessage", id: itemId, text: partes.join("") } });
+    notificar("item/completed", { threadId, turnId, item: { type: "agentMessage", id: itemId, text: partes.join(""), ...(phase ? { phase } : {}) } });
   };
   /** `terminaCom`: o evento que fecha a ferramenta "em curso"; sem ele, só espaça started → completed (ver acima). */
   const ferramenta = async (threadId, turnId, tool, terminaCom = null) => {
@@ -274,6 +274,13 @@ async function appServer() {
       const jaInterrompido = ativo?.id === turnId && ativo.interrompido === true;
       await new Promise((r) => { if (jaInterrompido) r(); else ativo = { id: turnId, aoSteer: null, aoInterromper: () => r() }; });
       return concluir(threadId, turnId, "interrupted");
+    }
+    if (texto.includes("[[fases-frente]]")) {
+      await falar(threadId, turnId, ["Internal scratch note."], null);
+      await falar(threadId, turnId, ["Atualização pública."], "commentary");
+      await falar(threadId, turnId, ["Resposta parcial pública."], "partial_answer");
+      await falar(threadId, turnId, ["Resultado final."], "final_answer");
+      return concluir(threadId, turnId, "completed");
     }
     if (!pediuAprovacao) {
       pediuAprovacao = true;

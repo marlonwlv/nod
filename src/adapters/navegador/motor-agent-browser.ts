@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
 import { createHash, hkdfSync, randomUUID } from "node:crypto";
-import { chmod, lstat, mkdir, open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
+import { constants, createWriteStream, existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { pipeline } from "node:stream/promises";
 import type { LugarNavegador } from "../../contracts/navegador-do-bot.ts";
 import type { CookieNavegador, MotivoFalhaNavegador } from "../../contracts/navegador-maquina.ts";
 import { relayPadrao } from "./stream-local.ts";
@@ -27,10 +29,19 @@ import { enderecoPermitido } from "./endereco.ts";
  */
 
 /** A sessão de um bot no motor. `agenteId` é o id do bot (uuid); o nome da sessão sai dele. */
-export type SessaoNavegador = { agenteId: string };
+export type SessaoNavegador = { agenteId: string; pastaDoBot?: string };
 
 export type RefLida = { papel: string; nome: string };
 export type LeituraNavegador = { url: string; arvore: string; refs: Readonly<Record<string, RefLida>> };
+export type DialogoNavegador = { tipo: string; mensagem: string; textoPadrao: string | null };
+/** Árvore e imagem conferidas na mesma navegação e no mesmo viewport. */
+export type SnapshotNavegador = LeituraNavegador & {
+  snapshotId: string;
+  navigationGeneration: number;
+  viewport: { w: number; h: number };
+  dialogos: readonly DialogoNavegador[];
+  jpeg: string;
+};
 export type AbaMotor = { id: string; titulo: string; url: string; ativa: boolean };
 /** Os campos de login que a página tem agora (L3, L4), já marcados para o foco (`SELETOR_CAMPO`). Nunca o valor. */
 export type CamposDeLogin = { usuario: boolean; senha: boolean; codigo: boolean };
@@ -59,6 +70,7 @@ export interface MotorNavegador {
   readonly lugar: LugarNavegador;
   abrir(s: SessaoNavegador, url: string, novaAba?: boolean): Promise<{ url: string; titulo: string }>;
   ler(s: SessaoNavegador, o?: { soInterativos?: boolean; dentro?: string }): Promise<LeituraNavegador>;
+  snapshot(s: SessaoNavegador, o?: { soInterativos?: boolean; dentro?: string }): Promise<SnapshotNavegador>;
   clicar(s: SessaoNavegador, alvo: string, duplo?: boolean): Promise<void>;
   preencher(s: SessaoNavegador, alvo: string, texto: string): Promise<void>;
   digitar(s: SessaoNavegador, alvo: string, texto: string): Promise<void>;
@@ -152,6 +164,8 @@ export type ExecutorProcesso = (p: { bin: string; args: readonly string[]; env: 
 export type OpcoesMotorAgentBrowser = {
   /** Diretório de dados do nod para os navegadores (perfis, prints e arquivos por bot). */
   dados: string;
+  /** Raiz das pastas dos bots (padrão: ~/nod). Uploads podem sair somente da pasta do próprio bot. */
+  raizBots?: string;
   /** A chave mestra do servidor (a mesma das credenciais): a cifra do estado de cada bot sai dela por HKDF. */
   segredo: Buffer;
   /** O binário; ausente = o do pacote npm desta plataforma. */
@@ -198,6 +212,9 @@ export const JS_CAMPOS_LOGIN = `(() => { document.querySelectorAll('[data-nod-ca
 const PRAZO_COMANDO_MS = 30_000;
 const PRAZO_ABRIR_MS = 60_000;
 const OCIOSO_PADRAO_MS = 10 * 60_000;
+
+/** Identidade lida nas duas pontas da captura: navegação ou resize no meio fazem a operação repetir. */
+export const JS_IDENTIDADE_SNAPSHOT = "(() => ({ url: location.href, documento: String(performance.timeOrigin), viewport: { w: innerWidth, h: innerHeight } }))()";
 
 /**
  * O Chrome do bot se apresenta como o mesmo Chrome com janela (definido em 2026-11-22, teste do dono: o IMDb devolvia
@@ -604,6 +621,38 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     if (args[0] !== "stream" && args[0] !== "close" && daemonNovo(d)) await rodar(s, ["stream", "disable"]).catch(() => undefined);
     return d;
   }
+  const geracoes = new Map<string, { identidade: string; valor: number }>();
+  async function identidadeSnapshot(s: SessaoNavegador): Promise<{ url: string; viewport: { w: number; h: number }; chave: string }> {
+    const r = obj((await rodar(s, ["eval", "-b", Buffer.from(JS_IDENTIDADE_SNAPSHOT).toString("base64")])).result);
+    const url = str(r.url);
+    const viewport = obj(r.viewport);
+    const w = Number(viewport.w);
+    const h = Number(viewport.h);
+    if (!url || !Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 8192 || h > 8192) {
+      throw new FalhaNavegador("acao_falhou", "a página não devolveu a identidade do snapshot");
+    }
+    return { url, viewport: { w, h }, chave: `${url}\n${str(r.documento)}\n${w}x${h}` };
+  }
+  async function dialogosSnapshot(s: SessaoNavegador): Promise<DialogoNavegador[]> {
+    const d = await rodar(s, ["dialog", "status"]);
+    if (d.hasDialog !== true) return [];
+    return [{ tipo: str(d.type).slice(0, 40), mensagem: str(d.message).slice(0, 2_000), textoPadrao: typeof d.defaultPrompt === "string" ? d.defaultPrompt.slice(0, 2_000) : null }];
+  }
+  function proximaGeracao(s: SessaoNavegador, identidade: string): number {
+    const anterior = geracoes.get(s.agenteId);
+    const valor = anterior?.identidade === identidade ? anterior.valor : (anterior?.valor ?? 0) + 1;
+    geracoes.set(s.agenteId, { identidade, valor });
+    return valor;
+  }
+  async function capturarPrint(s: SessaoNavegador, paginaInteira = false): Promise<{ jpeg: string }> {
+    const dir = join(pasta(s), "prints");
+    await mkdir(dir, { recursive: true });
+    const caminho = join(dir, `${randomUUID()}.jpg`);
+    try {
+      await rodar(s, ["screenshot", caminho, ...(paginaInteira ? ["--full"] : [])]);
+      return { jpeg: (await readFile(caminho)).toString("base64") };
+    } finally { await rm(caminho, { force: true }); }
+  }
   const alvoOuFalha = (alvo: string) => {
     const a = alvoDoMotor(alvo);
     if (!a) throw new FalhaNavegador("alvo_invalido", "alvo vazio");
@@ -700,6 +749,45 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     const n = nomeDeArquivo(nome);
     return { nome: n, caminho: join(pasta(s), "arquivos", n) };
   }
+  async function arquivoDoBot(s: SessaoNavegador, pedido: string): Promise<{ caminho: string; limpar: () => Promise<void> }> {
+    const primeiro = s.pastaDoBot?.split(/[\\/]/u).filter(Boolean)[0];
+    if (!primeiro || primeiro === "." || primeiro === "..") throw new FalhaNavegador("recusado", "a pasta deste bot não foi informada");
+    const raizPedida = resolve(o.raizBots ?? join(homedir(), "nod"), primeiro);
+    if ((await lstat(raizPedida).catch(() => null))?.isSymbolicLink()) throw new FalhaNavegador("recusado", `a raiz permitida não pode ser um link simbólico: ${raizPedida}`);
+    const raiz = await realpath(raizPedida).catch(() => raizPedida);
+    const bruto = pedido.trim();
+    const partes = bruto.split(/[\\/]/u);
+    const candidato = resolve(isAbsolute(bruto) ? bruto : join(raiz, bruto));
+    const fora = relative(raiz, candidato);
+    const raizLegivel = raizPedida;
+    if (!bruto || partes.includes("..") || fora === ".." || fora.startsWith(`..${sep}`) || isAbsolute(fora)) {
+      throw new FalhaNavegador("recusado", `arquivo fora da raiz permitida: ${raizLegivel}`);
+    }
+    if (partes.some((p) => p.startsWith(".") || /^(?:credentials?|secrets?|id_[a-z0-9_-]+)(?:\..*)?$/iu.test(p))) {
+      throw new FalhaNavegador("recusado", `arquivo protegido; a raiz permitida é ${raizLegivel}`);
+    }
+    let atual = raiz;
+    for (const parte of fora.split(sep).filter(Boolean)) {
+      atual = join(atual, parte);
+      const info = await lstat(atual).catch(() => null);
+      if (!info) throw new FalhaNavegador("alvo_invalido", `arquivo não encontrado; a raiz permitida é ${raizLegivel}`);
+      if (info.isSymbolicLink()) throw new FalhaNavegador("recusado", `links simbólicos não são aceitos; a raiz permitida é ${raizLegivel}`);
+    }
+    const antes = await stat(candidato);
+    if (!antes.isFile() || antes.size <= 0) throw new FalhaNavegador("alvo_invalido", `é preciso um arquivo regular e não vazio; a raiz permitida é ${raizLegivel}`);
+    if (antes.size > LIMITE_DOWNLOAD_BYTES) throw new FalhaNavegador("acao_falhou", "o arquivo passa de 200 MB");
+    const fd = await open(candidato, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const depois = await fd.stat();
+    if (antes.dev !== depois.dev || antes.ino !== depois.ino || !depois.isFile()) { await fd.close(); throw new FalhaNavegador("recusado", `o arquivo mudou durante a validação; a raiz permitida é ${raizLegivel}`); }
+    const temporario = await arquivoNovoNaPasta(s, `envio-${randomUUID()}-${basename(candidato)}`);
+    try {
+      await pipeline(fd.createReadStream({ autoClose: false }), createWriteStream(temporario.caminho, { flags: "w" }));
+    } catch (e) {
+      await rm(temporario.caminho, { force: true });
+      throw e;
+    } finally { await fd.close(); }
+    return { caminho: temporario.caminho, limpar: () => rm(temporario.caminho, { force: true }) };
+  }
   /** Reserva um nome livre na pasta (cria o arquivo vazio com `wx`, sem corrida entre dois downloads do mesmo bot). */
   async function arquivoNovoNaPasta(s: SessaoNavegador, nome: string): Promise<{ nome: string; caminho: string }> {
     const base = nomeDeArquivo(nome);
@@ -741,6 +829,20 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       const args = ["snapshot", ...(l?.soInterativos === false ? [] : ["-i"]), ...(l?.dentro ? ["-s", l.dentro] : [])];
       return lerLeitura(await rodar(s, args));
     },
+    async snapshot(s, l) {
+      // A fila serializa esta operação inteira na máquina. A página ainda pode navegar sozinha; por isso a identidade
+      // (documento + URL + viewport) cerca árvore, diálogo e imagem. Três mudanças seguidas falham em vez de misturar.
+      for (let tentativa = 0; tentativa < 3; tentativa++) {
+        const antes = await identidadeSnapshot(s);
+        const leitura = lerLeitura(await rodar(s, ["snapshot", ...(l?.soInterativos === false ? [] : ["-i"]), ...(l?.dentro ? ["-s", l.dentro] : [])]));
+        const dialogos = await dialogosSnapshot(s);
+        const { jpeg } = await capturarPrint(s);
+        const depois = await identidadeSnapshot(s);
+        if (antes.chave !== depois.chave) continue;
+        return { ...leitura, url: depois.url, snapshotId: randomUUID(), navigationGeneration: proximaGeracao(s, depois.chave), viewport: depois.viewport, dialogos, jpeg };
+      }
+      throw new FalhaNavegador("acao_falhou", "a página mudou durante três tentativas de snapshot; espere ela assentar e leia de novo");
+    },
     async clicar(s, alvo, duplo) { await rodar(s, [duplo ? "dblclick" : "click", alvoOuFalha(alvo)]); },
     async preencher(s, alvo, texto) { await rodar(s, ["fill", alvoOuFalha(alvo), texto]); },
     async digitar(s, alvo, texto) { await rodar(s, ["type", alvoOuFalha(alvo), texto]); },
@@ -756,13 +858,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       else await rodar(s, ["wait", String(Math.max(0, Math.min(10_000, Math.round(e.ms ?? 1000))))], PRAZO_ESPERAR_MS);
     },
     async print(s, p) {
-      const dir = join(pasta(s), "prints");
-      await mkdir(dir, { recursive: true });
-      const caminho = join(dir, `${randomUUID()}.jpg`);
-      try {
-        await rodar(s, ["screenshot", caminho, ...(p?.paginaInteira ? ["--full"] : [])]);
-        return { jpeg: (await readFile(caminho)).toString("base64") };
-      } finally { await rm(caminho, { force: true }); }
+      return capturarPrint(s, p?.paginaInteira === true);
     },
     async texto(s, alvo) { return str((await rodar(s, ["get", "text", alvo ? alvoOuFalha(alvo) : "body"])).text); },
     async obter(s, oQue, alvo, nome) {
@@ -825,12 +921,19 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       return { nome: final.nome, bytes: (await stat(final.caminho)).size };
     },
     async enviarArquivo(s, alvo, nomes) {
-      const caminhos = await Promise.all(nomes.map(async (n) => {
-        const a = await arquivoNaPasta(s, n);
-        await stat(a.caminho).catch(() => { throw new FalhaNavegador("alvo_invalido", `arquivo ${a.nome} não está na pasta do navegador do bot: só dá para enviar o que navegador_baixar ou navegador_pdf guardaram`); });
-        return a.caminho;
-      }));
-      await rodar(s, ["upload", alvoOuFalha(alvo), ...caminhos]);
+      const preparados: { caminho: string; limpar?: () => Promise<void> }[] = [];
+      try {
+        for (const n of nomes) {
+          if (n.includes("/") || n.includes("\\") || isAbsolute(n)) preparados.push(await arquivoDoBot(s, n));
+          else {
+            const a = await arquivoNaPasta(s, n);
+            const existe = await stat(a.caminho).catch(() => null);
+            if (existe?.isFile() && existe.size > 0) preparados.push({ caminho: a.caminho });
+            else preparados.push(await arquivoDoBot(s, n));
+          }
+        }
+        await rodar(s, ["upload", alvoOuFalha(alvo), ...preparados.map((a) => a.caminho)]);
+      } finally { await Promise.all(preparados.map((a) => a.limpar?.().catch(() => undefined))); }
     },
     async pdf(s, nome) {
       const a = await arquivoNovoNaPasta(s, nome.toLowerCase().endsWith(".pdf") ? nome : `${nome}.pdf`);
@@ -882,7 +985,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       for (const c of CACHES_DO_PERFIL) await rm(join(perfil, c), { recursive: true, force: true }).catch(() => undefined);
       return tamanhoDaPasta(pasta(s));
     },
-    async apagarPerfil(s) { await rm(pasta(s), { recursive: true, force: true }); },
+    async apagarPerfil(s) { geracoes.delete(s.agenteId); await rm(pasta(s), { recursive: true, force: true }); },
     espaco: (s) => tamanhoDaPasta(pasta(s)),
   };
 }

@@ -132,7 +132,9 @@ const obj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v
 export function lerComandoNavegador(v: unknown): ComandoNavegadorMaquina | null {
   const c = obj(v);
   if (typeof c.id !== "string" || !UUID.test(c.id) || typeof c.agenteId !== "string" || !UUID.test(c.agenteId) || typeof c.prazoEm !== "number") return null;
-  const base = { id: c.id, agenteId: c.agenteId, prazoEm: c.prazoEm };
+  const pastaDoBot = typeof c.pastaDoBot === "string" && /^[^/\\.][^/\\]{0,99}(?:[/\\][^/\\.][^/\\]{0,99})*$/u.test(c.pastaDoBot) ? c.pastaDoBot : undefined;
+  if (c.pastaDoBot !== undefined && !pastaDoBot) return null;
+  const base = { id: c.id, agenteId: c.agenteId, prazoEm: c.prazoEm, ...(pastaDoBot ? { pastaDoBot } : {}) };
   if (c.tipo === "motor" && ehOperacao(c.operacao) && Array.isArray(c.args) && c.args.length <= 8) return { ...base, tipo: "motor", operacao: c.operacao, args: c.args };
   if (c.tipo === "assistir" && typeof c.token === "string" && /^[A-Za-z0-9_-]{16,128}$/.test(c.token)) return { ...base, tipo: "assistir", token: c.token };
   if (c.tipo === "cofre") { const pedido = lerPedidoCofre(c.pedido); return pedido ? { ...base, tipo: "cofre", pedido } : null; }
@@ -289,7 +291,7 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
         const valor = await doMac(c);
         r = { id: c.id, ok: true, ...(valor === undefined ? {} : { valor }) };
       } else {
-        const valor = await executarOperacao(await o.motor(), { agenteId: c.agenteId }, c.operacao, c.args);
+        const valor = await executarOperacao(await o.motor(), { agenteId: c.agenteId, ...(c.pastaDoBot ? { pastaDoBot: c.pastaDoBot } : {}) }, c.operacao, c.args);
         r = { id: c.id, ok: true, ...(valor === undefined ? {} : { valor }) };
       }
     } catch (e) {

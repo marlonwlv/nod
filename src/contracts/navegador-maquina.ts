@@ -20,7 +20,7 @@ export type MotivoFalhaNavegador = (typeof MOTIVOS_FALHA_NAVEGADOR)[number];
  * da máquina e só ela a usa, pela vista ao vivo).
  */
 export const OPERACOES_MOTOR_NAVEGADOR = [
-  "abrir", "ler", "clicar", "preencher", "digitar", "tecla", "rolar", "esperar", "print", "texto", "obter", "estilos",
+  "abrir", "ler", "snapshot", "clicar", "preencher", "digitar", "tecla", "rolar", "esperar", "print", "texto", "obter", "estilos",
   "selecionar", "marcar", "passarMouse", "arrastar", "mouse", "historico", "abas", "abaNova", "abaTrocar", "abaFechar",
   "quadro", "dialogo", "baixar", "enviarArquivo", "pdf", "procurar", "avaliar", "focado", "descreverElemento", "url", "fechar",
   "camposDeLogin", "inserirTexto", "definirCookies", "tamanho",
@@ -28,7 +28,7 @@ export const OPERACOES_MOTOR_NAVEGADOR = [
 export type OperacaoMotorNavegador = (typeof OPERACOES_MOTOR_NAVEGADOR)[number];
 
 /** O que vale para todo comando: o id (a resposta volta com ele), o bot (a sessão do agent-browser) e até quando vale. */
-type BaseComando = { id: string; agenteId: string; prazoEm: number };
+type BaseComando = { id: string; agenteId: string; prazoEm: number; pastaDoBot?: string };
 
 /**
  * Um cookie como o agent-browser o aceita (`cookies_set`, medido em 2026-11-20): `expires` em segundos Unix (-1 = de
