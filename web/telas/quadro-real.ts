@@ -14,14 +14,14 @@ export type EsperaDoProvedorNoCard = { espera: EsperaDoProvedor; trabalhoId: str
 import { esperaDoProvedorDe, seloDaEsperaDoProvedor, textoDaEsperaDoProvedor } from "../lib/trabalhos.ts";
 import { rotuloDaSituacao, situacaoDoCard, type ComOtimista } from "../lib/estado-do-trabalho.ts";
 import type { ColunaDto, EntradaHistoricoDto, LinhaMuralDto, ModoConversa, QuadroDto, TarefaDto } from "../../src/contracts/quadro.ts";
+import type { TarefaMaeDto } from "../../src/contracts/tarefa-aberta-extras.ts";
 import type { Aceita } from "../lib/anexos.ts";
 import { esc } from "../lib/escape.ts";
 import { htmlBotaoDitado, htmlPilulaDitado } from "./ditado.ts";
-import { NOME_DO_STATUS, type Status } from "../lib/quadro.ts";
 import { dicaDeMover, nomeNaPrevia, previaDaTarefa } from "../lib/acionamento.ts";
 import { comColunas, iconeDaColuna, paradaHa, podeTerPrazo, prazoLegivelMin, inicioDoFimPreso, type EdicaoDeColuna } from "../lib/colunas.ts";
 import { aposDoCabecalho, campoDeRenomear, colunaNova, folhaDasColunas, menuDeMover, naFolha, type AgenteDaPassagem } from "./colunas-quadro.ts";
-import { atalhosDePrazo, codigoDaTarefa, faltaParaOPrazo, fraseDaEspera, fraseDoPrazo, linhaDoHistorico, opcoesDeStatus, respostaLonga, tarefasPorStatus, type Faixa } from "../lib/quadro-dados.ts";
+import { atalhosDePrazo, codigoDaTarefa, faltaParaOPrazo, fraseDaEspera, fraseDoPrazo, linhaDoHistorico, respostaLonga, tarefasPorStatus, type Faixa } from "../lib/quadro-dados.ts";
 import { textoFormatado } from "../lib/texto-formatado.ts";
 import type { Sugestao } from "../lib/sugestoes-do-quadro.ts";
 import { ecoDoAgente, fraseDaTrava, fraseDoMovimento, porqueNaoDesfaz } from "../lib/freios.ts";
@@ -29,11 +29,13 @@ import { anel, barra, card, confiar, ICONE, linha, lista, quadro, seloEmTeste, t
 import { chipsDaBarra, ehComigo, fraseDoVazio, marcar, passaNaVista, termoDaBusca, trabalhandoAgora, type ChipDeAgente } from "../lib/vista-do-quadro.ts";
 import { linhaDaImportacao, painelDeImportacao, type PainelImportacao } from "./card-importacao.ts";
 import { gruposPorResponsavel, opcoesEfetivas, ordenarTarefas, passaNosFiltros } from "../lib/opcoes-do-quadro.ts";
-import { ajustarCard, barraDoQuadroMinimo, campoDePrioridade, contextoDoFiltro, menuDePrioridade, modalDoQuadro, nomeDoResponsavel } from "./quadro-minimo.ts";
+import { ajustarCard, barraDoQuadroMinimo, contextoDoFiltro, menuDePrioridade, modalDoQuadro, nomeDoResponsavel } from "./quadro-minimo.ts";
 import type { UiDaBarra } from "./opcoes-quadro.ts";
 import { cabecalhoDoQuadro, formDaMeta, type QuadroNoMenu } from "./menu-do-quadro.ts";
-import { maisPropriedade, PROPRIEDADES_OPCIONAIS, propriedadesAVista, propriedadesDeLabelEPrazo } from "./campos-da-tarefa.ts";
-import { avisoDeParada, menuDaTarefa, notaDoSelect } from "./acoes-da-tarefa.ts";
+import { campoDoQuadro, propriedadeVazia, type DestinoDoSeletor } from "./campos-da-tarefa.ts";
+import { seletorDeLabels, seletorDePrazo, seletorDePrioridade, seletorDeResponsavel, seletorDeStatus, type BotDoSeletor, type SeletorAberto } from "./seletores-da-tarefa.ts";
+import { diaNoFuso } from "../lib/filtros-de-campo.ts";
+import { avisoDeParada, menuDaTarefa } from "./acoes-da-tarefa.ts";
 import { iniciais } from "../lib/render.ts";
 import { colunasDoCelular, folhaDaTarefa, folhaDaVisao, folhaDoTopo, linhaDoCelular, listaDoCelular, topoDoCelular, VAZIO_DAS_MINHAS, VAZIO_DO_GRUPO, type CelularDoQuadro } from "./quadro-celular.ts";
 
@@ -527,7 +529,6 @@ const tempoDaPergunta = (em: number, agora: number): string => {
 const SINO_TA = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11V7.5a4 4 0 018 0V11l1 1.5H3z"/><path d="M6.5 14h3"/></svg>';
 /** Rodada 4 (tela 18b do Paper): o ícone do PR (o estado vai no chip ao lado). */
 const PR_TA = '<svg class="ta-pr-ic" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="12.5" r="1.5"/><path d="M4.5 5v6M11.5 11V6.5a2 2 0 00-2-2H7.5M9 3l-1.5 1.5L9 6"/></svg>';
-const CHEVRON_TA = '<svg class="ta-st-seta" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>';
 const SETA_TA = (aberta: boolean): string => `<svg class="ta-sec-seta${aberta ? "" : " ta-sec-fechada"}" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>`;
 
 export function formResposta(t: TarefaDto): string {
@@ -549,10 +550,8 @@ export type ExtrasDaTarefa = {
   projeto?: string | null;
   /** Os bots que podem ser responsáveis (a frota da pessoa). Sem a lista, o Responsável fica só leitura. */
   responsaveis?: readonly { id: string; nome: string }[];
-  /** Os outros quadros da pessoa ("Mover para…"); vazio ou sem a lista, o campo não aparece. */
-  destinos?: readonly { id: string; nome: string }[];
-  /** O destino já escolhido no "Mover para…" (sobrevive a um redesenho; o botão Mover fica ligado). */
-  moverPara?: string | null;
+  /** Os outros quadros da pessoa (P3: o seletor da linha Quadro); vazio ou sem a lista, a linha é só o nome. */
+  destinos?: readonly DestinoDoSeletor[];
   /** O histórico da tarefa; null = ainda carregando. */
   historico?: readonly EntradaHistoricoDto[] | null;
   /** NOD-418: o trabalho da tarefa (trabalhos-da-tarefa.ts). */
@@ -567,6 +566,16 @@ export type ExtrasDaTarefa = {
   registro?: string;
   entregas?: string;
   dialogo?: string;
+  /** 2026-12-04 (REA do Multica, T1 do Paper): as subtarefas em etapas (meio), os despertadores e as ações rápidas (lateral) e o Seguir (topo). */
+  subtarefas?: string;
+  despertadores?: string;
+  acoes?: string;
+  seguir?: string;
+  /** T4/T5/T6 do Paper: os bloqueios (meio), a faixa da duplicada (acima do título), as duplicadas (lateral) e a tarefa-mãe. */
+  bloqueios?: string;
+  duplicadaDe?: string;
+  duplicadas?: string;
+  mae?: TarefaMaeDto;
   /** Prioridade, Labels, Prazo (de outras frentes): os pares <dt>/<dd> entre Responsável e Quadro. */
   propriedadesExtras?: string;
   /** As seções da lateral recolhidas (prs, reg, ent, hist); quem chama decide o padrão (hist começa recolhida). */
@@ -575,12 +584,14 @@ export type ExtrasDaTarefa = {
   agora?: number;
   fuso?: string;
   /**
-   * 2026-11-10 (lateral como a do Multica): a propriedade vazia some; `mostradas` = as que a pessoa trouxe pelo
-   * "+ Propriedade" nesta tela; `menuProp` = o menu dele aberto; `menu` = o ⋯ do topo; `notas` = o "Ada vai começar" sob
-   * o select; `vivo` = há run vivo (o Parar do ⋯).
+   * `moverAberto` = o seletor da linha Quadro aberto (P3 do Paper, 04/12); `menu` = o ⋯ do topo; `notas` = o "Ada vai
+   * começar" sob o select; `vivo` = há run vivo (o Parar do ⋯).
    */
-  mostradas?: ReadonlySet<string>;
-  menuProp?: boolean;
+  moverAberto?: boolean;
+  /** P5 do Paper (07/12): o seletor de propriedade aberto (Status, Responsável, Prioridade, Labels, Prazo). */
+  seletor?: SeletorAberto | null;
+  /** P2b do Paper (04/12): a pergunta mora no painel acima do campo (o cartão do alto não entra). */
+  perguntaNoPe?: boolean;
   menu?: { aberto: boolean; status: boolean };
   notas?: { status?: string; agente?: string };
   vivo?: boolean;
@@ -609,7 +620,6 @@ export function pedidaPor(t: Pick<TarefaDto, "pedidoPorNome">, criadaPor: string
 /** O fuso do aparelho (o prazo da tarefa é lido nele). */
 export const fusoDoAparelho = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
-const opcao = (valor: string, rotulo: string, marcada: boolean, titulo?: string): string => `<option value="${esc(valor)}"${marcada ? " selected" : ""}${titulo ? ` title="${esc(titulo)}"` : ""}>${esc(rotulo)}</option>`;
 
 function secaoDoHistorico(h: ExtrasDaTarefa["historico"]): string {
   // Rodada 4 (tela 18b do Paper): a lateral tem só Propriedades, PRs, Registro e Entregas; o Histórico de campos aparece
@@ -625,12 +635,13 @@ export function tarefaAberta(o: { t: TarefaDto; q: QuadroDto; agente: AgenteDoQu
   const resp = t.agenteId ? o.agente(t.agenteId) : null;
   // NOD-448: o nome e o ícone da coluna do quadro (renomeada ou criada pela pessoa); o padrão só para um dado velho.
   const col = comColunas(o.q).colunas.find((c) => c.id === t.status);
-  const nomeSt = col?.nome ?? NOME_DO_STATUS[t.status as Status] ?? t.status;
   const pr = linkSeguro(t.prUrl);
   const lin = linkSeguro(t.linearUrl);
   // 2026-11-10 (a issue do Multica): título e descrição se editam ali mesmo (cada mudança é um mudar_tarefa com Desfazer).
-  const titulo = `<h1 class="qd-t-tit ta-tit" id="qd-t-tit" tabindex="-1" contenteditable="plaintext-only" spellcheck="false" data-texto="titulo" data-id="${esc(t.id)}" data-salvo="${esc(t.titulo)}" aria-label="Título do card">${esc(t.titulo)}</h1>`;
-  const desc = `<div class="qd-t-desc ta-desc${t.descricao.trim() ? "" : " qd-t-desc-vazia"}" data-ancora="desc" contenteditable="plaintext-only" data-texto="descricao" data-id="${esc(t.id)}" data-salvo="${esc(t.descricao)}" role="textbox" aria-multiline="true" aria-label="Descrição" data-vazio="Adicionar descrição…">${esc(t.descricao)}</div>`;
+  // T5 do Paper: a tarefa fechada (Cancelada) tem o título apagado e o ponto do status cinza.
+  const fechada = col?.grupo === "fechado";
+  const titulo = `<h1 class="qd-t-tit ta-tit${fechada ? " ta-tit-fechada" : ""}" id="qd-t-tit" tabindex="-1" contenteditable="plaintext-only" spellcheck="false" data-texto="titulo" data-id="${esc(t.id)}" data-salvo="${esc(t.titulo)}" aria-label="Título do card" aria-describedby="ta-dica-tit">${esc(t.titulo)}</h1><p class="ta-dica-edicao" id="ta-dica-tit">Enter salva · Esc desfaz</p>`;
+  const desc = `<div class="qd-t-desc ta-desc${t.descricao.trim() ? "" : " qd-t-desc-vazia"}" data-ancora="desc" contenteditable="plaintext-only" data-texto="descricao" data-id="${esc(t.id)}" data-salvo="${esc(t.descricao)}" role="textbox" aria-multiline="true" aria-label="Descrição" data-vazio="Adicionar descrição…" aria-describedby="ta-dica-desc">${esc(t.descricao)}</div><p class="ta-dica-edicao" id="ta-dica-desc">⌘ ou Ctrl + Enter salva · Esc desfaz</p>`;
   // Revisão 3 do PR #629: Bloqueado com pergunta (o motivo do agente, do laço ou do freio) também pede resposta, como o
   // servidor aceita o `responder` ali (paridade, ADR-135).
   // NOD-443 (D5, D6): só quem decide responde; para os outros, quem decide e (se quem pediu saiu) de quem era.
@@ -641,7 +652,8 @@ export function tarefaAberta(o: { t: TarefaDto; q: QuadroDto; agente: AgenteDoQu
   // sem comentários), a pergunta segue como antes (ADR-162).
   // Tela 18b do Paper (12/11): a pergunta volta a ser o cartão em cima, com o campo e o Enviar em linha; a linha do tempo
   // não abre mais o reply sozinha (comentarios-na-tela.ts), para não haver dois campos de resposta.
-  const pergunta = t.pergunta && (t.esperaPessoa || t.status === "bloqueado") ? cartaoDaPergunta(t, { agente: o.agente, agora: o.agora ?? Date.now(), outro, saiu }) : "";
+  // P2b do Paper (04/12): com o composer, a pergunta que espera quem lê mora acima do campo (linha-do-tempo.ts).
+  const pergunta = t.pergunta && (t.esperaPessoa || t.status === "bloqueado") && !(o.perguntaNoPe && t.esperaPessoa) ? cartaoDaPergunta(t, { agente: o.agente, agora: o.agora ?? Date.now(), outro, saiu }) : "";
   const comentarios = (o.q.comentarios ?? []).filter((c) => c.tarefaId === t.id);
   // 2026-11-10 (um campo de comentário só): com a linha do tempo, os pedidos de quem participa entram nela como itens.
   const secComentarios = comentarios.length && !o.linha
@@ -654,41 +666,39 @@ export function tarefaAberta(o: { t: TarefaDto; q: QuadroDto; agente: AgenteDoQu
     ? prs.map((p) => `<li class="ta-pr">${PR_TA}<a class="ta-pr-link" href="${esc(p.url)}" title="${esc(estadoDoPr(p))}" target="_blank" rel="noopener noreferrer">${esc(`${p.repo} #${p.numero}`)}</a><span class="ta-pr-chip ta-pr-${tomDoPr(p)}"><i aria-hidden="true"></i>${esc(chipDoPr(p))}</span></li>`)
     : pr ? [`<li>${ICONE.ok}<a class="qd-link" href="${esc(pr)}" target="_blank" rel="noopener noreferrer">${esc(numeroDoPr(pr))}</a></li>`] : [];
   const aberta = (k: string) => !(o.recolhidas?.has(k) ?? false);
-  const secPrs = `<section class="qd-lado-sec ta-lado-sec" data-sec="prs"><h2 class="qd-rotulo"><button type="button" class="ta-sec-tg" data-act="lado-sec" data-sec="prs" aria-expanded="${aberta("prs")}">${SETA_TA(aberta("prs"))}Pull requests${itensPr.length ? ` <span class="qd-n">${itensPr.length}</span>` : ""}</button></h2>` +
+  // 2026-12-04 (T1 do Paper): sem PR ligado, a seção não aparece (a lateral fica com o que tem).
+  const secPrs = !itensPr.length ? "" : `<section class="qd-lado-sec ta-lado-sec" data-sec="prs"><h2 class="qd-rotulo"><button type="button" class="ta-sec-tg" data-act="lado-sec" data-sec="prs" aria-expanded="${aberta("prs")}">${SETA_TA(aberta("prs"))}Pull requests${itensPr.length ? ` <span class="qd-n">${itensPr.length}</span>` : ""}</button></h2>` +
     (aberta("prs") ? (itensPr.length ? `<ul>${itensPr.join("")}</ul>` : `<p class="qd-lado-vazio">Nenhum ainda</p>`) : "") + `</section>`;
   // NOD-416: Status e Responsável mudam aqui mesmo (cada mudança é um lote com Desfazer, como no card).
   // Rodada 4 (tela 18b do Paper): "● Fazendo ⌄" — o ponto na cor do bot responsável (cinza sem ninguém) e o chevron; o
   // select fica por cima, transparente, do tamanho do texto.
-  const campoStatus = `<span class="ta-st-campo"><i class="ta-st-ponto${resp?.cor ? ` ${esc(resp.cor)}` : ""}" aria-hidden="true"></i><select id="qd-t-status" class="qd-sel" data-campo="status" data-id="${esc(t.id)}">` +
-    opcoesDeStatus(comColunas(o.q).colunas).map((g) => `<optgroup label="${esc(g.grupo)}">${g.colunas.map((c) => opcao(c.id, c.nome, c.id === t.status)).join("")}</optgroup>`).join("") +
-    (col ? "" : opcao(t.status, nomeSt, true)) + `</select>${CHEVRON_TA}</span>`;
+  // P5 do Paper (07/12): cada propriedade é um botão que abre o seletor do nod (busca, ✓ no atual, teclado); a escolha é o
+  // mesmo mudar_tarefa de antes (lote com Desfazer). Saíram o select do sistema, o campo tracejado e o calendário do navegador.
+  const sel = (q: SeletorAberto["qual"]): SeletorAberto | null => (o.seletor?.qual === q ? o.seletor : null);
+  const colunas = comColunas(o.q).colunas;
+  const campoStatus = seletorDeStatus(t, colunas, sel("status"));
   const lista = o.responsaveis ?? null;
-  const campoResp = !lista ? `<span id="qd-t-resp">${esc(resp?.nome ?? "ninguém")}</span>`
-    : `<span class="ta-resp-campo">${resp ? `<span class="ta-resp-av" aria-hidden="true">${resp.avatar}</span>` : ""}<select id="qd-t-resp" class="qd-sel" data-campo="agente" data-id="${esc(t.id)}">` +
-      `${opcao("", "Ninguém", !t.agenteId)}` +
-      `${lista.map((a) => opcao(a.id, a.nome, a.id === t.agenteId)).join("")}${t.agenteId && !lista.some((a) => a.id === t.agenteId) ? opcao(t.agenteId, t.agenteNome ?? "Outro bot", true) : ""}</select></span>`;
-  // O label só aponta para o select; sem a lista, o Responsável é texto e o rótulo é um dt simples.
-  const rotuloResp = lista ? `<label for="qd-t-resp">Responsável</label>` : "Responsável";
-  const escolhido = o.destinos?.find((d) => d.id === o.moverPara);
-  const campoMover = o.destinos?.length
-    // Revisão do PR #623 (WCAG 3.2.2): escolher o quadro não move; o botão Mover confirma (e fica desligado sem escolha).
-    ? `<dt><label for="qd-t-mover">Mover para</label></dt><dd class="qd-mover"><select id="qd-t-mover" class="qd-sel" data-campo="mover" data-id="${esc(t.id)}" title="${esc(escolhido?.nome ?? "Outro quadro…")}">${opcao("", "Outro quadro…", !escolhido)}${o.destinos.map((d) => opcao(d.id, d.nome, d.id === escolhido?.id, d.nome)).join("")}</select>` +
-      `<button type="button" class="qd-bt" data-act="mover-quadro" data-id="${esc(t.id)}"${escolhido ? "" : " disabled"}>Mover</button></dd>` : "";
+  const rodando = new Set(o.q.tarefas.filter((x) => x.execucao === "rodando" && x.agenteId).map((x) => x.agenteId!));
+  const bots: BotDoSeletor[] = (lista ?? []).map((a) => ({ id: a.id, nome: a.nome, avatar: o.agente(a.id)?.avatar ?? null, trabalhando: rodando.has(a.id) }));
+  const campoResp = !lista ? `<span id="qd-t-resp">${esc(resp?.nome ?? "ninguém")}</span>` : seletorDeResponsavel(t, bots, sel("agente"));
+  const rotuloResp = "Responsável";
+  const hoje = diaNoFuso(o.agora ?? Date.now(), o.fuso ?? fusoDoAparelho());
+  // P3 do Paper (04/12): a linha Quadro é o seletor que move (saiu o "Mover para / Outro quadro… / Mover").
+  const campoQuadro = campoDoQuadro({ tarefaId: t.id, atual: { quadro: o.q.nome?.trim() || o.q.agenteNome, bot: o.q.agenteNome, projeto: o.projeto ?? null, meta: o.q.meta }, destinos: o.destinos ?? [], aberto: !!o.moverAberto });
   const linear = t.linearId ? `<dt>Linear</dt><dd>${lin ? `<a class="qd-link" href="${esc(lin)}" target="_blank" rel="noopener noreferrer">${esc(t.linearId)}</a>` : esc(t.linearId)}</dd>` : "";
   // Espaço das propriedades que outras frentes trazem (Prioridade, Labels, Prazo): entram aqui, entre Responsável e Quadro.
   const extras = o.propriedadesExtras ?? "";
-  // 2026-11-10 (como o Multica): Status e Responsável sempre; Prioridade, Labels e Prazo só preenchidos ou trazidos pelo
-  // "+ Propriedade" (Linear, Pedida por e Branch já só apareciam com valor).
-  const aVista = propriedadesAVista(t, o.mostradas ?? new Set());
-  const escondidas = PROPRIEDADES_OPCIONAIS.map((p) => p.id).filter((id) => !aVista.has(id));
+  // P3 do Paper (04/12): Status, Responsável, Prioridade, Labels e Prazo sempre; a vazia fica na linha, apagada, e um
+  // clique edita (saiu o "+ Propriedade"). Linear, Pedida por e Branch só com valor. A seção não tem título.
   const pedida = pedidaPor(t, o.criadaPor, o.nomesDosBots);
-  const props = `<section class="qd-lado-sec ta-lado-sec" data-sec="props"><h2 class="qd-rotulo ta-rotulo-fixo">${SETA_TA(true)}Propriedades</h2><dl class="qd-props">` +
-    `<dt><label for="qd-t-status">Status</label></dt><dd>${campoStatus}${notaDoSelect("status", o.notas?.status ?? "")}</dd><dt>${rotuloResp}</dt><dd>${campoResp}${lista ? notaDoSelect("agente", o.notas?.agente ?? "") : ""}</dd>` +
-    (aVista.has("prioridade") ? `<dt><label for="qd-t-pri">Prioridade</label></dt><dd>${campoDePrioridade(t)}</dd>` : "") +
-    `${propriedadesDeLabelEPrazo(t, o.q, { agora: o.agora ?? Date.now(), fuso: o.fuso ?? fusoDoAparelho(), so: aVista })}` +
-    `${extras}<dt>Quadro</dt><dd>${o.projeto ? `${esc(o.projeto)} / ` : ""}${esc(o.q.nome?.trim() || o.q.agenteNome)}${o.q.meta ? ` · ${esc(o.q.meta)}` : ""}</dd>${campoMover}${linear}` +
-    `${pedida ? `<dt>Pedido por</dt><dd><span class="ta-pedida">${anel(pedida.voce ? (o.voceNome ? iniciais(o.voceNome) || "V" : "V") : iniciais(pedida.quem) || "?", pedida.quem)}<span>${esc(pedida.via ? `${pedida.quem}, via ${pedida.via}` : pedida.quem)}</span></span></dd>` : ""}` +
-    `${t.branch ? `<dt>Branch</dt><dd><code class="qd-branch">${esc(t.branch)}</code></dd>` : ""}</dl>${maisPropriedade(escondidas, !!o.menuProp)}</section>`;
+  const props = `<section class="qd-lado-sec ta-lado-sec ta-props" data-sec="props" aria-label="Propriedades"><dl class="qd-props">` +
+    `<dt>Status</dt><dd>${campoStatus}</dd><dt>${rotuloResp}</dt><dd>${campoResp}</dd>` +
+    `<dt>Prioridade</dt><dd${propriedadeVazia(t, "prioridade") ? ' class="ta-vazia"' : ""}>${seletorDePrioridade(t, sel("prioridade"))}</dd>` +
+    `<dt>Labels</dt><dd${propriedadeVazia(t, "labels") ? ' class="ta-vazia"' : ""}>${seletorDeLabels(t, o.q.labels ?? [], sel("labels"))}</dd>` +
+    `<dt>Prazo</dt><dd${propriedadeVazia(t, "prazo") ? ' class="ta-vazia"' : ""}>${seletorDePrazo(t, hoje, sel("prazo"))}</dd>` +
+    `${extras}${o.mae ? `<dt>Tarefa-mãe</dt><dd><button type="button" class="ta-mae-prop" data-act="abrir-subtarefa" data-id="${esc(o.mae.id)}" title="${esc(o.mae.titulo)}">${esc(`${o.mae.codigo} · ${o.mae.titulo}`)}</button></dd><dt>Etapa</dt><dd>${o.mae.etapa} de ${o.mae.etapas}</dd>` : `<dt>Quadro</dt><dd class="ta-quadro-dd">${campoQuadro}</dd>`}${linear}` +
+    `${pedida ? `<dt>Pedida por</dt><dd><span class="ta-pedida">${anel(pedida.voce ? (o.voceNome ? iniciais(o.voceNome) || "V" : "V") : iniciais(pedida.quem) || "?", pedida.quem)}<span>${esc(pedida.via ? `${pedida.quem}, via ${pedida.via}` : pedida.quem)}</span></span></dd>` : ""}` +
+    `${t.branch ? `<dt>Branch</dt><dd><code class="qd-branch" title="${esc(t.branch)}">${esc(t.branch)}</code></dd>` : ""}</dl></section>`;
   const historico = secaoDoHistorico(o.historico);
   const secHistorico = historico ? `<section class="qd-lado-sec ta-lado-sec" data-sec="hist"><h2 class="qd-rotulo"><button type="button" class="ta-sec-tg" data-act="lado-sec" data-sec="hist" aria-expanded="${aberta("hist")}">${SETA_TA(aberta("hist"))}Histórico de campos</button></h2>${aberta("hist") ? historico.replace(/<h2 class="qd-t-sec">Histórico<\/h2>/, "") : ""}</section>` : "";
   // Sem a linha do tempo (a API sem comentários, os testes antigos): os comentários e os trabalhos como antes.
@@ -696,14 +706,19 @@ export function tarefaAberta(o: { t: TarefaDto; q: QuadroDto; agente: AgenteDoQu
   const linhas = t.linhas?.length
     ? `<h2 class="qd-t-sec">Atividade</h2><ul class="qd-t-linhas">${t.linhas.map((l) => `<li>${esc(l.texto)} · <time datetime="${new Date(l.criadoEm).toISOString()}">${esc(horaDaLinha(l.criadoEm))}</time></li>`).join("")}</ul>` : "";
   // Tela 18b do Paper: os chips de estado acima do título ("Esperando você responder" e "<bot> está trabalhando").
-  const espera = t.esperaPessoa && !outro && t.pergunta ? `<button type="button" class="ta-espera" data-act="ir-pergunta">${SINO_TA}<span>Esperando você responder</span></button>` : "";
+  // 2026-12-04: com o topo da linha do tempo (o chip único de espera dele), este não entra — eram dois "Esperando você responder".
+  const espera = !o.topo && t.esperaPessoa && !outro && t.pergunta ? `<button type="button" class="ta-espera" data-act="ir-pergunta">${SINO_TA}<span>Esperando você responder</span></button>` : "";
   const estado = espera || o.topo ? `<div class="ta-estado">${espera}${o.topo ?? ""}</div>` : "";
   const meio = o.linha ?? `${linhas}${o.trabalhos ?? ""}${historicoDaTarefa(t, comColunas(o.q).colunas, o.hora)}`;
-  const lado = `${props}${secPrs}${o.registro ?? ""}${o.entregas ?? ""}${secHistorico}`;
+  // P3 do Paper (04/12): pela ordem do que importa — as propriedades, o que foi entregue, o que vai acordar, as ligadas, e
+  // os bastidores (Registro, Histórico) no fim. As ações rápidas descem para a linha "Vai para" (mandam um comentário);
+  // `acoes` só chega aqui sem o composer (o campo da linha do tempo).
+  const lado = `${props}${o.entregas ?? ""}${o.despertadores ?? ""}${o.duplicadas ?? ""}${secPrs}${o.acoes ?? ""}${o.registro ?? ""}${secHistorico}`;
   const menu = menuDaTarefa({ t, colunas: comColunas(o.q).colunas, aberto: !!o.menu?.aberto, status: !!o.menu?.status, vivo: !!o.vivo, podeMover: !!o.destinos?.length });
   return confiar(`<article class="qd-tarefa qd-com-lado ta" aria-labelledby="qd-t-tit" data-tarefa="${esc(t.id)}">` +
-    `<div class="qd-t-cab"><button type="button" class="qd-voltar" data-act="voltar-ao-quadro">${ICONE.voltar}<span>${esc(o.q.nome?.trim() || o.q.meta || "Quadro")}</span></button><span class="qd-t-sep" aria-hidden="true">/</span><span class="qd-id">${esc(codigo)}</span>${acoesDoTopoDaTarefa(menu)}</div>` +
-    `<div class="qd-t-corpo"><div class="qd-t-principal">${estado}${titulo}${avisoDeParada(t, comColunas(o.q).colunas)}${desc}${pergunta}${resposta}${secComentarios}${meio}</div>` +
+    // T4 do Paper: a subtarefa mostra a mãe no caminho ("‹ NOD-510 / NOD-515"); o clique no código abre a mãe.
+    `<div class="qd-t-cab">${o.mae ? `<button type="button" class="qd-voltar" data-act="voltar-ao-quadro" aria-label="Voltar ao quadro">${ICONE.voltar}</button><button type="button" class="qd-voltar ta-mae" data-act="abrir-subtarefa" data-id="${esc(o.mae.id)}" title="${esc(o.mae.titulo)}"><span>${esc(o.mae.codigo)}</span></button>` : `<button type="button" class="qd-voltar" data-act="voltar-ao-quadro">${ICONE.voltar}<span>${esc(o.q.nome?.trim() || o.q.meta || "Quadro")}</span></button>`}<span class="qd-t-sep" aria-hidden="true">/</span><span class="qd-id">${esc(codigo)}</span>${acoesDoTopoDaTarefa(menu, o.seguir ?? "")}</div>` +
+    `<div class="qd-t-corpo"><div class="qd-t-principal">${estado}${o.duplicadaDe ?? ""}${titulo}${avisoDeParada(t, comColunas(o.q).colunas)}${desc}${pergunta}${resposta}${o.bloqueios ?? ""}${o.subtarefas ?? ""}${secComentarios}${meio}</div>` +
     `<aside class="qd-lado" aria-label="Detalhes do card">${lado}</aside></div>${o.dialogo ?? ""}</article>`);
 }
 
@@ -712,9 +727,9 @@ export function tarefaAberta(o: { t: TarefaDto; q: QuadroDto; agente: AgenteDoQu
  * do NOD-416); o "×" fecha a tarefa e volta ao quadro (o mesmo do "‹").
  */
 /** Tela 18b do Paper: o ⋯ (o menu da tarefa, acoes-da-tarefa.ts) e o × no topo direito. */
-function acoesDoTopoDaTarefa(menu: string): string {
-  const xis = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
-  return `<span class="ta-cab-dir">${menu}<button type="button" class="ta-cab-bt ta-fechar" data-act="voltar-ao-quadro" aria-label="Fechar o card" title="Fechar">${xis}</button></span>`;
+function acoesDoTopoDaTarefa(menu: string, seguir: string): string {
+  // 2026-12-04 (T1 do Paper): o "Seguindo" e o ⋯; o × saiu (o "‹ Quadro" à esquerda já volta, e o Esc também).
+  return `<span class="ta-cab-dir">${seguir}${menu}</span>`;
 }
 
 /**

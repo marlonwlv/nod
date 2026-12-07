@@ -469,6 +469,7 @@ async function decidirGerirQuadro(deps: Deps, input: EntradaGerirQuadro, modo: M
     ...base,
     turnoId: turno.id,
     profundidade: turno.profundidade,
+    origemTurno: turno.origem,
     conversaId: input.conversaId,
     origemConfiavel: pedidoDela,
     autorNaConversa: falou,

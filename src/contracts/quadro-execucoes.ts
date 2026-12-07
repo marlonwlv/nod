@@ -5,7 +5,7 @@
  */
 
 /** Por que o trabalho existe. */
-export const ORIGENS_EXECUCAO = ["inicio", "resposta", "comentario", "repetir", "automatica", "recado"] as const;
+export const ORIGENS_EXECUCAO = ["inicio", "resposta", "comentario", "repetir", "automatica", "recado", /** ADR-203 (0201) */ "despertador"] as const;
 export type OrigemExecucao = (typeof ORIGENS_EXECUCAO)[number];
 
 export const ESTADOS_EXECUCAO = ["fila", "rodando", "concluido", "falhou", "cancelado"] as const;

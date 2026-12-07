@@ -4,7 +4,7 @@ import type { AtividadeTarefa } from "../../../src/contracts/quadro-pela-convers
 import { COLUNAS_PADRAO, colunasDto } from "../../../src/domain/colunas.ts";
 import { notaDeComecar, regraDeComecar } from "../../../web/lib/vai-comecar.ts";
 import { avisoDeParada, colunaDeFim, menuDaTarefa, notaDoSelect } from "../../../web/telas/acoes-da-tarefa.ts";
-import { maisPropriedade, propriedadesAVista, propriedadeVazia } from "../../../web/telas/campos-da-tarefa.ts";
+import { campoDoQuadro, propriedadeVazia, textoDaBusca } from "../../../web/telas/campos-da-tarefa.ts";
 import { eventosDeCampos, frasesDaMudanca, juntarAtividades, pedidoNaLinha } from "../../../web/telas/eventos-da-linha.ts";
 import { folhaDeAjustes, folhaDePrioridade } from "../../../web/telas/folhas-da-tarefa.ts";
 import { linhaDoTempo, type DadosDaLinha } from "../../../web/telas/linha-do-tempo.ts";
@@ -29,31 +29,41 @@ const agora = Date.parse("2026-11-10T12:00:00Z");
 const min = 60_000;
 const dados = (o: Partial<DadosDaLinha>): DadosDaLinha => ({ t: t(), colunas: cols, comentarios: [], runs: [], agente, agora, nomes: ["Vera"], respondendo: null, editando: null, abertos: new Set(), passos: () => null, chips: () => "", pendente: null, criadaPor: null, criadaEm: null, carga: "ok", ...o });
 
-describe("A · a propriedade vazia some e o '+ Propriedade' a traz", () => {
-  it("vazia = prioridade 'sem', nenhuma label, sem prazo; Status e Responsável sempre aparecem", () => {
+describe("A · P3 do Paper (04/12): a vazia fica na linha, apagada; o Quadro é o seletor que move", () => {
+  it("vazia = prioridade 'sem', nenhuma label, sem prazo: a linha fica, com ta-vazia; sem '+ Propriedade' nem título", () => {
     const h = tarefaAberta({ t: t(), q: q(), agente, responsaveis: [{ id: "a", nome: "Vera" }] });
-    expect(h).toContain('id="qd-t-status"');
-    expect(h).toContain('id="qd-t-resp"');
-    expect(h).not.toContain('id="qd-t-pri"');
-    expect(h).not.toContain('id="qd-t-prazo-em-lado"');
-    expect(h).not.toContain('id="qd-t-label-lado"');
-    expect(h).toContain('data-act="prop-menu"');
+    for (const id of ["ta-sel-status", "ta-sel-agente", "ta-sel-prioridade", "ta-sel-prazo", "ta-sel-labels"]) expect(h).toContain(`id="${id}"`);
+    expect(h.match(/<dd class="ta-vazia">/g)?.length).toBe(3);
+    expect(h).toContain("Definir prazo");
+    expect(h).not.toContain("prop-menu");
+    expect(h).not.toContain("+ Propriedade");
+    expect(h).not.toMatch(/>Propriedades</);
+    expect(h).toContain('aria-label="Propriedades"');
     expect(propriedadeVazia(t({ prioridade: "alta" }), "prioridade")).toBe(false);
   });
-  it("preenchida ou trazida pelo menu aparece; com tudo à vista, o '+ Propriedade' some", () => {
-    const h = tarefaAberta({ t: t({ prioridade: "alta" }), q: q(), agente, mostradas: new Set(["prazo"]) });
-    expect(h).toContain('id="qd-t-pri"');
-    expect(h).toContain('id="qd-t-prazo-em-lado"');
-    expect(h).not.toContain('id="qd-t-label-lado"');
-    expect([...propriedadesAVista(t({ prioridade: "alta", prazoEm: "2026-11-12", labels: [{ id: "l", nome: "x", cor: "azul" }] as never }), new Set())].sort()).toEqual(["labels", "prazo", "prioridade"]);
-    expect(maisPropriedade([], true)).toBe("");
+  it("preenchida, a linha não é apagada", () => {
+    const h = tarefaAberta({ t: t({ prioridade: "alta", prazoEm: "2026-11-12", labels: [{ id: "l", nome: "x", cor: "azul" }] as never }), q: q(), agente });
+    expect(h).not.toContain('class="ta-vazia"');
   });
-  it("o menu lista só as escondidas, com o data-act que as mostra", () => {
-    const h = maisPropriedade(["labels", "prazo"], true);
-    expect(h).toContain('data-act="prop-mostrar" data-prop="labels"');
-    expect(h).toContain('data-prop="prazo"');
-    expect(h).not.toContain('data-prop="prioridade"');
+  it("sem outro quadro, a linha Quadro é só o nome; com outros, o botão que abre o seletor (fechado: sem a lista)", () => {
+    expect(tarefaAberta({ t: t(), q: q(), agente })).not.toContain('data-act="quadro-mover"');
+    const h = tarefaAberta({ t: t(), q: q(), agente, projeto: "Produto", destinos: [{ id: "q2", quadro: "Roadmap", bot: "Ada", projeto: "Produto" }] });
+    expect(h).toContain('data-act="quadro-mover"');
+    expect(h).toContain(">Produto / Vera<");
+    expect(h).not.toContain("ta-mover-pop");
+    expect(h).not.toContain("Mover para</label>");
+  });
+  it("aberto: os quadros por projeto (Sem projeto por último), o atual marcado, cada outro move num clique; o texto de fora escapa", () => {
+    const h = campoDoQuadro({ tarefaId: "t1", atual: { quadro: "Quadro NOD", bot: "Ada", projeto: "Produto" }, aberto: true, destinos: [
+      { id: "q3", quadro: MAL, bot: "Gil", projeto: null }, { id: "q2", quadro: "Roadmap", bot: "Ada", projeto: "Produto" },
+    ] });
     expect(h).toContain('aria-expanded="true"');
+    expect(h.indexOf(">Produto<")).toBeLessThan(h.indexOf(">Sem projeto<"));
+    expect(h).toMatch(/class="ta-mover-op ta-mover-atual" aria-current="true"[^>]*><span class="ta-mover-q">Quadro NOD</);
+    expect(h).toContain('data-act="mover-quadro" data-id="t1" data-destino="q2"');
+    expect(h).toContain('data-campo="mover-busca"');
+    expect(h).not.toContain("<img");
+    expect(textoDaBusca("Prévia", "Ação", null)).toBe("previa acao");
   });
 });
 
@@ -123,7 +133,7 @@ describe("F · 'Ada vai começar' sob o select (gancho provisório)", () => {
     expect(notaDeComecar({ t: { status: "fazendo", agenteId: "a" }, campo: "status", valor: "revisao", colunas: comPassagem, viva: true, nome })).toBe("Bia vai começar");
     expect(notaDoSelect("status", MAL)).not.toContain("<img");
     expect(notaDoSelect("agente", "")).toContain("hidden");
-    expect(tarefaAberta({ t: t(), q: q(), agente, responsaveis: [{ id: "a", nome: "Vera" }], notas: { agente: "Vera vai começar" } })).toContain('id="qd-t-agente-nota" aria-live="polite">Vera vai começar</p>');
+    // P5 do Paper (07/12): sem o select, a nota saiu da lateral (o seletor de Status mostra "↳ quem recebe"; o handoff confirma).
   });
 });
 
@@ -151,26 +161,36 @@ describe("C · eventos de campo, ×N e atividades recolhidas", () => {
     expect(h).toContain("<span>d</span>");
     expect(h).toContain("<span>e</span>");
   });
-  it("mais de 5 eventos seguidos recolhem os antigos em 'N atividades' (ficam os 3 últimos e o Desfazer); o comentário quebra o bloco", () => {
+  it("P4: eventos seguidos viram 'N atividades'; só o último bloco vem aberto (até 8, 'Mostrar mais N'); recolhido, fica o Desfazer; o comentário quebra o bloco", () => {
     const ev = (i: number, extra = "") => ({ em: i * 10 * min, html: `<li class="ta-ev"><span>e${i}</span>${extra}</li>`, ev: { id: `e${i}`, chave: `k${i}` } });
-    const itens = [ev(0), ev(1, '<button data-act="tarefa-desfazer-movimento">Desfazer</button>'), ev(2), ev(3), ev(4), ev(5), ev(6), { em: 70 * min, html: "<li>COM</li>" }, ev(8)];
+    const itens = [ev(0), ev(1, '<button data-act="tarefa-desfazer-movimento">Desfazer</button>'), ev(2), { em: 25 * min, html: "<li>COM</li>" }, ...[3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((i) => ev(i))];
     const h = juntarAtividades(itens, new Set());
-    expect(h).toContain('data-act="ativ-abrir" data-bloco="e0" aria-expanded="false">3 atividades</button>');
+    // O primeiro bloco (3) vem recolhido: só o cabeçalho e o Desfazer.
+    expect(h).toContain('data-act="ativ-abrir" data-bloco="e0" aria-expanded="false"');
+    expect(h).toContain("<span>3 atividades</span>");
     expect(h).not.toContain("<span>e0</span>");
     expect(h).toContain("<span>e1</span>");
-    expect(h).not.toContain("<span>e2</span>");
-    expect(h).toContain("<span>e4</span><");
-    expect(h).toContain("<span>e8</span>");
-    const aberto = juntarAtividades(itens, new Set(["e0"]));
-    expect(aberto).toContain(">Recolher</button>");
-    expect(aberto).toContain("<span>e0</span>");
+    expect(h).toContain("<li>COM</li>");
+    // O último (10) vem aberto com as 8 mais novas e o "Mostrar mais 2 atividades".
+    expect(h).toContain('data-bloco="e3" aria-expanded="true"');
+    expect(h).toContain('data-bloco="e3:todos">Mostrar mais 2 atividades</button>');
+    expect(h).not.toContain("<span>e4</span>");
+    expect(h).toContain("<span>e5</span>");
+    expect(h).toContain("<span>e12</span>");
+    // Inverter: o primeiro abre, o último fecha; o ":todos" mostra o último inteiro.
+    const inv = juntarAtividades(itens, new Set(["e0", "e3"]));
+    expect(inv).toContain("<span>e0</span>");
+    expect(inv).not.toContain("<span>e12</span>");
+    expect(juntarAtividades(itens, new Set(["e3:todos"]))).toContain("<span>e3</span>");
+    // Um evento só não vira bloco.
+    expect(juntarAtividades([ev(0)], new Set())).toBe("<li class=\"ta-ev\"><span>e0</span></li>");
   });
   it("dois movimentos da mesma pessoa em 2 min viram um (o último, com o Desfazer) com ×2", () => {
     const mov = (id: string, de: string, para: string, em: number) => ({ id, tarefaId: "t1", tipo: "mover", de, para, agenteAntes: "a", agenteDepois: "a", autor: { tipo: "pessoa" }, motivo: null, loteId: id, acionou: false, desfeitoEm: null, criadoEm: em, autorNome: null, agenteAntesNome: "Vera", agenteDepoisNome: "Vera" });
     const tt = t({ status: "revisao", movimentos: [mov("m1", "afazer", "fazendo", agora - 3 * min), mov("m2", "fazendo", "revisao", agora - 2 * min)] as never });
     const h = linhaDoTempo(dados({ t: tt }));
-    expect(h).not.toContain("Moveu de A fazer para Fazendo");
-    expect(h).toContain("Moveu de Fazendo para Em revisão");
+    expect(h).not.toContain("moveu de A fazer para Fazendo");
+    expect(h).toContain("<b>Você</b> moveu de Fazendo para Em revisão");
     expect(h).toContain("×2");
   });
   it("a linha do tempo mostra os eventos dos lotes e os pedidos de quem participa (só leitura, com o nome escapado)", () => {

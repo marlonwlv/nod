@@ -2,7 +2,7 @@
 
 <!-- Gerado por `npm run paridade` a partir de src/domain/acoes/ (NOD-391, ADR-135). Não edite à mão: a catraca (tests/conformidade/paridade.test.ts) compara. -->
 
-Ações de pessoa que mudam algo: **269**, mais 3 só de leitura. No chat: **90 vivas**, 9 parciais, 117 faltando e 56 que nunca vão para o chat. Piso de vivas: 90.
+Ações de pessoa que mudam algo: **274**, mais 3 só de leitura. No chat: **95 vivas**, 9 parciais, 117 faltando e 56 que nunca vão para o chat. Piso de vivas: 95.
 
 Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrato; **parcial** = o chat faz, mas diverge ou falta parâmetro; **falta** = a onda dona ainda vai ligar; **nunca** = exceção escrita.
 
@@ -360,6 +360,11 @@ Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrat
 | `quadro.remover_label` | Remover uma label do quadro (sai de todas as tarefas) | muda | vivo (`gerir_quadro`) | `DELETE ^\/agentes\/(?<id>[^/]+)\/quadro\/labels\/(?<lid>[^/]+)$` |
 | `quadro.editar_comentario` | Editar o próprio comentário numa tarefa (com refazer: cancela o run que ele abriu e reaciona com o texto novo) | muda | vivo (`gerir_quadro`) | `PATCH ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/comentarios\/(?<cid>[^/]+)$` |
 | `quadro.apagar_comentario` | Apagar o próprio comentário numa tarefa (as respostas da thread ficam) | muda | vivo (`gerir_quadro`) | `DELETE ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/comentarios\/(?<cid>[^/]+)$` |
+| `quadro.resolver_conversa` | Dar uma conversa (thread) da tarefa como resolvida, ou reabri-la | muda | vivo (`gerir_quadro`) | `POST ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/comentarios\/(?<cid>[^/]+)\/resolvida$` |
+| `quadro.seguir_tarefa` | Seguir uma tarefa (tudo, só o importante) ou deixar de seguir | muda | vivo (`gerir_quadro`) | `POST ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/seguir$` |
+| `quadro.despertar` | Criar um despertador na tarefa (uma condição, um horário, ou a cada N minutos até uma hora) | muda | vivo (`gerir_quadro`) | `POST ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/despertadores$` |
+| `quadro.parar_despertador` | Parar (apagar) um despertador da tarefa | muda | vivo (`gerir_quadro`) | `DELETE ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/despertadores\/(?<did>[^/]+)$` |
+| `quadro.retomar_despertador` | Retomar um despertador pausado (disparou demais) | muda | vivo (`gerir_quadro`) | `POST ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/despertadores\/(?<did>[^/]+)\/retomar$` |
 
 ## paginas
 

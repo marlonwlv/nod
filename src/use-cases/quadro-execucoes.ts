@@ -617,7 +617,7 @@ async function cuidarDaTarefa(deps: Deps, antes: TarefaQuadro): Promise<{ tratad
     const destino = preferido === "bloqueado" && colunasDe(q).some((c) => c.id === "bloqueado") ? "bloqueado" : "voce";
     // A coluna de onde foi esperar (a que já esperava guarda a dela): é onde o card aparece enquanto espera (ADR-162).
     const voltarPara = atual.status === "voce" || atual.status === "bloqueado" ? atual.voltarPara : atual.status;
-    const salva = await deps.repos.quadros.salvarTarefa(t.id, { ...atual, status: destino, voltarPara, pergunta: motivo, resposta: null });
+    const salva = await deps.repos.quadros.salvarTarefa(t.id, { ...atual, status: destino, voltarPara, pergunta: motivo, resposta: null, perguntaOpcoes: null });
     if (salva && destino === "voce" && atual.status !== "voce") await comentarPergunta(deps, salva, { tipo: "sistema" });
     // Revisão 4 do PR #630: a ida para Bloqueado (ou Precisa de você) entra no histórico e na trilha, autor regra.
     if (salva && destino !== atual.status) await registrarHistoricoComTrilha(deps, q.id, [{ tarefaId: t.id, campo: "status", de: atual.status, para: destino, autor: { tipo: "regra" } }], null);

@@ -86,6 +86,7 @@ export const NOME_DA_ORIGEM: Readonly<Record<OrigemDoRun, string>> = {
   comentario: "comentário",
   repetir: "Repetir",
   automatica: "nova tentativa",
+  despertador: "despertador",
   recado: "recado",
   passagem: "passagem de etapa",
   inicio: "início",
