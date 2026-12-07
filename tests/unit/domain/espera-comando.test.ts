@@ -103,6 +103,8 @@ describe("XUM-45: a CI do PR da tarefa vira a volta nativa (esperaEhCiDoPr)", ()
     ["pipe", "gh pr checks 503 --watch | tail -5"],
     ["redirecionamento", "gh pr checks 503 --watch > ci.log"],
     ["subshell", "gh pr checks $(cat pr.txt) --watch"],
+    ["QA: subshell escondida no valor de uma opção", "gh pr checks 503 --watch -i $(reboot)"],
+    ["QA: crase no valor de uma opção", "gh pr checks 503 --watch --interval=`id`"],
     ["opção desconhecida", "gh pr checks 503 --watch --web"],
     ["gh run watch fica no esperar_comando", "gh run watch 123 -R marlonwlv/nod"],
     ["deploy fica no esperar_comando", "kubectl rollout status deploy/app"],
