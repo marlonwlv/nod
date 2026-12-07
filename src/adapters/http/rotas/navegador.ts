@@ -238,7 +238,8 @@ export function rotasNavegador(navegadores: Navegadores, lugar?: DepsLugarNavega
       } catch (e) {
         if (ctx.res.headersSent) { ctx.res.destroy(); return; }
         const erro = !ehFalhaNavegador(e) ? e
-          : e.motivo === "alvo_invalido" ? new ErroDeDominio("nao_encontrado")
+          // `recusado` = o arquivo mudou no disco depois do download: como o vencido, não existe mais (404), não "agora não".
+          : e.motivo === "alvo_invalido" || e.motivo === "recusado" ? new ErroDeDominio("nao_encontrado")
           : new ErroDeDominio("estado_invalido", { cause: e.motivo === "indisponivel" ? "indisponivel" : "acao_falhou" });
         if (!responderCausa(ctx, erro)) throw erro;
       }

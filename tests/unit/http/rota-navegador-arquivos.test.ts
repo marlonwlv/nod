@@ -76,6 +76,27 @@ describe("GET do arquivo do navegador (XUM-58)", () => {
     expect(corpo === null || corpo.byteLength < conteudo.byteLength).toBe(true);
   });
 
+  // Regression: QA XUM-58 — o manifesto do disco (lido pelo motor) tem de bater com o recurso que o portão guardou.
+  // Found by /qa on 2026-12-07
+  it("o manifesto no disco com outro hash (recurso substituído) é 404, sem corpo", async () => {
+    const conteudo = Buffer.from("conteudo de quem baixou");
+    const certo = portao(conteudo, { fatia: 64 });
+    const { url } = await subir(async (...a) => {
+      const r = await certo(...a);
+      return { ...r, lerFatia: async (i: number) => ({ ...(await r.lerFatia(i)), sha256: "b".repeat(64) }) };
+    });
+    const r = await fetch(url);
+    expect(r.status).toBe(404);
+    expect((await r.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  // Regression: QA XUM-58 — o arquivo que mudou de tamanho no disco respondia 409 ("não pode fazer isso agora").
+  // Found by /qa on 2026-12-07
+  it("o arquivo que mudou no disco (o motor recusa) é 404, como o vencido: não existe mais", async () => {
+    const { url } = await subir(async () => ({ recurso: { id: ID, nome: "a", mime: "text/plain", bytes: 1, sha256: "a".repeat(64), expiraEm: Date.now() + 60_000, origem: "download" }, lerFatia: async () => { throw new FalhaNavegador("recusado", "o arquivo mudou depois do download; baixe de novo"); } }));
+    expect((await fetch(url)).status).toBe(404);
+  });
+
   it("recurso que não existe (ou venceu) é 404; o lugar fora do ar é 409 com a causa", async () => {
     const naoExiste = await subir(async () => { throw new ErroDeDominio("nao_encontrado"); });
     expect((await fetch(naoExiste.url)).status).toBe(404);
