@@ -94,8 +94,8 @@
 /* XUM-78: a fila que alterna IAs é recomendação, não problema: neutro, com as duas saídas à direita. */
 .cl-aviso-fila { align-items: flex-start; background: var(--hover); }
 .cl-aviso-fila > i { margin-top: 6px; background: var(--ink-3); }
-.cl-aviso-acoes { flex: none; display: flex; align-items: center; gap: 12px; }
-@media (max-width: 640px) { .cl-aviso-fila { flex-wrap: wrap; } .cl-aviso-acoes { width: 100%; justify-content: flex-end; } }
+.cl-aviso > .cl-aviso-acoes { flex: none; display: flex; align-items: center; gap: 12px; }
+@media (max-width: 640px) { .cl-aviso-fila { flex-wrap: wrap; } .cl-aviso > .cl-aviso-acoes { width: 100%; justify-content: flex-end; } }
 .cl-fila-alterna { margin: 0 0 12px; font-size: var(--fs-rotulo); color: var(--ink-3); }
 .prov-ordem .cl-seg { margin-right: 8px; }
 
