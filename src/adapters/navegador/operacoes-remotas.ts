@@ -151,7 +151,7 @@ function refLida(v: unknown): RefLida | null {
   return typeof r.papel === "string" ? { papel: r.papel.slice(0, 200), nome: str(r.nome).slice(0, 500) } : null;
 }
 const LEITORES: { [K in OperacaoMotorNavegador]: (v: unknown) => unknown } = {
-  abrir: (v) => ({ url: str(obj(v).url), titulo: str(obj(v).titulo) }),
+  abrir: (v) => ({ url: str(obj(v).url), titulo: str(obj(v).titulo), ...(typeof obj(v).targetId === "string" && obj(v).targetId ? { targetId: str(obj(v).targetId) } : {}) }),
   ler: (v): LeituraNavegador => {
     const l = obj(v);
     const refs: Record<string, RefLida> = {};
@@ -188,7 +188,7 @@ const LEITORES: { [K in OperacaoMotorNavegador]: (v: unknown) => unknown } = {
   obter: (v) => v ?? null,
   avaliar: (v) => v ?? null,
   estilos: (v) => Object.fromEntries(Object.entries(obj(v)).filter(([, x]) => typeof x === "string")),
-  abas: (v): AbaMotor[] => (Array.isArray(v) ? v.slice(0, 100).map(obj).filter((a) => typeof a.id === "string").map((a) => ({ id: str(a.id), titulo: str(a.titulo), url: str(a.url), ativa: a.ativa === true })) : []),
+  abas: (v): AbaMotor[] => (Array.isArray(v) ? v.slice(0, 100).map(obj).filter((a) => typeof a.id === "string").map((a) => ({ id: str(a.id), ...(typeof a.targetId === "string" && a.targetId ? { targetId: a.targetId } : {}), titulo: str(a.titulo), url: str(a.url), ativa: a.ativa === true })) : []),
   baixar: (v) => ({ nome: str(obj(v).nome), bytes: num(obj(v).bytes) }),
   pdf: (v) => ({ nome: str(obj(v).nome), bytes: num(obj(v).bytes) }),
   focado: refLida,

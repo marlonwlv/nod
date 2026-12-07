@@ -45,6 +45,7 @@ const NOME_DA_ORIGEM: Readonly<Record<OrigemExecucao, string>> = {
   repetir: "Repetir",
   automatica: "Nova tentativa",
   recado: "Seu recado",
+  despertador: "Despertador",
 };
 
 export const vivo = (e: Pick<ExecucaoDto, "estado">): boolean => e.estado === "rodando" || e.estado === "fila";

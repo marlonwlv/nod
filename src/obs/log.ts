@@ -10,7 +10,7 @@ import { rastroAtual } from "./rastro.ts";
  */
 export type Nivel = "info" | "aviso" | "erro";
 
-export type CamposLog = Record<string, string | number | boolean | null | undefined>;
+export type CamposLog = Record<string, unknown>;
 
 /**
  * Saída extra da linha (NOD-138): o app do Mac grava em ~/Library/Logs/nod, porque o stdout do app empacotado se

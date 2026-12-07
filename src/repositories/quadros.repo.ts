@@ -57,6 +57,11 @@ interface LinhaTarefa {
   prioridade: Prioridade;
   label_ids?: string[];
   prazo_em?: string | null;
+  duplicada_de?: string | null;
+  mae_id?: string | null;
+  etapa?: number | null;
+  bloqueada_por?: string[];
+  pergunta_opcoes?: { opcoes: string[]; recomendada: boolean } | null;
 }
 
 interface LinhaLote {
@@ -90,7 +95,7 @@ const CAMPOS_Q = ["id", "agente_id", "to_char(prazo, 'YYYY-MM-DD') as prazo", "m
 const COLUNAS_Q = CAMPOS_Q.join(", ");
 /** As colunas do quadro com o apelido da tabela (o join com quadro_bots repete id, agente_id, posicao e criado_em). */
 const colunasQ = (a: string) => CAMPOS_Q.map((c) => (c.startsWith("to_char(") ? c.replace("to_char(", `to_char(${a}.`) : `${a}.${c}`)).join(", ");
-const COLUNAS_T = "id, quadro_id, titulo, descricao, status, voltar_para, agente_id, ordem, linear_id, linear_url, pr_url, pergunta, resposta, de_fora, turno_id, criado_em, mudado_em, terminada_em, numero, pedido_por, resposta_mensagem_id, resposta_conversa_id, resposta_agente_id, prioridade, label_ids, to_char(prazo_em, 'YYYY-MM-DD') as prazo_em";
+const COLUNAS_T = "id, quadro_id, titulo, descricao, status, voltar_para, agente_id, ordem, linear_id, linear_url, pr_url, pergunta, resposta, de_fora, turno_id, criado_em, mudado_em, terminada_em, numero, pedido_por, resposta_mensagem_id, resposta_conversa_id, resposta_agente_id, prioridade, label_ids, to_char(prazo_em, 'YYYY-MM-DD') as prazo_em, duplicada_de, mae_id, etapa, bloqueada_por, pergunta_opcoes";
 interface LinhaMovimento {
   id: string;
   tarefa_id: string;
@@ -181,6 +186,11 @@ const paraTarefa = (l: LinhaTarefa): TarefaQuadro => ({
   prioridade: l.prioridade ?? "sem",
   labelIds: l.label_ids ?? [],
   prazoEm: l.prazo_em ?? null,
+  duplicadaDe: l.duplicada_de ?? null,
+  maeId: l.mae_id ?? null,
+  etapa: l.etapa ?? null,
+  bloqueadaPor: l.bloqueada_por ?? [],
+  perguntaOpcoes: l.pergunta_opcoes ?? null,
 });
 
 const paraLote = (l: LinhaLote): LoteQuadro & { antes: FotoLote } => ({
@@ -196,10 +206,10 @@ const paraLote = (l: LinhaLote): LoteQuadro & { antes: FotoLote } => ({
   viaNome: l.via_nome ?? null,
 });
 
-export type NovaTarefa = Pick<TarefaQuadro, "quadroId" | "titulo" | "descricao" | "status" | "agenteId"> & Partial<Pick<TarefaQuadro, "voltarPara" | "linearId" | "linearUrl" | "prUrl" | "pergunta" | "resposta" | "deFora" | "terminadaEm" | "numero" | "pedidoPor" | "prioridade" | "labelIds" | "prazoEm">>;
+export type NovaTarefa = Pick<TarefaQuadro, "quadroId" | "titulo" | "descricao" | "status" | "agenteId"> & Partial<Pick<TarefaQuadro, "voltarPara" | "linearId" | "linearUrl" | "prUrl" | "pergunta" | "resposta" | "deFora" | "terminadaEm" | "numero" | "pedidoPor" | "prioridade" | "labelIds" | "prazoEm" | "maeId" | "etapa" | "bloqueadaPor" | "perguntaOpcoes">>;
 
 /** O que muda numa tarefa (tudo menos ids e datas de criação). */
-export type CamposTarefa = Pick<TarefaQuadro, "titulo" | "descricao" | "status" | "voltarPara" | "agenteId" | "ordem" | "linearId" | "linearUrl" | "prUrl" | "pergunta" | "resposta" | "deFora" | "turnoId" | "terminadaEm"> & Partial<Pick<TarefaQuadro, "pedidoPor" | "respostaMensagemId" | "respostaConversaId" | "respostaAgenteId" | "prioridade" | "labelIds" | "prazoEm">>;
+export type CamposTarefa = Pick<TarefaQuadro, "titulo" | "descricao" | "status" | "voltarPara" | "agenteId" | "ordem" | "linearId" | "linearUrl" | "prUrl" | "pergunta" | "resposta" | "deFora" | "turnoId" | "terminadaEm"> & Partial<Pick<TarefaQuadro, "pedidoPor" | "respostaMensagemId" | "respostaConversaId" | "respostaAgenteId" | "prioridade" | "labelIds" | "prazoEm" | "duplicadaDe" | "maeId" | "etapa" | "bloqueadaPor" | "perguntaOpcoes">>;
 
 /**
  * definido em 2026-10-31 (NOD-442): o quadro-agente, as tarefas e os lotes. Só primitivas: quem aplica um lote (e trava
@@ -469,11 +479,11 @@ export function quadrosRepo(conn: Conn, escopo: Escopo) {
     },
     async inserirTarefa(t: NovaTarefa): Promise<TarefaQuadro> {
       const [l] = await conn<LinhaTarefa[]>`
-        insert into quadro_tarefas (tenant_id, owner_id, quadro_id, titulo, descricao, status, voltar_para, agente_id, ordem, linear_id, linear_url, pr_url, pergunta, resposta, de_fora, terminada_em, numero, pedido_por, prioridade, label_ids, prazo_em)
+        insert into quadro_tarefas (tenant_id, owner_id, quadro_id, titulo, descricao, status, voltar_para, agente_id, ordem, linear_id, linear_url, pr_url, pergunta, resposta, de_fora, terminada_em, numero, pedido_por, prioridade, label_ids, prazo_em, mae_id, etapa, bloqueada_por, pergunta_opcoes)
         values (${escopo.tenantId}, ${escopo.pessoaId}, ${t.quadroId}, ${t.titulo}, ${t.descricao}, ${t.status}, ${t.voltarPara ?? null}, ${t.agenteId},
           (select coalesce(max(ordem), 0) + 1 from quadro_tarefas where ${dona()} and quadro_id = ${t.quadroId}),
           ${t.linearId ?? null}, ${t.linearUrl ?? null}, ${t.prUrl ?? null}, ${t.pergunta ?? null}, ${t.resposta ?? null}, ${t.deFora ?? false}, ${t.terminadaEm == null ? null : new Date(t.terminadaEm)}, ${t.numero ?? null}, ${t.pedidoPor ?? null}, ${t.prioridade ?? "sem"},
-          ${conn.array(t.labelIds ?? [])}::uuid[], ${t.prazoEm ?? null}::date)
+          ${conn.array(t.labelIds ?? [])}::uuid[], ${t.prazoEm ?? null}::date, ${t.maeId ?? null}::uuid, ${t.etapa ?? null}::smallint, ${conn.array(t.bloqueadaPor ?? [])}::uuid[], ${t.perguntaOpcoes ? conn.json(t.perguntaOpcoes) : null})
         returning ${conn.unsafe(COLUNAS_T)}`;
       return paraTarefa(l!);
     },
@@ -495,10 +505,23 @@ export function quadrosRepo(conn: Conn, escopo: Escopo) {
           terminada_em = ${c.terminadaEm === null ? null : new Date(c.terminadaEm)},
           pedido_por = coalesce(${c.pedidoPor ?? null}::uuid, pedido_por), prioridade = coalesce(${c.prioridade ?? null}::text, prioridade),
           label_ids = ${c.labelIds === undefined ? conn`label_ids` : conn`${conn.array(c.labelIds)}::uuid[]`},
-          prazo_em = ${c.prazoEm === undefined ? conn`prazo_em` : conn`${c.prazoEm}::date`}
+          prazo_em = ${c.prazoEm === undefined ? conn`prazo_em` : conn`${c.prazoEm}::date`},
+          duplicada_de = ${c.duplicadaDe === undefined ? conn`duplicada_de` : conn`${c.duplicadaDe}::uuid`},
+          mae_id = ${c.maeId === undefined ? conn`mae_id` : conn`${c.maeId}::uuid`}, etapa = ${c.etapa === undefined ? conn`etapa` : conn`${c.etapa}::smallint`},
+          bloqueada_por = ${c.bloqueadaPor === undefined ? conn`bloqueada_por` : conn`${conn.array(c.bloqueadaPor)}::uuid[]`},
+          pergunta_opcoes = ${c.perguntaOpcoes === undefined ? conn`pergunta_opcoes` : conn`${c.perguntaOpcoes ? conn.json(c.perguntaOpcoes) : null}`}
         where ${dona()} and id = ${id}
         returning ${conn.unsafe(COLUNAS_T)}`;
       return l ? paraTarefa(l) : null;
+    },
+    /** ADR-203 (0197, regra 10): o nível de seguir de cada pessoa na tarefa (a chave é a pessoa). */
+    async seguidores(tarefaId: string): Promise<Record<string, string>> {
+      const [l] = await conn<{ seguir: Record<string, string> }[]>`select seguir from quadro_tarefas where ${dona()} and id = ${tarefaId}`;
+      return l?.seguir ?? {};
+    },
+    async seguir(tarefaId: string, pessoaId: string, nivel: string): Promise<boolean> {
+      const ls = await conn`update quadro_tarefas set seguir = seguir || jsonb_build_object(${pessoaId}::text, ${nivel}::text) where ${dona()} and id = ${tarefaId} returning id`;
+      return ls.length > 0;
     },
     async apagarTarefa(id: string): Promise<boolean> {
       const r = await conn`delete from quadro_tarefas where ${dona()} and id = ${id}`;
@@ -512,11 +535,11 @@ export function quadrosRepo(conn: Conn, escopo: Escopo) {
     async restaurarTarefa(t: TarefaQuadro, o: { manterMudadoEm?: boolean } = {}): Promise<TarefaQuadro> {
       const mudado = o.manterMudadoEm ? conn`${new Date(t.mudadoEm)}::timestamptz` : conn`clock_timestamp()`;
       const [l] = await conn<LinhaTarefa[]>`
-        insert into quadro_tarefas (tenant_id, owner_id, id, quadro_id, titulo, descricao, status, voltar_para, agente_id, ordem, linear_id, linear_url, pr_url, pergunta, resposta, de_fora, turno_id, criado_em, mudado_em, terminada_em, numero, pedido_por, resposta_mensagem_id, resposta_conversa_id, resposta_agente_id, prioridade, label_ids, prazo_em)
+        insert into quadro_tarefas (tenant_id, owner_id, id, quadro_id, titulo, descricao, status, voltar_para, agente_id, ordem, linear_id, linear_url, pr_url, pergunta, resposta, de_fora, turno_id, criado_em, mudado_em, terminada_em, numero, pedido_por, resposta_mensagem_id, resposta_conversa_id, resposta_agente_id, prioridade, label_ids, prazo_em, duplicada_de, mae_id, etapa, bloqueada_por, pergunta_opcoes)
         values (${escopo.tenantId}, ${escopo.pessoaId}, ${t.id}, ${t.quadroId}, ${t.titulo}, ${t.descricao}, ${t.status}, ${t.voltarPara ?? null}, ${t.agenteId}, ${t.ordem},
           ${t.linearId}, ${t.linearUrl}, ${t.prUrl}, ${t.pergunta}, ${t.resposta}, ${t.deFora ?? false}, ${t.turnoId}, ${new Date(t.criadoEm)}, ${mudado}, ${terminadaDaFoto(t)}, ${t.numero ?? null}, ${t.pedidoPor ?? null},
           ${t.respostaMensagemId ?? null}, ${t.respostaConversaId ?? null}, ${t.respostaAgenteId ?? null}, coalesce(${t.prioridade ?? null}::text, 'sem'),
-          ${conn.array(t.labelIds ?? [])}::uuid[], ${t.prazoEm ?? null}::date)
+          ${conn.array(t.labelIds ?? [])}::uuid[], ${t.prazoEm ?? null}::date, ${t.duplicadaDe ?? null}::uuid, ${t.maeId ?? null}::uuid, ${t.etapa ?? null}::smallint, ${conn.array(t.bloqueadaPor ?? [])}::uuid[], ${t.perguntaOpcoes ? conn.json(t.perguntaOpcoes) : null})
         on conflict (tenant_id, id) do update set titulo = excluded.titulo, descricao = excluded.descricao, status = excluded.status, voltar_para = excluded.voltar_para,
           agente_id = excluded.agente_id, ordem = excluded.ordem, linear_id = excluded.linear_id, linear_url = excluded.linear_url,
           pr_url = excluded.pr_url, pergunta = excluded.pergunta, resposta = excluded.resposta, de_fora = excluded.de_fora, turno_id = excluded.turno_id, mudado_em = excluded.mudado_em, terminada_em = excluded.terminada_em,
@@ -525,7 +548,14 @@ export function quadrosRepo(conn: Conn, escopo: Escopo) {
           -- 0160: a foto de antes da prioridade não a tem: fica a atual.
           prioridade = coalesce(${t.prioridade ?? null}::text, quadro_tarefas.prioridade),
           -- 0161: a foto de antes da 0161 não tem labels nem prazo: mantém os de agora.
-          label_ids = ${t.labelIds === undefined ? conn`quadro_tarefas.label_ids` : conn`excluded.label_ids`}, prazo_em = ${t.prazoEm === undefined ? conn`quadro_tarefas.prazo_em` : conn`excluded.prazo_em`}
+          label_ids = ${t.labelIds === undefined ? conn`quadro_tarefas.label_ids` : conn`excluded.label_ids`}, prazo_em = ${t.prazoEm === undefined ? conn`quadro_tarefas.prazo_em` : conn`excluded.prazo_em`},
+          -- 0195: a foto de antes da 0195 não tem a marca de duplicada: mantém a de agora.
+          duplicada_de = ${t.duplicadaDe === undefined ? conn`quadro_tarefas.duplicada_de` : conn`excluded.duplicada_de`},
+          -- 0196: a foto de antes da 0196 não tem mãe, etapa nem bloqueios: mantém os de agora.
+          mae_id = ${t.maeId === undefined ? conn`quadro_tarefas.mae_id` : conn`excluded.mae_id`}, etapa = ${t.etapa === undefined ? conn`quadro_tarefas.etapa` : conn`excluded.etapa`},
+          bloqueada_por = ${t.bloqueadaPor === undefined ? conn`quadro_tarefas.bloqueada_por` : conn`excluded.bloqueada_por`},
+          -- 0202: a foto de antes da 0202 não tem as opções da pergunta: mantém as de agora.
+          pergunta_opcoes = ${t.perguntaOpcoes === undefined ? conn`quadro_tarefas.pergunta_opcoes` : conn`excluded.pergunta_opcoes`}
         returning ${conn.unsafe(COLUNAS_T)}`;
       return paraTarefa(l!);
     },

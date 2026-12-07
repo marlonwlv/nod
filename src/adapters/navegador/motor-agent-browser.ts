@@ -43,7 +43,7 @@ export type SnapshotNavegador = LeituraNavegador & {
   dialogos: readonly DialogoNavegador[];
   jpeg: string;
 };
-export type AbaMotor = { id: string; titulo: string; url: string; ativa: boolean };
+export type AbaMotor = { id: string; targetId?: string; titulo: string; url: string; ativa: boolean };
 /** Os campos de login que a página tem agora (L3, L4), já marcados para o foco (`SELETOR_CAMPO`). Nunca o valor. */
 export type CamposDeLogin = { usuario: boolean; senha: boolean; codigo: boolean };
 export type AlvoProcurar = { por: "papel" | "texto" | "rotulo" | "placeholder"; valor: string; acao: "clicar" | "preencher" | "passar_mouse"; texto?: string; nome?: string };
@@ -69,7 +69,7 @@ export const ehFalhaNavegador = (e: unknown): e is FalhaNavegador => e instanceo
  */
 export interface MotorNavegador {
   readonly lugar: LugarNavegador;
-  abrir(s: SessaoNavegador, url: string, novaAba?: boolean): Promise<{ url: string; titulo: string }>;
+  abrir(s: SessaoNavegador, url: string, novaAba?: boolean): Promise<{ url: string; titulo: string; targetId?: string }>;
   ler(s: SessaoNavegador, o?: { soInterativos?: boolean; dentro?: string }): Promise<LeituraNavegador>;
   snapshot(s: SessaoNavegador, o?: { soInterativos?: boolean; dentro?: string }): Promise<SnapshotNavegador>;
   clicar(s: SessaoNavegador, alvo: string, duplo?: boolean): Promise<void>;
@@ -478,7 +478,7 @@ export function lerLeitura(data: Record<string, unknown>): LeituraNavegador {
 
 export function lerAbas(data: Record<string, unknown>): AbaMotor[] {
   const abas = Array.isArray(data.tabs) ? data.tabs : [];
-  return abas.map(obj).filter((a) => a.type === undefined || a.type === "page").map((a) => ({ id: str(a.tabId), titulo: str(a.title), url: str(a.url), ativa: a.active === true }));
+  return abas.map(obj).filter((a) => a.type === undefined || a.type === "page").map((a) => ({ id: str(a.tabId), ...(typeof a.targetId === "string" && a.targetId ? { targetId: a.targetId } : {}), titulo: str(a.title), url: str(a.url), ativa: a.active === true }));
 }
 
 /** O alvo como o agent-browser o entende: ref (`@e3` ou `e3`) vira `@e3`; o resto é seletor CSS. */
@@ -850,7 +850,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       const d = await rodar(s, novaAba ? ["tab", "new", url] : ["open", url], PRAZO_ABRIR_MS);
       // NOD-507: como no abaNova (o stream preso na aba anterior depois de `tab new`, QA do Windows de 25/11).
       if (novaAba) await reselecionarAtiva(s);
-      return { url: str(d.url) || url, titulo: str(d.title) };
+      return { url: str(d.url) || url, titulo: str(d.title), ...(typeof d.targetId === "string" && d.targetId ? { targetId: d.targetId } : {}) };
     },
     async ler(s, l) {
       const args = ["snapshot", ...(l?.soInterativos === false ? [] : ["-i"]), ...(l?.dentro ? ["-s", l.dentro] : [])];
