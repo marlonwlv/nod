@@ -87,6 +87,7 @@ export async function prepararRotina(deps: Deps, agenteId: string, args: ArgsCri
     politicaSemDado: normalizada.politicaSemDado,
     proximaExecucao: normalizada.proximaExecucao,
     resumo: normalizada.resumo,
+    ...(args.primeiro_ciclo_agora === true ? { primeiroCicloAgora: true as const } : {}),
     ...(acessos !== undefined ? { acessos } : {}),
     ...(webhook ? { gatilho: "webhook" as const, provedor: webhook.provedor, eventos: webhook.eventos } : {}),
   };

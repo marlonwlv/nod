@@ -1377,6 +1377,10 @@ export function criarComputadores(o: Opcoes) {
           log("aviso", "computador_operacao_falhou", { computador_id: plano.id, tipo: op, motivo: ehFalhaComputador(e) ? e.motivo : "desconhecido" });
         } finally {
           await o.dentro(escopo, async (d) => {
+            // A ordem das travas é a do heartbeat (reconciliarComputador): primeiro o computador, depois as telas. Fechar as
+            // telas antes e travar o computador só no terminarOperacao dava deadlock (40P01) com o heartbeat no meio, e a
+            // operação ficava em curso para sempre (main vermelha após o #501).
+            await d.repos.computadores.travarDaPessoa(plano.id);
             // Atualizar e Redefinir fecham as telas no supervisor (Sair de todos não); o banco acompanha sem esperar o relato.
             // Esquecer senhas fecha e religa as telas: o banco não as marca fechadas — a foto do supervisor reconcilia.
             if (op !== "sair_de_todos" && op !== "esquecer_senhas") for (const t of await d.repos.computadorTelas.doComputador(plano.id)) if (t.estado !== "fechada" && t.estado !== "esperando") await d.repos.computadorTelas.mudarEstado(t.id, "fechada", d.agora(), ["aberta", "abrindo", "fechando"]);
@@ -1439,6 +1443,8 @@ export function criarComputadores(o: Opcoes) {
           log("aviso", "computador_operacao_falhou", { computador_id: marcado.id, tipo: "trocar", motivo: ehFalhaComputador(e) ? e.motivo : "desconhecido" });
         } finally {
           await o.dentro(escopo, async (d) => {
+            // Mesma ordem de travas do heartbeat: o computador antes das telas (ver o fim de `operar`).
+            await d.repos.computadores.travarDaPessoa(marcado.id);
             for (const t of await d.repos.computadorTelas.doComputador(marcado.id)) if (t.estado !== "fechada" && t.estado !== "esperando") await d.repos.computadorTelas.mudarEstado(t.id, "fechada", d.agora(), ["aberta", "abrindo", "fechando"]);
             if (sucesso && pedido.semLogins) await d.repos.computadores.registrar({ computadorId: marcado.id, autor: "pessoa", tipo: "trocar_sem_logins", estado: "concluida" });
             await d.repos.computadores.terminarOperacao(marcado.id, "trocar");

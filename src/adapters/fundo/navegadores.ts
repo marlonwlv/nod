@@ -26,12 +26,13 @@ import { avisarForaDoAr, type LugarDecidido } from "../../use-cases/navegador-lu
 import { cartaoDaEspera } from "../../use-cases/navegador-mac-desligado.ts";
 import { registrarNegacao } from "../../use-cases/registrar-negacao.ts";
 import type { Deps } from "../../use-cases/tipos.ts";
-import { ehFalhaNavegador, FalhaNavegador, type AbaMotor, type MotorNavegador, type RefLida, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
+import { ehFalhaNavegador, FalhaNavegador, type AbaMotor, type MotorNavegador, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
 import type { MacDaPessoa } from "../navegador/mac-da-pessoa.ts";
 import { inserirCodigo, preencherLogin } from "../navegador/preencher-login.ts";
 import { turnoPermitido } from "./computadores.ts";
 import { retomarAposDevolverNavegador } from "../../use-cases/retomar-apos-devolver.ts";
 import { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
+import { BrowserSession } from "../navegador/browser-session.ts";
 export { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 
 /**
@@ -128,9 +129,8 @@ export type { LugarDecidido };
 type Estado = {
   escopo: Escopo;
   vista: VistaNavegador;
-  /** As referências da última leitura (`e3` → papel e nome). null = ainda não leu nesta página. */
-  refs: Readonly<Record<string, RefLida>> | null;
-  url: string;
+  /** Fonte única da aba, target, URL, geração e referências em que o bot opera. */
+  sessao: BrowserSession;
   /** Um input de arquivo interceptado no último clique, válido somente nesta URL. */
   seletorArquivo: { url: string; alvo: string } | null;
   /** L3: a URL em que o nod pôs um segredo; enquanto a página não muda, leitura, print e eval travam. */
@@ -170,8 +170,6 @@ type Estado = {
    * (fica com ninguém assistindo), `aplicado` o que o Chrome de agora já tem (null = o padrão de quando ligou).
    */
   tamanho: { pedido: { w: number; h: number } | null; aplicado: { w: number; h: number } | null; mudando: boolean };
-  /** As referências caíram porque o Chrome mudou de tamanho: a ref velha recebe "a página mudou de tamanho". */
-  refsPorTamanho: boolean;
   /** D3, 5 e N4: o turno que mexeu por último e o último passo dele; o turno acabado põe a vista em "terminou". */
   turnoId: string | null;
   ultimoPasso: PassoNavegador | null;
@@ -203,7 +201,9 @@ type AcaoPendente =
 
 /** O conteúdo de uma ferramenta que rodou, antes de virar JSON. */
 type Saida = { conteudo: Record<string, unknown>; imagem?: string; isError?: boolean };
-type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "pastaDoBot">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador };
+type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "pastaDoBot">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador;
+  /** XUM-52: a reconciliação que o portão acabou de fazer; o efeito de leitura a reaproveita em vez de repetir. */
+  reconciliada?: { abas: readonly AbaMotor[]; religou: boolean } };
 
 export const JS_INTERCEPTAR_FILE_CHOOSER = `(() => { if (window.__nodFileChooserArmado) return true; window.__nodFileChooserArmado = true; window.__nodFileChooser = null; document.addEventListener('click', (e) => { const a = e.target instanceof Element ? e.target.closest('input[type="file"]') : null; if (!a) return; e.preventDefault(); e.stopImmediatePropagation(); document.querySelectorAll('[data-nod-filechooser]').forEach((x) => x.removeAttribute('data-nod-filechooser')); a.setAttribute('data-nod-filechooser', 'pronto'); window.__nodFileChooser = { alvo: '[data-nod-filechooser="pronto"]' }; }, true); return true; })()`;
 export const JS_LER_FILE_CHOOSER = `(() => { const r = window.__nodFileChooser || null; window.__nodFileChooser = null; return r; })()`;
@@ -258,10 +258,10 @@ const EVAL_PROIBIDO = /cookie|localStorage|sessionStorage|indexedDB|password|sen
 const ehRef = (alvo: string) => /^@?e\d+$/.test(alvo.trim());
 const ref = (alvo: string) => alvo.trim().replace(/^@/, "");
 /** O alvo é um campo protegido: a ref da última leitura com nome de senha/cartão/código, ou um seletor que diz password. */
-function alvoSecreto(est: { refs: Readonly<Record<string, RefLida>> | null }, alvo: string): boolean {
+function alvoSecreto(est: { sessao: Pick<BrowserSession, "refs"> }, alvo: string): boolean {
   if (!alvo) return false;
   if (!ehRef(alvo)) return /password|senha|cc-number|cc-csc|one-time-code/i.test(alvo);
-  const r = est.refs?.[ref(alvo)];
+  const r = est.sessao.refs?.[ref(alvo)];
   return r !== undefined && campoEhSecreto({ papel: r.papel, nome: r.nome });
 }
 const hostDe = (url: string) => { try { return new URL(url).hostname; } catch { return ""; } };
@@ -478,9 +478,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       return e;
     }
     const novo: Estado = {
-      escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, refs: null, url: "", seletorArquivo: null, urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
+      escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, sessao: new BrowserSession(), seletorArquivo: null, urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
       abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, loginUrl: null, cutucadoEm: agora(), siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null,
-      tamanho: { pedido: null, aplicado: null, mudando: false }, refsPorTamanho: false, turnoId: null, ultimoPasso: null, desafioEm: null, assumidoEm: null, entradaPessoaEm: null, turnoEsperando: null,
+      tamanho: { pedido: null, aplicado: null, mudando: false }, turnoId: null, ultimoPasso: null, desafioEm: null, assumidoEm: null, entradaPessoaEm: null, turnoEsperando: null,
       vista: { agenteId, estado: "desligado", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: agora(), erro: null, viewport: { w: 1280, h: 720 } },
     };
     estados.set(agenteId, novo);
@@ -529,7 +529,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     try {
       await motor.tamanho(sessao(est.vista.agenteId), alvo.w, alvo.h);
       t.aplicado = alvo;
-      if (est.refs) { est.refs = null; est.refsPorTamanho = true; }
+      if (est.sessao.refs) est.sessao.invalidar(true);
       mudar(est, { viewport: alvo });
     } catch (e) {
       log("aviso", "navegador_tamanho_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" });
@@ -652,7 +652,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     else if (est.loginUrl) await motor.abrir(s, est.loginUrl);
     else { aplicarAbas(est, abas); return; }
     log("info", "navegador_login_reaberto", { agente_id: est.vista.agenteId, como: doSite ? "aba" : "url" });
-    est.refs = null; est.refsPorTamanho = false;
+    est.sessao.invalidar();
     await atualizarAbasDe(est, motor);
     renovarVista(est);
   }
@@ -663,7 +663,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const abas = await motor?.abas(sessao(est.vista.agenteId)).catch(() => null);
     est.abasGuardadas = (abas ?? est.vista.abas).map((a) => a.url).filter(enderecoPermitido).slice(0, ABAS_GUARDADAS_MAX);
     est.vivo = false;
-    est.refs = null; est.refsPorTamanho = false;
+    est.sessao.desligar();
     await motor?.fechar(sessao(est.vista.agenteId)).catch((e: unknown) => log("aviso", "navegador_pausar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
     mudar(est, { estado: "pausa", passo: null });
     // Ponto 09 dos cenários (2026-11-22): com o Chrome fechado, o cache sai do disco (os logins ficam).
@@ -700,13 +700,13 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   /** A referência tem de estar na última leitura; o resto (seletor CSS) segue. */
   function conferirRef(est: Estado, alvo: unknown): void {
     if (typeof alvo !== "string" || !ehRef(alvo)) return;
-    if (!est.refs && est.refsPorTamanho) throw new FalhaNavegador("alvo_invalido", `A página mudou de tamanho (a pessoa abriu a vista numa área de outro tamanho) e a referência @${ref(alvo)} é da leitura de antes. Leia de novo (navegador_ler) e use uma referência da leitura nova.`);
-    if (!est.refs || !Object.hasOwn(est.refs, ref(alvo))) throw new FalhaNavegador("alvo_invalido", `A referência @${ref(alvo)} não está na última leitura desta página. Leia de novo (navegador_ler) e use uma referência da leitura nova.`);
+    if (!est.sessao.refs && est.sessao.refsPorTamanho) throw new FalhaNavegador("alvo_invalido", `A página mudou de tamanho (a pessoa abriu a vista numa área de outro tamanho) e a referência @${ref(alvo)} é da leitura de antes. Leia de novo (navegador_ler) e use uma referência da leitura nova.`);
+    if (!est.sessao.refs || !Object.hasOwn(est.sessao.refs, ref(alvo))) throw new FalhaNavegador("alvo_invalido", `A referência @${ref(alvo)} não está na última leitura desta página. Leia de novo (navegador_ler) e use uma referência da leitura nova.`);
   }
 
   /** O alvo como o servidor o conhece (para classificar): ref → da leitura; seletor → texto do elemento na página. */
   async function resolverAlvo(c: Contexto, ferramenta: string, args: Record<string, unknown>): Promise<AlvoResolvido | null> {
-    const host = hostDe(c.est.url);
+    const host = hostDe(c.est.sessao.url);
     if (ferramenta === "navegador_procurar") {
       if (args.acao !== "clicar") return null;
       const papel = args.por === "papel" ? String(args.valor) : PAPEIS_DE_ACAO_NO_CSS;
@@ -720,7 +720,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     }
     if (ferramenta !== "navegador_clicar" || typeof args.alvo !== "string") return null;
     if (ehRef(args.alvo)) {
-      const r = c.est.refs?.[ref(args.alvo)];
+      const r = c.est.sessao.refs?.[ref(args.alvo)];
       return r ? { ...r, host } : null;
     }
     const nome = await c.motor.texto(sessao(c.plano.agenteId), args.alvo).catch(() => "");
@@ -744,8 +744,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   async function segredoTrava(c: Contexto): Promise<boolean> {
     if (!c.est.urlDoSegredo && c.est.paginasComSegredo.size === 0) return false;
     const s = sessao(c.plano.agenteId);
-    const url = await c.motor.url(s).catch(() => c.est.url);
-    c.est.url = url;
+    const url = await c.motor.url(s).catch(() => c.est.sessao.url);
+    c.est.sessao.confirmarUrl(url);
     if (c.est.urlDoSegredo) {
       if (segredoAindaNaPagina(c.est.urlDoSegredo, url)) return true;
       const abas = await c.motor.abas(s).catch(() => null);
@@ -783,33 +783,46 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     try {
       const abas = await motor.abas(s);
       const ativa = abas.find((a) => a.ativa);
-      if (ativa) await motor.abaTrocar(s, ativa.id);
-      aplicarAbas(est, abas);
+      if (ativa) {
+        await motor.abaTrocar(s, ativa.id);
+        est.sessao.confirmar(ativa, ativa.url);
+      }
+      aplicarAbas(est, abas, ativa !== undefined);
     } catch (e) {
       log("aviso", "navegador_focar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" });
     }
   }
 
-  /** Faz todas as operações observáveis apontarem para a mesma aba ativa que `abas` anuncia. */
-  async function reconciliarAbaAtiva(est: Estado, motor: MotorNavegador, pastaDoBot?: string): Promise<{ abas: AbaMotor[]; religou: boolean }> {
+  /**
+   * XUM-52: prende o daemon à aba que `abas` anuncia como ativa e confirma o target na sessão autoritativa antes de
+   * qualquer leitura ou ação. Fecha a divergência gate → agent-browser → target real. Quando a sessão já confirmou esta
+   * aba e o target responde a mesma URL, não reseleciona (não gera quadro nem geração nova à toa).
+   */
+  async function reconciliarAbaAtiva(est: Estado, motor: MotorNavegador, pastaDoBot?: string): Promise<{ abas: readonly AbaMotor[]; religou: boolean }> {
     const s = sessao(est.vista.agenteId, pastaDoBot);
-    const abas = await motor.abas(s);
-    const ativa = abas.find((a) => a.ativa);
-    let religou = false;
-    if (ativa && /^https?:/iu.test(ativa.url)) {
-      const urlDoTarget = await motor.url(s).catch(() => "");
-      if (!urlDoTarget || urlDoTarget === "about:blank" || urlDoTarget !== ativa.url) {
-        await motor.abaTrocar(s, ativa.id);
-        religou = true;
-      }
+    let abas = await motor.abas(s);
+    let ativa = abas.find((a) => a.ativa);
+    if (!ativa || ativa.url === "about:blank") ativa = abas.find((a) => /^https?:/iu.test(a.url)) ?? ativa;
+    if (!ativa) {
+      est.sessao.confirmar(null, await motor.url(s).catch(() => ""));
+      aplicarAbas(est, abas, true);
+      return { abas, religou: false };
     }
-    aplicarAbas(est, abas);
-    if (ativa && religou) {
-      const confirmada = await motor.url(s);
-      est.url = confirmada || ativa.url;
-      notarUrl(est, est.url);
+    const urlDoTarget = await motor.url(s).catch(() => "");
+    if (est.sessao.targetId !== null && est.sessao.abaId === ativa.id && urlDoTarget !== "" && urlDoTarget === ativa.url) {
+      if (est.sessao.confirmarUrl(urlDoTarget)) notarUrl(est, urlDoTarget);
+      aplicarAbas(est, abas, true);
+      return { abas, religou: false };
     }
-    return { abas, religou };
+    await motor.abaTrocar(s, ativa.id);
+    abas = await motor.abas(s);
+    const escolhida = ativa;
+    ativa = abas.find((a) => a.ativa) ?? abas.find((a) => a.id === escolhida.id) ?? escolhida;
+    const confirmada = await motor.url(s).catch(() => "");
+    est.sessao.confirmar(ativa, confirmada || ativa.url);
+    notarUrl(est, est.sessao.url);
+    aplicarAbas(est, abas, true);
+    return { abas, religou: true };
   }
 
   /**
@@ -829,19 +842,19 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    * As abas de agora (do motor ou do stream ao vivo): a URL ativa mudou, as referências e o segredo na página caem (L3) e,
    * gravando, a página nova vira "Abriu …". Só avisa a web se algo mudou.
    */
-  function aplicarAbas(est: Estado, abas: readonly AbaMotor[]): void {
+  function aplicarAbas(est: Estado, abas: readonly AbaMotor[], targetConfirmado = false): void {
     const ativa = abas.find((a) => a.ativa);
-    if (ativa && ativa.url !== est.url) {
+    const urlAnterior = est.sessao.url;
+    if (!targetConfirmado) est.sessao.observar(ativa ?? null);
+    if (ativa && ativa.url !== urlAnterior) {
       est.seletorArquivo = null;
-      est.url = ativa.url;
       notarUrl(est, ativa.url);
-      est.refs = null; est.refsPorTamanho = false;
       est.campo = null;
       if (est.urlDoSegredo && !segredoEmAlgumaAba(est.urlDoSegredo, abas)) { est.urlDoSegredo = null; mudar(est, { segredoNaPagina: false }); }
       if (/^https?:/i.test(ativa.url)) registrar(est, { tipo: "abriu", url: ativa.url });
       oferecerGuardar(est, ativa.url);
     }
-    const novas = abas.map(abaDaVista);
+    const novas = abas.map((a) => abaDaVista({ ...a, ativa: a.id === est.sessao.abaId }));
     if (JSON.stringify(novas) !== JSON.stringify(est.vista.abas)) mudar(est, { abas: novas });
   }
 
@@ -886,7 +899,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   function comecarCaptura(est: Estado, host: string): void {
     limparCaptura(est);
     const ate = agora() + DIGITADO_DURA_MS;
-    est.captura = { host, url: est.url, ate, campo: null, usuario: null, senha: null, tudo: { usuario: false, senha: false }, ofertada: false };
+    est.captura = { host, url: est.sessao.url, ate, campo: null, usuario: null, senha: null, tudo: { usuario: false, senha: false }, ofertada: false };
     const t = setTimeout(() => { if (est.captura?.ate === ate) limparCaptura(est); }, DIGITADO_DURA_MS);
     t.unref?.();
   }
@@ -983,8 +996,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const motor = motorDe(est);
     if (!motor) throw new ErroDeDominio("estado_invalido", { cause: "indisponivel" });
     if (!est.vivo) throw new ErroDeDominio("estado_invalido", { cause: "desligado" });
-    const url = await motor.url(sessao(est.vista.agenteId)).catch(() => est.url);
-    est.url = url;
+    await reconciliarAbaAtiva(est, motor);
+    const url = est.sessao.url;
     notarUrl(est, url);
     return { motor, url };
   }
@@ -1075,7 +1088,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const abas = est.vista.abas.map((a) => a.url).filter(enderecoPermitido);
     if (abas.length) est.abasGuardadas = abas.slice(0, ABAS_GUARDADAS_MAX);
     est.vivo = false;
-    est.refs = null; est.refsPorTamanho = false;
+    est.sessao.desligar();
     await motor?.fechar(s).catch((e: unknown) => log("aviso", "navegador_trocar_lugar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
   }
 
@@ -1106,8 +1119,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       throw new ErroDeDominio("estado_invalido", { cause: "nao_ligou" });
     }
     est.abasGuardadas = [];
-    est.refs = null; est.refsPorTamanho = false;
-    await atualizarAbasDe(est, motor);
+    est.sessao.desligar();
+    await reconciliarAbaAtiva(est, motor);
     mudar(est, { estado: "ao_vivo", erro: null, passo: null, atividadeEm: agora() });
   }
 
@@ -1132,7 +1145,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     for (const chave of ["alvo", "de", "para"]) conferirRef(c.est, args[chave]);
     // O target precisa estar na aba real antes da trava: reconciliar só dentro de `ver` permitiria que a checagem lesse
     // about:blank e, logo depois, o print mudasse para a aba que ainda contém senha/cookie visível.
-    const reconciliada = LEEM_A_PAGINA.has(ferramenta) ? await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot) : null;
+    const reconciliada = LEEM_A_PAGINA.has(ferramenta) ? (c.reconciliada ?? await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot)) : null;
+    c.reconciliada = undefined;
     if (LEEM_A_PAGINA.has(ferramenta) && (await segredoTrava(c))) return { conteudo: SEGREDO_NA_PAGINA, isError: true };
     switch (ferramenta) {
       case "navegador_abrir": {
@@ -1144,7 +1158,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         const r = await m.abrir(s, url, novaAba);
         // NOD-507: na aba nova, o stream vai junto (o `abaNova` do motor já fazia isto; o abrir com nova_aba, não).
         if (novaAba) await focarAbaAtiva(c.est, m);
-        c.est.url = r.url;
+        c.est.sessao.confirmarUrl(r.url);
         notarUrl(c.est, r.url);
         // 2026-11-22 (teste do dono, IMDb): o firewall passa por uma página de conferência que se recarrega sozinha; o
         // abrir voltava sem título e a leitura seguinte vinha vazia ("0 elementos"). Espera a página assentar (até 5 s).
@@ -1154,32 +1168,36 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           const t = await m.avaliar(s, "document.readyState === 'complete' ? document.title : ''").catch(() => null);
           if (typeof t === "string" && t.trim()) titulo = t.trim();
         }
-        await atualizarAbas(c);
+        const abas = await m.abas(s);
+        const ativaEncontrada = abas.find((a) => a.ativa) ?? null;
+        const ativa = ativaEncontrada && r.targetId ? { ...ativaEncontrada, targetId: r.targetId } : ativaEncontrada;
+        c.est.sessao.confirmar(ativa, r.url);
+        aplicarAbas(c.est, abas, true);
         if (novaAba) renovarVista(c.est);
         return { conteudo: { ok: true, url: r.url, titulo, instrucao: c.est.vista.googleRecusou ? GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) : "Leia a página (navegador_ler) antes de agir." } };
       }
       case "navegador_ler": {
         const alvoAtual = reconciliada ?? await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot);
-        let l = await m.ler(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
+        let l = await m.snapshot(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
         const ativaReal = alvoAtual.abas.find((a) => a.ativa && /^https?:/iu.test(a.url));
         if (l.url === "about:blank" && ativaReal) {
           await m.abaTrocar(s, ativaReal.id);
-          l = await m.ler(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
+          c.est.sessao.confirmar(ativaReal, ativaReal.url);
+          l = await m.snapshot(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
         }
-        c.est.refs = l.refs;
-        c.est.refsPorTamanho = false;
-        if (l.url) { c.est.url = l.url; notarUrl(c.est, l.url); }
+        c.est.sessao.registrarLeitura(l.url, l.refs);
+        if (l.url) notarUrl(c.est, l.url);
         const referencias = Object.keys(l.refs).length;
         const vazia = referencias === 0 ? { instrucao: "Nenhum elemento lido: a página pode estar carregando. Espere uns segundos e leia de novo; para o texto da página, leia com so_interativos=false." } : {};
         const recusa = c.est.vista.googleRecusou ? { instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } : {};
-        return { conteudo: { url: l.url || c.est.url, referencias, arvore: redigirArvore(l.arvore), ...vazia, ...recusa } };
+        return { conteudo: { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url || c.est.sessao.url, viewport: l.viewport, dialogos: l.dialogos, referencias, arvore: redigirArvore(l.arvore), ...vazia, ...recusa }, imagem: l.jpeg };
       }
       case "navegador_clicar": {
         await m.avaliar(s, JS_INTERCEPTAR_FILE_CHOOSER).catch(() => null);
         await m.clicar(s, alvo, args.duplo === true);
         const chooser = await m.avaliar(s, JS_LER_FILE_CHOOSER).catch(() => null) as { alvo?: unknown } | null;
         if (chooser && typeof chooser.alvo === "string") {
-          c.est.seletorArquivo = { url: c.est.url, alvo: chooser.alvo };
+          c.est.seletorArquivo = { url: c.est.sessao.url, alvo: chooser.alvo };
           return { conteudo: { ok: true, seletor_arquivo: { estado: "interceptado", alvo: chooser.alvo }, instrucao: "O seletor de arquivo abriu e foi interceptado. Chame navegador_enviar_arquivo; o alvo pode ser omitido." } };
         }
         // Um clique novo invalida o chooser anterior na mesma página. Sem isto, o envio seguinte poderia usar um input
@@ -1193,7 +1211,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         if (alvoSecreto(c.est, alvo)) return { conteudo: { erro: "campo_protegido", instrucao: "Este campo é de senha, código ou cartão: você nunca o preenche. Use navegador_entrar (login) ou navegador_pedir_ajuda (código, cartão)." }, isError: true };
         if (ferramenta === "navegador_preencher") await m.preencher(s, alvo, String(args.texto ?? ""));
         else await m.digitar(s, alvo, String(args.texto ?? ""));
-        c.est.ultimoTexto = { url: c.est.url, texto: String(args.texto ?? "") };
+        c.est.ultimoTexto = { url: c.est.sessao.url, texto: String(args.texto ?? "") };
         break;
       }
       case "navegador_tecla": await m.tecla(s, String(args.tecla)); break;
@@ -1201,11 +1219,11 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       case "navegador_esperar": await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot).then(() => m.esperar(s, { ...(alvo ? { alvo } : {}), ...(typeof args.texto === "string" ? { texto: args.texto } : {}), ...(typeof args.ms === "number" ? { ms: args.ms } : {}) })); break;
       case "navegador_ver": {
         const p = await m.print(s, { paginaInteira: args.pagina_inteira === true });
-        return { conteudo: { ok: true, url: c.est.url }, imagem: p.jpeg };
+        return { conteudo: { ok: true, url: c.est.sessao.url }, imagem: p.jpeg };
       }
       case "navegador_texto": {
         const t = await m.texto(s, alvo || undefined);
-        return { conteudo: { url: c.est.url, texto: t.slice(0, TEXTO_MAX), ...(t.length > TEXTO_MAX ? { cortado: true } : {}) } };
+        return { conteudo: { url: c.est.sessao.url, texto: t.slice(0, TEXTO_MAX), ...(t.length > TEXTO_MAX ? { cortado: true } : {}) } };
       }
       case "navegador_obter":
         // O valor de um campo protegido nunca volta ao modelo (L3), nem pelo atributo nem pelo HTML.
@@ -1230,7 +1248,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         else if (args.acao === "fechar") await m.abaFechar(s, n?.id);
         // NOD-507: o app do Mac de antes de 25/11 não seleciona de novo a aba depois de abrir ou fechar; o portão garante.
         if (args.acao === "nova" || args.acao === "fechar") await focarAbaAtiva(c.est, m);
-        await atualizarAbas(c);
+        await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot);
         if (args.acao === "nova" || args.acao === "trocar" || args.acao === "fechar") renovarVista(c.est);
         return { conteudo: { abas: c.est.vista.abas.map((a, i) => ({ aba: i + 1, titulo: a.titulo, url: a.url, ativa: a.ativa })) } };
       }
@@ -1242,7 +1260,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         return { conteudo: { ok: true, arquivo: r.nome, bytes: r.bytes, instrucao: ARQUIVO_SO_NO_NAVEGADOR } };
       }
       case "navegador_enviar_arquivo": {
-        const alvoDoChooser = c.est.seletorArquivo?.url === c.est.url ? c.est.seletorArquivo.alvo : null;
+        const alvoDoChooser = c.est.seletorArquivo?.url === c.est.sessao.url ? c.est.seletorArquivo.alvo : null;
         const destino = alvo || alvoDoChooser;
         if (!destino) return { conteudo: { erro: "seletor_ausente", instrucao: "Clique no botão de upload primeiro ou informe o alvo do campo de arquivo." }, isError: true };
         await m.enviarArquivo(s, destino, (args.arquivos as string[]) ?? []);
@@ -1264,16 +1282,16 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         throw new FalhaNavegador("acao_falhou", `ferramenta ${ferramenta} não roda aqui`);
     }
     if (NAVEGAM.has(ferramenta)) {
-      c.est.refs = null; c.est.refsPorTamanho = false;
+      c.est.sessao.invalidar();
       await atualizarAbas(c);
     } else {
       // Clicar ou apertar uma tecla pode navegar: a URL de agora diz se as referências ainda valem.
-      const url = await m.url(s).catch(() => c.est.url);
-      if (url !== c.est.url) { c.est.refs = null; c.est.refsPorTamanho = false; c.est.url = url; notarUrl(c.est, url); }
+      const url = await m.url(s).catch(() => c.est.sessao.url);
+      if (c.est.sessao.confirmarUrl(url)) notarUrl(c.est, url);
     }
-    if (c.est.vista.googleRecusou) return { conteudo: { ok: true, url: c.est.url, instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } };
-    if (seletorArquivoNaoInterceptado) return { conteudo: { ok: true, url: c.est.url, seletor_arquivo: { estado: "nao_interceptado" }, instrucao: `${c.est.refs ? "" : "A página mudou: leia de novo antes do próximo passo. "}Se este era um botão de upload, o seletor não foi interceptado. Leia a página e informe o alvo do campo input[type=file] ao chamar navegador_enviar_arquivo.` } };
-    return { conteudo: { ok: true, url: c.est.url, ...(c.est.refs ? {} : { instrucao: "A página mudou: leia de novo (navegador_ler) antes do próximo passo." }) } };
+    if (c.est.vista.googleRecusou) return { conteudo: { ok: true, url: c.est.sessao.url, instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } };
+    if (seletorArquivoNaoInterceptado) return { conteudo: { ok: true, url: c.est.sessao.url, seletor_arquivo: { estado: "nao_interceptado" }, instrucao: `${c.est.sessao.refs ? "" : "A página mudou: leia de novo antes do próximo passo. "}Se este era um botão de upload, o seletor não foi interceptado. Leia a página e informe o alvo do campo input[type=file] ao chamar navegador_enviar_arquivo.` } };
+    return { conteudo: { ok: true, url: c.est.sessao.url, ...(c.est.sessao.refs ? {} : { instrucao: "A página mudou: leia de novo (navegador_ler) antes do próximo passo." }) } };
   }
 
   /** A3: o destino que o bot disse aparece na página (texto do corpo ou título da aba)? */
@@ -1294,7 +1312,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
 
   /** A vista acompanha o passo: a frase da linha de atividade e "ao vivo"; a falha deixa a vista viva. */
   async function comPasso<T>(c: Contexto, ferramenta: string, alvo: AlvoResolvido | null, fn: () => Promise<T>, caixa: CaixaNavegador | null = null): Promise<T> {
-    const passo: PassoNavegador = { tipo: tipoDoPasso(ferramenta), frase: fraseDoPasso(ferramenta, alvo?.nome ?? null, hostDe(c.est.url) || null), caixa, em: agora() };
+    const passo: PassoNavegador = { tipo: tipoDoPasso(ferramenta), frase: fraseDoPasso(ferramenta, alvo?.nome ?? null, hostDe(c.est.sessao.url) || null), caixa, em: agora() };
     c.est.ultimoPasso = passo;
     c.est.turnoId = c.plano.turnoId;
     // D2 C: com o alvo na tela, o cursor com o nome vai até ele e o anel verde aparece 300 ms antes do clique.
@@ -1318,10 +1336,11 @@ export function criarNavegadores(o: OpcoesNavegadores) {
 
   /** O portão de UMA ação: alvo resolvido → classe → modo → efeito, pedido de aprovação ou "a pessoa faz". */
   async function passo(c: Contexto, ferramenta: NomeFerramentaNavegador, args: Record<string, unknown>): Promise<Desfecho> {
+    if (ferramenta !== "navegador_abrir" && ferramenta !== "navegador_abas" && c.est.sessao.targetId === null) c.reconciliada = await reconciliarAbaAtiva(c.est, c.motor, c.plano.pastaDoBot);
     for (const chave of ["alvo", "de", "para"]) conferirRef(c.est, args[chave]);
     const alvo = await resolverAlvo(c, ferramenta, args);
     const classe = classificarAcao({ ferramenta, alvo, ...(typeof args.tecla === "string" ? { tecla: args.tecla } : {}) });
-    const host = hostDe(c.est.url);
+    const host = hostDe(c.est.sessao.url);
     // A3: o destino do envio só vale se aparece na página (texto ou título da aba); o que o bot diz sozinho não libera.
     const destino = classe === "enviar" && typeof args.para === "string" ? await destinoVisto(c, args.para) : null;
     // definido em 2026-11-20 (ADR-115 fica de fora): o revisor do Automático roda sobre itens de conector, em três fases com
@@ -1362,7 +1381,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   /** A3: o que vai ser enviado, para a pessoa ler no cartão — o último texto que o bot preencheu nesta mesma página. */
   function citacaoDoEnvio(est: Estado, classe: string): string | null {
     const t = est.ultimoTexto;
-    if (classe !== "enviar" || !t || t.url !== est.url) return null;
+    if (classe !== "enviar" || !t || t.url !== est.sessao.url) return null;
     const limpo = t.texto.replace(/\s+/g, " ").trim();
     return limpo ? (limpo.length > CITACAO_MAX ? `${limpo.slice(0, CITACAO_MAX - 1)}…` : limpo) : null;
   }
@@ -1420,7 +1439,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const s = sessao(c.plano.agenteId);
     const ver = async () => { const r = await c.motor.avaliar(s, DETECTAR_DESAFIO).catch(() => null); return typeof r === "string" && r ? r : null; };
     if (!(await ver())) return;
-    const url = await c.motor.url(s).catch(() => c.est.url);
+    const url = await c.motor.url(s).catch(() => c.est.sessao.url);
     if (url && url === c.est.desafioEm) return;
     if (msDesafio > 0) { await new Promise((ok) => setTimeout(ok, msDesafio)); if (!(await ver())) return; }
     if (!botPodeAgir(c.est.vista.controle)) return;
@@ -1441,11 +1460,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const motor = motorDe(est);
     const hostPedido = hostDoSite(site);
     const reconciliada = motor && est.vivo ? await reconciliarAbaAtiva(est, motor, plano.pastaDoBot).catch(() => null) : null;
-    if (motor && reconciliada?.religou && hostPedido && itemCasaComHost(est.url, hostPedido) && /^https?:/iu.test(est.url) && !/(?:login|sign[\s_-]?in|auth)/iu.test(new URL(est.url).pathname)) {
+    const urlAtual = est.sessao.url;
+    if (motor && reconciliada?.religou && hostPedido && itemCasaComHost(urlAtual, hostPedido) && /^https?:/iu.test(urlAtual) && !/(?:login|sign[\s_-]?in|auth)/iu.test(new URL(urlAtual).pathname)) {
       const campos = await motor.camposDeLogin(sessao(plano.agenteId, plano.pastaDoBot)).catch(() => ({ usuario: false, senha: false, codigo: false }));
-      if (!campos.usuario && !campos.senha) return { ok: true, conteudo: JSON.stringify({ estado: "sessao_atual_confirmada", url: est.url, instrucao: "A aba ativa já está numa sessão sem campos de login. Leia a página antes de pedir entrada." }), confianca: "confiavel" };
+      if (!campos.usuario && !campos.senha) return { ok: true, conteudo: JSON.stringify({ estado: "sessao_atual_confirmada", url: urlAtual, instrucao: "A aba ativa já está numa sessão sem campos de login. Leia a página antes de pedir entrada." }), confianca: "confiavel" };
     }
-    const daAba = /^https?:/i.test(est.url) ? hostDe(est.url) : "";
+    const daAba = /^https?:/i.test(urlAtual) ? hostDe(urlAtual) : "";
     const host = daAba || hostDoSite(site);
     // Prova real (2026-11-20): o modelo passou a URL inteira ("https://…/login") e o cartão dizia "precisa entrar no
     // https://…/login". Com esquema ou caminho, o cartão e a fala ficam com o domínio; um nome solto ("Itaú") fica.
@@ -1460,7 +1480,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const p = await perguntarSemTexto(d, { turnoId: plano.turnoId, agenteId: plano.agenteId, conversaId: plano.conversaId, tipo: "pergunta", texto });
       if (p.events?.length) await d.repos.events.gravarComOutbox(p.events);
       est.loginHost = host || null;
-      est.loginUrl = daAba ? est.url : host ? `https://${host}/` : null;
+      est.loginUrl = daAba ? est.sessao.url : host ? `https://${host}/` : null;
       est.cutucadoEm = agora();
       // definido em 2026-11-20 (teste do dono): o pedido de login já entrega o navegador à pessoa. O cartão segue com o
       // cofre, o 1Password e o Bitwarden; se ela digitar na página, a captura (L5) já está ligada para o "Guardar no cofre?".
@@ -1513,7 +1533,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    * dinheiro também passa pelo Touch ID (ADR-177).
    */
   async function combinar(d: Deps, escopo: Escopo, plano: PlanoTurno, est: Estado, args: Record<string, unknown>): Promise<ResultadoChamada> {
-    const host = hostDoSite(String(args.site ?? "")) || (/^https?:/i.test(est.url) ? hostDe(est.url) : "");
+    const host = hostDoSite(String(args.site ?? "")) || (/^https?:/i.test(est.sessao.url) ? hostDe(est.sessao.url) : "");
     const ateCentavos = typeof args.ate_valor_centavos === "number" && Number.isSafeInteger(args.ate_valor_centavos) && args.ate_valor_centavos > 0 ? args.ate_valor_centavos : null;
     const destino = typeof args.destino === "string" && args.destino.trim() ? args.destino.replace(/\s+/g, " ").trim().slice(0, 120) : null;
     if (!host || (ateCentavos === null && destino === null)) return resposta({ erro: "combinado_incompleto", instrucao: "Diga o site (domínio, como tap.pt) e o teto em centavos (ate_valor_centavos) ou o destino do envio (destino)." }, true);
@@ -1771,7 +1791,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     async portaDoStream(escopo: Escopo, agenteId: string): Promise<number | null> {
       const est = estados.get(agenteId);
       if (!est || !est.vivo || est.escopo.pessoaId !== escopo.pessoaId) return null;
-      return (await motorDe(est)?.portaDoStream(sessao(agenteId))) ?? null;
+      const motor = motorDe(est);
+      if (!motor) return null;
+      await reconciliarAbaAtiva(est, motor);
+      return await motor.portaDoStream(sessao(agenteId));
     },
     /**
      * NOD-507 (revisão): o print da aba de agora, no tamanho da vista, para a vista ao vivo que reabriu o stream e não
@@ -1784,6 +1807,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (!temChromeVivo(est.vista.estado) || est.vista.segredoNaPagina) return null;
       const motor = motorDe(est);
       if (!motor) return null;
+      await reconciliarAbaAtiva(est, motor);
       const { jpeg } = await motor.print(sessao(agenteId));
       return { jpeg, w: est.vista.viewport.w, h: est.vista.viewport.h };
     },
@@ -1801,7 +1825,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       }
       if (!est || est.escopo.pessoaId !== escopo.pessoaId) return;
       est.vivo = false;
-      est.refs = null; est.refsPorTamanho = false;
+      est.sessao.desligar();
       await motorDe(est)?.fechar(sessao(agenteId));
       mudar(est, { estado: "desligado", passo: null, abas: [] });
     },
@@ -1871,7 +1895,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (op === "encerrar") {
         descartarGravacao(est);
         est.vivo = false;
-        est.refs = null; est.refsPorTamanho = false;
+        est.sessao.desligar();
         est.abasGuardadas = [];
         await motorDe(est)?.fechar(sessao(agenteId));
         est.assumidoEm = null; est.entradaPessoaEm = null; est.turnoEsperando = null;
@@ -1883,7 +1907,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const motor = op === "recarregar" ? exigirVivo(est) : exigirPessoa(est);
       marcarEntrada(est);
       await motor.historico(sessao(agenteId), op === "voltar" ? "voltar" : "recarregar").catch((e: unknown) => { throw ehFalhaNavegador(e) ? new ErroDeDominio("estado_invalido", { cause: "acao_falhou" }) : e; });
-      est.refs = null; est.refsPorTamanho = false;
+      est.sessao.invalidar();
       return est.vista;
     },
     /** POST /agentes/:id/navegador/endereco: a pessoa no controle digita na barra (a mesma validação do portão). */
@@ -1893,8 +1917,11 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (!enderecoPermitido(url)) throw new ErroDeDominio("entrada_invalida", { cause: "endereco_recusado" });
       const motor = exigirPessoa(est);
       marcarEntrada(est);
-      await motor.abrir(sessao(agenteId), url).catch((e: unknown) => { throw ehFalhaNavegador(e) ? new ErroDeDominio("estado_invalido", { cause: "acao_falhou" }) : e; });
-      await atualizarAbasDe(est, motor);
+      const aberta = await motor.abrir(sessao(agenteId), url).catch((e: unknown) => { throw ehFalhaNavegador(e) ? new ErroDeDominio("estado_invalido", { cause: "acao_falhou" }) : e; });
+      const abas = await motor.abas(sessao(agenteId));
+      const ativaEncontrada = abas.find((a) => a.ativa) ?? null;
+      est.sessao.confirmar(ativaEncontrada && aberta.targetId ? { ...ativaEncontrada, targetId: aberta.targetId } : ativaEncontrada, aberta.url);
+      aplicarAbas(est, abas, true);
       mudar(est, { atividadeEm: agora() });
       return est.vista;
     },
@@ -1908,7 +1935,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const abas = await motor.abas(sessao(agenteId));
       if (!abas.some((a) => a.id === aba)) throw new ErroDeDominio("nao_encontrado", { cause: "aba" });
       await motor.abaTrocar(sessao(agenteId), aba);
-      await atualizarAbasDe(est, motor);
+      const novas = await motor.abas(sessao(agenteId));
+      const ativa = novas.find((a) => a.ativa) ?? novas.find((a) => a.id === aba) ?? null;
+      est.sessao.confirmar(ativa, ativa?.url ?? "");
+      aplicarAbas(est, novas, true);
       renovarVista(est);
       return est.vista;
     },
@@ -1927,7 +1957,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           est.campo = null;
           est.descartada = null;
           mudar(est, { gravacao: vistaDaGravacao(est), descarte: null });
-          if (/^https?:/i.test(est.url)) registrar(est, { tipo: "abriu", url: est.url });
+          if (/^https?:/i.test(est.sessao.url)) registrar(est, { tipo: "abriu", url: est.sessao.url });
         }
         return { vista: est.vista };
       }
@@ -2036,7 +2066,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
               }
             }
             if (!n) { erroNoLogin(est, decisaoId, "sem_cookies"); return; }
-            est.refs = null; est.refsPorTamanho = false;
+            est.sessao.invalidar();
             await fecharPedido(est, decisaoId, DO_CHROME(siteLegivel(host), n));
             return;
           }
@@ -2097,7 +2127,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (!itemCasaComHost(hostDe(url), host)) await motor.abrir(s, `https://${host}/`, false).catch(() => undefined);
       else await motor.historico(s, "recarregar").catch(() => undefined);
       await reconciliarAbaAtiva(est, motor).catch(() => null);
-      est.refs = null; est.refsPorTamanho = false;
+      est.sessao.invalidar();
       await atualizarAbasDe(est, motor);
       const p = est.vista.pedido;
       if (p && (p.tipo === "login" || p.tipo === "ajuda")) await fecharPedido(est, p.decisaoId, DO_CHROME(nome, n)).catch(() => undefined);
