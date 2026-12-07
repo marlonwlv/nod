@@ -431,54 +431,51 @@ describe("NOD-416 (ADR-144): criar, Status e Responsável na tela, histórico e 
     expect(g.map((x) => x.grupo)).toEqual(["Não iniciado", "Andamento", "Feito", "Fechado"]);
     expect(g[0]?.colunas.map((c) => c.id)).toContain("backlog");
     expect(destinosDaTarefa([{ id: "q1", agenteId: "a", agenteNome: "Ada", prefixo: "ADA" }, { id: "q2", agenteId: "c", agenteNome: "Caio", prefixo: "CA" }, { id: "q3", agenteId: "b", agenteNome: "Bia", prefixo: null }], "q1"))
-      .toEqual([{ id: "q3", nome: "Bia" }, { id: "q2", nome: "Caio (CA)" }]);
+      .toEqual([{ id: "q3", nome: "Bia", quadro: "Tarefas", bot: "Bia", projeto: null }, { id: "q2", nome: "Caio (CA)", quadro: "Tarefas", bot: "Caio", projeto: null }]);
   });
 
-  it("a tarefa aberta: o código no cabeçalho, Status e Responsável como campos, o branch, o Mover para e o histórico", () => {
+  it("a tarefa aberta: o código no cabeçalho, Status e Responsável como campos, o branch, o seletor do Quadro e o histórico", () => {
     const tm = t("1", { codigo: "ADA-3", branch: "ada-3-secao-de-planos", titulo: "Seção de planos", status: "backlog" });
     const html = String(tarefaAberta({
       t: tm, q: q([tm]), agente,
       responsaveis: [{ id: "a", nome: "Ada" }, { id: "c", nome: "Caio" }],
-      destinos: [{ id: "q2", nome: "Caio (CA)" }],
+      destinos: [{ id: "q2", quadro: "Tarefas", bot: "Caio", projeto: null }],
       historico: [h({ campo: "criada", de: null, deNome: null, para: "backlog", paraNome: "Backlog" })],
     }));
     expect(html).toContain(`<span class="qd-id">ADA-3</span>`);
-    expect(html).toMatch(/<select id="qd-t-status"[^>]*data-campo="status" data-id="1">/);
-    expect(html).toContain(`<option value="backlog" selected>Backlog</option>`);
-    expect(html).toMatch(/<select id="qd-t-resp"[^>]*data-campo="agente"/);
-    expect(html).toContain(`<option value="a" selected>Ada</option>`);
-    expect(html).toContain(`<option value="">Ninguém</option>`);
-    expect(html).toMatch(/data-campo="mover"[\s\S]*<option value="q2" title="Caio \(CA\)">Caio \(CA\)<\/option>/);
-    expect(html).toContain(`<code class="qd-branch">ada-3-secao-de-planos</code>`);
+    // P5 do Paper (07/12): Status e Responsável são botões que abrem o seletor do nod (a lista só entra aberta).
+    expect(html).toContain(`id="ta-sel-status" data-act="sel-abrir" data-sel="status" aria-haspopup="dialog" aria-expanded="false" aria-label="Status: Backlog"`);
+    expect(html).toContain(`id="ta-sel-agente" data-act="sel-abrir" data-sel="agente"`);
+    expect(html).toContain(`aria-label="Responsável: Ada"`);
+    const aberto = (qual: "status" | "agente") => String(tarefaAberta({ t: tm, q: q([tm]), agente, responsaveis: [{ id: "a", nome: "Ada" }, { id: "c", nome: "Caio" }], historico: [], seletor: { qual, busca: "", mes: null, cor: null, ordem: null } }));
+    expect(aberto("status")).toMatch(/data-act="sel-escolher" data-sel="status" data-id="1" data-valor="backlog" data-busca="backlog" aria-selected="true"/);
+    expect(aberto("agente")).toMatch(/data-sel="agente" data-id="1" data-valor="a" data-busca="ada" aria-selected="true"/);
+    expect(aberto("agente")).toContain(`<span class="ta-sel-nome">Sem responsável</span>`);
+    expect(html).toContain(`data-act="quadro-mover"`);
+    expect(html).toContain(`<code class="qd-branch" title="ada-3-secao-de-planos">ada-3-secao-de-planos</code>`);
     expect(html).toContain("Histórico");
     expect(html).toContain("criou em Backlog");
-    // Sem a lista de bots, o Responsável é só leitura; sem outro quadro, sem o Mover para. Rodada 4 (tela 18b do Paper):
+    // Sem a lista de bots, o Responsável é só leitura; sem outro quadro, a linha Quadro é só o nome. Rodada 4 (tela 18b do Paper):
     // carregando ou vazio, o Histórico de campos não entra na lateral.
     const so = String(tarefaAberta({ t: tm, q: q([tm]), agente, historico: null }));
-    expect(so).not.toContain(`data-campo="agente"`);
-    expect(so).not.toContain(`data-campo="mover"`);
+    expect(so).not.toContain(`id="ta-sel-agente"`);
+    expect(so).not.toContain(`data-act="quadro-mover"`);
     expect(so).not.toContain("Histórico de campos");
     expect(String(tarefaAberta({ t: tm, q: q([tm]), agente, historico: [] }))).not.toContain("Histórico de campos");
   });
 
-  it("revisão do PR #623: Status sem \"Precisa de você\" (ADR-162: não é coluna) e Mover só com o botão; Responsável sem o Nod", () => {
+  it("revisão do PR #623: Status sem \"Precisa de você\" (ADR-162: não é coluna); o mover é o clique no quadro do seletor (P3); Responsável sem o Nod", () => {
     const tm = t("1", { status: "backlog" });
-    const html = String(tarefaAberta({ t: tm, q: q([tm]), agente, responsaveis: [{ id: "a", nome: "Ada" }], destinos: [{ id: "q2", nome: "Caio (CA)" }], historico: [] }));
-    expect(html).not.toContain(`<option value="voce"`);
-    // A tarefa que espera a pessoa mostra a coluna em que está (ADR-162), sem opção "voce".
+    const html = String(tarefaAberta({ t: tm, q: q([tm]), agente, responsaveis: [{ id: "a", nome: "Ada" }], destinos: [{ id: "q2", quadro: "Tarefas", bot: "Caio", projeto: null }], moverAberto: true, historico: [] }));
+    // A tarefa que espera a pessoa mostra a coluna em que está (ADR-162), sem opção "voce" (P5: no seletor de Status).
     const nv = t("2", { status: "fazendo", voltarPara: "fazendo", esperaPessoa: true, pergunta: "Qual?" });
-    const aberta = String(tarefaAberta({ t: nv, q: q([nv]), agente, historico: [] }));
-    expect(aberta).toContain(`<option value="fazendo" selected>`);
-    expect(aberta).not.toContain(`<option value="voce"`);
-    // "Mover para": escolher não move; o botão Mover confirma (WCAG 3.2.2), desligado até haver escolha.
-    expect(html).toMatch(/<button type="button" class="[^"]*" data-act="mover-quadro" data-id="1" disabled>Mover<\/button>/);
-    // QA do PR #623: o nome do quadro pode não caber no select; a opção e o select levam o title.
-    expect(html).toContain(`<option value="q2" title="Caio (CA)">Caio (CA)</option>`);
-    expect(html).toMatch(/<select id="qd-t-mover"[^>]* title="Outro quadro…">/);
-    // A escolha sobrevive a um redesenho (o histórico ou os comentários chegam depois): o destino e o botão ficam.
-    const escolhido = String(tarefaAberta({ t: tm, q: q([tm]), agente, destinos: [{ id: "q2", nome: "Caio (CA)" }], moverPara: "q2", historico: [] }));
-    expect(escolhido).toContain(`<option value="q2" selected title="Caio (CA)">`);
-    expect(escolhido).toMatch(/data-act="mover-quadro" data-id="1">Mover<\/button>/);
+    const aberta = String(tarefaAberta({ t: nv, q: q([nv]), agente, historico: [], seletor: { qual: "status", busca: "", mes: null, cor: null, ordem: null } }));
+    expect(aberta).toContain(`aria-label="Status: Fazendo"`);
+    expect(aberta).toMatch(/data-valor="fazendo"[^>]*aria-selected="true"/);
+    expect(aberta).not.toContain(`data-valor="voce"`);
+    // P3 do Paper (04/12): o seletor aberto lista o quadro; o clique nele é a ação explícita de mover (saiu o select + Mover).
+    expect(html).toContain(`data-act="mover-quadro" data-id="1" data-destino="q2"`);
+    expect(html).not.toContain(`id="qd-t-mover"`);
     expect(responsaveisDaTarefa([
       { id: "a", nome: "Ada", papel: "geral", ownerId: "p", excluidoEm: null, oculto: false },
       { id: "n", nome: "Nod", papel: "nod", ownerId: "p", excluidoEm: null, oculto: false },
@@ -488,26 +485,27 @@ describe("NOD-416 (ADR-144): criar, Status e Responsável na tela, histórico e 
     ], "p")).toEqual([{ id: "a", nome: "Ada" }]);
   });
 
-  it("revisão 2 do PR #623: o label do Responsável só aponta para o select; a tarefa que espera a pessoa segue com o bot (ADR-162)", () => {
+  it("revisão 2 do PR #623: o Responsável sem a lista é texto; a tarefa que espera a pessoa segue com o bot (ADR-162)", () => {
     const tm = t("1", { status: "backlog", agenteId: "a" });
     // Sem a lista, o Responsável é texto: nada de label for= apontando para um <span>.
     const so = String(tarefaAberta({ t: tm, q: q([tm]), agente, historico: [] }));
     expect(so).not.toContain(`for="qd-t-resp"`);
     expect(so).toContain(`<dt>Responsável</dt>`);
-    expect(String(tarefaAberta({ t: tm, q: q([tm]), agente, responsaveis: [{ id: "a", nome: "Ada" }], historico: [] }))).toContain(`<label for="qd-t-resp">Responsável</label>`);
-    // ADR-162: sem "Você" no select; o bot segue marcado, e a folha diz "<bot> te perguntou".
+    // P5 (07/12): com a lista, o rótulo é um dt simples e o botão diz o valor no aria-label.
+    expect(String(tarefaAberta({ t: tm, q: q([tm]), agente, responsaveis: [{ id: "a", nome: "Ada" }], historico: [] }))).toContain(`<dt>Responsável</dt>`);
+    // ADR-162: sem "Você" no seletor; o bot segue marcado, e a folha diz "<bot> te perguntou".
     const nv = t("2", { status: "fazendo", voltarPara: "fazendo", esperaPessoa: true, agenteId: "a", pergunta: "Qual?" });
-    const html = String(tarefaAberta({ t: nv, q: q([nv]), agente, responsaveis: [{ id: "a", nome: "Ada" }], historico: [] }));
-    const sel = html.match(/<select id="qd-t-resp"[\s\S]*?<\/select>/)?.[0] ?? "";
+    const html = String(tarefaAberta({ t: nv, q: q([nv]), agente, responsaveis: [{ id: "a", nome: "Ada" }], historico: [], seletor: { qual: "agente", busca: "", mes: null, cor: null, ordem: null } }));
+    const sel = html.match(/<div class="ta-sel-pop ta-sel-pop-agente"[\s\S]*?<\/div><\/div><\/div>/)?.[0] ?? html;
     expect(sel).not.toContain(">Você<");
-    expect(sel).toContain(`<option value="a" selected>Ada</option>`);
+    expect(sel).toMatch(/data-valor="a"[^>]*aria-selected="true"/);
     expect(html).toContain("te perguntou</h2>");
-    expect(sel.match(/ selected/g)).toHaveLength(1);
+    expect(sel.match(/aria-selected="true"/g)).toHaveLength(1);
   });
 
   it("o histórico e as opções escapam o texto hostil", () => {
     const tm = t("1", { titulo: MAL });
-    const html = String(tarefaAberta({ t: tm, q: q([tm]), agente, responsaveis: [{ id: MAL, nome: MAL }], destinos: [{ id: MAL, nome: MAL }], historico: [h({ autor: "agente", autorNome: MAL, deNome: MAL, paraNome: MAL })] }));
+    const html = String(tarefaAberta({ t: tm, q: q([tm]), agente, responsaveis: [{ id: MAL, nome: MAL }], destinos: [{ id: MAL, quadro: MAL, bot: MAL, projeto: MAL }], moverAberto: true, historico: [h({ autor: "agente", autorNome: MAL, deNome: MAL, paraNome: MAL })] }));
     expect(html).not.toContain("<img");
     expect(html).not.toMatch(/onerror="/);
   });

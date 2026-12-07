@@ -46,7 +46,7 @@ describe("argv e ambiente", () => {
     process.env.NOD_CREDENTIAL_KEY = "nao-pode-vazar";
     try {
       respostas.push(() => ({ codigo: 0, saida: ok({ title: "Example Domain", url: "https://example.com/", targetId: "X" }) }));
-      expect(await motor().abrir(s, "https://example.com")).toEqual({ url: "https://example.com/", titulo: "Example Domain" });
+      expect(await motor().abrir(s, "https://example.com")).toEqual({ url: "https://example.com/", titulo: "Example Domain", targetId: "X" });
     } finally {
       for (const [k, v] of Object.entries(antes)) {
         if (v === undefined) delete process.env[k];

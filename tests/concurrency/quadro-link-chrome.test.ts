@@ -112,11 +112,12 @@ descrever("revisão 7 do PR #623: o link ?tarefa= no boot do app (Chrome real)",
 
     await cdp.enviar("Page.navigate", { url: `${srv.url}/?tarefa=${encodeURIComponent(tarefa.codigo!)}` });
     await ate(`document.querySelector("#quadro .qd-tarefa .qd-id")?.textContent === ${JSON.stringify(tarefa.codigo)}`, "a tarefa aberta na origem");
-    const opcao = `#qd-t-mover option[value="${destino.id}"]`;
-    await ate(`document.querySelector(${JSON.stringify(opcao)})`, "o destino no Mover para");
-    await avaliar(cdp, `(() => { const s = document.querySelector("#qd-t-mover"); s.value = ${JSON.stringify(destino.id)}; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
-    await ate(`!document.querySelector('[data-act="mover-quadro"]').disabled`, "o botão Mover ligado");
-    await clicar('[data-act="mover-quadro"]');
+    // P3 do Paper (04/12): a linha Quadro abre o seletor; o clique no quadro destino é o mover.
+    await ate(`document.querySelector('[data-act="quadro-mover"]')`, "o seletor da linha Quadro");
+    await clicar('[data-act="quadro-mover"]');
+    const opcao = `[data-act="mover-quadro"][data-destino="${destino.id}"]`;
+    await ate(`document.querySelector(${JSON.stringify(opcao)})`, "o destino no seletor do Quadro");
+    await clicar(opcao);
 
     // O irParaTarefa do main: a conversa do destino passa a ser a atual e a tarefa abre lá, com o código novo na URL.
     const codigoNovo = `${destino.prefixo}-1`;
