@@ -68,8 +68,8 @@ export type TarefaQuadro = {
   numero: number | null;
   /** NOD-443 (ADR-143): quem pediu (a dona ou quem participa). Null antes da 0146 ou num turno do próprio quadro; ausente na foto de um lote de antes. */
   pedidoPor?: string | null; prioridade: Prioridade; // NOD-463 (0160): sem, urgente, alta, média, baixa
-  labelIds?: string[]; prazoEm?: string | null; // 0161: as labels (ids do catálogo) e o prazo AAAA-MM-DD; ausentes na foto de antes = mantém
-} & ProvenienciaResposta; // ADA-15 (ADR-154): de qual fala da pessoa veio a resposta
+  labelIds?: string[]; prazoEm?: string | null; duplicadaDe?: string | null; // 0161: as labels (ids do catálogo) e o prazo AAAA-MM-DD; 0195 (ADR-202): a original da duplicada (só em Cancelado); ausentes na foto de antes = mantém
+} & ProvenienciaResposta & import("./tarefa-aberta-extras.ts").CamposDeEtapa; // ADA-15 (ADR-154): de qual fala da pessoa veio a resposta; 0196 (ADR-202): mãe, etapa e bloqueios
 
 export { MODOS_CONVERSA, MODOS_ESCOLHIVEIS, type ModoConversa } from "./quadro-pessoas.ts";
 
@@ -162,11 +162,11 @@ export type QuadroDto = Omit<Quadro, "colunas"> & {
 /** Uma operação no quadro (a ferramenta manda uma lista; a rota, uma). Cada tipo é um id do registro `quadro.*`. */
 export type OpQuadro =
   | { tipo: "criar_quadro"; meta?: string | null; prazo?: string | null; /** ADA-14: o nome (null = "Tarefas") e o projeto (id ou nome). */ nome?: string | null; projeto?: string | null }
-  | ({ tipo: "criar_tarefa"; titulo: string; descricao?: string; status?: string; agente?: string | null; prioridade?: Prioridade } & CamposDeLabel) | OpLabel
+  | ({ tipo: "criar_tarefa"; titulo: string; descricao?: string; status?: string; agente?: string | null; prioridade?: Prioridade } & CamposDeLabel & import("./tarefa-aberta-extras.ts").OpDeEtapa) | OpLabel | import("./tarefa-aberta-extras.ts").OpSeguirTarefa
   | { tipo: "importar_linear"; itens: ItemLinear[] }
   | OpImportarTimeLinear
   | OpAssumirQuadro
-  | ({ tipo: "mudar_tarefa"; tarefa: string; titulo?: string; descricao?: string; status?: string; agente?: string | null; pr_url?: string | null; prioridade?: Prioridade; pergunta?: string | null; excluir?: boolean; sem_iniciar?: boolean; /** 2026-11-10 (ADR-142): ao mover para outra etapa, para o turno vivo de quem trabalhava nela (padrão: ele termina, preso à etapa dele). */ parar_anterior?: boolean; /** NOD-419: o porquê de bloquear ou cancelar (o agente precisa dizer). */ motivo?: string } & PelaFala & CamposDeLabel)
+  | ({ tipo: "mudar_tarefa"; tarefa: string; /** ADR-202 (regra 8): a original (código, id ou título); null tira a marca. Sem status, vai para Cancelado. */ duplicada_de?: string | null; titulo?: string; descricao?: string; status?: string; agente?: string | null; pr_url?: string | null; prioridade?: Prioridade; pergunta?: string | null; excluir?: boolean; sem_iniciar?: boolean; /** 2026-11-10 (ADR-142): ao mover para outra etapa, para o turno vivo de quem trabalhava nela (padrão: ele termina, preso à etapa dele). */ parar_anterior?: boolean; /** NOD-419: o porquê de bloquear ou cancelar (o agente precisa dizer). */ motivo?: string } & PelaFala & CamposDeLabel & import("./tarefa-aberta-extras.ts").OpDeEtapa)
   | ({ tipo: "responder"; tarefa: string; resposta: string; /** ADA-15: responder e seguir (o "aprovado"). */ avancar?: true } & PelaFala)
   /** NOD-418: o trabalho da tarefa (sozinhos, sem Desfazer). Repetir abre um novo; cancelar para o vivo; o recado entra nele. */
   | { tipo: "repetir_trabalho"; tarefa: string } | { tipo: "cancelar_trabalho"; tarefa: string } | { tipo: "recado"; tarefa: string; texto: string }

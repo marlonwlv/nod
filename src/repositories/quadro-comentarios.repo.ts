@@ -19,9 +19,11 @@ interface LinhaComentario {
   apagado_em: Date | null;
   turno_id: string | null;
   pergunta: boolean;
+  resolvida_em: Date | null;
+  despertou: boolean;
 }
 
-const COLUNAS = "c.id, c.quadro_id, c.tarefa_id, c.autor, c.autor_agente_id, c.pedido_por, c.texto, c.de_fora, c.criado_em, c.pai_id, c.editado_em, c.apagado_em, c.turno_id, c.pergunta";
+const COLUNAS = "c.id, c.quadro_id, c.tarefa_id, c.autor, c.autor_agente_id, c.pedido_por, c.texto, c.de_fora, c.criado_em, c.pai_id, c.editado_em, c.apagado_em, c.turno_id, c.pergunta, c.resolvida_em, c.despertou";
 /** O texto que fica no lugar do comentário apagado (o CHECK do texto não aceita vazio; o DTO devolve vazio). */
 const MARCA_APAGADO = "(apagado)";
 
@@ -38,7 +40,7 @@ const paraComentario = (l: LinhaComentario): ComentarioTarefa => ({
 });
 
 /** 2026-11-10 (0162): a thread e a marca de editado/apagado, que vão no DTO. */
-const extras = (l: LinhaComentario) => ({ paiId: l.pai_id, editadoEm: l.editado_em ? ms(l.editado_em) : null, apagado: l.apagado_em !== null, turnoId: l.turno_id, ...(l.pergunta ? { pergunta: true } : {}) });
+const extras = (l: LinhaComentario) => ({ paiId: l.pai_id, editadoEm: l.editado_em ? ms(l.editado_em) : null, apagado: l.apagado_em !== null, turnoId: l.turno_id, ...(l.pergunta ? { pergunta: true } : {}), ...(l.resolvida_em ? { resolvidaEm: ms(l.resolvida_em) } : {}), ...(l.despertou ? { despertou: true } : {}) });
 
 /** Um comentário da thread como a rota do domínio o lê (agenteDaThread): quem escreveu e os agentes que ele acionou. */
 /** `deFora`: escrito por um bot ou por quem participa do quadro: quem o lê no contexto da thread recebe dado de fora. */
@@ -51,13 +53,13 @@ export type MensagemDaThread = { id: string; autorAgenteId: string | null; acion
 export function quadroComentariosRepo(conn: Conn, escopo: Escopo) {
   const dona = () => conn`c.tenant_id = ${escopo.tenantId} and c.owner_id = ${escopo.pessoaId}`;
   return {
-    async inserir(c: { quadroId: string; tarefaId: string; autor: AutorLote | { tipo: "sistema" }; texto: string; deFora: boolean; pedidoPor?: string | null; paiId?: string | null; turnoId?: string | null; pergunta?: boolean; /** Quem participa do quadro (autor pessoa com `pedidoPor`): o nome que assina, "Ana" ou "Ana, pela Lia". */ autorNome?: string | null }): Promise<ComentarioTarefa & { paiId: string | null }> {
+    async inserir(c: { quadroId: string; tarefaId: string; autor: AutorLote | { tipo: "sistema" }; texto: string; deFora: boolean; pedidoPor?: string | null; paiId?: string | null; turnoId?: string | null; pergunta?: boolean; /** Quem participa do quadro (autor pessoa com `pedidoPor`): o nome que assina, "Ana" ou "Ana, pela Lia". */ autorNome?: string | null; /** ADR-202 (0198): o comentário do sistema que acordou o responsável. */ despertou?: boolean }): Promise<ComentarioTarefa & { paiId: string | null }> {
       // O bot a pedido de uma pessoa (NOD-430) e, desde 2026-11-11, a pessoa que participa do quadro (autor pessoa, com o nome).
       const pedidoPor = (c.autor.tipo === "agente" || c.autor.tipo === "pessoa") && c.pedidoPor ? c.pedidoPor : null;
       const autorNome = c.autor.tipo === "pessoa" && pedidoPor ? (c.autorNome ?? null) : null;
       const [l] = await conn<LinhaComentario[]>`
-        insert into quadro_comentarios as c (tenant_id, owner_id, quadro_id, tarefa_id, autor, autor_agente_id, pedido_por, autor_nome, texto, de_fora, pai_id, turno_id, pergunta)
-        values (${escopo.tenantId}, ${escopo.pessoaId}, ${c.quadroId}, ${c.tarefaId}, ${c.autor.tipo}, ${c.autor.tipo === "agente" ? c.autor.agenteId : null}, ${pedidoPor}, ${autorNome}, ${c.texto}, ${c.deFora}, ${c.paiId ?? null}, ${c.turnoId ?? null}, ${c.pergunta ?? false})
+        insert into quadro_comentarios as c (tenant_id, owner_id, quadro_id, tarefa_id, autor, autor_agente_id, pedido_por, autor_nome, texto, de_fora, pai_id, turno_id, pergunta, despertou)
+        values (${escopo.tenantId}, ${escopo.pessoaId}, ${c.quadroId}, ${c.tarefaId}, ${c.autor.tipo}, ${c.autor.tipo === "agente" ? c.autor.agenteId : null}, ${pedidoPor}, ${autorNome}, ${c.texto}, ${c.deFora}, ${c.paiId ?? null}, ${c.turnoId ?? null}, ${c.pergunta ?? false}, ${c.despertou ?? false})
         returning ${conn.unsafe(COLUNAS)}`;
       return { ...paraComentario(l!), paiId: l!.pai_id };
     },
@@ -97,6 +99,13 @@ export function quadroComentariosRepo(conn: Conn, escopo: Escopo) {
     /** O autor troca o texto do próprio comentário (o caso de uso confere o autor). */
     async editar(id: string, texto: string): Promise<boolean> {
       const ls = await conn`update quadro_comentarios c set texto = ${texto}, editado_em = clock_timestamp() where ${dona()} and c.id = ${id} and c.apagado_em is null returning c.id`;
+      return ls.length > 0;
+    },
+    /** ADR-202 (regra 7): resolver ou reabrir a thread (só a raiz viva; a resposta não se resolve sozinha). */
+    async resolver(id: string, resolvida: boolean): Promise<boolean> {
+      const ls = resolvida
+        ? await conn`update quadro_comentarios c set resolvida_em = coalesce(c.resolvida_em, clock_timestamp()) where ${dona()} and c.id = ${id} and c.pai_id is null and c.apagado_em is null returning c.id`
+        : await conn`update quadro_comentarios c set resolvida_em = null where ${dona()} and c.id = ${id} and c.pai_id is null and c.apagado_em is null returning c.id`;
       return ls.length > 0;
     },
     /** Apagar é lógico: o texto vira marcador e as respostas seguem penduradas na raiz. */

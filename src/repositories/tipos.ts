@@ -34,6 +34,7 @@ import type { acessosRepo } from "./acessos.repo.ts";
 import type { ajustesAprovacaoRepo } from "./ajustes-aprovacao.repo.ts";
 import type { memoriaDeTimeRepo, passkeysRepo, vezNaSalaRepo, vmsDoNodRepo } from "./vm-sala-memoria-passkey.repo.ts";
 import type { quadroComentariosRepo } from "./quadro-comentarios.repo.ts";
+import type { quadroDespertadoresRepo } from "./quadro-despertadores.repo.ts";
 import type { quadroImportacoesRepo } from "./quadro-importacoes.repo.ts";
 import type { quadroExecucoesRepo } from "./quadro-execucoes.repo.ts";
 import type { mensagensRepo } from "./mensagens.repo.ts";
@@ -115,6 +116,7 @@ export interface Repos {
   memoriaDeTime: ReturnType<typeof memoriaDeTimeRepo>;
   passkeys: ReturnType<typeof passkeysRepo>;
   quadroComentarios: ReturnType<typeof quadroComentariosRepo>;
+  quadroDespertadores: ReturnType<typeof quadroDespertadoresRepo>;
   quadroImportacoes: ReturnType<typeof quadroImportacoesRepo>;
   quadroExecucoes: ReturnType<typeof quadroExecucoesRepo>;
   conversas: ReturnType<typeof conversasRepo>;

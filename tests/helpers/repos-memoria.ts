@@ -4378,6 +4378,9 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
     },
     quadros: {
       buscar: async () => null,
+      // ADR-202 (0197): seguir a tarefa é do Postgres; sem nível gravado, vale o padrão.
+      seguidores: async () => ({}),
+      seguir: soNoPostgres,
       buscarTravado: async () => null,
       doAgente: async () => null,
       vinculadosAo: async () => [],
@@ -4480,11 +4483,14 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       avisoGithub: async () => null,
       definirAvisoGithub: soNoPostgres,
     },
+    // ADR-202 (0199): os despertadores são do Postgres (tests/integration/tarefa-aberta-extras.test.ts).
+    quadroDespertadores: { criar: soNoPostgres, daTarefa: async () => [], buscar: async () => null, vencidos: async () => [], disparou: soNoPostgres, conferiu: soNoPostgres, pausar: soNoPostgres, apagar: soNoPostgres },
     // NOD-417 (0138): os comentários das tarefas são do Postgres (tests/integration/quadro-comentarios.test.ts).
     quadroComentarios: {
       inserir: soNoPostgres, // a recusa (nao_e_comigo) grava o motivo aqui: só no Postgres
       registrarTurnos: async () => {},
       daTarefa: async () => [],
+      resolver: soNoPostgres, // ADR-202: resolver a thread é do Postgres
       temDeOutroNoQuadro: async () => false,
       pedidoAbertoNaTarefa: async () => false,
       turnoNaFila: async () => null,

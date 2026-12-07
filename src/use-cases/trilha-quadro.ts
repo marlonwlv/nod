@@ -69,7 +69,7 @@ export const registrarTrilhaQuadro: CasoDeUso<{ eventos: unknown }, { gravados: 
   return { data: { gravados } };
 };
 
-export type TipoAvisoDoQuadro = "decisao" | "atraso" | "escalada" | "freio" | "risco";
+export type TipoAvisoDoQuadro = "decisao" | "atraso" | "escalada" | "freio" | "risco" | /** ADR-202: o comentário de bot, para quem segue "tudo". */ "comentario";
 
 /** Telemetria do servidor: só ids, enum e contagem (ADR-004/047), sem frame SSE. */
 export async function registrarConsultaDoQuadro(deps: Deps, quadroId: string, agenteId: string): Promise<void> {
