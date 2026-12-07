@@ -44,9 +44,10 @@
 .pg-tip-tec { display: block; margin-top: 1px; color: var(--ink-3); font-size: var(--fs-legenda); letter-spacing: .01em; }
 .pg-ic:hover .pg-tip, .pg-ic:focus-visible .pg-tip { opacity: 1; transform: translateX(-50%); }
 
-/* Os pontinhos, logo abaixo da cápsula; somem com a doca aberta (os ícones dizem o mesmo). ADA-8: no toque, tocar
+/* Os pontinhos, 6 px abaixo da cápsula (Paper 17 e K6-a; o 100% conta de dentro da borda de 1 px, daí o 7); somem com a
+   doca aberta (os ícones dizem o mesmo). ADA-8: no toque, tocar
    neles abre e fecha a doca (a alternativa visível ao gesto; o alvo mora no bloco do toque logo abaixo). */
-.pg-pontos { position: absolute; top: calc(100% + 6px); left: 50%; display: flex; align-items: center; gap: 4px; height: 6px; transform: translateX(-50%);
+.pg-pontos { position: absolute; top: calc(100% + 7px); left: 50%; display: flex; align-items: center; gap: 4px; height: 5px; transform: translateX(-50%);
   pointer-events: none; transition: opacity var(--dur-lento); }
 .qd-pil.pg-aberta .pg-pontos { opacity: 0; }
 @media (any-pointer: coarse) {
@@ -55,14 +56,17 @@
      conversa rola por baixo do topo e a faixa tomava o começo da rolagem). Com a doca aberta os pontinhos somem e o
      alvo também (tocar fora ou no nome fecha). */
   .pg-pontos { pointer-events: auto; cursor: pointer; }
-  .pg-pontos::before { content: ""; position: absolute; left: 50%; top: -14px; width: max(44px, calc(100% + 16px)); height: 24px; transform: translateX(-50%); }
+  .pg-pontos::before { content: ""; position: absolute; left: 50%; top: -15px; width: max(44px, calc(100% + 16px)); height: 24px; transform: translateX(-50%); }
   .qd-pil.pg-aberta .pg-pontos { pointer-events: none; }
 }
-.pg-pt { width: 5px; height: 5px; border-radius: var(--raio-4); background: var(--ink-3); opacity: .35;
+/* Paper K6-a e 17 (medidos): 5 × 5 em --borda-forte (o cinza dos pontinhos do Paper nos dois temas), o atual com 12 de
+   largura em --ink. */
+.pg-pt { width: 5px; height: 5px; border-radius: var(--raio-4); background: var(--borda-forte);
   transition: width .35s cubic-bezier(.34, 1.56, .64, 1), opacity var(--dur-lento), background-color var(--dur-lento); }
-/* O "pede você" é laranja (--warning), como no protótipo aprovado; o azul (--signal) é do foco e da seleção. */
+/* O "pede você" é laranja (--warning), como no protótipo aprovado; o azul (--signal) é do foco e da seleção. O âmbar
+   exato do Paper (--aguardando-ponto) vem por cima em casca.css. */
 .pg-pt.pg-pt-pede { background: var(--warning); opacity: 1; }
-.pg-pt.pg-pt-atual { width: 14px; background: var(--ink); opacity: 1; }
+.pg-pt.pg-pt-atual { width: 12px; background: var(--ink); }
 .pg-mais { color: var(--ink-3); font-size: 10px; line-height: 6px; }
 /* A presença sob o nome (hover) cederia o lugar aos pontinhos: desce um pouco. */
 .qd-pil.pg-pil + .pilula-sub { margin-top: 8px; }
