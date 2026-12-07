@@ -218,6 +218,15 @@ describe("negações do portão (molde de computadores.chamar)", () => {
     expect(n.vivos()).toBe(0);
   });
 
+  it("redige query, fragmento e userinfo na saída da ferramenta", async () => {
+    const n = criar();
+    const segredo = "https://ana:senha@exemplo.com/cb?code=oauth123&pagina=2#estado";
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_abrir", { url: segredo }));
+    expect(JSON.stringify(r)).not.toContain("oauth123");
+    expect(JSON.stringify(r)).not.toContain("ana:senha");
+    expect(r.url).toContain("redigido");
+  });
+
   it("bot em só leitura lê, mas clicar é negado (ADR-166)", async () => {
     soLeitura = true;
     const n = criar();
@@ -238,7 +247,17 @@ describe("catálogo: buscar e usar", () => {
     const r = await criar().chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_texto", argumentos: {} });
     expect(r).toMatchObject({ ok: true, confianca: "nao_confiavel" });
     expect(corpo(r)).toMatchObject({ texto: "Pagar agora" });
-    expect(ops()).toEqual(["abas", "url", "texto"]);
+    expect(ops()).toEqual(["abas", "url", "abaTrocar", "abas", "url", "texto"]);
+  });
+
+  it("XUM-52: com a aba já confirmada e o target na mesma URL, a leitura seguinte não reseleciona nem perde as refs", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = [];
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(ops()).toEqual(["abas", "url", "snapshot"]);
+    const r = await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_texto", argumentos: { alvo: "@e1" } });
+    expect(r).toMatchObject({ ok: true });
   });
 });
 
@@ -469,7 +488,7 @@ describe("aprovação no ponto sem volta (quadro A)", () => {
 
   it("Enter num campo de formulário classifica pelo botão que ele dispara", async () => {
     expect(await criar().chamar(MARLON, plano(A), "navegador_tecla", { tecla: "Enter" })).toEqual({ aguardar: "decisao-1" });
-    expect(ops()).toEqual(["focado"]);
+    expect(ops()).toEqual(["abas", "url", "abaTrocar", "abas", "url", "focado"]);
   });
 
   it("seletor CSS no clique é classificado pelo texto do elemento (pior caso: botão)", async () => {
@@ -573,7 +592,7 @@ describe("controle e pedidos à pessoa", () => {
     decisoes.set("pedido-1", { estado: "respondida" });
     expect(await n.chamar(MARLON, plano(A), "navegador_ler", {})).toMatchObject({ ok: true, confianca: "nao_confiavel" });
     expect(n.vista(MARLON, A)).toMatchObject({ controle: "bot", pedido: null });
-    expect(ops()).toEqual(["abas", "url", "snapshot"]);
+    expect(ops()).toEqual(["abas", "url", "abaTrocar", "abas", "url", "snapshot"]);
   });
 
   it("entrar com a URL inteira: o cartão e a fala ficam com o domínio (prova real: 'precisa entrar no https://…/login')", async () => {
@@ -589,7 +608,7 @@ describe("controle e pedidos à pessoa", () => {
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     expect(n.vista({ ...MARLON, pessoaId: "00000000-0000-4000-8000-0000000000ff" }, A)).toBeNull();
     expect(n.vista(MARLON, A)).toMatchObject({ agenteId: A, estado: "ao_vivo", lugar: { tipo: "nod" } });
-    expect(vistas.some((v) => v.passo?.frase === "Lendo a página")).toBe(true);
+    expect(vistas.some((v) => v.passo?.frase === "Lendo loja.exemplo.com")).toBe(true);
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     expect(vistas.some((v) => v.passo?.frase === "Lendo loja.exemplo.com")).toBe(true);
   });
@@ -1172,7 +1191,7 @@ describe("o lugar decidido a cada chamada (ADR-190, decisão 5)", () => {
     decidido = { tipo: "roda", lugar: MAC, desvio: null };
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     expect(ops()).toContain("fechar");
-    expect(doMac).toEqual(["abas", "url", "snapshot"]);
+    expect(doMac).toEqual(["abas", "url", "abaTrocar", "abas", "url", "snapshot"]);
     expect(n.vista(MARLON, A)?.lugar).toEqual(MAC);
   });
 
@@ -1557,5 +1576,45 @@ describe("XUM-57: a mesma política para referência, CSS, busca, pixel e script
     const r = corpo(await criar().chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_rodar_script", argumentos: { passos: [{ ferramenta: "navegador_avaliar", argumentos: { expressao: "document.forms[0].submit()" } }] } }));
     expect(r).toMatchObject({ parou_em: 1, passos: [{ erro: "expressao_recusada" }] });
     expect(efeitos()).toEqual([]);
+  });
+});
+
+describe("XUM-52: sessão autoritativa do navegador", () => {
+  it("reconcilia a aba anunciada com o target real antes de ler", async () => {
+    const n = criar();
+    abasFalsas = [
+      { id: "t1", titulo: "Antiga", url: "https://antiga.test/", ativa: false },
+      { id: "t2", titulo: "Atual", url: "https://atual.test/", ativa: true },
+    ];
+    urlAgora = "about:blank";
+    leitura = { url: "https://atual.test/", arvore: '- button "Atual" [ref=e1]', refs: { e1: { papel: "button", nome: "Atual" } } };
+
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+
+    expect(r).toMatchObject({ url: "https://atual.test/", referencias: 1 });
+    expect(chamadas.find((c) => c.op === "abaTrocar")?.args).toEqual(["t2"]);
+    expect(ops().indexOf("abaTrocar")).toBeLessThan(ops().indexOf("snapshot"));
+    expect(n.vista(MARLON, A)?.abas.find((a) => a.ativa)?.id).toBe("t2");
+  });
+
+  it("prefere uma página útil a about:blank e invalida a ref da geração anterior", async () => {
+    const n = criar();
+    abasFalsas = [
+      { id: "t1", titulo: "Em branco", url: "about:blank", ativa: true },
+      { id: "t2", titulo: "Conta", url: "https://conta.test/", ativa: false },
+    ];
+    leitura = { url: "https://conta.test/", arvore: '- button "Sair" [ref=e1]', refs: { e1: { papel: "button", nome: "Sair" } } };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(chamadas.find((c) => c.op === "abaTrocar")?.args).toEqual(["t2"]);
+
+    abasFalsas = [
+      { id: "t2", titulo: "Conta", url: "https://conta.test/", ativa: false },
+      { id: "t3", titulo: "Outra", url: "https://outra.test/", ativa: true },
+    ];
+    n.doStream(MARLON, A, { abas: abasFalsas });
+    chamadas = [];
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(r).toMatchObject({ erro: "alvo_invalido" });
+    expect(ops()).not.toContain("clicar");
   });
 });

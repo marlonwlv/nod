@@ -300,7 +300,7 @@ describe("web/telas/quadro-minimo e o quadro com a barra nova", () => {
   it("a tarefa aberta tem a Prioridade nas Propriedades", () => {
     const tarefa = t("1", { prioridade: "media" });
     expect(campoDePrioridade(tarefa)).toContain('<option value="media" selected>');
-    expect(tarefaAberta({ t: tarefa, q: q([tarefa]), agente })).toContain('id="qd-t-pri"');
+    expect(tarefaAberta({ t: tarefa, q: q([tarefa]), agente })).toContain('id="ta-sel-prioridade"');
   });
 });
 

@@ -439,6 +439,24 @@ export function criarApi(escopo: Escopo) {
     /** 2026-11-10: `refazer` cancela o run vivo do comentário e reaciona (o mesmo texto: "Mandar como run novo", Repetir). */
     editarComentario: (agenteId: string, tarefaId: string, comentarioId: string, texto: string, refazer = false) =>
       patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/comentarios/${encodeURIComponent(comentarioId)}`, { texto, ...(refazer ? { refazer: true } : {}) }),
+    /** ADR-203 (regra 1, fase 2): criar um despertador (o popover "Novo despertador"). */
+    criarDespertador: (agenteId: string, tarefaId: string, corpo: Record<string, unknown>) =>
+      post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/despertadores`, corpo),
+    /** ADR-203 (regra 1, fase 2): retomar o despertador pausado. */
+    retomarDespertador: (agenteId: string, tarefaId: string, despertadorId: string) =>
+      post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/despertadores/${encodeURIComponent(despertadorId)}/retomar`, {}),
+    /** ADR-203 (regra 10): o nível de seguir de quem lê (null = deixar de seguir). */
+    seguirTarefa: (agenteId: string, tarefaId: string, nivel: "tudo" | "importante" | null) =>
+      post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/seguir`, { nivel: nivel ?? "nao" }),
+    /** ADR-203 (regra 3): tirar um bloqueio marcado à mão (os da etapa só saem mudando a etapa). */
+    tirarBloqueio: (agenteId: string, tarefaId: string, bloqueioId: string) =>
+      patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}`, { desbloquear: [bloqueioId] }),
+    /** ADR-203 (regra 8): "Não é duplicada" tira a marca e volta a tarefa para o Backlog (ninguém começa sozinho). */
+    naoEDuplicada: (agenteId: string, tarefaId: string) =>
+      patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}`, { duplicada_de: null, status: "backlog" }),
+    /** ADR-203 (regra 7): resolver ou reabrir a thread (a raiz). */
+    resolverConversa: (agenteId: string, tarefaId: string, comentarioId: string, resolvida: boolean) =>
+      post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/comentarios/${encodeURIComponent(comentarioId)}/resolvida`, { resolvida }),
     apagarComentario: (agenteId: string, tarefaId: string, comentarioId: string) =>
       del<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/comentarios/${encodeURIComponent(comentarioId)}`),
     /** ADR-165: os passos persistidos de um run da tarefa (o turno raiz), a página depois do seq `depois` (null = do começo). */

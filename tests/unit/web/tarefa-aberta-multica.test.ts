@@ -44,9 +44,9 @@ describe("linha do tempo", () => {
   it("os movimentos entram como eventos discretos; o campo do fim e o da thread aberta", () => {
     const tt = { ...t, movimentos: [{ id: "m1", tarefaId: "t1", tipo: "mover", de: "afazer", para: "fazendo", agenteAntes: "dev", agenteDepois: "dev", autor: { tipo: "agente", agenteId: "dev" }, motivo: null, loteId: "l", acionou: false, desfeitoEm: null, criadoEm: agora - 50 * min, autorNome: "Dev 1", agenteAntesNome: "Dev 1", agenteDepoisNome: "Dev 1" }] } as unknown as TarefaDto;
     const h = linhaDoTempo(dados({ t: tt, colunas: [{ id: "afazer", nome: "A fazer" }, { id: "fazendo", nome: "Fazendo" }] as never, comentarios: [com("c1")], respondendo: "c1" }));
-    // Rodada 4 (tela 18b do Paper): o evento é um item do quadro ("Quadro · hora", a frase com o bot que mexeu).
-    expect(h).toContain('<p class="ta-ev-cab"><b>Quadro</b>');
-    expect(h).toContain('<p class="ta-ev-txt">Dev 1 moveu de A fazer para Fazendo.</p>');
+    // P4 do Paper (04/12): o evento é uma linha de atividade (quem em negrito, o que fez, a hora à direita).
+    expect(h).toContain('class="ta-ev ta-ev-linha"');
+    expect(h).toContain('<p class="ta-ev-txt"><b>Dev 1</b> moveu de A fazer para Fazendo</p>');
     expect(h).toContain('data-form="comentar-tarefa" data-id="t1" data-responder="c1"');
     expect(h).toContain('id="qd-com-t1"');
   });
@@ -66,7 +66,10 @@ describe("chips do campo", () => {
     ], pessoas: [], todos: false, nada: null };
     const h = chipsDoCampo({ chave: "nova", previa, escolhas: { dev: "no_lugar" }, aberto: "dev", agente });
     expect(h).toContain('data-modo="no_lugar" data-act="chip-menu"');
-    expect(h).toContain("no lugar do atual");
+    // 2026-12-04 (T2 do Paper): o efeito no chip ("para e recomeça") e a escolha no menu ("Parar e recomeçar").
+    expect(h).toContain("para e recomeça");
+    expect(h).toContain("Parar e recomeçar");
+    expect(h).toContain("Dev 1 está trabalhando · como a mensagem chega");
     expect(h).toContain('role="menuitemradio" aria-checked="true" class="ta-chip-op" data-act="chip-modo" data-chave="nova" data-agente="dev" data-modo="no_lugar"');
     expect(h).toContain("sem conversa própria: não roda");
     expect(h).not.toContain("<img src=x");

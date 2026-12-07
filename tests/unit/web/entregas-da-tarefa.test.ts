@@ -89,8 +89,13 @@ describe("arquivos entregues no card (XUM-40)", () => {
   it("a seção da lateral: com a URL, os arquivos; sem ela (API antiga), só os links como antes", () => {
     const cs = [{ id: "c1", quadroId: "q", tarefaId: "t1", autor: { tipo: "agente", agenteId: "x" }, texto: "PR https://github.com/marlonwlv/nod/pull/468", deFora: true, criadoEm: 1, autorNome: "Bot Dev", acionados: [] }] as ComentarioDto[];
     const com = entregas({ comentarios: cs, todas: false, aberto: true, arquivos: [video], url, tarefaId: "t1" });
-    expect(com).toContain("<video");
-    expect(com).toContain('<span class="qd-n">2</span>');
+    // 2026-12-04 (T1 do Paper): na lateral o arquivo é uma linha (ícone, nome, versão, hora) que abre a tela cheia; o
+    // player fica no comentário que entregou. O título não leva contagem.
+    expect(com).toContain(`data-act="midia-abrir" data-anexo-id="v1"`);
+    expect(com).toContain('<span class="ta-ent-v">v1</span>');
+    expect(com).not.toContain("<video");
+    expect(com).not.toContain('<span class="qd-n">');
+    expect(com).toContain("marlonwlv/nod #468");
     const sem = entregas({ comentarios: cs, todas: false, aberto: true, arquivos: [video] });
     expect(sem).not.toContain("<video");
     expect(sem).toContain("marlonwlv/nod #468");

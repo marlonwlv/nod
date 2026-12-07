@@ -2,8 +2,8 @@
  * 2026-11-10 (a issue do Multica, views/issues/components/issue-detail.tsx ~1795-1893): os eventos discretos da linha do
  * tempo que não são movimento. As mudanças de prioridade, prazo e labels que os lotes fizeram ("Você mudou a prioridade
  * para Alta", "tirou o prazo", "pôs a label X"); os pedidos de quem participa como itens só de leitura; e o arranjo:
- * eventos seguidos do mesmo autor e da mesma ação em 2 min viram um só com "×N", e mais de 5 eventos seguidos (sem
- * comentário entre eles) recolhem os antigos em "N atividades". O Desfazer do último movimento nunca recolhe.
+ * eventos seguidos do mesmo autor e da mesma ação em 2 min viram um só com "×N", e os eventos seguidos (sem comentário
+ * entre eles) viram um bloco "N atividades" — só o último aberto (P4, 04/12). O Desfazer do último movimento nunca recolhe.
  * HTML puro; todo texto de fora passa por `esc`.
  */
 import type { ComentarioQuadroDto } from "../../src/contracts/quadro.ts";
@@ -16,9 +16,8 @@ import { anel } from "./quadro.ts";
 
 /** A janela do "×N" (a mesma do Multica). */
 export const JANELA_DO_JUNTAR_MS = 2 * 60 * 1000;
-/** Mais que isto de eventos seguidos recolhe; ficam à vista os últimos `A_VISTA`. */
-export const LIMITE_SEM_RECOLHER = 5;
-export const A_VISTA = 3;
+/** P4 do Paper (04/12, como o Multica): o último bloco vem aberto com até este tanto de linhas ("Mostrar mais N"). */
+export const LIMITE_DO_ULTIMO_BLOCO = 8;
 
 type Evento = { id: string; em: number; html: string; chave: string };
 
@@ -46,7 +45,7 @@ export function eventosDeCampos(atividade: readonly AtividadeTarefa[], labels: r
       for (const [j, f] of frasesDaMudanca(m, labels).entries()) {
         evs.push({
           id: `c-${l.loteId}-${i}-${j}`, em: l.criadoEm, chave: `${l.quem}|${f.acao}`,
-          html: `<li class="ta-ev ta-ev-campo"><span class="ta-ev-ponto" aria-hidden="true"></span><span><b>${esc(l.quem)}</b> ${esc(f.texto)}</span>${hora(l.criadoEm)}</li>`,
+          html: `<li class="ta-ev ta-ev-linha ta-ev-campo"><span class="ta-ev-ic" aria-hidden="true"><i class="ta-ev-bolinha"></i></span><p class="ta-ev-txt"><b>${esc(l.quem)}</b> ${esc(f.texto)}</p>${hora(l.criadoEm)}</li>`,
         });
       }
     }
@@ -74,10 +73,14 @@ function comVezes(html: string, n: number): string {
 /** O evento que não pode sumir num bloco recolhido (o Desfazer do último movimento). */
 const fixo = (html: string): boolean => html.includes('data-act="tarefa-desfazer-movimento"');
 
+const SETA = '<svg class="ta-ativ-seta" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
+
 /**
- * Os itens já em ordem de tempo, como HTML: junta os eventos seguidos de mesma chave em 2 min (fica o mais novo, com
- * "×N") e recolhe os antigos de um bloco de mais de 5 eventos seguidos (`abertos` = os blocos que a pessoa abriu, pela id
- * do primeiro evento). Comentários, runs e pedidos quebram o bloco.
+ * Os itens já em ordem de tempo, como HTML (P4 do Paper, 04/12, como o Multica): junta os eventos seguidos de mesma chave
+ * em 2 min (fica o mais novo, com "×N"); os eventos seguidos (dois ou mais) viram um bloco "N atividades" com a seta.
+ * Só o último bloco da linha vem aberto, com as últimas 8 linhas ("Mostrar mais N"); os outros vêm recolhidos.
+ * `abertos` = os blocos que a pessoa inverteu (a chave é o id do primeiro evento; `<id>:todos` mostra o último inteiro).
+ * Recolhido, o Desfazer do último movimento continua à vista. Comentários, runs e pedidos quebram o bloco.
  */
 export function juntarAtividades(itens: readonly Item[], abertos: ReadonlySet<string>): string {
   // 1. Juntar: mesmo autor e mesma ação, seguidos, em 2 min.
@@ -90,32 +93,28 @@ export function juntarAtividades(itens: readonly Item[], abertos: ReadonlySet<st
     }
     juntos.push({ ...it, n: 1, primeiro: it.ev?.id ?? "" });
   }
-  // 2. Recolher: os blocos de eventos seguidos.
-  const out: string[] = [];
-  let bloco: typeof juntos = [];
-  const fechar = (): void => {
-    const html = bloco.map((e) => (e.n > 1 ? comVezes(e.html, e.n) : e.html));
-    if (bloco.length > LIMITE_SEM_RECOLHER) {
-      const id = bloco[0]!.primeiro;
-      const aberto = abertos.has(id);
-      const escondidos = bloco.slice(0, -A_VISTA).filter((e) => !fixo(e.html)).length;
-      const bt = (exp: boolean): string => `<li class="ta-ev ta-ev-mais"><span class="ta-ev-ponto" aria-hidden="true"></span><button type="button" class="qd-link ta-ev-mais-bt" data-act="ativ-abrir" data-bloco="${esc(id)}" aria-expanded="${exp}">${exp ? "Recolher" : `${escondidos} ${escondidos === 1 ? "atividade" : "atividades"}`}</button></li>`;
-      if (aberto) out.push(bt(true), ...html);
-      else {
-        let pos = -1;
-        bloco.forEach((e, i) => {
-          if (i >= bloco.length - A_VISTA || fixo(e.html)) out.push(html[i]!);
-          else if (pos < 0) { pos = out.length; out.push(bt(false)); }
-        });
-      }
-    } else out.push(...html);
-    bloco = [];
-  };
+  // 2. Os blocos de eventos seguidos, na ordem; o último bloco é o que vem aberto.
+  type Parte = { bloco: typeof juntos } | { html: string };
+  const partes: Parte[] = [];
   for (const it of juntos) {
-    if (it.ev) { bloco.push(it); continue; }
-    fechar();
-    out.push(it.html);
+    const ult = partes.at(-1);
+    if (it.ev) { if (ult && "bloco" in ult) ult.bloco.push(it); else partes.push({ bloco: [it] }); continue; }
+    partes.push({ html: it.html });
   }
-  fechar();
-  return out.join("");
+  const ultimo = partes.reduce((k, p, i) => ("bloco" in p && p.bloco.length > 1 ? i : k), -1);
+  return partes.map((p, i) => {
+    if ("html" in p) return p.html;
+    const html = p.bloco.map((e) => (e.n > 1 ? comVezes(e.html, e.n) : e.html));
+    if (p.bloco.length < 2) return html.join("");
+    const id = p.bloco[0]!.primeiro;
+    const aberto = (i === ultimo) !== abertos.has(id);
+    const n = p.bloco.length;
+    const cab = `<li class="ta-ativ"><button type="button" class="ta-ativ-bt" data-act="ativ-abrir" data-bloco="${esc(id)}" aria-expanded="${aberto}">${SETA}<span>${n} atividades</span></button></li>`;
+    if (!aberto) return cab + html.filter(fixo).join("");
+    const todos = i !== ultimo || n <= LIMITE_DO_ULTIMO_BLOCO || abertos.has(`${id}:todos`);
+    if (todos) return cab + html.join("");
+    const escondidos = n - LIMITE_DO_ULTIMO_BLOCO;
+    const mais = `<li class="ta-ativ-mais"><button type="button" class="qd-link" data-act="ativ-abrir" data-bloco="${esc(id)}:todos">Mostrar mais ${escondidos} ${escondidos === 1 ? "atividade" : "atividades"}</button></li>`;
+    return cab + mais + html.slice(-LIMITE_DO_ULTIMO_BLOCO).join("");
+  }).join("");
 }
