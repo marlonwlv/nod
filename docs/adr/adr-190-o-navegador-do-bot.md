@@ -341,3 +341,25 @@ A mudança de resolução exige o motor/app atualizado e um daemon novo; coorden
 Com ajuda e controle entregue, a pílula diz "Você está no controle" e oferece "Já resolvi · devolver". Se ainda está
 em `precisa_de_voce`, oferece Assumir e o primeiro toque assume antes de repassar o clique. Aprovação e login mantêm
 suas decisões próprias. Não há rota nem ação nova: assumir, recarregar e devolver usam as ações já registradas.
+
+### Emenda de 2026-12-07 — uma política para todos os caminhos até o elemento (XUM-57)
+
+O benchmark XUM-51 mostrou atalhos em volta da aprovação: o clique por pixel saía sempre livre, o seletor CSS era
+classificado só pelo `innerText` (um `input type=submit value="Finalizar compra"` saía vazio, portanto livre), a busca
+por papel sem nome (`find role button click`) clicava no primeiro botão sem olhar qual, baixar clicava sem classificar,
+Control+Enter não contava como Enter, e `navegador_avaliar` rodava `el.click()`, `form.submit()` ou a função do próprio
+site atrás de uma lista de palavras.
+
+A classe continua saindo do alvo que o SERVIDOR resolve, nunca do texto do modelo, e agora é a mesma por todos os
+caminhos: referência (da leitura), seletor CSS e busca (todos os elementos que casam, até 20, e o mais grave decide),
+pixel (o elemento sob o ponto, descendo por shadow root aberto e quadro do mesmo site) e baixar (como clicar). O que o
+servidor não vê (quadro de outro site sob o pixel, página que não responde) é opaco e conta como pagar: pede em qualquer
+modo, com a pergunta "Clicar numa área que o nod não consegue ler…". O JS de resolução é fixo do servidor e roda pelo
+`avaliar` do motor, sem operação nova na fila da máquina (o app antigo do Mac já serve).
+
+`navegador_avaliar` passa a rodar só leitura, por lista de permitidos sobre tokens (`navegador-script-leitura.ts`):
+métodos de leitura conhecidos e funções escritas no próprio script; callbacks escritos ali; nada grava em propriedade
+nem em global; propriedade só por nome escrito ou literal; escape, comentário, `with`, `class`, `import` e `/` ambígua
+recusam. Fica de fora o código do próprio site que roda por baixo de uma leitura (getter, `toJSON`). Gatilho de
+reversão: o sandbox sem DOM vivo (XUM-73) substitui esta trava quando entrar. Fora deste recorte: aceitar um `confirm()`
+do site (`navegador_dialogo`) e o rótulo velho de uma referência depois de mutação sem troca de URL (XUM-63).
