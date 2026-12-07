@@ -199,7 +199,7 @@ describe("E1: a guarda do despacho", () => {
     expect(c.banco.mensagens.map((m) => m.texto)).toContain("A cota do Claude Code chegou ao limite. Esta tarefa segue no Codex, de onde parou.");
   });
 
-  it("XUM-42: sem o ChatGPT pronto nesta máquina e sem outra conta do Claude, espera e a linha diz que não há saída e aponta o seletor", async () => {
+  it("XUM-42 + XUM-77: sem o ChatGPT pronto nesta máquina e sem outra conta do Claude, espera; a linha diz que o ChatGPT tem saldo e aponta o seletor", async () => {
     const c = await cenario();
     const t = await c.task();
     await c.deps.repos.contasIa.marcarLimite(c.contas.cPessoal.id, T0 + 2 * HORA);
@@ -207,6 +207,19 @@ describe("E1: a guarda do despacho", () => {
     const r = await executar(c.deps, despacharTurno, { machineId: c.vm, executor: "local", inventario: { estado: "pronto", versao: "2.1.296", em: T0 }, harnessesProntos: ["claude-cli"] });
     expect(r.data).toMatchObject({ plano: null, motivo: "executor_indisponivel" });
     expect(c.banco.turnos.find((x) => x.retomaTurnoId === t.turnoId)).toMatchObject({ estado: "pendente", acordarEm: T0 + 2 * HORA });
+    // XUM-77: a conta do ChatGPT está livre — a linha não diz mais "nem outra IA livre"; diz quem tem saldo.
+    const textos = c.banco.mensagens.map((m) => m.texto).join("\n");
+    expect(textos).toMatch(/não há outra conta do Claude Code livre agora\. Esta tarefa espera e volta sozinha .+ O Codex tem saldo: para seguir antes, troque a IA no seletor da tarefa\./);
+    expect(textos).not.toContain("nem outra IA livre");
+  });
+
+  it("XUM-42: com o ChatGPT também no limite, a linha diz que não há saída e aponta o seletor", async () => {
+    const c = await cenario();
+    await c.task();
+    await c.deps.repos.contasIa.marcarLimite(c.contas.cPessoal.id, T0 + 2 * HORA);
+    await c.deps.repos.contasIa.marcarLimite(c.contas.cLumen.id, T0 + 2 * HORA);
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, T0 + 3 * HORA);
+    await executar(c.deps, despacharTurno, { machineId: c.vm, executor: "local", inventario: { estado: "pronto", versao: "2.1.296", em: T0 }, harnessesProntos: ["claude-cli"] });
     expect(c.banco.mensagens.map((m) => m.texto).join("\n")).toMatch(/não há outra conta nem outra IA livre agora\. Esta tarefa espera e volta sozinha .+ troque a IA ou a conta no seletor da tarefa\./);
   });
 
