@@ -134,7 +134,7 @@ type Estado = {
   vista: VistaNavegador;
   /** Fonte única da aba, target, URL, geração e referências em que o bot opera. */
   sessao: BrowserSession;
-  /** Um input de arquivo interceptado no último clique: vale nesta URL, por SELETOR_ARQUIVO_TTL_MS e uma vez só (XUM-58). */
+  /** Um input de arquivo interceptado no último clique: vale nesta URL e geração da sessão, por SELETOR_ARQUIVO_TTL_MS e uma vez só (XUM-58). */
   seletorArquivo: SeletorArquivo | null;
   /**
    * XUM-58: os downloads e PDFs deste bot (o id é o handle). A ACL é o próprio estado: ele é de uma pessoa num tenant
@@ -1218,7 +1218,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         await m.clicar(s, alvo, args.duplo === true);
         const chooser = await m.avaliar(s, JS_LER_FILE_CHOOSER).catch(() => null) as { alvo?: unknown } | null;
         if (chooser && typeof chooser.alvo === "string") {
-          c.est.seletorArquivo = { url: c.est.sessao.url, alvo: chooser.alvo, em: agora() };
+          c.est.seletorArquivo = { url: c.est.sessao.url, geracao: c.est.sessao.geracao, alvo: chooser.alvo, em: agora() };
           return { conteudo: { ok: true, seletor_arquivo: { estado: "interceptado", alvo: chooser.alvo }, instrucao: "O seletor de arquivo abriu e foi interceptado. Chame navegador_enviar_arquivo; o alvo pode ser omitido." } };
         }
         // Um clique novo invalida o chooser anterior na mesma página. Sem isto, o envio seguinte poderia usar um input
@@ -1280,10 +1280,11 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         return { conteudo: arquivoGuardado(c, r) };
       }
       case "navegador_enviar_arquivo": {
-        // XUM-58: o seletor interceptado vale uma vez, nesta URL e dentro do prazo; o alvo explícito dispensa o seletor.
+        // XUM-58: o seletor interceptado vale uma vez, nesta URL e geração da sessão (ADR-202) e dentro do prazo; o alvo
+        // explícito dispensa o seletor.
         const seletor = c.est.seletorArquivo;
         c.est.seletorArquivo = null;
-        const destino = alvo || (seletorVale(seletor, c.est.sessao.url, agora()) ? seletor.alvo : null);
+        const destino = alvo || (seletorVale(seletor, c.est.sessao, agora()) ? seletor.alvo : null);
         if (!destino) return { conteudo: { erro: "seletor_ausente", instrucao: "O seletor de arquivo não está aberto (ou venceu: vale 2 min e um envio). Clique no botão de upload de novo ou informe o alvo do campo input[type=file]." }, isError: true };
         const itens = ((args.arquivos as string[]) ?? []).map((x) => x.trim());
         // XUM-58: um id só vale se é um recurso deste bot, dentro da validade. O que não é id segue como nome ou caminho

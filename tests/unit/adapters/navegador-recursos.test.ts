@@ -65,12 +65,14 @@ describe("domínio: mime, validade, poda, seletor e chave privada", () => {
     expect(recursoPeloNome([{ nome: "f.pdf", expiraEm: 50 }], "f.pdf", 100)).toBeNull();
   });
 
-  it("o seletor interceptado vale na mesma URL, dentro de 2 min", () => {
-    const sel = { url: "https://site/a", alvo: "[data-nod-file]", em: 1_000 };
-    expect(seletorVale(sel, "https://site/a", 1_000 + SELETOR_ARQUIVO_TTL_MS - 1)).toBe(true);
-    expect(seletorVale(sel, "https://site/a", 1_000 + SELETOR_ARQUIVO_TTL_MS)).toBe(false);
-    expect(seletorVale(sel, "https://site/b", 1_001)).toBe(false);
-    expect(seletorVale(null, "https://site/a", 1_001)).toBe(false);
+  it("o seletor interceptado vale na mesma URL e geração da sessão, dentro de 2 min", () => {
+    const sel = { url: "https://site/a", geracao: 3, alvo: "[data-nod-file]", em: 1_000 };
+    const aqui = { url: "https://site/a", geracao: 3 };
+    expect(seletorVale(sel, aqui, 1_000 + SELETOR_ARQUIVO_TTL_MS - 1)).toBe(true);
+    expect(seletorVale(sel, aqui, 1_000 + SELETOR_ARQUIVO_TTL_MS)).toBe(false);
+    expect(seletorVale(sel, { ...aqui, url: "https://site/b" }, 1_001)).toBe(false);
+    expect(seletorVale(sel, { ...aqui, geracao: 4 }, 1_001)).toBe(false);
+    expect(seletorVale(null, aqui, 1_001)).toBe(false);
   });
 
   it("chave privada pelo conteúdo; o manifesto torto não vira recurso; tamanho legível", () => {

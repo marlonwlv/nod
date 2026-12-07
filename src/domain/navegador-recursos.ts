@@ -90,10 +90,13 @@ export function recursoPeloNome<T extends Pick<RecursoArquivoNavegador, "nome" |
   return lista.filter((r) => r.nome === nome && recursoVale(r, agora)).sort((a, b) => b.expiraEm - a.expiraEm)[0] ?? null;
 }
 
-/** O seletor de arquivo interceptado (a URL e quando): vale na mesma URL, dentro do prazo. */
-export type SeletorArquivo = { url: string; alvo: string; em: number };
-export function seletorVale(s: SeletorArquivo | null, url: string, agora: number): s is SeletorArquivo {
-  return s !== null && s.url === url && agora - s.em >= 0 && agora - s.em < SELETOR_ARQUIVO_TTL_MS;
+/**
+ * O seletor de arquivo interceptado (a URL, a geração da sessão e quando): vale na mesma URL e na mesma geração da
+ * `BrowserSession` (ADR-202: trocar de aba, target, viewport ou navegar invalida, como as refs), dentro do prazo.
+ */
+export type SeletorArquivo = { url: string; geracao: number; alvo: string; em: number };
+export function seletorVale(s: SeletorArquivo | null, onde: { url: string; geracao: number }, agora: number): s is SeletorArquivo {
+  return s !== null && s.url === onde.url && s.geracao === onde.geracao && agora - s.em >= 0 && agora - s.em < SELETOR_ARQUIVO_TTL_MS;
 }
 
 /**

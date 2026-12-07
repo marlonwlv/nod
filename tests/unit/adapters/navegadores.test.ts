@@ -713,6 +713,31 @@ describe("arquivos como recursos (XUM-58)", () => {
     expect(vencido).toMatchObject({ erro: "seletor_ausente" });
     expect(chamadas.filter((c) => c.op === "enviarArquivo")).toHaveLength(1);
   });
+
+  it("ADR-202: o seletor interceptado não sobrevive à troca de geração (outra aba na mesma URL)", async () => {
+    chooserAberto = true;
+    abasFalsas = [{ id: "t1", titulo: "Loja", url: urlAgora, ativa: true }, { id: "t2", titulo: "Loja", url: urlAgora, ativa: false }];
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" });
+    await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_abas", argumentos: { acao: "trocar", aba: 2 } });
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_enviar_arquivo", argumentos: { arquivos: ["video.mp4"] } }));
+    expect(r).toMatchObject({ erro: "seletor_ausente" });
+    expect(chamadas.some((c) => c.op === "enviarArquivo")).toBe(false);
+  });
+
+  it("upload por id baixado noutro lugar é recusado antes do motor", async () => {
+    recursoFalso = recurso();
+    let lugar: { tipo: "nod" } | { tipo: "maquina"; maquinaId: string; nome: string } = { tipo: "nod" };
+    const motorDoLugar = new Proxy(motor, { get: (t, op) => (op === "lugar" ? lugar : Reflect.get(t, op)) });
+    const n = criar({ motor: () => motorDoLugar });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_baixar", argumentos: { alvo: "@e5" } });
+    lugar = { tipo: "maquina", maquinaId: "m1", nome: "Mac mini" };
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_enviar_arquivo", argumentos: { alvo: "input[type=file]", arquivos: [ID] } }));
+    expect(r).toMatchObject({ erro: "arquivo_noutro_lugar" });
+    expect(chamadas.some((c) => c.op === "enviarArquivo")).toBe(false);
+  });
 });
 
 describe("target ativo consistente (NOD-524)", () => {

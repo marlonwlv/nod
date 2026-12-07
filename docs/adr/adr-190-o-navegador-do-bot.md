@@ -359,7 +359,8 @@ o nome de um download, ou um caminho na pasta do bot (as regras de antes: raiz, 
 nome, 200 MB). Cada envio copia para um staging privado (`envios/<uuid>/`, 0700/0600) com o nome original. A cópia
 confere se a origem mudou (tamanho, mtime, inode) e recusa chave privada pelo conteúdo. O staging fica 1 h, ou até o
 Chrome fechar: o Chrome lê o arquivo do input só no submit, e a cópia apagada logo depois do `upload` quebrava o envio.
-O seletor interceptado no clique vale na mesma URL, por 2 min e uma vez. As mensagens de recusa dizem a pasta relativa
+O seletor interceptado no clique vale na mesma URL e na mesma geração da sessão (ADR-202: outra aba,
+navegação ou viewport o invalidam, como as refs), por 2 min e uma vez. As mensagens de recusa dizem a pasta relativa
 ("Chico/"), nunca o caminho do host.
 
 Limites conhecidos: o registro dos recursos é em memória, então um reinício do servidor invalida os links (o arquivo
