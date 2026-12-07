@@ -1,3 +1,6 @@
+import type { ExtrasDaTarefaAberta } from "../contracts/tarefa-aberta-extras.ts";
+import { acoesRapidasDaTarefa, bloqueiosDaEtapa, despertadoresDosRuns, estadoDaSubtarefa, etapasDaMae, intervaloLegivel, quemAcordar, tituloDaCondicao } from "../domain/tarefa-aberta-extras.ts";
+import { codigoDaTarefa } from "../domain/codigo-tarefa.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { NovoMovimento } from "../contracts/freios-quadro.ts";
 import type { AutorLote, LoteQuadro, OpQuadro, TarefaQuadro } from "../contracts/quadro.ts";
@@ -237,6 +240,10 @@ export async function comentarTarefa(deps: Deps, p: PedidoLote, op: Comentar, ex
       const aviso = `${autorNome} mencionou você em "${tarefa.titulo}": ${op.texto.slice(0, 280)}`;
       const ev = await avisarComVoce(deps, tarefa, autorBot, aviso, autorBot, `quadro-mencao:${comentario.id}`, "decisao");
       if (ev) events.push(ev);
+    } else {
+      // ADR-203 (regra 10): quem segue "tudo" recebe cada comentário de bot (o avisarComVoce confere o nível).
+      const ev = await avisarComVoce(deps, tarefa, autorBot, `${autorNome} comentou em "${tarefa.titulo}": ${op.texto.slice(0, 280)}`, autorBot, `quadro-comentario:${comentario.id}`, "comentario");
+      if (ev) events.push(ev);
     }
   }
   events.unshift(eventoQuadro(deps, p, q, null, [tarefa.id]));
@@ -275,11 +282,62 @@ async function assinaturaDoMembro(deps: Deps, membro: string, p: PedidoLote): Pr
 }
 
 /**
+ * ADR-203 (regras 2 e 3, fase 2): depois do lote, acorda quem a etapa ou os bloqueios liberaram. O comentário é do sistema
+ * (o "nod" com o relógio, `despertou`), uma vez por etapa ou por tarefa; o responsável recebe um turno como o do
+ * comentário (dentro do limite da corrente, ADR-063). O status não muda.
+ */
+export async function acordarPelasEtapas(deps: Deps, p: PedidoLote, r: ResultadoLote): Promise<RuntimeEvent[]> {
+  if (!r.ok || !r.quadro || !r.lote?.tarefaIds.length) return [];
+  const q = r.quadro;
+  const fechadas = new Set(q.colunas.filter((c) => c.grupo === "feito" || c.grupo === "fechado").map((c) => c.id));
+  const tarefas = q.tarefas.map((t) => ({ ...t, terminada: fechadas.has(t.status) }));
+  const agora = new Set(r.lote.tarefaIds.filter((id) => tarefas.find((t) => t.id === id)?.terminada));
+  if (!agora.size) return [];
+  const alvos = quemAcordar(tarefas, agora);
+  if (!alvos.length) return [];
+  const agentes = await agentesDaPessoa(deps);
+  const events: RuntimeEvent[] = [];
+  for (const a of alvos) {
+    const t = tarefas.find((x) => x.id === a.tarefaId)!;
+    if ((await deps.repos.quadroComentarios.daTarefa(t.id)).some((c) => c.despertou && c.texto.startsWith(a.chave))) continue;
+    const c = await deps.repos.quadroComentarios.inserir({ quadroId: q.id, tarefaId: t.id, autor: { tipo: "sistema" }, texto: a.texto, deFora: false, despertou: true });
+    const agente = t.agenteId ? agentes.find((x) => x.id === t.agenteId) : undefined;
+    if (!agente || !podeRepassar(p.profundidade ?? 0)) continue;
+    const entrada = entradaDoComentario({ quadroId: q.id, tarefa: t, autorNome: "O nod", texto: a.texto, responsavel: true, raizId: c.id });
+    const aberto = await abrirTurno(deps, p, agente, entrada, t.deFora, t);
+    if (!aberto) continue;
+    events.push(...aberto.events);
+    await deps.repos.quadroExecucoes.inserir({ tarefaId: t.id, origem: "comentario", turnoId: aberto.turnoId });
+    await deps.repos.quadroComentarios.registrarTurnos(c.id, [aberto.turnoId]);
+  }
+  return events;
+}
+
+/**
+ * ADR-203 (regra 10): o nível de seguir da pessoa nesta tarefa. É dela: pela tela, ou pelo bot a pedido dela na conversa.
+ */
+export async function seguirTarefa(deps: Deps, p: PedidoLote, op: Extract<OpQuadro, { tipo: "seguir_tarefa" }>): Promise<{ data: ResultadoLote; events?: RuntimeEvent[] }> {
+  if (!(await experimentoLigado(deps))) return falha("experimento_desligado", "o quadro está desligado nos experimentos da pessoa");
+  if (!(p.autor.tipo === "pessoa" || pedidoDaPessoa(p))) return falha("nao_permitido", "seguir a tarefa é da pessoa: só a pedido dela, na conversa com você");
+  const agentes = await agentesDaPessoa(deps);
+  const achado = await acharQuadro(deps, p, agentes);
+  if (achado && ("ambiguo" in achado || "semNome" in achado)) { const f = falhaDoAchado(achado, agentes); return falha(f.erro, f.detalhe); }
+  if (!achado) return falha("sem_quadro", "não há quadro");
+  const q = await deps.repos.quadros.buscar(achado.id);
+  if (!q) return falha("sem_quadro", "o quadro sumiu");
+  const achada = resolverTarefa(await deps.repos.quadros.tarefas(q.id), op.tarefa, { prefixo: q.prefixo, colunas: colunasDe(q), agentes: agentes.map(paraAgenteDoQuadro) });
+  if ("erro" in achada) return falha(achada.erro.includes("não está no quadro") ? "nao_encontrado" : "entrada_invalida", achada.erro);
+  // Pela porta (quem participa), o nível é de quem pediu; no próprio quadro, da dona.
+  if (!(await deps.repos.quadros.seguir(achada.id, p.pedidoPor ?? deps.escopo.pessoaId, op.nivel))) return falha("nao_encontrado", "a tarefa sumiu");
+  return { data: { ok: true, quadro: await montarQuadro(deps, q), lote: null, comecaram: [], desfeito: false }, events: await comMembros(deps, [eventoQuadro(deps, p, q, null, [achada.id])]) };
+}
+
+/**
  * 2026-11-10: o autor edita ou apaga o próprio comentário. A pessoa só o dela (também pelo bot a pedido dela na conversa);
  * o bot só o dele. Não reaciona ninguém e não cancela o turno que o comentário já abriu (suposição registrada: o Multica cancela e
  * recalcula; aqui o turno segue com o texto que leu). O apagado com respostas fica como marcador na thread.
  */
-export async function mudarComentario(deps: Deps, p: PedidoLote, op: Extract<OpQuadro, { tipo: "editar_comentario" | "apagar_comentario" }>): Promise<{ data: ResultadoLote; events?: RuntimeEvent[] }> {
+export async function mudarComentario(deps: Deps, p: PedidoLote, op: Extract<OpQuadro, { tipo: "editar_comentario" | "apagar_comentario" | "resolver_conversa" }>): Promise<{ data: ResultadoLote; events?: RuntimeEvent[] }> {
   if (!(await experimentoLigado(deps))) return falha("experimento_desligado", "o quadro está desligado nos experimentos da pessoa");
   const agentes = await agentesDaPessoa(deps);
   const achado = await acharQuadro(deps, p, agentes);
@@ -292,6 +350,12 @@ export async function mudarComentario(deps: Deps, p: PedidoLote, op: Extract<OpQ
   if ("erro" in achada) return falha(achada.erro.includes("não está no quadro") ? "nao_encontrado" : "entrada_invalida", achada.erro);
   const c = ehUuid(op.comentario) ? await deps.repos.quadroComentarios.buscar(achada.id, op.comentario) : null;
   if (!c || c.apagado) return falha("nao_encontrado", "esse comentário não está nesta tarefa");
+  // ADR-203 (regra 7): resolver ou reabrir a thread é de qualquer um do quadro (a pessoa ou um bot dela); não aciona ninguém.
+  if (op.tipo === "resolver_conversa") {
+    if (c.paiId) return falha("entrada_invalida", "resolve-se a thread pela raiz: passe o comentário que a abriu");
+    if (!(await deps.repos.quadroComentarios.resolver(c.id, op.resolvida))) return falha("nao_encontrado", "esse comentário não está nesta tarefa");
+    return { data: { ok: true, quadro: await montarQuadro(deps, q), lote: null, comecaram: [], desfeito: false }, events: await comMembros(deps, [eventoQuadro(deps, p, q, null, [achada.id])]) };
+  }
   // O bot edita o próprio; a pessoa, o dela (e o "Você, via X"). O bot a pedido da pessoa na conversa com ele (paridade:
   // "apaga meu comentário") vale como a pessoa.
   // O de quem participa (pessoa com `pedidoPor` de outra) é dela: a dona não reescreve.
@@ -402,12 +466,13 @@ async function pararDoAgente(deps: Deps, p: PedidoLote, t: TarefaQuadro, agenteI
  * O que a tarefa aberta mostra embaixo (NOD-417; NOD-430): os comentários, a Atividade (os lotes que a tocaram, com quem
  * fez: "Você", "Você, via Ada" ou o bot sozinho) e quem a criou (o primeiro desses lotes).
  */
-export const verComentarios: CasoDeUso<{ agenteId: string; tarefaId: string }, { comentarios: ComentarioDto[]; atividade: AtividadeTarefa[]; criadaPor: string | null; runs: RunDaTarefa[]; entregas: AnexoDaTarefa[] }> = async (deps, input) => {
+export const verComentarios: CasoDeUso<{ agenteId: string; tarefaId: string }, { comentarios: ComentarioDto[]; atividade: AtividadeTarefa[]; criadaPor: string | null; runs: RunDaTarefa[]; entregas: AnexoDaTarefa[] } & ExtrasDaTarefaAberta> = async (deps, input) => {
   if (!(await experimentoLigado(deps))) throw new ErroDeDominio("nao_permitido", { cause: "experimento quadro desligado" });
   // ADA-14: a tarefa de qualquer quadro deste bot.
   const t0 = ehUuid(input.tarefaId) ? await deps.repos.quadros.tarefa(input.tarefaId) : null;
   const q = t0 ? await deps.repos.quadros.doBot(input.agenteId, t0.quadroId) : null;
-  if (!q || !(await deps.repos.quadros.tarefas(q.id)).some((t) => t.id === input.tarefaId)) throw new ErroDeDominio("nao_encontrado", { cause: "tarefa fora do quadro" });
+  const doQuadro = q ? await deps.repos.quadros.tarefas(q.id) : [];
+  if (!q || !doQuadro.some((t) => t.id === input.tarefaId)) throw new ErroDeDominio("nao_encontrado", { cause: "tarefa fora do quadro" });
   const nomes = new Map((await agentesDaPessoa(deps)).map((a) => [a.id, a.nome]));
   // NOD-443: o bot de quem participa não é da dona (o escopo dela não o lê): vale o nome gravado no lote (via_nome).
   const nomeDe = (l: LoteQuadro) => (l.autor.tipo === "agente" ? (nomes.get(l.autor.agenteId) ?? l.viaNome ?? null) : null);
@@ -450,7 +515,29 @@ export const verComentarios: CasoDeUso<{ agenteId: string; tarefaId: string }, {
     const estado = r.lido ? "lido" as const : !r.cancelado && vivo ? "aguardando" as const : "nao_entrou" as const;
     return { ...c, recibo: { agenteId: r.agenteId, agenteNome: nomes.get(r.agenteId) ?? null, estado, entregueEm: r.entregueEm, turnoId: r.turnoId } };
   });
-  return { data: { comentarios, atividade, criadaPor: primeiro ? await quem(primeiro) : null, runs, entregas } };
+  // ADR-203 (2026-12-04, a tarefa aberta do Paper): a volta marcada dos runs como despertadores e as ações rápidas.
+  const temPr = !!t0!.prUrl || (await deps.repos.quadros.prsDoQuadro(q.id)).some((x) => x.tarefaId === t0!.id);
+  // ADR-203 (regra 8): a original desta duplicada (a faixa) e as duplicadas desta (a lateral).
+  const colunas = colunasDe(q);
+  const original = t0!.duplicadaDe ? doQuadro.find((x) => x.id === t0!.duplicadaDe) : undefined;
+  const duplicadaDe = original ? { id: original.id, codigo: codigoDaTarefa(q.prefixo, original), titulo: original.titulo, statusNome: colunas.find((c) => c.id === (esperandoPessoa(original) ? original.voltarPara ?? original.status : original.status))?.nome ?? original.status, detalhe: null, agenteId: original.agenteId } : undefined;
+  const duplicadas = doQuadro.filter((x) => x.duplicadaDe === t0!.id).map((x) => ({ id: x.id, codigo: codigoDaTarefa(q.prefixo, x), titulo: x.titulo, agenteId: x.agenteId, agenteNome: x.agenteId ? nomes.get(x.agenteId) ?? null : null }));
+  // ADR-203 (0196, regras 2 e 3): as subtarefas da mãe em etapas; na subtarefa, a mãe e os bloqueios (os da etapa e os marcados).
+  const ligada = (x: TarefaQuadro) => ({ id: x.id, codigo: codigoDaTarefa(q.prefixo, x), titulo: x.titulo, estado: estadoDaSubtarefa(colunas.find((c) => c.id === (esperandoPessoa(x) ? x.voltarPara ?? x.status : x.status))?.grupo), agenteId: x.agenteId, agenteNome: x.agenteId ? nomes.get(x.agenteId) ?? null : null, etapa: x.etapa ?? null });
+  const filhas = doQuadro.filter((x) => x.maeId === t0!.id).sort((a, b) => (a.etapa ?? 1) - (b.etapa ?? 1) || a.ordem - b.ordem).map(ligada);
+  const etapas = filhas.length ? etapasDaMae(filhas).map((e) => ({ ...e, subtarefas: e.subtarefas.map(({ etapa: _e, ...s }) => s) })) : undefined;
+  const mae0 = t0!.maeId ? doQuadro.find((x) => x.id === t0!.maeId) : undefined;
+  const irmas = mae0 ? doQuadro.filter((x) => x.maeId === mae0.id).map(ligada) : [];
+  const mae = mae0 ? { id: mae0.id, codigo: codigoDaTarefa(q.prefixo, mae0), titulo: mae0.titulo, etapa: t0!.etapa ?? 1, etapas: Math.max(1, ...irmas.map((s) => s.etapa ?? 1)) } : undefined;
+  const pessoaNome = (await deps.repos.pessoas.buscar(deps.escopo.pessoaId))?.nome ?? null;
+  const daEtapa = mae0 ? bloqueiosDaEtapa(t0!, irmas).map(({ etapa, ...s }) => ({ ...s, origem: "etapa" as const, etapa, marcadoPor: null })) : [];
+  const marcados = (t0!.bloqueadaPor ?? []).flatMap((id) => { const x = doQuadro.find((y) => y.id === id); return x ? [{ ...(({ etapa: _e, ...s }) => s)(ligada(x)), origem: "manual" as const, etapa: null, marcadoPor: pessoaNome ? "você" : null }] : []; });
+  const bloqueios = [...daEtapa, ...marcados.filter((m) => !daEtapa.some((d) => d.id === m.id))];
+  // ADR-203 (regra 10): o nível de quem lê (sem escolha, "importante") e quantos outros seguem.
+  const seguidores = await deps.repos.quadros.seguidores(t0!.id);
+  const meu = seguidores[deps.escopo.pessoaId] ?? "importante";
+  const seguir = { nivel: meu === "nao" ? null : meu as "tudo" | "importante", outros: Object.entries(seguidores).filter(([k, v]) => k !== deps.escopo.pessoaId && v !== "nao").length };
+  return { data: { comentarios, atividade, criadaPor: primeiro ? await quem(primeiro) : null, runs, entregas, despertadores: [...(await deps.repos.quadroDespertadores.daTarefa(t0!.id)).map((d) => ({ id: d.id, tipo: d.tipo, titulo: d.tipo === "condicao" && d.condicao ? tituloDaCondicao(d.condicao, colunas.find((c) => `status:${c.id}` === d.condicao)?.nome) : d.tipo === "repeticao" && d.aCadaMin ? `A cada ${intervaloLegivel(d.aCadaMin)}` : "", pedido: d.pedido, agenteId: d.agenteId, agenteNome: nomes.get(d.agenteId) ?? "O bot", vale: d.tipo === "repeticao" ? "sempre" as const : d.vale, criadoPeloBot: d.criadoPor !== null, disparos: d.disparos, teto: d.teto, proximoEm: d.tipo === "condicao" ? null : d.proximoEm, pausado: d.pausado, ateEm: d.ate, aoVencer: d.aoVencer })), ...despertadoresDosRuns(runs)], acoesRapidas: acoesRapidasDaTarefa({ agenteId: t0!.agenteId, temPr }), ...(duplicadaDe ? { duplicadaDe } : {}), ...(duplicadas.length ? { duplicadas } : {}), ...(etapas ? { etapas } : {}), ...(mae ? { mae } : {}), ...(bloqueios.length ? { bloqueios } : {}), seguir } };
 };
 
 /**

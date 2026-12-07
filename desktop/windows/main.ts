@@ -7,6 +7,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { arquivoDaConexao, carregarConexao, carregarMaquinaDoMotor, guardarConexao, pastaDoExecutor, pastaDoMotor, type ConexaoMotor } from "../../motor/conexao.ts";
 import { pedirParada, vigiarAtividade } from "../../src/adapters/seu-computador/sinal-entre-processos.ts";
+import type { CamposLog } from "../../src/obs/log.ts";
+import { redigirDadosSensiveis } from "../../src/domain/segredos.ts";
 import { criarIlha } from "../ilha-seu-computador.ts";
 import { depsDeVerdade, desinstalar } from "../../motor/desinstalar.ts";
 import { criarArquivoDeLog, instalarOuvintesDeQueda, MAX_BYTES_LOG } from "../diagnostico.ts";
@@ -70,8 +72,8 @@ let removido = false;
  * erro no disco nunca derruba o registro.
  */
 let arquivoDoLog: ((linha: string) => void) | null = null;
-const registrar = (evento: string, campos: Record<string, string | number | boolean | null | undefined> = {}) => {
-  const linha = JSON.stringify({ t: new Date().toISOString(), evento, ...campos });
+const registrar = (evento: string, campos: CamposLog = {}) => {
+  const linha = JSON.stringify(redigirDadosSensiveis({ t: new Date().toISOString(), evento, ...campos }));
   process.stdout.write(`${linha}\n`);
   try { arquivoDoLog?.(linha); } catch { /* o stdout já recebeu a linha */ }
 };

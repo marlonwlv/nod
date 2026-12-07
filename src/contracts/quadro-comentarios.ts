@@ -28,6 +28,8 @@ export type ChipDoComentario = {
   padrao: ModoAcionar;
   /** Não vai rodar (sem conversa própria, excluído): o chip vira aviso com o motivo. */
   aviso: string | null;
+  /** 2026-12-04 (T4 do Paper): o efeito dito de outro jeito ("fica para quando os bloqueios terminarem"); ausente = o do modo. */
+  nota?: string;
 };
 
 /** A prévia (GET …/comentarios/previa): a mesma conta do envio, sem gravar nada. */
@@ -85,7 +87,7 @@ export type RunDaTarefa = {
   maquina?: string | null;
 };
 
-export const ORIGENS_DO_RUN = ["comentario", "repetir", "automatica", "recado", "passagem", "inicio", "resposta"] as const;
+export const ORIGENS_DO_RUN = ["comentario", "repetir", "automatica", "recado", "passagem", "inicio", "resposta", "despertador"] as const;
 export type OrigemDoRun = (typeof ORIGENS_DO_RUN)[number];
 
 /** A espera do run. `em`: a hora marcada (hora) ou o prazo da volta pela CI; `podeAcordar`: "Acordar agora" vale. */
@@ -122,4 +124,6 @@ export const RESUMO_DO_PASSO_MAX = 160;
 /** XUM-40: `anexos` = os arquivos que o bot anexou no turno (id do anexar_midia ou nome) e que o comentário entrega no card. */
 export type OpComentar = { tipo: "comentar"; texto: string; tarefa?: string; responder_a?: string; acionar?: Readonly<Record<string, ModoAcionar>>; anexos?: readonly string[] };
 /** O autor edita ou apaga o próprio comentário (sozinhos, sem Desfazer). `comentario` = o id. */
-export type OpComentario = { tipo: "editar_comentario"; tarefa: string; comentario: string; texto: string; /** 2026-11-10: cancela o run vivo que o comentário abriu e reaciona com o texto novo (como o Multica). */ refazer?: boolean } | { tipo: "apagar_comentario"; tarefa: string; comentario: string };
+export type OpComentario = { tipo: "editar_comentario"; tarefa: string; comentario: string; texto: string; /** 2026-11-10: cancela o run vivo que o comentário abriu e reaciona com o texto novo (como o Multica). */ refazer?: boolean } | { tipo: "apagar_comentario"; tarefa: string; comentario: string }
+  /** ADR-203 (regra 7): dar a thread (a raiz `comentario`) como resolvida ou reabri-la; qualquer um do quadro, sem acionar. */
+  | { tipo: "resolver_conversa"; tarefa: string; comentario: string; resolvida: boolean };

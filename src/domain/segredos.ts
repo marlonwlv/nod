@@ -3,8 +3,9 @@
  *
  * O que sai do contexto vivo da pessoa (log, `turno_diagnosticos`, relato e as exportações da NOD-138
  * e da NOD-44) guarda a FORMA e perde o VALOR: `ANTHROPIC_API_KEY=«redigido: 51 caracteres»`. Ainda
- * dá para depurar "o proxy não recebeu token", sem o token estar lá. A conversa, o que o modelo
- * recebe e os argumentos de aprovação ficam crus (fora daqui).
+ * dá para depurar "o proxy não recebeu token", sem o token estar lá. A conversa e os argumentos de
+ * aprovação ficam crus (fora daqui). Desde a XUM-55, a SAÍDA de ferramenta que volta ao modelo e a vista
+ * ao vivo do navegador passam por `redigirDadosSensiveis(…, "sensivel")` (ver a política de URL abaixo).
  *
  * Contrato para quem exporta (NOD-138, NOD-44): use `redigirECortar` ANTES de qualquer corte. Cortar
  * primeiro parte o segredo e o pedaço que sobra não é mais reconhecido.
@@ -124,6 +125,121 @@ export function redigirSegredos(texto: string): string {
 }
 
 /**
+ * XUM-55: duas políticas de URL, porque a URL é uma credencial composta, mas também é o dado de trabalho do bot.
+ * - `completa` (log, atividade): só fica a localização (esquema, host, porta e caminho); userinfo, todo valor de query e
+ *   o fragmento somem. É o que vai para observabilidade e fica guardado.
+ * - `sensivel` (saída de ferramenta para o modelo, vista ao vivo do navegador): userinfo e os parâmetros com nome de
+ *   credencial (code, state, token, sig, session…) somem, na query e no fragmento `#access_token=`; `?q=busca&page=2`
+ *   fica, senão o bot não consegue seguir um link nem a pessoa usar a barra de endereço.
+ * Em `redigirSegredos` (texto da pessoa, diagnóstico) nada muda: lá só a assinatura e a senha da userinfo saem.
+ */
+export type PoliticaDeUrl = "completa" | "sensivel";
+
+const URL_INTEIRA = /\b(?:https?|wss?):\/\/(?:«redigido: \d+ caracteres»|[^\s<>"'`«])+/gi;
+/** Nome de parâmetro que carrega credencial, comparado já sem separadores e em minúsculas. */
+const PARAMETRO_SENSIVEL_EXATO = /^(?:code|state|sig|sid|key|auth|otp|pin|nonce|ticket|jwt|session|sessionid|codeverifier|codechallenge|samlrequest|samlresponse|relaystate|assertion)$/;
+const PARAMETRO_SENSIVEL_PARTE = /(?:token|secret|passw|senha|signature|credential|apikey|accesskey|privatekey|authorization|sessionid|sessiontoken|cookie)/;
+
+const parametroSensivel = (nome: string): boolean => {
+  let decodificado = nome;
+  try { decodificado = decodeURIComponent(nome); } catch { /* nome malformado: compara cru */ }
+  const n = decodificado.replace(/[^a-z0-9]/gi, "").toLowerCase();
+  return PARAMETRO_SENSIVEL_EXATO.test(n) || PARAMETRO_SENSIVEL_PARTE.test(n);
+};
+
+function redigirPares(pares: string, politica: PoliticaDeUrl): string {
+  return pares.split("&").map((p) => {
+    const igual = p.indexOf("=");
+    if (igual < 0) return politica === "completa" && p !== "" ? mascarar(p) : p;
+    const valor = p.slice(igual + 1);
+    return politica === "completa" || parametroSensivel(p.slice(0, igual)) ? `${p.slice(0, igual + 1)}${valor === "" ? "" : mascarar(valor)}` : p;
+  }).join("&");
+}
+
+export function redigirUrl(url: string, politica: PoliticaDeUrl = "completa"): string {
+  const partes = /^(?<esquema>[a-z][a-z0-9+.-]*:\/\/)(?<autoridade>[^/?#]*)(?<caminho>[^?#]*)(?<query>\?[^#]*)?(?<fragmento>#.*)?$/i.exec(url)?.groups;
+  if (!partes) return mascarar(url);
+  let autoridade = partes.autoridade ?? "";
+  const arroba = autoridade.lastIndexOf("@");
+  if (arroba >= 0) autoridade = `${mascarar(autoridade.slice(0, arroba))}@${autoridade.slice(arroba + 1)}`;
+  const query = partes.query ? `?${redigirPares(partes.query.slice(1), politica)}` : "";
+  let fragmento = "";
+  if (partes.fragmento) {
+    const corpo = partes.fragmento.slice(1);
+    // Âncora (`#secao`) fica na política sensível; fragmento com pares (`#access_token=…`) passa pela mesma regra da query.
+    fragmento = politica === "completa" ? (corpo === "" ? "#" : `#${mascarar(corpo)}`) : `#${corpo.includes("=") ? redigirPares(corpo, politica) : corpo}`;
+  }
+  return `${partes.esquema}${autoridade}${partes.caminho ?? ""}${query}${fragmento}`;
+}
+
+/** Texto livre numa borda: as URLs pela política e, depois, os segredos de sempre. URL primeiro, porque os marcadores
+ * das outras regras têm espaço e cortariam a URL ao meio. */
+export function redigirTexto(texto: string, politica: PoliticaDeUrl = "completa"): string {
+  if (!texto) return texto;
+  return redigirSegredos(texto.replace(URL_INTEIRA, (url) => redigirUrl(url, politica)));
+}
+
+const CHAVE_SENSIVEL = /^(?:authorization|proxyauthorization|cookie|cookies|setcookie|jwt|token|accesstoken|refreshtoken|idtoken|sessiontoken|secret|clientsecret|password|passwd|senha|apikey|accesskey|privatekey|credential|credentials)$/;
+const CHAVE_OPACA = /^(?:jpeg|imagem_base64|audio_base64)$/i;
+const MARCADOR_ESTRUTURADO = "«redigido: valor sensível»";
+const MARCADOR_INVALIDO = "«redigido: dado inválido»";
+const PROFUNDIDADE_MAX = 12;
+
+/**
+ * Redator central das bordas do produto (XUM-55). É deliberadamente fail-closed: profundidade excessiva, ciclos, getters
+ * que lançam e objetos que não são JSON puro viram marcador, em vez de atravessarem crus. Headers saem todos mascarados
+ * (o nome fica); chaves com nome de credencial também. Binários de mídia conhecidos não são inspecionados: não são texto
+ * e alterar os bytes quebraria o protocolo.
+ */
+export function redigirDadosSensiveis(valor: unknown, politica: PoliticaDeUrl = "completa"): unknown {
+  return redigirValor(valor, politica, 0, new WeakSet<object>());
+}
+
+function redigirValor(valor: unknown, politica: PoliticaDeUrl, profundidade: number, vistos: WeakSet<object>): unknown {
+  try {
+    if (typeof valor === "string") return redigirTexto(valor, politica);
+    if (valor === null || typeof valor === "number" || typeof valor === "boolean" || valor === undefined) return valor;
+    if (typeof valor !== "object" || profundidade >= PROFUNDIDADE_MAX || vistos.has(valor)) return MARCADOR_INVALIDO;
+    vistos.add(valor);
+    if (Array.isArray(valor)) return valor.map((item) => redigirValor(item, politica, profundidade + 1, vistos));
+    const prototipo = Object.getPrototypeOf(valor);
+    if (prototipo !== Object.prototype && prototipo !== null) return MARCADOR_INVALIDO;
+    const saida: Record<string, unknown> = {};
+    for (const chave of Object.keys(valor)) {
+      let item: unknown;
+      try { item = (valor as Record<string, unknown>)[chave]; } catch { saida[chave] = MARCADOR_INVALIDO; continue; }
+      if (CHAVE_OPACA.test(chave)) { saida[chave] = item; continue; }
+      const normalizada = chave.replace(/[^a-z0-9]/gi, "").toLowerCase();
+      if (normalizada === "headers" && item !== null && typeof item === "object" && !Array.isArray(item)) {
+        const headers: Record<string, string> = {};
+        for (const nome of Object.keys(item)) {
+          let v: unknown;
+          try { v = (item as Record<string, unknown>)[nome]; } catch { v = undefined; }
+          headers[nome] = typeof v === "string" && v !== "" ? mascarar(v) : MARCADOR_ESTRUTURADO;
+        }
+        saida[chave] = headers;
+        continue;
+      }
+      if (CHAVE_SENSIVEL.test(normalizada) && item !== null && item !== undefined && item !== "") {
+        saida[chave] = typeof item === "string" ? mascarar(item) : MARCADOR_ESTRUTURADO;
+        continue;
+      }
+      saida[chave] = redigirValor(item, politica, profundidade + 1, vistos);
+    }
+    return saida;
+  } catch {
+    return MARCADOR_INVALIDO;
+  }
+}
+
+/** Redige o corpo serializado de uma ferramenta sem perder o envelope JSON; texto livre segue pela mesma política. */
+export function redigirConteudoSerializado(conteudo: string, politica: PoliticaDeUrl = "completa"): string {
+  let dado: unknown;
+  try { dado = JSON.parse(conteudo); } catch { return redigirTexto(conteudo, politica); }
+  return JSON.stringify(redigirDadosSensiveis(dado, politica));
+}
+
+/**
  * Redige e SÓ DEPOIS corta em `max`. Um corte que cairia dentro de um marcador recua para antes dele:
  * o texto fica menor que `max`, mas nunca com meio marcador. Vazio (ou ausente) vira null.
  */
@@ -139,7 +255,5 @@ export function redigirECortar(texto: string | null | undefined, max: number): s
 
 /** Os valores string de um objeto raso, redigidos; o resto passa igual. */
 export function redigirCampos<T extends Record<string, unknown>>(campos: T): T {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(campos)) out[k] = typeof v === "string" ? redigirSegredos(v) : v;
-  return out as T;
+  return redigirDadosSensiveis(campos) as T;
 }

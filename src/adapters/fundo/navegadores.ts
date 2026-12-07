@@ -13,6 +13,7 @@ import { entradaDigita } from "../../domain/navegador-entrada.ts";
 import { arquivoDosPassos, campoDoElemento, mensagemDoEnsinado, nomeDoArquivoDosPassos, eventoDoClique, gravar, nomeSugerido, novaGravacao, passosDaGravacao, type ElementoNaPagina, type EventoGravado, type Gravacao } from "../../domain/navegador-ensinar.ts";
 import { buscarNoCatalogo, ehDoCatalogo } from "../../domain/navegador-catalogo.ts";
 import { campoEhSecreto, JS_CAMPO_PREENCHIDO, JS_SEGREDO_MARCADO, paginaSemFragmento, redigirArvore, segredoAindaNaPagina, segredoEmAlgumaAba } from "../../domain/navegador-sensivel.ts";
+import { redigirDadosSensiveis } from "../../domain/segredos.ts";
 import { botPodeAgir, deveriaPausar, fraseDoPasso, proximoControle, temChromeVivo, viewportDeQuemAssiste, viewportMudouMuito, type OperacaoControle } from "../../domain/navegador-vista.ts";
 import { log } from "../../obs/log.ts";
 import type { Escopo } from "../../shared/types.ts";
@@ -697,7 +698,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     return true;
   }
 
-  const resposta = (conteudo: unknown, isError = false): ResultadoChamada => ({ ok: true, conteudo: JSON.stringify(conteudo), confianca: "nao_confiavel", ...(isError ? { isError: true } : {}) });
+  const resposta = (conteudo: unknown, isError = false): ResultadoChamada => ({ ok: true, conteudo: JSON.stringify(redigirDadosSensiveis(conteudo, "sensivel")), confianca: "nao_confiavel", ...(isError ? { isError: true } : {}) });
 
   /** A referência tem de estar na última leitura; o resto (seletor CSS) segue. */
   function conferirRef(est: Estado, alvo: unknown): void {

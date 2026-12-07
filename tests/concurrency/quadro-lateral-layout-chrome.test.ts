@@ -47,6 +47,9 @@ describe.skipIf(!chrome)("XUM-38: geometria da lateral da tarefa no Chrome", () 
     await cdp.enviar("Page.navigate", { url: pathToFileURL(join(dir, "app.html")).href });
     await esperar("window.__abrir");
     await avaliar(cdp, "window.__abrir()");
+    // 2026-12-04 (T1 do Paper): o Registro começa recolhido ("3 · rodando"); a geometria é a dele aberto.
+    await esperar("document.querySelector('.qd-lado [data-act=\"lado-sec\"][data-sec=\"reg\"]')");
+    await avaliar(cdp, "document.querySelector('.qd-lado [data-act=\"lado-sec\"][data-sec=\"reg\"]').click()");
     await esperar("document.querySelector('.qd-lado .ta-reg')");
   }, 30000);
   afterAll(async () => {

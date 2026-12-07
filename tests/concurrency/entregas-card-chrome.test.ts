@@ -163,10 +163,13 @@ descrever("tarefa do quadro: as entregas do bot ficam no card (Chrome real, XUM-
       return;
     }
 
+    // 2026-12-04 (T1 do Paper): na lateral cada arquivo é uma linha (nome, versão, hora) que abre a tela cheia ou a prévia;
+    // o player e a miniatura moram no comentário que entregou.
+    const com = `[...document.querySelectorAll(".ta-com")].find((x) => x.textContent.includes("estão aqui no card"))`;
     const tela = await avaliar<{ video: string; img: boolean; md: boolean; noComentario: boolean; links: string[] }>(cdp, `(() => {
       const e = ${ent};
-      const c = [...document.querySelectorAll(".ta-com")].find((x) => x.textContent.includes("estão aqui no card"));
-      return { video: e.querySelector("video.ta-arq-player")?.getAttribute("src") ?? "", img: !!e.querySelector(".ta-arq-mini img"), md: !!e.querySelector('[data-act="previa-arquivo"]'),
+      const c = ${com};
+      return { video: c?.querySelector("video.ta-arq-player")?.getAttribute("src") ?? "", img: !!e.querySelector('[data-act="midia-abrir"]'), md: !!e.querySelector('[data-act="previa-arquivo"]'),
         noComentario: !!c?.querySelector("video.ta-arq-player") && !!c?.querySelector(".ta-arq-mini img"), links: [...e.querySelectorAll(".ta-ents a")].map((a) => a.textContent) };
     })()`);
     expect(tela).toMatchObject({ img: true, md: true, noComentario: true });
@@ -175,18 +178,18 @@ descrever("tarefa do quadro: as entregas do bot ficam no card (Chrome real, XUM-
     // O player pede faixas: a rota do card responde 206 com a fatia.
     const faixa = await avaliar<number>(cdp, `fetch(${JSON.stringify(tela.video.split("#")[0])}, { credentials: "same-origin", headers: { range: "bytes=0-99" } }).then((r) => r.status)`);
     expect(faixa).toBe(206);
-    expect(await esperarAte(`${ent}.querySelector(".ta-arq-mini img").naturalWidth > 0`, 10_000)).toBe(true);
+    expect(await esperarAte(`${com}.querySelector(".ta-arq-mini img").naturalWidth > 0`, 10_000)).toBe(true);
 
     // O vídeo toca ali mesmo (com o vídeo real da evidência; o do fixture só tem o cabeçalho).
     if (MIDIA) {
-      await avaliar(cdp, `(() => { const v = ${ent}.querySelector("video.ta-arq-player"); v.scrollIntoView({ block: "center" }); v.muted = true; return v.play().then(() => true, () => false); })()`);
+      await avaliar(cdp, `(() => { const v = ${com}.querySelector("video.ta-arq-player"); v.scrollIntoView({ block: "center" }); v.muted = true; return v.play().then(() => true, () => false); })()`);
       await filmar(18, 220);
-      expect(await esperarAte(`${ent}.querySelector("video.ta-arq-player").currentTime > 1`, 10_000)).toBe(true);
-      await avaliar(cdp, `${ent}.querySelector("video.ta-arq-player").pause()`);
+      expect(await esperarAte(`${com}.querySelector("video.ta-arq-player").currentTime > 1`, 10_000)).toBe(true);
+      await avaliar(cdp, `${com}.querySelector("video.ta-arq-player").pause()`);
     }
 
-    // A miniatura abre a tela cheia (a mesma do chat).
-    await avaliar(cdp, `${ent}.querySelector(".ta-arq-mini").click()`);
+    // A linha da imagem na lateral abre a tela cheia (a mesma do chat).
+    await avaliar(cdp, `[...${ent}.querySelectorAll('[data-act="midia-abrir"]')].at(-1).click()`);
     expect(await esperarAte(`!!document.querySelector("dialog[open], [role=dialog] img, .luz")`, 8_000)).toBe(true);
     await espera(500);
     await filmar(10);
