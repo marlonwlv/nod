@@ -328,9 +328,9 @@ export function criarApi(escopo: Escopo) {
     /** ADR-190 (T3): as habilidades do bot — as tarefas que a pessoa ensinou no navegador dele. */
     tarefasEnsinadas: (agenteId: string) => get<{ tarefas: TarefaEnsinada[]; espacoBytes?: number | null }>(`agentes/${encodeURIComponent(agenteId)}/navegador/habilidades`),
     apagarTarefaEnsinada: (agenteId: string, id: string) => del<{ ok: true }>(`agentes/${encodeURIComponent(agenteId)}/navegador/habilidades/${encodeURIComponent(id)}`),
-    /** ADR-190: o WebSocket do navegador ao vivo do bot (mesma origem; o cookie da sessão vai sozinho). */
     /** XUM-58: o download que o bot fez no navegador (o botão Baixar do aviso): GET autenticado pelo cookie, sempre anexo. */
     urlArquivoDoNavegador: (agenteId: string, arquivoId: string) => `${base}/agentes/${encodeURIComponent(agenteId)}/navegador/arquivos/${encodeURIComponent(arquivoId)}`,
+    /** ADR-190: o WebSocket do navegador ao vivo do bot (mesma origem; o cookie da sessão vai sozinho). */
     urlVivoNavegador: (agenteId: string) => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${base}/agentes/${encodeURIComponent(agenteId)}/navegador/vivo`,
     trocarLugarDoComputador: (maquinaId: string, semLogins: boolean) => post<{ ok: true }>("computador/lugar", { maquinaId, semLogins }),
     urlEventos: `${base}/eventos`,

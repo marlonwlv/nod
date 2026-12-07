@@ -199,7 +199,7 @@ describe("a vista manda o tamanho da área (emenda de 2026-11-20 da ADR-190, ite
     const vista = { agenteId: "a1", estado: "ao_vivo", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: 0, erro: null, viewport: { w: 1280, h: 720 } } satisfies VistaNavegador;
     const r: RespostaNavegador = { vista, disponivel: true };
     const sockets: SocketFalso[] = [];
-    const api = { operarNavegador: vi.fn(), irParaNoNavegador: vi.fn(), trocarAbaDoNavegador: vi.fn(), urlVivoNavegador: () => "ws://x", navegador: vi.fn(async () => r) };
+    const api = { operarNavegador: vi.fn(), irParaNoNavegador: vi.fn(), trocarAbaDoNavegador: vi.fn(), urlVivoNavegador: () => "ws://x", urlArquivoDoNavegador: () => "/x", navegador: vi.fn(async () => r) };
     const v = montarVistaNavegador({ api: api as never, agenteId: "a1", nome: () => "Ada", abrirSocket: () => { const s = new SocketFalso(); sockets.push(s); return s; }, menosMovimento: () => true });
     document.body.append(v.el);
     const palco = v.el.querySelector<HTMLElement>(".nv-palco")!;
