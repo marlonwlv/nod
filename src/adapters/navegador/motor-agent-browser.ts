@@ -5,7 +5,8 @@ import { constants, existsSync, type Stats } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
-import type { LugarNavegador, RecursoArquivoNavegador } from "../../contracts/navegador-do-bot.ts";
+import type { LugarNavegador } from "../../contracts/navegador-do-bot.ts";
+import type { RecursoArquivoNavegador } from "../../contracts/navegador-arquivos.ts";
 import type { CookieNavegador, MotivoFalhaNavegador } from "../../contracts/navegador-maquina.ts";
 import { relayPadrao } from "./stream-local.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
@@ -197,6 +198,8 @@ export type OpcoesMotorAgentBrowser = {
   buscar?: typeof fetch;
   /** O relógio da validade dos recursos e do staging (XUM-58); o teste troca. */
   agora?: () => number;
+  /** O teto de recursos por bot (padrão RECURSOS_POR_BOT); o teste usa um menor. */
+  maxRecursos?: number;
 };
 
 /** Onde `camposDeLogin` marcou cada campo (o atributo é do nod; o site pode vê-lo, e só diz "este é o campo"). */
@@ -847,7 +850,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   /** Tira do disco o recurso vencido, o que passou do teto por bot, o manifesto torto e o staging de mais de 1 h. */
   async function varrer(s: SessaoNavegador, folga = 0): Promise<RecursoArquivoNavegador[]> {
     const { validos, lixo } = await manifestos(s);
-    const { ficam, saem } = podarRecursos(validos, relogio(), Math.max(0, RECURSOS_MAX - folga));
+    const { ficam, saem } = podarRecursos(validos, relogio(), Math.max(0, (o.maxRecursos ?? RECURSOS_MAX) - folga));
     await Promise.all([...lixo, ...saem.map((r) => r.id)].map((id) => apagarRecurso(s, id)));
     const envios = await readdir(dirEnvios(s)).catch(() => [] as string[]);
     await Promise.all(envios.map(async (n) => {

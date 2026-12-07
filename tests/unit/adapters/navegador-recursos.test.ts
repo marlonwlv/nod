@@ -131,14 +131,16 @@ describe("motor: download e PDF viram recurso", () => {
   });
 
   it("a varredura tira o vencido e mantém o teto por bot", async () => {
-    const m = motor();
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/agent-browser-falso", executor, dirSocket: null, agora: () => agora, maxRecursos: 3 });
     conteudos.push(Buffer.from("velho"));
     const velho = (await m.baixar(s, "@e1", "velho.txt")).recurso!;
     agora += RECURSO_TTL_MS + 1;
-    for (let i = 0; i < RECURSOS_POR_BOT + 2; i++) { conteudos.push(Buffer.from(`n${i}`)); agora += 1; await m.pdf(s, `p${i}`); }
+    const novos = [];
+    for (let i = 0; i < 5; i++) { conteudos.push(Buffer.from(`n${i}`)); agora += 1; novos.push((await m.pdf(s, `p${i}`)).recurso!.id); }
     const dir = join(dados, pastaDoBot(A), "recursos");
     const nomes = await readdir(dir);
-    expect(nomes.filter((n) => n.endsWith(".json"))).toHaveLength(RECURSOS_POR_BOT);
+    expect(nomes.filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5)).sort()).toEqual(novos.slice(-3).sort());
+    expect(RECURSOS_POR_BOT).toBe(50);
     expect(nomes).not.toContain(velho.id);
   });
 

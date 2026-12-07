@@ -3,7 +3,7 @@
  * `{id, nome, mime, bytes, sha256, expiraEm}` com dono e validade; o upload entra por handle (o id de um recurso do bot ou
  * um arquivo da pasta dele) e passa por um staging privado. Puro: sem `node:*`, `agora` por parâmetro.
  */
-import type { RecursoArquivoNavegador } from "../contracts/navegador-do-bot.ts";
+import type { RecursoArquivoNavegador } from "../contracts/navegador-arquivos.ts";
 import { farejarMidia, pareceTextoUtf8 } from "./midia.ts";
 
 /** definido em 2026-12-07 (XUM-58): o recurso vale 24 h; depois o id não abre e o arquivo sai do disco na próxima varredura. */
