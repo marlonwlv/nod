@@ -72,11 +72,12 @@ export function precisaDaPessoa(estado: Pick<Estado, "trabalhos" | "conversas" |
  * máquina sem contato). A que não terminou é o disco vermelho com "!" do cartão vivo, não um quadrado que se confunde
  * com o da parada.
  */
-export type TrabalhoDoIcone = Pick<TrabalhoDto, "estado"> & Partial<Pick<TrabalhoDto, "turnoVivoId" | "esperandoColega" | "acordaEm" | "esperandoComando" | "maquina">>;
+export type TrabalhoDoIcone = Pick<TrabalhoDto, "estado"> & Partial<Pick<TrabalhoDto, "turnoVivoId" | "esperandoColega" | "acordaEm" | "esperandoComando" | "maquina" | "esperaDoProvedor" | "voltaDaCota">>;
 export function iconeDaAba(t: TrabalhoDoIcone | undefined): { html: string; texto: string } {
   switch (t?.estado) {
     case undefined: return { html: ANEL_FILA, texto: "carregando" };
-    case "rodando": return emEspera({ turnoVivoId: null, esperandoColega: null, acordaEm: null, ...t }) ? { html: ANEL_FILA, texto: "esperando" } : { html: ANEL_RODANDO, texto: "trabalhando" };
+    // XUM-79: a que espera a cota (sem turno vivo) também leva o anel tracejado da espera.
+    case "rodando": return emEspera({ turnoVivoId: null, esperandoColega: null, acordaEm: null, ...t }) || (!t.turnoVivoId && (t.esperaDoProvedor || t.voltaDaCota)) ? { html: ANEL_FILA, texto: "esperando" } : { html: ANEL_RODANDO, texto: "trabalhando" };
     case "na_fila": return { html: ANEL_FILA, texto: "na fila" };
     case "precisa_de_voce":
     case "fechado_ocioso": return { html: PONTO_PRECISA, texto: "precisa de você" };

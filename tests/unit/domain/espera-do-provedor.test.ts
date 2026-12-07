@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CotaDaIa } from "../../../src/contracts/cota.ts";
-import { esperaDoProvedor, outroProvedorLivre, relogioDoBot } from "../../../src/domain/espera-do-provedor.ts";
+import { esperaDoProvedor, outroProvedorLivre, relogioDoBot, voltaDaCota } from "../../../src/domain/espera-do-provedor.ts";
 
 /** XUM-79 (07/12): o aviso da cota sai de quem de fato espera — a task do bot fixo e o avatar dele. */
 const VOLTA = Date.UTC(2026, 11, 7, 22, 21);
@@ -40,7 +40,8 @@ describe("esperaDoProvedor (a linha da task)", () => {
 
 describe("relogioDoBot (o avatar)", () => {
   it("só no bot em \"Uma IA só\" com o provedor todo no limite", () => {
-    expect(relogioDoBot(FIXO_CHATGPT, chatGptNoLimite)).toEqual({ ia: "codex-cli", nome: "ChatGPT", voltaEm: VOLTA });
+    expect(relogioDoBot(FIXO_CHATGPT, chatGptNoLimite, AS_DUAS)).toEqual({ ia: "codex-cli", nome: "ChatGPT", voltaEm: VOLTA, seguirCom: { ia: "claude-cli", nome: "Claude" } });
+    expect(relogioDoBot(FIXO_CHATGPT, chatGptNoLimite, ["codex-cli"])?.seguirCom).toBeNull();
     expect(relogioDoBot(AUTO, chatGptNoLimite)).toBeNull();
     expect(relogioDoBot({ harness: null, modelo: "auto" }, chatGptNoLimite)).toBeNull();
     expect(relogioDoBot({ harness: "claude-cli", modelo: "auto" }, chatGptNoLimite)).toBeNull();
@@ -48,5 +49,15 @@ describe("relogioDoBot (o avatar)", () => {
 
   it("a reserva de 1% não põe o relógio (a conversa ainda segue)", () => {
     expect(relogioDoBot(FIXO_CHATGPT, [{ ia: "codex-cli", situacao: "reserva", voltaEm: VOLTA }])).toBeNull();
+  });
+});
+
+describe("voltaDaCota (caso 5: todas no limite)", () => {
+  const todas: CotaDaIa[] = [...chatGptNoLimite, { ia: "claude-cli", situacao: "limite", voltaEm: VOLTA - 60_000 }];
+  it("a fixa volta com a IA dela; o Automático com a primeira conectada que renovar", () => {
+    expect(voltaDaCota({ pendente: null, bot: FIXO_CHATGPT, cota: todas, conectadas: AS_DUAS })).toBe(VOLTA);
+    expect(voltaDaCota({ pendente: null, bot: AUTO, cota: todas, conectadas: AS_DUAS })).toBe(VOLTA - 60_000);
+    expect(voltaDaCota({ pendente: null, bot: AUTO, cota: todas, conectadas: ["codex-cli"] })).toBe(VOLTA);
+    expect(voltaDaCota({ pendente: null, bot: { harness: "gemini-cli", modelo: "auto" }, cota: todas, conectadas: AS_DUAS })).toBeNull();
   });
 });

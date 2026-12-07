@@ -774,6 +774,9 @@ export function criarApi(escopo: Escopo) {
     // NOD-314: a task que espera uma máquina sem contato roda os turnos pendentes dela em outra, uma vez.
     rodarTrabalhoDestaVez: (trabalhoId: string, maquinaId: string) =>
       post<{ turnos: number; motivo?: "ja_refeito" | null }>(`trabalhos/${encodeURIComponent(trabalhoId)}/rodar-desta-vez`, { maquinaId }),
+    // XUM-79: "Seguir com <IA> desta vez" na task que espera um provedor no limite — só esta task, o bot não muda.
+    seguirTrabalhoComOutraIa: (trabalhoId: string, ia: string) =>
+      post<{ turnos: number }>(`trabalhos/${encodeURIComponent(trabalhoId)}/seguir-com-outra-ia`, { ia }),
     rodarDestaVez: (conversaId: string, maquinaId: string, turnoId?: string, contaId?: string) =>
       post<{ turnos: number; turnoId?: string | null; motivo?: MotivoDaNota | null }>(`conversas/${encodeURIComponent(conversaId)}/rodar-desta-vez`, { maquinaId, ...(turnoId ? { turnoId } : {}), ...(contaId ? { contaId } : {}) }),
     // Lote B (2026-11-22): "Responder com o <outra IA> desta vez" no cartão do desvio — refaz o turno uma vez na outra IA.

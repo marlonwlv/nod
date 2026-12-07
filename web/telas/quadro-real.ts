@@ -7,6 +7,8 @@
  * - `pilulaDoQuadro`: a conversa no próprio quadro (passo 9 do protótipo), que fala com o bot anfitrião.
  * Todo texto (título, descrição, pergunta, resposta, meta) é dado e passa por `esc`.
  */
+import type { EsperaDoProvedor } from "../../src/contracts/cota.ts";
+import { esperaDoProvedorDe, textoDaEsperaDoProvedor } from "../lib/trabalhos.ts";
 import { rotuloDaSituacao, situacaoDoCard, type ComOtimista } from "../lib/estado-do-trabalho.ts";
 import type { ColunaDto, EntradaHistoricoDto, LinhaMuralDto, ModoConversa, QuadroDto, TarefaDto } from "../../src/contracts/quadro.ts";
 import type { Aceita } from "../lib/anexos.ts";
@@ -88,13 +90,15 @@ const horaDaLinha = (ms: number): string => new Date(ms).toLocaleTimeString("pt-
 /** Paper K6-a: no card da grade a fila se lê "na fila · 3 min" (o ponto cinza vem do CSS); fora dele, o rótulo de sempre. */
 const filaNoCard = (rotulo: string, curto: boolean): string => (curto ? rotulo.replace(/^na fila((?: \(\d+ de \d+\))?) há /, "na fila$1 · ") : rotulo);
 
+const capitalizarEspera = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
+
 /**
  * A tarefa como card: o responsável, a execução, o motivo do bloqueio e o "te perguntou" (ADR-162: a tarefa que espera
  * você fica na coluna dela, com o mesmo responsável). NOD-419: `eco`
  * (com as colunas e a hora) põe na linha 1 o "Ada terminou · Desfazer" do último movimento de um agente; `aviso` (a
  * recusa da trava, vinda da tela) passa na frente. NOD-420: `responder`, `agora` e `prazoMin` (o "parada há" e o atraso).
  */
-export function cardDaTarefa(t: TarefaDto, agente: AgenteDoQuadro, acesa = false, o: { eco?: { colunas: readonly { id: string }[]; agora: number }; aviso?: Aviso; agora?: number; prazoMin?: number; responder?: boolean; /** Paper ADA-24: no card da grade, a espera por você curta ("Te perguntou"). */ esperaCurta?: boolean } = {}): Card {
+export function cardDaTarefa(t: TarefaDto, agente: AgenteDoQuadro, acesa = false, o: { eco?: { colunas: readonly { id: string }[]; agora: number }; aviso?: Aviso; agora?: number; prazoMin?: number; responder?: boolean; /** Paper ADA-24: no card da grade, a espera por você curta ("Te perguntou"). */ esperaCurta?: boolean; /** XUM-79: o trabalho da tarefa espera um provedor no limite. */ esperaDoProvedor?: EsperaDoProvedor } = {}): Card {
   // NOD-443 (D6): a pendência de outra pessoa não fica azul para quem lê: o card diz quem decide.
   const outro = esperandoOutro(t);
   const resp = t.agenteId ? agente(t.agenteId) : null;
@@ -110,7 +114,10 @@ export function cardDaTarefa(t: TarefaDto, agente: AgenteDoQuadro, acesa = false
   // 2026-11-10: a espera (a pessoa, a CI, a volta marcada) vai no chip com sino; o "Esperando <nome>" saiu das tags.
   // Paper ADA-24 (J1-2) na K6-a de 04/12: no card a espera por você é curta, no chip âmbar — "Te perguntou" (com pergunta) ou
   // "Te espera"; a frase inteira ("Esperando você responder") fica na tarefa aberta e no leitor de tela.
-  const longa = fraseDaEspera(t, o.agora ?? Date.now());
+  // XUM-79: o trabalho espera um provedor no limite — o card diz qual e quando volta, o mesmo texto da linha da tarefa
+  // ("Esperando o ChatGPT · volta às 19:21"). A pergunta à pessoa ganha (é dela a próxima jogada).
+  const doProvedor = o.esperaDoProvedor ? esperaDoProvedorDe({ estado: "rodando", esperaDoProvedor: o.esperaDoProvedor }, o.agora ?? Date.now()) : null;
+  const longa = !t.esperaPessoa && doProvedor ? { texto: capitalizarEspera(textoDaEsperaDoProvedor(doProvedor, o.agora ?? Date.now())), voce: false } : fraseDaEspera(t, o.agora ?? Date.now());
   const espera = longa?.voce && o.esperaCurta ? { texto: t.pergunta ? "Te perguntou" : "Te espera", voce: true } : longa;
   const tags = [!pr && t.prUrl ? numeroDoPr(t.prUrl) : "", t.linearId ? "Linear" : ""].filter(Boolean);
   return {
@@ -304,7 +311,7 @@ const rotuloDoQuadro = (q: QuadroDto, nome: string): string => (q.meta ? `Quadro
  * NOD-448: as colunas são as do quadro (`q.colunas`), com o cabeçalho que edita, o "+" e as tiras de Feito e Fechado
  * presas à direita (NOD-429). `edicao` é o pedaço aberto (menu, renomear, remover, coluna nova, a folha do celular).
  */
-export function quadroDaMeta(o: { q: QuadroDto; nome: string; /** Rodada 3: o nome de quem está logado (as iniciais do "Você"). */ voceNome?: string | null; /** Tela 18 do Paper: o nome do projeto do quadro, para "Produto / Quadro NOD". */ projeto?: string | null; agente: AgenteDoQuadro; filtro: Filtro; alternadas: ReadonlySet<string>; acesas: ReadonlySet<string>; edicao?: EdicaoDeColuna | null; agora?: number; editandoMeta?: boolean; pessoas?: PessoasNaTela; agentes?: readonly AgenteDaPassagem[]; /** NOD-419: a recusa da trava no card que a pessoa soltou. */ avisos?: ReadonlyMap<string, Aviso>; importando?: PainelImportacao | null;
+export function quadroDaMeta(o: { q: QuadroDto; nome: string; /** XUM-79: a espera do provedor de cada tarefa (id → espera). */ esperasDoProvedor?: ReadonlyMap<string, EsperaDoProvedor>; /** Rodada 3: o nome de quem está logado (as iniciais do "Você"). */ voceNome?: string | null; /** Tela 18 do Paper: o nome do projeto do quadro, para "Produto / Quadro NOD". */ projeto?: string | null; agente: AgenteDoQuadro; filtro: Filtro; alternadas: ReadonlySet<string>; acesas: ReadonlySet<string>; edicao?: EdicaoDeColuna | null; agora?: number; editandoMeta?: boolean; pessoas?: PessoasNaTela; agentes?: readonly AgenteDaPassagem[]; /** NOD-419: a recusa da trava no card que a pessoa soltou. */ avisos?: ReadonlyMap<string, Aviso>; importando?: PainelImportacao | null;
   /** NOD-460: a busca, o Exibir (com o menu aberto ou não), o "+N" aberto e o campo de nova tarefa aberto numa coluna. */
   busca?: string; exibir?: ExibirDaBarra; maisAberto?: boolean; nova?: { coluna: string; estreito?: boolean; erro?: boolean } | null; podeCriar?: boolean;
   /** Quadro minimalista (2026-11-10): o estado da barra (funil, Opções, quem trabalha, o modal de Nova tarefa). Sem isto, a barra da NOD-460. */
@@ -349,7 +356,8 @@ export function quadroDaMeta(o: { q: QuadroDto; nome: string; /** Rodada 3: o no
       : o.agentes && ed?.tipo === "prioridade" && ed.tarefa === t.id && !!ed.estreito === estreito ? { menu: menuDePrioridade(t), priAberta: true } : {};
     const av = o.avisos?.get(t.id);
     const marcado = termo ? { tituloHtml: confiar(marcar(t.titulo, termo)), codigoHtml: confiar(marcar(codigoDaTarefa(t), termo)) } : {};
-    const base = cardDaTarefa(t, o.agente, o.acesas.has(t.id), { eco: { colunas: cs, agora: o.agora ?? Date.now() }, ...(av ? { aviso: av } : {}), ...(o.agora ? { agora: o.agora } : {}), ...(prazoDe.has(t.status) ? { prazoMin: prazoDe.get(t.status)! } : {}), responder: estreito, esperaCurta: !estreito });
+    const doProvedor = o.esperasDoProvedor?.get(t.id);
+    const base = cardDaTarefa(t, o.agente, o.acesas.has(t.id), { ...(doProvedor ? { esperaDoProvedor: doProvedor } : {}), eco: { colunas: cs, agora: o.agora ?? Date.now() }, ...(av ? { aviso: av } : {}), ...(o.agora ? { agora: o.agora } : {}), ...(prazoDe.has(t.status) ? { prazoMin: prazoDe.get(t.status)! } : {}), responder: estreito, esperaCurta: !estreito });
     return { ...(ui ? ajustarCard(base, t, op, o.q, o.agora ?? Date.now()) : base), ...(o.agentes && op.agrupar === "status" ? { arrastavel: true } : {}), ...menu, ...marcado };
   });
   // NOD-460: com filtro ou busca, a coluna vazia não diz nada (a linha do vazio, sobre a grade, diz uma vez só).

@@ -45,15 +45,29 @@ export function esperaDoProvedor(p: {
   };
 }
 
-/** O relógio no avatar do bot: o provedor fixo dele e quando volta. */
-export type RelogioDoBot = { ia: IdHarness; nome: string; voltaEm: number };
+/**
+ * XUM-79, caso 5 do desenho do Gil: todas as IAs conectadas no limite (a pílula do topo diz). A linha da task diz só
+ * "volta às 19:21", sem saídas (não há outra IA para seguir): a fixa volta com a IA dela; o Automático, com a primeira
+ * conectada que renovar. null = nada segura a IA do turno.
+ */
+export function voltaDaCota(p: { pendente: { harness: string; modelo: string } | null | undefined; bot: { harness: string; modelo: string } | null; cota: readonly CotaDaIa[]; conectadas: readonly string[] }): number | null {
+  const turno = p.pendente ?? p.bot;
+  const ia = turno ? harnessFixado(turno.harness, turno.modelo) : null;
+  const voltas = p.cota.filter((c) => (ia ? c.ia === ia : p.conectadas.length === 0 || p.conectadas.includes(c.ia))).map((c) => c.voltaEm);
+  return voltas.length > 0 ? Math.min(...voltas) : null;
+}
+
+/** O relógio no avatar do bot: o provedor fixo dele, quando volta e o outro provedor livre ("Seguir com <IA> desta vez"). */
+export type RelogioDoBot = { ia: IdHarness; nome: string; voltaEm: number; seguirCom: { ia: IdHarness; nome: string } | null };
 
 /**
  * O relógio só no bot em "Uma IA só" cujo provedor está todo no LIMITE (a reserva de 1% ainda deixa a conversa seguir, e
  * o relógio diria que o bot parou). O bot no Automático nunca: ou segue noutra IA livre, ou a pílula do topo cobre todos.
  */
-export function relogioDoBot(bot: { harness?: string | null; modelo: string }, cota: readonly CotaDaIa[]): RelogioDoBot | null {
+export function relogioDoBot(bot: { harness?: string | null; modelo: string }, cota: readonly CotaDaIa[], conectadas: readonly string[] = []): RelogioDoBot | null {
   const ia = harnessFixado(bot.harness ?? "auto", bot.modelo);
   const segura = ia ? cota.find((c) => c.ia === ia && c.situacao === "limite") : undefined;
-  return ia && segura ? { ia, nome: nomeDaIa(ia), voltaEm: segura.voltaEm } : null;
+  if (!ia || !segura) return null;
+  const outra = outroProvedorLivre(cota, ia, conectadas);
+  return { ia, nome: nomeDaIa(ia), voltaEm: segura.voltaEm, seguirCom: outra ? { ia: outra, nome: nomeDaIa(outra) } : null };
 }

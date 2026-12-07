@@ -245,13 +245,16 @@ describeIntegracao("XUM-79: o aviso da cota sai de quem de fato espera", () => {
       const daAdaNaTela = data.trabalhos.find((t) => t.id === daAda.id);
       expect(daAdaNaTela?.esperaDaCota).toBeUndefined();
       expect(daAdaNaTela?.esperaDoProvedor).toBeUndefined();
-      expect(data.relogios).toEqual([{ agenteId: m.agenteId, ia: "codex-cli", nome: "ChatGPT", voltaEm: medido + 2 * HORA }]);
+      expect(data.relogios).toEqual([{ agenteId: m.agenteId, ia: "codex-cli", nome: "ChatGPT", voltaEm: medido + 2 * HORA, seguirCom: { ia: "claude-cli", nome: "Claude" } }]);
 
-      // Os dois no limite: a pílula volta (acabou para todos) e a task já não tem para onde seguir.
+      // Os dois no limite (caso 5 do desenho): a pílula volta, os avatares ficam sem relógio e a linha diz só a volta.
       await m.repos.usoDoPlano.gravar(usoDe("claude-cli", 1, medido + 1), null);
       const todos = (await listarTrabalhos(m.deps, {})).data;
       expect(todos.cota?.situacao).toBe("limite");
-      expect(todos.trabalhos.find((t) => t.id === fixa.id)?.esperaDoProvedor?.seguirCom).toBeNull();
+      expect(todos.relogios).toEqual([]);
+      const naPilula = todos.trabalhos.find((t) => t.id === fixa.id);
+      expect(naPilula?.esperaDoProvedor).toBeUndefined();
+      expect(naPilula?.voltaDaCota).toBe(medido + 2 * HORA);
     });
   });
 

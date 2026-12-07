@@ -26,7 +26,13 @@ export type CotaDto = { situacao: Exclude<SituacaoDaCota, "livre">; ias: IdHarne
  * Em cada `TrabalhoDto` (definido em 2026-10-12, ADR-099 §7): a cota da IA do bot segura esta task agora (o fundo novo na
  * reserva de 1%, ou todo o fundo com a IA no limite). A linha diz "esperando a cota da IA". Ausente: não espera pela cota.
  */
-export type CotaNoTrabalho = { esperaDaCota?: boolean; esperaDaConta?: EsperaDaConta | null; esperaDoProvedor?: EsperaDoProvedor | null };
+export type CotaNoTrabalho = {
+  esperaDaCota?: boolean;
+  esperaDaConta?: EsperaDaConta | null;
+  esperaDoProvedor?: EsperaDoProvedor | null;
+  /** XUM-79 (caso 5): todas as IAs no limite — a linha diz só "volta às 19:21", sem saídas. Ausente: não é esse caso. */
+  voltaDaCota?: EpochMs | null;
+};
 
 /**
  * XUM-79 (07/12, pedido do Marlon, opção 2): a task espera porque TODAS as contas do provedor fixo dela estão no limite. A
@@ -55,10 +61,11 @@ export type CotaNosTrabalhos = { cota?: CotaDto | null; pedidosNaFila?: PedidoNa
 
 /**
  * XUM-79 (07/12, pedido do Marlon, opção 3): o bot em "Uma IA só" cujo provedor está todo no limite — o relógio no avatar
- * (barra lateral e topo da conversa): "Usa só ChatGPT · no limite até 19:21" e o atalho "Pôr no Automático". Ausente =
- * servidor anterior; o bot fora da lista não tem relógio (Automático, ou o provedor dele tem conta livre).
+ * (barra lateral e topo da conversa): "Dante usa só ChatGPT / No limite até 19:21", "Pôr no Automático" e, com outro provedor
+ * livre, "Seguir com <IA> desta vez". Ausente = servidor anterior; o bot fora da lista não tem relógio (Automático, o
+ * provedor dele tem conta livre, ou todas as IAs no limite: a pílula do topo diz).
  */
-export type RelogioNoBot = { agenteId: string; ia: IdHarness; nome: string; voltaEm: EpochMs };
+export type RelogioNoBot = { agenteId: string; ia: IdHarness; nome: string; voltaEm: EpochMs; seguirCom: { ia: IdHarness; nome: string } | null };
 
 /**
  * definido em 2026-10-16 (NOD-302, continuação da NOD-253): o pedido de colega SEM task (a triagem `delegacao`/`peer`) que a

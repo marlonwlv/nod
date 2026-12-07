@@ -1,3 +1,4 @@
+import { relogioNaPilula } from "./relogio-do-bot.ts";
 import { htmlAvisoDoWorkspace, situacaoDoConvite } from "./aviso-workspace.ts";
 import { cartaoSemIaPronta, desvioNaConversa, encolhidoDoDesvio, faseDoCartao } from "./desvio.ts";
 import { textoAberto } from "../lib/textos-abertos.ts";
@@ -2240,7 +2241,11 @@ export function renderCabecalhoConversa(estado: Estado, agenteId: string, o: { c
   // da tela do navegador, os dois quadrados confundiam; no topo com a pílula, o painel do bot abre sempre pela pílula. O
   // botão fica só no modo abas (sem pílula), no fim da fileira (main.ts). `painel: true` ainda o pede.
   const painel = o.painel === true ? botaoDoPainel(nome) : "";
-  const capsula = o.comQuadro && (paginas.length > 1 || o.pedirApp) ? `<div class="qd-pil pg-pil">${pilula}${docaDePaginas({ nome, paginas, ordem: o.ordem, pedirApp: o.pedirApp })}</div>` : pilula;
+  // XUM-79 (desenho do Gil, 4): o bot fixo cujo provedor está no limite leva o selo "◷ ChatGPT até 19:21" na pílula,
+  // depois de um separador (irmão do botão da pílula); o clique abre o popover do relógio.
+  const relogio = a ? relogioNaPilula(estado, a) : "";
+  const comRelogio = relogio ? `<div class="pilula-com-relogio">${pilula}<span class="pcr-sep" aria-hidden="true"></span>${relogio}</div>` : pilula;
+  const capsula = o.comQuadro && (paginas.length > 1 || o.pedirApp) ? `<div class="qd-pil pg-pil">${comRelogio}${docaDePaginas({ nome, paginas, ordem: o.ordem, pedirApp: o.pedirApp })}</div>` : comRelogio;
   // O cabeçalho é uma coluna (a presença embaixo): a pílula e o botão de abas vão juntos numa linha.
   const topo = o.depoisDaPilula ? `<div class="pilula-e-abas">${capsula}${o.depoisDaPilula}</div>` : capsula;
   return `${topo}${sub}${painel}`;

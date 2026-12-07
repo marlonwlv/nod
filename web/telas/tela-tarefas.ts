@@ -8,7 +8,8 @@ import { avatarDoBot } from "../lib/mascote.ts";
 import { haQuanto } from "../lib/relogio.ts";
 import { switchLinha } from "../lib/linha-config.ts";
 import { esc, hora, horaSemZero, iconeAgente } from "../lib/render.ts";
-import { aberto, agrupar, inicioDe, trabalhosDaTela, dicaSemContato, emEspera, filtrar, meiaNoiteDe, naFilaDaCota, pilulaDaCota, situacaoDe, tempoDe, textoNaFilaDaCota, tituloCurto, type GruposTrabalhos } from "../lib/trabalhos.ts";
+import { aberto, agrupar, inicioDe, trabalhosDaTela, dicaSemContato, emEspera, esperaDoProvedorDe, filtrar, ICONE_RELOGIO, meiaNoiteDe, naFilaDaCota, pilulaDaCota, situacaoDe, tempoDe, textoNaFilaDaCota, tituloCurto, voltaDaCotaDe, type GruposTrabalhos } from "../lib/trabalhos.ts";
+import { acoesDaEsperaDoProvedor } from "./relogio-do-bot.ts";
 import { iconeDaAba } from "./abas-de-tarefa.ts";
 import { botAceitaTarefa } from "./nova-tarefa.ts";
 import { ANEL_FILA, ANEL_RODANDO, PONTO_PRECISA } from "./icones-da-tarefa.ts";
@@ -396,9 +397,14 @@ function linhaDaTarefa(estado: Estado, t: TrabalhoDto, todos: readonly TrabalhoD
   const { passo, dica } = passoDaTarefa(t, todos, estado);
   const curto = tituloCurto(t.titulo);
   const origem = origemNaTela(t);
-  return `<button type="button" class="tf-tarefa" data-act="abrir-trabalho" data-id="${esc(t.id)}" data-grupo="${grupo}"><span class="tf-ic">${iconeDaTarefa(t)}</span>`
-    + `<span class="tf-meio"><span class="tf-t-titulo"${curto === t.titulo ? "" : ` title="${esc(t.titulo)}"`}>${esc(curto)}</span><span class="tf-t-passo"${dica ? ` title="${esc(dica)}"` : passo ? ` title="${esc(passo)}"` : ""}>${esc(passo)}</span></span>`
+  // XUM-79 (desenho do Gil, 1 e 5): a espera da cota leva o relógio na frente do passo e, com saída, as duas ações de
+  // texto embaixo (irmãs do botão da linha, que não aninha botão).
+  const daCota = aberto(t) && (esperaDoProvedorDe(t, estado.agora) !== null || voltaDaCotaDe(t, estado.agora) !== null);
+  const acoes = aberto(t) ? acoesDaEsperaDoProvedor(t, estado, bot?.nome ?? "o bot") : "";
+  const linha = `<button type="button" class="tf-tarefa" data-act="abrir-trabalho" data-id="${esc(t.id)}" data-grupo="${grupo}"><span class="tf-ic">${iconeDaTarefa(t)}</span>`
+    + `<span class="tf-meio"><span class="tf-t-titulo"${curto === t.titulo ? "" : ` title="${esc(t.titulo)}"`}>${esc(curto)}</span><span class="tf-t-passo${daCota ? " tf-passo-cota" : ""}"${dica ? ` title="${esc(dica)}"` : passo ? ` title="${esc(passo)}"` : ""}>${daCota ? ICONE_RELOGIO : ""}${esc(passo)}</span></span>`
     + `<span class="tf-quem">${bot ? iconeAgente(bot, "sm") : ""}<span>${esc(bot?.nome ?? "bot")}</span></span><span class="tf-origem">${origem ? `<span class="tf-origem-chip">${esc(origem)}</span>` : ""}</span><span class="tf-tempo">${esc(tempoDaTarefa(t, estado.agora))}</span></button>`;
+  return acoes ? `<div class="tf-tarefa-com-acoes">${linha}${acoes}</div>` : linha;
 }
 
 /** Por estado (Paper 5b): Precisa de você, Trabalhando, Esperando e Na fila (Abertas), Feitas hoje (Feitas), ou todos. */
