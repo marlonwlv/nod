@@ -133,12 +133,6 @@ const ISENCOES_DE_ACOES_NOVAS: Readonly<Record<string, string>> = {
   // ADA-232 (PR #698): acordar exige um trabalho já parado em me_chame_as (hora ou CI); o fuzz semeia a tarefa, mas não
   // esse estado do executor. Semear os trabalhos do quadro no fuzz é da NOD-409 (ADA-55).
   "quadro.acordar_trabalho": "NOD-409",
-  // PR #510 (ADR-203, tarefa aberta igual ao Paper): resolver a conversa da tarefa e parar/retomar o despertador só levam ids
-  // de uma tarefa com conversa e de um despertador, que o fuzz não semeia; nas sementes 4210608694 e 3649132217 (PR #509,
-  // XUM-79) nenhum servidor passou da busca. Semear as entidades do quadro é da NOD-409 (ADA-55).
-  "quadro.resolver_conversa": "NOD-409",
-  "quadro.retomar_despertador": "NOD-409",
-  "quadro.parar_despertador": "NOD-409",
   // ADR-196 (PR #372): remover uma conta a mais só leva o id, sem corpo para barrar antes da busca, e só acha a conta com
   // sessão do Composio da própria pessoa; o fuzz não semeia sessão do Composio (e corta a rede, onde o DELETE da conta iria).
   // O caminho é coberto por tests/integration/marketplace-contas.test.ts. Semear as entidades no fuzz é da NOD-409 (ADA-55).
