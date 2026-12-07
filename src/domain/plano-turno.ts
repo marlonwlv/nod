@@ -578,6 +578,7 @@ export function montarPlano(entrada: EntradaPlano): Omit<PlanoTurno, "tokenDeTur
     profundidade: entrada.profundidade,
     catalogo: { ferramentas, servidores: servidoresUsados, ...(sobDemanda.length ? { sobDemanda } : {}) },
     nativas,
+    ...(entrada.trabalho?.forma ? { formaTrabalho: entrada.trabalho.forma } : {}),
     ...(pasta ? { pastaDoBot: pasta } : {}),
     ...prompt,
     ...(clone && "caminho" in clone ? { cloneDaMaquina: clone } : {}),

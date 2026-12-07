@@ -33,6 +33,7 @@ export type EsforcoCodex = "none" | "minimal" | "low" | "medium" | "high" | "xhi
 export const ESFORCO_LIGACAO_CODEX: EsforcoCodex = "low";
 
 export type TokensAppServer = { entrada: number; saida: number; cacheLeitura: number };
+export type FaseMensagemAppServer = "commentary" | "partial_answer" | "final_answer";
 
 export type EventoAppServer =
   /** Resposta a um pedido nosso. */
@@ -50,7 +51,7 @@ export type EventoAppServer =
    * (NATIVAS_DO_TERMINAL_CODEX), e `entrada` leva o que identifica o passo (o comando, o caminho, a busca) para a trilha
    * da conversa — nunca a saída.
    */
-  | { tipo: "item"; fase: "inicio" | "fim"; turnId: string | null; itemId: string | null; tipoItem: string; ferramenta: string | null; falhou: boolean; texto: string | null; entrada?: Record<string, unknown> | null }
+  | { tipo: "item"; fase: "inicio" | "fim"; faseMensagem: FaseMensagemAppServer | null; turnId: string | null; itemId: string | null; tipoItem: string; ferramenta: string | null; falhou: boolean; texto: string | null; entrada?: Record<string, unknown> | null }
   | { tipo: "turno_concluido"; turnId: string | null; status: "completed" | "interrupted" | "failed"; erro: string | null }
   /** Pedido do servidor que EXIGE resposta (sem ela o turno trava). O laço sempre nega. */
   | { tipo: "pedido_servidor"; id: IdRpc; metodo: string }
@@ -368,9 +369,11 @@ function interpretarNotificacao(metodo: string, params: Obj): EventoAppServer {
       const item = ehObj(params.item) ? params.item : {};
       const tipoItem = texto(item.type) ?? "desconhecido";
       const fim = metodo === "item/completed";
+      const faseMensagem = item.phase === "commentary" || item.phase === "partial_answer" || item.phase === "final_answer" ? item.phase : null;
       return {
         tipo: "item",
         fase: fim ? "fim" : "inicio",
+        faseMensagem,
         turnId: texto(params.turnId),
         itemId: texto(item.id),
         tipoItem,
