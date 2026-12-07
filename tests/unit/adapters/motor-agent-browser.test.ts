@@ -170,6 +170,37 @@ describe("argv e ambiente", () => {
   });
 });
 
+describe("upload seguro da pasta do bot (NOD-524)", () => {
+  it("aceita arquivo regular do próprio bot e envia uma cópia interna", async () => {
+    const raizBots = join(dados, "bots");
+    const arquivo = join(raizBots, "Linkedinho", "video-matchmaker", "final", "matchmaker-leapy.mp4");
+    await mkdir(dirname(arquivo), { recursive: true });
+    await writeFile(arquivo, "video");
+    const m = criarMotorAgentBrowser({ dados, raizBots, segredo: SEGREDO, binario: "/bin/agent-browser-falso", executor, dirSocket: null });
+    await m.enviarArquivo({ agenteId: A, pastaDoBot: "Linkedinho/video-matchmaker" }, "input[type=file]", [arquivo]);
+    const upload = recebidos.find((r) => r.args[0] === "upload")!;
+    expect(upload.args[1]).toBe("input[type=file]");
+    expect(upload.args[2]).toContain(join(dados, pastaDoBot(A), "arquivos", "envio-"));
+    expect(existsSync(String(upload.args[2]))).toBe(false);
+  });
+
+  it.each([
+    ["fora", (raiz: string, fora: string) => fora],
+    ["traversal", (raiz: string) => `${join(raiz, "Linkedinho")}/../fora.mp4`],
+    ["symlink", (raiz: string) => join(raiz, "Linkedinho", "atalho.mp4")],
+  ])("recusa %s e informa a raiz permitida", async (_caso, caminho) => {
+    const raizBots = join(dados, "bots");
+    const raiz = join(raizBots, "Linkedinho");
+    const fora = join(dados, "fora.mp4");
+    await mkdir(raiz, { recursive: true });
+    await writeFile(fora, "video");
+    if (_caso === "symlink") await symlink(fora, join(raiz, "atalho.mp4"));
+    const m = criarMotorAgentBrowser({ dados, raizBots, segredo: SEGREDO, binario: "/bin/agent-browser-falso", executor, dirSocket: null });
+    await expect(m.enviarArquivo({ agenteId: A, pastaDoBot: "Linkedinho/video-matchmaker" }, "input", [caminho(raizBots, fora)]))
+      .rejects.toMatchObject({ motivo: "recusado", detalhe: expect.stringContaining(raiz) });
+  });
+});
+
 describe("o disco do perfil (cenários 22/11, ponto 09)", () => {
   it("limpar tira os caches e mantém cookies, logins e dados dos sites; apagar tira a pasta do bot", async () => {
     const m = motor();

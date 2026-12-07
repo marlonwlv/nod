@@ -233,6 +233,8 @@ async function rodarUmaVez(c: ContextoChatCodex, comTerminal: boolean): Promise<
     // NOD-293 (C20): a última volta fechada foi recusada pelo app-server (vira a causa `turno_recusado`).
     let turnoRecusado = false;
     const ferramentasAbertas = new Map<string, string>();
+    const fasesDasMensagens = new Map<string, import("../../../domain/codex-app-server.ts").FaseMensagemAppServer | null>();
+    const ehFrente = plano.formaTrabalho === "frente";
     // ADR-103: a pasta do turno já tinha `[projects]` na config da pessoa antes? Se não, o nod tira a entrada no fim.
     let pastaReal: string | null = null;
     let projetoExistia = true;
@@ -291,12 +293,17 @@ async function rodarUmaVez(c: ContextoChatCodex, comTerminal: boolean): Promise<
     function tratar(ev: EventoAppServer): void {
       switch (ev.tipo) {
         case "delta":
-          if (ev.texto !== "") emitir({ tipo: "delta", texto: ev.texto });
+          if (ev.texto !== "" && (!ehFrente || (ev.itemId !== null && fasesDasMensagens.get(ev.itemId) !== null && fasesDasMensagens.has(ev.itemId)))) emitir({ tipo: "delta", texto: ev.texto });
           return;
         case "item":
+          if (ev.tipoItem === "agentMessage" && ev.itemId) {
+            if (ev.fase === "inicio") fasesDasMensagens.set(ev.itemId, ev.faseMensagem);
+            else if (!fasesDasMensagens.has(ev.itemId)) fasesDasMensagens.set(ev.itemId, ev.faseMensagem);
+          }
           // definido em 2026-11-12 (estado vivo): a mensagem do agente compõe do início ao fim do item; o raciocínio pensa.
           if (ev.tipoItem === "agentMessage" || ev.tipoItem === "reasoning") emitir({ tipo: "fase", fase: ev.fase === "fim" ? "fim_bloco" : ev.tipoItem === "reasoning" ? "pensando" : "compondo" });
-          if (ev.fase === "fim" && ev.texto !== null && ev.texto.trim() !== "") emitir({ tipo: "texto_bloco", texto: ev.texto });
+          if (ev.fase === "fim" && ev.texto !== null && ev.texto.trim() !== "" && (!ehFrente || ev.faseMensagem !== null)) emitir({ tipo: "texto_bloco", texto: ev.texto });
+          if (ev.fase === "fim" && ev.itemId) fasesDasMensagens.delete(ev.itemId);
           if (!ev.ferramenta || !ev.itemId) return;
           if (ev.fase === "inicio") {
             ferramentasAbertas.set(ev.itemId, ev.ferramenta);

@@ -33,7 +33,7 @@ export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maq
   const naFila = criarFilaPorAba();
   async function chamar(op: OperacaoMotorNavegador, s: SessaoNavegador, args: readonly unknown[]): Promise<unknown> {
     return naFila(s.agenteId, async () => {
-      const r = await o.canal.enviar(o.escopo, o.maquinaId, { tipo: "motor", agenteId: s.agenteId, operacao: op, args }, prazoDaOperacao(op));
+      const r = await o.canal.enviar(o.escopo, o.maquinaId, { tipo: "motor", agenteId: s.agenteId, ...(s.pastaDoBot ? { pastaDoBot: s.pastaDoBot } : {}), operacao: op, args }, prazoDaOperacao(op));
       if (!r.ok) throw new FalhaNavegador(r.motivo, r.detalhe);
       return lerValor(op, r.valor);
     });

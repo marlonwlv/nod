@@ -28,7 +28,7 @@ export const OPERACOES_MOTOR_NAVEGADOR = [
 export type OperacaoMotorNavegador = (typeof OPERACOES_MOTOR_NAVEGADOR)[number];
 
 /** O que vale para todo comando: o id (a resposta volta com ele), o bot (a sessão do agent-browser) e até quando vale. */
-type BaseComando = { id: string; agenteId: string; prazoEm: number };
+type BaseComando = { id: string; agenteId: string; prazoEm: number; pastaDoBot?: string };
 
 /**
  * Um cookie como o agent-browser o aceita (`cookies_set`, medido em 2026-11-20): `expires` em segundos Unix (-1 = de
