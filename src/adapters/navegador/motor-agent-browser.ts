@@ -10,6 +10,7 @@ import type { LugarNavegador } from "../../contracts/navegador-do-bot.ts";
 import type { CookieNavegador, MotivoFalhaNavegador } from "../../contracts/navegador-maquina.ts";
 import { relayPadrao } from "./stream-local.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
+import { buscarContido, criarContencaoRede, type ContencaoRede } from "./contencao-rede.ts";
 import { enderecoPermitido } from "./endereco.ts";
 import { criarFilaPorAba } from "./fila-por-aba.ts";
 
@@ -202,10 +203,15 @@ export type OpcoesMotorAgentBrowser = {
   dirSocket?: string | null;
   /** O `POST /api/command` do daemon (padrão: o relay local de stream-local.ts); o teste troca por um falso. */
   relay?: (porta: number, comando: Readonly<Record<string, unknown>>) => Promise<boolean>;
-  /** O fetch do download direto (padrão: o global); o teste troca por um falso. */
+  /** O fetch do download direto (padrão: `buscarContido`, que confere o IP resolvido); o teste troca por um falso. */
   buscar?: typeof fetch;
   /** Relógio para aplicar o prazo absoluto recebido da fila remota. */
   agora?: () => number;
+  /**
+   * A contenção de rede do Chrome do bot (XUM-56; padrão: `criarContencaoRede` na primeira vez que um Chrome sobe).
+   * Sem ela de pé o motor não sobe o Chrome (falha fechada).
+   */
+  rede?: () => Promise<Pick<ContencaoRede, "argsChrome">>;
 };
 
 /** Onde `camposDeLogin` marcou cada campo (o atributo é do nod; o site pode vê-lo, e só diz "este é o campo"). */
@@ -652,6 +658,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   const ocioso = o.ociosoMs ?? OCIOSO_PADRAO_MS;
   const relay = o.relay ?? relayPadrao;
   const agora = o.agora ?? Date.now;
+  const buscarPadrao = buscarContido();
   const pasta = (s: SessaoNavegador) => join(o.dados, pastaDoBot(s.agenteId));
   const pedidoDirSocket = o.dirSocket === undefined ? dirSocketPadrao() : o.dirSocket;
   // O agent-browser escolhe a aba ativa no daemon da sessão, não no processo curto do CLI. Por isso a unidade mínima
@@ -681,6 +688,23 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   const socketPronto = (): Promise<string | null> => (pedidoDirSocket ? prepararDirSocket(pedidoDirSocket) : Promise.resolve(null));
 
   /**
+   * definido em 2026-12-07 (XUM-56): uma contenção por motor, criada na primeira vez que um Chrome sobe. A porta fica
+   * no `dados` para o Chrome que sobreviveu ao reinício do processo seguir achando o proxy; se ela mudar, o
+   * agent-browser vê o `--args` diferente e reabre o Chrome (session-management, 0.43.0). Falhou: tenta de novo no
+   * próximo comando, e este não sobe Chrome nenhum.
+   */
+  let rede: Promise<Pick<ContencaoRede, "argsChrome">> | null = null;
+  async function argsDaRede(): Promise<readonly string[]> {
+    rede ??= (o.rede ?? (async () => { await mkdir(o.dados, { recursive: true }); return criarContencaoRede({ arquivoPorta: join(o.dados, "rede-porta") }); }))();
+    try {
+      return (await rede).argsChrome;
+    } catch {
+      rede = null;
+      throw new FalhaNavegador("indisponivel", "a contenção de rede do navegador não subiu");
+    }
+  }
+
+  /**
    * A identificação com janela, perguntada ao próprio Chrome uma vez por processo (revisto em 2026-11-22: ler a versão do
    * binário só valia com o caminho configurado, e no teste do dono o agent-browser escolhia o Chrome sozinho — o IMDb
    * seguiu no 403). Numa sessão à parte: abre, lê `navigator.userAgent`, fecha; os bots sobem depois já com ela. Falhou,
@@ -693,22 +717,25 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       const sessaoId = { agenteId: SESSAO_IDENTIDADE };
       await mkdir(pasta(sessaoId), { recursive: true });
       const socket = await socketPronto();
+      const contido = await argsDaRede().catch(() => null);
+      // Sem a contenção, não guarda o "sem identificação" para sempre: o próximo comando pergunta de novo.
+      if (!contido) { identificacao = null; return null; }
       const args = (a: readonly string[]) => [...a, "--session", nomeDaSessao(SESSAO_IDENTIDADE), "--json", "--no-webmcp"];
       try {
-        const r = await executor({ bin, args: args(["eval", "navigator.userAgent"]), env: ambiente(sessaoId, null, socket), prazoMs: PRAZO_COMANDO_MS, limiteSaida: LIMITE_SAIDA });
+        const r = await executor({ bin, args: args(["eval", "navigator.userAgent"]), env: ambiente(sessaoId, null, socket, contido), prazoMs: PRAZO_COMANDO_MS, limiteSaida: LIMITE_SAIDA });
         const ua = lerResposta(r.saida, r.codigo).result;
         return typeof ua === "string" ? identificacaoComJanela(ua) : null;
       } catch {
         return null;
       } finally {
-        await executor({ bin, args: args(["close"]), env: ambiente(sessaoId, null, socket), prazoMs: PRAZO_COMANDO_MS, limiteSaida: LIMITE_SAIDA }).catch(() => undefined);
+        await executor({ bin, args: args(["close"]), env: ambiente(sessaoId, null, socket, contido), prazoMs: PRAZO_COMANDO_MS, limiteSaida: LIMITE_SAIDA }).catch(() => undefined);
       }
     })();
     return identificacao;
   }
 
   /** Env limpo: só o que o CLI e o daemon precisam; nenhuma variável do servidor (chaves, banco) passa. */
-  function ambiente(s: SessaoNavegador, agente: string | null, socket: string | null): Record<string, string> {
+  function ambiente(s: SessaoNavegador, agente: string | null, socket: string | null, contido: readonly string[]): Record<string, string> {
     const base = pasta(s);
     return {
       ...ambienteDoSistema(),
@@ -731,7 +758,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       AGENT_BROWSER_STREAM_MAX_WIDTH: "1440",
       AGENT_BROWSER_STREAM_MAX_HEIGHT: "2400",
       ...(o.chrome ? { AGENT_BROWSER_EXECUTABLE_PATH: o.chrome } : {}),
-      AGENT_BROWSER_ARGS: ARGS_CHROME_DO_BOT.join(","),
+      AGENT_BROWSER_ARGS: [...ARGS_CHROME_DO_BOT, ...contido].join(","),
       ...(agente ? { AGENT_BROWSER_USER_AGENT: agente } : {}),
     };
   }
@@ -739,7 +766,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   async function rodarDireto(s: SessaoNavegador, args: readonly string[], prazoMs: number, efeito: boolean): Promise<Record<string, unknown>> {
     if (!bin) throw new FalhaNavegador("indisponivel", "o agent-browser não está instalado nesta máquina");
     await mkdir(join(pasta(s), "arquivos"), { recursive: true });
-    const r = await executor({ bin, args: [...args, "--session", nomeDaSessao(s.agenteId), "--json", "--no-webmcp"], env: ambiente(s, await identificacaoDoChrome(), await socketPronto()), prazoMs, limiteSaida: LIMITE_SAIDA });
+    const r = await executor({ bin, args: [...args, "--session", nomeDaSessao(s.agenteId), "--json", "--no-webmcp"], env: ambiente(s, await identificacaoDoChrome(), await socketPronto(), await argsDaRede()), prazoMs, limiteSaida: LIMITE_SAIDA });
     if (r.estourou) throw efeito ? new FalhaNavegador("efeito_desconhecido", "o prazo terminou depois de a ação começar; confira a página e não repita a ação") : new FalhaNavegador("tempo_esgotado", "o navegador não respondeu a tempo");
     let d: Record<string, unknown>;
     try { d = lerResposta(r.saida, r.codigo); } catch (e) {
@@ -813,7 +840,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   }
   /** O download direto: cookies do perfil do bot que valem para o endereço, redirecionamento conferido salto a salto. */
   async function baixarDireto(s: SessaoNavegador, inicio: string, caminho: string): Promise<number> {
-    const buscar = o.buscar ?? fetch;
+    const buscar = o.buscar ?? buscarPadrao;
     const lidos = (await rodar(s, ["cookies"]).catch(() => ({} as Record<string, unknown>))).cookies;
     const cookies = (Array.isArray(lidos) ? lidos : []).map(obj);
     const agente = await identificacaoDoChrome();

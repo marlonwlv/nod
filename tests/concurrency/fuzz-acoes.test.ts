@@ -133,18 +133,17 @@ const ISENCOES_DE_ACOES_NOVAS: Readonly<Record<string, string>> = {
   // ADA-232 (PR #698): acordar exige um trabalho já parado em me_chame_as (hora ou CI); o fuzz semeia a tarefa, mas não
   // esse estado do executor. Semear os trabalhos do quadro no fuzz é da NOD-409 (ADA-55).
   "quadro.acordar_trabalho": "NOD-409",
-  // PR #510 (semente 1595597289, head 5f1ae1e9 do PR #503): parar um despertador só leva ids (tarefa e despertador), sem
-  // corpo para barrar antes da busca, e o fuzz não semeia despertadores; nenhum servidor passa de 404. Semear os
-  // despertadores do quadro no fuzz é da NOD-409 (ADA-55), como os comentários e labels acima.
-  "quadro.parar_despertador": "NOD-409",
-  // Os irmãos do mesmo #510, só com ids que o fuzz não semeia: retomar leva o id do despertador e resolver a conversa leva o
-  // id do comentário (como quadro.apagar_comentario). A semente 3018729851 (head faea4c2c do PR #503) caiu no resolver.
-  "quadro.retomar_despertador": "NOD-409",
-  "quadro.resolver_conversa": "NOD-409",
   // ADR-196 (PR #372): remover uma conta a mais só leva o id, sem corpo para barrar antes da busca, e só acha a conta com
   // sessão do Composio da própria pessoa; o fuzz não semeia sessão do Composio (e corta a rede, onde o DELETE da conta iria).
   // O caminho é coberto por tests/integration/marketplace-contas.test.ts. Semear as entidades no fuzz é da NOD-409 (ADA-55).
   "apps.remover_conta": "NOD-409",
+  // PR #510 (ADR-203), medido em 2026-12-07 na CI do PR #512 (sementes 892119312 e 2466707190): resolver a conversa só leva
+  // os ids da tarefa e do comentário que abriu a thread, e parar/retomar o despertador só os da tarefa e do despertador; o
+  // fuzz não semeia comentário nem despertador, e só a semente que sorteia um id existente passa da busca. Semear as
+  // entidades do quadro é da NOD-409 (ADA-55), como as acima.
+  "quadro.resolver_conversa": "NOD-409",
+  "quadro.parar_despertador": "NOD-409",
+  "quadro.retomar_despertador": "NOD-409",
 };
 /** As ações do quadro que a NOD-420 mudou (o prazo_min): no PR levam as N entradas; as outras do quadro, metade. */
 const ACOES_DO_QUADRO_COM_N = new Set(["quadro.criar_coluna", "quadro.renomear_coluna"]);

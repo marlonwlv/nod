@@ -80,7 +80,11 @@ describe("argv e ambiente", () => {
     await m.abrir(s, "https://example.org");
     expect(identidades.map((a) => a[0])).toEqual(["eval", "close"]);
     const comJanela = UA_SEM_JANELA.replace("HeadlessChrome/", "Chrome/");
-    for (const r of recebidos) expect(r.env).toMatchObject({ AGENT_BROWSER_ARGS: ARGS_CHROME_DO_BOT.join(","), AGENT_BROWSER_USER_AGENT: comJanela });
+    for (const r of recebidos) {
+      expect(r.env).toMatchObject({ AGENT_BROWSER_USER_AGENT: comJanela });
+      expect(r.env.AGENT_BROWSER_ARGS!.startsWith(`${ARGS_CHROME_DO_BOT.join(",")},--proxy-server=http://127.0.0.1:`)).toBe(true);
+      expect(r.env.AGENT_BROWSER_ARGS).toContain(",--proxy-bypass-list=<-loopback>,");
+    }
     expect(identificacaoComJanela(UA_SEM_JANELA)).toBe(comJanela);
     // Já com janela (ou não é Chrome): nada a trocar.
     expect(identificacaoComJanela(comJanela)).toBeNull();
@@ -92,7 +96,7 @@ describe("argv e ambiente", () => {
     const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/agent-browser-falso", executor: falha });
     await m.abrir(s, "https://example.com");
     expect(recebidos.at(-1)!.env).not.toHaveProperty("AGENT_BROWSER_USER_AGENT");
-    expect(recebidos.at(-1)!.env.AGENT_BROWSER_ARGS).toBe(ARGS_CHROME_DO_BOT.join(","));
+    expect(recebidos.at(-1)!.env.AGENT_BROWSER_ARGS!.startsWith(`${ARGS_CHROME_DO_BOT.join(",")},--proxy-server=http://127.0.0.1:`)).toBe(true);
     expect(ARGS_CHROME_DO_BOT[0]).toBe("--disable-blink-features=AutomationControlled");
   });
 
@@ -840,5 +844,32 @@ describe("NOD-507: abrir com nova_aba seleciona de novo a aba ativa (como o abaN
     respostas.push(() => ({ codigo: 0, saida: ok({ url: "https://example.com/", title: "Example" }) }));
     await motor().abrir(s, "https://example.com/");
     expect(recebidos.map((r) => r.args[0])).toEqual(["open"]);
+  });
+});
+
+// XUM-56: o Chrome do bot só sobe preso à contenção de rede; sem ela de pé, não sobe (falha fechada).
+describe("contenção de rede do Chrome do bot", () => {
+  it("todo comando leva os argumentos da contenção, a mesma para todos os bots, criada uma vez", async () => {
+    let criadas = 0;
+    const exec: ExecutorProcesso = async (p) => { recebidosRede.push(p.env.AGENT_BROWSER_ARGS ?? ""); return { codigo: 0, saida: JSON.stringify({ success: true, data: { url: "https://example.com/", title: "x" }, error: null }), erro: "", estourou: false }; };
+    const recebidosRede: string[] = [];
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", executor: exec, dirSocket: null, rede: async () => { criadas++; return { argsChrome: ["--proxy-server=http://127.0.0.1:4999", "--proxy-bypass-list=<-loopback>"] }; } });
+    await m.abrir({ agenteId: "00000000-0000-4000-8000-0000000000a1" }, "https://example.com");
+    await m.abrir({ agenteId: "00000000-0000-4000-8000-0000000000a2" }, "https://example.com");
+    expect(criadas).toBe(1);
+    expect(recebidosRede.length).toBeGreaterThan(0);
+    for (const a of recebidosRede) expect(a.endsWith(",--proxy-server=http://127.0.0.1:4999,--proxy-bypass-list=<-loopback>")).toBe(true);
+  });
+
+  it("se a contenção não sobe, nenhum Chrome sobe e o erro diz por quê; o próximo comando tenta de novo", async () => {
+    let tentativas = 0;
+    const chamados: string[][] = [];
+    const exec: ExecutorProcesso = async (p) => { chamados.push([...p.args]); return { codigo: 0, saida: JSON.stringify({ success: true, data: {}, error: null }), erro: "", estourou: false }; };
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", executor: exec, dirSocket: null, rede: async () => { tentativas++; throw new Error("EADDRINUSE"); } });
+    const s1 = { agenteId: "00000000-0000-4000-8000-0000000000a3" };
+    await expect(m.abrir(s1, "https://example.com")).rejects.toMatchObject({ motivo: "indisponivel" });
+    await expect(m.abrir(s1, "https://example.com")).rejects.toBeInstanceOf(FalhaNavegador);
+    expect(chamados).toEqual([]);
+    expect(tentativas).toBeGreaterThanOrEqual(2);
   });
 });
