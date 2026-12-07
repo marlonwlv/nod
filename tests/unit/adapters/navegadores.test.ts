@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { criarNavegadores, DESFAZER_DESCARTE_MS, DETECTAR_DESAFIO, enderecoMalformado, enderecoPermitido, tarefasParaOBot, type MensagemDaPessoa, type OpcoesNavegadores } from "../../../src/adapters/fundo/navegadores.ts";
+import { criarNavegadores, DESFAZER_DESCARTE_MS, DETECTAR_DESAFIO, enderecoMalformado, enderecoPermitido, JS_INTERCEPTAR_FILE_CHOOSER, JS_LER_FILE_CHOOSER, tarefasParaOBot, type MensagemDaPessoa, type OpcoesNavegadores } from "../../../src/adapters/fundo/navegadores.ts";
 import { JS_CAMPO_PREENCHIDO, JS_SEGREDO_MARCADO } from "../../../src/domain/navegador-sensivel.ts";
 import type { MotorNavegador, RefLida } from "../../../src/adapters/navegador/motor-agent-browser.ts";
 import { FalhaNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
@@ -53,6 +53,7 @@ let abasFalsas: { id: string; titulo: string; url: string; ativa: boolean }[] | 
 let campoPreenchido: unknown;
 /** O que JS_SEGREDO_MARCADO responde: o campo que o nod marcou ainda tem valor (QA-214). */
 let segredoMarcado: unknown;
+let chooserAberto: boolean;
 
 const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
   get(_t, op: string) {
@@ -84,7 +85,7 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
         case "descreverElemento": return elemento;
         case "baixar": return { nome: String(args[2]), bytes: 10 };
         case "pdf": return { nome: `${String(args[1])}.pdf`, bytes: 20 };
-        case "avaliar": return args[1] === DETECTAR_DESAFIO ? desafio : args[1] === JS_CAMPO_PREENCHIDO ? campoPreenchido : args[1] === JS_SEGREDO_MARCADO ? segredoMarcado : String(args[1]).includes("document.title") ? tituloDepois : undefined;
+        case "avaliar": return args[1] === DETECTAR_DESAFIO ? desafio : args[1] === JS_CAMPO_PREENCHIDO ? campoPreenchido : args[1] === JS_SEGREDO_MARCADO ? segredoMarcado : args[1] === JS_INTERCEPTAR_FILE_CHOOSER ? true : args[1] === JS_LER_FILE_CHOOSER && chooserAberto ? { alvo: '[data-nod-filechooser="pronto"]' } : String(args[1]).includes("document.title") ? tituloDepois : undefined;
         default: return undefined;
       }
     };
@@ -141,7 +142,7 @@ function criar(o: Partial<OpcoesNavegadores> = {}) {
 
 const plano = (agenteId = A, o: { expiraEm?: number; ferramentas?: string[] } = {}) => ({
   tenantId: MARLON.tenantId, turnoId: `turno-${agenteId.slice(-1)}`, agenteId, conversaId: "conversa-1", expiraEm: o.expiraEm ?? Number.MAX_SAFE_INTEGER, confiancaEntrada: "confiavel",
-  autoria: { conta_de_execucao: MARLON.pessoaId, sob_procuracao_de: null },
+  autoria: { conta_de_execucao: MARLON.pessoaId, sob_procuracao_de: null }, pastaDoBot: "Linkedinho/video-matchmaker",
   catalogo: { ferramentas: (o.ferramentas ?? Object.keys(FERRAMENTAS_NAVEGADOR_DIRETAS)).map((nome) => ({ nome, origem: "navegador" })) },
 }) as never;
 
@@ -158,6 +159,7 @@ beforeEach(() => {
   urlAgora = "https://loja.exemplo.com/carrinho";
   campoPreenchido = false;
   segredoMarcado = false;
+  chooserAberto = false;
   leitura = { url: urlAgora, arvore: '- button "Pagar R$ 120,00" [ref=e1]\n- textbox "Senha" [ref=e2]: hunter22\n- button "Enviar" [ref=e3]\n- link "Alterar senha" [ref=e4]\n- button "Ver mais" [ref=e5]', refs: { e1: { papel: "button", nome: "Pagar R$ 120,00" }, e2: { papel: "textbox", nome: "Senha" }, e3: { papel: "button", nome: "Enviar" }, e4: { papel: "link", nome: "Alterar senha" }, e5: { papel: "button", nome: "Ver mais" } } };
   trilha = [];
   concluidos = new Set();
@@ -561,7 +563,7 @@ describe("controle e pedidos à pessoa", () => {
     decisoes.set("pedido-1", { estado: "respondida" });
     expect(await n.chamar(MARLON, plano(A), "navegador_ler", {})).toMatchObject({ ok: true, confianca: "nao_confiavel" });
     expect(n.vista(MARLON, A)).toMatchObject({ controle: "bot", pedido: null });
-    expect(ops()).toEqual(["ler"]);
+    expect(ops()).toEqual(["abas", "url", "ler"]);
   });
 
   it("entrar com a URL inteira: o cartão e a fala ficam com o domínio (prova real: 'precisa entrar no https://…/login')", async () => {
@@ -594,6 +596,32 @@ describe("arquivos do navegador (QA-205)", () => {
     for (const f of ["navegador_baixar", "navegador_pdf", "navegador_enviar_arquivo"] as const) {
       expect(String(FERRAMENTAS_NAVEGADOR[f].description)).not.toMatch(/(nos|dos) Arquivos do bot\b(?! nem)/);
     }
+  });
+
+  it("intercepta o seletor nativo e usa o alvo salvo no envio", async () => {
+    chooserAberto = true;
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const clique = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }));
+    expect(clique).toMatchObject({ seletor_arquivo: { estado: "interceptado", alvo: '[data-nod-filechooser="pronto"]' } });
+    await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_enviar_arquivo", argumentos: { arquivos: ["/home/nod/nod/Linkedinho/video.mp4"] } });
+    expect(chamadas.find((c) => c.op === "enviarArquivo")?.args).toEqual(['[data-nod-filechooser="pronto"]', ["/home/nod/nod/Linkedinho/video.mp4"]]);
+  });
+});
+
+describe("target ativo consistente (NOD-524)", () => {
+  it("religa o target about:blank à aba ativa antes de ler, ver e esperar", async () => {
+    const n = criar();
+    urlAgora = "about:blank";
+    abasFalsas = [{ id: "feed", titulo: "Feed | LinkedIn", url: "https://www.linkedin.com/feed/foryou/", ativa: true }];
+    leitura = { ...leitura, url: "https://www.linkedin.com/feed/foryou/" };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(chamadas.some((c) => c.op === "abaTrocar" && c.args[0] === "feed")).toBe(true);
+    expect(n.vista(MARLON, A)?.abas[0]).toMatchObject({ url: "https://www.linkedin.com/feed/foryou/", ativa: true });
+    await n.chamar(MARLON, plano(A), "navegador_ver", {});
+    await n.chamar(MARLON, plano(A), "navegador_esperar", { ms: 1 });
+    expect(ops()).toContain("print");
+    expect(ops()).toContain("esperar");
   });
 });
 
@@ -1091,7 +1119,7 @@ describe("o lugar decidido a cada chamada (ADR-190, decisão 5)", () => {
     decidido = { tipo: "roda", lugar: MAC, desvio: null };
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     expect(ops()).toContain("fechar");
-    expect(doMac).toEqual(["ler"]);
+    expect(doMac).toEqual(["abas", "url", "ler"]);
     expect(n.vista(MARLON, A)?.lugar).toEqual(MAC);
   });
 

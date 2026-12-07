@@ -55,6 +55,16 @@ it("com app-server, o chat abre uma thread que fica (ADR-103), nega a aprovaçã
   expect(await readdir(cfg.cwdBase)).toEqual(["texto-a"]);
 });
 
+it("NOD-524: frente oculta mensagem sem fase e preserva commentary e final explícitos", async () => {
+  const instance = await criarCodexCliDriver(lig).create(cfg);
+  const deltas: string[] = [];
+  const plano = { ...planoHarness({ texto: "[[fases-frente]]" }), formaTrabalho: "frente" as const };
+  const r = await instance.adapter(plano).rodarTurno({ sinal: async () => {}, delta: (d) => deltas.push(d), evento: () => {} });
+  expect(deltas.join("")).toBe("Atualização pública.Resultado final.");
+  expect(r.texto).toBe("Atualização pública.\n\nResultado final.");
+  expect(r.texto).not.toContain("Internal scratch note");
+});
+
 it("NOD-12: no fim da sessão o chat lê o uso do plano (account/rateLimits/read) e o devolve com o resultado", async () => {
   const instance = await criarCodexCliDriver(lig).create(cfg);
   const antes = Date.now();
