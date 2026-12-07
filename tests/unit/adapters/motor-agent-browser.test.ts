@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { alvoDoMotor, ARGS_CHROME_DO_BOT, cookieVale, LIMITE_NOME_BYTES, binarioAgentBrowser, CACHES_DO_PERFIL, chaveDoBot, criarMotorAgentBrowser, type ExecutorProcesso, FalhaNavegador, identificacaoComJanela, lerAbas, SESSAO_IDENTIDADE, lerLeitura, lerResposta, nomeDaSessao, nomeDeArquivo, pastaDoBot, caminhoDoSocket, dirSocketPadrao, LIMITE_CAMINHO_SOCKET, prepararDirSocket } from "../../../src/adapters/navegador/motor-agent-browser.ts";
+import { alvoDoMotor, ARGS_CHROME_DO_BOT, cookieVale, LIMITE_NOME_BYTES, binarioAgentBrowser, CACHES_DO_PERFIL, chaveDoBot, criarMotorAgentBrowser, type ExecutorProcesso, FalhaNavegador, identificacaoComJanela, lerAbas, SESSAO_IDENTIDADE, lerLeitura, lerResposta, nomeDaSessao, nomeDeArquivo, pastaDoBot, caminhoDoSocket, dirSocketPadrao, LIMITE_CAMINHO_SOCKET, prepararDirSocket, snapshotCercado, ORCAMENTO_SNAPSHOT_MS, PRAZO_PRINT_SNAPSHOT_MS } from "../../../src/adapters/navegador/motor-agent-browser.ts";
 
 /**
  * O motor do agent-browser com um executor falso: o argv, o env limpo e o parse das saídas medidas em 2026-11-20
@@ -292,7 +292,7 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
       }
       if (p.args[0] === "dialog") {
         dialogos++;
-        return { codigo: 0, saida: ok(dialogos === 2 ? { hasDialog: true, type: "confirm", message: "Continuar?", defaultPrompt: "sim" } : { hasDialog: false }), erro: "", estourou: false };
+        return { codigo: 0, saida: ok({ hasDialog: false, n: dialogos }), erro: "", estourou: false };
       }
       if (p.args[0] === "screenshot") {
         prints++;
@@ -303,13 +303,14 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     } });
 
     const b = await m.snapshot(s);
-    expect(b).toMatchObject({ url: "https://b.example/", arvore: "- button 2 [ref=e1]", navigationGeneration: 1, viewport: { w: 800, h: 600 }, dialogos: [{ tipo: "confirm", mensagem: "Continuar?", textoPadrao: "sim" }] });
+    expect(b).toMatchObject({ url: "https://b.example/", arvore: "- button 2 [ref=e1]", navigationGeneration: 1, viewport: { w: 800, h: 600 }, dialogos: [] });
     expect(b.snapshotId).toMatch(/^[0-9a-f-]{36}$/);
     expect(b.jpeg).toBe(Buffer.from([0xff, 0xd8, 0xff, 2]).toString("base64"));
     const c = await m.snapshot(s);
     expect(c).toMatchObject({ url: "https://c.example/", arvore: "- button 3 [ref=e1]", navigationGeneration: 2, viewport: { w: 900, h: 600 }, dialogos: [] });
     expect(c.snapshotId).not.toBe(b.snapshotId);
-    expect(recebidos.map((r) => r.args[0])).toEqual(["eval", "snapshot", "dialog", "screenshot", "eval", "eval", "snapshot", "dialog", "screenshot", "eval", "eval", "snapshot", "dialog", "screenshot", "eval"]);
+    expect(recebidos.map((r) => r.args[0])).toEqual(["dialog", "eval", "snapshot", "screenshot", "eval", "dialog", "eval", "snapshot", "screenshot", "eval", "dialog", "eval", "snapshot", "screenshot", "eval"]);
+    expect(recebidos.filter((r) => r.args[0] === "screenshot").map((r) => r.prazoMs)).toEqual([PRAZO_PRINT_SNAPSHOT_MS, PRAZO_PRINT_SNAPSHOT_MS, PRAZO_PRINT_SNAPSHOT_MS]);
   });
 
   /** Um Chrome falso para o snapshot: `pagina()` diz em que documento ele está agora; `falhar` derruba um comando. */
@@ -338,7 +339,7 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     });
     const r = await m.snapshot(s);
     expect(r).toMatchObject({ url: "https://b.example/", arvore: "- button b [ref=e1]", navigationGeneration: 1 });
-    expect(recebidos.map((x) => x.args[0])).toEqual(["eval", "snapshot", "dialog", "screenshot", "eval", "eval", "snapshot", "dialog", "screenshot", "eval"]);
+    expect(recebidos.map((x) => x.args[0])).toEqual(["dialog", "eval", "snapshot", "screenshot", "eval", "dialog", "eval", "snapshot", "screenshot", "eval"]);
   });
 
   it("snapshot: o erro com a página parada sobe na hora (sem repetir), e a página que não assenta falha clara na 3ª tentativa", async () => {
@@ -349,8 +350,37 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     recebidos = [];
     let evals = 0;
     const inquieta = motorDoSnapshot(() => `p${evals++}`);
-    await expect(inquieta.snapshot(s)).rejects.toMatchObject({ motivo: "acao_falhou", detalhe: expect.stringContaining("três tentativas") });
+    await expect(inquieta.snapshot(s)).rejects.toMatchObject({ motivo: "acao_falhou", detalhe: expect.stringContaining("espere ela assentar") });
     expect(recebidos.filter((x) => x.args[0] === "screenshot")).toHaveLength(3);
+  });
+
+  it("snapshot: confirm aberto (trava árvore, eval e print) vira a frase com a janela e o caminho, sem tocar a página", async () => {
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", executor: async (p) => {
+      if (p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE))) return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+      recebidos.push(p);
+      if (p.args[0] === "dialog") return { codigo: 0, saida: ok({ hasDialog: true, type: "confirm", message: "Apagar o pedido?" }), erro: "", estourou: false };
+      return { codigo: 1, saida: JSON.stringify({ success: false, data: null, error: "A JavaScript confirm dialog is blocking the page" }), erro: "", estourou: false };
+    } });
+    await expect(m.snapshot(s)).rejects.toMatchObject({ motivo: "acao_falhou", detalhe: 'uma janela do site está aberta (confirm: "Apagar o pedido?"): responda com navegador_dialogo e leia de novo' });
+    expect(recebidos.map((r) => r.args[0])).toEqual(["dialog"]);
+  });
+
+  it("snapshot: a página que não assenta para no orçamento (antes do prazo de 60 s da fila), mesmo com o print lento", async () => {
+    let relogio = 0;
+    let identidades = 0;
+    let prints = 0;
+    const erro = await snapshotCercado({
+      agora: () => relogio,
+      orcamentoMs: ORCAMENTO_SNAPSHOT_MS,
+      dialogos: async () => [],
+      identidade: async () => { identidades++; return { url: "https://a.example/", viewport: { w: 800, h: 600 }, chave: `doc-${identidades}` }; },
+      ler: async () => ({ url: "https://a.example/", arvore: "", refs: {} }),
+      print: async () => { prints++; relogio += 25_000; return { jpeg: "/9j/AA" }; },
+      geracao: () => 1,
+    }).catch((e: unknown) => e);
+    expect(erro).toMatchObject({ motivo: "acao_falhou", detalhe: expect.stringContaining("espere ela assentar") });
+    expect(prints).toBe(2);
+    expect(ORCAMENTO_SNAPSHOT_MS + PRAZO_PRINT_SNAPSHOT_MS).toBeLessThan(60_000);
   });
 
   it("eval vai em base64; get url, stream status e abas", async () => {

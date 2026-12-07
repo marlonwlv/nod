@@ -250,7 +250,16 @@ export type PassosDoSnapshot = {
   dialogos(): Promise<DialogoNavegador[]>;
   print(): Promise<{ jpeg: string }>;
   geracao(chave: string): number;
+  /** Relógio e orçamento total da captura (ms): a fila desiste aos 60 s, o cerco desiste antes, com a frase clara. */
+  agora?: () => number;
+  orcamentoMs?: number;
 };
+
+/** Teto do cerco inteiro e do print dentro dele: o `screenshot` preso 30 s numa página que não assenta estourava a fila. */
+export const ORCAMENTO_SNAPSHOT_MS = 40_000;
+export const PRAZO_PRINT_SNAPSHOT_MS = 10_000;
+const PAGINA_NAO_ASSENTA = "a página mudou durante as tentativas de snapshot; espere ela assentar e leia de novo";
+const descreverDialogo = (d: DialogoNavegador) => `${d.tipo || "janela"}${d.mensagem ? `: "${d.mensagem.slice(0, 200)}"` : ""}`;
 
 /**
  * XUM-53: a identidade (documento + URL + viewport) cerca árvore, diálogo e imagem. A página ainda pode navegar sozinha:
@@ -258,12 +267,21 @@ export type PassosDoSnapshot = {
  * vez de misturar. O mesmo cerco serve o motor local e o app antigo que não conhece a operação `snapshot`.
  */
 export async function snapshotCercado(p: PassosDoSnapshot): Promise<SnapshotNavegador> {
+  const agora = p.agora ?? Date.now;
+  const limite = agora() + (p.orcamentoMs ?? ORCAMENTO_SNAPSHOT_MS);
   for (let tentativa = 0; tentativa < 3; tentativa++) {
+    if (tentativa > 0 && agora() >= limite) break;
+    // Um confirm/prompt aberto trava árvore, eval e print (o alert o agent-browser aceita sozinho): sem árvore nem imagem
+    // possíveis, a resposta é a frase que diz qual janela e como seguir, em vez do erro em inglês do CLI.
+    const abertos = await p.dialogos();
+    if (abertos.length > 0) {
+      throw new FalhaNavegador("acao_falhou", `uma janela do site está aberta (${descreverDialogo(abertos[0]!)}): responda com navegador_dialogo e leia de novo`);
+    }
     const antes = await p.identidade();
     let captura: { leitura: LeituraNavegador; dialogos: DialogoNavegador[]; jpeg: string; depois: IdentidadeSnapshot };
     try {
       const leitura = await p.ler();
-      const dialogos = await p.dialogos();
+      const dialogos = abertos;
       const { jpeg } = await p.print();
       captura = { leitura, dialogos, jpeg, depois: await p.identidade() };
     } catch (e) {
@@ -278,7 +296,7 @@ export async function snapshotCercado(p: PassosDoSnapshot): Promise<SnapshotNave
     if (antes.chave !== depois.chave) continue;
     return { ...leitura, url: depois.url, snapshotId: randomUUID(), navigationGeneration: p.geracao(depois.chave), viewport: depois.viewport, dialogos, jpeg };
   }
-  throw new FalhaNavegador("acao_falhou", "a página mudou durante três tentativas de snapshot; espere ela assentar e leia de novo");
+  throw new FalhaNavegador("acao_falhou", PAGINA_NAO_ASSENTA);
 }
 
 /**
@@ -692,12 +710,12 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     if (d.hasDialog !== true) return [];
     return [{ tipo: str(d.type).slice(0, 40), mensagem: str(d.message).slice(0, 2_000), textoPadrao: typeof d.defaultPrompt === "string" ? d.defaultPrompt.slice(0, 2_000) : null }];
   }
-  async function capturarPrint(s: SessaoNavegador, paginaInteira = false): Promise<{ jpeg: string }> {
+  async function capturarPrint(s: SessaoNavegador, paginaInteira = false, prazoMs = PRAZO_COMANDO_MS): Promise<{ jpeg: string }> {
     const dir = join(pasta(s), "prints");
     await mkdir(dir, { recursive: true });
     const caminho = join(dir, `${randomUUID()}.jpg`);
     try {
-      await rodar(s, ["screenshot", caminho, ...(paginaInteira ? ["--full"] : [])]);
+      await rodar(s, ["screenshot", caminho, ...(paginaInteira ? ["--full"] : [])], prazoMs);
       return { jpeg: (await readFile(caminho)).toString("base64") };
     } finally { await rm(caminho, { force: true }); }
   }
@@ -883,7 +901,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
         identidade: async () => lerIdentidadeSnapshot((await rodar(s, ["eval", "-b", Buffer.from(JS_IDENTIDADE_SNAPSHOT).toString("base64")])).result),
         ler: async () => lerLeitura(await rodar(s, ["snapshot", ...(l?.soInterativos === false ? [] : ["-i"]), ...(l?.dentro ? ["-s", l.dentro] : [])])),
         dialogos: () => dialogosSnapshot(s),
-        print: () => capturarPrint(s),
+        print: () => capturarPrint(s, false, PRAZO_PRINT_SNAPSHOT_MS),
         geracao: (chave) => geracoes.proxima(s.agenteId, chave),
       });
     },
