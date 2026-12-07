@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FERRAMENTAS_NAVEGADOR, FERRAMENTAS_NAVEGADOR_CATALOGO, FERRAMENTAS_NAVEGADOR_DIRETAS } from "../../../src/contracts/ferramentas-navegador.ts";
 import type { VistaNavegador } from "../../../src/contracts/navegador-do-bot.ts";
-import { classificarAcao, classificarAlvo, decidirNoNavegador, lerLiberacoes, perguntaDaAcao, SEM_LIBERACOES, valorDoRotulo } from "../../../src/domain/navegador-aprovacao.ts";
+import { alvoMaisGrave, classificarAcao, classificarAlvo, decidirNoNavegador, teclaAciona, lerLiberacoes, perguntaDaAcao, SEM_LIBERACOES, valorDoRotulo } from "../../../src/domain/navegador-aprovacao.ts";
 import { buscarNoCatalogo, ehDoCatalogo } from "../../../src/domain/navegador-catalogo.ts";
 import { comandosDaEntrada, entradaDigita, lerEntradaNavegador, TEXTO_MAX_ENTRADA } from "../../../src/domain/navegador-entrada.ts";
 import { arquivoDosPassos, campoDoElemento, eventoDoClique, mensagemDoEnsinado, fraseDoPasso, gravar, hostDaUrl, MAX_PASSOS_GRAVACAO, nomeSugerido, novaGravacao, rotuloDaGravacao, type ElementoNaPagina } from "../../../src/domain/navegador-ensinar.ts";
@@ -55,6 +55,22 @@ describe("aprovação no ponto sem volta (quadro A)", () => {
     expect(classificarAcao({ ferramenta: "navegador_tecla", alvo: botao("Enviar"), tecla: "Enter" })).toBe("enviar");
     expect(classificarAcao({ ferramenta: "navegador_tecla", alvo: botao("Enviar"), tecla: "Tab" })).toBe("livre");
     expect(classificarAcao({ ferramenta: "navegador_preencher", alvo: botao("Pagar") })).toBe("livre");
+  });
+
+  it("XUM-57: pixel e baixar classificam pelo alvo como o clique; o opaco é o pior caso; o mais grave decide", () => {
+    expect(classificarAcao({ ferramenta: "navegador_pixel", alvo: botao("Comprar") })).toBe("pagar");
+    expect(classificarAcao({ ferramenta: "navegador_pixel", alvo: null })).toBe("livre");
+    expect(classificarAcao({ ferramenta: "navegador_baixar", alvo: botao("Excluir arquivo") })).toBe("apagar");
+    expect(classificarAlvo({ papel: "button", nome: "Clicar numa área", host: "x", opaco: true })).toBe("pagar");
+    expect(alvoMaisGrave([botao("Ver mais"), botao("Enviar"), botao("Excluir"), botao("Salvar")])?.nome).toBe("Excluir");
+    expect(alvoMaisGrave([botao("Ver mais"), botao("Salvar")])?.nome).toBe("Ver mais");
+    expect(alvoMaisGrave([])).toBeNull();
+  });
+
+  it("XUM-57: Enter e espaço com modificador acionam o focado; outras teclas não", () => {
+    for (const t of ["Enter", "enter", "Control+Enter", "Meta+Enter", "Shift+Enter", "Ctrl+Alt+Enter", "NumpadEnter", "Space", " "]) expect(teclaAciona(t), t).toBe(true);
+    for (const t of ["Tab", "Control+a", "Escape", "Enterprise", "ArrowDown"]) expect(teclaAciona(t), t).toBe(false);
+    expect(classificarAcao({ ferramenta: "navegador_tecla", alvo: botao("Enviar"), tecla: "Control+Enter" })).toBe("enviar");
   });
 
   it("lê o valor do rótulo em centavos", () => {
