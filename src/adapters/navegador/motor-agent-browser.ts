@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
 import { createHash, hkdfSync, randomUUID } from "node:crypto";
-import { chmod, lstat, mkdir, open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
+import { constants, createWriteStream, existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { pipeline } from "node:stream/promises";
 import type { LugarNavegador } from "../../contracts/navegador-do-bot.ts";
 import type { CookieNavegador, MotivoFalhaNavegador } from "../../contracts/navegador-maquina.ts";
 import { relayPadrao } from "./stream-local.ts";
@@ -27,7 +29,7 @@ import { enderecoPermitido } from "./endereco.ts";
  */
 
 /** A sessão de um bot no motor. `agenteId` é o id do bot (uuid); o nome da sessão sai dele. */
-export type SessaoNavegador = { agenteId: string };
+export type SessaoNavegador = { agenteId: string; pastaDoBot?: string };
 
 export type RefLida = { papel: string; nome: string };
 export type LeituraNavegador = { url: string; arvore: string; refs: Readonly<Record<string, RefLida>> };
@@ -162,6 +164,8 @@ export type ExecutorProcesso = (p: { bin: string; args: readonly string[]; env: 
 export type OpcoesMotorAgentBrowser = {
   /** Diretório de dados do nod para os navegadores (perfis, prints e arquivos por bot). */
   dados: string;
+  /** Raiz das pastas dos bots (padrão: ~/nod). Uploads podem sair somente da pasta do próprio bot. */
+  raizBots?: string;
   /** A chave mestra do servidor (a mesma das credenciais): a cifra do estado de cada bot sai dela por HKDF. */
   segredo: Buffer;
   /** O binário; ausente = o do pacote npm desta plataforma. */
@@ -745,6 +749,45 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     const n = nomeDeArquivo(nome);
     return { nome: n, caminho: join(pasta(s), "arquivos", n) };
   }
+  async function arquivoDoBot(s: SessaoNavegador, pedido: string): Promise<{ caminho: string; limpar: () => Promise<void> }> {
+    const primeiro = s.pastaDoBot?.split(/[\\/]/u).filter(Boolean)[0];
+    if (!primeiro || primeiro === "." || primeiro === "..") throw new FalhaNavegador("recusado", "a pasta deste bot não foi informada");
+    const raizPedida = resolve(o.raizBots ?? join(homedir(), "nod"), primeiro);
+    if ((await lstat(raizPedida).catch(() => null))?.isSymbolicLink()) throw new FalhaNavegador("recusado", `a raiz permitida não pode ser um link simbólico: ${raizPedida}`);
+    const raiz = await realpath(raizPedida).catch(() => raizPedida);
+    const bruto = pedido.trim();
+    const partes = bruto.split(/[\\/]/u);
+    const candidato = resolve(isAbsolute(bruto) ? bruto : join(raiz, bruto));
+    const fora = relative(raiz, candidato);
+    const raizLegivel = raizPedida;
+    if (!bruto || partes.includes("..") || fora === ".." || fora.startsWith(`..${sep}`) || isAbsolute(fora)) {
+      throw new FalhaNavegador("recusado", `arquivo fora da raiz permitida: ${raizLegivel}`);
+    }
+    if (partes.some((p) => p.startsWith(".") || /^(?:credentials?|secrets?|id_[a-z0-9_-]+)(?:\..*)?$/iu.test(p))) {
+      throw new FalhaNavegador("recusado", `arquivo protegido; a raiz permitida é ${raizLegivel}`);
+    }
+    let atual = raiz;
+    for (const parte of fora.split(sep).filter(Boolean)) {
+      atual = join(atual, parte);
+      const info = await lstat(atual).catch(() => null);
+      if (!info) throw new FalhaNavegador("alvo_invalido", `arquivo não encontrado; a raiz permitida é ${raizLegivel}`);
+      if (info.isSymbolicLink()) throw new FalhaNavegador("recusado", `links simbólicos não são aceitos; a raiz permitida é ${raizLegivel}`);
+    }
+    const antes = await stat(candidato);
+    if (!antes.isFile() || antes.size <= 0) throw new FalhaNavegador("alvo_invalido", `é preciso um arquivo regular e não vazio; a raiz permitida é ${raizLegivel}`);
+    if (antes.size > LIMITE_DOWNLOAD_BYTES) throw new FalhaNavegador("acao_falhou", "o arquivo passa de 200 MB");
+    const fd = await open(candidato, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const depois = await fd.stat();
+    if (antes.dev !== depois.dev || antes.ino !== depois.ino || !depois.isFile()) { await fd.close(); throw new FalhaNavegador("recusado", `o arquivo mudou durante a validação; a raiz permitida é ${raizLegivel}`); }
+    const temporario = await arquivoNovoNaPasta(s, `envio-${randomUUID()}-${basename(candidato)}`);
+    try {
+      await pipeline(fd.createReadStream({ autoClose: false }), createWriteStream(temporario.caminho, { flags: "w" }));
+    } catch (e) {
+      await rm(temporario.caminho, { force: true });
+      throw e;
+    } finally { await fd.close(); }
+    return { caminho: temporario.caminho, limpar: () => rm(temporario.caminho, { force: true }) };
+  }
   /** Reserva um nome livre na pasta (cria o arquivo vazio com `wx`, sem corrida entre dois downloads do mesmo bot). */
   async function arquivoNovoNaPasta(s: SessaoNavegador, nome: string): Promise<{ nome: string; caminho: string }> {
     const base = nomeDeArquivo(nome);
@@ -878,12 +921,19 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       return { nome: final.nome, bytes: (await stat(final.caminho)).size };
     },
     async enviarArquivo(s, alvo, nomes) {
-      const caminhos = await Promise.all(nomes.map(async (n) => {
-        const a = await arquivoNaPasta(s, n);
-        await stat(a.caminho).catch(() => { throw new FalhaNavegador("alvo_invalido", `arquivo ${a.nome} não está na pasta do navegador do bot: só dá para enviar o que navegador_baixar ou navegador_pdf guardaram`); });
-        return a.caminho;
-      }));
-      await rodar(s, ["upload", alvoOuFalha(alvo), ...caminhos]);
+      const preparados: { caminho: string; limpar?: () => Promise<void> }[] = [];
+      try {
+        for (const n of nomes) {
+          if (n.includes("/") || n.includes("\\") || isAbsolute(n)) preparados.push(await arquivoDoBot(s, n));
+          else {
+            const a = await arquivoNaPasta(s, n);
+            const existe = await stat(a.caminho).catch(() => null);
+            if (existe?.isFile() && existe.size > 0) preparados.push({ caminho: a.caminho });
+            else preparados.push(await arquivoDoBot(s, n));
+          }
+        }
+        await rodar(s, ["upload", alvoOuFalha(alvo), ...preparados.map((a) => a.caminho)]);
+      } finally { await Promise.all(preparados.map((a) => a.limpar?.().catch(() => undefined))); }
     },
     async pdf(s, nome) {
       const a = await arquivoNovoNaPasta(s, nome.toLowerCase().endsWith(".pdf") ? nome : `${nome}.pdf`);
