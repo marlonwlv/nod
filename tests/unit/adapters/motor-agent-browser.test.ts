@@ -331,6 +331,62 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     expect(eventos).toEqual(["stream status", "relay focus", "relay keyboard", "click @e2"]);
   });
 
+  /** Um motor cujo executor segura o primeiro comando de `A` que `segura` aceitar, até `soltar()`. */
+  function motorQueSegura(segura: (args: readonly string[]) => boolean) {
+    const eventos: string[] = [];
+    let soltar!: () => void;
+    const solto = new Promise<void>((r) => { soltar = r; });
+    let comecou!: () => void;
+    const comecando = new Promise<void>((r) => { comecou = r; });
+    let segurou = false;
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", dirSocket: null, executor: async (p) => {
+      if (p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE))) return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+      const daSessao = p.args.includes(nomeDaSessao(A)) ? "A" : "B";
+      const sem = p.args.slice(0, p.args.indexOf("--session"));
+      eventos.push(`${daSessao}: ${sem.join(" ")}`);
+      if (daSessao === "A" && !segurou && segura(sem)) { segurou = true; comecou(); await solto; }
+      const tabs = { tabs: [{ tabId: "t1", title: "A", url: "https://a.com/", active: false }, { tabId: "t2", title: "B", url: "https://b.com/", active: true }] };
+      return { codigo: 0, saida: ok(sem[0] === "tab" && sem.length === 1 ? tabs : {}), erro: "", estourou: false };
+    } });
+    return { m, eventos, soltar, comecando };
+  }
+
+  it("abaNova concorrente com um clique: o clique não entra entre o `tab new` e a nova seleção da aba ativa", async () => {
+    const { m, eventos, soltar, comecando } = motorQueSegura((a) => a[0] === "tab" && a[1] === "new");
+    const aba = m.abaNova(s, "https://b.com/");
+    await comecando;
+    const clique = m.clicar(s, "e2");
+    await chegouOuPrazo(() => eventos.includes("A: click @e2"));
+    soltar();
+    await Promise.all([aba, clique]);
+    expect(eventos).toEqual(["A: tab new https://b.com/", "A: tab", "A: tab t2", "A: click @e2"]);
+  });
+
+  it("o clique por coordenada (move + down + up) não é intercalado por outro clique da mesma sessão", async () => {
+    const { m, eventos, soltar, comecando } = motorQueSegura((a) => a[0] === "mouse" && a[1] === "move");
+    const mouse = m.mouse(s, { acao: "clicar", x: 10, y: 20 });
+    await comecando;
+    const clique = m.clicar(s, "e2");
+    await chegouOuPrazo(() => eventos.includes("A: click @e2"));
+    soltar();
+    await Promise.all([mouse, clique]);
+    expect(eventos).toEqual(["A: mouse move 10 20", "A: mouse down left", "A: mouse up left", "A: click @e2"]);
+  });
+
+  it("outro bot não espera um comando em voo do primeiro: bots diferentes rodam em paralelo", async () => {
+    const B = "00000000-0000-4000-8000-00000000000b";
+    const { m, eventos, soltar, comecando } = motorQueSegura((a) => a[0] === "click");
+    const deA = m.clicar(s, "e1");
+    await comecando;
+    let terminouB = false;
+    const deB = m.clicar({ agenteId: B }, "e9").then(() => { terminouB = true; });
+    await chegouOuPrazo(() => terminouB, 1_000);
+    expect(terminouB).toBe(true);
+    expect(eventos).toEqual(["A: click @e1", "B: click @e9"]);
+    soltar();
+    await Promise.all([deA, deB]);
+  });
+
   it("timeout de navegar, preencher, procurar, enviar arquivo e avaliar é efeito desconhecido; o de leitura (até por eval) segue tempo esgotado", async () => {
     const m = motor();
     const estoura = () => respostas.push(() => ({ codigo: null, saida: "", estourou: true }));

@@ -134,6 +134,20 @@ describe("o motor remoto (motor-remoto)", () => {
     canal.resultado(ESCOPO, MAQ, { id: segundo!.id, ok: true });
     await dois;
   });
+
+  it("bots diferentes na mesma máquina não se esperam: as duas chamadas saem juntas para a máquina", async () => {
+    const BOT2 = "00000000-0000-4000-8000-0000000000d2";
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    const m = criarMotorRemoto({ canal, escopo: ESCOPO, maquinaId: MAQ, lugar: { tipo: "mac", nome: "seu Mac" } });
+    const um = m.clicar({ agenteId: BOT }, "@e1");
+    const dois = m.clicar({ agenteId: BOT2 }, "@e2");
+    const puxados: ReturnType<typeof canal.puxar> = [];
+    await ate(() => { puxados.push(...canal.puxar(ESCOPO, MAQ)); return puxados.length >= 2; }, 500).catch(() => undefined);
+    expect(puxados.map((c) => c.tipo === "motor" ? c.agenteId : null)).toEqual([BOT, BOT2]);
+    for (const c of puxados) canal.resultado(ESCOPO, MAQ, { id: c.id, ok: true });
+    await Promise.all([um, dois]);
+  });
 });
 
 /** Um motor falso: registra as operações e devolve o mínimo de cada uma. */
