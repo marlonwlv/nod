@@ -1368,7 +1368,7 @@ export function planejarLote(p: {
     if (falhou(agenteId)) return agenteId.erro;
     const status = colunaDe(op.status);
     if (falhou(status)) return status.erro;
-    // XUM-52: o scheduler pode repetir o mesmo ciclo depois de uma falha de transporte. Se a rotina já está exatamente
+    // XUM-76: o scheduler pode repetir o mesmo ciclo depois de uma falha de transporte. Se a rotina já está exatamente
     // com a própria tarefa no destino e não pediu outra mutação, o retry é um no-op: não cria lote/atividade dizendo que
     // moveu de novo. Reabertura, texto, PR, pergunta, labels, prazo e os demais campos continuam no caminho normal.
     const retryDaRotina = sozinho && p.origemRotina === true && p.origemConfiavel !== false
@@ -1376,7 +1376,7 @@ export function planejarLote(p: {
       && op.titulo === undefined && op.descricao === undefined && op.prioridade === undefined && op.pergunta === undefined
       && op.pr_url === undefined && !op.excluir && !op.sem_iniciar && !op.parar_anterior && !mexeEmLabelOuPrazo(op);
     if (retryDaRotina) return null;
-    // XUM-52: uma rotina de orquestração pode pegar trabalho disponível, mas só para si, saindo do Backlog para a
+    // XUM-76: uma rotina de orquestração pode pegar trabalho disponível, mas só para si, saindo do Backlog para a
     // primeira coluna que inicia trabalho. O motivo vai ao histórico pelo caminho comum abaixo. Repetir a chamada não
     // pega outra vez: depois do primeiro movimento a tarefa já tem dona e já saiu do Backlog.
     const antesDaTarefa = antes.get(t.id);

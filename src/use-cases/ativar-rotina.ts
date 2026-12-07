@@ -44,7 +44,7 @@ export const ativarRotina: CasoDeUso<{ propostaId: string; semMensagem?: boolean
   // local) não há endereço público: recusa antes de decidir a proposta.
   const webhook = p.gatilho === "webhook";
   if (webhook && !deps.services.webhooks) throw new ErroDeDominio("webhook_so_compartilhado");
-  // XUM-52: a primeira janela imediata usa o mesmo scheduler e a mesma chave idempotente das demais. Depois que ele a
+  // XUM-76: a primeira janela imediata usa o mesmo scheduler e a mesma chave idempotente das demais. Depois que ele a
   // reivindica, dispararRotina calcula a próxima pelo cron; não há caminho paralelo nem segundo disparo na ativação.
   const proximaExecucao = webhook ? PROXIMA_WEBHOOK : p.primeiroCicloAgora === true ? agora : proximaJanela({ cron: p.cron, fusoIana: p.fusoIana, agora });
   // NOD-197: `decidir` só sai de pendente. Null aqui = a proposta foi recusada por outra transação depois da leitura

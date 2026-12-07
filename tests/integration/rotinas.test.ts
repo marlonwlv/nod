@@ -62,7 +62,7 @@ describeIntegracao("rotinas: proposta tipada, confirmação, fuso nomeado, pausa
     });
   });
 
-  it("XUM-52: criação com primeiro ciclo agora vence imediatamente, dispara uma vez e volta ao cron", async () => {
+  it("XUM-76: criação com primeiro ciclo agora vence imediatamente, dispara uma vez e volta ao cron", async () => {
     await withRollback(MARLON, async (trx) => {
       const { agenteId, conversaId } = await agenteComConversa(trx, MARLON, { nome: "Vera" });
       const { deps, repos } = depsSobre(trx, MARLON, { agora: () => AGORA });

@@ -392,7 +392,7 @@ describe("NOD-155: o prompt em parte estável e parte volátil (cache por prefix
     // 2026-12-01 (NOD-505): linha nova da conta a mais de um app (pedir_acesso com <app>--<nome>) onde há pedir_acesso fora da rotina.
     // XUM-35: só a conversa muda para falas completas durante o trabalho.
     // XUM-36: Paper entra no catálogo nativo da loja e no caminho de pedir_acesso.
-    // XUM-52: criar_rotina ensina o primeiro_ciclo_agora para começar sem esperar o cron.
+    // XUM-76: criar_rotina ensina o primeiro_ciclo_agora para começar sem esperar o cron.
     const esperado = {
       conversa: "27ded08c5b0c6645e17cbb025ed4d7799011a281635c5826f3eb245e5c7ac19c",
       rotina: "dffbccb7fc935c527543e69ace307d26e369762f0ba41af55da9b18ce0b00a7f",

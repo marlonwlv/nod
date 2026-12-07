@@ -74,7 +74,7 @@ export type PedidoLote = {
    * (PROFUNDIDADE_MAXIMA, ADR-063) nada começa sozinho — senão dois bots se passavam a tarefa sem fim (revisão do PR #612).
    */
   profundidade?: Profundidade;
-  /** XUM-52: permite à rotina confiável assumir para si uma tarefa sem responsável no Backlog. */
+  /** XUM-76: permite à rotina confiável assumir para si uma tarefa sem responsável no Backlog. */
   origemTurno?: OrigemTurno;
   /**
    * O turno de quem fez o lote era confiável e limpo (ADR-062). A pessoa pela tela: true (o padrão). O bot: o turno dele

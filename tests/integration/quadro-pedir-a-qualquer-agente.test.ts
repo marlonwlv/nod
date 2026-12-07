@@ -140,7 +140,7 @@ describeIntegracao("pedir a qualquer agente para mexer num quadro (NOD-430)", ()
     });
   });
 
-  it("XUM-52: rotina confiável assume para si um card do Backlog, move para Implementando e registra o motivo uma vez", async () => {
+  it("XUM-76: rotina confiável assume para si um card do Backlog, move para Implementando e registra o motivo uma vez", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);
       ok(await m.pessoa([
