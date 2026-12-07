@@ -357,7 +357,8 @@ fora deste escopo.
 O upload entra por **handle**: o id de um recurso deste bot (o portão recusa id de outro bot, vencido ou de outro lugar),
 o nome de um download, ou um caminho na pasta do bot (as regras de antes: raiz, link simbólico, oculto, credencial pelo
 nome, 200 MB). Cada envio copia para um staging privado (`envios/<uuid>/`, 0700/0600) com o nome original. A cópia
-confere se a origem mudou (tamanho, mtime, inode) e recusa chave privada pelo conteúdo. O staging fica 1 h, ou até o
+confere se a origem mudou (tamanho, mtime, inode; do recurso, também o sha256 do manifesto) e recusa chave privada pelo
+conteúdo. O staging fica 1 h, ou até o
 Chrome fechar: o Chrome lê o arquivo do input só no submit, e a cópia apagada logo depois do `upload` quebrava o envio.
 O seletor interceptado no clique vale na mesma URL e na mesma geração da sessão (ADR-202: outra aba,
 navegação ou viewport o invalidam, como as refs), por 2 min e uma vez. As mensagens de recusa dizem a pasta relativa

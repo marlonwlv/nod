@@ -439,8 +439,11 @@ export function nomeComNumero(nome: string, n: number): string {
   return `${cortarEmBytes(ext ? nome.slice(0, ponto) : nome, LIMITE_NOME_BYTES - Buffer.byteLength(ext) - 12)}-${n}${ext}`;
 }
 
-/** XUM-58: um arquivo aberto para o envio (o descritor já conferido, o nome que o site verá e o stat de quando abriu). */
-type Origem = { fd: Awaited<ReturnType<typeof open>>; nome: string; info: Stats };
+/**
+ * XUM-58: um arquivo aberto para o envio (o descritor já conferido, o nome que o site verá e o stat de quando abriu).
+ * `sha256`: o hash do manifesto, quando a origem é um recurso (a cópia tem de bater com ele).
+ */
+type Origem = { fd: Awaited<ReturnType<typeof open>>; nome: string; info: Stats; sha256?: string };
 
 /** XUM-58: o nome que ainda não está entre `usados` (dois arquivos com o mesmo nome no mesmo envio viram "nome-2.ext"). */
 export function nomeLivre(nome: string, usados: readonly string[]): string {
@@ -912,10 +915,10 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
    */
   async function origemDoEnvio(s: SessaoNavegador, item: string): Promise<Origem> {
     const t = item.trim();
-    if (ehIdDeRecurso(t)) { const r = await abrirRecurso(s, t); return { fd: r.fd, nome: r.recurso.nome, info: r.info }; }
+    if (ehIdDeRecurso(t)) { const r = await abrirRecurso(s, t); return { fd: r.fd, nome: r.recurso.nome, info: r.info, sha256: r.recurso.sha256 }; }
     if (!t.includes("/") && !t.includes("\\") && !isAbsolute(t)) {
       const porNome = recursoPeloNome((await manifestos(s)).validos, t, relogio());
-      if (porNome) { const r = await abrirRecurso(s, porNome.id); return { fd: r.fd, nome: r.recurso.nome, info: r.info }; }
+      if (porNome) { const r = await abrirRecurso(s, porNome.id); return { fd: r.fd, nome: r.recurso.nome, info: r.info, sha256: r.recurso.sha256 }; }
       const antigo = join(pasta(s), "arquivos", nomeDeArquivo(t));
       const info = await lstat(antigo).catch(() => null);
       if (info?.isFile() && !info.isSymbolicLink() && info.size > 0 && info.size <= LIMITE_DOWNLOAD_BYTES) {
@@ -966,7 +969,10 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
           if (bytes !== origem.info.size || depois.size !== origem.info.size || depois.mtimeMs !== origem.info.mtimeMs || depois.ino !== origem.info.ino) {
             throw new FalhaNavegador("recusado", "o arquivo mudou durante a cópia; tente de novo");
           }
-          arquivos.push({ nome, bytes, sha256: hash.digest("hex"), caminho });
+          const sha256 = hash.digest("hex");
+          // O recurso trocado no disco com o mesmo tamanho não vai ao site: a cópia tem de ser o arquivo do manifesto.
+          if (origem.sha256 !== undefined && sha256 !== origem.sha256) throw new FalhaNavegador("recusado", "o arquivo mudou depois do download; baixe de novo");
+          arquivos.push({ nome, bytes, sha256, caminho });
         } finally { await origem.fd.close().catch(() => undefined); }
       }
       return { dir, arquivos };

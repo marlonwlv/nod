@@ -174,6 +174,17 @@ describe("motor: upload por handle com staging privado", () => {
     expect(await m.enviarArquivo(s, "[data-nod-file]", ["contrato.pdf"])).toEqual(enviados);
   });
 
+  it("o recurso trocado no disco (mesmo tamanho) não vai ao site: o hash da cópia tem de ser o do manifesto", async () => {
+    conteudos.push(Buffer.from("%PDF-1.4 original"));
+    const m = motor();
+    const rec = (await m.baixar(s, "@e3", "f.pdf")).recurso!;
+    await writeFile(join(dados, pastaDoBot(A), "recursos", rec.id), "%PDF-1.4 trocado!");
+    await expect(m.enviarArquivo(s, "input", [rec.id])).rejects.toMatchObject({ motivo: "recusado" });
+    await expect(m.enviarArquivo(s, "input", ["f.pdf"])).rejects.toMatchObject({ motivo: "recusado" });
+    expect(comandos.some((c) => c[0] === "upload")).toBe(false);
+    expect(await readdir(join(dados, pastaDoBot(A), "envios"))).toEqual([]);
+  });
+
   it("dois arquivos com o mesmo nome no mesmo envio não se sobrescrevem", async () => {
     conteudos.push(Buffer.from("um"), Buffer.from("dois"));
     const m = motor();
