@@ -53,6 +53,7 @@ async function montar(trx: Tx, o: { semTrabalho?: boolean } = {}) {
   const pedir = async (comando = CI, motivo = "a CI do PR #845") => {
     const r = await esperarComando(deps, { ...ctx, comando, motivo });
     if (!r.data.ok) throw new Error(`recusou: ${r.data.erro}`);
+    if (r.data.espera_id === null) throw new Error("virou volta nativa");
     return r.data.espera_id;
   };
   const relatar = (relato: Parameters<typeof relatarEspera>[1]["relato"], maquinaId = machineId) => relatarEspera(deps, { maquinaId, relato });
@@ -64,7 +65,7 @@ describeIntegracao("esperar_comando (ADR-099, parte 2)", () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);
       const r = await esperarComando(m.deps, { ...m.ctx, comando: CI, motivo: "a CI do PR #845" });
-      if (!r.data.ok) throw new Error("recusou");
+      if (!r.data.ok || r.data.espera_id === null) throw new Error("recusou");
       expect(r.data.instrucao).toContain("encerre o turno");
       const espera = await m.repos.esperas.buscar(r.data.espera_id);
       expect(espera).toMatchObject({ estado: "rodando", maquinaId: m.machineId, pasta: "Ada/acompanhar-ci", comando: CI, motivo: "a CI do PR #845", trabalhoId: m.trabalho!.id, turnoId: m.turno.id });
@@ -258,7 +259,7 @@ describeIntegracao("esperar_comando (ADR-099, parte 2)", () => {
       const ciclo = async () => {
         const plano = { ...m.plano, turnoId };
         const r = await esperarComando(m.deps, { ...m.ctx, turnoId, plano, comando: CI, motivo: "a CI do PR #845" });
-        if (!r.data.ok) throw new Error(`recusou: ${r.data.erro}`);
+        if (!r.data.ok || r.data.espera_id === null) throw new Error("recusou ou virou volta nativa");
         await assentarTurno(m.deps, { turnoId, machineId: m.machineId, seqLocal: 1, fala: { tipo: "texto", texto: "a CI ainda roda" }, resultado: SUCESSO, executor: "catcher" });
         await m.relatar({ id: r.data.espera_id, tipo: "iniciou" });
         return m.relatar({ id: r.data.espera_id, tipo: "terminou", codigo: 8, saida: "checks pending" });

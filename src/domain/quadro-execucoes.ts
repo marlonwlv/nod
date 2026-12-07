@@ -187,6 +187,19 @@ export function voltaCiPronta(pr: (Pick<PrDaTarefa, "estado" | "ci"> & { vistoEm
 }
 
 /**
+ * XUM-45 (definido em 2026-12-07): a volta por evento que acordou porque o fato aconteceu — e não pela folga da CI sem
+ * nenhum check, que só diz que nada chegou. Para ci: o PR saiu de aberto ou os checks terminaram depois que a volta nasceu
+ * (a mesma leitura do voltaCiPronta, sem a folga). merge, conflito e tarefa só acordam pelo fato. Quem lê é o alarme de
+ * voltas sem novidade (a volta por fato quebra a sequência).
+ */
+export function voltaAcordouPorFato(quando: QuandoVolta, pr: (Pick<PrDaTarefa, "estado" | "ci"> & { vistoEm: number }) | null, desde: number): boolean {
+  if (quando !== "ci") return true;
+  if (!pr) return false;
+  if (pr.estado !== "aberto") return true;
+  return pr.ci !== null && pr.ci !== "pendente" && pr.vistoEm >= desde;
+}
+
+/**
  * 2026-11-10 (os wakeups --until-pr merged/conflicts e --until-issue do Multica): a volta por evento está pronta? Mesmo
  * varredor da volta por CI. merge: o PR saiu de aberto (mergeou, ou fechou e não vai mais mergear). conflito: o PR aberto
  * ficou com conflito, ou saiu de aberto (a espera perdeu o sentido). tarefa: a outra tarefa chegou no estado esperado

@@ -60,6 +60,63 @@ export function instrucaoDaRecusa(r: RecusaEspera): string {
   }
 }
 
+/** O PR do GitHub numa URL (`https://github.com/dono/repo/pull/N`, com ou sem sufixo como `/checks`). */
+const PR_NA_URL = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/(\d+)(?:[/?#].*)?$/i;
+/** As opções do `gh pr checks` que só mudam como ele acompanha (não o que ele espera): com valor e sem valor. */
+const OPCOES_COM_VALOR = new Set(["-R", "--repo", "-i", "--interval"]);
+const OPCOES_SEM_VALOR = new Set(["--watch", "--fail-fast", "--required"]);
+
+/**
+ * XUM-45 (definido em 2026-12-07, recorte aprovado pelo Marlon): o comando do `esperar_comando` é só acompanhar a CI do
+ * PR desta tarefa? Então o Nod já tem quem acompanhe — o laço de PRs e a volta nativa `quando: "ci"` (ADA-232) —, sem
+ * máquina, sem processo e sem as saídas transitórias do `gh` (rede, `--watch` que sai cedo) que voltavam o bot sem
+ * novidade e, na terceira, viravam pergunta à pessoa.
+ *
+ * Conservadora: só `gh pr checks <n|url> --watch` puro, sem operador de shell nem redirecionamento (o que vem depois de um
+ * `&&` é trabalho que a volta nativa não faria), com o número do PR da tarefa e, quando diz o repo (`-R`, URL), o mesmo
+ * repo. Sem PR explícito (o do branch atual) ou outro comando (`gh run watch`, deploy, CI da main): fica no esperar_comando.
+ */
+export function esperaEhCiDoPr(comando: string, prUrl: string): boolean {
+  const alvo = PR_NA_URL.exec(prUrl.trim());
+  if (!alvo) return false;
+  const [, repoAlvo, numeroAlvo] = alvo;
+  if (/[;&|<>`$()\\'"]/.test(comando)) return false;
+  const p = comando.trim().split(/\s+/);
+  if (p[0] !== "gh" || p[1] !== "pr" || p[2] !== "checks") return false;
+  let numero: string | null = null;
+  let repo: string | null = null;
+  let observa = false;
+  for (let i = 3; i < p.length; i++) {
+    const a = p[i]!;
+    const [nome, valorJunto] = a.startsWith("--") && a.includes("=") ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a, null];
+    if (OPCOES_SEM_VALOR.has(nome)) {
+      if (valorJunto !== null) return false;
+      if (nome === "--watch") observa = true;
+      continue;
+    }
+    if (OPCOES_COM_VALOR.has(nome)) {
+      const valor = valorJunto ?? p[++i];
+      if (valor === undefined || valor === "") return false;
+      if (nome === "-R" || nome === "--repo") {
+        const r = valor.replace(/^https:\/\/github\.com\//i, "").replace(/\/$/, "");
+        if (repo !== null && repo.toLowerCase() !== r.toLowerCase()) return false;
+        repo = r;
+      }
+      continue;
+    }
+    if (a.startsWith("-") || numero !== null) return false;
+    const naUrl = PR_NA_URL.exec(a);
+    if (naUrl) {
+      if (repo !== null && repo.toLowerCase() !== naUrl[1]!.toLowerCase()) return false;
+      repo = naUrl[1]!;
+      numero = naUrl[2]!;
+    } else if (/^#?\d+$/.test(a)) numero = a.replace(/^#/, "");
+    else return false;
+  }
+  if (!observa || numero === null || Number(numero) !== Number(numeroAlvo)) return false;
+  return repo === null || repo.toLowerCase() === repoAlvo!.toLowerCase();
+}
+
 /** O texto mais recente da saída, até `max` caracteres, começando numa linha inteira quando dá. */
 export function ultimasLinhas(texto: string, max: number = SAIDA_ESPERA_MAX): string {
   const limpo = texto.replace(/\r\n?/g, "\n").replace(/\n+$/, "");

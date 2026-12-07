@@ -10,7 +10,7 @@ import { andando as andandoNoDominio, cercado, entradaDaTarefa, etapaDaTarefa, r
 import { mudancaQuePrende } from "../domain/etapa-presa.ts";
 import { codigoDaTarefa } from "../domain/codigo-tarefa.ts";
 import { falaAutorizaTarefa } from "../domain/contexto-da-conversa.ts";
-import { cobraTurnoDeComentario, decidirAposTermino, entradaDoNovoTrabalho, entradaDoReacionamento, entradaDoRecado, saidaDoTurno, esperandoNaCadeia, estadoDaExecucao, molduraDoRecado, motivoDaFalha, recadosNaEntrada, type RecadoNaEntrada, tentativasAutomaticasSeguidas, terminada, voltaNaTela, voltaPorEventoPronta } from "../domain/quadro-execucoes.ts";
+import { cobraTurnoDeComentario, decidirAposTermino, entradaDoNovoTrabalho, entradaDoReacionamento, entradaDoRecado, saidaDoTurno, esperandoNaCadeia, estadoDaExecucao, molduraDoRecado, motivoDaFalha, recadosNaEntrada, type RecadoNaEntrada, tentativasAutomaticasSeguidas, terminada, voltaAcordouPorFato, voltaNaTela, voltaPorEventoPronta } from "../domain/quadro-execucoes.ts";
 import type { DesfechoComFrase } from "../repositories/quadro-execucoes.repo.ts";
 import { autoriaPessoa, evento } from "./autoria-evento.ts";
 import { fecharPedidoSemAcordar } from "./entregar-resposta-peer.ts";
@@ -514,11 +514,13 @@ export async function acordarVoltasDeCi(deps: Pick<Deps, "repos" | "agora">): Pr
   let acordadas = 0;
   for (const v of await deps.repos.turnos.voltasPorEventoPendentes(agora)) {
     const c = v.cond;
+    const pr = c.quando === "tarefa" ? null : await deps.repos.quadros.prPorUrl(c.prUrl);
     const pronta = c.quando === "tarefa"
       ? voltaPorEventoPronta("tarefa", { tarefa: await situacaoDaOutra(deps, c.tarefaId), estado: c.estado, desde: v.criadoEm, agora })
-      : voltaPorEventoPronta(c.quando, { pr: await deps.repos.quadros.prPorUrl(c.prUrl), desde: v.criadoEm, agora });
+      : voltaPorEventoPronta(c.quando, { pr, desde: v.criadoEm, agora });
     if (!pronta) continue;
-    if (await deps.repos.turnos.acordarVolta(v.id, agora)) {
+    // XUM-45: o fato (a CI terminou, o PR mergeou…) fica na volta; a folga da CI sem checks não é fato.
+    if (await deps.repos.turnos.acordarVolta(v.id, agora, { porFato: voltaAcordouPorFato(c.quando, pr, v.criadoEm) })) {
       acordadas += 1;
       log("info", c.quando === "ci" ? "execucoes_quadro_volta_ci_acordou" : "execucoes_quadro_volta_evento_acordou", { turno_id: v.id, quando: c.quando });
     }

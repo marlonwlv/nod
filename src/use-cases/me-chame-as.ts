@@ -109,7 +109,7 @@ async function condicaoDoPedido(deps: Deps, turno: Turno, input: { quando?: Quan
 }
 
 /** ADA-232: a tarefa do quadro cujo trabalho este turno é (a raiz da cadeia); null = não é trabalho de tarefa. */
-async function tarefaDoTurno(deps: Deps, turno: Turno): Promise<TarefaQuadro | null> {
+export async function tarefaDoTurno(deps: Pick<Deps, "repos">, turno: Turno): Promise<TarefaQuadro | null> {
   const raiz = turno.retomaTurnoId ? await deps.repos.turnos.raizDaCadeia(turno.id) : turno;
   const e = raiz ? await deps.repos.quadroExecucoes.doTurnoRaiz(raiz.id) : null;
   return e ? await deps.repos.quadros.tarefa(e.tarefaId) : null;

@@ -71,7 +71,7 @@ export const FERRAMENTAS_TRABALHO = {
   esperar_comando: {
     type: "object",
     description:
-      "Espera algo de fora terminar sem ficar acordado: o Nod roda o comando na sua máquina e na sua pasta, fora deste turno, e você volta sozinho nesta mesma sessão quando ele terminar, com o código de saída e as últimas linhas. Use para CI, deploy e processos que um comando acompanha até o fim (gh pr checks 845 --watch -R dono/repo, gh run watch 123 -R dono/repo, kubectl rollout status deploy/app). O comando segue as regras do seu terminal e não pode ser laço com sleep. Um por turno. Depois de chamar, diga em uma frase o que vai esperar e encerre o turno.",
+      "Espera algo de fora terminar sem ficar acordado: o Nod roda o comando na sua máquina e na sua pasta, fora deste turno, e você volta sozinho nesta mesma sessão quando ele terminar, com o código de saída e as últimas linhas. Use para CI, deploy e processos que um comando acompanha até o fim (gh pr checks 845 --watch -R dono/repo, gh run watch 123 -R dono/repo, kubectl rollout status deploy/app). No trabalho de uma tarefa do quadro, a CI do PR da tarefa é me_chame_as com quando \"ci\" (se mandar gh pr checks <PR da tarefa> --watch aqui, o Nod faz essa troca sozinho). O comando segue as regras do seu terminal e não pode ser laço com sleep. Um por turno. Depois de chamar, diga em uma frase o que vai esperar e encerre o turno.",
     properties: {
       comando: { type: "string", description: "Uma linha de shell que só termina quando a espera acabar (ex.: \"gh pr checks 845 --watch -R gamefik/app\").", minLength: 1, maxLength: COMANDO_ESPERA_MAX },
       motivo: { type: "string", description: "O que você está esperando, numa frase (ex.: \"a CI do PR #845\").", minLength: 1, maxLength: MOTIVO_ESPERA_MAX },
@@ -97,8 +97,10 @@ export type ResultadoMeChameAs =
   | { ok: true; volta_as: string; acordar_em: string; instrucao: string }
   | { ok: false; erro: "turno_parado" | "task_fechada" | "voltas_demais" | "ja_esperando" | "sem_pr" | "sem_tarefa" | "fora_da_faixa"; instrucao: string };
 /** ADR-099 (parte 2): `espera_id` para a tela e o Raio-X; o resto é instrução. */
+/** XUM-45: `volta: "ci"` = a CI do PR da tarefa virou a volta nativa (sem comando na máquina); `acordar_em` é o prazo máximo. */
 export type ResultadoEsperarComando =
   | { ok: true; espera_id: string; instrucao: string }
+  | { ok: true; espera_id: null; volta: "ci"; acordar_em: string; instrucao: string }
   | { ok: false; erro: "turno_parado" | "task_fechada" | "ja_esperando" | "sem_maquina" | "sem_terminal" | "precisa_aprovacao" | "comando_invalido" | "voltas_demais"; instrucao: string };
 
 /** Args ↔ resultado destas ferramentas, intersectado em ContratoFerramentaNod. */

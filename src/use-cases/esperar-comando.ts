@@ -1,15 +1,18 @@
 import type { Espera, RelatoEspera, RespostaRelatoEspera } from "../contracts/espera.ts";
+import type { ResultadoEsperarComando } from "../contracts/ferramentas-trabalho.ts";
+import { VOLTA_CI_MAX_MS } from "../contracts/quadro-execucoes.ts";
+import { horaDaFrase } from "../domain/erro-fornecedor.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { CasoNod } from "../contracts/servicos.ts";
 import type { Turno } from "../contracts/turno.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
-import { decidirQuedaDaEspera, esperaSemNoticia, fraseDaVolta, instrucaoDaRecusa, MOTIVO_QUEDA_ESPERA, ultimasLinhas, validarPedidoEspera, type CausaQuedaEspera } from "../domain/espera-comando.ts";
+import { decidirQuedaDaEspera, esperaEhCiDoPr, esperaSemNoticia, fraseDaVolta, instrucaoDaRecusa, MOTIVO_QUEDA_ESPERA, ultimasLinhas, validarPedidoEspera, type CausaQuedaEspera } from "../domain/espera-comando.ts";
 import { redigirSegredos } from "../domain/segredos.ts";
 import { trabalhoAberto } from "../domain/trabalho.ts";
 import { VOLTAS_SEGUIDAS_MAX } from "../contracts/ferramentas-trabalho.ts";
 import { log } from "../obs/log.ts";
 import { comandoRodaSemCard } from "./autorizar-comando.ts";
-import { enfileirarVolta, origemDaVolta } from "./me-chame-as.ts";
+import { enfileirarVolta, origemDaVolta, tarefaDoTurno } from "./me-chame-as.ts";
 import type { Deps } from "./tipos.ts";
 import type { AlvoCancelarEsperas } from "../repositories/esperas.repo.ts";
 import { sincronizarTrabalho } from "./trabalhos.ts";
@@ -38,12 +41,15 @@ export const esperarComando: CasoNod<Deps, "esperar_comando"> = async (deps, inp
   const trabalho = turno.trabalhoId ? await deps.repos.trabalhos.buscar(turno.trabalhoId) : null;
   if (trabalho && !trabalhoAberto(trabalho.estado)) return { data: { ok: false, erro: "task_fechada", instrucao: "Esta task já foi fechada (parada, terminada ou falhou). Não deixe comando esperando: encerre o turno." } };
   if (turno.estado !== "despachando" || turno.pararSolicitadoEm !== null) return { data: { ok: false, erro: "turno_parado", instrucao: "A pessoa parou este trabalho. Não deixe comando esperando: encerre o turno." } };
-  if (!turno.machineId) return { data: { ok: false, erro: "sem_maquina", instrucao: "O Nod não sabe em que máquina este turno roda. Use me_chame_as para voltar mais tarde e encerre o turno." } };
   if (await deps.repos.turnos.despertarDoTurno(turno.id)) return { data: { ok: false, erro: "ja_esperando", instrucao: "Você já marcou uma volta neste turno (me_chame_as). Não deixe outra espera: encerre o turno." } };
   // O mesmo teto das voltas marcadas (ADR-086): a volta da espera conta nele, e a cadeia não cresce sem a pessoa saber.
   if ((await deps.repos.turnos.voltasMarcadas(origemDaVolta(turno))) >= VOLTAS_SEGUIDAS_MAX) {
     return { data: { ok: false, erro: "voltas_demais", instrucao: `Você já voltou ${VOLTAS_SEGUIDAS_MAX} vezes para conferir a mesma coisa. Não espere de novo: diga à pessoa o que está esperando e por quê, e encerre o turno.` } };
   }
+  // XUM-45: a CI do PR da própria tarefa já tem quem acompanhe (o laço de PRs): vira a volta nativa quando "ci".
+  const tarefa = await tarefaDoTurno(deps, turno);
+  if (tarefa?.prUrl && esperaEhCiDoPr(v.pedido.comando, tarefa.prUrl)) return voltaNativaDaCi(deps, turno, tarefa.prUrl, v.pedido.motivo);
+  if (!turno.machineId) return { data: { ok: false, erro: "sem_maquina", instrucao: "O Nod não sabe em que máquina este turno roda. Use me_chame_as para voltar mais tarde e encerre o turno." } };
   const liberado = await comandoRodaSemCard(deps, plano, v.pedido.comando);
   if (!liberado) {
     return { data: { ok: false, erro: "precisa_aprovacao", instrucao: "Este comando pediria a aprovação da pessoa, e o Nod não roda sem ela. Use um comando que só acompanha (gh pr checks <n> --watch, gh run watch <id>) ou use me_chame_as para voltar mais tarde, e encerre o turno." } };
@@ -55,6 +61,32 @@ export const esperarComando: CasoNod<Deps, "esperar_comando"> = async (deps, inp
   log("info", "espera_pedida", { espera_id: espera.id, turno_id: turno.id, trabalho_id: turno.trabalhoId ?? null, maquina_id: turno.machineId });
   return { data: { ok: true, espera_id: espera.id, instrucao: "Combinado: o Nod roda o comando na sua máquina, nesta pasta, e você volta sozinho nesta mesma sessão quando ele terminar, com o código de saída e as últimas linhas. Não rode o mesmo comando aqui nem fique checando: diga em uma frase o que vai esperar e encerre o turno agora." } };
 };
+
+/**
+ * XUM-45 (definido em 2026-12-07, recorte aprovado pelo Marlon): o `gh pr checks <PR da tarefa> --watch` não roda na
+ * máquina. O turno anota a mesma volta do `me_chame_as` com `quando: "ci"` (ADA-232): dorme até o prazo máximo e o
+ * varredor a acorda quando o laço de PRs vê os checks terminarem (ou o PR sair de aberto). Sem processo, nada de saída
+ * transitória do `gh` voltando o bot sem novidade; a volta acordada pelo fato não conta no alarme de três voltas.
+ */
+async function voltaNativaDaCi(deps: Deps, turno: Turno, prUrl: string, motivo: string): Promise<{ data: ResultadoEsperarComando }> {
+  if (await deps.repos.esperas.doTurnoTravada(turno.id)) return { data: { ok: false, erro: "ja_esperando", instrucao: "Você já deixou um comando esperando neste turno e volta quando ele terminar. Encerre o turno." } };
+  const agora = deps.agora();
+  const acordarEm = agora + VOLTA_CI_MAX_MS;
+  if (!(await deps.repos.turnos.marcarDespertar(turno.id, acordarEm, motivo, { quando: "ci", prUrl }))) {
+    return { data: { ok: false, erro: "turno_parado", instrucao: "A pessoa parou este trabalho. Não deixe comando esperando: encerre o turno." } };
+  }
+  log("info", "espera_virou_volta_ci", { turno_id: turno.id, trabalho_id: turno.trabalhoId ?? null });
+  const hora = horaDaFrase(acordarEm, agora);
+  return {
+    data: {
+      ok: true,
+      espera_id: null,
+      volta: "ci",
+      acordar_em: new Date(acordarEm).toISOString(),
+      instrucao: `Combinado: a CI de ${prUrl} é o PR desta tarefa, e o Nod já a acompanha sem rodar o comando na máquina (a volta nativa, como me_chame_as com quando "ci"). Você volta sozinho nesta mesma sessão quando os checks terminarem — passou, falhou, mergeado ou fechado —, no máximo em ${hora}. Não rode o comando aqui nem fique checando: pare os comandos em segundo plano, diga em uma frase o que vai esperar e encerre o turno agora.`,
+    },
+  };
+}
 
 /**
  * O fim de uma espera acorda quem esperou: a volta do turno de origem, com a frase do fim. Só com o turno de origem
