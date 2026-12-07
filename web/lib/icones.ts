@@ -31,6 +31,8 @@ export const ICONE = {
   estrela: svg('<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>', 17),
   escudo: svg('<path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/>', 17),
   mais: svg('<path d="M12 5v14M5 12h14"/>', 16),
+  // XUM-78 (Paper J1-2): o ✓ discreto de "Fila agrupada por provedor".
+  check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 14),
   relogioMini: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', 12),
   proxima: svg('<path d="M4 12a8 8 0 0 1 13.7-5.6L20 8"/><path d="M20 3.5V8h-4.5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 16"/><path d="M4 20.5V16h4.5"/>', 12),
   abrir: svg('<path d="m6 9 6 6 6-6"/>', 14),

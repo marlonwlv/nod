@@ -242,9 +242,17 @@ describe("fraseDoLimiteDaConta", () => {
     expect(fraseDoLimiteDaConta(de, { tipo: "outra_ia", para: conta("Pessoal", "codex-cli", 2), mesmaIa: null }, { ...p, origem: "sala" })).toBe("Claude · Pessoal no limite na vm-bots até 14:00. Fale de novo para seguir com ChatGPT · Pessoal.");
   });
 
-  it("ADR-108 (R7): na mesma IA a linha é leve — quem acabou, quando, e com quem seguiu no mesmo modelo", () => {
-    const d = { tipo: "trocou" as const, para: conta("Marlon 20x", "claude-cli", 4) };
-    expect(fraseDoLimiteDaConta({ ia: "claude-cli", apelido: "marlonwlv (20x)" }, d, { ...p, quando: () => "20:39", acabouEm: AGORA })).toBe("marlonwlv (20x) acabou às 20:39 → seguindo no Claude · Marlon 20x · mesmo modelo");
+  it("ADR-108 (R7) e XUM-78 (Paper J2-4): na mesma IA a mesma linha leve — quem acabou, de qual IA, quando e a próxima da fila", () => {
+    const d = { tipo: "trocou" as const, para: conta("Leapy", "codex-cli", 2) };
+    expect(fraseDoLimiteDaConta({ ia: "codex-cli", apelido: "Pessoal" }, d, { ...p, quando: () => "14:02", acabouEm: AGORA })).toBe("Pessoal (ChatGPT) acabou às 14:02 → seguindo no ChatGPT · Leapy, próxima da fila");
+  });
+
+  it("XUM-78 (Paper J2-3): olhando só as contas da IA (\"Uma IA só\"), a linha diz \"próxima do ChatGPT na fila\"", () => {
+    const d = { tipo: "trocou" as const, para: conta("Leapy", "codex-cli", 3), soDaIa: true };
+    expect(fraseDoLimiteDaConta({ ia: "codex-cli", apelido: "Pessoal" }, d, { ...p, quando: () => "14:02", acabouEm: AGORA })).toBe("Pessoal (ChatGPT) acabou às 14:02 → seguindo no ChatGPT · Leapy, próxima do ChatGPT na fila");
+    const fila = [conta("A", "codex-cli", 1, { entraNaTrocaAutomatica: true }), conta("B", "claude-cli", 2, { entraNaTrocaAutomatica: true }), conta("C", "codex-cli", 3, { entraNaTrocaAutomatica: true })];
+    const r = decidirLimiteDaConta({ contas: fila, naMaquina: new Set(["A", "B", "C"]), noutraMaquina: new Map(), escolhidas: {}, agora: AGORA, contaId: "A", ate: AGORA + HORA, iaFixa: "codex-cli" });
+    expect(r.decisao).toMatchObject({ tipo: "trocou", para: { id: "C" }, soDaIa: true });
   });
 
   it("XUM-78: na outra IA a linha diz que foi a fila — quem acabou (e de qual IA), quando, e a próxima da fila", () => {

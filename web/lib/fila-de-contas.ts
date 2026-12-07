@@ -29,13 +29,14 @@ export function filaAlternaIas(contas: readonly NaFila[]): boolean {
 }
 
 /**
- * "Agrupar por provedor": a ordem nova dos ids, cada IA em sequência. Estável: as IAs na ordem em que aparecem primeiro
- * (o provedor da 1ª conta vem primeiro) e, dentro de cada IA, a ordem relativa de antes. Vale para a lista inteira — as
- * contas fora da fila ficam junto da IA delas, sem mudar a ordem entre elas.
+ * "Agrupar por provedor" (Paper D3): a ordem nova dos ids. Só as contas LIGADAS (na fila) se agrupam: as IAs na ordem em que
+ * aparecem primeiro entre elas (o provedor da 1ª conta ligada vem primeiro) e, dentro de cada IA, a ordem relativa de antes.
+ * As desligadas vão para o fim, na ordem relativa delas (a tela também as mostra lá, sem número).
  */
-export function agruparPorProvedor<T extends Pick<ContaIa, "id" | "ia" | "posicao">>(contas: readonly T[]): string[] {
+export function agruparPorProvedor<T extends Pick<ContaIa, "id" | "ia" | "posicao" | "entraNaTrocaAutomatica">>(contas: readonly T[]): string[] {
   const emOrdem = [...contas].sort((a, b) => a.posicao - b.posicao);
+  const ligadas = emOrdem.filter((c) => c.entraNaTrocaAutomatica);
   const ias: string[] = [];
-  for (const c of emOrdem) if (!ias.includes(c.ia)) ias.push(c.ia);
-  return ias.flatMap((ia) => emOrdem.filter((c) => c.ia === ia).map((c) => c.id));
+  for (const c of ligadas) if (!ias.includes(c.ia)) ias.push(c.ia);
+  return [...ias.flatMap((ia) => ligadas.filter((c) => c.ia === ia).map((c) => c.id)), ...emOrdem.filter((c) => !c.entraNaTrocaAutomatica).map((c) => c.id)];
 }

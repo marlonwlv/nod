@@ -15,6 +15,9 @@ import { logoDaIa, PROVEDOR } from "./cartao-ia.ts";
 import { planoNaTela } from "./contas-ia.ts";
 import { quandoNaTela, usoCompacto, usoDaConta } from "./uso-da-conta.ts";
 
+/** "às 19:02" no mesmo dia; "07/12 às 19:02" noutro (o selo "Volta …" da conta no limite, XUM-78). */
+const quandoVoltaNaTela = (t: number, agora: number): string => { const q = quandoNaTela(t, agora); return q.includes(" às ") ? q : `às ${q}`; };
+
 /**
  * Seu espaço › Provedores de IA, a lista única (definido em 2026-10-13, ADR-102; protótipos G1 e CM1-A aprovados pelo
  * Marlon). Uma linha por conta, sem agrupar por provedor, na ordem de uso (arrasta-se pela alça; a ordem vai a
@@ -64,6 +67,11 @@ export type UiContas = {
   recente?: string | null;
   /** Jornadas da IA (Paper G1): a lista só com as contas que precisam da pessoa. */
   pendentes?: boolean;
+  /**
+   * XUM-78 (Paper J1-2, D3): depois de "Agrupar por provedor", a confirmação com Desfazer na linha do aviso (sem toast),
+   * até sair da página. `antes` é a ordem dos ids para o Desfazer; `texto` diz a ordem nova ("ChatGPT primeiro, depois Claude").
+   */
+  agrupada?: { antes: string[]; texto: string } | null;
 };
 
 export const UI_CONTAS_INICIAL: UiContas = { menu: null, detalhe: null, nova: null, confirmar: null, filtro: null, logins: [], terminal: null, nota: null, maquinaMenu: null, maquinaRenomear: null, desconectar: null, appAntigo: false, aberta: null, pendentes: false, recente: null };
@@ -88,6 +96,11 @@ export type ContextoContas = {
   emBreve?: readonly string[];
   /** XUM-78: a pessoa já escolheu "Manter assim" para a fila que alterna IAs (`avisosFechados`): só a linha sutil. */
   filaAlternaMantida?: boolean;
+  /**
+   * XUM-78 (Paper J2-2): os bots da pessoa e o que cada um pode usar — a máquina dele e a IA fixa ("Uma IA só"; null =
+   * Automático). Com mais de uma conta em uso, o selo diz quem usa cada uma ("Em uso · Ada").
+   */
+  botsDaFila?: readonly { nome: string; maquinaId: string | null; ia: IaComConta | null }[];
 };
 
 /**
@@ -95,11 +108,44 @@ export type ContextoContas = {
  * mesma IA em sequência é melhor e oferece agrupar (com Desfazer) ou manter; mantida, vira uma linha sutil que fica.
  * Sem fila alternada, nada.
  */
-export function avisoDaFilaAlterna(contas: readonly ContaIa[], mantida: boolean): string {
+export function avisoDaFilaAlterna(contas: readonly ContaIa[], mantida: boolean, agrupada: UiContas["agrupada"] = null): string {
+  // Paper J1-2 (D3): depois de agrupar, a confirmação e o Desfazer ficam no lugar do aviso, sem toast.
+  if (agrupada) return `<div class="cl-fila-aviso cl-fila-feito" role="status"><span class="cl-fila-ok" aria-hidden="true">${ICONE.check}</span><span class="cl-fila-texto"><b>Fila agrupada por provedor.</b> ${esc(agrupada.texto)}</span><button type="button" class="ob-link" data-act="cl-fila-desfazer">Desfazer</button></div>`;
   if (!filaAlternaIas(contas)) return "";
-  if (mantida) return '<p class="cl-fila-alterna" role="note">Sua fila alterna IAs: cada troca recomeça a sessão.</p>';
-  return `<div class="cl-aviso cl-aviso-fila" role="status"><i aria-hidden="true"></i><span><b>Sua fila alterna entre IAs.</b> Quando uma conta acaba, o nod segue a fila e pode trocar de IA no meio da tarefa. Com a mesma IA em sequência, a sessão e o contexto em cache continuam, o modelo e o jeito de responder não mudam e gasta menos tokens relendo a conversa.</span><span class="cl-aviso-acoes"><button type="button" class="ob-link" data-act="cl-fila-manter">Manter assim</button><button type="button" class="bt pri" data-act="cl-fila-agrupar">Agrupar por provedor</button></span></div>`;
+  // Paper J1-3 (D4): mantida, uma linha sutil e permanente, com o caminho de volta para agrupar.
+  if (mantida) return `<p class="cl-fila-alterna" role="note"><span class="cl-fila-alterna-ico" aria-hidden="true">${ICONE.proxima}</span><span>Sua fila alterna IAs: cada troca recomeça a sessão.</span><button type="button" class="ob-link" data-act="cl-fila-agrupar">Agrupar por provedor</button></p>`;
+  // Paper J1-1 (D1): título de uma linha e uma de apoio; "Manter assim" fraco, "Agrupar por provedor" principal. O estilo do
+  // botão principal ainda espera o Marlon (preto cheio ou contorno do "Adicionar conta"): fica isolado em .cl-fila-agrupar-bt.
+  return `<div class="cl-fila-aviso" role="status"><div class="cl-fila-texto"><b>Melhor deixar as contas da mesma IA juntas.</b><span>Sua fila alterna IAs: cada troca recomeça a sessão, perde o cache e gasta mais tokens.</span></div><div class="cl-fila-acoes"><button type="button" class="ob-link" data-act="cl-fila-manter">Manter assim</button><button type="button" class="cl-fila-agrupar-bt" data-act="cl-fila-agrupar">Agrupar por provedor</button></div></div>`;
 }
+
+/** "ChatGPT primeiro, depois Claude": a ordem das IAs na fila agrupada (só as contas ligadas). */
+export function ordemDasIasNaFila(contas: readonly ContaIa[]): string {
+  const ias: string[] = [];
+  for (const c of [...contas].filter((x) => x.entraNaTrocaAutomatica).sort((a, b) => a.posicao - b.posicao)) {
+    const nome = PROVEDOR[c.ia].nome;
+    if (!ias.includes(nome)) ias.push(nome);
+  }
+  if (ias.length < 2) return "";
+  return `${ias.slice(0, -1).join(", ")} primeiro, depois ${ias.at(-1)}.`;
+}
+
+/**
+ * XUM-78 (Paper J2-2): a conta que cada bot usa agora, pela mesma regra do servidor (a primeira livre da fila na máquina
+ * dele; na "Uma IA só", só entre as contas da IA dele). id da conta → os nomes dos bots. null = sem bots na tela.
+ */
+export function contasEmUsoPorBot(x: Pick<ContextoContas, "contas" | "agora" | "botsDaFila">): Map<string, string[]> | null {
+  if (!x.botsDaFila?.length) return null;
+  const porConta = new Map<string, string[]>();
+  for (const b of x.botsDaFila) {
+    const c = contaEmUso(x.contas.contas, x.agora, { filtro: b.maquinaId, ...(b.ia ? { ia: b.ia } : {}) });
+    if (c) porConta.set(c.id, [...(porConta.get(c.id) ?? []), b.nome]);
+  }
+  return porConta;
+}
+
+/** "Em uso · Ada", "Em uso · Ada e mais 2" (o title leva todos os nomes). */
+const emUsoPor = (nomes: readonly string[]): string => `Em uso · ${nomes[0]}${nomes.length > 1 ? ` e mais ${nomes.length - 1}` : ""}`;
 
 /**
  * "Claude · Lumen". Rodada 3 (tela 19 do Paper): o apelido que já começa pelo fornecedor ("Claude · Lumen", "Claude
@@ -333,13 +379,15 @@ export function precisaDeVoce(c: ContaIa): boolean {
  * Um estado por conta (Paper G1): o limite com a hora; sem acesso ou login vencido em todas as máquinas; quantas faltam
  * entrar; em uso; disponível; fora da fila. A classe dá a cor do chip.
  */
-export function estadoDaConta(c: ContaIa, x: Pick<ContextoContas, "agora" | "maquinas" | "ui">, usada: string | null): [classe: string, texto: string] {
-  if (noLimite(c, x.agora)) return ["e-limite", `No limite até ${quandoNaTela(c.noLimiteAte!, x.agora)}`];
+export function estadoDaConta(c: ContaIa, x: Pick<ContextoContas, "agora" | "maquinas" | "ui">, usada: string | null, porBots?: readonly string[] | null): [classe: string, texto: string] {
+  // XUM-78 (Paper D6, E2): limite é espera, não erro — selo cinza com relógio, "Volta às 19:02".
+  if (noLimite(c, x.agora)) return ["e-volta", `Volta ${quandoVoltaNaTela(c.noLimiteAte!, x.agora)}`];
   const v = c.maquinas;
   if (v.length && v.every((m) => m.estado === "sem_acesso")) return ["e-erro", "Sem acesso"];
   if (v.length && v.every((m) => m.estado === "sem_login")) return ["e-erro", "Login venceu"];
   const faltam = v.filter((m) => m.estado !== "pronta").length;
   if (faltam && c.entraNaTrocaAutomatica) return ["e-aviso", `Falta entrar em ${faltam}`];
+  if (porBots?.length) return ["e-uso", emUsoPor(porBots)];
   if (c.id === usada) return ["e-uso", x.ui.filtro ? `Em uso na ${nomeCurto(x.maquinas.find((m) => m.id === x.ui.filtro)!, x.maquinas)}` : emUsoOnde(c, x)];
   return c.entraNaTrocaAutomatica ? ["e-disp", "Disponível"] : ["e-fora", "Fora da fila"];
 }
@@ -361,22 +409,22 @@ function entrarDeNovo(c: ContaIa, x: ContextoContas): string {
   return m ? `<button type="button" class="ob-link cl-entrar-link" data-act="cl-entrar" data-id="${esc(c.id)}" data-maquina="${esc(m.id)}">Entrar</button>` : "";
 }
 
-function linha(c: ContaIa, pos: number, x: ContextoContas, usada: string | null): string {
+function linha(c: ContaIa, pos: number | null, x: ContextoContas, usada: string | null, porBots: readonly string[] | null = null): string {
   const filtro = x.ui.filtro;
   const fora = filtro !== null && !prontaEm(c, filtro);
   const d = identidadeDe(c, x);
   const nome = nomeDaContaNaTela(c);
-  const [classe, estado] = estadoDaConta(c, x, usada);
+  const [classe, estado] = estadoDaConta(c, x, usada, porBots);
   // Paper G1b: o login nunca abre dentro da linha; ela só diz onde está entrando e leva à conta (G2c).
   const loginDaConta = x.ui.logins.find((l) => contaDoLogin(l) === c.id);
   const ondeEntra = loginDaConta ? x.maquinas.find((m) => m.id === maquinaDoLogin(loginDaConta)) : undefined;
   // No filtro, a conta que não está na máquina vira um botão grande (G2-M2).
   const direita = fora && x.maquinas.find((m) => m.id === filtro)?.conectada && !loginDaConta
     ? `<button type="button" class="bt sm" data-act="cl-entrar" data-id="${esc(c.id)}" data-maquina="${esc(filtro!)}">Entrar na ${esc(nomeCurto(x.maquinas.find((m) => m.id === filtro)!, x.maquinas))}</button>`
-    : `${loginDaConta ? estadoDoLoginNaConta(loginDaConta, ondeEntra ? nomeCurto(ondeEntra, x.maquinas) : undefined) : `<span class="contas-estado ${classe}"${seloComDica(classe, estado)}>${esc(estado)}</span>${estado === "Login venceu" ? entrarDeNovo(c, x) : ""}`}${chaveDaFila(c)}`;
+    : `${loginDaConta ? estadoDoLoginNaConta(loginDaConta, ondeEntra ? nomeCurto(ondeEntra, x.maquinas) : undefined) : `<span class="contas-estado ${classe}"${seloComDica(classe, porBots && porBots.length > 1 ? `Em uso · ${porBots.join(", ")}` : estado)}>${classe === "e-volta" ? ICONE.relogioMini : ""}${esc(estado)}</span>${estado === "Login venceu" ? entrarDeNovo(c, x) : ""}`}${chaveDaFila(c)}`;
   return `<li class="cl-linha cl-linha-g1${fora ? " fora" : ""}${loginDaConta ? " entrando" : ""}" data-ordem-item="${esc(c.id)}">
       <button type="button" class="cl-alca" data-alca-ordem aria-label="Mover ${esc(nome)} (setas para cima e para baixo)">${ICONE.alca}</button>
-      <span class="cl-pos" aria-hidden="true">${pos}</span>
+      <span class="cl-pos" aria-hidden="true">${pos ?? "–"}</span>
       ${logoDaIa(c.ia, "cl-logo")}
       <div class="cl-corpo">
         <div class="cl-nome"><button type="button" class="cl-nome-bt" data-act="cl-abrir" data-id="${esc(c.id)}"${c.corporativa ? ' title="Conta corporativa"' : ""}><b>${esc(nome)}</b></button>${c.plano ? `<span class="cl-plano">${esc(planoNaTela(c.plano))}</span>` : ""}${x.ui.recente === c.id ? '<span class="selo selo-nova">Nova</span>' : ""}</div>
@@ -450,8 +498,8 @@ export function renderContaAberta(c: ContaIa, x: ContextoContas, usada: string |
   const semAcesso = c.maquinas.some((v) => v.estado === "sem_acesso")
     ? `<div class="cl-conta-limite cl-conta-sem-acesso" role="status"><span class="contas-estado e-erro">Sem acesso</span><span class="mudo">${esc(`${d.organizacao ?? "A organização"} desligou o ${PROVEDOR[c.ia].nome} por assinatura${d.email ? ` para ${d.email}` : ""}. Os bots já pulam esta conta.`)}</span><span class="cl-conta-acoes-linha"><button type="button" class="bt pri sm" data-act="cl-nova-da-conta" data-id="${esc(c.id)}">Entrar com outra conta</button>${c.entraNaTrocaAutomatica ? `<button type="button" class="bt sm" data-act="cl-fila" data-id="${esc(c.id)}">Tirar da fila</button>` : ""}</span></div>`
     : "";
-  const limite = classe === "e-limite"
-    ? `<div class="cl-conta-limite"><span class="contas-estado e-limite">${esc(estado)}</span><span class="mudo">Se a conta voltou antes, tente de novo.</span><button type="button" class="bt sm" data-act="cl-tentar-de-novo" data-id="${esc(c.id)}">Tentar de novo</button></div>`
+  const limite = classe === "e-volta"
+    ? `<div class="cl-conta-limite"><span class="contas-estado e-volta">${ICONE.relogioMini}${esc(estado)}</span><span class="mudo">Se a conta voltou antes, tente de novo.</span><button type="button" class="bt sm" data-act="cl-tentar-de-novo" data-id="${esc(c.id)}">Tentar de novo</button></div>`
     : "";
   // Paper G2: "medido há 8 h no nod-motor-teste" ao lado do título.
   const ondeMediu = c.cota?.maquinaId ? x.maquinas.find((m) => m.id === c.cota!.maquinaId) : undefined;
@@ -485,11 +533,11 @@ function chaveDaFila(c: ContaIa): string {
 
 /** ADR-108 (R8, canvas Main): não há regra para configurar — só como o Nod age quando uma conta acaba. */
 export const REGRAS_DA_FILA: readonly { titulo: string; texto: string }[] = [
-  // XUM-78 (emenda da ADR-108): a fila é a única ordem — nenhuma preferência escondida pela mesma IA.
+  // XUM-78 (emenda da ADR-108, Paper J1-6): a fila é a única ordem — nenhuma preferência escondida pela mesma IA.
   { titulo: "A fila manda", texto: "passa sozinho para a próxima conta ligada na fila, seja de qual IA for. Bots em uma IA só pulam as contas das outras IAs." },
-  { titulo: "Mesma IA", texto: "No Claude, nada se perde. No ChatGPT, a tarefa com sessão recomeçaria do resumo noutra conta: o Nod recomenda esperar ou seguir, e você decide." },
-  { titulo: "Outra IA", texto: "só nos bots em Automático. A conversa segue na hora; para não trocar de IA no meio da tarefa, deixe as contas de cada IA em sequência." },
-  { titulo: "Tarefas em andamento", texto: "trocar de IA faz a tarefa recomeçar do resumo. Por isso o Nod recomenda esperar ou trocar, pela hora em que a conta volta, e você decide." },
+  { titulo: "Na conversa", texto: "segue na hora na próxima da fila. Se ela é de outra IA, a sessão recomeça do resumo, e a conversa mostra uma linha com a troca." },
+  { titulo: "Mesma IA", texto: "no Claude, nada se perde; no ChatGPT, a conversa segue do resumo." },
+  { titulo: "Tarefas em andamento", texto: "o nod diz quando a conta volta e você escolhe esperar ou seguir na próxima da fila." },
 ];
 
 /**
@@ -767,12 +815,19 @@ export function renderListaDeContas(x: ContextoContas): string {
   const filtro = x.ui.filtro ? x.maquinas.find((m) => m.id === x.ui.filtro) ?? null : null;
   // Tela 19b do Paper: com a Nova conta aberta (e uma máquina que receba o login), a página é só ela.
   if (x.ui.nova && !filtro) { const f = formNova(x); if (f.includes('data-form="cl-nova"')) return `${f}${confirmacao(x)}`; }
-  const usada = emUso(x);
+  // XUM-78 (Paper J2-2): com mais de uma conta em uso (bots em "Uma IA só", outra máquina), o selo diz quem usa cada uma.
+  const porBot = filtro ? null : contasEmUsoPorBot(x);
+  const variasEmUso = porBot && porBot.size > 1 ? porBot : null;
+  const usada = porBot?.size === 1 ? [...porBot.keys()][0]! : variasEmUso ? null : emUso(x);
   const aberta = x.ui.aberta && !filtro ? x.contas.contas.find((c) => c.id === x.ui.aberta) ?? null : null;
   if (aberta) return `${renderContaAberta(aberta, x, usada)}${confirmacao(x)}`;
   const pendentes = filtro ? [] : x.contas.contas.filter(precisaDeVoce);
   const soPendentes = !!x.ui.pendentes && pendentes.length > 0;
-  const linhas = x.contas.contas.map((c, i) => (soPendentes && !precisaDeVoce(c) ? "" : linha(c, i + 1, x, usada))).join("");
+  // XUM-78 (Paper D3): as contas ligadas, numeradas, na ordem da fila; as desligadas sem número, sempre no fim.
+  const ligadas = [...x.contas.contas].filter((c) => c.entraNaTrocaAutomatica).sort((a, b) => a.posicao - b.posicao);
+  const desligadas = [...x.contas.contas].filter((c) => !c.entraNaTrocaAutomatica).sort((a, b) => a.posicao - b.posicao);
+  const linhas = [...ligadas.map((c, i) => [c, i + 1] as const), ...desligadas.map((c) => [c, null] as const)]
+    .map(([c, pos]) => (soPendentes && !precisaDeVoce(c) ? "" : linha(c, pos, x, usada, variasEmUso?.get(c.id) ?? null))).join("");
   const n = x.contas.contas.length;
   const k = pendentes.length;
   const aviso = k ? `<div class="cl-aviso" role="status"><i aria-hidden="true"></i><span><b>${k === 1 ? "1 conta precisa" : `${k} contas precisam`} de você.</b> ${esc(motivoDosPendentes(pendentes))}</span><button type="button" class="ob-link" data-act="cl-pendentes" data-valor="${soPendentes ? "0" : "1"}">${soPendentes ? "Ver todas" : "Ver"}</button></div>` : "";
@@ -790,7 +845,7 @@ export function renderListaDeContas(x: ContextoContas): string {
     ? `<details class="cl-regras-det"><summary>${breve}<span class="cl-regras-link">Como o nod troca de conta</span></summary><div class="espaco-cartao cl-regras"><b>Quando uma conta acabar</b><dl class="cl-regras-tab" aria-label="É assim que o Nod age; não há nada para configurar aqui">${REGRAS_DA_FILA.map((r) => `<dt>${esc(r.titulo)}</dt><dd>${esc(r.texto)}</dd>`).join("")}</dl><p class="contas-privado">E-mail e organização ficam só nas suas máquinas: o servidor do nod recebe o apelido, o plano e uma impressão da conta, nunca o e-mail.</p></div></details>`
     : "";
   const nota = x.ui.nota ? `<p class="cl-nota" role="status">${esc(x.ui.nota)}</p>` : "";
-  const fila = filtro || soPendentes ? "" : avisoDaFilaAlterna(x.contas.contas, !!x.filaAlternaMantida);
+  const fila = filtro || soPendentes ? "" : avisoDaFilaAlterna(x.contas.contas, !!x.filaAlternaMantida, x.ui.agrupada ?? null);
   return `${abas}
     ${aviso}
     ${fila}

@@ -245,6 +245,7 @@ import { aparenciaDoComposer, topoDoComposer } from "./telas/pergunta.ts";
 import { BANDEJA, naoLidaDe, nomeDaConversa, renderNaoLidos, rotuloNaoLidos } from "./telas/nao-lidos.ts";
 import { DURACAO_AVISO_LOTE_MS, mostrarAvisoDesfazer } from "./lib/aviso-desfazer.ts";
 import { agruparPorProvedor, CHAVE_FILA_ALTERNA } from "./lib/fila-de-contas.ts";
+import { ordemDasIasNaFila } from "./telas/contas-lista.ts";
 import { criarTrocaDePasso } from "./lib/navegador-troca-de-passo.ts";
 import { criarAtualizacaoNaWeb } from "./lib/atualizacao-app.ts";
 import { criarPonteSimuladaNaWeb, versaoSimuladaNaWeb } from "./lib/atualizacao-simulada-web.ts";
@@ -10681,11 +10682,19 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   "cl-pendentes": (el) => contasDaPessoa.pendentes(el.dataset.valor === "1"),
   // XUM-78 (emenda da ADR-108): a fila que alterna IAs — agrupar por provedor (com Desfazer) ou manter (o aviso vira a
   // linha sutil e não insiste mais; a escolha fica com a pessoa em `avisosFechados`).
+  // Paper J1-2 (D3, Regra E3): a confirmação e o Desfazer ficam na linha do aviso, sem toast, até sair da página.
   "cl-fila-agrupar": () => {
     const contas = estado.contasIa?.contas ?? [];
     const antes = [...contas].sort((a, b) => a.posicao - b.posicao).map((c) => c.id);
-    void contasDaPessoa.reordenar(agruparPorProvedor(contas));
-    mostrarAvisoDesfazer({ texto: "Fila agrupada por provedor.", aoDesfazer: () => contasDaPessoa.reordenar(antes) });
+    const ids = agruparPorProvedor(contas);
+    const texto = ordemDasIasNaFila(ids.map((id, i) => ({ ...contas.find((c) => c.id === id)!, posicao: i + 1 })));
+    dispatch({ tipo: "contas-ui", mudanca: { agrupada: { antes, texto } } });
+    void contasDaPessoa.reordenar(ids);
+  },
+  "cl-fila-desfazer": () => {
+    const antes = estado.contasUi.agrupada?.antes;
+    dispatch({ tipo: "contas-ui", mudanca: { agrupada: null } });
+    if (antes) void contasDaPessoa.reordenar(antes);
   },
   "cl-fila-manter": () => {
     dispatch({ tipo: "avisos-fechados", chaves: [CHAVE_FILA_ALTERNA] });

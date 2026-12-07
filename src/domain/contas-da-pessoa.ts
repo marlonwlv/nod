@@ -104,7 +104,11 @@ export function contaDoTurno<T extends ContaDaPessoa>(p: {
 }
 
 export type DecisaoDoLimiteDaConta =
-  | { tipo: "trocou"; para: ContaDaPessoa }
+  /**
+   * `soDaIa` (XUM-78): a troca olhou só as contas da IA (bot em "Uma IA só", ou o fundo que não troca de IA) — a linha diz
+   * "próxima do ChatGPT na fila", não "próxima da fila".
+   */
+  | { tipo: "trocou"; para: ContaDaPessoa; soDaIa?: boolean }
   /**
    * XUM-78: a próxima da fila é de outra IA. `mesmaIa` = a conta livre da mesma IA que vem depois na fila, para quem não
    * pode trocar de IA (o fundo sem task, NOD-224; a task sem a outra IA pronta na máquina dela): segue nela.
@@ -152,7 +156,7 @@ export function decidirLimiteDaConta(p: {
   // `ordemIas` já vem pela posição da conta em uso de cada IA: a primeira é a próxima da fila (a que parou não é livre).
   const [daFila] = (proximo?.ordemIas ?? []).map((ia) => proximo!.porIa[ia as IaComConta]).filter((c): c is ContaDaPessoa => !!c && c.id !== conta.id);
   const mesmaIa = proximo?.porIa[conta.ia] ?? null;
-  if (daFila && daFila.ia === conta.ia) return { contas, decisao: { tipo: "trocou", para: daFila } };
+  if (daFila && daFila.ia === conta.ia) return { contas, decisao: { tipo: "trocou", para: daFila, ...(p.iaFixa ? { soDaIa: true } : {}) } };
   if (daFila) return { contas, decisao: { tipo: "outra_ia", para: daFila, mesmaIa: mesmaIa && mesmaIa.id !== conta.id ? mesmaIa : null } };
   const livres: ContaLivre[] = emOrdem(contas)
     .filter((c) => c.id !== conta.id && livre(c, p.agora) && daIaFixa(c))
@@ -220,9 +224,8 @@ export const nomeDaConta = (c: { ia: IaComConta; apelido: string }): string => `
 
 /**
  * A frase da conversa (ADR-102 suposição 2: a conta pelo apelido). `quando` dá a hora ("14:00") e `quandoVolta` a hora
- * com a preposição ("às 14:00"). ADR-108 (R7): na mesma IA a linha é leve — "Pessoal acabou às 20:39 → seguindo no
- * Claude · Marlon 20x · mesmo modelo" (`acabouEm`, o instante do limite). XUM-78: na outra IA, a mesma forma com a IA
- * de quem acabou e "próxima da fila" (a troca seguiu a fila, não uma regra escondida).
+ * com a preposição ("às 14:00"). ADR-108 (R7) e XUM-78: a troca é uma linha leve — quem acabou, de qual IA, quando
+ * (`acabouEm`, o instante do limite) e para onde seguiu pela fila.
  */
 export function fraseDoLimiteDaConta(
   de: { ia: IaComConta; apelido: string },
@@ -234,10 +237,13 @@ export function fraseDoLimiteDaConta(
   const noLimite = `${nomeDaConta(de)} no limite${onde}${p.voltaEm !== null ? ` até ${p.quando(p.voltaEm)}` : ""}.`;
   // NOD-284 (suposição da NOD-230, 2026-10-15): a sala não refaz sozinha a fala cortada — nunca "Seguindo com" ali.
   if ((d.tipo === "trocou" || d.tipo === "outra_ia") && p.origem === "sala") return `${noLimite} Fale de novo para seguir com ${nomeDaConta(d.para)}.`;
-  if (d.tipo === "trocou") return `${de.apelido} acabou${p.acabouEm !== undefined ? ` às ${p.quando(p.acabouEm)}` : ""} → seguindo no ${nomeDaConta(d.para)} · mesmo modelo`;
-  // XUM-78: a troca de IA também diz que foi a fila — "Pessoal (ChatGPT) acabou às 14:02 → seguindo no Claude · Marlon,
-  // próxima da fila". A volta da conta que parou fica no aviso de cota (ela não é mais a próxima).
-  if (d.tipo === "outra_ia") return `${de.apelido} (${nomeDaIaDaConta(de.ia)}) acabou${p.acabouEm !== undefined ? ` às ${p.quando(p.acabouEm)}` : ""} → seguindo no ${nomeDaConta(d.para)}, próxima da fila`;
+  // XUM-78 (Paper D5, J2-1/3/4): uma linha só, na mesma IA ou noutra — quem acabou (e de qual IA), quando e para onde foi
+  // pela fila: "Pessoal (ChatGPT) acabou às 14:02 → seguindo no Claude · Marlon, próxima da fila". Olhando só as contas da IA
+  // (bot em "Uma IA só"), "próxima do ChatGPT na fila". A volta da conta que parou fica no aviso de cota.
+  if (d.tipo === "trocou" || d.tipo === "outra_ia") {
+    const proxima = d.tipo === "trocou" && d.soDaIa ? `próxima do ${nomeDaIaDaConta(d.para.ia)} na fila` : "próxima da fila";
+    return `${de.apelido} (${nomeDaIaDaConta(de.ia)}) acabou${p.acabouEm !== undefined ? ` às ${p.quando(p.acabouEm)}` : ""} → seguindo no ${nomeDaConta(d.para)}, ${proxima}`;
+  }
   if (d.tipo === "perguntar") {
     const aqui = d.livres.filter((c) => c.naMaquina);
     if (aqui.length > 0) return `${noLimite} Seguir com ${aqui.length === 1 ? nomeDaConta(aqui[0]!) : "outra conta"}?`;

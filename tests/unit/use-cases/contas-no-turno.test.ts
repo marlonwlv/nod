@@ -100,7 +100,10 @@ describe("a conta do turno no limite (ADR-102)", () => {
     await c.reivindicar();
     await c.deps.repos.turnos.registrarConta(c.turnoId, c.contas.cPessoal.id);
     await c.entregar(limite(T0 + 2 * HORA), "claude-cli");
-    expect(c.banco.mensagens.slice(c.antes).find((m) => m.payload?.kind === "conta_seguiu")?.payload).toMatchObject({ para: { id: c.contas.cLumen.id } });
+    const seguiu = c.banco.mensagens.slice(c.antes).find((m) => m.payload?.kind === "conta_seguiu");
+    expect(seguiu?.payload).toMatchObject({ para: { id: c.contas.cLumen.id } });
+    // Não é a próxima da fila (o ChatGPT vem antes): a linha diz que seguiu na próxima do Claude.
+    expect(seguiu?.texto).toMatch(/→ seguindo no Claude · Lumen, próxima do Claude na fila$/);
     expect(c.banco.turnos.filter((t) => t.id !== c.turnoId)).toMatchObject([{ estado: "pendente", origem: "retomada", harness: "claude-cli", acordarEm: T0 }]);
   });
 
@@ -114,7 +117,7 @@ describe("a conta do turno no limite (ADR-102)", () => {
     await c.entregar(limite(T0 + 2 * HORA), "claude-cli");
     const linha = c.banco.mensagens.slice(c.antes)[0];
     expect(linha?.payload).toMatchObject({ kind: "conta_seguiu", para: { id: c.contas.cLumen.id } });
-    expect(linha?.texto).toMatch(/^Pessoal acabou às .+ → seguindo no Claude · Lumen · mesmo modelo$/);
+    expect(linha?.texto).toMatch(/^Pessoal \(Claude\) acabou às .+ → seguindo no Claude · Lumen, próxima da fila$/);
     expect(c.banco.turnos.filter((t) => t.id !== c.turnoId)).toMatchObject([{ estado: "pendente", reenvios: 1 }]);
   });
 

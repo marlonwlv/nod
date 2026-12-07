@@ -91,12 +91,31 @@
 .cl-aviso > span { flex: 1; min-width: 0; }
 .cl-aviso b { color: var(--ink); font-weight: var(--peso-medio); }
 .cl-aviso .ob-link { flex: none; color: var(--ink); font-weight: var(--peso-medio); text-decoration: none; }
-/* XUM-78: a fila que alterna IAs é recomendação, não problema: neutro, com as duas saídas à direita. */
-.cl-aviso-fila { align-items: flex-start; background: var(--hover); }
-.cl-aviso-fila > i { margin-top: 6px; background: var(--ink-3); }
-.cl-aviso > .cl-aviso-acoes { flex: none; display: flex; align-items: center; gap: 12px; }
-@media (max-width: 640px) { .cl-aviso-fila { flex-wrap: wrap; } .cl-aviso > .cl-aviso-acoes { width: 100%; justify-content: flex-end; } }
-.cl-fila-alterna { margin: 0 0 12px; font-size: var(--fs-rotulo); color: var(--ink-3); }
+/* XUM-78 (Paper J1-1/2/3): o aviso da fila que alterna IAs. Recomendação, não problema: bloco cinza sem ícone, texto em duas
+   linhas à esquerda e as ações centradas na altura do bloco. A confirmação do Agrupar mora no mesmo lugar (sem toast); a linha
+   sutil do "Manter assim" fica solta, com o Agrupar à direita. */
+.cl-fila-aviso { display: flex; align-items: center; gap: 16px; margin: 0 0 12px; padding: 10px 8px 10px 14px; border-radius: var(--raio-10); background: var(--hover); font-size: var(--fs-corpo-2); color: var(--ink-2); }
+.cl-fila-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cl-fila-texto b { color: var(--ink); font-weight: var(--peso-regular); }
+.cl-fila-texto span { color: var(--ink-3); }
+.cl-fila-acoes { flex: none; display: flex; align-items: center; gap: 6px; }
+.cl-fila-acoes .ob-link { padding: 6px 8px; color: var(--ink); text-decoration: none; }
+/* O estilo do botão principal espera o Marlon (preto cheio ou o contorno do "Adicionar conta"): trocar só esta regra. */
+.cl-fila-agrupar-bt { height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--action); color: var(--on-action); font: inherit; font-weight: var(--peso-medio); cursor: pointer; white-space: nowrap; }
+.cl-fila-agrupar-bt:hover { opacity: .88; }
+.cl-fila-feito { padding-right: 14px; }
+.cl-fila-feito .cl-fila-texto { flex-direction: row; display: block; color: var(--ink-3); }
+.cl-fila-feito .cl-fila-texto b { font-weight: var(--peso-regular); }
+.cl-fila-ok { flex: none; display: grid; color: var(--success); }
+.cl-fila-feito .ob-link { flex: none; color: var(--ink); text-decoration: none; }
+.cl-fila-alterna { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: var(--fs-rotulo); color: var(--ink-3); }
+.cl-fila-alterna > span:nth-child(2) { flex: 1; min-width: 0; }
+.cl-fila-alterna-ico { display: grid; }
+.cl-fila-alterna .ob-link { flex: none; color: var(--ink); text-decoration: none; font-size: var(--fs-rotulo); }
+@media (max-width: 640px) { .cl-fila-aviso { flex-wrap: wrap; } .cl-fila-acoes { width: 100%; justify-content: flex-end; } }
+/* Paper D6 (Regra E2): limite é espera — selo cinza com relógio, não âmbar. */
+.contas-estado.e-volta { display: inline-flex; align-items: center; gap: 5px; background: var(--surface-raised); color: var(--ink-2); white-space: nowrap; }
+.contas-estado.e-volta svg { flex: none; }
 .prov-ordem .cl-seg { margin-right: 8px; }
 
 /* A conta aberta (G2): sub-página com voltar, identidade, Uso, Máquinas e as ações. */
