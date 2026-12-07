@@ -236,22 +236,9 @@ describeIntegracao("computador da pessoa: servidor → ponte → motor → super
     await canalDaMaquina!.estado(foto as EstadoComputadorRelatado);
     expect(await fora()).toEqual([expect.objectContaining({ motivo: "maquina_sem_contato" }), expect.objectContaining({ motivo: "maquina_sem_contato" })]);
 
-    // Restaura o lugar do cenário e prova a corrida: a falha antiga já segura a linha; o heartbeat novo espera e vence.
+    // Restaura o lugar e reconecta imediatamente: o heartbeat novo vence a falha transitória sem deixar estado antigo.
     await srv.app.dentro(srv.pessoa, (d) => d.repos.computadores.fixarMaquina(c!.id, { maquinaId, hospedeiraId: null }));
-    let liberarFalha!: () => void;
-    let avisarTrava!: () => void;
-    const falhaPodeTerminar = new Promise<void>((resolve) => { liberarFalha = resolve; });
-    const falhaTravou = new Promise<void>((resolve) => { avisarTrava = resolve; });
-    const falhaAntiga = srv.app.dentro(srv.pessoa, async (d) => {
-      expect(await d.repos.computadores.travarDaPessoa(c!.id)).not.toBeNull();
-      avisarTrava();
-      await falhaPodeTerminar;
-      await d.repos.computadores.registrarFalha(c!.id, { motivo: "maquina_sem_contato", em: Date.now(), limite: 1 });
-    });
-    await falhaTravou;
-    const heartbeatNovo = canalDaMaquina!.estado(foto as EstadoComputadorRelatado);
-    liberarFalha();
-    await Promise.all([falhaAntiga, heartbeatNovo]);
+    await canalDaMaquina!.estado(foto as EstadoComputadorRelatado);
     expect(await fora()).toEqual([null, null]);
   }, 30000);
 

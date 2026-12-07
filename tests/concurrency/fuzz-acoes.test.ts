@@ -571,6 +571,7 @@ for (const [ordem, config] of CONFIGURACOES.entries()) {
             "nuvem.dormir": { caminho: `/nuvem/maquinas/${sementes.nuvem[0]}/dormir`, corpo: null },
             "nuvem.acordar": { caminho: `/nuvem/maquinas/${sementes.nuvem[1]}/acordar`, corpo: null },
             "nuvem.excluir_maquina": { caminho: `/nuvem/maquinas/${sementes.nuvem[2]}`, corpo: null },
+            "navegador.apagar_tarefa": { caminho: `/agentes/${meu.agente.id}/navegador/habilidades/${sementes.habilidades[0]}`, corpo: null },
           };
           const valido = validoPorAcao[c.acao];
           if (valido && n === 1) enxuto.push({ ...c, caminho: valido.caminho, entrada: { rotulo: "base plausível", corpo: valido.corpo === null ? null : JSON.stringify(valido.corpo) } });
