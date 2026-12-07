@@ -54,8 +54,9 @@ describe("tela 18b do Paper (rodada 4)", () => {
     const tt = { ...t, movimentos: [{ id: "m1", tarefaId: "t1", tipo: "mover", de: "afazer", para: "fazendo", agenteAntes: "dante", agenteDepois: "dante", autor: { tipo: "pessoa" }, motivo: null, loteId: "l", acionou: true, desfeitoEm: null, criadoEm: local(10, 2), autorNome: null, agenteAntesNome: "Dante", agenteDepoisNome: "Dante" }] } as unknown as TarefaDto;
     const h = linhaDoTempo(dados({ t: tt, comentarios: [com("c1", { texto: "@Gil olha", acionados: ["gil"] })], criadaPor: "Você, via Ada", criadaEm: local(9, 14, 1), criadaResumo: "criou a tarefa a partir das notas da call", voceIniciais: "MW" }));
     expect(h).toContain('Atividade <span class="ta-sec-n">3</span>');
-    expect(h).toContain('<p class="ta-ev-txt">Ada criou o card a partir das notas da call.</p>');
-    expect(h).toContain('<p class="ta-ev-txt">Moveu de A fazer para Fazendo.</p><p class="ta-ev-sub">acionou Dante</p>');
+    // P4 (04/12): a criação e o movimento são linhas de atividade; o "acionou" vai depois, discreto.
+    expect(h).toContain('<p class="ta-ev-txt"><b>Ada</b> criou o card a partir das notas da call</p>');
+    expect(h).toContain('<p class="ta-ev-txt"><b>Você</b> moveu de A fazer para Fazendo<span class="ta-ev-sub"> · acionou Dante</span></p>');
     expect(h).toContain(">ontem 9:14</time>");
     expect(h).toContain('<span class="qd-anel" role="img" aria-label="Você">MW</span>');
     expect(h).toContain('<p class="ta-com-acao">acionou Gil</p>');
