@@ -31,6 +31,15 @@ export type SessaoNavegador = { agenteId: string };
 
 export type RefLida = { papel: string; nome: string };
 export type LeituraNavegador = { url: string; arvore: string; refs: Readonly<Record<string, RefLida>> };
+export type DialogoNavegador = { tipo: string; mensagem: string; textoPadrao: string | null };
+/** Árvore e imagem conferidas na mesma navegação e no mesmo viewport. */
+export type SnapshotNavegador = LeituraNavegador & {
+  snapshotId: string;
+  navigationGeneration: number;
+  viewport: { w: number; h: number };
+  dialogos: readonly DialogoNavegador[];
+  jpeg: string;
+};
 export type AbaMotor = { id: string; titulo: string; url: string; ativa: boolean };
 /** Os campos de login que a página tem agora (L3, L4), já marcados para o foco (`SELETOR_CAMPO`). Nunca o valor. */
 export type CamposDeLogin = { usuario: boolean; senha: boolean; codigo: boolean };
@@ -59,6 +68,7 @@ export interface MotorNavegador {
   readonly lugar: LugarNavegador;
   abrir(s: SessaoNavegador, url: string, novaAba?: boolean): Promise<{ url: string; titulo: string }>;
   ler(s: SessaoNavegador, o?: { soInterativos?: boolean; dentro?: string }): Promise<LeituraNavegador>;
+  snapshot(s: SessaoNavegador, o?: { soInterativos?: boolean; dentro?: string }): Promise<SnapshotNavegador>;
   clicar(s: SessaoNavegador, alvo: string, duplo?: boolean): Promise<void>;
   preencher(s: SessaoNavegador, alvo: string, texto: string): Promise<void>;
   digitar(s: SessaoNavegador, alvo: string, texto: string): Promise<void>;
@@ -198,6 +208,9 @@ export const JS_CAMPOS_LOGIN = `(() => { document.querySelectorAll('[data-nod-ca
 const PRAZO_COMANDO_MS = 30_000;
 const PRAZO_ABRIR_MS = 60_000;
 const OCIOSO_PADRAO_MS = 10 * 60_000;
+
+/** Identidade lida nas duas pontas da captura: navegação ou resize no meio fazem a operação repetir. */
+export const JS_IDENTIDADE_SNAPSHOT = "(() => ({ url: location.href, documento: String(performance.timeOrigin), viewport: { w: innerWidth, h: innerHeight } }))()";
 
 /**
  * O Chrome do bot se apresenta como o mesmo Chrome com janela (definido em 2026-11-22, teste do dono: o IMDb devolvia
@@ -604,6 +617,38 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     if (args[0] !== "stream" && args[0] !== "close" && daemonNovo(d)) await rodar(s, ["stream", "disable"]).catch(() => undefined);
     return d;
   }
+  const geracoes = new Map<string, { identidade: string; valor: number }>();
+  async function identidadeSnapshot(s: SessaoNavegador): Promise<{ url: string; viewport: { w: number; h: number }; chave: string }> {
+    const r = obj((await rodar(s, ["eval", "-b", Buffer.from(JS_IDENTIDADE_SNAPSHOT).toString("base64")])).result);
+    const url = str(r.url);
+    const viewport = obj(r.viewport);
+    const w = Number(viewport.w);
+    const h = Number(viewport.h);
+    if (!url || !Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 8192 || h > 8192) {
+      throw new FalhaNavegador("acao_falhou", "a página não devolveu a identidade do snapshot");
+    }
+    return { url, viewport: { w, h }, chave: `${url}\n${str(r.documento)}\n${w}x${h}` };
+  }
+  async function dialogosSnapshot(s: SessaoNavegador): Promise<DialogoNavegador[]> {
+    const d = await rodar(s, ["dialog", "status"]);
+    if (d.hasDialog !== true) return [];
+    return [{ tipo: str(d.type).slice(0, 40), mensagem: str(d.message).slice(0, 2_000), textoPadrao: typeof d.defaultPrompt === "string" ? d.defaultPrompt.slice(0, 2_000) : null }];
+  }
+  function proximaGeracao(s: SessaoNavegador, identidade: string): number {
+    const anterior = geracoes.get(s.agenteId);
+    const valor = anterior?.identidade === identidade ? anterior.valor : (anterior?.valor ?? 0) + 1;
+    geracoes.set(s.agenteId, { identidade, valor });
+    return valor;
+  }
+  async function capturarPrint(s: SessaoNavegador, paginaInteira = false): Promise<{ jpeg: string }> {
+    const dir = join(pasta(s), "prints");
+    await mkdir(dir, { recursive: true });
+    const caminho = join(dir, `${randomUUID()}.jpg`);
+    try {
+      await rodar(s, ["screenshot", caminho, ...(paginaInteira ? ["--full"] : [])]);
+      return { jpeg: (await readFile(caminho)).toString("base64") };
+    } finally { await rm(caminho, { force: true }); }
+  }
   const alvoOuFalha = (alvo: string) => {
     const a = alvoDoMotor(alvo);
     if (!a) throw new FalhaNavegador("alvo_invalido", "alvo vazio");
@@ -741,6 +786,20 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       const args = ["snapshot", ...(l?.soInterativos === false ? [] : ["-i"]), ...(l?.dentro ? ["-s", l.dentro] : [])];
       return lerLeitura(await rodar(s, args));
     },
+    async snapshot(s, l) {
+      // A fila serializa esta operação inteira na máquina. A página ainda pode navegar sozinha; por isso a identidade
+      // (documento + URL + viewport) cerca árvore, diálogo e imagem. Três mudanças seguidas falham em vez de misturar.
+      for (let tentativa = 0; tentativa < 3; tentativa++) {
+        const antes = await identidadeSnapshot(s);
+        const leitura = lerLeitura(await rodar(s, ["snapshot", ...(l?.soInterativos === false ? [] : ["-i"]), ...(l?.dentro ? ["-s", l.dentro] : [])]));
+        const dialogos = await dialogosSnapshot(s);
+        const { jpeg } = await capturarPrint(s);
+        const depois = await identidadeSnapshot(s);
+        if (antes.chave !== depois.chave) continue;
+        return { ...leitura, url: depois.url, snapshotId: randomUUID(), navigationGeneration: proximaGeracao(s, depois.chave), viewport: depois.viewport, dialogos, jpeg };
+      }
+      throw new FalhaNavegador("acao_falhou", "a página mudou durante três tentativas de snapshot; espere ela assentar e leia de novo");
+    },
     async clicar(s, alvo, duplo) { await rodar(s, [duplo ? "dblclick" : "click", alvoOuFalha(alvo)]); },
     async preencher(s, alvo, texto) { await rodar(s, ["fill", alvoOuFalha(alvo), texto]); },
     async digitar(s, alvo, texto) { await rodar(s, ["type", alvoOuFalha(alvo), texto]); },
@@ -756,13 +815,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       else await rodar(s, ["wait", String(Math.max(0, Math.min(10_000, Math.round(e.ms ?? 1000))))], PRAZO_ESPERAR_MS);
     },
     async print(s, p) {
-      const dir = join(pasta(s), "prints");
-      await mkdir(dir, { recursive: true });
-      const caminho = join(dir, `${randomUUID()}.jpg`);
-      try {
-        await rodar(s, ["screenshot", caminho, ...(p?.paginaInteira ? ["--full"] : [])]);
-        return { jpeg: (await readFile(caminho)).toString("base64") };
-      } finally { await rm(caminho, { force: true }); }
+      return capturarPrint(s, p?.paginaInteira === true);
     },
     async texto(s, alvo) { return str((await rodar(s, ["get", "text", alvo ? alvoOuFalha(alvo) : "body"])).text); },
     async obter(s, oQue, alvo, nome) {
@@ -882,7 +935,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       for (const c of CACHES_DO_PERFIL) await rm(join(perfil, c), { recursive: true, force: true }).catch(() => undefined);
       return tamanhoDaPasta(pasta(s));
     },
-    async apagarPerfil(s) { await rm(pasta(s), { recursive: true, force: true }); },
+    async apagarPerfil(s) { geracoes.delete(s.agenteId); await rm(pasta(s), { recursive: true, force: true }); },
     espaco: (s) => tamanhoDaPasta(pasta(s)),
   };
 }

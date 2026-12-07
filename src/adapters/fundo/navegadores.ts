@@ -1127,14 +1127,14 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         return { conteudo: { ok: true, url: r.url, titulo, instrucao: c.est.vista.googleRecusou ? GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) : "Leia a página (navegador_ler) antes de agir." } };
       }
       case "navegador_ler": {
-        const l = await m.ler(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
+        const l = await m.snapshot(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
         c.est.refs = l.refs;
         c.est.refsPorTamanho = false;
         if (l.url) { c.est.url = l.url; notarUrl(c.est, l.url); }
         const referencias = Object.keys(l.refs).length;
         const vazia = referencias === 0 ? { instrucao: "Nenhum elemento lido: a página pode estar carregando. Espere uns segundos e leia de novo; para o texto da página, leia com so_interativos=false." } : {};
         const recusa = c.est.vista.googleRecusou ? { instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } : {};
-        return { conteudo: { url: l.url || c.est.url, referencias, arvore: redigirArvore(l.arvore), ...vazia, ...recusa } };
+        return { conteudo: { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url || c.est.url, viewport: l.viewport, dialogos: l.dialogos, referencias, arvore: redigirArvore(l.arvore), ...vazia, ...recusa }, imagem: l.jpeg };
       }
       case "navegador_clicar": await m.clicar(s, alvo, args.duplo === true); break;
       case "navegador_preencher":
