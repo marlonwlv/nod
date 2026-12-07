@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer, type WebSocket as WsSocket } from "ws";
 import { iniciarNavegadorDaMaquina, lerComandoNavegador, chromeDoLinux, chromeDoMac, agentBrowserDoLinux, type CanalNavegadorDaMaquina, type NavegadorDaMaquina } from "../../../src/adapters/executor/navegador.ts";
 import { criarPonteHttp } from "../../../src/adapters/executor/ponte-http.ts";
+import { recursosDaPuxada } from "../../../src/adapters/http/rotas/ponte.ts";
 import { criarCanalNavegador, PRESENCA_MS } from "../../../src/adapters/navegador/canal-maquina.ts";
 import { ehFalhaNavegador, type MotorNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
 import { criarMotorRemoto, prazoDaOperacao } from "../../../src/adapters/navegador/motor-remoto.ts";
@@ -77,7 +78,7 @@ describe("a fila do navegador por máquina (canal-maquina)", () => {
 describe("o motor remoto (motor-remoto)", () => {
   it("cada chamada vira um comando na fila e a resposta volta com a forma do motor local; a falha vira FalhaNavegador", async () => {
     const canal = criarCanalNavegador({ agora: Date.now });
-    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac", recursos: ["snapshot"] });
     const m = criarMotorRemoto({ canal, escopo: ESCOPO, maquinaId: MAQ, lugar: { tipo: "mac", nome: "seu Mac" } });
     expect(m.lugar).toEqual({ tipo: "mac", nome: "seu Mac" });
     const lendo = m.ler({ agenteId: BOT }, { soInterativos: true });
@@ -102,6 +103,48 @@ describe("o motor remoto (motor-remoto)", () => {
     const e = await clicando.catch((x: unknown) => x);
     expect(ehFalhaNavegador(e) && e.motivo === "alvo_invalido" && e.detalhe === "Unknown ref: e9").toBe(true);
     expect(await m.portaDoStream({ agenteId: BOT })).toBeNull();
+  });
+
+  it("o app antigo (sem anunciar snapshot) não recebe a operação que descartaria: a captura sai cercada com avaliar, ler e print", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac", recursos: ["seu_computador"] });
+    const m = criarMotorRemoto({ canal, escopo: ESCOPO, maquinaId: MAQ, lugar: { tipo: "mac", nome: "seu Mac" } });
+    const ops: string[] = [];
+    let parar = false;
+    // O app antigo: conhece avaliar, ler e print; a operação que não conhece some sem resposta (lerComandoNavegador → null).
+    const app = (async () => {
+      while (!parar) {
+        for (const c of canal.puxar(ESCOPO, MAQ)) {
+          if (c.tipo !== "motor") continue;
+          ops.push(c.operacao);
+          const valor = c.operacao === "avaliar" ? { url: "https://a.com/", documento: "1", viewport: { w: 1280, h: 720 } }
+            : c.operacao === "ler" ? { url: "https://a.com/", arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" } } }
+              : c.operacao === "print" ? { jpeg: "/9j/AAAA" } : undefined;
+          if (valor !== undefined) canal.resultado(ESCOPO, MAQ, { id: c.id, ok: true, valor });
+        }
+        await esperar(2);
+      }
+    })();
+    try {
+      const r = await m.snapshot({ agenteId: BOT }, { soInterativos: false });
+      expect(r).toMatchObject({ url: "https://a.com/", arvore: "- button [ref=e1]", navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: [], jpeg: "/9j/AAAA" });
+      expect(r.snapshotId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(ops).toEqual(["avaliar", "ler", "print", "avaliar"]);
+    } finally { parar = true; await app; }
+  });
+
+  it("a máquina nova anuncia snapshot ao puxar e o servidor guarda só os recursos que conhece", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    let anunciados: readonly string[] | undefined;
+    const canalDaMaquina: CanalNavegadorDaMaquina = { puxar: async (recursos) => { anunciados = recursos; await esperar(5); return []; }, resultado: async () => true, vivo: async () => null };
+    const maquina = iniciarNavegadorDaMaquina({ canal: canalDaMaquina, motor: async () => ({}) as MotorNavegador });
+    try {
+      await ate(() => anunciados !== undefined);
+      expect(anunciados).toContain("snapshot");
+    } finally { maquina.parar(); }
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac", recursos: recursosDaPuxada(["snapshot", "seu_computador", "rm_rf", 7, "snapshot"]) });
+    expect(canal.ligadas(ESCOPO)[0]?.recursos).toEqual(["snapshot", "seu_computador"]);
+    expect(recursosDaPuxada("snapshot")).toEqual([]);
   });
 
   it("o que volta da máquina é conferido: print sem JPEG é falha; abas e caixa ganham a forma do motor", () => {

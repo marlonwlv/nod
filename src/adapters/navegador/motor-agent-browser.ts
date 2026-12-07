@@ -216,6 +216,71 @@ const OCIOSO_PADRAO_MS = 10 * 60_000;
 /** Identidade lida nas duas pontas da captura: navegação ou resize no meio fazem a operação repetir. */
 export const JS_IDENTIDADE_SNAPSHOT = "(() => ({ url: location.href, documento: String(performance.timeOrigin), viewport: { w: innerWidth, h: innerHeight } }))()";
 
+export type IdentidadeSnapshot = { url: string; viewport: { w: number; h: number }; chave: string };
+/** A resposta de `JS_IDENTIDADE_SNAPSHOT` (do eval local ou do `avaliar` pela fila), conferida. */
+export function lerIdentidadeSnapshot(v: unknown): IdentidadeSnapshot {
+  const r = obj(v);
+  const url = str(r.url);
+  const viewport = obj(r.viewport);
+  const w = Number(viewport.w);
+  const h = Number(viewport.h);
+  if (!url || !Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 8192 || h > 8192) {
+    throw new FalhaNavegador("acao_falhou", "a página não devolveu a identidade do snapshot");
+  }
+  return { url, viewport: { w, h }, chave: `${url}\n${str(r.documento)}\n${w}x${h}` };
+}
+
+/** A geração por bot: sobe quando a identidade (documento + URL + viewport) muda entre dois snapshots. */
+export function contadorDeGeracoes() {
+  const geracoes = new Map<string, { identidade: string; valor: number }>();
+  return {
+    proxima(agenteId: string, identidade: string): number {
+      const anterior = geracoes.get(agenteId);
+      const valor = anterior?.identidade === identidade ? anterior.valor : (anterior?.valor ?? 0) + 1;
+      geracoes.set(agenteId, { identidade, valor });
+      return valor;
+    },
+    esquecer(agenteId: string): void { geracoes.delete(agenteId); },
+  };
+}
+
+export type PassosDoSnapshot = {
+  identidade(): Promise<IdentidadeSnapshot>;
+  ler(): Promise<LeituraNavegador>;
+  dialogos(): Promise<DialogoNavegador[]>;
+  print(): Promise<{ jpeg: string }>;
+  geracao(chave: string): number;
+};
+
+/**
+ * XUM-53: a identidade (documento + URL + viewport) cerca árvore, diálogo e imagem. A página ainda pode navegar sozinha:
+ * identidade diferente nas pontas, ou um comando que cai porque a página mudou, repetem; três mudanças seguidas falham em
+ * vez de misturar. O mesmo cerco serve o motor local e o app antigo que não conhece a operação `snapshot`.
+ */
+export async function snapshotCercado(p: PassosDoSnapshot): Promise<SnapshotNavegador> {
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    const antes = await p.identidade();
+    let captura: { leitura: LeituraNavegador; dialogos: DialogoNavegador[]; jpeg: string; depois: IdentidadeSnapshot };
+    try {
+      const leitura = await p.ler();
+      const dialogos = await p.dialogos();
+      const { jpeg } = await p.print();
+      captura = { leitura, dialogos, jpeg, depois: await p.identidade() };
+    } catch (e) {
+      // A navegação no meio também chega como erro do comando ("Execution context was destroyed"), não só como
+      // identidade diferente: com a página mudada (ou sem identidade), repete; com ela parada, o erro é de verdade.
+      if (!ehFalhaNavegador(e)) throw e;
+      const agora = await p.identidade().catch(() => null);
+      if (agora?.chave === antes.chave) throw e;
+      continue;
+    }
+    const { leitura, dialogos, jpeg, depois } = captura;
+    if (antes.chave !== depois.chave) continue;
+    return { ...leitura, url: depois.url, snapshotId: randomUUID(), navigationGeneration: p.geracao(depois.chave), viewport: depois.viewport, dialogos, jpeg };
+  }
+  throw new FalhaNavegador("acao_falhou", "a página mudou durante três tentativas de snapshot; espere ela assentar e leia de novo");
+}
+
 /**
  * O Chrome do bot se apresenta como o mesmo Chrome com janela (definido em 2026-11-22, teste do dono: o IMDb devolvia
  * "403 Forbidden"; referência: o OpenMausBot, que usa o mesmo agent-browser). Sem janela (`--headless=new`), o Chrome só
@@ -621,28 +686,11 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     if (args[0] !== "stream" && args[0] !== "close" && daemonNovo(d)) await rodar(s, ["stream", "disable"]).catch(() => undefined);
     return d;
   }
-  const geracoes = new Map<string, { identidade: string; valor: number }>();
-  async function identidadeSnapshot(s: SessaoNavegador): Promise<{ url: string; viewport: { w: number; h: number }; chave: string }> {
-    const r = obj((await rodar(s, ["eval", "-b", Buffer.from(JS_IDENTIDADE_SNAPSHOT).toString("base64")])).result);
-    const url = str(r.url);
-    const viewport = obj(r.viewport);
-    const w = Number(viewport.w);
-    const h = Number(viewport.h);
-    if (!url || !Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 8192 || h > 8192) {
-      throw new FalhaNavegador("acao_falhou", "a página não devolveu a identidade do snapshot");
-    }
-    return { url, viewport: { w, h }, chave: `${url}\n${str(r.documento)}\n${w}x${h}` };
-  }
+  const geracoes = contadorDeGeracoes();
   async function dialogosSnapshot(s: SessaoNavegador): Promise<DialogoNavegador[]> {
     const d = await rodar(s, ["dialog", "status"]);
     if (d.hasDialog !== true) return [];
     return [{ tipo: str(d.type).slice(0, 40), mensagem: str(d.message).slice(0, 2_000), textoPadrao: typeof d.defaultPrompt === "string" ? d.defaultPrompt.slice(0, 2_000) : null }];
-  }
-  function proximaGeracao(s: SessaoNavegador, identidade: string): number {
-    const anterior = geracoes.get(s.agenteId);
-    const valor = anterior?.identidade === identidade ? anterior.valor : (anterior?.valor ?? 0) + 1;
-    geracoes.set(s.agenteId, { identidade, valor });
-    return valor;
   }
   async function capturarPrint(s: SessaoNavegador, paginaInteira = false): Promise<{ jpeg: string }> {
     const dir = join(pasta(s), "prints");
@@ -830,29 +878,14 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       return lerLeitura(await rodar(s, args));
     },
     async snapshot(s, l) {
-      // A fila serializa esta operação inteira na máquina. A página ainda pode navegar sozinha; por isso a identidade
-      // (documento + URL + viewport) cerca árvore, diálogo e imagem. Três mudanças seguidas falham em vez de misturar.
-      for (let tentativa = 0; tentativa < 3; tentativa++) {
-        const antes = await identidadeSnapshot(s);
-        let captura: { leitura: LeituraNavegador; dialogos: DialogoNavegador[]; jpeg: string; depois: Awaited<ReturnType<typeof identidadeSnapshot>> };
-        try {
-          const leitura = lerLeitura(await rodar(s, ["snapshot", ...(l?.soInterativos === false ? [] : ["-i"]), ...(l?.dentro ? ["-s", l.dentro] : [])]));
-          const dialogos = await dialogosSnapshot(s);
-          const { jpeg } = await capturarPrint(s);
-          captura = { leitura, dialogos, jpeg, depois: await identidadeSnapshot(s) };
-        } catch (e) {
-          // A navegação no meio também chega como erro do comando ("Execution context was destroyed"), não só como
-          // identidade diferente: com a página mudada (ou sem identidade), repete; com ela parada, o erro é de verdade.
-          if (!ehFalhaNavegador(e)) throw e;
-          const agora = await identidadeSnapshot(s).catch(() => null);
-          if (agora?.chave === antes.chave) throw e;
-          continue;
-        }
-        const { leitura, dialogos, jpeg, depois } = captura;
-        if (antes.chave !== depois.chave) continue;
-        return { ...leitura, url: depois.url, snapshotId: randomUUID(), navigationGeneration: proximaGeracao(s, depois.chave), viewport: depois.viewport, dialogos, jpeg };
-      }
-      throw new FalhaNavegador("acao_falhou", "a página mudou durante três tentativas de snapshot; espere ela assentar e leia de novo");
+      // A fila serializa esta operação inteira na máquina (um comando só); o cerco é o de `snapshotCercado`.
+      return snapshotCercado({
+        identidade: async () => lerIdentidadeSnapshot((await rodar(s, ["eval", "-b", Buffer.from(JS_IDENTIDADE_SNAPSHOT).toString("base64")])).result),
+        ler: async () => lerLeitura(await rodar(s, ["snapshot", ...(l?.soInterativos === false ? [] : ["-i"]), ...(l?.dentro ? ["-s", l.dentro] : [])])),
+        dialogos: () => dialogosSnapshot(s),
+        print: () => capturarPrint(s),
+        geracao: (chave) => geracoes.proxima(s.agenteId, chave),
+      });
     },
     async clicar(s, alvo, duplo) { await rodar(s, [duplo ? "dblclick" : "click", alvoOuFalha(alvo)]); },
     async preencher(s, alvo, texto) { await rodar(s, ["fill", alvoOuFalha(alvo), texto]); },
@@ -996,7 +1029,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       for (const c of CACHES_DO_PERFIL) await rm(join(perfil, c), { recursive: true, force: true }).catch(() => undefined);
       return tamanhoDaPasta(pasta(s));
     },
-    async apagarPerfil(s) { geracoes.delete(s.agenteId); await rm(pasta(s), { recursive: true, force: true }); },
+    async apagarPerfil(s) { geracoes.esquecer(s.agenteId); await rm(pasta(s), { recursive: true, force: true }); },
     espaco: (s) => tamanhoDaPasta(pasta(s)),
   };
 }

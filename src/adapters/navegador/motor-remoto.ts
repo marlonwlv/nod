@@ -2,7 +2,7 @@ import type { LugarNavegador } from "../../contracts/navegador-do-bot.ts";
 import type { OperacaoMotorNavegador } from "../../contracts/navegador-maquina.ts";
 import type { Escopo } from "../../shared/types.ts";
 import type { CanalNavegador } from "./canal-maquina.ts";
-import { FalhaNavegador, type AbaMotor, type CamposDeLogin, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador, type SnapshotNavegador } from "./motor-agent-browser.ts";
+import { contadorDeGeracoes, FalhaNavegador, JS_IDENTIDADE_SNAPSHOT, lerIdentidadeSnapshot, snapshotCercado, type AbaMotor, type CamposDeLogin, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador, type SnapshotNavegador } from "./motor-agent-browser.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
 import { lerValor } from "./operacoes-remotas.ts";
 
@@ -38,12 +38,25 @@ export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maq
     return lerValor(op, r.valor);
   }
   const vazio = async (op: OperacaoMotorNavegador, s: SessaoNavegador, args: readonly unknown[]) => { await chamar(op, s, args); };
+  /** A máquina anunciou que conhece a operação `snapshot` (XUM-53); o app de antes descarta o comando sem responder. */
+  const atendeSnapshot = () => o.canal.ligadas(o.escopo).some((x) => x.maquinaId === o.maquinaId && x.recursos.includes("snapshot"));
+  const geracoes = contadorDeGeracoes();
 
   return {
     lugar: o.lugar,
     abrir: async (s, url, novaAba) => (await chamar("abrir", s, [url, novaAba === true])) as { url: string; titulo: string },
     ler: async (s, l) => (await chamar("ler", s, [l ?? {}])) as LeituraNavegador,
-    snapshot: async (s, l) => (await chamar("snapshot", s, [l ?? {}])) as SnapshotNavegador,
+    snapshot: async (s, l) => {
+      if (atendeSnapshot()) return (await chamar("snapshot", s, [l ?? {}])) as SnapshotNavegador;
+      // App antigo: o mesmo cerco, com operações que ele já tem (várias idas à fila, sem os diálogos, mas nunca misturado).
+      return snapshotCercado({
+        identidade: async () => lerIdentidadeSnapshot(await chamar("avaliar", s, [JS_IDENTIDADE_SNAPSHOT])),
+        ler: async () => (await chamar("ler", s, [l ?? {}])) as LeituraNavegador,
+        dialogos: async () => [],
+        print: async () => (await chamar("print", s, [{}])) as { jpeg: string },
+        geracao: (chave) => geracoes.proxima(s.agenteId, chave),
+      });
+    },
     clicar: (s, alvo, duplo) => vazio("clicar", s, [alvo, duplo === true]),
     preencher: (s, alvo, t) => vazio("preencher", s, [alvo, t]),
     digitar: (s, alvo, t) => vazio("digitar", s, [alvo, t]),
