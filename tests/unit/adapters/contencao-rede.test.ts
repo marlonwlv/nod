@@ -1,5 +1,5 @@
 import { createServer, request, type Server } from "node:http";
-import { connect } from "node:net";
+import { connect, createServer as criarServidorTcp, type Server as ServidorTcp } from "node:net";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,6 +30,14 @@ describe("ipPublico (a regra do IP já resolvido)", () => {
   it("o padrão também barra os IPs das interfaces desta máquina", () => {
     expect(permitirPadrao("127.0.0.1")).toBe(false);
     expect(permitirPadrao("8.8.8.8")).toBe(true);
+  });
+
+  it("o IP público da máquina também é barrado na forma IPv4 mapeada (revisão do XUM-56)", () => {
+    const daMaquina = new Set(["34.39.164.139"]);
+    expect(permitirPadrao("34.39.164.139", daMaquina)).toBe(false);
+    expect(permitirPadrao("::ffff:34.39.164.139", daMaquina)).toBe(false);
+    expect(permitirPadrao("::ffff:2227:a48b", daMaquina)).toBe(false);
+    expect(permitirPadrao("::ffff:8.8.8.8", daMaquina)).toBe(true);
   });
 
   it("o Chrome sai só pelo proxy, inclusive o loopback, e o WebRTC não usa UDP por fora", () => {
@@ -169,6 +177,97 @@ describe("o proxy da contenção", () => {
     const red = await buscar(`http://publico.teste:${pPublico}/redirect`, { redirect: "manual" });
     expect(red.status).toBe(302);
     expect(hitsInterno).toEqual([]);
+  });
+});
+
+// Revisão do XUM-56 (2026-12-07): o que derrubava o processo ou pendurava o pedido.
+describe("a contenção não cai com cliente ou site que se comporta mal", () => {
+  let c: ContencaoRede;
+  let site: ServidorTcp;
+  let pSite = 0;
+  let resposta = "";
+  const bloqueados: { host: string; porta: number }[] = [];
+  beforeAll(async () => {
+    site = criarServidorTcp((s) => s.once("data", () => s.end(resposta)));
+    pSite = await new Promise<number>((ok) => site.listen(0, "127.0.0.2", () => ok((site.address() as { port: number }).port)));
+    c = await criarContencaoRede({ resolver: async () => [{ address: "127.0.0.2", family: 4 }], permitir: (ip) => ip === "127.0.0.2", aoBloquear: (a) => bloqueados.push(a) });
+  });
+  afterAll(async () => { await c.fechar(); site.close(); });
+
+  const statusPelaContencao = (url: string) => new Promise<number | string>((ok) => {
+    const q = request({ host: "127.0.0.1", port: c.porta, path: url, agent: false }, (x) => { x.resume(); ok(x.statusCode ?? 0); });
+    q.on("error", (e: NodeJS.ErrnoException) => ok(`erro ${e.code}`));
+    q.setTimeout(2_000, () => { q.destroy(); ok("pendurado"); });
+    q.end();
+  });
+  const primeiraLinha = (pedido: string) => new Promise<string>((ok) => {
+    const s = connect(c.porta, "127.0.0.1", () => s.write(pedido));
+    let l = "";
+    s.on("data", (d) => { l += String(d); });
+    s.on("close", () => ok(l.split("\r\n")[0]!));
+    s.on("error", () => ok(l.split("\r\n")[0]!));
+    setTimeout(() => s.destroy(), 1_000);
+  });
+
+  it("o cliente que reseta logo depois do CONNECT recusado não derruba o processo", async () => {
+    const erros: unknown[] = [];
+    const ouvinte = (e: unknown) => erros.push(e);
+    process.on("uncaughtException", ouvinte);
+    try {
+      for (const alvo of ["127.0.0.1:22", "lixo/caminho"]) {
+        await new Promise<void>((ok) => {
+          const s = connect(c.porta, "127.0.0.1", () => { s.write(`CONNECT ${alvo} HTTP/1.1\r\nHost: x\r\n\r\n`); s.resetAndDestroy(); ok(); });
+          s.on("error", () => undefined);
+        });
+      }
+      await new Promise((ok) => setTimeout(ok, 200));
+    } finally {
+      process.off("uncaughtException", ouvinte);
+    }
+    expect(erros).toEqual([]);
+    resposta = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+    expect(await statusPelaContencao(`http://site.teste:${pSite}/`)).toBe(200);
+  });
+
+  it("CONNECT na porta 80 vai para a 80 (o ws://), e a porta é obrigatória e só número", async () => {
+    expect(await primeiraLinha("CONNECT 127.0.0.1:80 HTTP/1.1\r\nHost: x\r\n\r\n")).toMatch(/^HTTP\/1\.1 403/);
+    expect(bloqueados.at(-1)).toEqual({ host: "127.0.0.1", porta: 80 });
+    for (const alvo of ["site.teste", `site.teste:${pSite}?a`, "site.teste:0", "site.teste:65536", "u@site.teste:443"]) {
+      expect(await primeiraLinha(`CONNECT ${alvo} HTTP/1.1\r\nHost: x\r\n\r\n`)).toMatch(/^HTTP\/1\.1 400/);
+    }
+    expect(await primeiraLinha("CONNECT 0x7f.1:22 HTTP/1.1\r\nHost: x\r\n\r\n")).toMatch(/^HTTP\/1\.1 403/);
+  });
+
+  it.each([
+    ["status 099", "HTTP/1.1 099 X\r\nContent-Length: 0\r\n\r\n", 502],
+    // O texto inválido do status cai; o status segue (antes: o 502 do catch lançava de novo e pendurava).
+    ["byte de controle no texto do status", "HTTP/1.1 200 \x01ruim\r\nContent-Length: 0\r\n\r\n", 200],
+    ["101 sem ter pedido upgrade", "HTTP/1.1 101 Switching\r\nUpgrade: x\r\nConnection: upgrade\r\n\r\n", 502],
+  ])("o site que responde com %s sai com um status, sem derrubar nem pendurar", async (_n, r, esperado) => {
+    const erros: unknown[] = [];
+    const ouvinte = (e: unknown) => erros.push(e);
+    process.on("uncaughtException", ouvinte);
+    try {
+      resposta = r;
+      expect(await statusPelaContencao(`http://site.teste:${pSite}/`)).toBe(esperado);
+    } finally {
+      process.off("uncaughtException", ouvinte);
+    }
+    expect(erros).toEqual([]);
+  });
+
+  it("buscarContido: o status fora de 200–599 é falha do download, não um processo derrubado", async () => {
+    const erros: unknown[] = [];
+    const ouvinte = (e: unknown) => erros.push(e);
+    process.on("uncaughtException", ouvinte);
+    try {
+      resposta = "HTTP/1.1 999 Estranho\r\nContent-Length: 0\r\n\r\n";
+      const buscar = buscarContido({ resolver: async () => [{ address: "127.0.0.2", family: 4 }], permitir: (ip) => ip === "127.0.0.2" });
+      await expect(buscar(`http://site.teste:${pSite}/`, { signal: AbortSignal.timeout(2_000) })).rejects.toBeInstanceOf(TypeError);
+    } finally {
+      process.off("uncaughtException", ouvinte);
+    }
+    expect(erros).toEqual([]);
   });
 });
 

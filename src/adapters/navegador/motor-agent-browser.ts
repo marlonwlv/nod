@@ -590,7 +590,8 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       await mkdir(pasta(sessaoId), { recursive: true });
       const socket = await socketPronto();
       const contido = await argsDaRede().catch(() => null);
-      if (!contido) return null;
+      // Sem a contenção, não guarda o "sem identificação" para sempre: o próximo comando pergunta de novo.
+      if (!contido) { identificacao = null; return null; }
       const args = (a: readonly string[]) => [...a, "--session", nomeDaSessao(SESSAO_IDENTIDADE), "--json", "--no-webmcp"];
       try {
         const r = await executor({ bin, args: args(["eval", "navigator.userAgent"]), env: ambiente(sessaoId, null, socket, contido), prazoMs: PRAZO_COMANDO_MS, limiteSaida: LIMITE_SAIDA });

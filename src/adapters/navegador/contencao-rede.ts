@@ -66,9 +66,23 @@ function ipsDestaMaquina(): Set<string> {
   return ips;
 }
 
-export function permitirPadrao(ip: string): boolean {
+/**
+ * definido em 2026-12-07 (revisão do XUM-56): o IPv4 mapeado (`::ffff:a.b.c.d`, `::ffff:hhhh:hhhh`) conecta no próprio
+ * IPv4 no socket de pilha dupla; a lista das interfaces só tem a forma com pontos, então confere as duas.
+ */
+function ipv4DoMapeado(ip: string): string | null {
+  const pontos = ip.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
+  if (pontos) return pontos[1]!;
+  const hexa = ip.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (!hexa) return null;
+  const a = parseInt(hexa[1]!, 16), b = parseInt(hexa[2]!, 16);
+  return `${a >> 8}.${a & 0xff}.${b >> 8}.${b & 0xff}`;
+}
+
+export function permitirPadrao(ip: string, daMaquina: ReadonlySet<string> = ipsDestaMaquina()): boolean {
   const limpo = ip.toLowerCase().replace(/^\[|\]$/g, "").replace(/%.*$/, "");
-  return ipPublico(limpo) && !ipsDestaMaquina().has(limpo);
+  const v4 = ipv4DoMapeado(limpo);
+  return ipPublico(limpo) && !daMaquina.has(limpo) && !(v4 && daMaquina.has(v4));
 }
 
 /**
@@ -77,7 +91,7 @@ export function permitirPadrao(ip: string): boolean {
  */
 export function lookupContido(o: Pick<OpcoesContencao, "resolver" | "permitir"> = {}): LookupFunction {
   const resolver = o.resolver ?? resolvedorPadrao;
-  const permitir = o.permitir ?? permitirPadrao;
+  const permitir = o.permitir ?? ((ip: string) => permitirPadrao(ip));
   return ((host: string, opcoes: { all?: boolean; family?: number | string }, cb: (e: NodeJS.ErrnoException | null, a: unknown, f?: number) => void) => {
     resolver(host).then((todos) => {
       const familia = opcoes?.family === 4 || opcoes?.family === "IPv4" ? 4 : opcoes?.family === 6 || opcoes?.family === "IPv6" ? 6 : 0;
@@ -91,14 +105,19 @@ export function lookupContido(o: Pick<OpcoesContencao, "resolver" | "permitir"> 
 
 type Alvo = { host: string; porta: number };
 
-/** `host:porta` do CONNECT (o IPv6 vem entre colchetes). */
+/**
+ * `host:porta` do CONNECT (o IPv6 vem entre colchetes; a porta é obrigatória, RFC 9110 9.3.6). definido em 2026-12-07
+ * (revisão do XUM-56): a porta sai do texto, não do `URL` — o `URL` de `http://h:80` apaga a porta padrão, e o
+ * `ws://` na 80 virava túnel para a 443. O `URL` só normaliza o host (`0x7f.1` e `2130706433` viram `127.0.0.1`).
+ */
 function alvoDoConnect(url: string | undefined): Alvo | null {
-  if (!url) return null;
+  const m = url?.match(/^(\[[0-9a-fA-F:.]+\]|[^\s:/?#@[\]\\]+):(\d{1,5})$/);
+  if (!m) return null;
+  const porta = Number(m[2]);
+  if (porta < 1 || porta > 65535) return null;
   try {
-    const u = new URL(`http://${url}`);
-    const porta = Number(u.port || 443);
-    const host = u.hostname.replace(/^\[|\]$/g, "");
-    return host && porta > 0 && porta < 65536 && u.pathname === "/" && !u.username ? { host, porta } : null;
+    const host = new URL(`http://${m[1]}/`).hostname.replace(/^\[|\]$/g, "");
+    return host ? { host, porta } : null;
   } catch { return null; }
 }
 
@@ -120,15 +139,21 @@ const PRAZO_CONEXAO_MS = 30_000;
 
 export async function criarContencaoRede(o: OpcoesContencao = {}): Promise<ContencaoRede> {
   const lookup = lookupContido(o);
-  const permitir = o.permitir ?? permitirPadrao;
+  const permitir = o.permitir ?? ((ip: string) => permitirPadrao(ip));
   const agente = new Agent({ keepAlive: true, maxSockets: 64, lookup } as ConstructorParameters<typeof Agent>[0]);
   let bloqueios = 0;
   const bloqueou = (alvo: Alvo) => { bloqueios++; o.aoBloquear?.(alvo); };
   /** O IP literal não passa pelo `lookup` do Node: confere aqui. */
   const literalBarrado = (host: string) => isIP(host) !== 0 && !permitir(host);
+  /**
+   * definido em 2026-12-07 (revisão do XUM-56): o socket do CONNECT e do upgrade sai do servidor HTTP sem ouvinte de
+   * `error`; o cliente que reseta depois da recusa derrubava o processo inteiro (ECONNRESET sem ouvinte). Todo socket
+   * entregue ganha um ouvinte, e a recusa fecha de vez depois de escrita (sem esperar o FIN do cliente).
+   */
   const recusarSocket = (s: Duplex, status: 403 | 400 | 502) => {
     const texto = status === 403 ? "Forbidden" : status === 400 ? "Bad Request" : "Bad Gateway";
-    if (!s.destroyed) s.end(`HTTP/1.1 ${status} ${texto}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
+    s.on("error", nada);
+    if (!s.destroyed) s.end(`HTTP/1.1 ${status} ${texto}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`, () => s.destroy());
   };
 
   /** Liga o cliente a um socket novo no destino conferido; `inicio` é o que vai antes do túnel (o upgrade de ws://). */
@@ -154,6 +179,7 @@ export async function criarContencaoRede(o: OpcoesContencao = {}): Promise<Conte
   servidor.on("connection", (s: Socket) => { sockets.add(s); s.once("close", () => sockets.delete(s)); });
   // O HTTPS e o WebSocket: túnel CONNECT para host:porta (o TLS fica de ponta a ponta; o proxy não vê o conteúdo).
   servidor.on("connect", (req: IncomingMessage, cliente: Duplex, cabeca: Buffer) => {
+    cliente.on("error", nada);
     const alvo = alvoDoConnect(req.url);
     if (!alvo) return recusarSocket(cliente, 400);
     ligar(cliente, alvo, (destino) => {
@@ -163,6 +189,7 @@ export async function criarContencaoRede(o: OpcoesContencao = {}): Promise<Conte
   });
   // O ws:// em forma absoluta (o Chrome costuma usar o CONNECT, mas a forma absoluta também é HTTP válido).
   servidor.on("upgrade", (req: IncomingMessage, cliente: Duplex, cabeca: Buffer) => {
+    cliente.on("error", nada);
     const u = urlAbsoluta(req.url);
     if (!u) return recusarSocket(cliente, 400);
     const alvo = { host: u.hostname.replace(/^\[|\]$/g, ""), porta: Number(u.port || 80) };
@@ -183,11 +210,25 @@ export async function criarContencaoRede(o: OpcoesContencao = {}): Promise<Conte
     if (literalBarrado(alvo.host)) return negar();
     const saida = pedirHttp({ host: alvo.host, port: alvo.porta, method: req.method, path: `${u.pathname}${u.search}`, headers: semSalto(req.rawHeaders), setHost: false, agent: agente, lookup });
     saida.setTimeout(PRAZO_CONEXAO_MS, () => saida.destroy(new Error("tempo esgotado")));
+    // definido em 2026-12-07 (revisão do XUM-56): o `writeHead` lança com o que o parser aceita e ele não (status 099,
+    // byte de controle no texto do status); sem o try, qualquer site derrubava o processo. Vira 502.
     saida.on("response", (r) => {
-      res.writeHead(r.statusCode ?? 502, r.statusMessage, semSalto(r.rawHeaders));
-      r.pipe(res);
       r.on("error", () => res.destroy());
+      // O texto do status só segue se for texto de cabeçalho válido; o `writeHead` grava o texto antes de conferir, e o
+      // 502 do catch lançava de novo com ele (medido no teste).
+      const texto = r.statusMessage && /^[\t\x20-\x7e\x80-\xff]*$/.test(r.statusMessage) ? r.statusMessage : undefined;
+      try {
+        res.writeHead(r.statusCode ?? 502, texto, semSalto(r.rawHeaders));
+      } catch {
+        r.destroy();
+        res.statusMessage = "Bad Gateway";
+        try { if (!res.headersSent) res.writeHead(502).end(); else res.destroy(); } catch { res.destroy(); }
+        return;
+      }
+      r.pipe(res);
     });
+    // O 101 a um pedido que não pediu upgrade: sem ouvinte o pedido ficava pendurado.
+    saida.on("upgrade", (_r, s) => { s.destroy(); if (!res.headersSent) res.writeHead(502).end(); else res.destroy(); });
     saida.on("error", (e) => {
       if (ehBloqueio(e)) return negar();
       if (!res.headersSent) res.writeHead(502).end(); else res.destroy();
@@ -205,6 +246,8 @@ export async function criarContencaoRede(o: OpcoesContencao = {}): Promise<Conte
   });
   const porta = Number.isInteger(preferida) && preferida > 1024 && preferida < 65536 ? await escutar(preferida).catch(() => escutar(0)) : await escutar(0);
   servidor.unref();
+  // Depois de escutar, o erro do servidor (EMFILE no accept) não derruba o processo: o Chrome só fica sem rede.
+  servidor.on("error", nada);
   if (o.arquivoPorta && porta !== preferida) await writeFile(o.arquivoPorta, String(porta), { mode: 0o600 }).catch(() => undefined);
 
   return {
@@ -214,6 +257,8 @@ export async function criarContencaoRede(o: OpcoesContencao = {}): Promise<Conte
     fechar: () => new Promise<void>((ok) => { agente.destroy(); servidor.close(() => ok()); for (const s of sockets) s.destroy(); }),
   };
 }
+
+function nada(): void { /* o erro do socket já virou recusa ou fechamento */ }
 
 function urlAbsoluta(url: string | undefined): URL | null {
   if (!url || !/^https?:\/\//i.test(url)) return null;
@@ -226,7 +271,7 @@ function urlAbsoluta(url: string | undefined): URL | null {
  */
 export function buscarContido(o: Pick<OpcoesContencao, "resolver" | "permitir"> = {}): typeof fetch {
   const lookup = lookupContido(o);
-  const permitir = o.permitir ?? permitirPadrao;
+  const permitir = o.permitir ?? ((ip: string) => permitirPadrao(ip));
   return (async (entrada: string | URL | Request, init?: RequestInit) => {
     const u = new URL(typeof entrada === "string" || entrada instanceof URL ? entrada : entrada.url);
     if (u.protocol !== "http:" && u.protocol !== "https:") throw new TypeError("só http(s)");
@@ -237,12 +282,20 @@ export function buscarContido(o: Pick<OpcoesContencao, "resolver" | "permitir"> 
     const pedir = u.protocol === "https:" ? pedirHttps : pedirHttp;
     return await new Promise<Response>((ok, falha) => {
       const req = pedir({ protocol: u.protocol, host, servername: isIP(host) ? undefined : host, port: u.port || undefined, path: `${u.pathname}${u.search}`, method: init?.method ?? "GET", headers: { host: u.host, ...cabecalhos }, lookup, signal: init?.signal ?? undefined }, (r) => {
-        const status = r.statusCode ?? 502;
-        const headers = new Headers();
-        for (let i = 0; i + 1 < r.rawHeaders.length; i += 2) headers.append(r.rawHeaders[i]!, r.rawHeaders[i + 1]!);
-        const semCorpo = status === 204 || status === 205 || status === 304 || init?.method === "HEAD";
-        if (semCorpo) r.resume();
-        ok(new Response(semCorpo ? null : (Readable.toWeb(r) as ReadableStream<Uint8Array>), { status, statusText: r.statusMessage ?? "", headers }));
+        // definido em 2026-12-07 (revisão do XUM-56): o `Response` lança fora de 200–599 e com cabeçalho que o fetch não
+        // aceita; o throw dentro do evento derrubava o processo e a promessa nunca voltava. Vira falha do download.
+        try {
+          const status = r.statusCode ?? 502;
+          const headers = new Headers();
+          for (let i = 0; i + 1 < r.rawHeaders.length; i += 2) headers.append(r.rawHeaders[i]!, r.rawHeaders[i + 1]!);
+          const semCorpo = status === 204 || status === 205 || status === 304 || init?.method === "HEAD";
+          const resposta = new Response(semCorpo ? null : (Readable.toWeb(r) as ReadableStream<Uint8Array>), { status, statusText: r.statusMessage ?? "", headers });
+          if (semCorpo) r.resume();
+          ok(resposta);
+        } catch (e) {
+          r.destroy();
+          falha(new TypeError(`resposta inválida do site: ${(e as Error).message}`));
+        }
       });
       req.on("error", falha);
       req.end();
