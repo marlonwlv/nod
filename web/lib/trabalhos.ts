@@ -375,9 +375,16 @@ export function pilulaMac(segurando: boolean, esperando: number, comVer = true, 
  * espera e a conversa com a pessoa segue. Diz quando ele volta (a renovação da janela que segura) e quantas tasks esperam.
  * Sem "Ver": não há o que a pessoa ajuste; o uso da IA está em Seu espaço › Provedores de IA. Nada segurando (ou servidor anterior): nada.
  */
+/** XUM-77: o provedor como a nota de limite o chama (ia-fora.ts, `PROVEDOR_DA_IA`). */
+const PROVEDOR_DA_COTA: Partial<Record<string, string>> = { "claude-cli": "Claude", "codex-cli": "ChatGPT" };
+
 export function pilulaDaCota(cota: TrabalhosDto["cota"], trabalhos: readonly TrabalhoDto[], agora: number, pedidosNaFila: TrabalhosDto["pedidosNaFila"] = []): string {
   if (!cota) return "";
-  const titulo = cota.situacao === "limite" ? "A cota da IA acabou" : "A cota da IA está no fim";
+  // XUM-77 (07/12): com uma IA só segurando, a pílula diz qual ("A cota do ChatGPT acabou") — "a cota da IA" parecia que
+  // nenhuma IA servia, com o outro provedor ainda livre.
+  const unica = cota.ias.length === 1 ? PROVEDOR_DA_COTA[cota.ias[0]!] : undefined;
+  const qual = unica ? `do ${unica}` : "da IA";
+  const titulo = cota.situacao === "limite" ? `A cota ${qual} acabou` : `A cota ${qual} está no fim`;
   const volta = cota.voltaEm ? `trabalho de fundo volta ${quandoVolta(cota.voltaEm, agora)}` : "trabalho de fundo volta quando ela renovar";
   // NOD-302: o pedido de colega sem task que a cota segura também espera.
   const esperam = trabalhos.filter((t) => t.esperaDaCota === true).length + (pedidosNaFila?.length ?? 0);

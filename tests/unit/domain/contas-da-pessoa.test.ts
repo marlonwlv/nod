@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  alcanceDoLimite,
   contaDoTurno,
   decidirAnuncio,
   decidirLimiteDaConta,
   fraseDoLimiteDaConta,
   ordemIasDaLista,
+  outraIaComSaldo,
   textoDaImpressaoDaConta,
   vinculoSegueSemAcesso,
   voltaDaIa,
@@ -224,5 +226,46 @@ describe("vinculoSegueSemAcesso (NOD-283)", () => {
     expect(vinculoSegueSemAcesso(AGORA, "pronta", AGORA + 1)).toBe(false);
     expect(vinculoSegueSemAcesso(AGORA, "sem_login", AGORA - HORA)).toBe(false);
     expect(vinculoSegueSemAcesso(null, "pronta", AGORA - HORA)).toBe(false);
+  });
+});
+
+describe("XUM-77: o aviso de cota diz qual provedor", () => {
+  const p = { maquina: null, quando: () => "19:21", quandoVolta: () => "às 19:21", voltaEm: AGORA + HORA };
+  const volta = { tipo: "todas_no_limite" as const, voltaEm: AGORA + HORA };
+  const g1 = conta("Conta 1", "codex-cli", 1, { entraNaTrocaAutomatica: true, noLimiteAte: AGORA + HORA });
+  const g2 = conta("Conta 2", "codex-cli", 2, { noLimiteAte: AGORA + 2 * HORA });
+  const c1 = conta("Pessoal", "claude-cli", 3, { entraNaTrocaAutomatica: true });
+  const frase = (contas: ContaDaPessoa[]) => fraseDoLimiteDaConta({ ia: "codex-cli", apelido: "Conta 1" }, volta, { ...p, alcance: alcanceDoLimite(contas, "codex-cli", AGORA) });
+
+  it("um provedor no limite com outro livre: diz o provedor e aponta o que tem saldo", () => {
+    const a = alcanceDoLimite([g1, g2, c1], "codex-cli", AGORA);
+    expect(a).toMatchObject({ tipo: "provedor", ia: "codex-cli", daIa: 2, outra: { id: "Pessoal", ia: "claude-cli" } });
+    expect(frase([g1, g2, c1])).toBe("Suas contas do ChatGPT estão no limite. A primeira volta às 19:21.");
+    expect(outraIaComSaldo([g1, g2, c1], "codex-cli", AGORA)).toBe("claude-cli");
+  });
+
+  it("uma conta do provedor no limite com outro livre: singular", () => {
+    expect(frase([g1, c1])).toBe("Sua conta do ChatGPT está no limite. Volta às 19:21.");
+  });
+
+  it("todos os provedores no limite: aí sim \"Todas as suas contas\"", () => {
+    const cNoLimite = { ...c1, noLimiteAte: AGORA + 3 * HORA };
+    expect(alcanceDoLimite([g1, g2, cNoLimite], "codex-cli", AGORA)).toEqual({ tipo: "todas" });
+    expect(frase([g1, g2, cNoLimite])).toBe("Todas as suas contas estão no limite. A primeira volta às 19:21.");
+    expect(outraIaComSaldo([g1, g2, cNoLimite], "codex-cli", AGORA)).toBeNull();
+  });
+
+  it("uma conta só: fala dela, não de \"todas\"", () => {
+    expect(alcanceDoLimite([g1], "codex-cli", AGORA)).toEqual({ tipo: "unica", ia: "codex-cli" });
+    expect(frase([g1])).toBe("Sua conta do ChatGPT está no limite. Volta às 19:21.");
+  });
+
+  it("a conta removida do outro provedor não conta como saldo; a que já voltou conta", () => {
+    expect(alcanceDoLimite([g1, g2, { ...c1, removidaEm: AGORA - HORA }], "codex-cli", AGORA).tipo).toBe("todas");
+    expect(alcanceDoLimite([g1, g2, { ...c1, noLimiteAte: AGORA - 1 }], "codex-cli", AGORA).tipo).toBe("provedor");
+  });
+
+  it("sem hora de volta, a frase não inventa uma", () => {
+    expect(fraseDoLimiteDaConta({ ia: "codex-cli", apelido: "Conta 1" }, { tipo: "todas_no_limite", voltaEm: null }, { ...p, voltaEm: null, alcance: alcanceDoLimite([g1, g2, c1], "codex-cli", AGORA) })).toBe("Suas contas do ChatGPT estão no limite.");
   });
 });

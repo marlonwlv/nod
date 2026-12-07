@@ -193,4 +193,9 @@ export type ContasNoLimite = {
   /** A máquina do turno (para "Entrar com ela na <máquina>"). */
   maquina: { id: string; nome: string } | null;
   voltaEm: EpochMs | null;
+  /**
+   * XUM-77 (07/12): as contas desta IA acabaram, mas outro provedor tem conta livre — a nota oferece "Responder com o
+   * <provedor> desta vez" (o bot não muda, regra 5 do Lote B). Ausente/null = nenhum outro provedor com saldo.
+   */
+  outraIa?: { ia: IaComConta; apelido: string } | null;
 };

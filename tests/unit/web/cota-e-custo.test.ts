@@ -45,16 +45,19 @@ describe("a cota da IA na tela", () => {
   it("a pílula diz quando o fundo volta e que a conversa segue; nada sem cota", () => {
     const voltaEm = new Date(2026, 9, 12, 17, 30).getTime();
     const html = pilulaDaCota({ situacao: "reserva", ias: ["claude-cli"], voltaEm }, [trabalho("a", { esperaDaCota: true }), trabalho("b", { esperaDaCota: true })], AGORA);
-    expect(html).toContain("A cota da IA está no fim");
+    expect(html).toContain("A cota do Claude está no fim");
     expect(html).toContain("2 esperam · trabalho de fundo volta às 17:30 · a conversa com você segue");
-    expect(pilulaDaCota({ situacao: "limite", ias: ["claude-cli"], voltaEm }, [], AGORA)).toContain("A cota da IA acabou");
+    // XUM-77: com uma IA só segurando, a pílula diz qual; com as duas, "da IA".
+    expect(pilulaDaCota({ situacao: "limite", ias: ["claude-cli"], voltaEm }, [], AGORA)).toContain("A cota do Claude acabou");
+    expect(pilulaDaCota({ situacao: "limite", ias: ["codex-cli"], voltaEm }, [], AGORA)).toContain("A cota do ChatGPT acabou");
+    expect(pilulaDaCota({ situacao: "limite", ias: ["claude-cli", "codex-cli"], voltaEm }, [], AGORA)).toContain("A cota da IA acabou");
     expect(pilulaDaCota(null, [], AGORA)).toBe("");
     expect(pilulaDaCota(undefined, [], AGORA)).toBe("");
   });
 
   it("Todas as tarefas mostra a pílula da cota e a linha da tarefa segurada", () => {
     const html = renderTodosOsTrabalhos(estadoCom({ trabalhos: [trabalho("Rotina das 9h", { esperaDaCota: true })], cota: { situacao: "reserva", ias: ["claude-cli"], voltaEm: AGORA + 2 * HORA } }));
-    expect(html).toContain("A cota da IA está no fim");
+    expect(html).toContain("A cota do Claude está no fim");
     expect(html).toContain("esperando a cota da IA");
   });
 });

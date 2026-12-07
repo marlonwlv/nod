@@ -369,7 +369,7 @@ describe("NOD-268: regressão de 15/10 (a conversa inundada de notas e reenvios)
     expect((await c.deps.repos.contasIa.modo()).escolhidas["claude-cli"] ?? null).toBeNull();
   });
 
-  it("revisão do PR #319: a fala que já esperou a conta e volta sem conta ganha a nota de novo (nunca some calada)", async () => {
+  it("revisão do PR #319 + XUM-77: a fala que já esperou e volta sem conta não some calada — a mesma nota passa a apontar ela, sem repetir", async () => {
     const c = await cenario();
     await c.deps.repos.contasIa.marcarLimite(c.contas.cPessoal.id, AS_14_50);
     await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50 + HORA);
@@ -380,7 +380,9 @@ describe("NOD-268: regressão de 15/10 (a conversa inundada de notas e reenvios)
     await c.despachar();
     expect(c.banco.turnos.find((t) => t.id === adiado.id)).toMatchObject({ estado: "interrompido" });
     expect(c.banco.turnos.filter((t) => t.estado === "pendente")).toEqual([]);
-    expect(notas(c)).toHaveLength(2);
+    // XUM-77 (critério 3): uma linha só, e os botões dela refazem a fala que está parada agora.
+    expect(notas(c)).toHaveLength(1);
+    expect(notas(c)[0]).toMatchObject({ turnoId: adiado.id });
   });
 
   // Regression: ISSUE-001 — rotina sem task escrevia a mesma nota de contas a cada execução
@@ -709,5 +711,42 @@ describe("bot preso a uma IA com a conta dela no limite (NOD-253)", () => {
     const outros = c.banco.turnos.filter((t) => t.id !== c.turnoId);
     expect(outros.every((t) => t.harness === "codex-cli")).toBe(true);
     for (const m of c.banco.mensagens.slice(c.antes)) expect(m.texto).not.toMatch(/Claude/);
+  });
+});
+
+describe("XUM-77: o aviso de cota diz qual provedor", () => {
+  it("bot preso ao ChatGPT, a conta dele no limite e o Claude livre: a nota diz o ChatGPT e oferece responder com o Claude desta vez", async () => {
+    const c = await cenario({ pedido: { modo: "fixa", fixa: "codex-cli" } });
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    const r = await c.despachar();
+    expect(r.data).toMatchObject({ plano: null, motivo: "executor_indisponivel" });
+    const [nota] = notas(c) as { texto: string; payload: unknown }[];
+    expect(nota?.texto).toMatch(/^Sua conta do ChatGPT está no limite\. Volta .*14:50\.$/);
+    expect(nota?.texto).not.toContain("Todas as suas contas");
+    expect(nota?.payload).toMatchObject({ kind: "limite_do_plano", contas: { de: { id: c.contas.gPessoal.id, ia: "codex-cli" }, outraIa: { ia: "claude-cli", apelido: "Pessoal" } } });
+  });
+
+  it("todos os provedores no limite: aí sim 'Todas as suas contas', sem oferecer outro provedor", async () => {
+    const c = await cenario({ pedido: { modo: "fixa", fixa: "codex-cli" } });
+    for (const x of [c.contas.gPessoal, c.contas.cPessoal, c.contas.cLumen]) await c.deps.repos.contasIa.marcarLimite(x.id, AS_14_50);
+    await c.despachar();
+    const [nota] = notas(c) as { texto: string; payload: { contas?: { outraIa?: unknown } } }[];
+    expect(nota?.texto).toMatch(/^Todas as suas contas estão no limite\. A primeira volta .*14:50\.$/);
+    expect(nota?.payload.contas?.outraIa).toBeUndefined();
+  });
+
+  it("a tarefa do bot preso ao ChatGPT não diz 'nem outra IA livre' quando o Claude tem saldo — e a batida seguinte com a mesma hora não repete a linha", async () => {
+    const c = await cenario({ origem: "rotina", comTask: true, pedido: { modo: "fixa", fixa: "codex-cli" } });
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    await c.despachar();
+    const linhas = () => c.banco.mensagens.slice(c.antes).filter((m) => m.kind === "sistema" && /chegou ao limite/.test(m.texto)).map((m) => m.texto);
+    expect(linhas()).toHaveLength(1);
+    expect(linhas()[0]).toMatch(/^A cota do Codex chegou ao limite e não há outra conta do Codex livre agora\. .* O Claude Code tem saldo: para seguir antes, troque a IA no seletor da tarefa\.$/);
+    expect(linhas()[0]).not.toContain("nem outra IA");
+    // A volta da cota acorda e bate de novo na mesma hora: a mesma linha não sai outra vez logo abaixo.
+    const volta = c.banco.turnos.find((t) => t.estado === "pendente" && t.origem === "retomada")!;
+    volta.acordarEm = T0 - 1;
+    await c.despachar();
+    expect(linhas()).toHaveLength(1);
   });
 });

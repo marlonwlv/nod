@@ -28,7 +28,7 @@ import { registrarRecusaDaRotina } from "./disparar-rotina.ts";
 import { adiarFala, vigiarLaco } from "./adiar-fala.ts";
 import { quandoDaFrase } from "../domain/erro-fornecedor.ts";
 import { redigir } from "../domain/redacao.ts";
-import { ehIaComConta } from "../domain/contas-da-pessoa.ts";
+import { ehIaComConta, outraIaComSaldo } from "../domain/contas-da-pessoa.ts";
 import { temSessaoNaIa } from "../domain/troca-de-ia.ts";
 import { trabalhoAberto } from "../domain/trabalho.ts";
 import { avisarTrocaDeIa, contaQueParou, estadoDaIa, maquinaDasTasks, outraIaParaAsTasks, type LeituraDasIas } from "./trocas-de-ia.ts";
@@ -366,7 +366,7 @@ async function semContaNaMaquina(
     // ADR-099 §7: nenhuma frente falha por limite — a task espera a conta voltar (1 h sem horário do fornecedor).
     const volta = sem.voltaEm !== null && sem.voltaEm > agora ? sem.voltaEm : agora + PRAZO_SEM_HORARIO_MS;
     // XUM-42: nenhuma conta serve nas IAs prontas daqui — a linha da task diz que não há saída e aponta o seletor.
-    const espera = await esperarContaNaFrente(deps, { turno, executor: p.executor, ia: sem.de.ia, renovaEm: volta, autoria, agora, semSaida: sem.decisao.tipo === "todas_no_limite" });
+    const espera = await esperarContaNaFrente(deps, { turno, executor: p.executor, ia: sem.de.ia, renovaEm: volta, autoria, agora, semSaida: sem.decisao.tipo === "todas_no_limite", outraComSaldo: outraIaComSaldo(v.contas, sem.de.ia, agora) });
     if (espera) {
       log("info", "turno_sem_conta_espera", { turno_id: turno.id, acordar_em: volta });
       return { data: { plano: null, turno: assentado ?? turno, motivo: "executor_indisponivel" }, events: [...espera, ...(await sincronizarDoTurno(deps, turno))] };
@@ -383,7 +383,7 @@ async function semContaNaMaquina(
   const events: RuntimeEvent[] = [
     evento(deps.escopo, { kind: "turno_interrompido", autoria, agora, conversaId: turno.conversaId, turnoId: turno.id, dados: { motivo: "executor_indisponivel", motivo_falha: "sem_conta", sem_conta: true } }),
     // Revisão do PR #319: a fala que já esperou não espera de novo — sem a nota, ela sumiria calada (nunca silêncio).
-    ...(calada ? [] : await criarNotaDeContas(deps, { turno, autoria, agora, de: sem.de, decisao: sem.decisao, maquina: v.nomeDaMaquina ? { id: p.machineId, nome: v.nomeDaMaquina } : null, voltaEm: sem.voltaEm })),
+    ...(calada ? [] : await criarNotaDeContas(deps, { turno, autoria, agora, de: sem.de, decisao: sem.decisao, maquina: v.nomeDaMaquina ? { id: p.machineId, nome: v.nomeDaMaquina } : null, voltaEm: sem.voltaEm, todas: v.contas })),
     ...(adiada ?? []),
     // NOD-251/NOD-275: a rotina que não esperou a conta (sem task aberta) registra a janela 'interrompida'/limite_do_plano.
     ...(await registrarRecusaDaRotina(deps, turno, "limite_do_plano")),

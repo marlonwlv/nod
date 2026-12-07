@@ -33,6 +33,7 @@ export type ChaveRedacao =
   | "conta-no-limite-espera"
   | "conta-no-limite-segue-outra-conta"
   | "cota-no-limite-espera-sem-saida"
+  | "cota-no-limite-espera-outra-ia"
   | "cota-no-limite-espera-pedido"
   | "conta-no-limite-espera-pedido"
   | "cota-no-limite-espera-rotina"
@@ -122,6 +123,9 @@ const CATALOGO: Record<ChaveRedacao, string> = {
   "conta-no-limite-segue-outra-conta": "A conta {de} do {ia} chegou ao limite. Esta tarefa segue em outra conta do {ia}, de onde parou.",
   // XUM-42: nem outra conta nem outra IA livre agora. A frase diz isso e aponta a troca manual pelo seletor da tarefa.
   "cota-no-limite-espera-sem-saida": "A cota do {ia} chegou ao limite e não há outra conta nem outra IA livre agora. Esta tarefa espera e volta sozinha {quando}, de onde parou. Para seguir antes, troque a IA ou a conta no seletor da tarefa.",
+  // XUM-77 (07/12): nenhuma conta do {ia} serve, mas outro provedor ainda tem saldo — a frase não diz "nenhuma outra IA" e
+  // aponta o provedor livre no seletor da tarefa.
+  "cota-no-limite-espera-outra-ia": "A cota do {ia} chegou ao limite e não há outra conta do {ia} livre agora. Esta tarefa espera e volta sozinha {quando}, de onde parou. O {outra} tem saldo: para seguir antes, troque a IA no seletor da tarefa.",
   // definido em 2026-10-15 (NOD-274, NOD-269): o mesmo, no trabalho de fundo sem task — rotina, pedido de colega,
   // retorno do lote e a frente sem task. "Esta task" não servia: a pessoa lia uma task que não existe.
   "cota-no-limite-espera-pedido": "A cota do {ia} chegou ao limite. Este pedido espera e volta sozinho {quando}, de onde parou.",
