@@ -229,7 +229,9 @@ describeIntegracao("computador da pessoa: servidor → ponte → motor → super
     await derrubar();
 
     // Depois de trocar o lugar, um heartbeat atrasado da máquina antiga não limpa a saúde da máquina atual.
-    const novaMaquina = randomUUID();
+    const { dados: { id: novaMaquina } } = await srv.json<{ dados: { id: string } }>("POST", "maquinas/chaves", {
+      nome: `pc-antiga-${randomUUID()}`,
+    });
     await srv.app.dentro(srv.pessoa, (d) => d.repos.computadores.fixarMaquina(c!.id, { maquinaId: novaMaquina, hospedeiraId: novaMaquina }));
     await canalDaMaquina!.estado(foto as EstadoComputadorRelatado);
     expect(await fora()).toEqual([expect.objectContaining({ motivo: "maquina_sem_contato" }), expect.objectContaining({ motivo: "maquina_sem_contato" })]);
