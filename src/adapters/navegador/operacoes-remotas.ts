@@ -15,6 +15,12 @@ const obj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
+/** Leituras podem ser refeitas depois de timeout; ações não, porque a resposta pode ter se perdido após o efeito. */
+const OPERACOES_SO_LEITURA: ReadonlySet<OperacaoMotorNavegador> = new Set([
+  "ler", "esperar", "print", "texto", "obter", "estilos", "abas", "focado", "descreverElemento", "url", "camposDeLogin",
+]);
+export const operacaoPodeTerEfeito = (op: OperacaoMotorNavegador): boolean => !OPERACOES_SO_LEITURA.has(op);
+
 export const ehOperacao = (v: unknown): v is OperacaoMotorNavegador => typeof v === "string" && (OPERACOES_MOTOR_NAVEGADOR as readonly string[]).includes(v);
 
 /** definido em 2026-11-20: o texto de um argumento (alvo, texto, expressão) tem um teto; a página inteira vai por `texto`. */

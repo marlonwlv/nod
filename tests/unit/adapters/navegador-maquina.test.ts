@@ -72,6 +72,15 @@ describe("a fila do navegador por máquina (canal-maquina)", () => {
     expect(await r).toMatchObject({ ok: false, motivo: "indisponivel", detalhe: "a máquina saiu" });
     expect(canal.pendentes()).toEqual([]);
   });
+
+  it("timeout remoto distingue leitura segura de ação com efeito desconhecido", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now, folgaMs: 0 });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    const leitura = canal.enviar(ESCOPO, MAQ, { tipo: "motor", agenteId: BOT, operacao: "url", args: [] }, 5);
+    const clique = canal.enviar(ESCOPO, MAQ, { tipo: "motor", agenteId: BOT, operacao: "clicar", args: ["@e1", false] }, 5);
+    expect(await leitura).toMatchObject({ ok: false, motivo: "tempo_esgotado" });
+    expect(await clique).toMatchObject({ ok: false, motivo: "efeito_desconhecido", detalhe: expect.stringContaining("não repita") });
+  });
 });
 
 describe("o motor remoto (motor-remoto)", () => {
@@ -102,6 +111,25 @@ describe("o motor remoto (motor-remoto)", () => {
     expect(lerValor("abas", [{ id: "t1", titulo: "A", url: "https://a.com/", ativa: true }, { titulo: "sem id" }])).toEqual([{ id: "t1", titulo: "A", url: "https://a.com/", ativa: true }]);
     expect(lerValor("clicar", { qualquer: 1 })).toBeUndefined();
     expect(lerValor("focado", null)).toBeNull();
+  });
+
+  it("o motor remoto não entrega uma segunda ação da mesma aba enquanto a primeira está em voo", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    const m = criarMotorRemoto({ canal, escopo: ESCOPO, maquinaId: MAQ, lugar: { tipo: "mac", nome: "seu Mac" } });
+    const um = m.clicar({ agenteId: BOT }, "@e1");
+    const dois = m.clicar({ agenteId: BOT }, "@e2");
+    await ate(() => canal.temPara(ESCOPO, MAQ));
+    const [primeiro] = canal.puxar(ESCOPO, MAQ);
+    expect(primeiro).toMatchObject({ tipo: "motor", operacao: "clicar", args: ["@e1", false] });
+    expect(canal.puxar(ESCOPO, MAQ)).toEqual([]);
+    canal.resultado(ESCOPO, MAQ, { id: primeiro!.id, ok: true });
+    await um;
+    await ate(() => canal.temPara(ESCOPO, MAQ));
+    const [segundo] = canal.puxar(ESCOPO, MAQ);
+    expect(segundo).toMatchObject({ tipo: "motor", operacao: "clicar", args: ["@e2", false] });
+    canal.resultado(ESCOPO, MAQ, { id: segundo!.id, ok: true });
+    await dois;
   });
 });
 

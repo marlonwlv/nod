@@ -9,6 +9,7 @@ import type { CookieNavegador, MotivoFalhaNavegador } from "../../contracts/nave
 import { relayPadrao } from "./stream-local.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
 import { enderecoPermitido } from "./endereco.ts";
+import { criarFilaPorAba } from "./fila-por-aba.ts";
 
 /**
  * O motor do navegador do bot (ADR-190): o agent-browser 0.43.0 (binário nativo do pacote npm, versão fixa), um daemon
@@ -27,7 +28,11 @@ import { enderecoPermitido } from "./endereco.ts";
  */
 
 /** A sessão de um bot no motor. `agenteId` é o id do bot (uuid); o nome da sessão sai dele. */
-export type SessaoNavegador = { agenteId: string };
+export type SessaoNavegador = {
+  agenteId: string;
+  /** Prazo absoluto vindo da fila remota; o processo local é morto neste limite, inclusive depois de esperar outra ação. */
+  prazoEm?: number;
+};
 
 export type RefLida = { papel: string; nome: string };
 export type LeituraNavegador = { url: string; arvore: string; refs: Readonly<Record<string, RefLida>> };
@@ -49,6 +54,21 @@ export class FalhaNavegador extends Error {
   }
 }
 export const ehFalhaNavegador = (e: unknown): e is FalhaNavegador => e instanceof FalhaNavegador;
+
+/**
+ * Operações que podem ter mudado a página antes de o transporte perder a resposta. Um timeout delas nunca pode parecer
+ * uma falha segura para repetir: clique, digitação e navegação podem comprar, enviar ou duplicar conteúdo.
+ */
+const COMANDOS_COM_EFEITO: ReadonlySet<string> = new Set([
+  "click", "dblclick", "type", "press", "select", "check", "uncheck", "drag", "mouse", "back", "forward", "reload",
+  "tab", "dialog", "eval",
+]);
+
+export function comandoPodeTerEfeito(args: readonly string[]): boolean {
+  if (!args.length || !COMANDOS_COM_EFEITO.has(args[0]!)) return false;
+  // Consultar/listar abas é leitura; trocar, abrir e fechar abas muda a sessão.
+  return args[0] !== "tab" || args.length > 1;
+}
 
 /**
  * A costura por lugar (ADR-190, decisão 5): o portão fala com um `MotorNavegador`, e cada lugar dá o seu. No servidor do
@@ -167,6 +187,8 @@ export type OpcoesMotorAgentBrowser = {
   relay?: (porta: number, comando: Readonly<Record<string, unknown>>) => Promise<boolean>;
   /** O fetch do download direto (padrão: o global); o teste troca por um falso. */
   buscar?: typeof fetch;
+  /** Relógio para aplicar o prazo absoluto recebido da fila remota. */
+  agora?: () => number;
 };
 
 /** Onde `camposDeLogin` marcou cada campo (o atributo é do nod; o site pode vê-lo, e só diz "este é o campo"). */
@@ -526,8 +548,13 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   const executor = o.executor ?? executorPadrao;
   const ocioso = o.ociosoMs ?? OCIOSO_PADRAO_MS;
   const relay = o.relay ?? relayPadrao;
+  const agora = o.agora ?? Date.now;
   const pasta = (s: SessaoNavegador) => join(o.dados, pastaDoBot(s.agenteId));
   const pedidoDirSocket = o.dirSocket === undefined ? dirSocketPadrao() : o.dirSocket;
+  // O agent-browser escolhe a aba ativa no daemon da sessão, não no processo curto do CLI. Por isso a unidade mínima
+  // segura é a sessão: ela serializa cada aba e também impede que uma troca de aba atravesse uma ação ainda em voo.
+  const naFila = criarFilaPorAba();
+  const serializarNaAba = <T>(s: SessaoNavegador, fn: () => Promise<T>): Promise<T> => naFila(nomeDaSessao(s.agenteId), fn);
   /**
    * Conferida a cada comando, não uma vez por processo (QA-208, 2026-11-25): a limpeza do /tmp pode apagar a pasta com o
    * motor vivo, e aí quem a refaz é o agent-browser (0755, medido no Chromium real) ou outro usuário (link ou pasta dele),
@@ -591,19 +618,28 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     };
   }
 
-  async function rodar(s: SessaoNavegador, args: readonly string[], prazoMs = PRAZO_COMANDO_MS): Promise<Record<string, unknown>> {
+  async function rodarDireto(s: SessaoNavegador, args: readonly string[], prazoMs = PRAZO_COMANDO_MS): Promise<Record<string, unknown>> {
     if (!bin) throw new FalhaNavegador("indisponivel", "o agent-browser não está instalado nesta máquina");
     await mkdir(join(pasta(s), "arquivos"), { recursive: true });
     const r = await executor({ bin, args: [...args, "--session", nomeDaSessao(s.agenteId), "--json", "--no-webmcp"], env: ambiente(s, await identificacaoDoChrome(), await socketPronto()), prazoMs, limiteSaida: LIMITE_SAIDA });
-    if (r.estourou) throw new FalhaNavegador("tempo_esgotado", "o navegador não respondeu a tempo");
-    const d = lerResposta(r.saida, r.codigo);
+    if (r.estourou) throw new FalhaNavegador(comandoPodeTerEfeito(args) ? "efeito_desconhecido" : "tempo_esgotado", comandoPodeTerEfeito(args) ? "o prazo terminou depois de a ação começar; confira a página e não repita a ação" : "o navegador não respondeu a tempo");
+    let d: Record<string, unknown>;
+    try { d = lerResposta(r.saida, r.codigo); } catch (e) {
+      if (e instanceof FalhaNavegador && e.motivo === "tempo_esgotado" && comandoPodeTerEfeito(args)) throw new FalhaNavegador("efeito_desconhecido", "o navegador perdeu a confirmação depois de a ação começar; confira a página e não repita a ação");
+      throw e;
+    }
     // revisto em 2026-11-25 (QA-209): o daemon nasce com o stream ligado num WebSocket de 127.0.0.1 sem token (agent-browser
     // 0.43.0: aceita qualquer Origin de loopback e o relay só confere o cabeçalho Origin, que um processo forja). Por ele
     // passam os quadros, o JS e os resultados do bot e o `insertText` do cofre com a senha. Daemon novo → desliga; só a
     // vista ao vivo e o relay (por um instante) o religam.
-    if (args[0] !== "stream" && args[0] !== "close" && daemonNovo(d)) await rodar(s, ["stream", "disable"]).catch(() => undefined);
+    if (args[0] !== "stream" && args[0] !== "close" && daemonNovo(d)) await rodarDireto(s, ["stream", "disable"]).catch(() => undefined);
     return d;
   }
+  const rodar = (s: SessaoNavegador, args: readonly string[], prazoMs = PRAZO_COMANDO_MS): Promise<Record<string, unknown>> => serializarNaAba(s, () => {
+    const restante = s.prazoEm === undefined ? prazoMs : Math.min(prazoMs, Math.max(0, s.prazoEm - agora()));
+    if (restante <= 0) throw new FalhaNavegador("tempo_esgotado", "o prazo venceu na fila; nada foi executado");
+    return rodarDireto(s, args, restante);
+  });
   const alvoOuFalha = (alvo: string) => {
     const a = alvoDoMotor(alvo);
     if (!a) throw new FalhaNavegador("alvo_invalido", "alvo vazio");

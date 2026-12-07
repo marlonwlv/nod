@@ -211,6 +211,59 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     expect(recebidos[2]!.prazoMs).toBeLessThanOrEqual(15_000);
   });
 
+  it("serializa comandos da mesma sessão e timeout de ação não autoriza repetição", async () => {
+    const iniciados: string[] = [];
+    let liberarPrimeiro!: () => void;
+    const primeiro = new Promise<void>((resolve) => { liberarPrimeiro = resolve; });
+    let iniciouPrimeiro!: () => void;
+    const primeiroIniciado = new Promise<void>((resolve) => { iniciouPrimeiro = resolve; });
+    let numero = 0;
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", dirSocket: null, executor: async (p) => {
+      if (p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE))) return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+      iniciados.push(p.args[0]!);
+      numero++;
+      if (numero === 1) { iniciouPrimeiro(); await primeiro; }
+      return numero === 2
+        ? { codigo: null, saida: "", erro: "", estourou: true }
+        : { codigo: 0, saida: ok({}), erro: "", estourou: false };
+    } });
+    const um = m.clicar(s, "e1");
+    await primeiroIniciado;
+    const dois = m.clicar(s, "e2");
+    expect(iniciados).toEqual(["click"]);
+    liberarPrimeiro();
+    await um;
+    await expect(dois).rejects.toMatchObject({ motivo: "efeito_desconhecido", detalhe: expect.stringContaining("não repita") });
+    expect(iniciados).toEqual(["click", "click"]);
+  });
+
+  it("cancela forte no prazo remoto e não inicia uma ação que venceu enquanto esperava a aba", async () => {
+    const prazos: number[] = [];
+    let agora = 1_000;
+    let liberarPrimeiro!: () => void;
+    const primeiro = new Promise<void>((resolve) => { liberarPrimeiro = resolve; });
+    let iniciouPrimeiro!: () => void;
+    const primeiroIniciado = new Promise<void>((resolve) => { iniciouPrimeiro = resolve; });
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", dirSocket: null, agora: () => agora, executor: async (p) => {
+      if (p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE))) return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+      prazos.push(p.prazoMs);
+      iniciouPrimeiro();
+      await primeiro;
+      return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+    } });
+    const prazoEm = agora + 100;
+    const um = m.clicar({ ...s, prazoEm }, "e1");
+    await primeiroIniciado;
+    const dois = m.clicar({ ...s, prazoEm }, "e2");
+    agora = prazoEm + 1;
+    liberarPrimeiro();
+    await um;
+    await expect(dois).rejects.toMatchObject({ motivo: "tempo_esgotado", detalhe: expect.stringContaining("nada foi executado") });
+    expect(prazos).toHaveLength(1);
+    expect(prazos[0]).toBeGreaterThan(0);
+    expect(prazos[0]).toBeLessThanOrEqual(100);
+  });
+
   it("baixar que estoura o prazo fecha o Chrome do bot e apaga o download pela metade (QA-207: seguia enchendo o disco)", async () => {
     const m = motor();
     // O agent-browser morre no prazo, mas o Chrome do bot já gravava o .crdownload e seguiria baixando.

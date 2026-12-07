@@ -5,6 +5,7 @@ import type { CanalNavegador } from "./canal-maquina.ts";
 import { FalhaNavegador, type AbaMotor, type CamposDeLogin, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador } from "./motor-agent-browser.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
 import { lerValor } from "./operacoes-remotas.ts";
+import { criarFilaPorAba } from "./fila-por-aba.ts";
 
 /**
  * O `MotorNavegador` de um lugar fora do servidor (ADR-190, decisão 5): o Mac da pessoa pelo app, ou uma máquina sempre
@@ -27,10 +28,15 @@ export function prazoDaOperacao(op: OperacaoMotorNavegador): number {
 }
 
 export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maquinaId: string; lugar: LugarNavegador }): MotorNavegador {
+  // A aba ativa pertence à sessão remota. Serializar aqui impede que dois prazos comecem juntos no servidor e que o
+  // segundo comando seja entregue enquanto o primeiro ainda pode estar produzindo efeito na máquina.
+  const naFila = criarFilaPorAba();
   async function chamar(op: OperacaoMotorNavegador, s: SessaoNavegador, args: readonly unknown[]): Promise<unknown> {
-    const r = await o.canal.enviar(o.escopo, o.maquinaId, { tipo: "motor", agenteId: s.agenteId, operacao: op, args }, prazoDaOperacao(op));
-    if (!r.ok) throw new FalhaNavegador(r.motivo, r.detalhe);
-    return lerValor(op, r.valor);
+    return naFila(s.agenteId, async () => {
+      const r = await o.canal.enviar(o.escopo, o.maquinaId, { tipo: "motor", agenteId: s.agenteId, operacao: op, args }, prazoDaOperacao(op));
+      if (!r.ok) throw new FalhaNavegador(r.motivo, r.detalhe);
+      return lerValor(op, r.valor);
+    });
   }
   const vazio = async (op: OperacaoMotorNavegador, s: SessaoNavegador, args: readonly unknown[]) => { await chamar(op, s, args); };
 

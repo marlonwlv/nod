@@ -289,7 +289,7 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
         const valor = await doMac(c);
         r = { id: c.id, ok: true, ...(valor === undefined ? {} : { valor }) };
       } else {
-        const valor = await executarOperacao(await o.motor(), { agenteId: c.agenteId }, c.operacao, c.args);
+        const valor = await executarOperacao(await o.motor(), { agenteId: c.agenteId, prazoEm: c.prazoEm }, c.operacao, c.args);
         r = { id: c.id, ok: true, ...(valor === undefined ? {} : { valor }) };
       }
     } catch (e) {

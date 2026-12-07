@@ -3,6 +3,7 @@ import type { PlataformaMaquina } from "../../contracts/ponte.ts";
 import type { ComandoNavegadorMaquina, MotivoFalhaNavegador, ResultadoComandoNavegador } from "../../contracts/navegador-maquina.ts";
 import { log } from "../../obs/log.ts";
 import type { Escopo } from "../../shared/types.ts";
+import { operacaoPodeTerEfeito } from "./operacoes-remotas.ts";
 
 /**
  * A fila do navegador do bot entre o servidor e a máquina da pessoa (ADR-190, decisão 5), no molde do canal do computador
@@ -111,7 +112,10 @@ export function criarCanalNavegador(o: {
       if (!ligada(escopo, maquinaId)) return Promise.resolve({ id, ok: false, motivo: "indisponivel", detalhe: "a máquina não está conectada" });
       const comando = { ...pedido, id, prazoEm: o.agora() + prazoMs } as ComandoNavegadorMaquina;
       return new Promise((resolver) => {
-        const relogio = setTimeout(() => sair(id, { ok: false, motivo: "tempo_esgotado", detalhe: "a máquina não respondeu a tempo" }), prazoMs + folga);
+        const efeitoIncerto = pedido.tipo === "motor" && operacaoPodeTerEfeito(pedido.operacao);
+        const relogio = setTimeout(() => sair(id, efeitoIncerto
+          ? { ok: false, motivo: "efeito_desconhecido", detalhe: "a máquina perdeu a confirmação depois de a ação começar; confira a página e não repita a ação" }
+          : { ok: false, motivo: "tempo_esgotado", detalhe: "a máquina não respondeu a tempo" }), prazoMs + folga);
         relogio.unref?.();
         pendentes.set(id, { comando, maquinaId, escopo, reservado: false, resolver, relogio });
       });
