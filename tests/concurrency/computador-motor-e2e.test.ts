@@ -9,7 +9,7 @@ import type { Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import { criarSupervisor, escutarControle, servirControle, type Supervisor } from "../../infra/computador/supervisor.mjs";
 import { criarServidorTerminal, escutar } from "../../infra/computador/terminal.mjs";
 import type { Agente } from "../../src/contracts/agente.ts";
@@ -188,6 +188,11 @@ describeIntegracao("computador da pessoa: servidor → ponte → motor → super
     const [, auto, outro] = bots;
     const c = await srv.app.dentro(srv.pessoa, (d) => d.repos.computadores.daPessoa());
     const foto = sup.estados().find((e) => e.computadorId === c?.id);
+    // O laço do motor manda a foto (ligada) a cada 300 ms e ela limparia a falha por conta própria, no meio das
+    // asserções: aqui só o heartbeat que o teste manda fala pela máquina. O laço volta no fim, para os testes seguintes.
+    laco?.parar();
+    onTestFinished(() => { laco = iniciarComputador({ canal: canalDaMaquina!, socket: join(dir, "ctl.sock"), batimentoMs: 300 }); });
+    await new Promise((r) => setTimeout(r, 1000));
     expect(c?.id).toBeTruthy();
     expect(foto?.ligado).toBe(true);
     expect(canalDaMaquina).not.toBeNull();
