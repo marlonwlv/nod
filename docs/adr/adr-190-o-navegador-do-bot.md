@@ -341,3 +341,28 @@ A mudança de resolução exige o motor/app atualizado e um daemon novo; coorden
 Com ajuda e controle entregue, a pílula diz "Você está no controle" e oferece "Já resolvi · devolver". Se ainda está
 em `precisa_de_voce`, oferece Assumir e o primeiro toque assume antes de repassar o clique. Aprovação e login mantêm
 suas decisões próprias. Não há rota nem ação nova: assumir, recarregar e devolver usam as ações já registradas.
+
+### Emenda de 2026-12-07 — arquivos como recursos (XUM-58, benchmark XUM-51)
+
+O download e o PDF viram um **recurso** do bot: `{id, nome, mime, bytes, sha256, expiraEm}`, sem caminho do host. O
+motor guarda o arquivo em `recursos/<id>` (pasta 0700, arquivo 0600, manifesto ao lado) e acha o mime pelos bytes. HTML,
+SVG e o que não reconhece saem como bytes crus. O recurso vale 24 h, com teto de 50 por bot, e a varredura apaga o
+vencido. O portão guarda o recurso no estado do bot (a ACL: a pessoa, o tenant e o bot) e mostra o aviso "Download" com
+**Baixar**. O botão abre `GET /agentes/:id/navegador/arquivos/:aid`, que confere a dona, a validade e o lugar. A rota lê em
+fatias de 4 MiB pelo motor do lugar (operação `lerRecurso` na ponte) e responde sempre `attachment`, com `nosniff`, CSP
+sandbox e `no-store`. O sha256 é conferido antes da última fatia sair. O arquivo que mudou derruba a conexão. A rota é só
+leitura, sem ação nova. O recurso não vira anexo da conversa nem vai aos Arquivos do bot; isso pede uma ação explícita,
+fora deste escopo.
+
+O upload entra por **handle**: o id de um recurso deste bot (o portão recusa id de outro bot, vencido ou de outro lugar),
+o nome de um download, ou um caminho na pasta do bot (as regras de antes: raiz, link simbólico, oculto, credencial pelo
+nome, 200 MB). Cada envio copia para um staging privado (`envios/<uuid>/`, 0700/0600) com o nome original. A cópia
+confere se a origem mudou (tamanho, mtime, inode) e recusa chave privada pelo conteúdo. O staging fica 1 h, ou até o
+Chrome fechar: o Chrome lê o arquivo do input só no submit, e a cópia apagada logo depois do `upload` quebrava o envio.
+O seletor interceptado no clique vale na mesma URL, por 2 min e uma vez. As mensagens de recusa dizem a pasta relativa
+("Chico/"), nunca o caminho do host.
+
+Limites conhecidos: o registro dos recursos é em memória, então um reinício do servidor invalida os links (o arquivo
+segue no disco até vencer). O app antigo do Mac não conhece `lerRecurso` (a rota responde 409 indisponível) nem devolve
+o recurso (o bot recebe a frase de antes). Gatilho de reversão: um site real que lê o arquivo do input depois de 1 h
+(o envio falha com arquivo ausente) leva o staging a durar enquanto a aba existir.
