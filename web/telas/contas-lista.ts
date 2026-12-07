@@ -10,6 +10,7 @@ import { haQuanto } from "../lib/relogio.ts";
 import { rotuloDoMac } from "../lib/aparelho.ts";
 import { VIVO } from "../lib/copiar.ts";
 import { comandoDoTerminal, fraseDaAtualizacao } from "../lib/atualizacao-ia.ts";
+import { filaAlternaIas } from "../lib/fila-de-contas.ts";
 import { logoDaIa, PROVEDOR } from "./cartao-ia.ts";
 import { planoNaTela } from "./contas-ia.ts";
 import { quandoNaTela, usoCompacto, usoDaConta } from "./uso-da-conta.ts";
@@ -85,7 +86,20 @@ export type ContextoContas = {
   passosDoMac?: (ia: IaComConta) => [MarcaDoPasso, MarcaDoPasso, MarcaDoPasso] | null;
   /** Paper A1: os nomes dos harnesses ainda não integrados (vêm da API, `executor.harnesses`). */
   emBreve?: readonly string[];
+  /** XUM-78: a pessoa já escolheu "Manter assim" para a fila que alterna IAs (`avisosFechados`): só a linha sutil. */
+  filaAlternaMantida?: boolean;
 };
+
+/**
+ * XUM-78 (emenda da ADR-108): a troca no limite segue sempre a fila. Com a fila alternando IAs, o aviso diz por que a
+ * mesma IA em sequência é melhor e oferece agrupar (com Desfazer) ou manter; mantida, vira uma linha sutil que fica.
+ * Sem fila alternada, nada.
+ */
+export function avisoDaFilaAlterna(contas: readonly ContaIa[], mantida: boolean): string {
+  if (!filaAlternaIas(contas)) return "";
+  if (mantida) return '<p class="cl-fila-alterna" role="note">Sua fila alterna IAs: cada troca recomeça a sessão.</p>';
+  return `<div class="cl-aviso cl-aviso-fila" role="status"><i aria-hidden="true"></i><span><b>Sua fila alterna entre IAs.</b> Quando uma conta acaba, o nod segue a fila e pode trocar de IA no meio da tarefa. Com a mesma IA em sequência, a sessão e o contexto em cache continuam, o modelo e o jeito de responder não mudam e gasta menos tokens relendo a conversa.</span><span class="cl-aviso-acoes"><button type="button" class="ob-link" data-act="cl-fila-manter">Manter assim</button><button type="button" class="bt pri" data-act="cl-fila-agrupar">Agrupar por provedor</button></span></div>`;
+}
 
 /**
  * "Claude · Lumen". Rodada 3 (tela 19 do Paper): o apelido que já começa pelo fornecedor ("Claude · Lumen", "Claude
@@ -471,8 +485,10 @@ function chaveDaFila(c: ContaIa): string {
 
 /** ADR-108 (R8, canvas Main): não há regra para configurar — só como o Nod age quando uma conta acaba. */
 export const REGRAS_DA_FILA: readonly { titulo: string; texto: string }[] = [
-  { titulo: "Mesma IA", texto: "passa sozinho para a próxima conta ligada na fila. No Claude, nada se perde. No ChatGPT, a tarefa com sessão recomeçaria do resumo noutra conta: o Nod recomenda esperar ou seguir, e você decide." },
-  { titulo: "Outra IA", texto: "só nos bots em Automático. A conversa segue na hora." },
+  // XUM-78 (emenda da ADR-108): a fila é a única ordem — nenhuma preferência escondida pela mesma IA.
+  { titulo: "A fila manda", texto: "passa sozinho para a próxima conta ligada na fila, seja de qual IA for. Bots em uma IA só pulam as contas das outras IAs." },
+  { titulo: "Mesma IA", texto: "No Claude, nada se perde. No ChatGPT, a tarefa com sessão recomeçaria do resumo noutra conta: o Nod recomenda esperar ou seguir, e você decide." },
+  { titulo: "Outra IA", texto: "só nos bots em Automático. A conversa segue na hora; para não trocar de IA no meio da tarefa, deixe as contas de cada IA em sequência." },
   { titulo: "Tarefas em andamento", texto: "trocar de IA faz a tarefa recomeçar do resumo. Por isso o Nod recomenda esperar ou trocar, pela hora em que a conta volta, e você decide." },
 ];
 
@@ -774,8 +790,10 @@ export function renderListaDeContas(x: ContextoContas): string {
     ? `<details class="cl-regras-det"><summary>${breve}<span class="cl-regras-link">Como o nod troca de conta</span></summary><div class="espaco-cartao cl-regras"><b>Quando uma conta acabar</b><dl class="cl-regras-tab" aria-label="É assim que o Nod age; não há nada para configurar aqui">${REGRAS_DA_FILA.map((r) => `<dt>${esc(r.titulo)}</dt><dd>${esc(r.texto)}</dd>`).join("")}</dl><p class="contas-privado">E-mail e organização ficam só nas suas máquinas: o servidor do nod recebe o apelido, o plano e uma impressão da conta, nunca o e-mail.</p></div></details>`
     : "";
   const nota = x.ui.nota ? `<p class="cl-nota" role="status">${esc(x.ui.nota)}</p>` : "";
+  const fila = filtro || soPendentes ? "" : avisoDaFilaAlterna(x.contas.contas, !!x.filaAlternaMantida);
   return `${abas}
     ${aviso}
+    ${fila}
     ${vazio}
     ${n > 0 || x.ui.logins.length > 0 ? `<div class="prov-ordem">${segmento || `<span class="prov-ordem-titulo">${n} ${n === 1 ? "conta" : "contas"}</span>`}${filtro || x.ui.nova ? "" : `<span class="prov-ordem-acoes">${formNova(x)}</span>`}</div>
     <ol class="espaco-cartao cl-lista" data-ordem-lista="contas" aria-label="Suas contas de IA, em ordem de uso">${linhas}${loginsSemConta(x)}</ol>` : ""}

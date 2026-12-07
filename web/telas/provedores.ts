@@ -8,6 +8,7 @@ import { chaveDoMenuDaIa } from "../lib/ordem.ts";
 import { abaixoDaIa, acoesDaIa, alcaDaIa, logoDaIa, ordemDasIas, pilhaDeAvatares, renderCartaoIa, UI_IAS_INICIAL, vistaDaIa, type ContextoCartao, type UiIas, type VistaIa } from "./cartao-ia.ts";
 import { renderContasDaIa } from "./contas-ia.ts";
 import { nomeCurto, renderListaDeContas } from "./contas-lista.ts";
+import { CHAVE_FILA_ALTERNA } from "../lib/fila-de-contas.ts";
 import { botsDaPessoa, maquinaDoBot, maquinasDeTrabalho } from "./maquinas.ts";
 import { renderExecutor } from "./frota.ts";
 import { logoApp } from "./marketplace.ts";
@@ -115,6 +116,7 @@ function renderProvedoresContas(estado: Estado): string {
     simulacao: estado.executor?.atual === "catcher",
     // Paper A1: os harnesses ainda não integrados aparecem como "chegam em breve" na Nova conta.
     emBreve: (estado.executor?.harnesses?.opcoes ?? []).filter((h) => !h.integrado).map((h) => h.nome),
+    filaAlternaMantida: (estado.avisosFechados ?? []).includes(CHAVE_FILA_ALTERNA),
   });
   const executor = estado.executor && estado.executor.trocavel !== false ? `<div class="espaco-cartao prov-avancado">${renderExecutor(estado)}</div>` : "";
   const intro = filtro

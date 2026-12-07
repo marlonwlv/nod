@@ -65,7 +65,8 @@ describe("a conta do turno no limite (ADR-102)", () => {
     expect((await c.deps.repos.preferencias.buscar()).iasNoLimite ?? {}).toEqual({});
     const novas = c.banco.mensagens.slice(c.antes);
     expect(novas.map((m) => m.payload)).toEqual([{ kind: "conta_seguiu", de: { id: c.contas.cPessoal.id, apelido: "Pessoal", ia: "claude-cli" }, para: { id: c.contas.gPessoal.id, apelido: "Pessoal", ia: "codex-cli" }, voltaEm: T0 + 2 * HORA }]);
-    expect(novas[0]?.texto).toMatch(/^Claude · Pessoal no limite na vm-bots até .+\. Seguindo com ChatGPT · Pessoal\.$/);
+    // XUM-78: a linha diz que a troca de IA seguiu a fila.
+    expect(novas[0]?.texto).toMatch(/^Pessoal \(Claude\) acabou às .+ → seguindo no ChatGPT · Pessoal, próxima da fila$/);
     expect(c.banco.turnos.filter((t) => t.id !== c.turnoId)).toMatchObject([{ estado: "pendente", entradaTexto: "revisa o #861", reenvios: 1 }]);
   });
 
@@ -82,10 +83,32 @@ describe("a conta do turno no limite (ADR-102)", () => {
     expect(c.banco.turnos).toHaveLength(1);
   });
 
-  it("ADR-108 (R1/R7): com a Lumen na fila, segue nela sozinho, sem perguntar, antes de mudar de IA — linha leve", async () => {
+  it("XUM-78: com a Lumen na fila DEPOIS do ChatGPT, a conversa segue a fila — vai para o ChatGPT, não para a Lumen", async () => {
+    const c = await cenario();
+    await c.deps.repos.contasIa.definirTrocaAutomatica(c.contas.cLumen.id, true);
+    await c.reivindicar();
+    await c.deps.repos.turnos.registrarConta(c.turnoId, c.contas.cPessoal.id);
+    await c.entregar(limite(T0 + 2 * HORA), "claude-cli");
+    const linha = c.banco.mensagens.slice(c.antes)[0];
+    expect(linha?.payload).toMatchObject({ kind: "conta_seguiu", para: { id: c.contas.gPessoal.id } });
+    expect(linha?.texto).toMatch(/→ seguindo no ChatGPT · Pessoal, próxima da fila$/);
+  });
+
+  it("XUM-78: a rotina (fundo sem task) nunca troca de IA — com a fila alternada, segue na Lumen, a próxima do Claude", async () => {
+    const c = await cenario({ origem: "rotina" });
+    await c.deps.repos.contasIa.definirTrocaAutomatica(c.contas.cLumen.id, true);
+    await c.reivindicar();
+    await c.deps.repos.turnos.registrarConta(c.turnoId, c.contas.cPessoal.id);
+    await c.entregar(limite(T0 + 2 * HORA), "claude-cli");
+    expect(c.banco.mensagens.slice(c.antes).find((m) => m.payload?.kind === "conta_seguiu")?.payload).toMatchObject({ para: { id: c.contas.cLumen.id } });
+    expect(c.banco.turnos.filter((t) => t.id !== c.turnoId)).toMatchObject([{ estado: "pendente", origem: "retomada", harness: "claude-cli", acordarEm: T0 }]);
+  });
+
+  it("ADR-108 (R1/R7) com a fila agrupada (Lumen logo depois da Pessoal): segue nela sozinho, sem perguntar — linha leve", async () => {
     const c = await cenario();
     expect(c.contas.cLumen.entraNaTrocaAutomatica).toBe(false);
     await c.deps.repos.contasIa.definirTrocaAutomatica(c.contas.cLumen.id, true);
+    await c.deps.repos.contasIa.reordenar([c.contas.cPessoal.id, c.contas.cLumen.id, c.contas.gPessoal.id]);
     await c.reivindicar();
     await c.deps.repos.turnos.registrarConta(c.turnoId, c.contas.cPessoal.id);
     await c.entregar(limite(T0 + 2 * HORA), "claude-cli");

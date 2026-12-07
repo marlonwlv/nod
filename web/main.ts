@@ -244,6 +244,7 @@ import { abertasPorAgente, pedidoParaAguardando, perguntasPorAgente, renderIncid
 import { aparenciaDoComposer, topoDoComposer } from "./telas/pergunta.ts";
 import { BANDEJA, naoLidaDe, nomeDaConversa, renderNaoLidos, rotuloNaoLidos } from "./telas/nao-lidos.ts";
 import { DURACAO_AVISO_LOTE_MS, mostrarAvisoDesfazer } from "./lib/aviso-desfazer.ts";
+import { agruparPorProvedor, CHAVE_FILA_ALTERNA } from "./lib/fila-de-contas.ts";
 import { criarTrocaDePasso } from "./lib/navegador-troca-de-passo.ts";
 import { criarAtualizacaoNaWeb } from "./lib/atualizacao-app.ts";
 import { criarPonteSimuladaNaWeb, versaoSimuladaNaWeb } from "./lib/atualizacao-simulada-web.ts";
@@ -10678,6 +10679,18 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   "cl-nova-da-conta": (el) => contasDaPessoa.abrirNovaDaConta(el.dataset.id ?? ""),
   "cl-nova-retomar": (el) => { if (el.dataset.ia === "claude-cli" || el.dataset.ia === "codex-cli") contasDaPessoa.retomarNova(el.dataset.ia, el.dataset.apelido ?? ""); },
   "cl-pendentes": (el) => contasDaPessoa.pendentes(el.dataset.valor === "1"),
+  // XUM-78 (emenda da ADR-108): a fila que alterna IAs — agrupar por provedor (com Desfazer) ou manter (o aviso vira a
+  // linha sutil e não insiste mais; a escolha fica com a pessoa em `avisosFechados`).
+  "cl-fila-agrupar": () => {
+    const contas = estado.contasIa?.contas ?? [];
+    const antes = [...contas].sort((a, b) => a.posicao - b.posicao).map((c) => c.id);
+    void contasDaPessoa.reordenar(agruparPorProvedor(contas));
+    mostrarAvisoDesfazer({ texto: "Fila agrupada por provedor.", aoDesfazer: () => contasDaPessoa.reordenar(antes) });
+  },
+  "cl-fila-manter": () => {
+    dispatch({ tipo: "avisos-fechados", chaves: [CHAVE_FILA_ALTERNA] });
+    void api?.fecharAviso(CHAVE_FILA_ALTERNA).catch(() => undefined);
+  },
   "cl-gerenciar": (el) => { dispatch({ tipo: "contas-ui", mudanca: { maquinaMenu: null } }); abrirEspaco("conexao"); contasDaPessoa.filtro(el.dataset.maquina || null); },
   "cl-login-cancelar": (el) => contasDaPessoa.cancelarLogin(el.dataset.login ?? ""),
   "cl-login-fechar": (el) => contasDaPessoa.fecharLogin(el.dataset.login ?? ""),

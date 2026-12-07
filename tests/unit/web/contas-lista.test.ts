@@ -277,8 +277,10 @@ describe("lista única de contas (ADR-102)", () => {
     expect(html).toContain("Quando uma conta acabar");
     for (const r of REGRAS_DA_FILA) expect(html).toContain(`<dt>${r.titulo}</dt>`); // tela 19: tabela de duas colunas
     // Revisão do PR 2 (I1): só no Claude nada se perde; no ChatGPT a tarefa com sessão recomeçaria do resumo noutra conta.
-    expect(REGRAS_DA_FILA[0]?.texto).toContain("No Claude, nada se perde.");
-    expect(REGRAS_DA_FILA[0]?.texto).toContain("No ChatGPT, a tarefa com sessão recomeçaria do resumo noutra conta");
+    // XUM-78: a primeira regra é a fila, seja de qual IA for; a mesma IA não tem mais preferência escondida.
+    expect(REGRAS_DA_FILA[0]?.texto).toContain("próxima conta ligada na fila, seja de qual IA for");
+    expect(REGRAS_DA_FILA[1]?.texto).toContain("No Claude, nada se perde.");
+    expect(REGRAS_DA_FILA[1]?.texto).toContain("No ChatGPT, a tarefa com sessão recomeçaria do resumo noutra conta");
     expect(html).toContain("<dt>Outra IA</dt><dd>só nos bots em Automático");
     expect(html).toContain("o Nod recomenda esperar ou trocar");
     // Fora da fila e livre: a linha diz isso (no lugar de "Disponível").
