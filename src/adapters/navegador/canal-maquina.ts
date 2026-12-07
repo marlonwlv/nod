@@ -105,17 +105,24 @@ export function criarCanalNavegador(o: {
     },
     /**
      * Põe o comando na fila da máquina e devolve a resposta dela. Máquina sem o navegador ligado: volta na hora como
-     * `indisponivel`. Sem resposta até o prazo (mais a folga): `tempo_esgotado`, e o resultado atrasado é ignorado.
+     * `indisponivel`. Sem resposta até o prazo (mais a folga): `tempo_esgotado` se a máquina nem levou o comando ou se ele só
+   * lia; `efeito_desconhecido` se ela levou uma ação (XUM-54: o modelo não repete). O resultado atrasado é ignorado.
      */
     enviar(escopo: Escopo, maquinaId: string, pedido: PedidoNavegadorMaquina, prazoMs: number): Promise<ResultadoComandoNavegador> {
       const id = randomUUID();
       if (!ligada(escopo, maquinaId)) return Promise.resolve({ id, ok: false, motivo: "indisponivel", detalhe: "a máquina não está conectada" });
       const comando = { ...pedido, id, prazoEm: o.agora() + prazoMs } as ComandoNavegadorMaquina;
       return new Promise((resolver) => {
-        const efeitoIncerto = pedido.tipo === "motor" && operacaoPodeTerEfeito(pedido.operacao);
-        const relogio = setTimeout(() => sair(id, efeitoIncerto
-          ? { ok: false, motivo: "efeito_desconhecido", detalhe: "a máquina perdeu a confirmação depois de a ação começar; confira a página e não repita a ação" }
-          : { ok: false, motivo: "tempo_esgotado", detalhe: "a máquina não respondeu a tempo" }), prazoMs + folga);
+        const podeTerEfeito = pedido.tipo === "motor" && operacaoPodeTerEfeito(pedido.operacao);
+        // Só o que a máquina levou pode ter começado: o comando que ninguém puxou sai daqui e nunca roda.
+        const relogio = setTimeout(() => {
+          const levado = pendentes.get(id)?.reservado === true;
+          sair(id, !levado
+            ? { ok: false, motivo: "tempo_esgotado", detalhe: "a máquina não levou o comando a tempo; nada foi executado" }
+            : podeTerEfeito
+              ? { ok: false, motivo: "efeito_desconhecido", detalhe: "a máquina perdeu a confirmação depois de a ação começar; confira a página e não repita a ação" }
+              : { ok: false, motivo: "tempo_esgotado", detalhe: "a máquina não respondeu a tempo" });
+        }, prazoMs + folga);
         relogio.unref?.();
         pendentes.set(id, { comando, maquinaId, escopo, reservado: false, resolver, relogio });
       });

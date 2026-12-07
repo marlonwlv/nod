@@ -341,3 +341,21 @@ A mudança de resolução exige o motor/app atualizado e um daemon novo; coorden
 Com ajuda e controle entregue, a pílula diz "Você está no controle" e oferece "Já resolvi · devolver". Se ainda está
 em `precisa_de_voce`, oferece Assumir e o primeiro toque assume antes de repassar o clique. Aprovação e login mantêm
 suas decisões próprias. Não há rota nem ação nova: assumir, recarregar e devolver usam as ações já registradas.
+
+### Emenda de 2026-12-07 — uma operação por sessão e o timeout que não autoriza repetir (XUM-54)
+
+O motor local (`motor-agent-browser.ts`) roda uma operação pública inteira por sessão do bot de cada vez
+(`fila-por-aba.ts`); sessões diferentes não se esperam. A unidade é a operação, não o comando do CLI: o `inserirTexto`
+do cofre é foco + `insertText` pelo relay e o clique por coordenada é move + down + up, e um clique de outra chamada
+no meio punha a senha no campo errado. A fila não é reentrante: só a borda pública entra nela. O `portaDoStream` fica
+fora (a vista abre na hora, como o `assistir` na máquina) e só não cruza um comando em voo. O motor remoto entrega à
+máquina uma chamada por bot de cada vez, e a máquina já roda uma por bot.
+
+Na máquina, o `prazoEm` da fila chega ao motor: o que venceu esperando a vez não começa e responde `tempo_esgotado`
+na hora; o que começa recebe só o prazo restante e é morto nele. A limpeza (fechar o Chrome que segue baixando,
+desligar o stream sem token) roda mesmo com o prazo da ação vencido.
+
+O timeout de uma leitura segue `tempo_esgotado`. O de uma ação (a lista é das leituras; o resto conta como ação) vira
+`efeito_desconhecido`, motivo novo do contrato, com a instrução de não repetir e ler a página de novo. No servidor,
+só vira `efeito_desconhecido` o comando que a máquina levou; o que ninguém puxou não rodou. Máquina com o app novo e
+servidor antigo: a rota recusa o motivo novo e o servidor responde `tempo_esgotado` no prazo, como antes.

@@ -30,6 +30,19 @@ describe("fila serial por aba (XUM-54)", () => {
     await expect(depois).resolves.toBe(42);
   });
 
+  it("a fila vazia não guarda chave nenhuma, nem depois de falha (sem vazar memória por bot)", async () => {
+    const naFila = criarFilaPorAba();
+    const a1 = adiado();
+    const um = naFila("a", () => a1.p);
+    const falha = naFila("b", async () => { throw new Error("x"); });
+    expect(naFila.tamanho()).toBe(2);
+    await expect(falha).rejects.toThrow("x");
+    a1.soltar();
+    await um;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(naFila.tamanho()).toBe(0);
+  });
+
   it("um erro síncrono dentro da operação vira rejeição, sem derrubar a fila", async () => {
     const naFila = criarFilaPorAba();
     const sincrono = naFila("a", () => { throw new Error("na hora"); });

@@ -27,6 +27,14 @@ const executor: ExecutorProcesso = async (p) => {
   const r = respostas.shift()?.(p.args) ?? { codigo: 0, saida: ok({}) };
   return { codigo: r.codigo, saida: r.saida, erro: "", estourou: r.estourou === true };
 };
+/**
+ * Espera a condição ou o prazo (o que vier antes). Prova de "não aconteceu": sem a fila a condição chega em poucos ms;
+ * com ela o prazo passa e o teste segue. A carga só pode esconder a mutação, nunca derrubar o código certo.
+ */
+async function chegouOuPrazo(cond: () => boolean, ms = 200): Promise<void> {
+  const fim = Date.now() + ms;
+  while (!cond() && Date.now() < fim) await new Promise((r) => setTimeout(r, 5));
+}
 const motor = (dirSocket?: string | null) => criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/agent-browser-falso", executor, chrome: "/chrome", dirSocket: dirSocket === undefined ? null : dirSocket });
 const s = { agenteId: A };
 
@@ -230,6 +238,8 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     const um = m.clicar(s, "e1");
     await primeiroIniciado;
     const dois = m.clicar(s, "e2");
+    // Sem a fila o segundo clique chega ao executor logo depois do mkdir; com ela, só depois de o primeiro terminar.
+    await chegouOuPrazo(() => iniciados.length > 1);
     expect(iniciados).toEqual(["click"]);
     liberarPrimeiro();
     await um;
@@ -262,6 +272,117 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     expect(prazos).toHaveLength(1);
     expect(prazos[0]).toBeGreaterThan(0);
     expect(prazos[0]).toBeLessThanOrEqual(100);
+  });
+
+  it("a fila é por operação inteira: um clique não entra entre o foco e o insertText do cofre; outra sessão não espera", async () => {
+    const B = "00000000-0000-4000-8000-00000000000b";
+    const eventos: string[] = [];
+    let soltarFoco!: () => void;
+    const foco = new Promise<void>((r) => { soltarFoco = r; });
+    let focou!: () => void;
+    const focando = new Promise<void>((r) => { focou = r; });
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", dirSocket: null,
+      executor: async (p) => {
+        if (p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE))) return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+        if (p.args.includes(nomeDaSessao(A))) eventos.push(p.args.slice(0, 2).join(" "));
+        return { codigo: 0, saida: ok(p.args[0] === "stream" ? { enabled: true, port: 9 } : {}), erro: "", estourou: false };
+      },
+      relay: async (_porta, c) => { eventos.push(`relay ${String(c.action)}`); if (c.action === "focus") { focou(); await foco; } return true; },
+    });
+    const senha = m.inserirTexto(s, "@e1", "segredo");
+    await focando;
+    const clique = m.clicar(s, "e2");
+    await m.clicar({ agenteId: B }, "e3");
+    await chegouOuPrazo(() => eventos.includes("click @e2"));
+    expect(eventos).not.toContain("click @e2");
+    soltarFoco();
+    await Promise.all([senha, clique]);
+    expect(eventos).toEqual(["stream status", "relay focus", "relay keyboard", "click @e2"]);
+  });
+
+  it("timeout de navegar, preencher, procurar, enviar arquivo e avaliar é efeito desconhecido; o de leitura (até por eval) segue tempo esgotado", async () => {
+    const m = motor();
+    const estoura = () => respostas.push(() => ({ codigo: null, saida: "", estourou: true }));
+    const acoes: [string, () => Promise<unknown>][] = [
+      ["abrir", () => m.abrir(s, "https://example.com")],
+      ["preencher", () => m.preencher(s, "e1", "x")],
+      ["procurar", () => m.procurar(s, { por: "texto", valor: "Comprar", acao: "clicar" })],
+      ["avaliar", () => m.avaliar(s, "document.forms[0].submit()")],
+      ["rolar", () => m.rolar(s, { direcao: "baixo" })],
+      ["tamanho", () => m.tamanho(s, 800, 600)],
+    ];
+    for (const [nome, chamar] of acoes) {
+      estoura();
+      await expect(chamar(), nome).rejects.toMatchObject({ motivo: "efeito_desconhecido", detalhe: expect.stringContaining("não repita") });
+    }
+    const leituras: [string, () => Promise<unknown>][] = [
+      ["ler", () => m.ler(s)],
+      ["texto", () => m.texto(s)],
+      ["url", () => m.url(s)],
+      ["abas", () => m.abas(s)],
+      ["focado", () => m.focado(s)],
+      ["descreverElemento", () => m.descreverElemento(s, { x: 1, y: 2 })],
+      ["camposDeLogin", () => m.camposDeLogin(s)],
+    ];
+    for (const [nome, chamar] of leituras) {
+      estoura();
+      await expect(chamar(), nome).rejects.toMatchObject({ motivo: "tempo_esgotado" });
+    }
+  });
+
+  it("o timeout que o próprio daemon relata vira efeito desconhecido numa ação e segue tempo esgotado numa leitura", async () => {
+    const m = motor();
+    const timeout = () => respostas.push(() => ({ codigo: 1, saida: JSON.stringify({ success: false, data: null, error: "Timeout 25000ms exceeded" }) }));
+    timeout();
+    await expect(m.clicar(s, "e1")).rejects.toMatchObject({ motivo: "efeito_desconhecido" });
+    timeout();
+    await expect(m.ler(s)).rejects.toMatchObject({ motivo: "tempo_esgotado" });
+  });
+
+  it("o prazo que acaba no meio de uma operação, depois de um passo com efeito, é efeito desconhecido (o mouse ficou apertado)", async () => {
+    let agora = 1_000;
+    const prazoEm = agora + 1_000;
+    const feitos: string[] = [];
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", dirSocket: null, agora: () => agora, executor: async (p) => {
+      if (p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE))) return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+      feitos.push(p.args.slice(0, 2).join(" "));
+      if (p.args[1] === "down") agora = prazoEm;
+      return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+    } });
+    await expect(m.mouse({ ...s, prazoEm }, { acao: "clicar", x: 1, y: 1 })).rejects.toMatchObject({ motivo: "efeito_desconhecido" });
+    expect(feitos).toEqual(["mouse move", "mouse down"]);
+  });
+
+  it("na máquina, o download que gasta o prazo inteiro ainda fecha o Chrome do bot: a limpeza não obedece ao prazo da ação (QA-207)", async () => {
+    let agora = 1_000;
+    const prazoEm = agora + 60_000;
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", dirSocket: null, agora: () => agora, executor: async (p) => {
+      if (p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE))) return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+      recebidos.push(p);
+      if (p.args[0] === "download") { agora = prazoEm; return { codigo: null, saida: "", erro: "", estourou: true }; }
+      return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+    } });
+    await expect(m.baixar({ ...s, prazoEm }, "e3", "grande.bin")).rejects.toMatchObject({ motivo: "tempo_esgotado", detalhe: expect.stringContaining("cancelado") });
+    expect(recebidos.map((r) => r.args[0])).toEqual(["download", "close"]);
+  });
+
+  it("na máquina, o stream ligado para o relay volta a desligar mesmo se o prazo da ação acabou no meio (QA-209)", async () => {
+    let agora = 1_000;
+    const prazoEm = agora + 30_000;
+    let ligado = false;
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", dirSocket: null, agora: () => agora,
+      executor: async (p) => {
+        if (p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE))) return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+        recebidos.push(p);
+        if (p.args[0] === "stream" && p.args[1] === "enable") ligado = true;
+        if (p.args[0] === "stream" && p.args[1] === "disable") ligado = false;
+        return { codigo: 0, saida: ok(p.args[0] === "stream" ? { enabled: ligado, ...(ligado ? { port: 9 } : {}) } : {}), erro: "", estourou: false };
+      },
+      relay: async () => { agora = prazoEm + 1; return true; },
+    });
+    await m.inserirTexto({ ...s, prazoEm }, "@e1", "segredo");
+    expect(ligado).toBe(false);
+    expect(recebidos.at(-1)!.args.slice(0, 2)).toEqual(["stream", "disable"]);
   });
 
   it("baixar que estoura o prazo fecha o Chrome do bot e apaga o download pela metade (QA-207: seguia enchendo o disco)", async () => {

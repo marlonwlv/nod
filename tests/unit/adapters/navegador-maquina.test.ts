@@ -73,13 +73,16 @@ describe("a fila do navegador por máquina (canal-maquina)", () => {
     expect(canal.pendentes()).toEqual([]);
   });
 
-  it("timeout remoto distingue leitura segura de ação com efeito desconhecido", async () => {
+  it("timeout remoto distingue leitura segura de ação com efeito desconhecido; ação que a máquina nem levou não rodou", async () => {
     const canal = criarCanalNavegador({ agora: Date.now, folgaMs: 0 });
     canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
     const leitura = canal.enviar(ESCOPO, MAQ, { tipo: "motor", agenteId: BOT, operacao: "url", args: [] }, 5);
     const clique = canal.enviar(ESCOPO, MAQ, { tipo: "motor", agenteId: BOT, operacao: "clicar", args: ["@e1", false] }, 5);
+    expect(canal.puxar(ESCOPO, MAQ)).toHaveLength(2);
+    const naoLevado = canal.enviar(ESCOPO, MAQ, { tipo: "motor", agenteId: BOT, operacao: "clicar", args: ["@e2", false] }, 5);
     expect(await leitura).toMatchObject({ ok: false, motivo: "tempo_esgotado" });
     expect(await clique).toMatchObject({ ok: false, motivo: "efeito_desconhecido", detalhe: expect.stringContaining("não repita") });
+    expect(await naoLevado).toMatchObject({ ok: false, motivo: "tempo_esgotado", detalhe: expect.stringContaining("nada foi executado") });
   });
 });
 
@@ -134,8 +137,9 @@ describe("o motor remoto (motor-remoto)", () => {
 });
 
 /** Um motor falso: registra as operações e devolve o mínimo de cada uma. */
-function motorFalso(o: { porta?: number | null } = {}): { motor: MotorNavegador; ops: { op: string; args: unknown[] }[] } {
+function motorFalso(o: { porta?: number | null } = {}): { motor: MotorNavegador; ops: { op: string; args: unknown[] }[]; sessoes: unknown[] } {
   const ops: { op: string; args: unknown[] }[] = [];
+  const sessoes: unknown[] = [];
   const motor = new Proxy({} as MotorNavegador, {
     get(_t, op: string) {
       if (op === "lugar") return { tipo: "nod" };
@@ -143,6 +147,7 @@ function motorFalso(o: { porta?: number | null } = {}): { motor: MotorNavegador;
       if (op === "then") return undefined;
       return async (...args: unknown[]) => {
         ops.push({ op, args: args.slice(1) });
+        sessoes.push(args[0]);
         if (op === "abrir") return { url: String(args[1]), titulo: "Página" };
         if (op === "portaDoStream") return o.porta ?? null;
         if (op === "url") return "https://exemplo.com/";
@@ -150,7 +155,7 @@ function motorFalso(o: { porta?: number | null } = {}): { motor: MotorNavegador;
       };
     },
   });
-  return { motor, ops };
+  return { motor, ops, sessoes };
 }
 
 let paraParar: NavegadorDaMaquina[] = [];
@@ -158,7 +163,7 @@ afterEach(() => { for (const n of paraParar) n.parar(); paraParar = []; });
 
 describe("a máquina puxa e executa (iniciarNavegadorDaMaquina)", () => {
   it("roda os comandos conferidos no motor local, em ordem por bot, e responde; o resto é ignorado ou recusado", async () => {
-    const { motor, ops } = motorFalso();
+    const { motor, ops, sessoes } = motorFalso();
     const respostas: ResultadoComandoNavegador[] = [];
     const futuro = Date.now() + 60_000;
     const lote = [
@@ -176,13 +181,17 @@ describe("a máquina puxa e executa (iniciarNavegadorDaMaquina)", () => {
       vivo: async () => null,
     };
     paraParar.push(iniciarNavegadorDaMaquina({ canal, motor: async () => motor }));
-    await ate(() => respostas.length >= 3);
+    await ate(() => respostas.length >= 4);
     await esperar(30);
     expect(ops.map((o) => o.op)).toEqual(["abrir", "rolar"]);
     expect(ops[1]!.args).toEqual([{ direcao: "baixo", pixels: 300 }]);
+    // XUM-54: o motor local recebe o prazo da fila e mata o processo nele.
+    expect(sessoes).toEqual([{ agenteId: BOT, prazoEm: futuro }, { agenteId: BOT, prazoEm: futuro }]);
+    // O vencido não roda e responde na hora que nada foi executado (calado, o servidor diria efeito desconhecido no prazo).
     expect(respostas).toEqual([
       { id: "00000000-0000-4000-8000-000000000001", ok: true, valor: { url: "https://exemplo.com/", titulo: "Página" } },
       { id: "00000000-0000-4000-8000-000000000002", ok: false, motivo: "alvo_invalido", detalhe: "argumentos inválidos para abrir" },
+      { id: "00000000-0000-4000-8000-000000000004", ok: false, motivo: "tempo_esgotado", detalhe: "o prazo venceu antes de o comando começar nesta máquina; nada foi executado" },
       { id: "00000000-0000-4000-8000-000000000005", ok: true },
     ]);
   });
