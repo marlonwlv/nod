@@ -147,6 +147,45 @@ describe("o motor remoto (motor-remoto)", () => {
     expect(recursosDaPuxada("snapshot")).toEqual([]);
   });
 
+  it("XUM-53 (mutantes do QA): a resposta de snapshot da máquina é recusada em cada campo fora do contrato", () => {
+    const valido = { url: "https://a.com/", arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" } }, snapshotId: "0f8fad5b-d9cb-469f-a165-70867728950e", navigationGeneration: 3, viewport: { w: 1280, h: 720 }, dialogos: [], jpeg: "/9j/AAAA" };
+    expect(lerValor("snapshot", valido)).toMatchObject({ snapshotId: valido.snapshotId, navigationGeneration: 3, viewport: { w: 1280, h: 720 } });
+    const ruins: Record<string, unknown>[] = [
+      { snapshotId: "nao-e-uuid" },
+      { viewport: { w: 0, h: 720 } }, { viewport: { w: 1280, h: 9000 } }, { viewport: { w: "1280", h: 720 } }, { viewport: undefined },
+      { dialogos: {} }, { dialogos: [{}, {}, {}, {}, {}] },
+      { jpeg: `/9j/${"A".repeat(8 * 1024 * 1024)}` },
+    ];
+    for (const r of ruins) expect(() => lerValor("snapshot", { ...valido, ...r }), JSON.stringify(r).slice(0, 80)).toThrow("navegador_acao_falhou");
+  });
+
+  it("XUM-53: o recurso snapshot é o da máquina escolhida; outra máquina da pessoa anunciar não muda o caminho desta", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ2, { plataforma: "linux", nome: "Nova", recursos: ["snapshot"] });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac", recursos: [] });
+    const m = criarMotorRemoto({ canal, escopo: ESCOPO, maquinaId: MAQ, lugar: { tipo: "mac", nome: "seu Mac" } });
+    const ops: string[] = [];
+    let parar = false;
+    const app = (async () => {
+      while (!parar) {
+        for (const c of canal.puxar(ESCOPO, MAQ)) {
+          if (c.tipo !== "motor") continue;
+          ops.push(c.operacao);
+          const valor = c.operacao === "avaliar" ? { url: "https://a.com/", documento: "1", viewport: { w: 800, h: 600 } }
+            : c.operacao === "ler" ? { url: "https://a.com/", arvore: "", refs: {} }
+              : c.operacao === "print" ? { jpeg: "/9j/AAAA" } : undefined;
+          if (valor !== undefined) canal.resultado(ESCOPO, MAQ, { id: c.id, ok: true, valor });
+        }
+        await esperar(2);
+      }
+    })();
+    try {
+      await m.snapshot({ agenteId: BOT }, {});
+      expect(ops[0]).toBe("avaliar");
+      expect(ops).not.toContain("snapshot");
+    } finally { parar = true; await app; }
+  });
+
   it("o que volta da máquina é conferido: print sem JPEG é falha; abas e caixa ganham a forma do motor", () => {
     expect(() => lerValor("print", { jpeg: "não é imagem" })).toThrow("navegador_acao_falhou");
     expect(lerValor("print", { jpeg: "/9j/AAAA" })).toEqual({ jpeg: "/9j/AAAA" });

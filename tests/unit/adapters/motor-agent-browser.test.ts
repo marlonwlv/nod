@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { alvoDoMotor, ARGS_CHROME_DO_BOT, cookieVale, LIMITE_NOME_BYTES, binarioAgentBrowser, CACHES_DO_PERFIL, chaveDoBot, criarMotorAgentBrowser, type ExecutorProcesso, FalhaNavegador, identificacaoComJanela, lerAbas, SESSAO_IDENTIDADE, lerLeitura, lerResposta, nomeDaSessao, nomeDeArquivo, pastaDoBot, caminhoDoSocket, dirSocketPadrao, LIMITE_CAMINHO_SOCKET, prepararDirSocket, snapshotCercado, ORCAMENTO_SNAPSHOT_MS, PRAZO_PRINT_SNAPSHOT_MS } from "../../../src/adapters/navegador/motor-agent-browser.ts";
+import { alvoDoMotor, ARGS_CHROME_DO_BOT, cookieVale, LIMITE_NOME_BYTES, binarioAgentBrowser, CACHES_DO_PERFIL, chaveDoBot, criarMotorAgentBrowser, type ExecutorProcesso, FalhaNavegador, identificacaoComJanela, lerAbas, SESSAO_IDENTIDADE, lerLeitura, lerResposta, nomeDaSessao, nomeDeArquivo, pastaDoBot, caminhoDoSocket, dirSocketPadrao, LIMITE_CAMINHO_SOCKET, prepararDirSocket, snapshotCercado, lerIdentidadeSnapshot, ORCAMENTO_SNAPSHOT_MS, PRAZO_PRINT_SNAPSHOT_MS } from "../../../src/adapters/navegador/motor-agent-browser.ts";
 
 /**
  * O motor do agent-browser com um executor falso: o argv, o env limpo e o parse das saídas medidas em 2026-11-20
@@ -381,6 +381,23 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     expect(erro).toMatchObject({ motivo: "acao_falhou", detalhe: expect.stringContaining("espere ela assentar") });
     expect(prints).toBe(2);
     expect(ORCAMENTO_SNAPSHOT_MS + PRAZO_PRINT_SNAPSHOT_MS).toBeLessThan(60_000);
+  });
+
+  it("XUM-53 (mutantes do QA): a identidade junta documento, URL e viewport, recusa viewport fora do teto, e a URL do snapshot é a dela", async () => {
+    const id = (documento: string, w = 800, h = 600) => lerIdentidadeSnapshot({ url: "https://a.example/", documento, viewport: { w, h } }).chave;
+    expect(id("1")).toBe(id("1"));
+    expect(id("1")).not.toBe(id("2"));
+    expect(id("1")).not.toBe(id("1", 900));
+    expect(id("1")).not.toBe(id("1", 800, 700));
+    for (const [w, h] of [[0, 600], [800, 0], [9000, 600]] as const) expect(() => id("1", w, h)).toThrow(FalhaNavegador);
+    const r = await snapshotCercado({
+      dialogos: async () => [],
+      identidade: async () => ({ url: "https://depois.example/", viewport: { w: 800, h: 600 }, chave: "k" }),
+      ler: async () => ({ url: "https://leitura-velha.example/", arvore: "", refs: {} }),
+      print: async () => ({ jpeg: "/9j/AA" }),
+      geracao: () => 1,
+    });
+    expect(r.url).toBe("https://depois.example/");
   });
 
   it("eval vai em base64; get url, stream status e abas", async () => {
