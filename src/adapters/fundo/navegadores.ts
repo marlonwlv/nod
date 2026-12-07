@@ -1184,6 +1184,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         if (l.url === "about:blank" && ativaReal) {
           await m.abaTrocar(s, ativaReal.id);
           c.est.sessao.confirmar(ativaReal, ativaReal.url);
+          // XUM-53: a leitura agora leva a imagem, que a redação da árvore não cobre. A trava de cima conferiu o
+          // about:blank; a aba para a qual o target acabou de ir pode ser a do segredo (OTP, cartão que o nod pôs).
+          if (await segredoTrava(c)) return { conteudo: SEGREDO_NA_PAGINA, isError: true };
           l = await m.snapshot(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
         }
         c.est.sessao.registrarLeitura(l.url, l.refs);
