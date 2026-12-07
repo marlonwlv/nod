@@ -674,6 +674,31 @@ describe("arquivos como recursos (XUM-58)", () => {
     await expect(n.abrirArquivo(MARLON, A, ID)).rejects.toMatchObject({ codigo: "nao_encontrado" });
   });
 
+  // Regression: QA XUM-58 — cada trava do abrirArquivo segura sozinha (os mutantes que tiravam uma delas sobreviviam).
+  // Found by /qa on 2026-12-07
+  it("abrirArquivo: a dona atual no repositório E o escopo do estado conferem, cada um sozinho", async () => {
+    recursoFalso = recurso();
+    let dona = MARLON.pessoaId;
+    const n = criar({
+      // O repositório falso não tem RLS: responde para qualquer tenant, com a dona que o teste mandar.
+      dentro: async <T>(_e: unknown, fn: (d: never) => Promise<T>) => {
+        const d = deps();
+        return fn({ ...d, repos: { ...d.repos, agentes: { buscar: async (id: string) => (id === A ? { id, ownerId: dona, modoAprovacao: modo, soLeitura } : null), execucaoBloqueada: async () => false } } } as never);
+      },
+    });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_baixar", argumentos: { alvo: "@e5" } });
+    expect((await n.abrirArquivo(MARLON, A, ID)).recurso.id).toBe(ID);
+    // O bot mudou de dona depois do download: nem a antiga (o repositório recusa) nem a nova (o estado é da antiga) abrem.
+    const outra = { ...MARLON, pessoaId: "00000000-0000-4000-8000-0000000000ff" };
+    dona = outra.pessoaId;
+    await expect(n.abrirArquivo(MARLON, A, ID)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+    await expect(n.abrirArquivo(outra, A, ID)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+    // Outro tenant com o mesmo id de pessoa: o estado é do tenant de origem.
+    dona = MARLON.pessoaId;
+    await expect(n.abrirArquivo({ ...MARLON, tenantId: "00000000-0000-4000-8000-0000000000ee" }, A, ID)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+  });
+
   it("o aviso do download sai quando o arquivo vence", async () => {
     recursoFalso = recurso();
     const n = criar();
