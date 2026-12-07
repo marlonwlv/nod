@@ -187,6 +187,8 @@ describe("NOD-401: o limite de UMA conta não para a IA com outra conta dela liv
   for (const origem of ["conversa", "delegacao"] as const) {
     it(`a conta 1 bate o limite semanal NA RODADA e a conta 2 está livre na fila (${origem}): segue na hora, com a linha leve e sem espera`, async () => {
       const c = await cenario({ segundaClaude: true });
+      // XUM-78: a fila manda; com as duas do Claude juntas na fila (agrupada), a próxima é a Marlon 20x, não o ChatGPT.
+      await c.deps.repos.contasIa.reordenar([c.conta("Pessoal").id, c.conta("Marlon 20x").id, c.conta("Pessoal", "codex-cli").id, c.conta("Lumen").id, c.conta("Mac").id]);
       const t = await c.task({ origem });
       await c.bateNoLimite(t.turnoId, c.conta("Pessoal").id, T0 + 66 * HORA);
       expect(c.trocas()).toEqual([]);
@@ -195,7 +197,7 @@ describe("NOD-401: o limite de UMA conta não para a IA com outra conta dela liv
       expect(volta.entradaTexto).toContain("seguiu com a conta Marlon 20x");
       const linhas = c.banco.mensagens.filter((m) => m.kind === "sistema").map((m) => m.texto);
       expect(linhas.some((x) => /espera e volta sozinha|esperando/.test(x))).toBe(false);
-      expect(linhas.some((x) => /Pessoal acabou .*→ seguindo no .*Marlon 20x/.test(x))).toBe(true);
+      expect(linhas.some((x) => /Pessoal \(Claude\) acabou .*→ seguindo no .*Marlon 20x/.test(x))).toBe(true);
       const r = await c.despachar();
       expect(r.data.plano?.turnoId).toBe(volta.id);
       expect(c.trocas()).toEqual([]);
@@ -614,7 +616,7 @@ describe("I1: no ChatGPT, trocar de conta perde a sessão", () => {
     expect(r.data.plano).toMatchObject({ turnoId: volta.id, harness: "codex-cli", conta: { id: c.conta("Reserva", "codex-cli").id } });
     expect(r.data.plano?.entrada.sessaoCli ?? null).toBeNull();
     // A linha leve do assentamento já disse para onde seguiu; o despacho não repete a troca.
-    expect(c.banco.mensagens.map((m) => m.texto).filter((x) => /Pessoal acabou .*→ seguindo no ChatGPT · Reserva/.test(x))).toHaveLength(1);
+    expect(c.banco.mensagens.map((m) => m.texto).filter((x) => /Pessoal \(ChatGPT\) acabou .*→ seguindo no ChatGPT · Reserva/.test(x))).toHaveLength(1);
   });
 
   it("no Claude a sessão é compartilhada: a task segue na hora na outra conta, sem aviso", async () => {
@@ -716,8 +718,10 @@ describe("I5: o varredor isola cada aviso", () => {
     await c.bateNoLimite(turno2!.id, c.conta("Pessoal").id, T0 + 20 * MIN);
     expect(c.trocas()).toHaveLength(2);
     await c.deps.repos.contasIa.limparLimite(c.conta("Pessoal").id);
-    const buscar = c.deps.repos.agentes.buscar.bind(c.deps.repos.agentes);
-    c.deps.repos.agentes.buscar = async (id: string) => { if (id === c.bot.id) throw new Error("falha de teste"); return buscar(id); };
+    // XUM-78: o varredor já não lê o bot (a ordem dele saiu); a falha entra no fechamento do aviso do Eng 1.
+    const doEng1 = c.trocas().find((t) => t.agenteId === c.bot.id)!.id;
+    const fechar = c.deps.repos.trocasDeIa.fechar.bind(c.deps.repos.trocasDeIa);
+    c.deps.repos.trocasDeIa.fechar = async (...a: Parameters<typeof fechar>) => { if (a[0] === doEng1) throw new Error("falha de teste"); return fechar(...a); };
     const isolados: number[] = [];
     const r = await varrerTrocasDeIa(c.deps, { isolar: async (fn) => { isolados.push(1); return fn(); } });
     expect(isolados).toHaveLength(2);
