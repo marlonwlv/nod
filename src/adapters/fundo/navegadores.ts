@@ -1178,19 +1178,19 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       }
       case "navegador_ler": {
         const alvoAtual = reconciliada ?? await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot);
-        let l = await m.ler(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
+        let l = await m.snapshot(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
         const ativaReal = alvoAtual.abas.find((a) => a.ativa && /^https?:/iu.test(a.url));
         if (l.url === "about:blank" && ativaReal) {
           await m.abaTrocar(s, ativaReal.id);
           c.est.sessao.confirmar(ativaReal, ativaReal.url);
-          l = await m.ler(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
+          l = await m.snapshot(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
         }
         c.est.sessao.registrarLeitura(l.url, l.refs);
         if (l.url) notarUrl(c.est, l.url);
         const referencias = Object.keys(l.refs).length;
         const vazia = referencias === 0 ? { instrucao: "Nenhum elemento lido: a página pode estar carregando. Espere uns segundos e leia de novo; para o texto da página, leia com so_interativos=false." } : {};
         const recusa = c.est.vista.googleRecusou ? { instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } : {};
-        return { conteudo: { url: l.url || c.est.sessao.url, referencias, arvore: redigirArvore(l.arvore), ...vazia, ...recusa } };
+        return { conteudo: { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url || c.est.sessao.url, viewport: l.viewport, dialogos: l.dialogos, referencias, arvore: redigirArvore(l.arvore), ...vazia, ...recusa }, imagem: l.jpeg };
       }
       case "navegador_clicar": {
         await m.avaliar(s, JS_INTERCEPTAR_FILE_CHOOSER).catch(() => null);
