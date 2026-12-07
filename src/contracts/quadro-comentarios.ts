@@ -125,5 +125,5 @@ export const RESUMO_DO_PASSO_MAX = 160;
 export type OpComentar = { tipo: "comentar"; texto: string; tarefa?: string; responder_a?: string; acionar?: Readonly<Record<string, ModoAcionar>>; anexos?: readonly string[] };
 /** O autor edita ou apaga o próprio comentário (sozinhos, sem Desfazer). `comentario` = o id. */
 export type OpComentario = { tipo: "editar_comentario"; tarefa: string; comentario: string; texto: string; /** 2026-11-10: cancela o run vivo que o comentário abriu e reaciona com o texto novo (como o Multica). */ refazer?: boolean } | { tipo: "apagar_comentario"; tarefa: string; comentario: string }
-  /** ADR-202 (regra 7): dar a thread (a raiz `comentario`) como resolvida ou reabri-la; qualquer um do quadro, sem acionar. */
+  /** ADR-203 (regra 7): dar a thread (a raiz `comentario`) como resolvida ou reabri-la; qualquer um do quadro, sem acionar. */
   | { tipo: "resolver_conversa"; tarefa: string; comentario: string; resolvida: boolean };

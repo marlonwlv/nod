@@ -12,7 +12,7 @@ import { describeIntegracao } from "../helpers/integracao.ts";
 import { withRollback } from "../helpers/with-rollback.ts";
 
 /**
- * ADR-202 (2026-12-04, a tarefa aberta do Paper): a conversa resolvida (0194), a duplicada (0195) e o que a leitura da
+ * ADR-203 (2026-12-04, a tarefa aberta do Paper): a conversa resolvida (0194), a duplicada (0195) e o que a leitura da
  * tarefa traz a mais (ações rápidas, a faixa e a lista das duplicadas).
  */
 const MARLON = { tenantId: TENANT_PADRAO, pessoaId: PESSOA_MARLON };
@@ -36,7 +36,7 @@ async function montar(trx: Tx) {
   return { ana, deps, repos, base, lote, tarefa, ler, q };
 }
 
-describeIntegracao("ADR-202: a tarefa aberta do Paper (conversa resolvida, duplicada, leitura)", () => {
+describeIntegracao("ADR-203: a tarefa aberta do Paper (conversa resolvida, duplicada, leitura)", () => {
   it("regra 7: a thread se dá como resolvida pela raiz e se reabre; a resposta não resolve sozinha", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);

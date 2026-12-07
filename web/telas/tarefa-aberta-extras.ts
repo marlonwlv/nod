@@ -159,7 +159,7 @@ export function secaoDespertadores(lista: readonly DespertadorDto[] | undefined,
   const itens = lista.map((d) => {
     const pausa = d.pausado ? `<span class="ta-desp-pausa">Pausado: ${esc(d.pausado)}</span>` : "";
     const quemCriou = d.criadoPeloBot ? `<span class="ta-desp-sub">criado por ${esc(d.agenteNome)}, em seu nome</span>` : "";
-    // ADR-202: o despertador que é a volta marcada de um run acorda já (o mesmo "Acordar agora" do trabalho).
+    // ADR-203: o despertador que é a volta marcada de um run acorda já (o mesmo "Acordar agora" do trabalho).
     const acordar = d.podeAcordar && d.turnoId && !d.pausado ? `<button type="button" class="qd-link ta-desp-acordar" data-act="run-acordar" data-turno="${esc(d.turnoId)}">Acordar agora</button>` : "";
     const direita = d.pausado ? `<button type="button" class="qd-link ta-desp-retomar" data-act="despertador-retomar" data-id="${esc(d.id)}">Retomar</button>`
       : d.proximoEm ? `<time class="ta-desp-hora" datetime="${new Date(d.proximoEm).toISOString()}" title="Próxima vez">${esc(hora(d.proximoEm))}</time>` : "";

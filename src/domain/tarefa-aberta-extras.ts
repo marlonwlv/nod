@@ -1,10 +1,10 @@
 /**
- * O que a tarefa aberta mostra a partir do que o nod já sabe (definido em 2026-12-04, ADR-202; Paper "Tarefa aberta · a
+ * O que a tarefa aberta mostra a partir do que o nod já sabe (definido em 2026-12-04, ADR-203; Paper "Tarefa aberta · a
  * partir do Multica"). Puro.
  *
  * - Despertadores (regra 1): a volta marcada de um run (me_chame_as na hora, ou quando a CI do PR terminar) é o
  *   despertador da tarefa: quem acorda, quando, e "Acordar agora". Os despertadores criados à parte (intervalo, teto,
- *   pausa por laço) ficam para a fase 2 da ADR-202.
+ *   pausa por laço) ficam para a fase 2 da ADR-203.
  * - Ações rápidas (regra 5): o catálogo padrão; o clique manda o pedido como comentário a quem a tarefa aciona.
  */
 import type { RunDaTarefa } from "../contracts/quadro-comentarios.ts";
@@ -127,7 +127,7 @@ export function bloqueiosDaEtapa<S extends { id: string; etapa?: number | null; 
 }
 
 /**
- * Regras 2 e 3 (fase 2 da ADR-202): quem acordar depois de um lote. A etapa da subtarefa que terminou fechou (todas as dela
+ * Regras 2 e 3 (fase 2 da ADR-203): quem acordar depois de um lote. A etapa da subtarefa que terminou fechou (todas as dela
  * terminaram): a mãe recebe "Etapa N concluída" e o responsável dela acorda. A tarefa cujos bloqueios (os da etapa e os
  * marcados) terminaram todos, com algum terminando neste lote, recebe "Os bloqueios terminaram". O status não muda.
  */

@@ -1,4 +1,4 @@
--- definido em 2026-12-04 (ADR-202, regras 2 e 3): o comentário do sistema que acordou o responsável (a etapa fechou, os
+-- definido em 2026-12-04 (ADR-203, regras 2 e 3): o comentário do sistema que acordou o responsável (a etapa fechou, os
 -- bloqueios terminaram). A tarefa aberta o mostra como "nod" com o relógio e "acordou Dante"; a marca também evita acordar
 -- duas vezes pela mesma etapa.
 --

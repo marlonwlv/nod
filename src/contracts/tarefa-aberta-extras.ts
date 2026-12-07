@@ -71,7 +71,7 @@ export const NIVEIS_DE_SEGUIR = ["tudo", "importante", "nao"] as const;
 export type NivelDeSeguir = (typeof NIVEIS_DE_SEGUIR)[number];
 /** A op do gerir_quadro e da tela (sozinha, sem Desfazer; é da pessoa). */
 export type OpSeguirTarefa = { tipo: "seguir_tarefa"; tarefa: string; nivel: NivelDeSeguir }
-  /** ADR-202 (regra 1, fase 2): criar um despertador. `em` (ISO) = a primeira vez (padrão: agora + a_cada_min); `a_cada_min`
+  /** ADR-203 (regra 1, fase 2): criar um despertador. `em` (ISO) = a primeira vez (padrão: agora + a_cada_min); `a_cada_min`
    * repete; `ate` (ISO) encerra; `teto` limita as vezes; `agente` = quem acorda (padrão: o responsável). */
   | { tipo: "despertar"; tarefa: string; pedido: string; em?: string; a_cada_min?: number; ate?: string; teto?: number; agente?: string;
       /** 0200: a condição (pr_ci_ok, pr_mergeado, pr_conflito, status:<coluna>), o vale e o que o prazo (ate) faz ao vencer. */ quando?: string; vale?: "uma_vez" | "sempre"; ao_vencer?: "acorda" | "encerra" }

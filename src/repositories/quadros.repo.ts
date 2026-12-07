@@ -514,7 +514,7 @@ export function quadrosRepo(conn: Conn, escopo: Escopo) {
         returning ${conn.unsafe(COLUNAS_T)}`;
       return l ? paraTarefa(l) : null;
     },
-    /** ADR-202 (0197, regra 10): o nível de seguir de cada pessoa na tarefa (a chave é a pessoa). */
+    /** ADR-203 (0197, regra 10): o nível de seguir de cada pessoa na tarefa (a chave é a pessoa). */
     async seguidores(tarefaId: string): Promise<Record<string, string>> {
       const [l] = await conn<{ seguir: Record<string, string> }[]>`select seguir from quadro_tarefas where ${dona()} and id = ${tarefaId}`;
       return l?.seguir ?? {};

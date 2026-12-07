@@ -342,7 +342,7 @@ export const ACOES_QUADRO = [
     chat: vivo,
     casoDeUso: "quadro.apagar_comentario",
   },
-  // ADR-202 (2026-12-04, regra 7): a thread resolvida recolhe na tarefa aberta; reabrir volta. No fim (o sorteio do fuzz).
+  // ADR-203 (2026-12-04, regra 7): a thread resolvida recolhe na tarefa aberta; reabrir volta. No fim (o sorteio do fuzz).
   {
     id: "quadro.resolver_conversa",
     titulo: "Dar uma conversa (thread) da tarefa como resolvida, ou reabri-la",
@@ -352,7 +352,7 @@ export const ACOES_QUADRO = [
     chat: vivo,
     casoDeUso: "quadro.resolver_conversa",
   },
-  // ADR-202 (regra 10): o nível de seguir da pessoa na tarefa (tudo, só o importante, deixar de seguir).
+  // ADR-203 (regra 10): o nível de seguir da pessoa na tarefa (tudo, só o importante, deixar de seguir).
   {
     id: "quadro.seguir_tarefa",
     titulo: "Seguir uma tarefa (tudo, só o importante) ou deixar de seguir",
@@ -362,7 +362,7 @@ export const ACOES_QUADRO = [
     chat: vivo,
     casoDeUso: "quadro.seguir_tarefa",
   },
-  // ADR-202 (regra 1, fase 2): os despertadores da tarefa (criar, parar, retomar a pausa por laço).
+  // ADR-203 (regra 1, fase 2): os despertadores da tarefa (criar, parar, retomar a pausa por laço).
   { id: "quadro.despertar", titulo: "Criar um despertador na tarefa (uma condição, um horário, ou a cada N minutos até uma hora)", schema: objeto({ tarefa: P.tarefa, pedido: P.pedido, em: P.em, a_cada_min: P.a_cada_min, ate: P.ate, teto: P.teto, agente: P.agente, quando: P.quando, vale: P.vale, ao_vencer: P.ao_vencer }, ["tarefa", "pedido"]), risco: "muda", cartaoNoChat: false, chat: vivo, casoDeUso: "quadro.despertar" },
   { id: "quadro.parar_despertador", titulo: "Parar (apagar) um despertador da tarefa", schema: objeto({ tarefa: P.tarefa, despertador: P.despertador }, ["tarefa", "despertador"]), risco: "muda", cartaoNoChat: false, chat: vivo, casoDeUso: "quadro.parar_despertador" },
   { id: "quadro.retomar_despertador", titulo: "Retomar um despertador pausado (disparou demais)", schema: objeto({ tarefa: P.tarefa, despertador: P.despertador }, ["tarefa", "despertador"]), risco: "muda", cartaoNoChat: false, chat: vivo, casoDeUso: "quadro.retomar_despertador" },

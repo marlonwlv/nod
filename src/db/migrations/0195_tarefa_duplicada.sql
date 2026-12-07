@@ -1,4 +1,4 @@
--- definido em 2026-12-04 (ADR-202, regra 8 do REA da issue do Multica): a tarefa marcada como duplicada de outra. Ela fica
+-- definido em 2026-12-04 (ADR-203, regra 8 do REA da issue do Multica): a tarefa marcada como duplicada de outra. Ela fica
 -- Cancelada com o vínculo (a tarefa aberta mostra a faixa "Duplicada de NOD-510 …" e a original lista as duplicadas);
 -- sair de Cancelado tira a marca (o domínio zera o campo).
 --

@@ -302,7 +302,7 @@ export type DadosDaLinha = {
   campoNoComposer?: boolean;
   /** P3 do Paper (04/12): as ações rápidas na linha "Vai para" (só com o composer). */
   acoesNoPe?: string;
-  /** ADR-202 (regra 7): a API resolve e reabre a thread (o "Resolver" da raiz e o "Reabrir" da resolvida aberta). */
+  /** ADR-203 (regra 7): a API resolve e reabre a thread (o "Resolver" da raiz e o "Reabrir" da resolvida aberta). */
   podeResolver?: boolean;
 };
 
@@ -428,7 +428,7 @@ function cardDoComentario(c: ComentarioDto, d: DadosDaLinha, run: RunDaTarefa | 
     `<button type="button" class="ta-com-ac" data-act="com-responder" data-raiz="${esc(raiz)}">Responder</button>` +
     `<button type="button" class="ta-com-ac" data-act="com-link" data-id="${esc(c.id)}">Copiar link</button>` +
     (a.meu ? `<button type="button" class="ta-com-ac" data-act="com-editar" data-id="${esc(c.id)}">Editar</button><button type="button" class="ta-com-ac" data-act="com-apagar" data-id="${esc(c.id)}">Apagar</button>` : "") +
-    // ADR-202 (regra 7): a raiz da thread (com resposta) se dá como resolvida; a tarefa aberta a recolhe.
+    // ADR-203 (regra 7): a raiz da thread (com resposta) se dá como resolvida; a tarefa aberta a recolhe.
     (d.podeResolver && !c.paiId && raiz === c.id && !c.resolvidaEm && d.comentarios.some((x) => x.paiId === c.id) ? `<button type="button" class="ta-com-ac" data-act="com-resolver" data-id="${esc(c.id)}">Resolver</button>` : "") + `</span>`;
   const corpo = d.editando === c.id
     ? `<form class="ta-editar" data-form="editar-comentario" data-id="${esc(c.id)}" data-tarefa="${esc(c.tarefaId)}"><label class="qd-sr" for="ta-ed-${esc(c.id)}">Editar comentário</label><textarea id="ta-ed-${esc(c.id)}" class="qd-com-in ta-editar-in" name="texto" maxlength="${LIMITE_COMENTARIO}" required>${esc(c.texto)}</textarea>` +

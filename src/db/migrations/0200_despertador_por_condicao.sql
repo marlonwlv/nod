@@ -1,4 +1,4 @@
--- definido em 2026-12-04 (ADR-202, regra 1, fase 2): o despertador por condição (o "Acontecer" do Paper T3). Ele acorda
+-- definido em 2026-12-04 (ADR-203, regra 1, fase 2): o despertador por condição (o "Acontecer" do Paper T3). Ele acorda
 -- quando a condição passa a valer: o PR da tarefa passou nos testes (`pr_ci_ok`), foi mergeado (`pr_mergeado`), ficou com
 -- conflito (`pr_conflito`) ou a tarefa entrou numa coluna (`status:<coluna>`). `vale`: uma vez (apaga ao disparar) ou sempre
 -- que acontecer (de novo a cada vez que volta a valer). `ate` é o prazo; `ao_vencer`: acorda (dispara com o aviso do prazo)

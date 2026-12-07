@@ -1,5 +1,5 @@
 /**
- * ADR-202 (regra 1, fase 2; 0199): os despertadores da tarefa. Criar, parar e retomar (pela tela e pelo gerir_quadro) e o
+ * ADR-203 (regra 1, fase 2; 0199): os despertadores da tarefa. Criar, parar e retomar (pela tela e pelo gerir_quadro) e o
  * disparo do laço do servidor: o comentário do sistema na tarefa ("nod", com o relógio) e o turno do bot que ele acorda —
  * ou a carona no turno dele que já espera na fila da tarefa. Disparar demais pausa (depoisDoDisparo).
  */

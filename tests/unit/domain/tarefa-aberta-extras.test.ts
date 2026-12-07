@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RunDaTarefa } from "../../../src/contracts/quadro-comentarios.ts";
 import { acoesRapidasDaTarefa, bloqueiosDaEtapa, depoisDoDisparo, despertadoresDosRuns, etapasDaMae, intervaloLegivel, lerOpDeEtapa, lerOpDespertador, quemAcordar, condicaoVale, tituloDaCondicao, voltaDaCondicao } from "../../../src/domain/tarefa-aberta-extras.ts";
 
-/** ADR-202 (2026-12-04): o que a tarefa aberta tira do que o nod já sabe — a volta marcada como despertador e as ações rápidas. */
+/** ADR-203 (2026-12-04): o que a tarefa aberta tira do que o nod já sabe — a volta marcada como despertador e as ações rápidas. */
 const run = (turnoId: string, o: Partial<RunDaTarefa> = {}): RunDaTarefa => ({ turnoId, agenteId: "d", agenteNome: "Dante", comentarioId: null, execucao: 1, estado: "rodando", turnoAtual: `${turnoId}-r`, criadoEm: 1, comecouEm: null, terminouEm: null, custoUsd: null, tokens: null, ultimaFrase: null, motivo: null, ...o });
 
 describe("despertadores a partir da volta marcada (regra 1, fase 1)", () => {

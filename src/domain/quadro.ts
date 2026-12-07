@@ -210,7 +210,7 @@ export function lerOp(v: unknown): OpQuadro | ErroOp {
       if (falhou(prioridade)) return prioridade;
       const campos = lerCamposDeLabel(v);
       if (falhou(campos)) return campos;
-      // ADR-202 (0196): a mãe, a etapa e os bloqueios.
+      // ADR-203 (0196): a mãe, a etapa e os bloqueios.
       const etapa = lerOpDeEtapa(v);
       if (falhou(etapa)) return etapa;
       return { tipo: "criar_tarefa", titulo, ...(descricao ? { descricao } : {}), ...(v.status !== undefined ? { status: (v.status as string).trim() } : {}), ...(agente !== undefined ? { agente } : {}), ...(prioridade !== undefined ? { prioridade } : {}), ...campos, ...etapa };
@@ -265,7 +265,7 @@ export function lerOp(v: unknown): OpQuadro | ErroOp {
       if (falhou(fala)) return fala;
       const campos = lerCamposDeLabel(v);
       if (falhou(campos)) return campos;
-      // ADR-202 (regra 8): marcar como duplicada de outra (o código, o id ou o título dela); null tira a marca. Sem status, a
+      // ADR-203 (regra 8): marcar como duplicada de outra (o código, o id ou o título dela); null tira a marca. Sem status, a
       // duplicada vai para Cancelado com o motivo "duplicada de X" (o motivo que o bot já precisava dar ao cancelar).
       const duplicadaDe = nulavel(v.duplicada_de, "duplicada_de", 200);
       if (falhou(duplicadaDe)) return duplicadaDe;
@@ -1378,7 +1378,7 @@ export function planejarLote(p: {
   // passagem que a pessoa configurou, e valem também pelo status direto; o resto que passa a outro agente é atribuir.
   const PASSAR_A_OUTRO = recusaDoLimite("mover a tarefa para uma coluna que a passa a outro agente fora das saídas da sua etapa (isso é atribuir; para fechar a etapa, use terminei; para pedir ajustes, devolver)", true);
   const saidaDaEtapa = (de: IdColuna, para: IdColuna, agenteDeAntes: string | null) => para === proximaDaEtapa(colunas, de, agenteDeAntes) || para === voltaDaEtapa(colunas, de, agenteDeAntes);
-  // ADR-202 (0196, regras 2 e 3): a mãe, a etapa e os bloqueios marcados à mão. Um nível só; a mãe e os bloqueios já
+  // ADR-203 (0196, regras 2 e 3): a mãe, a etapa e os bloqueios marcados à mão. Um nível só; a mãe e os bloqueios já
   // existem (a tarefa criada neste lote ainda não tem id: o bot cria a mãe numa chamada e as subtarefas na seguinte).
   const aplicarEtapa = (t: TarefaPlanejada, op: OpDeEtapa): string | null => {
     const achar = (ref: string, campo: string): TarefaPlanejada | string => {
@@ -1444,7 +1444,7 @@ export function planejarLote(p: {
     }
     const agenteId = agenteDe(op.agente);
     if (falhou(agenteId)) return agenteId.erro;
-    // ADR-202 (regra 8): a duplicada sem status vai para Cancelado (o parse já faz isso; a op montada no código também).
+    // ADR-203 (regra 8): a duplicada sem status vai para Cancelado (o parse já faz isso; a op montada no código também).
     const status = colunaDe(op.status ?? (op.duplicada_de ? "cancelado" : undefined));
     if (falhou(status)) return status.erro;
     // XUM-76: o scheduler pode repetir o mesmo ciclo depois de uma falha de transporte. Se a rotina já está exatamente
@@ -1500,13 +1500,13 @@ export function planejarLote(p: {
       // Abriu PR = Em revisão (NOD-419), a não ser que o mesmo passo diga outro status (ou o quadro não tenha a coluna).
       if (op.pr_url !== null && status === undefined && grupoDe(colunas, t.status) !== "feito" && colunas.some((c) => c.id === "revisao")) entrarEm(t, "revisao");
     }
-    // ADR-202: a duplicada sem status vem com o status implícito (Cancelado), que não reabre nem é apelido de A fazer.
+    // ADR-203: a duplicada sem status vem com o status implícito (Cancelado), que não reabre nem é apelido de A fazer.
     const pedido = op.status ?? "cancelado";
     const reabre = status !== undefined && status === antes.get(t.id)?.status && podeReabrirEm(colunas, status, pedido);
     if (reabre && !t.nova && !p.vivas?.has(t.id)) { recomeco.add(t.id); pedidoDoRecomeco.set(t.id, pedido); }
     if (status !== undefined) entrarEm(t, status);
     if (status !== undefined && status !== "afazer" && APELIDOS_AFAZER.has(normalizarNome(pedido))) pediuAfazer.add(t.id); else if (status !== undefined) pediuAfazer.delete(t.id);
-    // ADR-202 (regra 8): a marca de duplicada só vive em Cancelado (o grupo fechado); sair de lá a tira.
+    // ADR-203 (regra 8): a marca de duplicada só vive em Cancelado (o grupo fechado); sair de lá a tira.
     if (op.duplicada_de) {
       const original = resolverTarefa(tarefas, op.duplicada_de, busca());
       if (falhou(original)) return original.erro;

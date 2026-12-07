@@ -110,7 +110,7 @@ function camposDaTarefa(c: Record<string, unknown>): Partial<Record<(typeof CAMP
 /** 0161: as labels e o prazo da tarefa nova no corpo (ausente não mexe; o tipo é do lerOp). */
 const labelsEPrazo = (c: Record<string, unknown>) => ({ ...(c.labels !== undefined ? { labels: c.labels as string[] } : {}), ...(c.prazo_em !== undefined ? { prazo_em: c.prazo_em as string | null } : {}) });
 
-/** ADR-202 (0196): a mãe, a etapa e os bloqueios da tarefa nova no corpo (ausente não mexe; o tipo é do lerOp). */
+/** ADR-203 (0196): a mãe, a etapa e os bloqueios da tarefa nova no corpo (ausente não mexe; o tipo é do lerOp). */
 const etapaDoCorpo = (c: Record<string, unknown>) => Object.fromEntries((["mae", "etapa", "bloquear"] as const).filter((k) => c[k] !== undefined).map((k) => [k, c[k]])) as { mae?: string | null; etapa?: number | null; bloquear?: string[] };
 
 /** ADA-14: o nome e o projeto do quadro no corpo (ausente não mexe; o tipo é do lerOp). */
@@ -244,7 +244,7 @@ export function rotasQuadro(d: DepsRotas): Rota[] {
       const c = corpoObjeto(await ctx.corpo());
       ctx.json(200, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.editar_comentario"], { ...base(ctx), tarefa: ctx.params.tid ?? "", comentario: ctx.params.cid ?? "", texto: c.texto as string, ...(c.refazer === true ? { refazer: true } : {}) }));
     } },
-    // ADR-202 (regra 1, fase 2): os despertadores da tarefa.
+    // ADR-203 (regra 1, fase 2): os despertadores da tarefa.
     { metodo: "POST", acao: "quadro.despertar", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas/${TID}/despertadores$`), async handler(ctx) {
       const c = corpoObjeto(await ctx.corpo());
       const campos = Object.fromEntries((["pedido", "em", "a_cada_min", "ate", "teto", "agente", "quando", "vale", "ao_vencer"] as const).filter((k) => c[k] !== undefined).map((k) => [k, c[k]])) as { pedido: string };
@@ -256,12 +256,12 @@ export function rotasQuadro(d: DepsRotas): Rota[] {
     { metodo: "POST", acao: "quadro.retomar_despertador", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas/${TID}/despertadores/(?<did>[^/]+)/retomar$`), async handler(ctx) {
       ctx.json(200, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.retomar_despertador"], { ...base(ctx), tarefa: ctx.params.tid ?? "", despertador: ctx.params.did ?? "" }));
     } },
-    // ADR-202 (regra 10): o nível de seguir de quem lê (tudo, importante, nao).
+    // ADR-203 (regra 10): o nível de seguir de quem lê (tudo, importante, nao).
     { metodo: "POST", acao: "quadro.seguir_tarefa", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas/${TID}/seguir$`), async handler(ctx) {
       const c = corpoObjeto(await ctx.corpo());
       ctx.json(200, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.seguir_tarefa"], { ...base(ctx), tarefa: ctx.params.tid ?? "", nivel: c.nivel as string }));
     } },
-    // ADR-202 (regra 7): resolver ou reabrir a thread (resolvida false reabre).
+    // ADR-203 (regra 7): resolver ou reabrir a thread (resolvida false reabre).
     { metodo: "POST", acao: "quadro.resolver_conversa", padrao: new RegExp(`^/agentes/${ID}/quadro/tarefas/${TID}/comentarios/${CID}/resolvida$`), async handler(ctx) {
       const c = corpoObjeto(await ctx.corpo());
       ctx.json(200, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.resolver_conversa"], { ...base(ctx), tarefa: ctx.params.tid ?? "", comentario: ctx.params.cid ?? "", resolvida: c.resolvida !== false }));

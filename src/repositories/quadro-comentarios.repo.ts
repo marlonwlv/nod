@@ -53,7 +53,7 @@ export type MensagemDaThread = { id: string; autorAgenteId: string | null; acion
 export function quadroComentariosRepo(conn: Conn, escopo: Escopo) {
   const dona = () => conn`c.tenant_id = ${escopo.tenantId} and c.owner_id = ${escopo.pessoaId}`;
   return {
-    async inserir(c: { quadroId: string; tarefaId: string; autor: AutorLote | { tipo: "sistema" }; texto: string; deFora: boolean; pedidoPor?: string | null; paiId?: string | null; turnoId?: string | null; pergunta?: boolean; /** Quem participa do quadro (autor pessoa com `pedidoPor`): o nome que assina, "Ana" ou "Ana, pela Lia". */ autorNome?: string | null; /** ADR-202 (0198): o comentário do sistema que acordou o responsável. */ despertou?: boolean }): Promise<ComentarioTarefa & { paiId: string | null }> {
+    async inserir(c: { quadroId: string; tarefaId: string; autor: AutorLote | { tipo: "sistema" }; texto: string; deFora: boolean; pedidoPor?: string | null; paiId?: string | null; turnoId?: string | null; pergunta?: boolean; /** Quem participa do quadro (autor pessoa com `pedidoPor`): o nome que assina, "Ana" ou "Ana, pela Lia". */ autorNome?: string | null; /** ADR-203 (0198): o comentário do sistema que acordou o responsável. */ despertou?: boolean }): Promise<ComentarioTarefa & { paiId: string | null }> {
       // O bot a pedido de uma pessoa (NOD-430) e, desde 2026-11-11, a pessoa que participa do quadro (autor pessoa, com o nome).
       const pedidoPor = (c.autor.tipo === "agente" || c.autor.tipo === "pessoa") && c.pedidoPor ? c.pedidoPor : null;
       const autorNome = c.autor.tipo === "pessoa" && pedidoPor ? (c.autorNome ?? null) : null;
@@ -101,7 +101,7 @@ export function quadroComentariosRepo(conn: Conn, escopo: Escopo) {
       const ls = await conn`update quadro_comentarios c set texto = ${texto}, editado_em = clock_timestamp() where ${dona()} and c.id = ${id} and c.apagado_em is null returning c.id`;
       return ls.length > 0;
     },
-    /** ADR-202 (regra 7): resolver ou reabrir a thread (só a raiz viva; a resposta não se resolve sozinha). */
+    /** ADR-203 (regra 7): resolver ou reabrir a thread (só a raiz viva; a resposta não se resolve sozinha). */
     async resolver(id: string, resolvida: boolean): Promise<boolean> {
       const ls = resolvida
         ? await conn`update quadro_comentarios c set resolvida_em = coalesce(c.resolvida_em, clock_timestamp()) where ${dona()} and c.id = ${id} and c.pai_id is null and c.apagado_em is null returning c.id`

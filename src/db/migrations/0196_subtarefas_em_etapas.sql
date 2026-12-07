@@ -1,4 +1,4 @@
--- definido em 2026-12-04 (ADR-202, regras 2 e 3 do REA da issue do Multica): subtarefas em etapas e bloqueios.
+-- definido em 2026-12-04 (ADR-203, regras 2 e 3 do REA da issue do Multica): subtarefas em etapas e bloqueios.
 --
 -- - mae_id: a tarefa-mãe (um nível só: a subtarefa não tem subtarefas; o domínio confere). Zera sozinho quando a mãe sai
 --   (SET NULL só da coluna, PG ≥ 15).

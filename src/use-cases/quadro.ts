@@ -670,7 +670,7 @@ export async function comentarPergunta(deps: Pick<Deps, "repos" | "escopo">, t: 
  */
 export async function avisarComVoce(deps: Deps, t: TarefaQuadro, quemPergunta: string, texto?: string, agenteDaConversa: string | null = t.agenteId, chave = `quadro-${texto ? "freio" : "voce"}:${t.id}:${t.mudadoEm}`, tipo: TipoAvisoDoQuadro = "decisao"): Promise<RuntimeEvent | null> {
   if (!agenteDaConversa) return null;
-  // ADR-202 (regra 10): quem deixou de seguir a tarefa só recebe o que precisa dela (a pergunta); a menção, o freio, o
+  // ADR-203 (regra 10): quem deixou de seguir a tarefa só recebe o que precisa dela (a pergunta); a menção, o freio, o
   // atraso e o comentário de bot ficam de fora. O comentário de bot só chega a quem segue "tudo".
   const pergunta = tipo === "decisao" && !chave.startsWith("quadro-mencao:");
   if (!pergunta) {
@@ -884,11 +884,11 @@ export async function aplicarLoteQuadro(deps: Deps, p: PedidoLote): Promise<{ da
   if (p.pedidoPor && p.ops.length === 1 && unica?.tipo === "comentar" && unica.tarefa) {
     return comentarTarefa(deps, p, { ...unica, tarefa: unica.tarefa });
   }
-  // ADR-202 (regra 10): quem participa do quadro também segue a tarefa (o nível é dele; a dona vê "Você e mais N seguem").
+  // ADR-203 (regra 10): quem participa do quadro também segue a tarefa (o nível é dele; a dona vê "Você e mais N seguem").
   if (p.pedidoPor && p.ops.length === 1 && unica?.tipo === "seguir_tarefa") return seguirTarefa(deps, p, unica);
   if (p.ops.some((o) => o.tipo === "editar_comentario" || o.tipo === "apagar_comentario" || o.tipo === "resolver_conversa" || o.tipo === "seguir_tarefa" || o.tipo === "despertar" || o.tipo === "parar_despertador" || o.tipo === "retomar_despertador")) return { data: { ok: false, erro: "nao_permitido", detalhe: "editar, apagar ou resolver comentário só no próprio quadro" } };
   const r = await aplicarLoteDaDona(deps, p);
-  // ADR-202 (regras 2 e 3): a etapa que fechou e os bloqueios que terminaram acordam quem eles liberam.
+  // ADR-203 (regras 2 e 3): a etapa que fechou e os bloqueios que terminaram acordam quem eles liberam.
   const acordados = await acordarPelasEtapas(deps, p, r.data);
   const evs = [...(r.events ?? []), ...acordados];
   return { ...r, ...(evs.length ? { events: await comMembros(deps, evs) } : {}) };

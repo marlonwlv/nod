@@ -1,4 +1,4 @@
--- definido em 2026-12-04 (ADR-202, regra 1, fase 2): os despertadores da tarefa criados à parte (a volta marcada de um run
+-- definido em 2026-12-04 (ADR-203, regra 1, fase 2): os despertadores da tarefa criados à parte (a volta marcada de um run
 -- já aparecia como despertador, fase 1). Um despertador acorda o bot `agente_id` para fazer `pedido` na tarefa:
 -- - `horario`: uma vez em `proximo_em`;
 -- - `repeticao`: a cada `a_cada_min` minutos, até `ate` (nulo = sem fim), no máximo `teto` vezes (nulo = sem teto).

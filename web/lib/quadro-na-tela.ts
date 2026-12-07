@@ -3833,7 +3833,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       void enviarComentario(form);
       return;
     }
-    // ADR-202 (T3 do Paper): o Criar do popover "Novo despertador".
+    // ADR-203 (T3 do Paper): o Criar do popover "Novo despertador".
     if (qual === "novo-despertador") { ev.preventDefault(); void coms.criarDespertador(); return; }
     if (qual === "nova-tarefa") {
       ev.preventDefault();
@@ -4025,7 +4025,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
   // 2026-11-10: no campo da linha do tempo os chips vêm do servidor (a mesma conta do envio); o do celular segue local.
   const previaDoCampo = (campo: HTMLTextAreaElement): void => { if (campo.closest(".ta-campo")) coms.previa(campo); else desenharPrevia(campo); };
   doc.addEventListener("input", (ev) => { if (dd && ev.target instanceof HTMLTextAreaElement && ev.target.classList.contains("qd-com-in")) previaDoCampo(ev.target); });
-  // ADR-202 (T3 do Paper): o que a pessoa preenche no popover do despertador fica guardado entre os redesenhos; o Esc o fecha
+  // ADR-203 (T3 do Paper): o que a pessoa preenche no popover do despertador fica guardado entre os redesenhos; o Esc o fecha
   // (antes do Esc da tarefa: a captura roda primeiro e não deixa o Esc fechar a tarefa junto).
   const campoDoDespertador = (ev: Event): void => {
     const el = ev.target;

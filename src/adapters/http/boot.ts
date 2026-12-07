@@ -412,7 +412,7 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
     // NOD-346: só com NOD_MINHA_CONTA (a exportação e, com NOD_PURGA_CONTA, a purga).
     // ADA-252: o lembrete do convite pendente (só com NOD_WORKSPACES).
     if (app.contas?.workspaces) lacoConvites = iniciarLacoConvites({ servico: app.contas.workspaces });
-    // ADR-202 (regra 1, fase 2): os despertadores da tarefa, a cada minuto, no executor vivo (o do interruptor).
+    // ADR-203 (regra 1, fase 2): os despertadores da tarefa, a cada minuto, no executor vivo (o do interruptor).
     lacoDespertadores = iniciarLacoDespertadores({ db, intervaloMs: iv.despertadoresMs, opcoes: { listarPessoas: o.listarPessoas }, disparar: (escopo) => app.dentro(escopo, (d) => executar(d, dispararDespertadores, { executor: app.executor })) });
     if (app.contas?.minhaConta) lacoMinhaConta = iniciarLacoMinhaConta({ db, servico: app.contas.minhaConta, opcoes: { listarPessoas: o.listarPessoas } });
     // NOD-374: re-sonda as falhas abertas dos apps (1, 2, 5, 15, 30 min); a confirmação depois da chamada vale nas duas cores.

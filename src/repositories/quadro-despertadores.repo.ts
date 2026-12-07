@@ -1,5 +1,5 @@
 /**
- * ADR-202 (regra 1, fase 2; 0199): os despertadores da tarefa. O laço (src/adapters/fundo/despertadores.ts) lê os que
+ * ADR-203 (regra 1, fase 2; 0199): os despertadores da tarefa. O laço (src/adapters/fundo/despertadores.ts) lê os que
  * venceram e grava cada disparo; a tela e o gerir_quadro criam, pausam e retomam.
  */
 import type { Conn, Escopo } from "../shared/types.ts";

@@ -241,7 +241,7 @@ export async function comentarTarefa(deps: Deps, p: PedidoLote, op: Comentar, ex
       const ev = await avisarComVoce(deps, tarefa, autorBot, aviso, autorBot, `quadro-mencao:${comentario.id}`, "decisao");
       if (ev) events.push(ev);
     } else {
-      // ADR-202 (regra 10): quem segue "tudo" recebe cada comentário de bot (o avisarComVoce confere o nível).
+      // ADR-203 (regra 10): quem segue "tudo" recebe cada comentário de bot (o avisarComVoce confere o nível).
       const ev = await avisarComVoce(deps, tarefa, autorBot, `${autorNome} comentou em "${tarefa.titulo}": ${op.texto.slice(0, 280)}`, autorBot, `quadro-comentario:${comentario.id}`, "comentario");
       if (ev) events.push(ev);
     }
@@ -282,7 +282,7 @@ async function assinaturaDoMembro(deps: Deps, membro: string, p: PedidoLote): Pr
 }
 
 /**
- * ADR-202 (regras 2 e 3, fase 2): depois do lote, acorda quem a etapa ou os bloqueios liberaram. O comentário é do sistema
+ * ADR-203 (regras 2 e 3, fase 2): depois do lote, acorda quem a etapa ou os bloqueios liberaram. O comentário é do sistema
  * (o "nod" com o relógio, `despertou`), uma vez por etapa ou por tarefa; o responsável recebe um turno como o do
  * comentário (dentro do limite da corrente, ADR-063). O status não muda.
  */
@@ -314,7 +314,7 @@ export async function acordarPelasEtapas(deps: Deps, p: PedidoLote, r: Resultado
 }
 
 /**
- * ADR-202 (regra 10): o nível de seguir da pessoa nesta tarefa. É dela: pela tela, ou pelo bot a pedido dela na conversa.
+ * ADR-203 (regra 10): o nível de seguir da pessoa nesta tarefa. É dela: pela tela, ou pelo bot a pedido dela na conversa.
  */
 export async function seguirTarefa(deps: Deps, p: PedidoLote, op: Extract<OpQuadro, { tipo: "seguir_tarefa" }>): Promise<{ data: ResultadoLote; events?: RuntimeEvent[] }> {
   if (!(await experimentoLigado(deps))) return falha("experimento_desligado", "o quadro está desligado nos experimentos da pessoa");
@@ -350,7 +350,7 @@ export async function mudarComentario(deps: Deps, p: PedidoLote, op: Extract<OpQ
   if ("erro" in achada) return falha(achada.erro.includes("não está no quadro") ? "nao_encontrado" : "entrada_invalida", achada.erro);
   const c = ehUuid(op.comentario) ? await deps.repos.quadroComentarios.buscar(achada.id, op.comentario) : null;
   if (!c || c.apagado) return falha("nao_encontrado", "esse comentário não está nesta tarefa");
-  // ADR-202 (regra 7): resolver ou reabrir a thread é de qualquer um do quadro (a pessoa ou um bot dela); não aciona ninguém.
+  // ADR-203 (regra 7): resolver ou reabrir a thread é de qualquer um do quadro (a pessoa ou um bot dela); não aciona ninguém.
   if (op.tipo === "resolver_conversa") {
     if (c.paiId) return falha("entrada_invalida", "resolve-se a thread pela raiz: passe o comentário que a abriu");
     if (!(await deps.repos.quadroComentarios.resolver(c.id, op.resolvida))) return falha("nao_encontrado", "esse comentário não está nesta tarefa");
@@ -515,14 +515,14 @@ export const verComentarios: CasoDeUso<{ agenteId: string; tarefaId: string }, {
     const estado = r.lido ? "lido" as const : !r.cancelado && vivo ? "aguardando" as const : "nao_entrou" as const;
     return { ...c, recibo: { agenteId: r.agenteId, agenteNome: nomes.get(r.agenteId) ?? null, estado, entregueEm: r.entregueEm, turnoId: r.turnoId } };
   });
-  // ADR-202 (2026-12-04, a tarefa aberta do Paper): a volta marcada dos runs como despertadores e as ações rápidas.
+  // ADR-203 (2026-12-04, a tarefa aberta do Paper): a volta marcada dos runs como despertadores e as ações rápidas.
   const temPr = !!t0!.prUrl || (await deps.repos.quadros.prsDoQuadro(q.id)).some((x) => x.tarefaId === t0!.id);
-  // ADR-202 (regra 8): a original desta duplicada (a faixa) e as duplicadas desta (a lateral).
+  // ADR-203 (regra 8): a original desta duplicada (a faixa) e as duplicadas desta (a lateral).
   const colunas = colunasDe(q);
   const original = t0!.duplicadaDe ? doQuadro.find((x) => x.id === t0!.duplicadaDe) : undefined;
   const duplicadaDe = original ? { id: original.id, codigo: codigoDaTarefa(q.prefixo, original), titulo: original.titulo, statusNome: colunas.find((c) => c.id === (esperandoPessoa(original) ? original.voltarPara ?? original.status : original.status))?.nome ?? original.status, detalhe: null, agenteId: original.agenteId } : undefined;
   const duplicadas = doQuadro.filter((x) => x.duplicadaDe === t0!.id).map((x) => ({ id: x.id, codigo: codigoDaTarefa(q.prefixo, x), titulo: x.titulo, agenteId: x.agenteId, agenteNome: x.agenteId ? nomes.get(x.agenteId) ?? null : null }));
-  // ADR-202 (0196, regras 2 e 3): as subtarefas da mãe em etapas; na subtarefa, a mãe e os bloqueios (os da etapa e os marcados).
+  // ADR-203 (0196, regras 2 e 3): as subtarefas da mãe em etapas; na subtarefa, a mãe e os bloqueios (os da etapa e os marcados).
   const ligada = (x: TarefaQuadro) => ({ id: x.id, codigo: codigoDaTarefa(q.prefixo, x), titulo: x.titulo, estado: estadoDaSubtarefa(colunas.find((c) => c.id === (esperandoPessoa(x) ? x.voltarPara ?? x.status : x.status))?.grupo), agenteId: x.agenteId, agenteNome: x.agenteId ? nomes.get(x.agenteId) ?? null : null, etapa: x.etapa ?? null });
   const filhas = doQuadro.filter((x) => x.maeId === t0!.id).sort((a, b) => (a.etapa ?? 1) - (b.etapa ?? 1) || a.ordem - b.ordem).map(ligada);
   const etapas = filhas.length ? etapasDaMae(filhas).map((e) => ({ ...e, subtarefas: e.subtarefas.map(({ etapa: _e, ...s }) => s) })) : undefined;
@@ -533,7 +533,7 @@ export const verComentarios: CasoDeUso<{ agenteId: string; tarefaId: string }, {
   const daEtapa = mae0 ? bloqueiosDaEtapa(t0!, irmas).map(({ etapa, ...s }) => ({ ...s, origem: "etapa" as const, etapa, marcadoPor: null })) : [];
   const marcados = (t0!.bloqueadaPor ?? []).flatMap((id) => { const x = doQuadro.find((y) => y.id === id); return x ? [{ ...(({ etapa: _e, ...s }) => s)(ligada(x)), origem: "manual" as const, etapa: null, marcadoPor: pessoaNome ? "você" : null }] : []; });
   const bloqueios = [...daEtapa, ...marcados.filter((m) => !daEtapa.some((d) => d.id === m.id))];
-  // ADR-202 (regra 10): o nível de quem lê (sem escolha, "importante") e quantos outros seguem.
+  // ADR-203 (regra 10): o nível de quem lê (sem escolha, "importante") e quantos outros seguem.
   const seguidores = await deps.repos.quadros.seguidores(t0!.id);
   const meu = seguidores[deps.escopo.pessoaId] ?? "importante";
   const seguir = { nivel: meu === "nao" ? null : meu as "tudo" | "importante", outros: Object.entries(seguidores).filter(([k, v]) => k !== deps.escopo.pessoaId && v !== "nao").length };

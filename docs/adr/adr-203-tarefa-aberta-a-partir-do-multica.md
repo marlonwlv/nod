@@ -1,4 +1,4 @@
-# ADR-202 — A tarefa aberta a partir da issue do Multica
+# ADR-203 — A tarefa aberta a partir da issue do Multica
 
 Status: proposta (2026-12-04, pedido do Marlon: o REA da issue do Multica e as 10 regras aprovadas; desenho no Paper
 "nod · Quadro e tarefas" › "Tarefa aberta · a partir do Multica", T1–T6) · Usa a ADR-135 (paridade tela × chat), a

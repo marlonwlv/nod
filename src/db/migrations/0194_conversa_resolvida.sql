@@ -1,4 +1,4 @@
--- definido em 2026-12-04 (ADR-202, regra 7 do REA da issue do Multica): a thread de comentários da tarefa pode ser dada
+-- definido em 2026-12-04 (ADR-203, regra 7 do REA da issue do Multica): a thread de comentários da tarefa pode ser dada
 -- como resolvida. A tarefa aberta recolhe a thread resolvida numa barra ("Conversa resolvida “…” · 4 respostas") e a
 -- reabre no clique; a pessoa e os bots resolvem e reabrem (o resolved_at do Multica). Só na raiz da thread.
 --
