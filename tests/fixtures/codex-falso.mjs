@@ -278,6 +278,7 @@ async function appServer() {
     if (texto.includes("[[fases-frente]]")) {
       await falar(threadId, turnId, ["Internal scratch note."], null);
       await falar(threadId, turnId, ["Atualização pública."], "commentary");
+      await falar(threadId, turnId, ["Resposta parcial pública."], "partial_answer");
       await falar(threadId, turnId, ["Resultado final."], "final_answer");
       return concluir(threadId, turnId, "completed");
     }

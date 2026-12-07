@@ -85,6 +85,7 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
         case "descreverElemento": return elemento;
         case "baixar": return { nome: String(args[2]), bytes: 10 };
         case "pdf": return { nome: `${String(args[1])}.pdf`, bytes: 20 };
+        case "camposDeLogin": return { usuario: false, senha: false, codigo: false };
         case "avaliar": return args[1] === DETECTAR_DESAFIO ? desafio : args[1] === JS_CAMPO_PREENCHIDO ? campoPreenchido : args[1] === JS_SEGREDO_MARCADO ? segredoMarcado : args[1] === JS_INTERCEPTAR_FILE_CHOOSER ? true : args[1] === JS_LER_FILE_CHOOSER && chooserAberto ? { alvo: '[data-nod-filechooser="pronto"]' } : String(args[1]).includes("document.title") ? tituloDepois : undefined;
         default: return undefined;
       }
@@ -229,7 +230,7 @@ describe("catálogo: buscar e usar", () => {
     const r = await criar().chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_texto", argumentos: {} });
     expect(r).toMatchObject({ ok: true, confianca: "nao_confiavel" });
     expect(corpo(r)).toMatchObject({ texto: "Pagar agora" });
-    expect(ops()).toEqual(["texto"]);
+    expect(ops()).toEqual(["abas", "url", "texto"]);
   });
 });
 
@@ -607,6 +608,13 @@ describe("arquivos do navegador (QA-205)", () => {
     await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_enviar_arquivo", argumentos: { arquivos: ["/home/nod/nod/Linkedinho/video.mp4"] } });
     expect(chamadas.find((c) => c.op === "enviarArquivo")?.args).toEqual(['[data-nod-filechooser="pronto"]', ["/home/nod/nod/Linkedinho/video.mp4"]]);
   });
+
+  it("quando o clique não intercepta o seletor, devolve estado explícito e instrução acionável", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const clique = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }));
+    expect(clique).toMatchObject({ seletor_arquivo: { estado: "nao_interceptado" }, instrucao: expect.stringContaining("informe o alvo") });
+  });
 });
 
 describe("target ativo consistente (NOD-524)", () => {
@@ -620,8 +628,31 @@ describe("target ativo consistente (NOD-524)", () => {
     expect(n.vista(MARLON, A)?.abas[0]).toMatchObject({ url: "https://www.linkedin.com/feed/foryou/", ativa: true });
     await n.chamar(MARLON, plano(A), "navegador_ver", {});
     await n.chamar(MARLON, plano(A), "navegador_esperar", { ms: 1 });
+    urlAgora = "about:blank";
+    await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_abas", argumentos: { acao: "listar" } });
     expect(ops()).toContain("print");
     expect(ops()).toContain("esperar");
+    expect(chamadas.filter((c) => c.op === "abaTrocar" && c.args[0] === "feed")).toHaveLength(2);
+  });
+
+  it("não confirma a sessão de outro domínio antes de pedir login", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    urlAgora = "about:blank";
+    abasFalsas = [{ id: "feed", titulo: "Feed | LinkedIn", url: "https://www.linkedin.com/feed/", ativa: true }];
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_entrar", { site: "gmail.com", motivo: "ler a fatura" }));
+    expect(r).toMatchObject({ estado: "pendente" });
+    expect(n.vista(MARLON, A)).toMatchObject({ pedido: { tipo: "login", site: "gmail.com" } });
+  });
+
+  it("confirma a sessão da própria aba antes de pedir login", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    urlAgora = "about:blank";
+    abasFalsas = [{ id: "feed", titulo: "Feed | LinkedIn", url: "https://www.linkedin.com/feed/", ativa: true }];
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_entrar", { site: "linkedin.com", motivo: "ler o feed" }));
+    expect(r).toMatchObject({ estado: "sessao_atual_confirmada", url: "https://www.linkedin.com/feed/" });
+    expect(pedidosAPessoa).toEqual([]);
   });
 });
 
@@ -637,6 +668,18 @@ describe("segredo na página (L3)", () => {
     urlAgora = "https://loja.exemplo.com/conta#topo";
     expect(await n.chamar(MARLON, plano(A), "navegador_ler", {})).toMatchObject({ ok: true });
     expect(n.vista(MARLON, A)).toMatchObject({ segredoNaPagina: false });
+  });
+
+  it("reconcilia a aba ativa antes de decidir se o print pode expor uma página com segredo", async () => {
+    const n = criar();
+    const login = urlAgora;
+    n.marcarSegredo(MARLON, A, login);
+    urlAgora = "about:blank";
+    abasFalsas = [{ id: "login", titulo: "Entrar", url: login, ativa: true }];
+    chamadas = [];
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_ver", {}));
+    expect(r).toMatchObject({ erro: "segredo_na_pagina" });
+    expect(ops()).not.toContain("print");
   });
 
   it("abrir outra aba e voltar não solta a trava da aba com o segredo (QA-204)", async () => {

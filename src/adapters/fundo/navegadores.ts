@@ -1128,7 +1128,11 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const s = sessao(c.plano.agenteId, c.plano.pastaDoBot);
     const m = c.motor;
     const alvo = typeof args.alvo === "string" ? args.alvo : "";
+    let seletorArquivoNaoInterceptado = false;
     for (const chave of ["alvo", "de", "para"]) conferirRef(c.est, args[chave]);
+    // O target precisa estar na aba real antes da trava: reconciliar só dentro de `ver` permitiria que a checagem lesse
+    // about:blank e, logo depois, o print mudasse para a aba que ainda contém senha/cookie visível.
+    const reconciliada = LEEM_A_PAGINA.has(ferramenta) ? await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot) : null;
     if (LEEM_A_PAGINA.has(ferramenta) && (await segredoTrava(c))) return { conteudo: SEGREDO_NA_PAGINA, isError: true };
     switch (ferramenta) {
       case "navegador_abrir": {
@@ -1155,9 +1159,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         return { conteudo: { ok: true, url: r.url, titulo, instrucao: c.est.vista.googleRecusou ? GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) : "Leia a página (navegador_ler) antes de agir." } };
       }
       case "navegador_ler": {
-        const reconciliada = await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot);
+        const alvoAtual = reconciliada ?? await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot);
         let l = await m.ler(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
-        const ativaReal = reconciliada.abas.find((a) => a.ativa && /^https?:/iu.test(a.url));
+        const ativaReal = alvoAtual.abas.find((a) => a.ativa && /^https?:/iu.test(a.url));
         if (l.url === "about:blank" && ativaReal) {
           await m.abaTrocar(s, ativaReal.id);
           l = await m.ler(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
@@ -1178,6 +1182,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           c.est.seletorArquivo = { url: c.est.url, alvo: chooser.alvo };
           return { conteudo: { ok: true, seletor_arquivo: { estado: "interceptado", alvo: chooser.alvo }, instrucao: "O seletor de arquivo abriu e foi interceptado. Chame navegador_enviar_arquivo; o alvo pode ser omitido." } };
         }
+        // Um clique novo invalida o chooser anterior na mesma página. Sem isto, o envio seguinte poderia usar um input
+        // velho, embora o clique atual não tenha aberto seletor nenhum.
+        c.est.seletorArquivo = null;
+        seletorArquivoNaoInterceptado = true;
         break;
       }
       case "navegador_preencher":
@@ -1192,7 +1200,6 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       case "navegador_rolar": await m.rolar(s, { ...(typeof args.direcao === "string" ? { direcao: args.direcao as "cima" } : {}), ...(typeof args.pixels === "number" ? { pixels: args.pixels } : {}), ...(alvo ? { alvo } : {}) }); break;
       case "navegador_esperar": await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot).then(() => m.esperar(s, { ...(alvo ? { alvo } : {}), ...(typeof args.texto === "string" ? { texto: args.texto } : {}), ...(typeof args.ms === "number" ? { ms: args.ms } : {}) })); break;
       case "navegador_ver": {
-        await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot);
         const p = await m.print(s, { paginaInteira: args.pagina_inteira === true });
         return { conteudo: { ok: true, url: c.est.url }, imagem: p.jpeg };
       }
@@ -1265,6 +1272,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (url !== c.est.url) { c.est.refs = null; c.est.refsPorTamanho = false; c.est.url = url; notarUrl(c.est, url); }
     }
     if (c.est.vista.googleRecusou) return { conteudo: { ok: true, url: c.est.url, instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } };
+    if (seletorArquivoNaoInterceptado) return { conteudo: { ok: true, url: c.est.url, seletor_arquivo: { estado: "nao_interceptado" }, instrucao: `${c.est.refs ? "" : "A página mudou: leia de novo antes do próximo passo. "}Se este era um botão de upload, o seletor não foi interceptado. Leia a página e informe o alvo do campo input[type=file] ao chamar navegador_enviar_arquivo.` } };
     return { conteudo: { ok: true, url: c.est.url, ...(c.est.refs ? {} : { instrucao: "A página mudou: leia de novo (navegador_ler) antes do próximo passo." }) } };
   }
 
@@ -1431,8 +1439,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
 
   async function pedirLogin(escopo: Escopo, plano: PlanoTurno, est: Estado, site: string, motivo: string, nome: string): Promise<ResultadoChamada> {
     const motor = motorDe(est);
+    const hostPedido = hostDoSite(site);
     const reconciliada = motor && est.vivo ? await reconciliarAbaAtiva(est, motor, plano.pastaDoBot).catch(() => null) : null;
-    if (motor && reconciliada?.religou && /^https?:/iu.test(est.url) && !/(?:login|sign[\s_-]?in|auth)/iu.test(new URL(est.url).pathname)) {
+    if (motor && reconciliada?.religou && hostPedido && itemCasaComHost(est.url, hostPedido) && /^https?:/iu.test(est.url) && !/(?:login|sign[\s_-]?in|auth)/iu.test(new URL(est.url).pathname)) {
       const campos = await motor.camposDeLogin(sessao(plano.agenteId, plano.pastaDoBot)).catch(() => ({ usuario: false, senha: false, codigo: false }));
       if (!campos.usuario && !campos.senha) return { ok: true, conteudo: JSON.stringify({ estado: "sessao_atual_confirmada", url: est.url, instrucao: "A aba ativa já está numa sessão sem campos de login. Leia a página antes de pedir entrada." }), confianca: "confiavel" };
     }
