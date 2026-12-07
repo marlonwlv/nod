@@ -1438,6 +1438,9 @@ descrever("ADA-7: a atualização do quadro preserva a rolagem (Chrome real)", (
 
   it("1440×900: ADA-12 revisão 9 — CA3 colada no fim: o próprio comentário e a resposta que chega depois seguem o fim", async () => {
     await montar(1440, 900, false);
+    // P1 (04/12): com a página em foco (como na CI), o título focado pelo código não pode mostrar a dica de edição no
+    // redesenho do comentário (ela empurrava a tarefa 26 px depois de a vista seguir o fim).
+    await cdp.enviar("Emulation.setFocusEmulationEnabled", { enabled: true });
     await semAncora();
     // Tela 18b (rodada 4): a descrição de 30 linhas na coluna de agora não passava de 200 px de rolagem; 40 passam.
     await avaliar(cdp, "window.__linhas = 40; window.__coms = 3");

@@ -13,9 +13,12 @@
 /* P1 do Paper (04/12): editar é um fundo suave, sem contorno nem anel (o texto não pula: o fundo sangra 6 px). A dica
    "Enter salva · Esc desfaz" aparece só em edição. No modo de alto contraste, o contorno do sistema volta. */
 .ta-tit:hover, .ta-desc:hover { background: var(--hover); }
-.ta-tit:focus, .ta-desc:focus, .ta .ta-tit:focus, .ta-tit:focus-visible, .ta-desc:focus-visible { background: var(--surface-raised); box-shadow: none; outline: none; }
+.ta-tit:focus, .ta-desc:focus, .ta .ta-tit:focus, .ta-tit:focus-visible, .ta-desc:focus-visible { box-shadow: none; outline: none; }
+/* O fundo e a dica só na edição da pessoa (data-editando: o clique ou uma tecla no campo; quadro-na-tela.ts): o foco que o
+   código põe no título ao abrir a tarefa não parece edição nem empurra a tarefa. A descrição alcançada pelo Tab também. */
+.ta .ta-tit[data-editando]:focus, .ta .ta-desc[data-editando]:focus, .ta .ta-desc:focus-visible { background: var(--surface-raised); }
 .ta-dica-edicao { display: none; margin: -6px 0 0; font: 12px/16px var(--font-sans); color: var(--ink-3); }
-.ta-tit:focus + .ta-dica-edicao, .ta-desc:focus + .ta-dica-edicao { display: block; }
+.ta-tit[data-editando]:focus + .ta-dica-edicao, .ta-desc[data-editando]:focus + .ta-dica-edicao, .ta-desc:focus-visible + .ta-dica-edicao { display: block; }
 @media (forced-colors: active) { .ta-tit:focus, .ta-desc:focus, .ta .ta-tit:focus, .ta-tit:focus-visible, .ta-desc:focus-visible { outline: 2px solid CanvasText; outline-offset: 2px; } }
 .ta-desc:empty::before { content: attr(data-vazio); color: var(--ink-3); }
 .ta-pergunta { margin-top: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }

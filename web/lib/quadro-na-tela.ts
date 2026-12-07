@@ -800,6 +800,8 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
   let desenhoDaPessoa = false;
   /** ADA-12 (revisão 10): até quando os desenhos seguem o fim depois do comentário que a pessoa mandou colada no fim. */
   let fimDoComentarioAte = 0;
+  /** P1 (04/12): o campo de texto da tarefa aberta que a pessoa está editando ("titulo", "descricao"); null = nenhum. */
+  let editandoTexto: string | null = null;
   /** A tarefa do comentário: fechar e reabrir na janela não leva a tarefa recém-aberta ao fim. */
   let fimDoComentarioDe: string | null = null;
   /** ADA-12 (revisão 5): o último desenho mostrou a tarefa aberta ainda lendo os comentários. */
@@ -982,6 +984,8 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       if (alvo !== null && alvo >= 0 && alvo <= max + 0.5 && Math.abs(v.scrollTop - alvo) > 0.5) { v.scrollTop = alvo; rolagemDoPrograma(v); rol?.aceitar(); }
     }
     if (cabiaInteira || seguirFim) v.scrollTop = v.scrollHeight;
+    // P1 (04/12): o campo que a pessoa editava volta marcado (o nó é novo a cada desenho).
+    if (editandoTexto) conteudo.querySelector<HTMLElement>(`.qd-tarefa [data-texto="${editandoTexto}"]`)?.setAttribute("data-editando", "");
     // P5 do Paper (07/12): o seletor aberto volta com a busca aplicada e o destaque onde estava.
     const buscaDoSeletor = conteudo.querySelector<HTMLInputElement>("#ta-sel-busca");
     if (buscaDoSeletor) coms.destacar(filtrarSeletor(buscaDoSeletor, coms.destaque()));
@@ -4064,7 +4068,22 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     el.dataset["salvo"] = novo;
     void mudarTarefa((a, de) => a.mudarTarefa?.(de, t.id, campo === "titulo" ? { titulo: novo.slice(0, 200) } : { descricao: novo.slice(0, 4000) }), () => `${t.titulo}: ${campo === "titulo" ? "título" : "descrição"} salvo`);
   };
-  doc.addEventListener("focusout", (ev) => { if (dd && ev.target instanceof HTMLElement && ev.target.dataset["texto"] && ev.target.closest("#quadro .qd-tarefa")) salvarTexto(ev.target); });
+  doc.addEventListener("focusout", (ev) => {
+    if (!dd || !(ev.target instanceof HTMLElement) || !ev.target.dataset["texto"] || !ev.target.closest("#quadro .qd-tarefa")) return;
+    // P1 (04/12): saiu do campo, acabou a edição (o redesenho que troca o nó não conta: ele volta com o foco).
+    if (ev.target.isConnected && editandoTexto === ev.target.dataset["texto"]) { editandoTexto = null; delete ev.target.dataset["editando"]; }
+    salvarTexto(ev.target);
+  });
+  // P1 (04/12): o fundo e a dica "Enter salva · Esc desfaz" só quando a pessoa edita (o clique ou uma tecla no campo); o
+  // foco que o código põe no título ao abrir a tarefa (o leitor de tela) não parece edição.
+  const comecarEdicao = (ev: Event): void => {
+    const el = ev.target instanceof Element ? ev.target.closest<HTMLElement>("#quadro .qd-tarefa [data-texto]") : null;
+    if (!dd || !el || (ev instanceof KeyboardEvent && (ev.key === "Tab" || ev.key === "Shift" || ev.key === "Escape" || ev.metaKey || ev.ctrlKey || ev.altKey))) return;
+    editandoTexto = el.dataset["texto"] ?? null;
+    el.dataset["editando"] = "";
+  };
+  doc.addEventListener("pointerdown", comecarEdicao, true);
+  doc.addEventListener("keydown", comecarEdicao, true);
   doc.addEventListener("keydown", (ev) => {
     const el = ev.target;
     if (!dd || !(el instanceof HTMLElement) || !el.dataset["texto"] || !el.closest("#quadro .qd-tarefa")) return;
