@@ -20,7 +20,7 @@
 /* 2 · Quadro: o selo curto no lugar do "Trabalhando" e a ação da tarefa no rodapé, depois de um fio. */
 .qd-e-cota { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); white-space: nowrap; }
 .qd-card-cota { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--divisoria); }
-.qd-cota-seguir { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-corpo-2); color: var(--ink); cursor: pointer; }
+.qd-cota-seguir { max-width: 100%; overflow: hidden; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-rotulo); color: var(--ink); white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
 .qd-cota-seguir:hover { text-decoration: underline; text-underline-offset: 2px; }
 
 /* 3 · Barra lateral: o relógio de 22 px no canto de baixo do avatar (o de cima é do ponto de status). */
@@ -67,7 +67,7 @@
 
 /* 5 · Todas no limite: a pílula global volta, neutra, abaixo dos filtros. */
 .pilula-cota {
-  display: inline-flex; align-items: center; gap: 6px; height: 32px; box-sizing: border-box; margin: 4px 0 8px; padding: 0 12px;
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: 32px; box-sizing: border-box; margin: 4px 0 8px; padding: 0 12px;
   border: 1px solid var(--divisoria); border-radius: var(--raio-full); background: var(--surface); color: var(--ink-2);
   font-size: var(--fs-corpo-2); white-space: nowrap;
 }
