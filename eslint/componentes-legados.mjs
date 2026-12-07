@@ -226,7 +226,6 @@ export const BOTAO_CHEIO = {
     "web/telas/rotina-precisa.ts",
     "web/telas/rotinas.ts",
     "web/telas/sala.ts",
-    "web/telas/slack.ts",
     "web/telas/sua-vez.ts",
     "web/telas/webhook.ts",
   ],

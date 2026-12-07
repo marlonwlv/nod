@@ -25,6 +25,7 @@ import { executarItens, type DesfechoExecutado } from "./decidir.ts";
 import { classificarFalhaDaChamada, limparFalhaAposSucesso, registrarFalhaDaChamada } from "./disjuntor-conector.ts";
 import type { gerirQuadroEmFases } from "./gerir-quadro.ts";
 import { concluirImportarCanvas, conferirImportarCanvas } from "./gerir-canvas.ts";
+import { concluirInstalarApp, conferirInstalarApp, type ResultadoBuscaPacote } from "./instalar-app.ts";
 import { conferirGerirWorkspace, executarPedidoDoWorkspace, resultadoDeFora, type PedidoWorkspace } from "./gerir-workspace.ts";
 import type { ResultadoGerirWorkspace } from "../contracts/ferramentas-workspace-time.ts";
 import type { ResultadoImportarCanvas } from "../contracts/ferramentas-canvas.ts";
@@ -87,6 +88,8 @@ export type EfeitoPendente =
   | { tipo: "previa_linear"; entrada: Parameters<typeof gerirQuadroEmFases>[1]; busca: BuscaDaPrevia }
   /** ADA-13 (ADR-150): o gerir_canvas importar. A fase 1 conferiu o acesso; a busca do protótipo roda aqui fora (até 24 MB). */
   | { tipo: "importar_canvas"; entrada: Parameters<typeof concluirImportarCanvas>[1]; url: string }
+  /** ADA-351: o gerir_apps instalar. A fase 1 conferiu o pedido; a busca do nod-pacote.json no GitHub roda aqui fora. */
+  | { tipo: "instalar_app"; entrada: Parameters<typeof concluirInstalarApp>[1]; url: string; repo: string }
   /**
    * ADA-252: o gerir_workspace. A fase 1 conferiu as cercas na tx do turno; o serviço do workspace (o da tela) abre a própria
    * transação e roda aqui fora (NOD-266). Não há fase 2: o desfecho volta direto ao bot (o histórico do workspace é do serviço).
@@ -108,6 +111,7 @@ export type DesfechoEfeito =
   | { tipo: "lote"; desfechos: DesfechoExecutado[] }
   | { tipo: "previa_linear"; busca: Awaited<ReturnType<typeof buscarPreviaNoLinear>> }
   | { tipo: "importar_canvas"; resultado: ResultadoImportarCanvas }
+  | { tipo: "instalar_app"; resultado: ResultadoBuscaPacote }
   | { tipo: "workspace"; resultado: ResultadoGerirWorkspace };
 
 export const REGRA_CHAMADA = "regra:chamar_ferramenta" as const;
@@ -266,6 +270,13 @@ async function despacharNod(deps: Deps, ctx: ContextoFerramenta, nome: NomeFerra
     const entrada = { ...ctx, ...v.args };
     const r = await conferirImportarCanvas(deps, entrada);
     if ("url" in r) return { resultado: { efeito: { tipo: "importar_canvas", entrada, url: r.url } }, events: [] };
+    saida = r;
+  } else if (nome === "gerir_apps" && typeof args === "object" && args !== null && (args as { op?: unknown }).op === "instalar") {
+    const v = validarArgsNod("gerir_apps", args);
+    if (!v.ok) return { erros: v.erros };
+    const entrada = { ...ctx, ...v.args };
+    const r = await conferirInstalarApp(deps, entrada);
+    if ("url" in r) return { resultado: { efeito: { tipo: "instalar_app", entrada, url: r.url, repo: r.repo } }, events: [] };
     saida = r;
   } else if (nome === "gerir_workspace") {
     // ADA-252: as cercas aqui, na tx do turno; o serviço do workspace (que abre a própria tx) roda como efeito, fora dela.
@@ -561,11 +572,15 @@ async function usarDoCatalogo(deps: Deps, input: EntradaChamarFerramenta, plano:
  * falha); banco ocupado ou tx encerrada — o `carregar` do conector abre a própria tx curta — é falha NOSSA e relança sem
  * marcar o conector (NOD-266). Quem chama roda isto sob o contexto de log da fase 1 (mesmo correlation_id).
  */
-export async function executarEfeito(services: Pick<Services, "conectores" | "computadores" | "github"> & Partial<Pick<Services, "linear" | "canvas" | "workspaceDoTime">>, efeito: EfeitoPendente): Promise<DesfechoEfeito> {
+export async function executarEfeito(services: Pick<Services, "conectores" | "computadores" | "github"> & Partial<Pick<Services, "linear" | "canvas" | "workspaceDoTime" | "pacotes">>, efeito: EfeitoPendente): Promise<DesfechoEfeito> {
   if (efeito.tipo === "workspace") return { tipo: "workspace", resultado: await executarPedidoDoWorkspace(services.workspaceDoTime, efeito.pedido) };
   if (efeito.tipo === "importar_canvas") {
     if (!services.canvas) return { tipo: "importar_canvas", resultado: { ok: false, erro: "a importação não está disponível neste servidor" } };
     return { tipo: "importar_canvas", resultado: await services.canvas.importar(efeito.url) };
+  }
+  if (efeito.tipo === "instalar_app") {
+    if (!services.pacotes) return { tipo: "instalar_app", resultado: { ok: false, erro: "a instalação de apps não está disponível neste servidor" } };
+    return { tipo: "instalar_app", resultado: await services.pacotes.buscar(efeito.url) };
   }
   if (efeito.tipo === "lote") return { tipo: "lote", desfechos: await executarItens(services, efeito.lote.aExecutar) };
   if (efeito.tipo === "previa_linear") {
@@ -621,6 +636,10 @@ export const concluirChamada: CasoDeUso<EntradaConcluirChamada, ResultadoChamada
     const r = await emFases(deps, efeito.entrada, b.ok ? { fase: "aplicar", issues: b.issues } : { fase: "aplicar", falha: { erro: b.erro, detalhe: b.detalhe } });
     if ("buscarLinear" in r) throw new Error("fase 2 do gerir_quadro pediu outra busca");
     return { data: { ok: true, conteudo: JSON.stringify(r.data), confianca: "confiavel" }, events: r.events ?? [] };
+  }
+  if (efeito.tipo === "instalar_app" && desfecho.tipo === "instalar_app") {
+    const r = await concluirInstalarApp(deps, efeito.entrada, efeito.repo, desfecho.resultado);
+    return { data: { ok: true, conteudo: JSON.stringify(r.data), confianca: "nao_confiavel" }, events: r.events };
   }
   if (efeito.tipo === "importar_canvas" && desfecho.tipo === "importar_canvas") {
     const r = await concluirImportarCanvas(deps, efeito.entrada, desfecho.resultado);

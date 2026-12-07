@@ -66,7 +66,7 @@ import { barraSoComAvatares, comArtigo } from "./lib/navegador-vista.ts";
 import { gravarVistaDasTarefas, telaDasTarefas } from "./lib/vista-das-tarefas.ts";
 import { registrarHabilidades } from "./lib/habilidades.ts";
 import { lerRetornoDoSlack, limparRetornoDoSlack, registrarSlack, retornoComoConsulta, type JanelaSlack, type RetornoSlack } from "./lib/slack.ts";
-import type { CanalSlack, ModoResposta, OndeFala, QuemFala } from "../src/contracts/slack.ts";
+import type { ModoResposta, QuemFala } from "../src/contracts/slack.ts";
 import type { TipoMemoria } from "../src/contracts/memoria.ts";
 import { criarIasDoMac } from "./lib/ias-do-mac.ts";
 import { instalarOrdemArrastavel } from "./lib/ordem-arrastavel.ts";
@@ -171,6 +171,7 @@ import { criarQuadroNaTela } from "./lib/quadro-na-tela.ts";
 import { comAbertaNaFrente } from "./lib/fila-do-reidratar.ts";
 import { criarLeiturasEmVoo } from "./lib/leituras-em-voo.ts";
 import { criarCanvasNaTela } from "./lib/canvas-na-tela.ts";
+import { criarAppInstaladoNaTela } from "./lib/app-instalado-na-tela.ts";
 import { configurarAppCanvas, esquecerErroDoCanvas, guardarAppCanvas } from "./telas/marketplace-canvas.ts";
 import { conversaDaTrilha, criarTrilhaDaConversa } from "./lib/trilha-conversa.ts";
 import { criarQuadroCompartilhadoNaTela } from "./lib/quadro-compartilhado-na-tela.ts";
@@ -803,11 +804,53 @@ const slack = registrarSlack({
   // ADA-338: no app do Mac/Windows, o Slack abre no navegador do sistema e volta pelo processo principal.
   noApp: () => window.nodDesktop?.slackNoApp ?? null,
 });
-/** Os canais marcados na escolha (Onde › Alguns canais) do bot. */
-function canaisMarcadosNoSlack(agenteId: string): CanalSlack[] {
-  const secao = document.querySelector(`#detalhes .slk [data-act="slack-canais-salvar"][data-agente="${CSS.escape(agenteId)}"]`)?.closest(".slk-escolha");
-  return [...(secao?.querySelectorAll<HTMLInputElement>('input[name="slk-canal"]:checked') ?? [])].map((c) => ({ canalId: c.value, nome: c.dataset.nome ?? c.value, privado: c.dataset.privado === "true" }));
+/**
+ * Atividade › Canais (02/12/2026): a janela própria do Slack (Opção A, Paper A2/D1). Esc fecha antes de qualquer outro Esc
+ * (a gaveta, a busca) e o foco volta ao botão da linha que abriu; Tab fica dentro da janela.
+ */
+function fecharJanelaDoSlack(agenteId: string): void {
+  slack.fecharJanela(agenteId);
+  // O foco volta ao botão que abriu; nos estados em que a linha age direto, ao primeiro botão da linha.
+  requestAnimationFrame(() => (document.querySelector<HTMLElement>(`#detalhes [data-act="slack-janela-abrir"][data-agente="${CSS.escape(agenteId)}"]`) ?? document.querySelector<HTMLElement>("#detalhes .slk-canal button"))?.focus());
 }
+/** Depois de tirar um canal ou uma pessoa da lista, o foco vai à busca (o item sumiu). */
+function focarBuscaDoSlack(agenteId: string): void {
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`#slk-busca-${CSS.escape(agenteId)}`)?.focus());
+}
+document.addEventListener("keydown", (ev) => {
+  const janela = document.querySelector<HTMLElement>("[data-slk-janela]");
+  // Um diálogo por cima (a confirmação de Tirar do Slack) cuida do próprio Esc e do próprio Tab.
+  if (!janela || ev.defaultPrevented || ev.isComposing || document.querySelector("dialog[open]")) return;
+  if (ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); fecharJanelaDoSlack(janela.dataset.slkJanela ?? ""); return; }
+  if (ev.key !== "Tab") return;
+  const focaveis = [...janela.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])')];
+  if (!focaveis.length) return;
+  const [primeiro, ultimo] = [focaveis[0]!, focaveis[focaveis.length - 1]!];
+  const dentro = janela.contains(document.activeElement);
+  if (ev.shiftKey && (document.activeElement === primeiro || !dentro)) { ev.preventDefault(); ultimo.focus(); }
+  else if (!ev.shiftKey && (document.activeElement === ultimo || !dentro)) { ev.preventDefault(); primeiro.focus(); }
+}, true);
+
+/**
+ * D1b: a busca de #canal da janela do Slack filtra as sugestões já desenhadas (sem redesenhar, para o campo não perder o
+ * foco a cada letra): até 6, pelo nome, e só com algo digitado.
+ */
+document.addEventListener("input", (ev) => {
+  const campo = ev.target as HTMLInputElement;
+  if (!campo.classList?.contains("slk-busca-campo")) return;
+  const q = campo.value.trim().replace(/^#/, "").toLowerCase();
+  let vistos = 0;
+  for (const li of campo.parentElement?.querySelectorAll<HTMLLIElement>(".slk-sugestoes > li") ?? []) {
+    const nome = li.querySelector<HTMLElement>("[data-nome]")?.dataset.nome?.toLowerCase() ?? "";
+    const mostra = q !== "" && nome.includes(q) && vistos < 6;
+    li.hidden = !mostra;
+    if (mostra) vistos++;
+  }
+  // A lista de canais e pessoas desce enquanto o menu está aberto: o menu não fica por cima de meia linha.
+  const busca = campo.parentElement;
+  const menu = busca?.querySelector<HTMLElement>(".slk-sugestoes");
+  if (busca && menu) busca.style.marginBottom = vistos ? `${menu.offsetHeight + 4}px` : "";
+});
 
 /** A vista que uma rota do navegador devolveu (login, código, guardar): entra no estado como a do REST. */
 function hidratarVistaDoNavegador(agenteId: string, vista: VistaNavegador): void {
@@ -976,7 +1019,7 @@ function fileiraNaConversa(agenteId: string): boolean {
   // ADR-190 (D7): a aba de lugar (o navegador do bot) também mantém a fileira.
   return modoAbas.has(agenteId) && (abasDeTarefa.some((a) => a.agenteId === agenteId) || navegadorNaTela.abaAberta(agenteId));
 }
-/** ADR-190 (1c, item 1): o botão da tela no canto do cabeçalho, só com o navegador do bot (e só da dona). */
+/** ADR-190 (1c, item 1): o botão da tela no canto do cabeçalho, para todo bot da dona. */
 function cantoDoNavegador(agenteId: string): string {
   return botGerido(agenteId)?.ownerId === estado.sessao?.pessoaId ? navegadorNaTela.htmlBotaoDoCanto(agenteId) : "";
 }
@@ -1460,6 +1503,16 @@ window.matchMedia("(max-width: 1099px)").addEventListener("change", marcarPainel
 // NOD-429: de volta à Conversa, a conversa passa a estar "na tela" de novo e é lida.
 // ADA-13 (ADR-150): a página Canvas do bot (a pílula a mostra quando o bot tem acesso ao app).
 // ADA-228: o recibo da rodada e o input de vidro vão para a conversa do bot à vista; "ver na conversa" volta à Conversa.
+// ADA-351: a página do app instalado de um pacote (o iframe sem rede e a ponte das pendências).
+const appInstaladoNaTela = criarAppInstaladoNaTela(document, {
+  api: () => api,
+  abrirDecisao: ({ agenteId, conversaId }) => {
+    const bot = botGerido(agenteId);
+    navegar({ tipo: "conversa", conversaId: bot?.conversaId ?? conversaId, agenteId });
+    quadroNaTela.irPara(0);
+  },
+  abrirTarefa: (dono, tarefa, quadro) => depsDasTarefas.abrirTarefa(dono, tarefa, quadro),
+});
 const canvasNaTela = criarCanvasNaTela(document, { api: () => api, conversa: () => conversaAtual()?.conversaId ?? null, irParaConversa: () => quadroNaTela.irPara(0),
   mascote: (id) => { const a = estado.frota?.agentes.find((x) => x.id === id); return a ? iconeAgente(a, "sm") : null; } });
 configurarAppCanvas({ ler: () => (api ? api.appCanvas() : null), aoMudar: () => render() });
@@ -1509,6 +1562,7 @@ const quadroNaTela = criarQuadroNaTela(document, {
     reconectar: (p) => fraseNaConversa(fraseDeReconectar(p.nome)),
     lendo: (agenteId) => paginasDoServidor.lendo(agenteId),
     canvas: { montar: (host, agenteId, nome) => canvasNaTela.montar(host, agenteId, nome) },
+    appInstalado: { montar: (host, agenteId, app) => appInstaladoNaTela.montar(host, agenteId, app) },
   },
   // NOD-442: o quadro de verdade (busca, frames, a pílula). O avatar é o mascote do próprio nod (HTML que o nod gera).
   dados: {
@@ -2531,6 +2585,7 @@ function receberFrame(frame: FrameSse): void {
   if (mudouNaTela(antes, estado)) renderNoQuadro();
   quadroNaTela.aoFrame(frame);
   canvasNaTela.aoFrame(frame);
+  appInstaladoNaTela.aoFrame(frame);
   quadroCompartilhado.aoFrame(frame);
   tarefasDeTodos.aoFrame(frame);
   // NOD-455: o quadro de outra dona mudou (alguém entrou, saiu, o modo mudou): a barra relê os compartilhados.
@@ -4125,7 +4180,7 @@ function renderPrincipal(): void {
       // O bot vem da tarefa ou, enquanto ela carrega (recém-criada, recarregada), da aba guardada.
       const botDaAba = trabalhoPorId(estado, t.id)?.agenteId ?? abasDeTarefa.find((a) => a.id === t.id)?.agenteId;
       // NOD-515 (paridade com a conversa): o botão do navegador do bot no fim da fileira, como na conversa dele.
-      const cantoDaTarefa = botDaAba && !navegadorNaTela.abaAberta(botDaAba) ? cantoDoNavegador(botDaAba) : "";
+      const cantoDaTarefa = botDaAba ? cantoDoNavegador(botDaAba) : "";
       cabecalho = renderTopoTrabalho(estado, t.id, botDaAba ? (fim) => fileiraDeAbas(botDaAba, t.id)(fim + cantoDaTarefa) : undefined);
       comAbas = !!botDaAba;
       // Por blocos como a conversa (definido em 2026-10-08, revisão W1, ADR-061): o texto ao vivo só mexe na parte ao vivo.
@@ -4149,7 +4204,7 @@ function renderPrincipal(): void {
     case "nova-tarefa":
       // ADR-187 §6 (Paper 4p): a tarefa nova entra na fileira como a aba "Nova tarefa", ativa, até a primeira mensagem.
       sincronizarAbas(null, t.agenteId);
-      cabecalho = `<div class="tk-topo tk-topo-abas">${fileiraDeAbas(t.agenteId, null)("")}</div>`;
+      cabecalho = `<div class="tk-topo tk-topo-abas">${fileiraDeAbas(t.agenteId, null)(cantoDoNavegador(t.agenteId))}</div>`;
       comAbas = true;
       corpo = renderNovaTarefa(estado, t.agenteId, levarContextoNaTarefa);
       // Validação de 2026-11-18: o campo da tarefa nova tem o clipe, como o da tarefa (a fila sobe na conversa do bot).
@@ -4161,7 +4216,7 @@ function renderPrincipal(): void {
       // sempre com o botão de abas ao lado (quando há tarefas). XUM-10: nas outras páginas (Quadro, Canvas, um app) a
       // fileira recolhe para a pílula sem desligar o modo abas; o aoTrocar do quadroNaTela regrava o topo na troca.
       if (topoDaConversa({ fileira: fileiraNaConversa(t.agenteId), pagina: quadroNaTela.modo() }) === "fileira") {
-        cabecalho = `<div class="tk-topo tk-topo-abas">${fileiraDeAbas(t.agenteId, null, true)((navegadorNaTela.abaAberta(t.agenteId) ? "" : cantoDoNavegador(t.agenteId)) + botaoDoPainel(botGerido(t.agenteId)?.nome ?? "agente"))}</div>`;
+        cabecalho = `<div class="tk-topo tk-topo-abas">${fileiraDeAbas(t.agenteId, null, true)(cantoDoNavegador(t.agenteId) + botaoDoPainel(botGerido(t.agenteId)?.nome ?? "agente"))}</div>`;
         comAbas = true;
       } else {
         if (!fileiraNaConversa(t.agenteId)) guardarModoAbas(t.agenteId, false);
@@ -10114,7 +10169,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   },
   // ADR-190: o navegador do bot — o "Ver" da linha de atividade, o botão do canto e a aba de lugar (D7).
   "navegador-ver": (el) => navegadorNaTela.ver(el.dataset.agente ?? ""),
-  "navegador-alternar": (el) => navegadorNaTela.alternar(el.dataset.agente ?? ""),
+  "navegador-alternar": (el) => navegadorNaTela.abrirParaPessoa(el.dataset.agente ?? ""),
   // ADR-190 (L1, L2): a escolha do cartão de login. Nenhum segredo passa aqui: só a fonte e a referência do item do cofre.
   "nv-login": (el) => agir(async () => {
     const agenteId = el.dataset.agente ?? "";
@@ -10184,25 +10239,24 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   // ADR-200 (ADA-318): Ajustes do bot › Slack. A escolha de canais e o cartão do token deixam a gaveta "suja" enquanto a
   // pessoa mexe (o redesenho não apaga o que ela marcou); sair deles a limpa.
   "slack-reler": (el) => void slack.reler(el.dataset.agente ?? ""),
+  "slack-janela-abrir": (el) => {
+    const agenteId = el.dataset.agente ?? "";
+    slack.abrirJanela(agenteId);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-slk-janela="${CSS.escape(agenteId)}"] .slk-pe .slk-primario:not([disabled]), [data-slk-janela="${CSS.escape(agenteId)}"] .dlg-ds-fechar`)?.focus());
+  },
+  "slack-janela-fechar": (el) => fecharJanelaDoSlack(el.dataset.agente ?? ""),
   "slack-levar": (el) => void slack.levar(el.dataset.agente ?? ""),
   "slack-pedido-admin": (el) => void slack.pedirAoAdmin(el.dataset.agente ?? ""),
   "slack-atualizar": (el) => void slack.atualizar(el.dataset.agente ?? ""),
-  "slack-token-fechar": (el) => {
-    gavetaSuja = null;
-    slack.fecharToken(el.dataset.agente ?? "");
-    document.querySelector<HTMLElement>(`#detalhes .slk [data-act="slack-levar"][data-agente="${CSS.escape(el.dataset.agente ?? "")}"]`)?.focus();
-  },
+
   "slack-canais-abrir": (el) => void slack.abrirCanais(el.dataset.agente ?? ""),
-  "slack-canais-cancelar": (el) => {
-    gavetaSuja = null;
-    slack.fecharCanais(el.dataset.agente ?? "");
-    document.querySelector<HTMLElement>(`#detalhes .slk [data-act="slack-canais-abrir"][data-agente="${CSS.escape(el.dataset.agente ?? "")}"]`)?.focus();
-  },
-  "slack-canais-salvar": (el) => {
-    const agenteId = el.dataset.agente ?? "";
-    const canais = canaisMarcadosNoSlack(agenteId);
-    gavetaSuja = null;
-    void slack.salvarCanais(agenteId, canais);
+  "slack-canal-add": (el) => void slack.adicionarCanal(el.dataset.agente ?? "", { canalId: el.dataset.canal ?? "", nome: el.dataset.nome ?? "", privado: el.dataset.privado === "true" }),
+  "slack-canal-tirar": (el) => { const id = el.dataset.agente ?? ""; void slack.removerCanal(id, el.dataset.canal ?? "").then(() => focarBuscaDoSlack(id)); },
+  "slack-pessoa-tirar": (el) => { const id = el.dataset.agente ?? ""; void slack.removerPessoa(id, el.dataset.usuario ?? "").then(() => focarBuscaDoSlack(id)); },
+  "slack-copiar": (el) => {
+    const texto = el.dataset.texto ?? "";
+    if (!navigator.clipboard) { mostrarAvisoDesfazer({ texto: `Não deu para copiar. Digite ${texto} no canal.` }); return; }
+    void navigator.clipboard.writeText(texto).then(() => mostrarAvisoDesfazer({ texto: "Copiado" }), () => mostrarAvisoDesfazer({ texto: `Não deu para copiar. Digite ${texto} no canal.` }));
   },
   "slack-liberar": (el) => {
     const agenteId = el.dataset.agente ?? "";
@@ -11508,6 +11562,9 @@ document.addEventListener("change", (ev) => {
   if (cb.dataset.actChange === "mc-foto-escolhida") { void telaMinhaConta.acoes["mc-foto-escolhida"]?.(cb); return; }
   // NOD-367: o seletor das Configurações (`select.lc-seletor`) troca pela ação de `data-act-change`, com o valor escolhido.
   if (cb instanceof HTMLSelectElement && cb.dataset.actChange) { void ACOES_CHANGE[cb.dataset.actChange]?.(cb.value, cb); return; }
+  // ADA-342 (Paper D1b): o "Quem pode falar" da janela do Slack é uma lista com rádio; troca pela mesma ação do seletor.
+  if (cb instanceof HTMLInputElement && cb.type === "radio" && cb.checked && cb.dataset.actChange === "slack-quem") { void slack.mudarQuem(cb.dataset.agente ?? "", cb.value as QuemFala); return; }
+  if (cb instanceof HTMLInputElement && cb.type === "radio" && cb.checked && cb.dataset.actChange === "slack-quem-levar") { slack.escolherQuemAoLevar(cb.dataset.agente ?? "", cb.value as QuemFala); return; }
   if (cb.id === "composer-arquivos") {
     adicionarArquivos([...(cb.files ?? [])]);
     cb.value = "";
@@ -13187,8 +13244,6 @@ const ACOES_CHANGE: Record<string, (valor: string, el: HTMLSelectElement) => Pro
     focarNovo();
   },
   // ADR-200 (ADA-318): quem fala, onde e quando o bot responde no Slack (o servidor confere o valor).
-  "slack-quem": (valor, el) => slack.mudarAcesso(el.dataset.agente ?? "", { quemFala: valor as QuemFala }),
-  "slack-onde": (valor, el) => slack.mudarAcesso(el.dataset.agente ?? "", { ondeFala: valor as OndeFala }),
   "slack-modo": (valor, el) => slack.mudarModo(el.dataset.agente ?? "", valor as ModoResposta),
   "maquina-do-bot": (valor, el) => agir(salvarOuRepor(() => reporSeletor(el), async () => {
     await api!.maquinaDoBot(el.dataset.id ?? "", valor || null);

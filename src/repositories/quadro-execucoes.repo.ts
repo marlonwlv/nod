@@ -230,9 +230,12 @@ export function quadroExecucoesRepo(conn: Conn, escopo: Escopo) {
     /** O desfecho da cadeia de cada turno raiz: o vivo, senão o mais recente, com a última fala do agente na cadeia. */
     async desfechos(ids: readonly string[]): Promise<Map<string, DesfechoComFrase>> {
       if (ids.length === 0) return new Map();
+      // XUM-39: cada subconsulta percorre só a cadeia desta raiz, sem revarrer o CTE de todo o quadro.
       const ls = await conn<{ raiz: string; atual: string; estado: EstadoTurno; motivo_interrupcao: MotivoInterrupcao | null; motivo_falha: MotivoFalha | null; parado: boolean; despachado_em: Date | null; executor: Executor; frase: string | null; aguardando: boolean; aguarda_pessoa: boolean; aguarda_colega: boolean; maquina: string | null }[]>`
+        select cadeia.* from unnest(${conn.array([...new Set(ids)])}::uuid[]) as raiz(id)
+        cross join lateral (
         with recursive desce(raiz, id, n) as (
-          select id, id, 0 from turnos where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and id = any(${conn.array([...ids])}::uuid[])
+          select id, id, 0 from turnos where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and id = raiz.id
           union all
           select d.raiz, t.id, d.n + 1 from turnos t join desce d on t.tenant_id = ${escopo.tenantId} and t.retoma_turno_id = d.id where d.n < 50
         ),
@@ -265,7 +268,8 @@ export function quadroExecucoesRepo(conn: Conn, escopo: Escopo) {
         (select mt.nome from desce d2 join turnos t2 on t2.tenant_id = ${escopo.tenantId} and t2.id = d2.id
           join maquina_tokens mt on mt.tenant_id = ${escopo.tenantId} and mt.owner_id = ${escopo.pessoaId} and mt.id = t2.machine_id
           where d2.raiz = a.raiz and t2.machine_id is not null order by t2.criado_em desc, d2.n desc limit 1) as maquina
-        from atual a`;
+        from atual a
+        ) cadeia`;
       return new Map(
         ls.map((l) => [l.raiz, { estado: l.estado, motivoInterrupcao: l.motivo_interrupcao, motivoFalha: l.motivo_falha, parado: l.parado, turnoAtual: l.atual, despachadoEm: msOuNull(l.despachado_em), aguardando: l.aguardando, aguardaPessoa: l.aguarda_pessoa, aguardaColega: l.aguarda_colega, executor: l.executor, ultimaFrase: l.frase, maquina: l.maquina }]),
       );

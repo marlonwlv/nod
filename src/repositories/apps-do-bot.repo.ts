@@ -1,4 +1,4 @@
-import type { AppDoBot, FonteDoApp, FormaDoApp, IconeDoApp, PedeQuando, QuemVe, RetratoDoApp } from "../domain/apps-do-bot.ts";
+import type { AppDoBot, InstalacaoDoApp, FonteDoApp, FormaDoApp, IconeDoApp, PedeQuando, QuemVe, RetratoDoApp } from "../domain/apps-do-bot.ts";
 import { chaveDoNome, ehFonte, ehForma, ehIcone } from "../domain/apps-do-bot.ts";
 import type { Conn, Escopo, Tx } from "../shared/types.ts";
 import { jsonb, ms } from "./conversao.ts";
@@ -18,18 +18,26 @@ interface LinhaApp {
   erro_fonte: string | null;
   criado_em: Date;
   atualizado_em: Date;
+  manifesto: Record<string, unknown> | null;
+  pacote_hash: string | null;
+  pacote_repo: string | null;
+  permissoes_dadas: string[];
 }
 
-const COLUNAS = "id, agente_id, nome, icone, fonte, fonte_ref, forma, quem_ve, regra_pede, pede_quando, dados, erro_fonte, criado_em, atualizado_em";
+/** ADA-351: o manifesto sem as telas (o HTML do pacote só sai por `telaDoApp`, nunca na leitura das páginas). */
+const COLUNAS = "id, agente_id, nome, icone, fonte, fonte_ref, forma, quem_ve, regra_pede, pede_quando, dados, erro_fonte, criado_em, atualizado_em, (pacote - 'telas') as manifesto, pacote_hash, pacote_repo, permissoes_dadas";
+
+const instalacao = (l: LinhaApp): InstalacaoDoApp | null =>
+  l.manifesto && l.pacote_hash ? { repo: l.pacote_repo ?? "", hash: l.pacote_hash, manifesto: l.manifesto, dadas: l.permissoes_dadas ?? [] } : null;
 
 const paraApp = (l: LinhaApp): AppDoBot => ({
   id: l.id,
   agenteId: l.agente_id,
   nome: l.nome,
   icone: ehIcone(l.icone) ? l.icone : "app",
-  fonte: ehFonte(l.fonte) ? l.fonte : "bot",
+  fonte: l.fonte === "pacote" ? "pacote" : ehFonte(l.fonte) ? l.fonte : "bot",
   fonteRef: l.fonte_ref,
-  forma: ehForma(l.forma) ? l.forma : "lista",
+  forma: l.forma === "html" ? "html" : ehForma(l.forma) ? l.forma : "lista",
   quemVe: "so_eu",
   regraPede: l.regra_pede,
   pedeQuando: l.pede_quando,
@@ -37,9 +45,12 @@ const paraApp = (l: LinhaApp): AppDoBot => ({
   erroFonte: l.erro_fonte,
   criadoEm: ms(l.criado_em),
   atualizadoEm: ms(l.atualizado_em),
+  pacote: instalacao(l),
 });
 
-export type NovoApp = { agenteId: string; nome: string; icone: IconeDoApp; fonte: FonteDoApp; fonteRef: string | null; forma: FormaDoApp; quemVe: QuemVe; regraPede: string | null; pedeQuando?: PedeQuando | null };
+export type NovoApp = { agenteId: string; nome: string; icone: IconeDoApp; fonte: FonteDoApp; fonteRef: string | null; forma: FormaDoApp; quemVe: QuemVe; regraPede: string | null; pedeQuando?: PedeQuando | null;
+  /** ADA-351: o app instalado de um pacote (fonte "pacote", forma "html"): o pacote inteiro, o hash e o repositório. */
+  pacote?: { conteudo: Record<string, unknown>; hash: string; repo: string } };
 export type CamposDoApp = Partial<{ nome: string; icone: IconeDoApp; forma: FormaDoApp; fonte: FonteDoApp; fonteRef: string | null; regraPede: string | null; pedeQuando: PedeQuando | null; dados: RetratoDoApp | null; erroFonte: string | null }>;
 
 /**
@@ -92,8 +103,9 @@ export function appsDoBotRepo(conn: Conn, escopo: Escopo) {
     async criar(a: NovoApp): Promise<AppDoBot | null> {
       try {
         const [l] = await emSavepoint(conn, (c) => c<LinhaApp[]>`
-          insert into apps_do_bot (owner_id, agente_id, nome, nome_chave, icone, fonte, fonte_ref, forma, quem_ve, regra_pede, pede_quando)
-          values (${escopo.pessoaId}, ${a.agenteId}, ${a.nome}, ${chaveDoNome(a.nome)}, ${a.icone}, ${a.fonte}, ${a.fonteRef}, ${a.forma}, ${a.quemVe}, ${a.regraPede}, ${a.pedeQuando ? jsonb(c, a.pedeQuando) : null})
+          insert into apps_do_bot (owner_id, agente_id, nome, nome_chave, icone, fonte, fonte_ref, forma, quem_ve, regra_pede, pede_quando, pacote, pacote_hash, pacote_repo)
+          values (${escopo.pessoaId}, ${a.agenteId}, ${a.nome}, ${chaveDoNome(a.nome)}, ${a.icone}, ${a.fonte}, ${a.fonteRef}, ${a.forma}, ${a.quemVe}, ${a.regraPede}, ${a.pedeQuando ? jsonb(c, a.pedeQuando) : null},
+            ${a.pacote ? jsonb(c, a.pacote.conteudo) : null}, ${a.pacote?.hash ?? null}, ${a.pacote?.repo ?? null})
           on conflict (tenant_id, owner_id, agente_id, nome_chave) where removido_em is null do nothing
           returning ${c.unsafe(COLUNAS)}`);
         return l ? paraApp(l) : null;
@@ -101,6 +113,20 @@ export function appsDoBotRepo(conn: Conn, escopo: Escopo) {
         if (ehNomeRepetido(e)) return null;
         throw e;
       }
+    },
+    /**
+     * ADA-351: a tela de um app instalado (o HTML do terceiro, só para o iframe sandbox). A primeira tela do pacote é a
+     * principal (o encaixe implícito "pagina" do passo 1). null = não é app de pacote, não existe ou foi removido.
+     */
+    async telaDoApp(id: string): Promise<{ id: string; titulo: string; html: string } | null> {
+      const [l] = await conn<{ tela: { id?: unknown; titulo?: unknown; html?: unknown } | null }[]>`select pacote->'telas'->0 as tela from apps_do_bot where ${dona()} and id = ${id} and removido_em is null and fonte = 'pacote'`;
+      const t = l?.tela;
+      return t && typeof t.html === "string" && typeof t.id === "string" ? { id: t.id, titulo: typeof t.titulo === "string" ? t.titulo : "", html: t.html } : null;
+    },
+    /** ADA-351: grava o que a pessoa permitiu ao app instalado (a lista inteira; a regra de quais valem é do caso). */
+    async gravarPermissoes(id: string, dadas: readonly string[]): Promise<AppDoBot | null> {
+      const [l] = await conn<LinhaApp[]>`update apps_do_bot set permissoes_dadas = ${conn.array([...dadas])}::text[], atualizado_em = clock_timestamp() where ${dona()} and id = ${id} and removido_em is null and fonte = 'pacote' returning ${conn.unsafe(COLUNAS)}`;
+      return l ? paraApp(l) : null;
     },
     /** null = o app não existe (ou foi removido); "nome_repetido" = o nome novo é de outro app vivo. */
     async salvar(id: string, c: CamposDoApp): Promise<AppDoBot | null | "nome_repetido"> {

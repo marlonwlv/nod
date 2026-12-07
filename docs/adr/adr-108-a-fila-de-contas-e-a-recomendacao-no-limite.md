@@ -206,3 +206,38 @@ com teste; as decisões abaixo foram tomadas sem o Marlon e ficam para ele confi
   aplicada sempre no prazo, inclusive "esperar".
 - Medir que tasks levadas para a outra IA recomeçam mal com frequência: subir o limite de 30 min ou tirar o "levar"
   automático.
+
+## Emenda XUM-42 (03/12/2026, pedido do Marlon): no Automático a task troca sozinha, como o chat principal
+
+**O que aconteceu.** Em 02 e 03/12, quatro tarefas do Xumbrega no Automático ficaram paradas até 09/12. A conta 1 do
+ChatGPT da sessão delas bateu o limite semanal. O Claude e outra conta do ChatGPT estavam livres e serviam às outras
+tarefas ao mesmo tempo. A guarda do despacho (E1, `segurarTaskNaIaDaSessao`) segurava cada turno novo da tarefa,
+inclusive o recado da pessoa ("e ai...", "tente novamente"). Cada recado virava mais uma "espera e volta sozinha em
+09/12" e um aviso novo de "levar". A tarefa só andava quando a pessoa clicava "Levar" na conversa do bot. O chat
+principal, na mesma situação, troca de conta ou de IA na hora (R3).
+
+**Decisão.** R4, E1 e I1 mudam para o Automático:
+- **Mesma IA com outra conta utilizável** (a conta da sessão parou, a IA não): a task segue nessa IA e o plano escolhe a
+  conta livre da fila. No despacho, o turno fica fixo nessa IA (`turnos.fixarIaDoDespacho`). No assentamento, a volta
+  nasce já (`seguiu`). Linha: "A conta X do Codex chegou ao limite. Esta tarefa segue em outra conta do Codex, de onde
+  parou."
+- **A IA inteira parou e há outra IA pronta na máquina que pegou o turno**: a task segue nela, com ou sem sessão na que
+  parou (`levadaPara` no assentamento; turno fixo no despacho). Linha: "A cota do X chegou ao limite. Esta tarefa segue no
+  Y, de onde parou."
+- A sessão anterior não serve na conta ou IA nova. O plano monta a passagem de bastão (NOD-310) porque o trabalho tem
+  sessão e a entrada não.
+- O turno que segue é o próprio turno, então o recado da pessoa roda agora e não vira mais uma espera.
+- **Sem outra conta nem outra IA livre**, a task espera como antes. A linha diz isso e aponta a troca manual: "...não há
+  outra conta nem outra IA livre agora. Esta tarefa espera e volta sozinha às HH:MM, de onde parou. Para seguir antes,
+  troque a IA ou a conta no seletor da tarefa."
+- O aviso de troca (`trocas_de_ia`) com "levar" continua em três casos: quando a outra IA só está pronta na máquina-alvo
+  do bot e não na que pegou o turno, quando a outra IA só existe noutra máquina (C5) e para o bot fixo (R6). A decisão,
+  o varredor e o "levar" não mudam.
+- O bot fixo não troca de IA (R2 vale). Ele troca de conta da mesma IA na hora, também quando a sessão está na conta que
+  parou (I1 sai).
+
+**Suposição registrada.** A task troca na hora mesmo quando a conta volta em até 30 min, porque o chat principal faz o
+mesmo. Antes, nesse caso, ela esperava ("esperar compensa").
+
+**Gatilho de reversão.** Se tasks que recomeçam pela passagem de bastão errarem ou repetirem trabalho com frequência, a
+espera curta (≤ 30 min) volta a valer só para a task com sessão.

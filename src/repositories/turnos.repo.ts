@@ -874,6 +874,19 @@ export function turnosRepo(conn: Conn, escopo: Escopo) {
     },
 
     /**
+     * XUM-42 (03/12): a task do Automático cuja conta (ou IA) da sessão parou segue na hora noutra conta ou IA livre, como
+     * o chat principal. O turno que está sendo despachado fica fixo nessa IA (modelo pela escolha do bot, `auto`) e sem
+     * conta, para o plano escolher a conta livre da fila. Só o turno em `despachando`; devolve o turno ou null.
+     */
+    async fixarIaDoDespacho(id: string, harness: IdHarness): Promise<Turno | null> {
+      const [linha] = await conn<Linha[]>`
+        update turnos set harness = ${harness}, modelo = 'auto', conta_id = null
+        where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and id = ${id} and estado = 'despachando'
+        returning ${conn.unsafe(COLUNAS)}`;
+      return linha ? paraTurno(linha) : null;
+    },
+
+    /**
      * ADR-108 (R6 b, revisão do PR 2, I3): o bot fixo voltou à IA dele — os turnos pendentes das tasks dele que o "Continuar
      * no <outra> até a volta" fixou na outra IA (`harness = de`) voltam à inteligência do bot (`harness`/`modelo`). Não
      * mexe em `acordar_em` nem na entrada. Devolve os ids.

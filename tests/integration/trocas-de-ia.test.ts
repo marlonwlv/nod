@@ -6,11 +6,13 @@ import type { Inventario } from "../../src/contracts/inventario.ts";
 import { ENTRADA_DA_VOLTA_DA_COTA, entradaDaVoltaDaCota, MARCA_DO_PEDIDO_ORIGINAL } from "../../src/domain/cota-da-ia.ts";
 import { INTELIGENCIA_PADRAO } from "../../src/domain/inteligencia.ts";
 import { despacharTurno } from "../../src/use-cases/despachar-turno.ts";
+import { emitirPlanoTurno } from "../../src/use-cases/emitir-plano-turno.ts";
+import type { Services } from "../../src/use-cases/tipos.ts";
 import { definirInteligenciaDoBot } from "../../src/use-cases/inteligencia.ts";
 import { agenteComConversa } from "../helpers/fabricas.ts";
 import { PESSOA_MARLON, TENANT_PADRAO } from "../helpers/ids.ts";
 import { describeIntegracao } from "../helpers/integracao.ts";
-import { depsSobre } from "../helpers/l5.ts";
+import { depsSobre, servicosDeTeste } from "../helpers/l5.ts";
 import { withRollback } from "../helpers/with-rollback.ts";
 
 /**
@@ -31,7 +33,10 @@ async function montar(trx: Trx) {
   const { repos, agenteId, conversaId } = await agenteComConversa(trx, MARLON, { nome: "Eng 1" });
   await repos.agentes.atualizarPerfil(agenteId, { confirmado: true, inteligencia: INTELIGENCIA_PADRAO });
   const agora = () => AGORA;
-  const deps = depsSobre(repos, MARLON, { agora, trx });
+  // XUM-42: o despacho que segue noutra conta/IA chega ao plano — o plano de verdade, com o Claude e o Codex prontos.
+  const servicos = servicosDeTeste({ agora });
+  const services: Services = { ...servicos, planos: { ...servicos.planos, emitir: async (_t, turnoId, machineId) => (await emitirPlanoTurno(deps, { turnoId, machineId, executor: "local", harnesses: { "claude-cli": pronto, "codex-cli": pronto } })).data } };
+  const deps = depsSobre(repos, MARLON, { agora, trx, services });
   /** Uma task com a sessão no Claude e um turno pendente dela. */
   const task = async (o: { sessao?: "claude-cli" | null; agente?: string; conversa?: string; entrada?: string; acordarEm?: number | null; harness?: PreferenciaHarness } = {}) => {
     const t = await repos.trabalhos.criar({ agenteId: o.agente ?? agenteId, conversaId: o.conversa ?? conversaId, titulo: "A1", origem: "pessoa", rotinaId: null, forma: "frente" });
@@ -124,7 +129,7 @@ describeIntegracao("trocas de IA (0080, ADR-108)", () => {
     });
   });
 
-  it("revisão do PR 2 (C1): o Claude em 100% medido segura a task com sessão nele — no Postgres, o despacho não a entrega ao Codex", async () => {
+  it("XUM-42 (antes C1): o Claude em 100% medido não segura mais a task do Automático com sessão nele — ela segue no Codex na hora", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);
       await m.repos.inventario.registrar("claude-cli", pronto);
@@ -135,10 +140,12 @@ describeIntegracao("trocas de IA (0080, ADR-108)", () => {
       const t = await m.task({ entrada: "faz a A1", acordarEm: null });
       await trx`update trabalhos set iniciado_em = ${new Date(AGORA - HORA)} where id = ${t.trabalhoId}`;
       const r = await despacharTurno(m.deps, { machineId: vm, executor: "local", inventario: pronto, harnessesProntos: ["claude-cli", "codex-cli"] });
-      expect(r.data).toMatchObject({ plano: null, motivo: "executor_indisponivel" });
-      const volta = (await m.repos.turnos.doTrabalho(t.trabalhoId)).find((x) => x.retomaTurnoId === t.turnoId);
-      expect(volta).toMatchObject({ estado: "pendente", acordarEm: AGORA + 3 * HORA });
-      expect(await m.repos.trocasDeIa.abertaDoAgente(m.agenteId)).toMatchObject({ iaDe: "claude-cli", iaPara: "codex-cli", machineId: vm, voltaEm: AGORA + 3 * HORA });
+      expect(r.data).toMatchObject({ motivo: null, plano: { turnoId: t.turnoId, harness: "codex-cli" } });
+      expect(await m.repos.turnos.buscar(t.turnoId)).toMatchObject({ harness: "codex-cli", modelo: "auto" });
+      expect((await m.repos.turnos.doTrabalho(t.trabalhoId)).filter((x) => x.retomaTurnoId === t.turnoId)).toEqual([]);
+      expect(await m.repos.trocasDeIa.abertaDoAgente(m.agenteId)).toBeNull();
+      const linhas = (await m.repos.mensagens.listarDaConversa(m.conversaId)).map((x) => x.texto);
+      expect(linhas).toContain("A cota do Claude Code chegou ao limite. Esta tarefa segue no Codex, de onde parou.");
     });
   });
 
@@ -215,7 +222,7 @@ describeIntegracao("trocas de IA (0080, ADR-108)", () => {
     });
   });
 
-  it("E1: a task do Automático com sessão no Claude sem conta do Claude utilizável não sai no Codex — volta a esperar e o aviso nasce", async () => {
+  it("XUM-42 (antes E1): a task do Automático com sessão no Claude sem conta do Claude utilizável segue no Codex na hora, sem espera nem aviso", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);
       await m.repos.inventario.registrar("claude-cli", pronto);
@@ -225,13 +232,54 @@ describeIntegracao("trocas de IA (0080, ADR-108)", () => {
       await m.repos.contasIa.marcarLimite(cPessoal!.id, AGORA + 2 * HORA);
       const t = await m.task({ entrada: "faz a A1", acordarEm: null });
       const r = await despacharTurno(m.deps, { machineId: vm, executor: "local", inventario: pronto, harnessesProntos: ["claude-cli", "codex-cli"] });
+      expect(r.data).toMatchObject({ motivo: null, plano: { turnoId: t.turnoId, harness: "codex-cli" } });
+      expect(await m.repos.turnos.buscar(t.turnoId)).toMatchObject({ estado: "despachando", harness: "codex-cli" });
+      expect(await m.repos.trocasDeIa.abertaDoAgente(m.agenteId)).toBeNull();
+    });
+  });
+
+  it("XUM-42 (caso de 03/12): a conta 1 do ChatGPT da sessão no limite por 6 dias, outra conta do ChatGPT livre — o recado 'tente novamente' roda na outra conta, não vira mais uma espera", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const vm = (await m.repos.maquinaTokens.criar({ nome: "nod-motor-teste", prefixo: randomBytes(4).toString("hex"), hash: randomBytes(32) }))!.id;
+      await m.repos.contasIa.doAnuncio(vm, [anuncio(1, "codex-cli", "Conta 1"), anuncio(2, "codex-cli", "Assinaturas GFK"), anuncio(3, "claude-cli", "Pessoal")], AGORA);
+      const contas = (await m.repos.contasIa.listar()).contas;
+      const conta1 = contas.find((c) => c.apelido === "Conta 1")!;
+      const gfk = contas.find((c) => c.apelido === "Assinaturas GFK")!;
+      await m.repos.contasIa.definirTrocaAutomatica(gfk.id, true);
+      await m.repos.contasIa.marcarLimite(conta1.id, AGORA + 6 * 24 * HORA);
+      const t = await m.task({ sessao: null, entrada: "tente novamente", acordarEm: null });
+      await m.repos.trabalhos.atualizarSessao(t.trabalhoId, "sessao-codex", "codex-cli", "local", vm);
+      await trx`update trabalhos set sessao_conta_id = ${conta1.id} where id = ${t.trabalhoId}`;
+      const r = await despacharTurno(m.deps, { machineId: vm, executor: "local", inventario: pronto, harnessesProntos: ["claude-cli", "codex-cli"] });
+      // Antes: interrompido com limite_do_plano, a volta para dali a 6 dias e "A cota do Codex chegou ao limite. Esta tarefa espera…".
+      expect(r.data).toMatchObject({ motivo: null, plano: { turnoId: t.turnoId, harness: "codex-cli", conta: { id: gfk.id } } });
+      expect(r.data.plano?.entrada.sessaoCli ?? null).toBeNull();
+      expect(await m.repos.turnos.buscar(t.turnoId)).toMatchObject({ estado: "despachando", entradaTexto: "tente novamente" });
+      expect((await m.repos.turnos.doTrabalho(t.trabalhoId)).filter((x) => x.retomaTurnoId === t.turnoId)).toEqual([]);
+      const linhas = (await m.repos.mensagens.listarDaConversa(m.conversaId)).map((x) => x.texto);
+      expect(linhas).toContain("A conta Conta 1 do Codex chegou ao limite. Esta tarefa segue em outra conta do Codex, de onde parou.");
+      expect(linhas.some((x) => /espera e volta sozinha/.test(x))).toBe(false);
+    });
+  });
+
+  it("XUM-42: sem outra conta nem outra IA livre, a task espera e a linha diz isso e aponta o seletor", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const vm = (await m.repos.maquinaTokens.criar({ nome: "nod-motor-teste", prefixo: randomBytes(4).toString("hex"), hash: randomBytes(32) }))!.id;
+      await m.repos.contasIa.doAnuncio(vm, [anuncio(1, "codex-cli", "Conta 1")], AGORA);
+      const [conta1] = (await m.repos.contasIa.listar()).contas;
+      await m.repos.contasIa.marcarLimite(conta1!.id, AGORA + 2 * HORA);
+      const t = await m.task({ sessao: null, entrada: "tente novamente", acordarEm: null });
+      await m.repos.trabalhos.atualizarSessao(t.trabalhoId, "sessao-codex", "codex-cli", "local", vm);
+      const r = await despacharTurno(m.deps, { machineId: vm, executor: "local", inventario: pronto, harnessesProntos: ["codex-cli"] });
       expect(r.data).toMatchObject({ plano: null, motivo: "executor_indisponivel" });
-      expect(await m.repos.turnos.buscar(t.turnoId)).toMatchObject({ estado: "interrompido", motivoFalha: "limite_do_plano" });
       const volta = (await m.repos.turnos.doTrabalho(t.trabalhoId)).find((x) => x.retomaTurnoId === t.turnoId);
-      expect(volta).toMatchObject({ estado: "pendente", acordarEm: AGORA + 2 * HORA, harness: "auto" });
-      expect(await m.repos.trocasDeIa.abertaDoAgente(m.agenteId)).toMatchObject({ iaDe: "claude-cli", iaPara: "codex-cli", recomendacao: "levar" });
-      const linha = (await m.repos.mensagens.listarDaConversa(m.conversaId)).find((x) => x.payload?.kind === "troca_de_ia");
-      expect(linha?.payload).toMatchObject({ kind: "troca_de_ia", tasks: 1, agenteId: m.agenteId });
+      expect(volta).toMatchObject({ estado: "pendente", acordarEm: AGORA + 2 * HORA });
+      const linhas = (await m.repos.mensagens.listarDaConversa(m.conversaId)).map((x) => x.texto);
+      const linha = { texto: linhas.find((x) => x.startsWith("A cota do Codex")) };
+      expect(linhas).toHaveLength(1);
+      expect(linha?.texto).toMatch(/^A cota do Codex chegou ao limite e não há outra conta nem outra IA livre agora\. Esta tarefa espera e volta sozinha .+\. Para seguir antes, troque a IA ou a conta no seletor da tarefa\.$/);
     });
   });
 });

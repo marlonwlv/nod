@@ -7,7 +7,7 @@ import type { PlanoTurno } from "../contracts/plano-turno.ts";
 import type { Turno } from "../contracts/turno.ts";
 import { ehComandoDeTurno } from "../domain/comandos.ts";
 import { ateOPrimeiroComando } from "../domain/ordem-das-falas.ts";
-import { contasPelaCota, cotaDasContas, portaoDaCota, tipoParaCota, type PortaoDaCota } from "../domain/cota-da-ia.ts";
+import { contasPelaCota, cotaDasContas, ENTRADA_DA_VOLTA_DA_COTA, portaoDaCota, tipoParaCota, type PortaoDaCota } from "../domain/cota-da-ia.ts";
 import { entradaDaFila } from "../domain/entrada-da-fila.ts";
 import { ehErroDeDominio, ErroDeDominio } from "../domain/erro.ts";
 import { causaHarnessIndisponivel, harnessFixado, inventarioHarnessSemSonda } from "../domain/harness.ts";
@@ -131,8 +131,11 @@ export const despacharTurno: CasoDeUso<EntradaDespacharTurno, SaidaDespacharTurn
   const harnessesAutoPessoa = prontosPessoa && input.noLimite?.length
     ? iasParaOAutomatico({ prontosMaquina: prontosPessoa, prontosPessoa, noLimite: input.noLimite })
     : prontosPessoa;
-  const turno = await deps.repos.turnos.reivindicar({ machineId: input.machineId, agora, harnessesProntos: input.harnessesProntos, ...(harnessesAuto ? { harnessesAuto } : {}), harnessesProntosPessoa: prontosPessoa, harnessesAutoPessoa, aceitaLigacao: input.aceitaLigacao, segurarFundo: input.segurarFundo, segurarNovo: input.segurarNovo, fundoSemPrazo: input.fundoSemPrazo, espacarFundo: input.espacarFundo, ...(input.soComoAlvo ? { soComoAlvo: true } : {}), ...(input.soDaPessoa ? { soDaPessoa: true } : {}), ...(cota ? { cota } : {}), ...(declinio ? { declinio } : {}) });
-  if (!turno) return { data: { plano: null, turno: null, motivo: "fila_vazia" } };
+  const reivindicado = await deps.repos.turnos.reivindicar({ machineId: input.machineId, agora, harnessesProntos: input.harnessesProntos, ...(harnessesAuto ? { harnessesAuto } : {}), harnessesProntosPessoa: prontosPessoa, harnessesAutoPessoa, aceitaLigacao: input.aceitaLigacao, segurarFundo: input.segurarFundo, segurarNovo: input.segurarNovo, fundoSemPrazo: input.fundoSemPrazo, espacarFundo: input.espacarFundo, ...(input.soComoAlvo ? { soComoAlvo: true } : {}), ...(input.soDaPessoa ? { soDaPessoa: true } : {}), ...(cota ? { cota } : {}), ...(declinio ? { declinio } : {}) });
+  if (!reivindicado) return { data: { plano: null, turno: null, motivo: "fila_vazia" } };
+  // XUM-42: a guarda da task pode fixar o turno noutra IA/conta (segurarTaskNaIaDaSessao) — o despacho segue com ele.
+  let turno: Turno = reivindicado;
+  const eventosDaTroca: RuntimeEvent[] = [];
   // NOD-268: o alarme do reenvio em laço (só log; o freio é o teto de reenvios). Revisão do PR #319: a falha da consulta
   // não derruba o despacho de um turno já reivindicado.
   await vigiarLaco(deps, turno, agora).catch((e: unknown) => log("aviso", "vigia_do_laco_falhou", { turno_id: turno.id, erro: e instanceof Error ? e.name : "desconhecido" }));
@@ -194,16 +197,21 @@ export const despacharTurno: CasoDeUso<EntradaDespacharTurno, SaidaDespacharTurn
     if (semConta) return semConta;
     // ADR-108 (E1): a task do Automático com sessão na IA que está no limite não sai noutra IA pelo plano — espera a volta.
     const segura = await segurarTaskNaIaDaSessao(deps, { turno, machineId: input.machineId, executor, harnessesProntos: input.harnessesProntos, harnessesDaPessoa: input.harnessesDaPessoa, prontosPorMaquina: input.prontosPorMaquina, contas: contasDaGuarda, agora });
-    if (segura) return segura;
+    // XUM-42: seguiu noutra conta/IA — o mesmo turno, agora fixo nela, segue para o plano.
+    if (segura && "seguiu" in segura) {
+      turno = segura.seguiu.turno;
+      eventosDaTroca.push(...segura.seguiu.events);
+    } else if (segura) return segura;
   }
 
   // Fila lida junta (definido em 2026-09-24), só depois dos gates: um turno recusado não arrasta as outras
   // falas. As demais pendentes desta conversa entram neste turno e cada uma sai 'absorvido'.
   // NOD-23: o comando da conversa com turno próprio (/configurar…) não absorve nem é absorvido: junto de outras falas
   // ("1. oi 2. /configurar") o plano não o reconhece. Ele e o que veio depois esperam o próximo turno.
-  const { turno: comFila, absorvidos } = await deps.repos.turnos.absorverPendentes(turno, entradaDaFila, await absorviveisDaFila(deps, turno));
+  const { turno: absorveu, absorvidos } = await deps.repos.turnos.absorverPendentes(turno, entradaDaFila, await absorviveisDaFila(deps, turno));
+  let comFila: Turno = absorveu;
   const autoria = autoriaPessoa(deps.escopo, executor);
-  const events = absorvidos.map((a) => evento(deps.escopo, { kind: "turno_interrompido", autoria, agora, conversaId: a.conversaId, turnoId: a.id, dados: { motivo: "absorvido", absorvido_por: comFila.id } }));
+  const events = [...eventosDaTroca, ...absorvidos.map((a) => evento(deps.escopo, { kind: "turno_interrompido", autoria, agora, conversaId: a.conversaId, turnoId: a.id, dados: { motivo: "absorvido", absorvido_por: comFila.id } }))];
 
   // NOD-268: o Automático com todas as IAs desta máquina no limite não roda a primeira delas (gastaria o turno e voltaria
   // como mais um reenvio): a fala (já com a fila junta) espera a renovação mais próxima, com uma linha.
@@ -230,6 +238,16 @@ export const despacharTurno: CasoDeUso<EntradaDespacharTurno, SaidaDespacharTurn
           return { data: semConta.data, events: [...events, ...semConta.events] };
         }
         const segura = await segurarTaskNaIaDaSessao(deps, { turno: comFila, machineId: input.machineId, executor, harnessesProntos: input.harnessesProntos, harnessesDaPessoa: input.harnessesDaPessoa, prontosPorMaquina: input.prontosPorMaquina, contas: contasFinais, agora });
+        if (segura && "seguiu" in segura) {
+          // A leitura final achou a conta/IA da sessão parada só agora: o turno fixo segue e o plano é refeito nele.
+          comFila = segura.seguiu.turno;
+          events.push(...segura.seguiu.events);
+          deps.services.tokenTurno.revogar(comFila.id);
+          plano = await deps.tx((trx) => deps.services.planos.emitir(trx, comFila.id, input.machineId));
+          // Não gasta a tentativa: fixo, o turno não passa de novo por aqui, e o plano novo ainda é revalidado.
+          tentativa -= 1;
+          continue;
+        }
         if (segura) {
           deps.services.tokenTurno.revogar(comFila.id);
           return { data: segura.data, events: [...events, ...segura.events] };
@@ -347,7 +365,8 @@ async function semContaNaMaquina(
   if (deFundo) {
     // ADR-099 §7: nenhuma frente falha por limite — a task espera a conta voltar (1 h sem horário do fornecedor).
     const volta = sem.voltaEm !== null && sem.voltaEm > agora ? sem.voltaEm : agora + PRAZO_SEM_HORARIO_MS;
-    const espera = await esperarContaNaFrente(deps, { turno, executor: p.executor, ia: sem.de.ia, renovaEm: volta, autoria, agora });
+    // XUM-42: nenhuma conta serve nas IAs prontas daqui — a linha da task diz que não há saída e aponta o seletor.
+    const espera = await esperarContaNaFrente(deps, { turno, executor: p.executor, ia: sem.de.ia, renovaEm: volta, autoria, agora, semSaida: sem.decisao.tipo === "todas_no_limite" });
     if (espera) {
       log("info", "turno_sem_conta_espera", { turno_id: turno.id, acordar_em: volta });
       return { data: { plano: null, turno: assentado ?? turno, motivo: "executor_indisponivel" }, events: [...espera, ...(await sincronizarDoTurno(deps, turno))] };
@@ -388,7 +407,7 @@ async function semContaNaMaquina(
 async function segurarTaskNaIaDaSessao(
   deps: Deps,
   p: { turno: Turno; machineId: string; executor: Executor; harnessesProntos?: readonly string[]; harnessesDaPessoa?: Partial<Record<IdHarness, Inventario>>; prontosPorMaquina?: Readonly<Record<string, readonly IdHarness[]>>; contas: LeituraDasContas | null; agora: number },
-): Promise<{ data: SaidaDespacharTurno; events: RuntimeEvent[] } | null> {
+): Promise<{ data: SaidaDespacharTurno; events: RuntimeEvent[] } | { seguiu: { turno: Turno; events: RuntimeEvent[] } } | null> {
   const { turno, agora } = p;
   if (!turno.trabalhoId || turno.pararSolicitadoEm !== null || harnessFixado(turno.harness, turno.modelo) !== null) return null;
   const trabalho = await deps.repos.trabalhos.buscar(turno.trabalhoId);
@@ -404,29 +423,58 @@ async function segurarTaskNaIaDaSessao(
   if (!geral.parou && !pelaConta?.parou) return null;
   const voltaEm = (pelaConta?.parou ? pelaConta.voltaEm : geral.voltaEm) ?? null;
   const volta = voltaEm !== null && voltaEm > agora ? voltaEm : null;
-  const assentado = await deps.repos.turnos.assentar(turno.id, { estado: "interrompido", motivoInterrupcao: "executor_indisponivel", motivoFalha: "limite_do_plano" });
-  const autoria = autoriaAgente({ agenteId: turno.agenteId, contaDeExecucao: turno.ownerId, executor: p.executor, localityReason: "motor_ausente" });
-  // A espera da task tenta de novo em 1 h quando ninguém disse a hora; o aviso grava a volta vazia (I6).
-  const espera = await esperarContaNaFrente(deps, { turno, executor: p.executor, ia, renovaEm: volta ?? agora + PRAZO_SEM_HORARIO_MS, autoria, agora });
-  if (!espera) throw new ErroDeDominio("estado_invalido", { cause: "task com sessão na IA no limite sem retomada" });
   const daMaquina = alvo ? contasDaMaquinaDe(l, alvo, agora) : null;
-  let aviso: RuntimeEvent[] = [];
+  const autoria = autoriaAgente({ agenteId: turno.agenteId, contaDeExecucao: turno.ownerId, executor: p.executor, localityReason: "motor_ausente" });
+  const contaParada = pelaConta?.parou && contaDaSessao ? l.contas.find((c) => c.id === contaDaSessao) ?? null : null;
+  // XUM-42 (03/12, pedido do Marlon; emenda da ADR-108 R4/E1): no Automático a task faz o que o chat principal faz — segue
+  // na hora na saída livre, em vez de esperar dias pela conta da sessão. Mesma IA com outra conta utilizável (a conta da
+  // sessão parou, a IA não): fica nesta IA e o plano escolhe a conta livre da fila. A IA inteira parou: vai para a outra
+  // IA pronta NESTA máquina (quem pegou o turno é quem vai rodá-lo). A sessão anterior não serve na conta/IA nova: o plano
+  // monta a passagem de bastão (trabalho com sessão, entrada sem). O turno é o próprio — o recado da pessoa ("tente
+  // novamente") roda agora, não vira mais uma espera.
   let para: IdHarness | null = null;
-  if (pelaConta?.parou && contaDaSessao) {
-    const conta = l.contas.find((c) => c.id === contaDaSessao);
-    para = ia;
-    aviso = await avisarTrocaDeIa(deps, { agenteId: turno.agenteId, conversaId: turno.conversaId, turnoId: null, iaDe: ia, iaPara: ia, contaDe: { id: contaDaSessao, apelido: conta?.apelido ?? "" }, voltaEm: volta, fixo: false, machineId: alvo, autoria, agora });
-  } else {
+  let outra: { ia: IdHarness | null; noutraMaquina: IdHarness | null } = { ia: null, noutraMaquina: null };
+  if (contaParada) para = ia;
+  else {
     const prontosDoAlvo = !alvo || alvo === p.machineId ? (p.harnessesProntos ?? []) : (p.prontosPorMaquina?.[alvo] ?? []);
     const prontosDaPessoa = (Object.entries(p.harnessesDaPessoa ?? {}) as [IdHarness, Inventario | undefined][]).filter(([, i]) => i?.estado === "pronto").map(([h]) => h);
-    const outra = await outraIaParaAsTasks(deps, { agenteId: turno.agenteId, iaDe: ia, prontosDoAlvo, prontosDaPessoa: prontosDaPessoa.length ? prontosDaPessoa : prontosDoAlvo, daMaquina, agora });
+    outra = await outraIaParaAsTasks(deps, { agenteId: turno.agenteId, iaDe: ia, prontosDoAlvo, prontosDaPessoa: prontosDaPessoa.length ? prontosDaPessoa : prontosDoAlvo, daMaquina, agora });
     para = outra.ia;
-    const parada = contaQueParou(l, { ia, machineId: alvo, agora, voltaEm: volta, tipo: tipoParaCota(turno, trabalho) });
-    if (outra.ia || outra.noutraMaquina) aviso = await avisarTrocaDeIa(deps, { agenteId: turno.agenteId, conversaId: turno.conversaId, turnoId: null, iaDe: ia, iaPara: outra.ia, voltaEm: volta, fixo: false, machineId: alvo, contaQueParou: parada, foraDaMaquina: outra.ia ? null : { ia: outra.noutraMaquina!, maquina: daMaquina?.nomeDaMaquina ?? null }, autoria, agora });
   }
-  log("info", "task_espera_ia_da_sessao", { turno_id: turno.id, trabalho_id: turno.trabalhoId, ia, acordar_em: volta, para, machine_id: alvo, pela_conta: pelaConta?.parou === true });
+  if (para && (p.harnessesProntos ?? []).includes(para)) {
+    const fixado = await deps.repos.turnos.fixarIaDoDespacho(turno.id, para);
+    if (fixado) {
+      const texto = contaParada
+        ? redigir("conta-no-limite-segue-outra-conta", agora, { de: contaParada.apelido, ia: nomeDaIaDoTurno(ia) })
+        : redigir("cota-no-limite-segue", agora, { ia: nomeDaIaDoTurno(ia), para: nomeDaIaDoTurno(para) });
+      // A volta que o assentamento já fez seguir para ESTE destino ("seguindo no ChatGPT · Conta 2", "segue no Codex") já
+      // tem a linha dela: uma linha por troca. Se a guarda mandou para outro lugar (a conta seguinte esgotou no meio), a
+      // linha nova sai, para não ficar só a que aponta o destino errado.
+      const volta = turno.entradaTexto.startsWith(ENTRADA_DA_VOLTA_DA_COTA);
+      const jaAnunciada = volta && (contaParada ? para === ia && !turno.entradaTexto.includes(" para o ") : turno.entradaTexto.includes(`para o ${nomeDaIaDoTurno(para)}.`));
+      const linha = jaAnunciada ? null : await deps.repos.mensagens.criar({ conversaId: turno.conversaId, turnoId: turno.id, autoria, kind: "sistema", assunto: "cota.espera", texto, confianca: "confiavel" });
+      log("info", "task_seguiu_fora_da_sessao", { turno_id: turno.id, trabalho_id: turno.trabalhoId, ia, para, machine_id: alvo, pela_conta: contaParada !== null });
+      return { seguiu: { turno: fixado, events: linha ? [evento(deps.escopo, { kind: "mensagem_criada", autoria, agora, conversaId: turno.conversaId, turnoId: turno.id, dados: { mensagem_id: linha.id, kind: "sistema" } })] : [] } };
+    }
+  }
+  const assentado = await deps.repos.turnos.assentar(turno.id, { estado: "interrompido", motivoInterrupcao: "executor_indisponivel", motivoFalha: "limite_do_plano" });
+  // A espera da task tenta de novo em 1 h quando ninguém disse a hora; o aviso grava a volta vazia (I6). XUM-42: sem saída
+  // nesta máquina, a linha diz que não há outra conta nem outra IA e aponta o seletor da tarefa.
+  const espera = await esperarContaNaFrente(deps, { turno, executor: p.executor, ia, renovaEm: volta ?? agora + PRAZO_SEM_HORARIO_MS, autoria, agora, semSaida: para === null });
+  if (!espera) throw new ErroDeDominio("estado_invalido", { cause: "task com sessão na IA no limite sem retomada" });
+  let aviso: RuntimeEvent[] = [];
+  if (contaParada) {
+    aviso = await avisarTrocaDeIa(deps, { agenteId: turno.agenteId, conversaId: turno.conversaId, turnoId: null, iaDe: ia, iaPara: ia, contaDe: { id: contaParada.id, apelido: contaParada.apelido }, voltaEm: volta, fixo: false, machineId: alvo, autoria, agora });
+  } else if (outra.ia || outra.noutraMaquina) {
+    const parada = contaQueParou(l, { ia, machineId: alvo, agora, voltaEm: volta, tipo: tipoParaCota(turno, trabalho) });
+    aviso = await avisarTrocaDeIa(deps, { agenteId: turno.agenteId, conversaId: turno.conversaId, turnoId: null, iaDe: ia, iaPara: outra.ia, voltaEm: volta, fixo: false, machineId: alvo, contaQueParou: parada, foraDaMaquina: outra.ia ? null : { ia: outra.noutraMaquina!, maquina: daMaquina?.nomeDaMaquina ?? null }, autoria, agora });
+  }
+  log("info", "task_espera_ia_da_sessao", { turno_id: turno.id, trabalho_id: turno.trabalhoId, ia, acordar_em: volta, para, machine_id: alvo, pela_conta: contaParada !== null });
   return { data: { plano: null, turno: assentado ?? turno, motivo: "executor_indisponivel" }, events: [...espera, ...aviso, ...(await sincronizarDoTurno(deps, turno))] };
 }
+
+/** O nome da IA nas linhas da cota da task ("Codex", "Claude Code"), o mesmo do assentamento (nomeDaIa). */
+const nomeDaIaDoTurno = (ia: IdHarness): string => HARNESSES.find((h) => h.id === ia)?.nome ?? ia;
 
 /** A negação leva a máquina que recusou (`maquina`): a web diz o estado de cada conta NELA, não a cota em geral. */
 async function recusarPorExecutor(

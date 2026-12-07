@@ -402,6 +402,12 @@ export async function montarQuadro(deps: Pick<Deps, "repos" | "agora" | "escopo"
   const linhas = new Map<string, LinhaDeSistema[]>();
   for (const { tarefaId, ...l } of linhasDoQuadro) linhas.set(tarefaId, [...(linhas.get(tarefaId) ?? []), l]);
   const catalogo = labels.map((l) => ({ id: l.id, nome: l.nome, cor: l.cor }));
+  const movimentosPorTarefa = new Map<string, TarefaDto["movimentos"]>();
+  for (const m of movs) {
+    let lista = movimentosPorTarefa.get(m.tarefaId);
+    if (!lista) movimentosPorTarefa.set(m.tarefaId, lista = []);
+    lista.push({ ...m, autorNome: m.autor.tipo === "agente" ? nomes.get(m.autor.agenteId) ?? null : null, agenteAntesNome: m.agenteAntes ? nomes.get(m.agenteAntes) ?? null : null, agenteDepoisNome: m.agenteDepois ? nomes.get(m.agenteDepois) ?? null : null });
+  }
   const dtos: TarefaDto[] = tarefas.map((t) => ({
     ...t,
     // ADR-162: a tarefa que espera a pessoa aparece na coluna de onde veio (o status `voce` não é coluna), com a marca.
@@ -427,7 +433,7 @@ export async function montarQuadro(deps: Pick<Deps, "repos" | "agora" | "escopo"
     prs: prs.get(t.id) ?? [],
     linhas: linhas.get(t.id) ?? [],
     labels: labelsDaTarefa(t.labelIds, catalogo),
-    movimentos: movs.filter((m) => m.tarefaId === t.id).map((m) => ({ ...m, autorNome: m.autor.tipo === "agente" ? nomes.get(m.autor.agenteId) ?? null : null, agenteAntesNome: m.agenteAntes ? nomes.get(m.agenteAntes) ?? null : null, agenteDepoisNome: m.agenteDepois ? nomes.get(m.agenteDepois) ?? null : null })),
+    movimentos: movimentosPorTarefa.get(t.id) ?? [],
   }));
   // NOD-415 (ADR-141): o que terminou antes de a meta ser posta não entra no "N de M".
   // Revisão 4 do PR #630 (decisão 3 da Ada): nem o que veio do Linear.
@@ -1324,7 +1330,19 @@ async function aplicarNoQuadro(deps: Deps, p: PedidoLote, qSemPrefixo: Quadro, a
   // ainda sem a resposta dele na conversa) é alvo da fala, como o citado por ele. Só com o contexto (nada de fora além do
   // próprio quadro): depois de ler uma página, criar e mover pela "fala" seria a página pedindo.
   const criadasNoTurno = contexto && autorAgenteId ? new Set(await repo.criadasPeloBotDesde(q.id, autorAgenteId, ultimaFala)) : null;
-  const falas = comFala ? { doTurno: p.falas ?? [], perguntaEm: await perguntasDoQuadro(deps, q.id, tarefasAntes), usadas: await falasUsadas(deps, tarefasAntes, p.falas ?? []), contexto, ...(criadasNoTurno?.size ? { criadasNoTurno } : {}) } : null;
+  const falas = comFala ? {
+    doTurno: p.falas ?? [],
+    perguntaEm: await perguntasDoQuadro(deps, q.id, tarefasAntes),
+    usadas: await falasUsadas(deps, tarefasAntes, p.falas ?? []),
+    contexto,
+    ...(criadasNoTurno?.size ? { criadasNoTurno } : {}),
+    quadroColetivo: {
+      nome: q.nome ?? "Tarefas",
+      atualizadoEm: q.atualizadoEm,
+      nomeUnico: (await repo.listar()).filter((x) => chaveDeBusca(x.nome ?? "Tarefas") === chaveDeBusca(q.nome ?? "Tarefas")).length === 1,
+      padrao: autorAgenteId !== null && (await repo.doAgente(autorAgenteId))?.id === q.id,
+    },
+  } : null;
   const comentarios = await comentariosDaJuncao(deps, p.ops, q, tarefasAntes);
   // 0161: os nomes de label viram ids do catálogo (o nome novo vira label, gravada só se o lote passar).
   const labels = await prepararLabels(deps, p, q.id);

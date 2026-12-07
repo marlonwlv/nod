@@ -9,13 +9,13 @@ import { INSTRUCAO_DA_PASSAGEM, TITULO_DA_PASSAGEM } from "../../../src/domain/p
 import { assentarTurno } from "../../../src/use-cases/assentar-turno.ts";
 import { criarAgente } from "../../../src/use-cases/criar-agente.ts";
 import { emitirPlanoTurno } from "../../../src/use-cases/emitir-plano-turno.ts";
-import { decidirTrocaDeIa } from "../../../src/use-cases/trocas-de-ia.ts";
 import { depsEmMemoria, executar, MARLON } from "../../helpers/deps-l6.ts";
 
 /**
  * NOD-310 (emenda da ADR-108 §5): a task levada para a outra IA começa com a passagem de bastão. O cenário: o Eng 1 na
  * vm-bots com o Claude e o ChatGPT; a task tem sessão, conversa, um PR aberto por aprovação e uma negação; a IA dela
- * chega ao limite e a pessoa escolhe "levar". O primeiro turno na IA nova traz o que já foi feito, sem chamar IA nenhuma.
+ * chega ao limite e a task segue na outra IA na hora (XUM-42; antes, quando a pessoa escolhia "levar"). O primeiro turno
+ * na IA nova traz o que já foi feito, sem chamar IA nenhuma.
  */
 const T0 = Date.now();
 const MIN = 60_000;
@@ -70,11 +70,13 @@ describe("NOD-310: a task levada para a outra IA começa com a passagem de bast�
   for (const [de, para] of [["claude-cli", "codex-cli"], ["codex-cli", "claude-cli"]] as const) {
     it(`${de} → ${para}: aviso, pedido original, o PR como efeito, a negação e passagem.git`, async () => {
       const c = await cenario(de);
+      // XUM-42: no Automático a volta segue na outra IA na hora — sem aviso nem "levar".
       await c.bateNoLimite();
-      await executar(c.deps, decidirTrocaDeIa, { agenteId: c.bot.id, decisao: "levar" });
       const volta = c.voltaDe()!;
-      expect(volta).toMatchObject({ harness: para });
+      expect(volta).toMatchObject({ harness: "auto", acordarEm: T0 });
+      expect(c.banco.trocasDeIa).toEqual([]);
       const { data: plano } = await c.emitir(volta.id);
+      expect(plano!.harness).toBe(para);
       const texto = plano!.entrada.texto;
       expect(plano!.entrada.sessaoCli).toBeNull();
       expect(plano!.entrada.passagem).toEqual({ git: true });
@@ -98,7 +100,6 @@ describe("NOD-310: a task levada para a outra IA começa com a passagem de bast�
     await c.deps.repos.trilha.registrar({ ...linha, kind: "negacao", motivo: "retirado_pela_pessoa", regra: "regra:clique" });
     await c.deps.repos.trilha.registrar({ ...linha, ferramenta: "pedir_a_bot", kind: "tool_call", motivo: "item_de_aprovacao", regra: "regra:modo_automatico" });
     await c.bateNoLimite();
-    await executar(c.deps, decidirTrocaDeIa, { agenteId: c.bot.id, decisao: "levar" });
     const texto = (await c.emitir(c.voltaDe()!.id)).data!.entrada.texto;
     expect(texto).toMatch(/Negado: Bash \(fora_da_pasta\)\./);
     expect(texto).not.toContain("Negado: github__criar_pr");
@@ -120,7 +121,6 @@ describe("NOD-310: a task levada para a outra IA começa com a passagem de bast�
       Object.assign(c.banco.mensagens.find((x) => x.id === m!.id)!, { criadoEm: T0 + (i + 1) * MIN });
     }
     await c.bateNoLimite();
-    await executar(c.deps, decidirTrocaDeIa, { agenteId: c.bot.id, decisao: "levar" });
     const { data: plano } = await c.emitir(c.voltaDe()!.id);
     const texto = plano!.entrada.texto;
     expect(texto).toMatch(/- passo 59\n/);
@@ -133,7 +133,6 @@ describe("NOD-310: a task levada para a outra IA começa com a passagem de bast�
   it("achado 3 do QA (#432): a volta levada que já traz o pedido original não o repete na passagem", async () => {
     const c = await cenario("claude-cli");
     await c.bateNoLimite();
-    await executar(c.deps, decidirTrocaDeIa, { agenteId: c.bot.id, decisao: "levar" });
     const volta = c.banco.turnos.find((x) => x.id === c.voltaDe()!.id)!;
     volta.entradaTexto = `${volta.entradaTexto}${MARCA_DO_PEDIDO_ORIGINAL}implementa a passagem de bastão`;
     const { data: plano } = await c.emitir(volta.id);

@@ -1052,7 +1052,17 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   }
 
   /** Liga o Chrome (ou o reabre da pausa com as abas guardadas). */
+  const ligacoesEmCurso = new WeakMap<Estado, Promise<void>>();
   async function ligar(est: Estado): Promise<void> {
+    const emCurso = ligacoesEmCurso.get(est);
+    if (emCurso) return emCurso;
+    const ligacao = ligarAgora(est);
+    ligacoesEmCurso.set(est, ligacao);
+    try { await ligacao; }
+    finally { ligacoesEmCurso.delete(est); }
+  }
+
+  async function ligarAgora(est: Estado): Promise<void> {
     const motor = motorDe(est);
     if (!motor) throw new ErroDeDominio("estado_invalido", { cause: "indisponivel" });
     if (est.vivo && est.vista.estado !== "erro") return;

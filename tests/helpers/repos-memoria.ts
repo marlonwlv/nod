@@ -1896,6 +1896,12 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
         }
         return ids;
       },
+      async fixarIaDoDespacho(id, harness) {
+        const t = doTenant(b.turnos).find((x) => x.ownerId === escopo.pessoaId && x.id === id && x.estado === "despachando");
+        if (!t) return null;
+        Object.assign(t, { harness, modelo: "auto" });
+        return { ...t };
+      },
       async trazerTasksDeVolta(p) {
         const ids: string[] = [];
         for (const t of doTenant(b.turnos).filter((x) => x.ownerId === escopo.pessoaId && x.agenteId === p.agenteId && x.estado === "pendente" && x.trabalhoId && x.harness === p.de)) {
@@ -4316,6 +4322,8 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       apagarRemovidosAntigos: soNoPostgres,
       ordem: async () => null,
       gravarOrdem: soNoPostgres,
+      telaDoApp: async () => null,
+      gravarPermissoes: soNoPostgres,
     },
     // ADA-241 (0156): padrão por app e lotes são do Postgres (tests/integration/acessos-lote.test.ts); aqui, sem padrão.
     acessos: {

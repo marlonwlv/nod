@@ -18,7 +18,7 @@ export const VISTAS_DO_QUADRO = ["quadro", "lista"] as const satisfies readonly 
 export const AGRUPAMENTOS_DO_QUADRO = ["status", "responsavel"] as const satisfies readonly AgrupamentoDoQuadro[];
 export const ORDENS_DO_QUADRO = ["manual", "criacao", "atualizacao", "prioridade", "titulo", "prazo"] as const satisfies readonly OrdemDoQuadro[];
 export const PROPRIEDADES_DO_CARD = ["prioridade", "descricao", "responsavel", "datas", "linear", "pr", "comentarios", "labels", "prazo"] as const satisfies readonly PropriedadeDoCard[];
-export const PROPRIEDADES_PADRAO: readonly PropriedadeDoCard[] = ["prioridade", "responsavel", "datas", "linear", "pr", "labels", "prazo"];
+export const PROPRIEDADES_PADRAO: readonly PropriedadeDoCard[] = ["prioridade", "responsavel", "datas", "linear", "pr", "comentarios", "labels", "prazo"];
 export const LIMITES_OPCOES = { ocultas: 30, idColuna: 60, filtros: 50, valorDoFiltro: 200 } as const;
 const _completas: [Exato<(typeof PRIORIDADES)[number], Prioridade>, Exato<(typeof VISTAS_DO_QUADRO)[number], VistaDoQuadro>, Exato<(typeof AGRUPAMENTOS_DO_QUADRO)[number], AgrupamentoDoQuadro>,
   Exato<(typeof ORDENS_DO_QUADRO)[number], OrdemDoQuadro>, Exato<(typeof PROPRIEDADES_DO_CARD)[number], PropriedadeDoCard>] = [true, true, true, true, true];

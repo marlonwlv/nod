@@ -10,6 +10,7 @@
  *   onde ela está (sem salto).
  * - O modo é por conversa e só em memória: trocar de conversa (ou sair dela) volta para Conversa, sem animação.
  */
+import type { AppDto } from "../../src/contracts/apps.ts";
 import { iniciais } from "./render.ts";
 import { previaDoComentario, textoDaPrevia } from "./previa-comentario.ts";
 import { direcaoDaTroca, ehModo, turnoDoQuadro, ADIAR_ATE_MS, ARRASTO_ATE_MS, ECO_DA_PESSOA_MS, GESTO_MS, RESERVA_MS, movimentoDaTroca, releComecando, TURNO_MUDA_A_EXECUCAO, VIGIA_DO_QUADRO_MS, deveVigiarQuadro, type ModoDaConversa } from "./quadro.ts";
@@ -46,7 +47,7 @@ import type { DestinoDoMover } from "../react/quadro/card-da-grade.tsx";
 import { marcarEstadoDaPagina } from "./estado-da-pagina.ts";
 import { contarNaVista, ehFiltro, termoDaBusca } from "./vista-do-quadro.ts";
 import type { QuadrosDoBotDto } from "../../src/contracts/quadros-do-bot.ts";
-import { mostraSeletor, quadroQueAbre, seletorDeQuadro, type CriandoNoSeletor } from "../telas/seletor-de-quadro.ts";
+import { gruposDoSeletor, mostraSeletor, quadroQueAbre, seletorDeQuadro, type CriandoNoSeletor } from "../telas/seletor-de-quadro.ts";
 import { decidirSoltura, fraseDaTrava, RECUSA_MS, relogioDaRecusa, type RelogioDaRecusa } from "./freios.ts";
 import { sugestoesDoQuadro, contadorDaPilula } from "./sugestoes-do-quadro.ts";
 import { ajustarAltura, type ContextoDaBarra } from "./composer.ts";
@@ -285,6 +286,8 @@ export interface AcoesDasPaginas {
   lendo?(agenteId: string): boolean;
   /** ADA-13 (ADR-150): a página Canvas mora num host estável (o módulo dela cuida do DOM de dentro e dos frames). */
   canvas?: { montar(host: HTMLElement, agenteId: string, nome: string): void };
+  /** ADA-351: a página de um app instalado (pacote) mora num host estável (o iframe não é regravado a cada frame). */
+  appInstalado?: { montar(host: HTMLElement, agenteId: string, app: AppDto): void };
 }
 
 export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; menuDaPilula?: PilulaDePaginas["menuDaPilula"]; reduzido?: () => boolean; aoTrocar?: (m: ModoDaConversa) => void; aoMudarOrdem?: () => void; aoTarefasPedirem?: (pedem: boolean) => void; dados?: DadosDoQuadro; paginas?: AcoesDasPaginas;
@@ -739,7 +742,9 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     const seletor = seletorDeQuadro(sel, { aberto: selAberto, busca: selBusca, criando: selCriando, erro: selErro });
     // Quadro mínimo: no computador o seletor mora no cabeçalho (o item "Trocar de quadro…" do menu o abre).
     const noCab = !noCelular();
-    return confiar((noCab ? "" : seletor) + quadroDaMeta({ q, ...(noCab && mostraSeletor(sel) ? { seletor, trocar: true } : {}), projeto: sel?.projetos.find((p) => p.id === q?.projetoId)?.nome ?? null, nome, agente: dd.agente, voceNome: dd.voce?.() ?? null, filtro: filtroRapido(), alternadas, acesas, edicao, agora: Date.now(), editandoMeta, ...(comPessoas ? { pessoas: { painel, mural, hora: dd.hora, erro: erroPessoas } } : {}), ...(agentes ? { agentes } : {}), ...(importando ? { importando } : {}), ...(recusa ? { avisos: new Map([[recusa.tarefa, recusa.aviso]]) } : {}), busca, exibir: { ...exibirDoQuadro(), aberto: exibirAberto }, maisAberto, nova, podeCriar: !!dd.api()?.criarTarefa, ui: barraUi.ui(), ...(noCelular() ? { celular: { visao: visaoDoQuadro(), folha: cel.folha() } } : gradeRx ? { grade: gradeRx.desenhar } : {}) }));
+    // Paper C: os quadros do bot (agrupados como no seletor) viram a lista do menu do nome.
+    const menu = noCab && sel ? { quadros: gruposDoSeletor(sel).flatMap((g) => g.quadros.map((x) => ({ id: x.id, nome: x.nome, projeto: g.projeto?.nome ?? null }))), podeNovo: sel.podeCriarOutro } : null;
+    return confiar((noCab ? "" : seletor) + quadroDaMeta({ q, ...(noCab && mostraSeletor(sel) ? { seletor, trocar: true } : {}), ...(menu ? { menu } : {}), projeto: sel?.projetos.find((p) => p.id === q?.projetoId)?.nome ?? null, nome, agente: dd.agente, voceNome: dd.voce?.() ?? null, filtro: filtroRapido(), alternadas, acesas, edicao, agora: Date.now(), editandoMeta, ...(comPessoas ? { pessoas: { painel, mural, hora: dd.hora, erro: erroPessoas } } : {}), ...(agentes ? { agentes } : {}), ...(importando ? { importando } : {}), ...(recusa ? { avisos: new Map([[recusa.tarefa, recusa.aviso]]) } : {}), busca, exibir: { ...exibirDoQuadro(), aberto: exibirAberto }, maisAberto, nova, podeCriar: !!dd.api()?.criarTarefa, ui: barraUi.ui(), ...(noCelular() ? { celular: { visao: visaoDoQuadro(), folha: cel.folha() } } : gradeRx ? { grade: gradeRx.desenhar } : {}) }));
   }
 
   /** ADA-18: o quadro do celular (o teste injeta; o app lê a consulta canônica a cada desenho). */
@@ -830,7 +835,21 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       o.paginas.canvas.montar(host, agenteId, nome);
       return;
     }
-    if (v.querySelector(":scope > .cv-host")) v.innerHTML = "";
+    const appPacote = paginas[pagina]?.app;
+    if (appPacote?.pacote && o.paginas?.appInstalado && agenteId) {
+      let host = v.querySelector<HTMLElement>(":scope > .ai-host");
+      if (!host || host.dataset["agente"] !== agenteId) {
+        v.innerHTML = "";
+        host = doc.createElement("div");
+        host.className = "ai-host";
+        host.dataset["agente"] = agenteId;
+        v.append(host);
+        vistaDesenhada = null;
+      }
+      o.paginas.appInstalado.montar(host, agenteId, appPacote);
+      return;
+    }
+    if (v.querySelector(":scope > .cv-host, :scope > .ai-host")) v.innerHTML = "";
     if (!dd) { v.innerHTML = conteudoHtml(); vistaDesenhada = null; return; }
     let conteudo = v.querySelector<HTMLElement>(":scope > .qd-conteudo");
     if (!conteudo) {
@@ -953,7 +972,8 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     if (form && form.getAttribute("aria-label") !== rot) form.setAttribute("aria-label", rot);
     const txt = v.querySelector<HTMLTextAreaElement>("#qc-txt");
     const t = tarefaNoQuadro(q, aberta);
-    if (txt) txt.placeholder = t ? `Recado sobre ${t.linearId ?? t.titulo}` : "Novo card ou mensagem";
+    // Paper K6-a: no quadro, o campo fala com o bot dono ("Mensagem para Ada"), como na conversa.
+    if (txt) txt.placeholder = t ? `Recado sobre ${t.linearId ?? t.titulo}` : `Mensagem para ${nome}`;
     // Revisão 6 do #646: o pedido que falhou com a pessoa noutra conversa volta ao campo quando ela retorna.
     const perdido = chave !== null ? perdidosDaPilula.get(chave) : undefined;
     if (txt && perdido !== undefined && chave !== null) { perdidosDaPilula.delete(chave); if (!txt.value.trim()) { txt.value = perdido; atualizarBotaoDaPilula(); } }
@@ -1138,7 +1158,8 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     // ADA-4 (revisão 3 do #646): o frame do turno não pode mexer no DOM fora da faixa; só grava o que mudou.
     if (conta) { const c = contadorDaPilula(n, txt.maxLength > 0 ? txt.maxLength : 4000); if (conta.hidden !== !c) conta.hidden = !c; if (conta.textContent !== (c ?? "")) conta.textContent = c ?? ""; }
     if (!ideias) return;
-    const s = !txt.value.trim() && faixa.tipo === "nada" && !histAberto ? sugestoesDoQuadro(q, aberta) : [];
+    // Paper K6-a (04/12): no quadro do computador o campo fica sozinho, como no Paper; as sugestões seguem no celular.
+    const s = !txt.value.trim() && faixa.tipo === "nada" && !histAberto && noCelular() ? sugestoesDoQuadro(q, aberta) : [];
     const html = ideiasDaPilula(s);
     if (ideias.innerHTML !== html) ideias.innerHTML = html;
     if (ideias.hidden !== !s.length) ideias.hidden = !s.length;
@@ -2148,7 +2169,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
    * NOD-415 (ADR-141): criar o quadro e mudar a meta ou o prazo pela tela. A resposta sobe na faixa com o Desfazer do lote
    * (o mesmo lote do gerir_quadro). Trocar de bot no meio: a resposta de um não entra na tela do outro.
    */
-  async function mexerNoQuadro(tipo: "criar" | "editar", campos: { meta?: string | null; prazo?: string | null }): Promise<void> {
+  async function mexerNoQuadro(tipo: "criar" | "editar", campos: { meta?: string | null; prazo?: string | null; nome?: string }, depois?: () => void): Promise<void> {
     const a = dd?.api();
     if (!a || !agenteId) return;
     const c = chave;
@@ -2160,9 +2181,11 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       if (!ok) throw new Error("recusado");
       editandoMeta = false;
       aplicarQuadro(r.quadro);
-      const texto = tipo === "criar" ? "Quadro criado." : campos.meta !== undefined ? (campos.meta ? "Meta trocada." : "Meta tirada: fluxo contínuo.") : campos.prazo ? "Prazo trocado." : "Prazo tirado.";
+      const varios = Object.keys(campos).length > 1;
+      const texto = tipo === "criar" ? "Quadro criado." : varios || campos.nome !== undefined ? "Quadro atualizado." : campos.meta !== undefined ? (campos.meta ? "Meta trocada." : "Meta tirada: fluxo contínuo.") : campos.prazo ? "Prazo trocado." : "Prazo tirado.";
       mudarFaixa({ tipo: "resposta", texto, loteId: r.lote?.id ?? null, mensagemId: "" });
-      if (tipo === "editar" && campos.meta !== undefined) focarSemRolar(itemDaMeta());
+      if (depois) depois();
+      else if (tipo === "editar" && campos.meta !== undefined) focarSemRolar(itemDaMeta());
     } catch {
       if (c !== chave) return;
       mudarFaixa({ tipo: "erro", texto: tipo === "criar" ? "Não consegui criar o quadro." : "Não consegui mudar o quadro." });
@@ -2743,11 +2766,12 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       b.tabIndex = s ? 0 : -1;
     }
     for (const p of doc.querySelectorAll<HTMLElement>("#cabecalho .pg-pt")) p.classList.toggle("pg-pt-atual", Number(p.dataset["pagina"]) === pagina);
-    // Paper 17b (rodada 3 da casca): numa página de app, a pílula diz qual — "Ada · PM · Vagas" (o nome em cinza).
+    // Paper 17b (rodada 3 da casca): numa página de app, a pílula diz qual — "Ada · PM · Vagas" (o nome em cinza). Paper
+    // K6-a: no quadro também ("Ada · PM · Tarefas"); só a casa do bot (a Conversa) fica sem o nome.
     const txt = pil?.querySelector<HTMLElement>(".pilula-bot .pilula-txt");
     if (txt) {
       const aba = doc.querySelector<HTMLElement>(`#cabecalho .pg-ic[data-pagina="${pagina}"]`);
-      const nome = pagina > 0 && aba?.dataset["pgId"]?.startsWith("app:") ? (aba.querySelector(".pg-tip")?.firstChild?.textContent ?? "").trim() : "";
+      const nome = pagina > 0 && aba ? (aba.querySelector(".pg-tip")?.firstChild?.textContent ?? "").trim() : "";
       let el = txt.querySelector<HTMLElement>(".pilula-pagina");
       if (!nome) el?.remove();
       else {
@@ -3023,7 +3047,13 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
   // O clique que o navegador manda ao soltar não abre a tarefa; o menu do sistema (Android) não aparece sobre a linha.
   // O clique de soltar cai onde o dedo estava: já sobre o fundo da folha que abriu (não na linha). Engole qualquer alvo.
   doc.addEventListener("click", (ev) => { if (toque.engolirClique()) { ev.preventDefault(); ev.stopImmediatePropagation(); } }, { capture: true });
-  doc.addEventListener("contextmenu", (ev) => { if (noCelular() && linhaDoToque(ev.target)) ev.preventDefault(); });
+  doc.addEventListener("contextmenu", (ev) => {
+    if (noCelular() && linhaDoToque(ev.target)) { ev.preventDefault(); return; }
+    // Paper ADA-223 (J1-4, D6) na K6-a de 04/12: no computador o card não mostra o "Mover para…" no hover (ele cobria o
+    // chip da espera); o botão direito no card abre o mesmo menu, preso ao card. Em campo (Responder, busca) o menu do
+    // sistema segue valendo.
+    if (!noCelular() && abrirMoverDoCard(ev.target)) ev.preventDefault();
+  });
 
   // ADA-18: a rolagem do carrossel de colunas do celular acende o ponto da coluna à vista (scroll não sobe: captura).
   doc.addEventListener("scroll", (ev) => {
@@ -3092,6 +3122,8 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       if (act === "quadro-seletor-fechar") { void abrirSeletor(false); return; }
       if (act === "quadro-escolher" && id) { void escolherQuadro(id); return; }
       if (act === "quadro-novo") { selCriando = { tipo: "quadro", projeto: null }; selErro = null; desenharVista(); focarNaVista("#qd-qs-novo-in"); return; }
+      // Paper C: "Novo quadro" no menu do nome abre o seletor já no formulário (no mesmo projeto do quadro aberto).
+      if (act === "quadro-novo-menu") { selAberto = true; selBusca = ""; selCriando = { tipo: "quadro", projeto: q?.projetoId ?? null }; selErro = null; desenharVista(); focarNaVista("#qd-qs-novo-in"); return; }
       if (act === "projeto-novo") { selCriando = { tipo: "projeto" }; selErro = null; desenharVista(); focarNaVista("#qd-qs-novo-in"); return; }
       if (act === "quadro-novo-cancelar") { selCriando = null; selErro = null; desenharVista(); focarNaVista('[data-act="quadro-novo"]'); return; }
       if (act === "editar-meta") { editarMeta(true); return; }
@@ -3610,6 +3642,27 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       mudarLabelOuPrazo(form.dataset["id"], { por_labels: [nome] }, `label ${nome}`, campo?.id ?? null);
       return;
     }
+    if (qual === "configurar-quadro") {
+      // Paper C2: nome, meta e prazo saem juntos no Salvar (só o que mudou); nada mudou, o modal só fecha.
+      ev.preventDefault();
+      if (!q) return;
+      // Só o que a pessoa mudou (o valor de partida do campo): o quadro sem nome próprio mostra "Quadro de <bot>" e não
+      // ganha esse nome só por salvar a meta.
+      const nomeIn = form.querySelector<HTMLInputElement>('[name="nome"]');
+      const metaIn = form.querySelector<HTMLInputElement>('[name="meta"]');
+      const nome = nomeIn?.value.trim() ?? "";
+      const meta = metaIn?.value.trim() ?? "";
+      const prazo = prazoDoForm(form);
+      const campos: { nome?: string; meta?: string | null; prazo?: string | null } = {};
+      if (nome && nomeIn && nome !== nomeIn.defaultValue.trim()) campos.nome = nome;
+      if (metaIn && meta !== metaIn.defaultValue.trim()) campos.meta = meta || null;
+      if (prazo !== (q.prazo ?? null)) campos.prazo = prazo;
+      if (!Object.keys(campos).length) { barraUi.fecharConfig(); return; }
+      const botao = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (botao) botao.disabled = true;
+      void mexerNoQuadro("editar", campos, () => barraUi.fecharConfig()).finally(() => { if (botao?.isConnected) botao.disabled = false; });
+      return;
+    }
     if (qual !== "conversa-no-quadro" && qual !== "responder-tarefa" && qual !== "criar-quadro" && qual !== "editar-meta") return;
     ev.preventDefault();
     if (qual === "conversa-no-quadro") enviarPedido(form);
@@ -3686,7 +3739,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       if (data) { data.hidden = false; data.focus(); try { data.showPicker?.(); } catch { /* sem gesto: o campo fica à vista */ } }
       return;
     }
-    if (el.closest('[data-form="criar-quadro"]') || !q || !caixa) return;
+    if (el.closest('[data-form="criar-quadro"], [data-form="configurar-quadro"]') || !q || !caixa) return;
     const prazo = prazoDoForm(caixa);
     if (campo === "prazo-data" && !prazo) return;
     if (prazo === q.prazo) return;
@@ -3815,6 +3868,9 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       // O teclado (e o leitor de tela) chega ao menu do toque longo pela linha focada.
       ev.preventDefault();
       cel.menuDaTarefa(linhaDoToque(el)?.dataset["tarefa"] ?? "");
+    } else if (((ev.key === "F10" && ev.shiftKey) || ev.key === "ContextMenu") && !noCelular() && abrirMoverDoCard(el)) {
+      // O par do botão direito no teclado: com o foco no card, Shift+F10 (ou a tecla de menu) abre o "Mover para…".
+      ev.preventDefault();
     } else if (ev.key === "Escape" && editandoMeta && el instanceof HTMLInputElement && el.id === "qd-meta-in") {
       ev.preventDefault();
       editarMeta(false);
@@ -4498,4 +4554,18 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
 
   return { sincronizar, trocar, irPara, andar, moverAtual, totalDePaginas, abrirPagina, marcarChegada, aoFrame, reler, abrirTarefaDe, modo: () => modo, pagina: () => pagina, abrirTarefa: abrirPeloLink, aCaminhoDoQuadro,
     atualizarPilula: atualizarBotaoDaPilula, pilula: () => (modo === "quadro" ? pilulaNaTela() : null) };
+}
+
+/**
+ * O "Mover para…" do card do computador sob o alvo (o botão direito ou o Shift+F10 no card): abre o menu dele, que fica
+ * preso ao card. Falso fora de card, num campo ou sem o botão (o card que não se move).
+ */
+function abrirMoverDoCard(alvo: EventTarget | null): boolean {
+  if (!(alvo instanceof Element) || alvo.closest("input, textarea, select, [contenteditable]")) return false;
+  const card = alvo.closest<HTMLElement>("#quadro .qd-so-largo li.qd-card");
+  const bt = card?.querySelector<HTMLElement>(".qd-card-mover");
+  if (!bt) return false;
+  bt.focus({ preventScroll: true });
+  bt.click();
+  return true;
 }

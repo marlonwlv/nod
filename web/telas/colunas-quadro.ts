@@ -239,12 +239,6 @@ export function colunaNova(ed: Extract<EdicaoDeColuna, { tipo: "nova" }>): Html 
     `<div class="qd-pop-bts"><button type="button" class="qd-bt" data-act="col-fechar">Cancelar</button><button type="submit" class="qd-bt qd-bt-pri">Criar</button></div></form>`);
 }
 
-/** O "+" no fim do quadro (preso à direita com as tiras de Feito e Fechado). */
-export function botaoDeNova(cheio: boolean): Html {
-  const des = cheio ? ` aria-disabled="true" title="O quadro já tem ${LIMITE_COLUNAS} colunas."` : ' title="Nova coluna"';
-  return confiar(`<div class="qd-col-novo qd-fixa" style="right: 0"><button type="button" class="qd-col-novo-bt" data-act="col-nova" aria-label="Nova coluna"${des}>${ICONE.novo}</button></div>`);
-}
-
 export const naFolha = (ed: EdicaoDeColuna | null): boolean => !!ed && (ed.tipo === "ordem" || ("naFolha" in ed && !!ed.naFolha));
 
 /**

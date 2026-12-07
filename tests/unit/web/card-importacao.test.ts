@@ -133,13 +133,16 @@ describe("NOD-422 · decisão 5: colunas recolhidas no quadro que veio do Linear
     expect(recolhidaPorPadrao(col({}), 3, false)).toBe(false);
   });
 
-  it("Feito e Cancelado começam recolhidos mesmo com tarefa; o Backlog só enquanto vazio (Paper K6-a)", () => {
+  it("Feito e Cancelado começam recolhidos mesmo com tarefa; na grade, o Backlog também (Paper K6-a); na lista, só vazio", () => {
     for (const importado of [false, true]) {
       expect(recolhidaPorPadrao(col({ id: "feito", grupo: "feito", recolhida: true }), 9, importado)).toBe(true);
       expect(recolhidaPorPadrao(col({ id: "cancelado", grupo: "fechado", recolhida: true }), 2, importado)).toBe(true);
     }
     expect(recolhidaPorPadrao(col({ id: "backlog", grupo: "nao_iniciado", recolhida: true }), 0, false)).toBe(true);
+    expect(recolhidaPorPadrao(col({ id: "backlog", grupo: "nao_iniciado", recolhida: true }), 6, false, true)).toBe(true);
     expect(recolhidaPorPadrao(col({ id: "backlog", grupo: "nao_iniciado", recolhida: true }), 6, false)).toBe(false);
+    // Outra coluna de Não iniciado (criada pela pessoa) segue a regra de sempre: com tarefa, aberta.
+    expect(recolhidaPorPadrao(col({ id: "c-ideias", grupo: "nao_iniciado", daPessoa: true }), 6, false, true)).toBe(false);
   });
 
   it("o quadro importado desenha a coluna sem responsável recolhida", () => {
@@ -149,7 +152,9 @@ describe("NOD-422 · decisão 5: colunas recolhidas no quadro que veio do Linear
     const rec = (h: string, id: string) => new RegExp(`data-status="${id}"[^>]*qd-col-recolhida|qd-col-recolhida[^>]*data-status="${id}"`).test(h);
     expect(rec(html(imp({ estado: "aplicada" })), "backlog")).toBe(true);
     expect(rec(html(imp({ estado: "aplicada" })), "fazendo")).toBe(false);
-    expect(rec(html(null), "backlog")).toBe(false);
+    // Fora da importação o Backlog também começa recolhido (Paper K6-a); a coluna com responsável e tarefa, aberta.
+    expect(rec(html(null), "backlog")).toBe(true);
+    expect(rec(html(null), "fazendo")).toBe(false);
   });
 });
 

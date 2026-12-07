@@ -318,6 +318,13 @@ só saía depois de o `assistir` novo abrir o WebSocket da máquina: eram duas i
   passa a ser decidida também pelo formulário (método e destino da requisição) antes do clique.
 - A pessoa reclama de perguntas demais em pagamento repetido: o teto de antemão (A2) vira padrão por site.
 
+### XUM-32 — acesso direto pelo cabeçalho (2026-12-02)
+
+O ícone do navegador aparece para todo bot da dona, mesmo sem primeira leitura ou motor disponível. Clicar abre o
+painel lateral em Navegador e reutiliza `navegador.operar` para ligar e assumir, sem mensagem ou turno de IA. A
+visibilidade não concede acesso: o portão continua conferindo dona, escopo e lugar. Cliques repetidos compartilham
+uma abertura, e chamadas simultâneas de ligar compartilham o boot do Chrome. Falhas mantêm o ícone para nova tentativa.
+
 ### Emenda de 2026-12-02 — pixels e coordenadas na ajuda (XUM-29)
 
 Medido com agent-browser 0.43.0 e Chrome real, pelo relay da máquina (o mesmo caminho do app, executado no Linux):

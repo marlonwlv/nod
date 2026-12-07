@@ -1,0 +1,1200 @@
+[
+  {
+    "initial": {
+      "load": [
+        2.99,
+        4.2,
+        4.43
+      ],
+      "free": 14681505792,
+      "processo": {
+        "cpuTicks": 260,
+        "rssKb": 188668,
+        "peakRssKb": 188668
+      }
+    },
+    "processo": {
+      "cpuTicks": 334,
+      "rssKb": 219112,
+      "peakRssKb": 219112
+    },
+    "n": 50,
+    "concurrent": 1,
+    "elapsed": 2070.1918689999998,
+    "load": [
+      2.99,
+      4.2,
+      4.43
+    ],
+    "free": 14490492928,
+    "rows": [
+      {
+        "ms": 151.45573400000004,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 114.54335700000001,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 112.64902700000005,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 100.66236900000001,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 101.08914800000002,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 96.81749000000002,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 98.48922900000002,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 87.81537000000003,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 113.5158170000002,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 88.19904999999994,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 114.40922799999998,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 84.8261500000001,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 94.14246899999989,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 90.43245999999999,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 108.69670799999994,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 88.49558999999999,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 84.3999409999999,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 101.1040280000002,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 91.80173999999988,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 124.12468599999966,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      }
+    ],
+    "queries": [
+      {
+        "query": "with recursive desce(raiz, id, n) as (\n          select id, id, $17 from turnos where tenant_id = $1 and owner_id = $2 and id = any($3::uuid[])\n          union all\n          select d.raiz, t.id, d.n + $18 from turnos t join desce d on t.tenant_id = $4 and t.retoma_turno_id = d.id where d.n < $19\n        ),\n        atual as (\n          select distinct on (d.raiz) d.raiz, t.id as atual, t.estado, t.motivo_interrupcao, t.motivo_falha, t.parar_solicitado_em is not null as parado, t.despachado_em, t.executor\n          from desce d join turnos t on t.tenant_id = $5 and t.id = d.id\n          order by d.raiz, (t.estado in ($20, $21) and t.parar_solicitado_em is null) desc, t.criado_em desc, d.n desc\n        )\n        select a.*, (\n          select m.texto from mensagens m\n          where m.tenant_id = $6 and m.autor_tipo = $22 and m.kind = $23 and m.parcial = $24\n            and m.turno_id in (select id from desce where desce.raiz = a.raiz)\n          order by m.criado_em desc limit $25\n        ) as frase,\n        -- A cadeia ainda espera (a decis\u00e3o ou a aprova\u00e7\u00e3o da pessoa, o comando de fundo como o CI): o fim dela \u00e9 uma\n        -- retomada, ent\u00e3o o trabalho n\u00e3o acabou. O \"Retomar\" de uma queda (retomar_turno) \u00e9 a falha, n\u00e3o espera.\n        (exists (select $26 from decisoes x where x.tenant_id = $7 and x.estado in ($27, $28, $29) and x.tipo <> $30\n            and x.turno_id in (select id from desce where desce.raiz = a.raiz))\n          or exists (select $31 from esperas x where x.tenant_id = $8 and x.estado = $32\n            and x.turno_id in (select id from desce where desce.raiz = a.raiz))\n          -- Revis\u00e3o 4 do PR #625: o pedido a um colega (pedir_a_bot) que ainda n\u00e3o voltou tamb\u00e9m \u00e9 espera \u2014 a resposta\n          -- abre a retomada da cadeia. Sem isto o trabalho sa\u00eda conclu\u00eddo (ou falho, e repetia) com o colega trabalhando.\n          or exists (select $33 from mensagens h where h.tenant_id = $9\n            and h.turno_id in (select id from desce where desce.raiz = a.raiz) and \"h\".kind = $34 and \"h\".payload->>$35 is not null\n    and (\"h\".payload->>$36 is null or (\"h\".conversa_id, \"h\".payload->>$37) not in (\n      select r.conversa_id, r.payload->>$38 from mensagens r\n      where r.tenant_id = $10 and r.kind = $39 and r.payload->>$40 is not null))\n    and not exists (select $41 from trabalhos k where k.tenant_id = \"h\".tenant_id and k.id = (case when \"h\".payload->>$42 ~* $43 then (\"h\".payload->>$44)::uuid end)\n      and k.estado in ($45, $46, $47)))) as aguardando,\n        exists (select $48 from decisoes x where x.tenant_id = $11 and x.estado in ($49, $50, $51) and x.tipo <> $52\n          and x.turno_id in (select id from desce where desce.raiz = a.raiz)) as aguarda_pessoa,\n        exists (select $53 from mensagens h where h.tenant_id = $12\n          and h.turno_id in (select id from desce where desce.raiz = a.raiz) and \"h\".kind = $54 and \"h\".payload->>$55 is not null\n    and (\"h\".payload->>$56 is null or (\"h\".conversa_id, \"h\".payload->>$57) not in (\n      select r.conversa_id, r.payload->>$58 from mensagens r\n      where r.tenant_id = $13 and r.kind = $59 and r.payload->>$60 is not null))\n    and not exists (select $61 from trabalhos k where k.tenant_id = \"h\".tenant_id and k.id = (case when \"h\".payload->>$62 ~* $63 then (\"h\".payload->>$64)::uuid end)\n      and k.estado in ($65, $66, $67))) as aguarda_colega,\n        -- 2026-11-11 (\"Ver o trabalho\"): a m\u00e1quina onde o trabalho roda (ou rodou): a do turno mais novo da cadeia que foi pego.\n        (select mt.nome from desce d2 join turnos t2 on t2.tenant_id = $14 and t2.id = d2.id\n          join maquina_tokens mt on mt.tenant_id = $15 and mt.owner_id = $16 and mt.id = t2.machine_id\n          where d2.raiz = a.raiz and t2.machine_id is not null order by t2.criado_em desc, d2.n desc limit $68) as maquina\n        from atual a",
+        "calls": "20",
+        "total_exec_time": 327.4052329999999,
+        "rows": "1000"
+      },
+      {
+        "query": "with recursive desce(raiz, id, n) as (\n          select id, id, $5 from turnos where tenant_id = $1 and id = any($2::uuid[])\n          union all\n          select d.raiz, t.id, d.n + $6 from turnos t join desce d on t.tenant_id = $3 and t.retoma_turno_id = d.id where d.n < $7\n        )\n        select distinct on (d.raiz) d.raiz, t.estado, t.parar_solicitado_em is not null as parado\n        from desce d join turnos t on t.tenant_id = $4 and t.id = d.id\n        order by d.raiz, (t.estado in ($8, $9) and t.parar_solicitado_em is null) desc, t.criado_em desc, d.n desc",
+        "calls": "20",
+        "total_exec_time": 269.92258499999997,
+        "rows": "1000"
+      },
+      {
+        "query": "with recursive desce(raiz, id, n) as (\n          select id, id, $10 from turnos where tenant_id = $1 and owner_id = $2 and id = any($3::uuid[])\n          union all\n          select d.raiz, t.id, d.n + $11 from turnos t join desce d on t.tenant_id = $4 and t.retoma_turno_id = d.id where d.n < $12\n        ),\n        dorme as (\n          select distinct on (d.raiz) d.raiz, t.id as turno_id, t.acordar_em as em, t.acordar_quando as quando, t.acordar_pr_url as pr_url, t.acordar_tarefa_id as tarefa_id,\n            (select m.despertar_motivo from desce d2 join turnos m on m.tenant_id = $5 and m.id = d2.id\n              where d2.raiz = d.raiz and m.despertar_motivo is not null order by m.criado_em desc limit $13) as motivo\n          from desce d join turnos t on t.tenant_id = $6 and t.id = d.id\n          where t.estado = $14 and t.parar_solicitado_em is null and t.acordar_em > clock_timestamp()\n          order by d.raiz, t.acordar_em\n        ),\n        comando as (\n          select distinct on (d.raiz) d.raiz, $15::uuid as turno_id, $16::timestamptz as em, $17::text as quando, $18::text as pr_url, $19::uuid as tarefa_id, x.motivo\n          from desce d join esperas x on x.tenant_id = $7 and x.turno_id = d.id and x.estado = $20\n          where d.raiz not in (select raiz from dorme)\n          order by d.raiz, x.criado_em desc\n        )\n        -- 2026-11-10: a espera por outra tarefa leva o c\u00f3digo dela ao card (\"Esperando ENG-12\").\n        select v.raiz, v.turno_id, v.em, v.quando, v.pr_url, v.motivo, v.tarefa_id, qt.numero, qt.linear_id, qd.prefixo\n        from (select raiz, turno_id, em, quando, pr_url, tarefa_id, motivo from dorme union all select raiz, turno_id, em, quando, pr_url, tarefa_id, motivo from comando) v\n          left join quadro_tarefas qt on qt.tenant_id = $8 and qt.id = v.tarefa_id\n          left join quadros qd on qd.tenant_id = $9 and qd.id = qt.quadro_id",
+        "calls": "20",
+        "total_exec_time": 81.58075899999999,
+        "rows": "0"
+      },
+      {
+        "query": "select m.* from (select id as tid from quadro_tarefas where tenant_id = $1 and owner_id = $2 and quadro_id = $3) t\n        cross join lateral (\n          (select id, tarefa_id, lote_id, tipo, de, para, agente_antes, agente_depois, autor, autor_agente_id, motivo, acionou, desfaz, de_fora, desfeito_em, criado_em from quadro_movimentos\n          where tenant_id = $4 and owner_id = $5 and quadro_id = $6 and tarefa_id = t.tid\n            and tipo <> $12 and (de is distinct from para or agente_antes is distinct from agente_depois)\n          order by criado_em desc, id desc limit $7)\n          union all\n          (select id, tarefa_id, lote_id, tipo, de, para, agente_antes, agente_depois, autor, autor_agente_id, motivo, acionou, desfaz, de_fora, desfeito_em, criado_em from quadro_movimentos\n          where tenant_id = $8 and owner_id = $9 and quadro_id = $10 and tarefa_id = t.tid\n            and not (tipo <> $13 and (de is distinct from para or agente_antes is distinct from agente_depois))\n          order by criado_em desc, id desc limit $11)\n        ) m order by m.criado_em desc, m.id desc",
+        "calls": "20",
+        "total_exec_time": 34.613985,
+        "rows": "6000"
+      },
+      {
+        "query": "update turnos set estado = $16, machine_id = $1, lease_ate = $2, attempted = $17,\n            -- NOD-276 (J3): a hora em que a m\u00e1quina pegou o turno; \"Trabalhando \u00b7 h\u00e1 N\" conta daqui (criado_em \u00e9 a fila).\n            despachado_em = $3\n          where (tenant_id, id) = (\n            select t.tenant_id, t.id from turnos t\n            where t.tenant_id = $4 and t.owner_id = $5 and t.estado = $18\n              -- ADR-086: a retomada marcada para mais tarde (\"me chame \u00e0s 16:00\") s\u00f3 sai a partir da hora.\n              and (t.acordar_em is null or t.acordar_em <= $6)\n              -- ADR-090 (revis\u00e3o do PR): a m\u00e1quina que \u00e9 o alvo do turno o pega mesmo sem a IA pronta; o despacho recusa nomeando a\n              -- IA (NOD-171), em vez de o turno esperar em sil\u00eancio uma m\u00e1quina que nunca vai peg\u00e1-lo.\n              \n              and exists (select $19 from agentes a where a.tenant_id = t.tenant_id and a.id = t.agente_id and a.excluido_em is null and a.geracao_execucao = t.geracao_execucao)\n              -- Jornada C do onboarding (2026-11-07): a fala da pessoa guardada sem IA (a nega\u00e7\u00e3o aguardaIa do turno, gravada\n              -- s\u00f3 com NOD_ONBOARDING_TEXTO=1) espera uma m\u00e1quina com a IA dela pronta \u2014 a m\u00e1quina-alvo sem IA n\u00e3o a pega para\n              -- recusar, como faz com o resto (acima). Rotina, catcher, liga\u00e7\u00e3o e o turno sem a fala guardada n\u00e3o mudam.\n              \n              -- definido em 2026-10-22 (ADR-121, NOD-92): a m\u00e1quina na nuvem que adormece, dorme ou acorda n\u00e3o pega turno at\u00e9\n              -- falar com o servidor depois de ligar (ligou_em). Sob a mesma trava da pessoa que o dormir toma: o turno\n              -- que chegou antes do sono a segura acordada; o que chega depois espera ela acordar.\n              and not exists (select $20 from maquinas_nuvem mn join maquina_tokens kn on kn.tenant_id = mn.tenant_id and kn.id = mn.maquina_id\n                where mn.tenant_id = $7 and mn.maquina_id::text = $8 and mn.estado in ($21, $22, $23)\n                  and not (mn.ligou_em is not null and kn.ultimo_uso_em > mn.ligou_em))\n              -- definido em 2026-10-09 (ADR-090): onde o bot trabalha (o alvo, abaixo). O turno s\u00f3 sai para o alvo; sem alvo, para\n              -- qualquer m\u00e1quina.\n              -- A liga\u00e7\u00e3o n\u00e3o espera a m\u00e1quina do bot: a pessoa est\u00e1 na linha, e o c\u00e9rebro roda em qualquer m\u00e1quina com voz.\n              and (t.origem = $24 or coalesce(coalesce((select k.id::text from maquina_tokens k where k.tenant_id = t.tenant_id and k.owner_id = t.owner_id\n    and k.id = t.maquina_desta_vez and k.revogado_em is null and (k.expira_em is null or k.expira_em > $9) and k.papel = $25),\n    (select k.id::text from maquina_tokens k where k.tenant_id = t.tenant_id and k.owner_id = t.owner_id\n    and k.id::text = (select w.sessao_maquina_id from trabalhos w where w.tenant_id = t.tenant_id and w.id = t.trabalho_id) and k.revogado_em is null and (k.expira_em is null or k.expira_em > $10) and k.papel = $26),\n    (select k.id::text from maquina_tokens k where k.tenant_id = t.tenant_id and k.owner_id = t.owner_id\n    and k.id = (select ag.maquina_id from agentes ag where ag.tenant_id = t.tenant_id and ag.id = t.agente_id) and k.revogado_em is null and (k.expira_em is null or k.expira_em > $11) and k.papel = $27),\n    (select k.id::text from maquina_tokens k where k.tenant_id = t.tenant_id and k.owner_id = t.owner_id\n    and k.id = (select pr.maquina_padrao_id from preferencias pr where pr.tenant_id = t.tenant_id and pr.owner_id = t.owner_id) and k.revogado_em is null and (k.expira_em is null or k.expira_em > $12) and k.papel = $28)), $13) = $14)\n              -- ADR-092: com o servidor no Mac (modo local), a m\u00e1quina conectada pela ponte s\u00f3 pega o turno que tem ELA como alvo\n              -- (o bot escolhido para ela, ou o padr\u00e3o da pessoa): sem alvo, o turno \u00e9 do Mac, onde est\u00e3o os arquivos dos bots.\n              \n              -- definido em 2026-10-26 (ADR-130): a m\u00e1quina drenando para se atualizar (ADR-100) s\u00f3 pega o que a pessoa espera\n              -- agora: a faixa dela na conversa (fora de trabalho e fora dos bastidores), a liga\u00e7\u00e3o e o turno que ela olha.\n              \n              -- definido em 2026-10-04 (ADR-072): o turno da liga\u00e7\u00e3o n\u00e3o serializa com o trabalho do bot, nos dois\n              -- sentidos \u2014 a conversa por voz segue enquanto o bot trabalha, e o trabalho segue durante a liga\u00e7\u00e3o. S\u00f3\n              -- vai para a m\u00e1quina que anunciou o la\u00e7o de voz, e passa na frente da fila (a pessoa est\u00e1 esperando).\n              and ((t.origem = $29 and $15)\n                or (t.origem <> $30 and t.trabalho_id is null\n                  -- revisto em 2026-10-07 (ADR-083 \u00a73): a faixa \u00e9 coalesce(trabalho_id, conversa_id). O turno da conversa\n                  -- espera s\u00f3 outro turno da MESMA conversa sem trabalho. De prop\u00f3sito: o mesmo bot responde ao mesmo\n                  -- tempo na conversa direta e numa sala (conversas diferentes), e o trabalho dele n\u00e3o segura a conversa.\n                  -- revisto em 2026-10-26 (ADR-130): e da MESMA faixa (turnos.bastidores). A fala da pessoa n\u00e3o espera a triagem de uma\n                  -- rotina ou de um colega, que n\u00e3o a ouve no meio; a triagem n\u00e3o espera a pessoa. Cada faixa segue serial.\n                  and not (case when t.trabalho_id is null\n    then exists (select $31 from turnos d where d.tenant_id = t.tenant_id and d.conversa_id = t.conversa_id and d.trabalho_id is null and d.estado = $32 and d.origem <> $33 and d.bastidores = t.bastidores)\n    else exists (select $34 from turnos d where d.tenant_id = t.tenant_id and d.trabalho_id = t.trabalho_id and d.estado = $35) end))\n                or (t.origem <> $36 and t.trabalho_id is not null\n                  -- O turno de um trabalho espera s\u00f3 outro turno do MESMO trabalho e o trabalho de que ele depende\n                  -- (\"Fazer depois da \u2026\"), at\u00e9 ele terminar, parar ou falhar.\n                  and not exists (select $37 from turnos d where d.tenant_id = t.tenant_id and d.trabalho_id = t.trabalho_id and d.estado = $38)\n                  -- revisto em 2026-11-10 (ADA-16, ADR-163): a tarefa do quadro (trabalho de origem 'quadro') N\u00c3O tem teto\n                  -- pr\u00f3prio por bot nem por m\u00e1quina. Tarefas diferentes rodam juntas; a mesma tarefa com o mesmo bot segue\n                  -- em s\u00e9rie pela regra acima (o mesmo trabalho). O freio de recurso \u00e9 o do nod: o port\u00e3o da m\u00e1quina abaixo\n                  -- (ADR-085) e o pool el\u00e1stico de la\u00e7os do executor.\n                  -- definido em 2026-10-08 (ADR-085): com o Mac apertado (pelo \"uso do Mac\" da pessoa), trabalho NOVO em\n                  -- segundo plano \u2014 rotina ou pedido de colega que ainda n\u00e3o come\u00e7ou \u2014 espera. O que j\u00e1 come\u00e7ou segue,\n                  -- e o que a pessoa espera tamb\u00e9m (a task que ela abriu, \"Executar agora\", o pedido feito na conversa).\n                  -- Revis\u00e3o do #209: a espera vai at\u00e9 ESPERA_MAXIMA_FUNDO_MS; e, logo depois de um trabalho novo em\n                  -- segundo plano come\u00e7ar neste Mac (espacarFundo), o pr\u00f3ximo espera, mesmo o que passou da espera m\u00e1xima.\n                  -- Mesma regra de seguravelPeloMac (domain/memoria-mac.ts). ADA-16 (ADR-163): a tarefa do quadro, que\n                  -- agora roda em paralelo, tamb\u00e9m \u00e9 segurada pelo Mac apertado (a primeira etapa dela; a seguinte j\u00e1\n                  -- come\u00e7ou), mas n\u00e3o entra no espa\u00e7o de 30 s, que a serializaria; sem teto pr\u00f3prio, o freio dela \u00e9 este port\u00e3o.\n                  \n                  -- revisto em 2026-10-09 (revis\u00e3o do #224, decis\u00e3o do coordenador do #221): a volta marcada (\"me chame \u00e0s\n                  -- 16:00\", ADR-086) \u00e9 o pr\u00f3ximo passo de uma task j\u00e1 come\u00e7ada \u2014 o segundo plano apertado e o espa\u00e7o entre\n                  -- dois come\u00e7os n\u00e3o a seguram mais (era a revis\u00e3o do #212); s\u00f3 o disco cr\u00edtico (segurarNovo, abaixo).\n                  -- definido em 2026-10-09 (#219, emenda \u00e0 ADR-085): com a mem\u00f3ria cr\u00edtica (fundoSemPrazo) o segundo plano\n                  -- novo espera mesmo passado da espera m\u00e1xima (a volta marcada, n\u00e3o: acima). Com o disco cr\u00edtico (segurarNovo) NENHUM trabalho novo come\u00e7a, de\n                  -- qualquer origem, mesmo com a pessoa esperando, nem a volta marcada. O que j\u00e1 come\u00e7ou segue (o turno\n                  -- seguinte de uma task em andamento n\u00e3o espera). Mesma regra de esperaDoMac (domain/memoria-mac.ts).\n                  \n                  and not exists (select $39 from trabalhos x join trabalhos dep on dep.tenant_id = x.tenant_id and dep.id = x.depois_de_trabalho_id\n                    where x.tenant_id = t.tenant_id and x.id = t.trabalho_id and dep.estado not in ($40, $41, $42))))\n              -- definido em 2026-10-12 (ADR-099 \u00a77): a cota da IA segura o fundo (seguradoPelaCotaSql, acima).\n              \n              -- definido em 2026-10-20 (NOD-301, emenda da ADR-102): sem conta livre da IA do turno nesta m\u00e1quina e com conta\n              -- livre dela noutra m\u00e1quina viva (iasSoNoutraMaquina), o turno sem alvo passa para a outra por at\u00e9\n              -- ESPERA_DECLINIO_MS, contados de greatest(criado_em, acordar_em) (o Postgres ignora o null: a volta marcada conta\n              -- da hora dela). A liga\u00e7\u00e3o nunca declina. A task com sess\u00e3o do CLI tamb\u00e9m n\u00e3o: a sess\u00e3o \u00e9 desta m\u00e1quina (ADR-108 E1).\n              \n            -- Liga\u00e7\u00e3o primeiro; depois a fala da pessoa; depois o que n\u00e3o \u00e9 rotina nem pedido de colega (o turno ou o trabalho\n            -- dele); depois a ordem.\n            order by (t.origem = $43) desc,\n              -- A pessoa passa na frente na fila do dono: o turno de conversa que nasceu de uma fala dela (origem 'conversa'\n              -- com mensagem_origem_id, o mesmo marcador de absorverPendentes) sai antes da volta marcada (me_chame_as), do\n              -- despertar de uma espera, da continua\u00e7\u00e3o de colega e de qualquer retorno ao dono. S\u00f3 fura a fila dos\n              -- pendentes: a conversa com turno despachando continua esperando (o not exists acima). Sala, liga\u00e7\u00e3o e a\n              -- faixa do trabalho n\u00e3o mudam. Entre duas falas dela, vale a ordem de chegada (criado_em, abaixo).\n              -- definido em 2026-10-12 (ADR-099, I6)\n              (t.trabalho_id is null and t.origem = $44 and t.mensagem_origem_id is not null) desc,\n              (t.origem in ($45, $46, $47) or (t.trabalho_id is not null and exists (select $48 from trabalhos x where x.tenant_id = t.tenant_id and x.id = t.trabalho_id and x.origem in ($49, $50)))) asc,\n              t.criado_em asc, t.id asc\n            for update skip locked limit $51)\n          returning tenant_id, id, owner_id, conversa_id, agente_id, origem, estado, attempted, rejected, prompt_submitted, produced_output, machine_id, lease_ate, prazo_em, motivo_interrupcao, motivo_falha, sem_novidade_motivo, retoma_turno_id, profundidade, reenvios, parar_solicitado_em, entrada_texto, entrada_anexos, entrada_confianca, custo_usd, modelo, harness, executor, criado_em, mensagem_origem_id, absorvido_por, lido_na_sessao_em, sob_procuracao_de, ligacao_id, trabalho_id, acordar_em, pessoa_esperando, decidido_por, despachado_em, tentativas_transitorias, maquina_desta_vez, bastidores, motivo_recomeco",
+        "calls": "3",
+        "total_exec_time": 9.800469000000001,
+        "rows": "0"
+      },
+      {
+        "query": "select distinct on (tarefa_id) id, tarefa_id, numero, sessao, agente_id, coluna, origem, turno_id, motivo, desfecho, cancelada_em, tratada_em, nova_tentativa_em, saida, sem_saida, etapa, criado_em from quadro_execucoes\n        where tenant_id = $1 and owner_id = $2 and tarefa_id = any($3::uuid[]) order by tarefa_id, numero desc",
+        "calls": "20",
+        "total_exec_time": 8.901299999999999,
+        "rows": "1000"
+      },
+      {
+        "query": "select id, quadro_id, titulo, descricao, status, voltar_para, agente_id, ordem, linear_id, linear_url, pr_url, pergunta, resposta, de_fora, turno_id, criado_em, mudado_em, terminada_em, numero, pedido_por, resposta_mensagem_id, resposta_conversa_id, resposta_agente_id, prioridade, label_ids, to_char(prazo_em, $4) as prazo_em from quadro_tarefas where tenant_id = $1 and owner_id = $2 and quadro_id = $3 order by ordem, criado_em, id",
+        "calls": "20",
+        "total_exec_time": 7.736809000000001,
+        "rows": "1000"
+      },
+      {
+        "query": "select id, na_coluna_desde, avisada_em, cobrada_em, escalada_em from quadro_tarefas where tenant_id = $1 and owner_id = $2 and quadro_id = $3",
+        "calls": "20",
+        "total_exec_time": 2.8290109999999995,
+        "rows": "1000"
+      },
+      {
+        "query": "select q.id, q.agente_id, to_char(q.prazo, $5) as prazo, q.meta, q.cumprido_em, q.resumo, q.colunas, q.criado_em, q.atualizado_em, q.meta_desde, q.prefixo, q.modo_conversa, q.nome, q.projeto_id, q.quem_fecha, coalesce(b.padrao, $6) as padrao_v, coalesce(b.posicao, $7) as posicao_v\n        from quadros q left join quadro_bots b on b.tenant_id = q.tenant_id and b.quadro_id = q.id and b.agente_id = $1\n        where q.tenant_id = $2 and q.owner_id = $3\n          and (b.id is not null or (q.agente_id = $4 and not exists (select $8 from quadro_bots x where x.tenant_id = q.tenant_id and x.quadro_id = q.id)))\n        order by padrao_v desc, posicao_v, q.criado_em, q.id",
+        "calls": "20",
+        "total_exec_time": 1.457,
+        "rows": "20"
+      },
+      {
+        "query": "select tenant_id, id, owner_id, visibility, nome, titulo, descricao, dono, forma, cor, fixado, oculto, confirmado, modelo, harness, esforco, modo_aprovacao, duplicado_de, criado_em, secao, posicao, nao_lido, excluido_em, voz, voz_velocidade, papel, maquina_id, inteligencia_modo, ordem_ias, escolhas_ia, configurando_desde, configurando_turno_id, so_leitura, array(select t.teto from tetos_modo t where t.tenant_id = agentes.tenant_id and t.visibility = $3) as tetos from agentes where tenant_id = $1 and id = any($2::uuid[])",
+        "calls": "20",
+        "total_exec_time": 1.0749389999999999,
+        "rows": "20"
+      },
+      {
+        "query": "select set_config($6, $1, $7), set_config($8, $2, $9), set_config($10, $11, $12), set_config($13, $3, $14), set_config($15, $4, $16), set_config($17, $5, $18)",
+        "calls": "40",
+        "total_exec_time": 1.0675459999999999,
+        "rows": "40"
+      },
+      {
+        "query": "select id, quadro_id, autor, autor_agente_id, resumo, antes, tarefa_ids, desfeito_em, criado_em, pedido_por, via_nome from quadro_lotes where tenant_id = $1 and owner_id = $2 and quadro_id = $3 order by criado_em desc, id desc limit $4",
+        "calls": "20",
+        "total_exec_time": 1.0053189999999999,
+        "rows": "20"
+      },
+      {
+        "query": "select modo_dev, avisos_fechados, uso_do_mac, maquina_padrao_id, ordem_ias, ias_no_limite, exp_calibracao, exp_memoria_longa, exp_whatsapp, exp_quadro, quadro_exibir from preferencias where tenant_id = $1 and owner_id = $2",
+        "calls": "20",
+        "total_exec_time": 0.737648,
+        "rows": "20"
+      },
+      {
+        "query": "select o.id, o.evento_id, o.tipo, o.dados, o.tentativas, o.criado_em, e.conversa_id, e.turno_id\n        from events_outbox o\n        left join events e on e.tenant_id = o.tenant_id and e.id = o.evento_id\n        where o.tenant_id = $1 and o.owner_id = $2\n          and o.entregue_em is null and o.abandonado_em is null and o.cancelado_em is null\n        order by o.criado_em limit $3",
+        "calls": "16",
+        "total_exec_time": 0.45945,
+        "rows": "0"
+      },
+      {
+        "query": "select quadro_aberto ->> $1::text as q from preferencias where tenant_id = $2 and owner_id = $3",
+        "calls": "20",
+        "total_exec_time": 0.38689,
+        "rows": "20"
+      },
+      {
+        "query": "select tarefa_id, tipo, texto, criado_em from (\n          select tarefa_id, tipo, texto, criado_em, row_number() over (partition by tarefa_id order by criado_em desc, id desc) as n\n          from quadro_tarefa_linhas where tenant_id = $1 and owner_id = $2 and tarefa_id in (select id from quadro_tarefas where tenant_id = $3 and owner_id = $4 and quadro_id = $5)\n        ) x where n <= $6 order by criado_em, tarefa_id",
+        "calls": "20",
+        "total_exec_time": 0.3828519999999999,
+        "rows": "0"
+      },
+      {
+        "query": "select tenant_id, id, nome, iniciais, email from pessoas where tenant_id = $1 and id = any($2::uuid[])",
+        "calls": "20",
+        "total_exec_time": 0.35571,
+        "rows": "20"
+      },
+      {
+        "query": "select tarefa_id, repo, numero, url, branch, estado, ci, conflito, merge_pendente from quadro_tarefa_prs\n        where tenant_id = $1 and owner_id = $2 and tarefa_id in (select id from quadro_tarefas where tenant_id = $3 and owner_id = $4 and quadro_id = $5) order by repo, numero",
+        "calls": "20",
+        "total_exec_time": 0.339091,
+        "rows": "0"
+      },
+      {
+        "query": "select assumido_em from quadros where tenant_id = $1 and owner_id = $2 and id = $3",
+        "calls": "20",
+        "total_exec_time": 0.318259,
+        "rows": "20"
+      },
+      {
+        "query": "select w.tarefa_id as tarefa_id from trabalhos w\n        join unnest($1::uuid[], $2::uuid[]) as q(tarefa_id, agente_id)\n          on q.tarefa_id = w.tarefa_id and q.agente_id = w.agente_id\n        where w.tenant_id = $3 and w.owner_id = $4 and w.origem = $5 and w.forma = $6 and w.estado = $7\n          -- A volta marcada (pendente com acordar_em no futuro) \u00e9 espera, n\u00e3o fila: a mesma r\u00e9gua do fatos().despertar.\n          and not exists (select $8 from turnos v where v.tenant_id = w.tenant_id and v.trabalho_id = w.id\n            and (v.estado = $9 or (v.estado = $10 and (v.acordar_em is null or v.acordar_em <= now()))))",
+        "calls": "20",
+        "total_exec_time": 0.2985570000000001,
+        "rows": "0"
+      },
+      {
+        "query": "select id, quadro_id, time, filtro, estado, total, trazidas, erro, lote_id, colunas, conversa_id, criado_em, atualizado_em from quadro_importacoes where tenant_id = $1 and owner_id = $2 and quadro_id = $3 order by criado_em desc, id desc limit $4",
+        "calls": "20",
+        "total_exec_time": 0.276886,
+        "rows": "0"
+      },
+      {
+        "query": "select id, tarefa_id, texto, pedido_por, via_nome, de_fora, criado_em from quadro_tarefa_comentarios\n        where tenant_id = $1 and owner_id = $2 and quadro_id = $3 order by criado_em desc, id desc limit $4",
+        "calls": "20",
+        "total_exec_time": 0.276061,
+        "rows": "0"
+      },
+      {
+        "query": "select aviso_github from quadros where tenant_id = $1 and owner_id = $2 and id = $3",
+        "calls": "20",
+        "total_exec_time": 0.27069999999999994,
+        "rows": "20"
+      },
+      {
+        "query": "select tenant_id, id, nome, iniciais, email from pessoas order by tenant_id, nome",
+        "calls": "9",
+        "total_exec_time": 0.27052999999999994,
+        "rows": "18"
+      },
+      {
+        "query": "select distinct t.id from quadro_tarefas t\n          join quadro_tarefa_historico h on h.tenant_id = t.tenant_id and h.tarefa_id = t.id and h.campo = $4\n          join quadro_importacoes i on i.tenant_id = h.tenant_id and i.lote_id = h.lote_id and i.estado = $5\n         where t.tenant_id = $1 and t.owner_id = $2 and t.quadro_id = $3",
+        "calls": "20",
+        "total_exec_time": 0.262559,
+        "rows": "0"
+      },
+      {
+        "query": "select m.pessoa_id, p.nome, m.adicionado_em from quadro_membros m\n          left join pessoas p on p.tenant_id = m.tenant_id and p.id = m.pessoa_id\n        where m.tenant_id = $1 and m.owner_id = $2 and m.quadro_id = $3\n        order by m.adicionado_em, m.id",
+        "calls": "20",
+        "total_exec_time": 0.24153900000000003,
+        "rows": "0"
+      },
+      {
+        "query": "select pg_stat_statements_reset()",
+        "calls": "1",
+        "total_exec_time": 0.23271,
+        "rows": "1"
+      },
+      {
+        "query": "select exists (\n      select $5 from quadro_tarefa_historico h\n      where h.tenant_id = $1 and h.owner_id = $2 and h.campo = $6 and h.quadro_id = $3::uuid\n        and h.criado_em > (select l.criado_em from quadro_lotes l where l.tenant_id = $1 and l.owner_id = $2 and l.id = $4)\n    ) or exists (\n      select $7 from quadro_tarefa_historico h\n      where h.tenant_id = $1 and h.owner_id = $2 and h.campo = $8 and h.de = $3::uuid::text\n        and h.criado_em > (select l.criado_em from quadro_lotes l where l.tenant_id = $1 and l.owner_id = $2 and l.id = $4)\n    ) as sim",
+        "calls": "20",
+        "total_exec_time": 0.22272999999999998,
+        "rows": "20"
+      },
+      {
+        "query": "select id, quadro_id, nome, cor, criado_em from quadro_labels where tenant_id = $1 and owner_id = $2 and quadro_id = $3 order by criado_em, id",
+        "calls": "20",
+        "total_exec_time": 0.20468800000000006,
+        "rows": "0"
+      },
+      {
+        "query": "select distinct tarefa_id from trabalhos\n        where tenant_id = $1 and tarefa_id = any($2::uuid[]) and forma = $4 and estado = any($3::text[])",
+        "calls": "20",
+        "total_exec_time": 0.20098900000000003,
+        "rows": "0"
+      },
+      {
+        "query": "commit",
+        "calls": "41",
+        "total_exec_time": 0.07524100000000002,
+        "rows": "0"
+      },
+      {
+        "query": "select pg_advisory_xact_lock(hashtext($1))",
+        "calls": "3",
+        "total_exec_time": 0.05315,
+        "rows": "3"
+      },
+      {
+        "query": "begin",
+        "calls": "40",
+        "total_exec_time": 0.051751000000000005,
+        "rows": "0"
+      },
+      {
+        "query": "select turno_id, pasta_do_bot, forcar, tentativa from checkpoints where tenant_id = $1 and owner_id = $2 and maquina_id = $3 and estado = $5\n          and pedido_em >= now() - make_interval(secs => $4) order by pedido_em",
+        "calls": "2",
+        "total_exec_time": 0.03365,
+        "rows": "0"
+      },
+      {
+        "query": "select count(*)::int as n from paradas\n          where tenant_id = $1 and pessoa_id = $2 and encerrada_em is null\n            and (conversa_id is null or conversa_id = $3)",
+        "calls": "2",
+        "total_exec_time": 0.030850000000000002,
+        "rows": "2"
+      },
+      {
+        "query": "select 1 from maquina_tokens where tenant_id = $1 and owner_id = $2\n          and id::text = $3 and papel = 'computador'",
+        "calls": "3",
+        "total_exec_time": 0.02218,
+        "rows": "0"
+      }
+    ]
+  },
+  {
+    "initial": {
+      "load": [
+        2.99,
+        4.2,
+        4.43
+      ],
+      "free": 14490492928,
+      "processo": {
+        "cpuTicks": 334,
+        "rssKb": 219112,
+        "peakRssKb": 219112
+      }
+    },
+    "processo": {
+      "cpuTicks": 501,
+      "rssKb": 311720,
+      "peakRssKb": 313252
+    },
+    "n": 50,
+    "concurrent": 4,
+    "elapsed": 2589.367891,
+    "load": [
+      3.07,
+      4.19,
+      4.43
+    ],
+    "free": 14537633792,
+    "rows": [
+      {
+        "ms": 119.08741700000019,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 110.40809800000034,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 119.51803699999982,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 120.01308599999993,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 116.68715599999996,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 117.61658699999998,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 120.90539599999966,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 118.8378359999997,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 110.64347800000041,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 102.00078799999983,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 116.46170699999993,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 113.03927699999986,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 124.56362499999977,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 133.69622500000014,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 126.5145749999997,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 130.31610500000033,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 132.16155600000002,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 133.23448499999995,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 109.93799900000022,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 130.4831549999999,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 113.03159800000003,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 111.54299700000001,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 110.26966799999991,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 113.21587799999998,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 126.31126600000016,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 116.32431700000006,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 123.89716599999974,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 120.02802699999984,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 124.79581699999972,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 126.22771700000021,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 117.26523600000019,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 123.03957600000012,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 118.61637599999995,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 117.10156600000028,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 107.50065799999993,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 120.1309070000002,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 125.22982599999978,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 121.80725600000005,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 159.26038199999994,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 120.33832600000005,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 121.21553600000016,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 118.6166159999998,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 112.59576700000025,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 107.63260799999989,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 120.62293700000009,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 109.2967880000001,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 114.72868700000026,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 123.40972599999986,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 109.30150800000001,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 102.34035899999981,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 100.90167900000006,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 110.18243800000027,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 112.72290800000019,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 111.168048,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 113.40789799999993,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 109.63807799999995,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 120.23001600000043,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 121.28446600000007,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 130.18995499999983,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 131.5501360000003,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 121.693037,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 113.8869080000004,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 104.76079800000025,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 107.3894279999995,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 127.03501500000039,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 124.24659599999995,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 128.0874249999997,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 106.16729899999973,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 115.47394700000041,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 117.38173700000061,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 113.31256699999994,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 124.65295700000024,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 129.70931500000006,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 155.58345199999985,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 135.97305499999948,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 152.44353299999966,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 121.50631599999997,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 141.6350540000003,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 152.79784300000028,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      },
+      {
+        "ms": 154.9886720000004,
+        "status": 200,
+        "bytes": 212701,
+        "cards": 50,
+        "movimentos": 300
+      }
+    ],
+    "queries": [
+      {
+        "query": "with recursive desce(raiz, id, n) as (\n          select id, id, $17 from turnos where tenant_id = $1 and owner_id = $2 and id = any($3::uuid[])\n          union all\n          select d.raiz, t.id, d.n + $18 from turnos t join desce d on t.tenant_id = $4 and t.retoma_turno_id = d.id where d.n < $19\n        ),\n        atual as (\n          select distinct on (d.raiz) d.raiz, t.id as atual, t.estado, t.motivo_interrupcao, t.motivo_falha, t.parar_solicitado_em is not null as parado, t.despachado_em, t.executor\n          from desce d join turnos t on t.tenant_id = $5 and t.id = d.id\n          order by d.raiz, (t.estado in ($20, $21) and t.parar_solicitado_em is null) desc, t.criado_em desc, d.n desc\n        )\n        select a.*, (\n          select m.texto from mensagens m\n          where m.tenant_id = $6 and m.autor_tipo = $22 and m.kind = $23 and m.parcial = $24\n            and m.turno_id in (select id from desce where desce.raiz = a.raiz)\n          order by m.criado_em desc limit $25\n        ) as frase,\n        -- A cadeia ainda espera (a decis\u00e3o ou a aprova\u00e7\u00e3o da pessoa, o comando de fundo como o CI): o fim dela \u00e9 uma\n        -- retomada, ent\u00e3o o trabalho n\u00e3o acabou. O \"Retomar\" de uma queda (retomar_turno) \u00e9 a falha, n\u00e3o espera.\n        (exists (select $26 from decisoes x where x.tenant_id = $7 and x.estado in ($27, $28, $29) and x.tipo <> $30\n            and x.turno_id in (select id from desce where desce.raiz = a.raiz))\n          or exists (select $31 from esperas x where x.tenant_id = $8 and x.estado = $32\n            and x.turno_id in (select id from desce where desce.raiz = a.raiz))\n          -- Revis\u00e3o 4 do PR #625: o pedido a um colega (pedir_a_bot) que ainda n\u00e3o voltou tamb\u00e9m \u00e9 espera \u2014 a resposta\n          -- abre a retomada da cadeia. Sem isto o trabalho sa\u00eda conclu\u00eddo (ou falho, e repetia) com o colega trabalhando.\n          or exists (select $33 from mensagens h where h.tenant_id = $9\n            and h.turno_id in (select id from desce where desce.raiz = a.raiz) and \"h\".kind = $34 and \"h\".payload->>$35 is not null\n    and (\"h\".payload->>$36 is null or (\"h\".conversa_id, \"h\".payload->>$37) not in (\n      select r.conversa_id, r.payload->>$38 from mensagens r\n      where r.tenant_id = $10 and r.kind = $39 and r.payload->>$40 is not null))\n    and not exists (select $41 from trabalhos k where k.tenant_id = \"h\".tenant_id and k.id = (case when \"h\".payload->>$42 ~* $43 then (\"h\".payload->>$44)::uuid end)\n      and k.estado in ($45, $46, $47)))) as aguardando,\n        exists (select $48 from decisoes x where x.tenant_id = $11 and x.estado in ($49, $50, $51) and x.tipo <> $52\n          and x.turno_id in (select id from desce where desce.raiz = a.raiz)) as aguarda_pessoa,\n        exists (select $53 from mensagens h where h.tenant_id = $12\n          and h.turno_id in (select id from desce where desce.raiz = a.raiz) and \"h\".kind = $54 and \"h\".payload->>$55 is not null\n    and (\"h\".payload->>$56 is null or (\"h\".conversa_id, \"h\".payload->>$57) not in (\n      select r.conversa_id, r.payload->>$58 from mensagens r\n      where r.tenant_id = $13 and r.kind = $59 and r.payload->>$60 is not null))\n    and not exists (select $61 from trabalhos k where k.tenant_id = \"h\".tenant_id and k.id = (case when \"h\".payload->>$62 ~* $63 then (\"h\".payload->>$64)::uuid end)\n      and k.estado in ($65, $66, $67))) as aguarda_colega,\n        -- 2026-11-11 (\"Ver o trabalho\"): a m\u00e1quina onde o trabalho roda (ou rodou): a do turno mais novo da cadeia que foi pego.\n        (select mt.nome from desce d2 join turnos t2 on t2.tenant_id = $14 and t2.id = d2.id\n          join maquina_tokens mt on mt.tenant_id = $15 and mt.owner_id = $16 and mt.id = t2.machine_id\n          where d2.raiz = a.raiz and t2.machine_id is not null order by t2.criado_em desc, d2.n desc limit $68) as maquina\n        from atual a",
+        "calls": "80",
+        "total_exec_time": 1672.1990550000007,
+        "rows": "4000"
+      },
+      {
+        "query": "with recursive desce(raiz, id, n) as (\n          select id, id, $5 from turnos where tenant_id = $1 and id = any($2::uuid[])\n          union all\n          select d.raiz, t.id, d.n + $6 from turnos t join desce d on t.tenant_id = $3 and t.retoma_turno_id = d.id where d.n < $7\n        )\n        select distinct on (d.raiz) d.raiz, t.estado, t.parar_solicitado_em is not null as parado\n        from desce d join turnos t on t.tenant_id = $4 and t.id = d.id\n        order by d.raiz, (t.estado in ($8, $9) and t.parar_solicitado_em is null) desc, t.criado_em desc, d.n desc",
+        "calls": "80",
+        "total_exec_time": 1288.529421,
+        "rows": "4000"
+      },
+      {
+        "query": "with recursive desce(raiz, id, n) as (\n          select id, id, $10 from turnos where tenant_id = $1 and owner_id = $2 and id = any($3::uuid[])\n          union all\n          select d.raiz, t.id, d.n + $11 from turnos t join desce d on t.tenant_id = $4 and t.retoma_turno_id = d.id where d.n < $12\n        ),\n        dorme as (\n          select distinct on (d.raiz) d.raiz, t.id as turno_id, t.acordar_em as em, t.acordar_quando as quando, t.acordar_pr_url as pr_url, t.acordar_tarefa_id as tarefa_id,\n            (select m.despertar_motivo from desce d2 join turnos m on m.tenant_id = $5 and m.id = d2.id\n              where d2.raiz = d.raiz and m.despertar_motivo is not null order by m.criado_em desc limit $13) as motivo\n          from desce d join turnos t on t.tenant_id = $6 and t.id = d.id\n          where t.estado = $14 and t.parar_solicitado_em is null and t.acordar_em > clock_timestamp()\n          order by d.raiz, t.acordar_em\n        ),\n        comando as (\n          select distinct on (d.raiz) d.raiz, $15::uuid as turno_id, $16::timestamptz as em, $17::text as quando, $18::text as pr_url, $19::uuid as tarefa_id, x.motivo\n          from desce d join esperas x on x.tenant_id = $7 and x.turno_id = d.id and x.estado = $20\n          where d.raiz not in (select raiz from dorme)\n          order by d.raiz, x.criado_em desc\n        )\n        -- 2026-11-10: a espera por outra tarefa leva o c\u00f3digo dela ao card (\"Esperando ENG-12\").\n        select v.raiz, v.turno_id, v.em, v.quando, v.pr_url, v.motivo, v.tarefa_id, qt.numero, qt.linear_id, qd.prefixo\n        from (select raiz, turno_id, em, quando, pr_url, tarefa_id, motivo from dorme union all select raiz, turno_id, em, quando, pr_url, tarefa_id, motivo from comando) v\n          left join quadro_tarefas qt on qt.tenant_id = $8 and qt.id = v.tarefa_id\n          left join quadros qd on qd.tenant_id = $9 and qd.id = qt.quadro_id",
+        "calls": "80",
+        "total_exec_time": 401.580826,
+        "rows": "0"
+      },
+      {
+        "query": "select m.* from (select id as tid from quadro_tarefas where tenant_id = $1 and owner_id = $2 and quadro_id = $3) t\n        cross join lateral (\n          (select id, tarefa_id, lote_id, tipo, de, para, agente_antes, agente_depois, autor, autor_agente_id, motivo, acionou, desfaz, de_fora, desfeito_em, criado_em from quadro_movimentos\n          where tenant_id = $4 and owner_id = $5 and quadro_id = $6 and tarefa_id = t.tid\n            and tipo <> $12 and (de is distinct from para or agente_antes is distinct from agente_depois)\n          order by criado_em desc, id desc limit $7)\n          union all\n          (select id, tarefa_id, lote_id, tipo, de, para, agente_antes, agente_depois, autor, autor_agente_id, motivo, acionou, desfaz, de_fora, desfeito_em, criado_em from quadro_movimentos\n          where tenant_id = $8 and owner_id = $9 and quadro_id = $10 and tarefa_id = t.tid\n            and not (tipo <> $13 and (de is distinct from para or agente_antes is distinct from agente_depois))\n          order by criado_em desc, id desc limit $11)\n        ) m order by m.criado_em desc, m.id desc",
+        "calls": "80",
+        "total_exec_time": 162.491205,
+        "rows": "24000"
+      },
+      {
+        "query": "select distinct on (tarefa_id) id, tarefa_id, numero, sessao, agente_id, coluna, origem, turno_id, motivo, desfecho, cancelada_em, tratada_em, nova_tentativa_em, saida, sem_saida, etapa, criado_em from quadro_execucoes\n        where tenant_id = $1 and owner_id = $2 and tarefa_id = any($3::uuid[]) order by tarefa_id, numero desc",
+        "calls": "80",
+        "total_exec_time": 44.504851,
+        "rows": "4000"
+      },
+      {
+        "query": "select id, quadro_id, titulo, descricao, status, voltar_para, agente_id, ordem, linear_id, linear_url, pr_url, pergunta, resposta, de_fora, turno_id, criado_em, mudado_em, terminada_em, numero, pedido_por, resposta_mensagem_id, resposta_conversa_id, resposta_agente_id, prioridade, label_ids, to_char(prazo_em, $4) as prazo_em from quadro_tarefas where tenant_id = $1 and owner_id = $2 and quadro_id = $3 order by ordem, criado_em, id",
+        "calls": "80",
+        "total_exec_time": 34.370242,
+        "rows": "4000"
+      },
+      {
+        "query": "update turnos set estado = $16, machine_id = $1, lease_ate = $2, attempted = $17,\n            -- NOD-276 (J3): a hora em que a m\u00e1quina pegou o turno; \"Trabalhando \u00b7 h\u00e1 N\" conta daqui (criado_em \u00e9 a fila).\n            despachado_em = $3\n          where (tenant_id, id) = (\n            select t.tenant_id, t.id from turnos t\n            where t.tenant_id = $4 and t.owner_id = $5 and t.estado = $18\n              -- ADR-086: a retomada marcada para mais tarde (\"me chame \u00e0s 16:00\") s\u00f3 sai a partir da hora.\n              and (t.acordar_em is null or t.acordar_em <= $6)\n              -- ADR-090 (revis\u00e3o do PR): a m\u00e1quina que \u00e9 o alvo do turno o pega mesmo sem a IA pronta; o despacho recusa nomeando a\n              -- IA (NOD-171), em vez de o turno esperar em sil\u00eancio uma m\u00e1quina que nunca vai peg\u00e1-lo.\n              \n              and exists (select $19 from agentes a where a.tenant_id = t.tenant_id and a.id = t.agente_id and a.excluido_em is null and a.geracao_execucao = t.geracao_execucao)\n              -- Jornada C do onboarding (2026-11-07): a fala da pessoa guardada sem IA (a nega\u00e7\u00e3o aguardaIa do turno, gravada\n              -- s\u00f3 com NOD_ONBOARDING_TEXTO=1) espera uma m\u00e1quina com a IA dela pronta \u2014 a m\u00e1quina-alvo sem IA n\u00e3o a pega para\n              -- recusar, como faz com o resto (acima). Rotina, catcher, liga\u00e7\u00e3o e o turno sem a fala guardada n\u00e3o mudam.\n              \n              -- definido em 2026-10-22 (ADR-121, NOD-92): a m\u00e1quina na nuvem que adormece, dorme ou acorda n\u00e3o pega turno at\u00e9\n              -- falar com o servidor depois de ligar (ligou_em). Sob a mesma trava da pessoa que o dormir toma: o turno\n              -- que chegou antes do sono a segura acordada; o que chega depois espera ela acordar.\n              and not exists (select $20 from maquinas_nuvem mn join maquina_tokens kn on kn.tenant_id = mn.tenant_id and kn.id = mn.maquina_id\n                where mn.tenant_id = $7 and mn.maquina_id::text = $8 and mn.estado in ($21, $22, $23)\n                  and not (mn.ligou_em is not null and kn.ultimo_uso_em > mn.ligou_em))\n              -- definido em 2026-10-09 (ADR-090): onde o bot trabalha (o alvo, abaixo). O turno s\u00f3 sai para o alvo; sem alvo, para\n              -- qualquer m\u00e1quina.\n              -- A liga\u00e7\u00e3o n\u00e3o espera a m\u00e1quina do bot: a pessoa est\u00e1 na linha, e o c\u00e9rebro roda em qualquer m\u00e1quina com voz.\n              and (t.origem = $24 or coalesce(coalesce((select k.id::text from maquina_tokens k where k.tenant_id = t.tenant_id and k.owner_id = t.owner_id\n    and k.id = t.maquina_desta_vez and k.revogado_em is null and (k.expira_em is null or k.expira_em > $9) and k.papel = $25),\n    (select k.id::text from maquina_tokens k where k.tenant_id = t.tenant_id and k.owner_id = t.owner_id\n    and k.id::text = (select w.sessao_maquina_id from trabalhos w where w.tenant_id = t.tenant_id and w.id = t.trabalho_id) and k.revogado_em is null and (k.expira_em is null or k.expira_em > $10) and k.papel = $26),\n    (select k.id::text from maquina_tokens k where k.tenant_id = t.tenant_id and k.owner_id = t.owner_id\n    and k.id = (select ag.maquina_id from agentes ag where ag.tenant_id = t.tenant_id and ag.id = t.agente_id) and k.revogado_em is null and (k.expira_em is null or k.expira_em > $11) and k.papel = $27),\n    (select k.id::text from maquina_tokens k where k.tenant_id = t.tenant_id and k.owner_id = t.owner_id\n    and k.id = (select pr.maquina_padrao_id from preferencias pr where pr.tenant_id = t.tenant_id and pr.owner_id = t.owner_id) and k.revogado_em is null and (k.expira_em is null or k.expira_em > $12) and k.papel = $28)), $13) = $14)\n              -- ADR-092: com o servidor no Mac (modo local), a m\u00e1quina conectada pela ponte s\u00f3 pega o turno que tem ELA como alvo\n              -- (o bot escolhido para ela, ou o padr\u00e3o da pessoa): sem alvo, o turno \u00e9 do Mac, onde est\u00e3o os arquivos dos bots.\n              \n              -- definido em 2026-10-26 (ADR-130): a m\u00e1quina drenando para se atualizar (ADR-100) s\u00f3 pega o que a pessoa espera\n              -- agora: a faixa dela na conversa (fora de trabalho e fora dos bastidores), a liga\u00e7\u00e3o e o turno que ela olha.\n              \n              -- definido em 2026-10-04 (ADR-072): o turno da liga\u00e7\u00e3o n\u00e3o serializa com o trabalho do bot, nos dois\n              -- sentidos \u2014 a conversa por voz segue enquanto o bot trabalha, e o trabalho segue durante a liga\u00e7\u00e3o. S\u00f3\n              -- vai para a m\u00e1quina que anunciou o la\u00e7o de voz, e passa na frente da fila (a pessoa est\u00e1 esperando).\n              and ((t.origem = $29 and $15)\n                or (t.origem <> $30 and t.trabalho_id is null\n                  -- revisto em 2026-10-07 (ADR-083 \u00a73): a faixa \u00e9 coalesce(trabalho_id, conversa_id). O turno da conversa\n                  -- espera s\u00f3 outro turno da MESMA conversa sem trabalho. De prop\u00f3sito: o mesmo bot responde ao mesmo\n                  -- tempo na conversa direta e numa sala (conversas diferentes), e o trabalho dele n\u00e3o segura a conversa.\n                  -- revisto em 2026-10-26 (ADR-130): e da MESMA faixa (turnos.bastidores). A fala da pessoa n\u00e3o espera a triagem de uma\n                  -- rotina ou de um colega, que n\u00e3o a ouve no meio; a triagem n\u00e3o espera a pessoa. Cada faixa segue serial.\n                  and not (case when t.trabalho_id is null\n    then exists (select $31 from turnos d where d.tenant_id = t.tenant_id and d.conversa_id = t.conversa_id and d.trabalho_id is null and d.estado = $32 and d.origem <> $33 and d.bastidores = t.bastidores)\n    else exists (select $34 from turnos d where d.tenant_id = t.tenant_id and d.trabalho_id = t.trabalho_id and d.estado = $35) end))\n                or (t.origem <> $36 and t.trabalho_id is not null\n                  -- O turno de um trabalho espera s\u00f3 outro turno do MESMO trabalho e o trabalho de que ele depende\n                  -- (\"Fazer depois da \u2026\"), at\u00e9 ele terminar, parar ou falhar.\n                  and not exists (select $37 from turnos d where d.tenant_id = t.tenant_id and d.trabalho_id = t.trabalho_id and d.estado = $38)\n                  -- revisto em 2026-11-10 (ADA-16, ADR-163): a tarefa do quadro (trabalho de origem 'quadro') N\u00c3O tem teto\n                  -- pr\u00f3prio por bot nem por m\u00e1quina. Tarefas diferentes rodam juntas; a mesma tarefa com o mesmo bot segue\n                  -- em s\u00e9rie pela regra acima (o mesmo trabalho). O freio de recurso \u00e9 o do nod: o port\u00e3o da m\u00e1quina abaixo\n                  -- (ADR-085) e o pool el\u00e1stico de la\u00e7os do executor.\n                  -- definido em 2026-10-08 (ADR-085): com o Mac apertado (pelo \"uso do Mac\" da pessoa), trabalho NOVO em\n                  -- segundo plano \u2014 rotina ou pedido de colega que ainda n\u00e3o come\u00e7ou \u2014 espera. O que j\u00e1 come\u00e7ou segue,\n                  -- e o que a pessoa espera tamb\u00e9m (a task que ela abriu, \"Executar agora\", o pedido feito na conversa).\n                  -- Revis\u00e3o do #209: a espera vai at\u00e9 ESPERA_MAXIMA_FUNDO_MS; e, logo depois de um trabalho novo em\n                  -- segundo plano come\u00e7ar neste Mac (espacarFundo), o pr\u00f3ximo espera, mesmo o que passou da espera m\u00e1xima.\n                  -- Mesma regra de seguravelPeloMac (domain/memoria-mac.ts). ADA-16 (ADR-163): a tarefa do quadro, que\n                  -- agora roda em paralelo, tamb\u00e9m \u00e9 segurada pelo Mac apertado (a primeira etapa dela; a seguinte j\u00e1\n                  -- come\u00e7ou), mas n\u00e3o entra no espa\u00e7o de 30 s, que a serializaria; sem teto pr\u00f3prio, o freio dela \u00e9 este port\u00e3o.\n                  \n                  -- revisto em 2026-10-09 (revis\u00e3o do #224, decis\u00e3o do coordenador do #221): a volta marcada (\"me chame \u00e0s\n                  -- 16:00\", ADR-086) \u00e9 o pr\u00f3ximo passo de uma task j\u00e1 come\u00e7ada \u2014 o segundo plano apertado e o espa\u00e7o entre\n                  -- dois come\u00e7os n\u00e3o a seguram mais (era a revis\u00e3o do #212); s\u00f3 o disco cr\u00edtico (segurarNovo, abaixo).\n                  -- definido em 2026-10-09 (#219, emenda \u00e0 ADR-085): com a mem\u00f3ria cr\u00edtica (fundoSemPrazo) o segundo plano\n                  -- novo espera mesmo passado da espera m\u00e1xima (a volta marcada, n\u00e3o: acima). Com o disco cr\u00edtico (segurarNovo) NENHUM trabalho novo come\u00e7a, de\n                  -- qualquer origem, mesmo com a pessoa esperando, nem a volta marcada. O que j\u00e1 come\u00e7ou segue (o turno\n                  -- seguinte de uma task em andamento n\u00e3o espera). Mesma regra de esperaDoMac (domain/memoria-mac.ts).\n                  \n                  and not exists (select $39 from trabalhos x join trabalhos dep on dep.tenant_id = x.tenant_id and dep.id = x.depois_de_trabalho_id\n                    where x.tenant_id = t.tenant_id and x.id = t.trabalho_id and dep.estado not in ($40, $41, $42))))\n              -- definido em 2026-10-12 (ADR-099 \u00a77): a cota da IA segura o fundo (seguradoPelaCotaSql, acima).\n              \n              -- definido em 2026-10-20 (NOD-301, emenda da ADR-102): sem conta livre da IA do turno nesta m\u00e1quina e com conta\n              -- livre dela noutra m\u00e1quina viva (iasSoNoutraMaquina), o turno sem alvo passa para a outra por at\u00e9\n              -- ESPERA_DECLINIO_MS, contados de greatest(criado_em, acordar_em) (o Postgres ignora o null: a volta marcada conta\n              -- da hora dela). A liga\u00e7\u00e3o nunca declina. A task com sess\u00e3o do CLI tamb\u00e9m n\u00e3o: a sess\u00e3o \u00e9 desta m\u00e1quina (ADR-108 E1).\n              \n            -- Liga\u00e7\u00e3o primeiro; depois a fala da pessoa; depois o que n\u00e3o \u00e9 rotina nem pedido de colega (o turno ou o trabalho\n            -- dele); depois a ordem.\n            order by (t.origem = $43) desc,\n              -- A pessoa passa na frente na fila do dono: o turno de conversa que nasceu de uma fala dela (origem 'conversa'\n              -- com mensagem_origem_id, o mesmo marcador de absorverPendentes) sai antes da volta marcada (me_chame_as), do\n              -- despertar de uma espera, da continua\u00e7\u00e3o de colega e de qualquer retorno ao dono. S\u00f3 fura a fila dos\n              -- pendentes: a conversa com turno despachando continua esperando (o not exists acima). Sala, liga\u00e7\u00e3o e a\n              -- faixa do trabalho n\u00e3o mudam. Entre duas falas dela, vale a ordem de chegada (criado_em, abaixo).\n              -- definido em 2026-10-12 (ADR-099, I6)\n              (t.trabalho_id is null and t.origem = $44 and t.mensagem_origem_id is not null) desc,\n              (t.origem in ($45, $46, $47) or (t.trabalho_id is not null and exists (select $48 from trabalhos x where x.tenant_id = t.tenant_id and x.id = t.trabalho_id and x.origem in ($49, $50)))) asc,\n              t.criado_em asc, t.id asc\n            for update skip locked limit $51)\n          returning tenant_id, id, owner_id, conversa_id, agente_id, origem, estado, attempted, rejected, prompt_submitted, produced_output, machine_id, lease_ate, prazo_em, motivo_interrupcao, motivo_falha, sem_novidade_motivo, retoma_turno_id, profundidade, reenvios, parar_solicitado_em, entrada_texto, entrada_anexos, entrada_confianca, custo_usd, modelo, harness, executor, criado_em, mensagem_origem_id, absorvido_por, lido_na_sessao_em, sob_procuracao_de, ligacao_id, trabalho_id, acordar_em, pessoa_esperando, decidido_por, despachado_em, tentativas_transitorias, maquina_desta_vez, bastidores, motivo_recomeco",
+        "calls": "5",
+        "total_exec_time": 34.317985,
+        "rows": "0"
+      },
+      {
+        "query": "select id, na_coluna_desde, avisada_em, cobrada_em, escalada_em from quadro_tarefas where tenant_id = $1 and owner_id = $2 and quadro_id = $3",
+        "calls": "80",
+        "total_exec_time": 12.374299000000002,
+        "rows": "4000"
+      },
+      {
+        "query": "select q.id, q.agente_id, to_char(q.prazo, $5) as prazo, q.meta, q.cumprido_em, q.resumo, q.colunas, q.criado_em, q.atualizado_em, q.meta_desde, q.prefixo, q.modo_conversa, q.nome, q.projeto_id, q.quem_fecha, coalesce(b.padrao, $6) as padrao_v, coalesce(b.posicao, $7) as posicao_v\n        from quadros q left join quadro_bots b on b.tenant_id = q.tenant_id and b.quadro_id = q.id and b.agente_id = $1\n        where q.tenant_id = $2 and q.owner_id = $3\n          and (b.id is not null or (q.agente_id = $4 and not exists (select $8 from quadro_bots x where x.tenant_id = q.tenant_id and x.quadro_id = q.id)))\n        order by padrao_v desc, posicao_v, q.criado_em, q.id",
+        "calls": "80",
+        "total_exec_time": 5.390024000000001,
+        "rows": "80"
+      },
+      {
+        "query": "select tenant_id, id, owner_id, visibility, nome, titulo, descricao, dono, forma, cor, fixado, oculto, confirmado, modelo, harness, esforco, modo_aprovacao, duplicado_de, criado_em, secao, posicao, nao_lido, excluido_em, voz, voz_velocidade, papel, maquina_id, inteligencia_modo, ordem_ias, escolhas_ia, configurando_desde, configurando_turno_id, so_leitura, array(select t.teto from tetos_modo t where t.tenant_id = agentes.tenant_id and t.visibility = $3) as tetos from agentes where tenant_id = $1 and id = any($2::uuid[])",
+        "calls": "80",
+        "total_exec_time": 3.8171500000000007,
+        "rows": "80"
+      },
+      {
+        "query": "select id, quadro_id, autor, autor_agente_id, resumo, antes, tarefa_ids, desfeito_em, criado_em, pedido_por, via_nome from quadro_lotes where tenant_id = $1 and owner_id = $2 and quadro_id = $3 order by criado_em desc, id desc limit $4",
+        "calls": "80",
+        "total_exec_time": 3.469825,
+        "rows": "80"
+      },
+      {
+        "query": "select set_config($6, $1, $7), set_config($8, $2, $9), set_config($10, $11, $12), set_config($13, $3, $14), set_config($15, $4, $16), set_config($17, $5, $18)",
+        "calls": "103",
+        "total_exec_time": 2.598816,
+        "rows": "103"
+      },
+      {
+        "query": "select modo_dev, avisos_fechados, uso_do_mac, maquina_padrao_id, ordem_ias, ias_no_limite, exp_calibracao, exp_memoria_longa, exp_whatsapp, exp_quadro, quadro_exibir from preferencias where tenant_id = $1 and owner_id = $2",
+        "calls": "80",
+        "total_exec_time": 2.451609,
+        "rows": "80"
+      },
+      {
+        "query": "select tarefa_id, tipo, texto, criado_em from (\n          select tarefa_id, tipo, texto, criado_em, row_number() over (partition by tarefa_id order by criado_em desc, id desc) as n\n          from quadro_tarefa_linhas where tenant_id = $1 and owner_id = $2 and tarefa_id in (select id from quadro_tarefas where tenant_id = $3 and owner_id = $4 and quadro_id = $5)\n        ) x where n <= $6 order by criado_em, tarefa_id",
+        "calls": "80",
+        "total_exec_time": 1.5006610000000002,
+        "rows": "0"
+      },
+      {
+        "query": "select quadro_aberto ->> $1::text as q from preferencias where tenant_id = $2 and owner_id = $3",
+        "calls": "80",
+        "total_exec_time": 1.3454569999999992,
+        "rows": "80"
+      },
+      {
+        "query": "select tarefa_id, repo, numero, url, branch, estado, ci, conflito, merge_pendente from quadro_tarefa_prs\n        where tenant_id = $1 and owner_id = $2 and tarefa_id in (select id from quadro_tarefas where tenant_id = $3 and owner_id = $4 and quadro_id = $5) order by repo, numero",
+        "calls": "80",
+        "total_exec_time": 1.2929490000000001,
+        "rows": "0"
+      },
+      {
+        "query": "select w.tarefa_id as tarefa_id from trabalhos w\n        join unnest($1::uuid[], $2::uuid[]) as q(tarefa_id, agente_id)\n          on q.tarefa_id = w.tarefa_id and q.agente_id = w.agente_id\n        where w.tenant_id = $3 and w.owner_id = $4 and w.origem = $5 and w.forma = $6 and w.estado = $7\n          -- A volta marcada (pendente com acordar_em no futuro) \u00e9 espera, n\u00e3o fila: a mesma r\u00e9gua do fatos().despertar.\n          and not exists (select $8 from turnos v where v.tenant_id = w.tenant_id and v.trabalho_id = w.id\n            and (v.estado = $9 or (v.estado = $10 and (v.acordar_em is null or v.acordar_em <= now()))))",
+        "calls": "80",
+        "total_exec_time": 1.2923279999999995,
+        "rows": "0"
+      },
+      {
+        "query": "select assumido_em from quadros where tenant_id = $1 and owner_id = $2 and id = $3",
+        "calls": "80",
+        "total_exec_time": 1.2774390000000002,
+        "rows": "80"
+      },
+      {
+        "query": "select id, quadro_id, time, filtro, estado, total, trazidas, erro, lote_id, colunas, conversa_id, criado_em, atualizado_em from quadro_importacoes where tenant_id = $1 and owner_id = $2 and quadro_id = $3 order by criado_em desc, id desc limit $4",
+        "calls": "80",
+        "total_exec_time": 1.2450249999999998,
+        "rows": "0"
+      },
+      {
+        "query": "select aviso_github from quadros where tenant_id = $1 and owner_id = $2 and id = $3",
+        "calls": "80",
+        "total_exec_time": 1.239977,
+        "rows": "80"
+      },
+      {
+        "query": "select tenant_id, id, nome, iniciais, email from pessoas where tenant_id = $1 and id = any($2::uuid[])",
+        "calls": "80",
+        "total_exec_time": 1.1686619999999992,
+        "rows": "80"
+      },
+      {
+        "query": "select exists (\n      select $5 from quadro_tarefa_historico h\n      where h.tenant_id = $1 and h.owner_id = $2 and h.campo = $6 and h.quadro_id = $3::uuid\n        and h.criado_em > (select l.criado_em from quadro_lotes l where l.tenant_id = $1 and l.owner_id = $2 and l.id = $4)\n    ) or exists (\n      select $7 from quadro_tarefa_historico h\n      where h.tenant_id = $1 and h.owner_id = $2 and h.campo = $8 and h.de = $3::uuid::text\n        and h.criado_em > (select l.criado_em from quadro_lotes l where l.tenant_id = $1 and l.owner_id = $2 and l.id = $4)\n    ) as sim",
+        "calls": "80",
+        "total_exec_time": 1.033955,
+        "rows": "80"
+      },
+      {
+        "query": "select m.pessoa_id, p.nome, m.adicionado_em from quadro_membros m\n          left join pessoas p on p.tenant_id = m.tenant_id and p.id = m.pessoa_id\n        where m.tenant_id = $1 and m.owner_id = $2 and m.quadro_id = $3\n        order by m.adicionado_em, m.id",
+        "calls": "80",
+        "total_exec_time": 0.977768,
+        "rows": "0"
+      },
+      {
+        "query": "select distinct t.id from quadro_tarefas t\n          join quadro_tarefa_historico h on h.tenant_id = t.tenant_id and h.tarefa_id = t.id and h.campo = $4\n          join quadro_importacoes i on i.tenant_id = h.tenant_id and i.lote_id = h.lote_id and i.estado = $5\n         where t.tenant_id = $1 and t.owner_id = $2 and t.quadro_id = $3",
+        "calls": "80",
+        "total_exec_time": 0.960395,
+        "rows": "0"
+      },
+      {
+        "query": "select id, quadro_id, nome, cor, criado_em from quadro_labels where tenant_id = $1 and owner_id = $2 and quadro_id = $3 order by criado_em, id",
+        "calls": "80",
+        "total_exec_time": 0.8820819999999997,
+        "rows": "0"
+      },
+      {
+        "query": "select id, tarefa_id, texto, pedido_por, via_nome, de_fora, criado_em from quadro_tarefa_comentarios\n        where tenant_id = $1 and owner_id = $2 and quadro_id = $3 order by criado_em desc, id desc limit $4",
+        "calls": "80",
+        "total_exec_time": 0.8708520000000003,
+        "rows": "0"
+      },
+      {
+        "query": "select distinct tarefa_id from trabalhos\n        where tenant_id = $1 and tarefa_id = any($2::uuid[]) and forma = $4 and estado = any($3::text[])",
+        "calls": "80",
+        "total_exec_time": 0.801371,
+        "rows": "0"
+      },
+      {
+        "query": "select o.id, o.evento_id, o.tipo, o.dados, o.tentativas, o.criado_em, e.conversa_id, e.turno_id\n        from events_outbox o\n        left join events e on e.tenant_id = o.tenant_id and e.id = o.evento_id\n        where o.tenant_id = $1 and o.owner_id = $2\n          and o.entregue_em is null and o.abandonado_em is null and o.cancelado_em is null\n        order by o.criado_em limit $3",
+        "calls": "16",
+        "total_exec_time": 0.5188619999999999,
+        "rows": "0"
+      },
+      {
+        "query": "select tenant_id, id, nome, iniciais, email from pessoas order by tenant_id, nome",
+        "calls": "9",
+        "total_exec_time": 0.266692,
+        "rows": "18"
+      },
+      {
+        "query": "commit",
+        "calls": "103",
+        "total_exec_time": 0.18263200000000002,
+        "rows": "0"
+      },
+      {
+        "query": "begin",
+        "calls": "103",
+        "total_exec_time": 0.12024900000000001,
+        "rows": "0"
+      },
+      {
+        "query": "select pg_stat_statements_reset()",
+        "calls": "1",
+        "total_exec_time": 0.09443,
+        "rows": "1"
+      },
+      {
+        "query": "select count(*)::int as n from paradas\n          where tenant_id = $1 and pessoa_id = $2 and encerrada_em is null\n            and (conversa_id is null or conversa_id = $3)",
+        "calls": "5",
+        "total_exec_time": 0.06696,
+        "rows": "5"
+      },
+      {
+        "query": "select pg_advisory_xact_lock(hashtext($1))",
+        "calls": "5",
+        "total_exec_time": 0.037471000000000004,
+        "rows": "5"
+      },
+      {
+        "query": "select $4 from maquina_tokens where tenant_id = $1 and owner_id = $2\n          and id::text = $3 and papel = $5",
+        "calls": "5",
+        "total_exec_time": 0.033551000000000004,
+        "rows": "0"
+      },
+      {
+        "query": "update esperas set visto_em = $1\n        where tenant_id = $2 and owner_id = $3 and maquina_id = $4 and estado = $5\n        returning id, comando, pasta, iniciada_em",
+        "calls": "2",
+        "total_exec_time": 0.01438,
+        "rows": "0"
+      }
+    ]
+  }
+]

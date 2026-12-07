@@ -12,6 +12,7 @@ import {
 } from "./colunas.ts";
 import { conferirExclusao, conferirSaidaDaEspera, conferirTravas, type DadoDoMovimento, desfazerMovimento, esperar, frearDepois, limparPerguntaDoFreio, movimentosDoLote, nomeDaParada, paradaDaPessoa, recusarTarefa, travarColuna } from "./freios-quadro.ts";
 import { codigoDaTarefa, formatarCodigo, lerCodigo } from "./codigo-tarefa.ts";
+import { aprovacaoColetiva } from "./aprovacao-coletiva.ts";
 import { ERROS_FALA, escolherFala, type Fala } from "./fala-da-pessoa.ts";
 import { alvoPelaResposta, alvoPeloContexto, type ContextoDaConversa } from "./contexto-da-conversa.ts";
 import { descricaoJuntada, motivoDaJuncao } from "./juntar-tarefas.ts";
@@ -1061,7 +1062,14 @@ export function planejarLote(p: {
    * 2026-12-03: `criadasNoTurno` = as tarefas que este bot criou depois da fala do turno (o card que ela acabou de pedir):
    * valem como alvo da fala que não cita o código, mesmo antes de a resposta do bot citá-las na conversa.
    */
-  falas?: { doTurno: readonly Fala[]; perguntaEm: ReadonlyMap<string, number>; usadas?: ReadonlyMap<string, ReadonlySet<string>>; contexto?: ContextoDaConversa | null; criadasNoTurno?: ReadonlySet<string> } | null;
+  falas?: {
+    doTurno: readonly Fala[];
+    perguntaEm: ReadonlyMap<string, number>;
+    usadas?: ReadonlyMap<string, ReadonlySet<string>>;
+    contexto?: ContextoDaConversa | null;
+    criadasNoTurno?: ReadonlySet<string>;
+    quadroColetivo?: { nome: string; padrao: boolean; atualizadoEm?: number; nomeUnico?: boolean };
+  } | null;
   /** NOD-516: os comentários das tarefas que um juntar_tarefas leva para dentro da que fica (id da tarefa → comentários). */
   comentarios?: ReadonlyMap<string, readonly { autor: string | null; texto: string; deFora: boolean }[]>;
 }): PlanoLote | (ErroOp & { indice: number }) {
@@ -1156,6 +1164,12 @@ export function planejarLote(p: {
   // NOD-516: o código de cada tarefa (o que a pessoa vê), para o contexto da conversa e as opções da pergunta "qual?".
   const codigos = new Map(p.tarefas.map((t) => [t.id, codigoDaTarefa(p.quadro?.prefixo ?? null, t)]));
   const citaveis = p.tarefas.map((t) => ({ id: t.id, codigo: codigos.get(t.id)!, linearId: t.linearId }));
+  const coletiva = p.ops.some((o) => "pela_fala" in o && o.pela_fala) ? aprovacaoColetiva({
+    falas: p.falas?.doTurno ?? [], permitida: !!p.falas?.contexto && p.autorNaConversa === true && p.autorAgenteId !== null,
+    ...(p.falas?.quadroColetivo ? { quadro: p.falas.quadroColetivo } : {}),
+    colunas, tarefas: p.tarefas, codigos, ops: p.ops,
+  }) : null;
+  if (coletiva && "erro" in coletiva) return { erro: coletiva.erro, indice: -1 };
   const fotoDaFala = new Map<string, string>();
   const ERRO_FALA_SOZINHA = (titulo: string) => `tarefa "${titulo}": o passo com pela_fala vai sozinho para ela neste lote (sem outro passo na mesma tarefa)`;
   const autorizarPelaFala = (t: TarefaPlanejada, passo: PelaFala): string | null => {
@@ -1163,6 +1177,14 @@ export function planejarLote(p: {
     if (p.autorAgenteId === null || !p.falas) return ERROS_FALA.semFala;
     if (t.nova) return "pela_fala só numa tarefa que já existe";
     if (tocadas.includes(t.id) || mexidas.has(t.id) || pelaFala.has(t.id)) return ERRO_FALA_SOZINHA(t.titulo);
+    if (coletiva) {
+      const f = coletiva.fala;
+      if (!coletiva.ids.has(t.id)) return "tarefa fora da seleção coletiva";
+      if (f.criadoEm <= (p.falas.perguntaEm.get(t.id) ?? -Infinity)) return ERROS_FALA.anterior;
+      if (p.falas.usadas?.get(t.id)?.has(f.id)) return ERROS_FALA.jaUsada(codigos.get(t.id)!);
+      pelaFala.set(t.id, f);
+      return null;
+    }
     const ctx = p.falas.contexto ?? null;
     // 2026-12-03: o card que o bot acabou de criar a pedido dela é o alvo da fala do turno (ainda não está na conversa).
     // Revisão do PR #470: só quando a fala aponta uma tarefa ("põe ela em A fazer", "move essa"), como o contexto exige
@@ -1631,7 +1653,7 @@ export function planejarLote(p: {
         if (falhou(t)) return erro(t.erro);
         // Só a tarefa que espera a pessoa recebe resposta: a segunda resposta (outro aparelho, o mesmo lote) não reabre
         // o turno de novo (revisão do PR #612).
-        if (t.status !== ESPERA_PESSOA && t.status !== "bloqueado") return erro("a tarefa não está esperando resposta");
+        if (t.status !== ESPERA_PESSOA && t.status !== "bloqueado" && !coletiva) return erro("a tarefa não está esperando resposta");
         if (mexidas.has(t.id)) return erro(ERRO_JA_MEXEU("a resposta", t.titulo));
         const pelaFalaErro = autorizarPelaFala(t, op);
         if (pelaFalaErro) return erro(pelaFalaErro);
@@ -1646,7 +1668,7 @@ export function planejarLote(p: {
         // ADA-289 (P2, ADR-162 "o card fica onde está"): a pergunta feita numa coluna de espera (Backlog e as da pessoa no
         // Não iniciado, menos A fazer) volta para ela, sem turno: a resposta fica no card para quando a tarefa começar.
         const ficaNaEspera = !op.avancar && respostaFicaNaEspera(colunas, t);
-        t.status = ficaNaEspera ? t.voltarPara! : voltaDaResposta(colunas, t);
+        t.status = coletiva ? (t.status === ESPERA_PESSOA ? t.voltarPara! : t.status) : ficaNaEspera ? t.voltarPara! : voltaDaResposta(colunas, t);
         t.voltarPara = null;
         isentas.add(t.id);
         if (!t.nova) mexidas.add(t.id);
@@ -1664,7 +1686,7 @@ export function planejarLote(p: {
           const passou = passar(t, de, undefined);
           if (passou) return erro(passou);
           terminadas.add(t.id);
-        } else {
+        } else if (!coletiva || t.agenteId) {
           respondidas.push({ id: t.id, resposta });
         }
         fotografarFala(t);

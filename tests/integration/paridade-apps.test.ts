@@ -171,8 +171,11 @@ describeIntegracao("paridade tela × chat das páginas do bot, paginas.* (NOD-44
   }
 
   it("cobre exatamente as ações das páginas, e o executor de cada uma existe", () => {
-    expect(CENARIOS.map((c) => c.id).sort()).toEqual(ACOES_APPS.map((a) => a.id).sort());
-    expect(Object.keys(EXECUTORES_APPS).sort()).toEqual(ACOES_APPS.map((a) => a.id).sort());
+    // ADA-351: instalar (parcial: só o chat lê o repositório) e permitir (nunca no chat) não têm par tela × chat; o fluxo
+    // deles é o tests/integration/instalar-app.test.ts.
+    const vivas = ACOES_APPS.filter((a) => a.chat.estado === "vivo").map((a) => a.id).sort();
+    expect(CENARIOS.map((c) => c.id).sort()).toEqual(vivas);
+    expect(Object.keys(EXECUTORES_APPS).sort()).toEqual(vivas);
   });
 
   it.each(CENARIOS)("$id: a tela e o gerir_apps levam o mesmo estado inicial ao mesmo estado final", async (c) => {

@@ -38,12 +38,17 @@ const focaveisDe = (raiz: Element): HTMLElement[] =>
   [...raiz.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((e) => e.getClientRects().length);
 
 /** Os itens do menu do quadro (as setas andam entre eles). */
-const MENU_ITENS = '#qm-pop-quadro [role="menuitem"]';
-/** As ações do menu do quadro que levam a outro lugar (painel, importação, seletor, remover): o menu fecha antes. */
-const SAEM_DO_MENU = new Set(["painel-pessoas", "painel-atividade", "trazer-linear", "quadro-seletor", "remover-quadro"]);
-/** O botão que abriu cada popover (o foco volta para ele ao fechar). */
+const MENU_ITENS = '#qm-pop-quadro [role^="menuitem"]';
+/**
+ * As ações do menu do quadro e do modal "Configurar quadro" (Paper C e C2) que levam a outro lugar (painel, importação,
+ * seletor, remover, trocar ou criar quadro): o menu ou o modal fecha antes, e quem trata é web/lib/quadro-na-tela.ts.
+ */
+const SAEM_DO_MENU = new Set(["painel-pessoas", "painel-atividade", "trazer-linear", "quadro-seletor", "remover-quadro", "quadro-escolher", "quadro-novo-menu"]);
+/** O modal "Configurar quadro" (Paper C2). */
+const SEL_CONFIG = "#qm-cfg";
+/** O botão que abriu cada popover (o foco volta para ele ao fechar). As Opções abrem pelo pé do funil (Paper C). */
 function voltaDo(p: PopoverDaBarra): string {
-  return p === "filtros" ? '[data-act="fil-abrir"]' : p === "opcoes" ? '[data-act="op-abrir"], .qm-cab-bt' : p === "quadro" ? '.qm-cab-bt' : '[data-act="ativos-abrir"]';
+  return p === "filtros" || p === "opcoes" ? '[data-act="fil-abrir"]' : p === "quadro" || p === "config" ? '.qm-cab-bt' : '[data-act="ativos-abrir"]';
 }
 
 export function criarBarraDoQuadro(d: DepsDaBarra) {
@@ -70,7 +75,7 @@ export function criarBarraDoQuadro(d: DepsDaBarra) {
     passo = null;
     if (aberto !== "filtros") buscaFiltro = "";
     d.desenhar();
-    d.focar(aberto ? foco ?? (p === "filtros" ? "#qm-fil-busca" : p === "opcoes" ? "#qm-pop-op button" : p === "quadro" ? MENU_ITENS : "#qm-pop-ativos .qm-it") : voltaDo(p));
+    d.focar(aberto ? foco ?? (p === "filtros" ? "#qm-fil-busca" : p === "opcoes" ? "#qm-pop-op button" : p === "quadro" ? `${MENU_ITENS}[aria-checked="true"], ${MENU_ITENS}` : p === "config" ? "#qm-cfg-nome" : "#qm-pop-ativos .qm-it") : voltaDo(p));
   }
 
   function anunciarFiltros(): void {
@@ -133,15 +138,22 @@ export function criarBarraDoQuadro(d: DepsDaBarra) {
   return {
     ui(): UiDaBarra { return { aberto, campo, buscaFiltro, filtros: filtros(), negados: negados(), modal, passo }; },
     filtros,
+    /** Paper C2: o Salvar do "Configurar quadro" deu certo; o modal fecha e o foco volta ao nome do quadro. */
+    fecharConfig(): void { if (aberto === "config") abrir("config"); },
     /** Algum popover ou o modal aberto (o Esc e o clique fora são da barra). */
     algoAberto(): boolean { return aberto !== null || modal !== null; },
 
     /** Os cliques da barra; true = tratou. */
     aoClicar(el: HTMLElement, act: string | undefined): boolean {
       if (aberto === "quadro" && act && SAEM_DO_MENU.has(act) && el.closest("#qm-pop-quadro")) { aberto = null; passo = null; return false; }
+      if (aberto === "config" && act && SAEM_DO_MENU.has(act) && el.closest(SEL_CONFIG)) { aberto = null; return false; }
       switch (act) {
+        // Paper C2: "Configurar quadro…" troca o menu pelo modal; Cancelar, o × e o fundo fecham e o foco volta ao nome.
+        case "qcfg-abrir": aberto = null; abrir("config"); return true;
+        case "qcfg-fechar": if (aberto === "config") abrir("config"); return true;
         // O nome do quadro abre o menu; a meta e o prazo em cinza abrem já no item da Meta.
-        case "qmenu-abrir": abrir("quadro", el.dataset["foco"] === "meta" ? '#qm-pop-quadro [data-act="editar-meta"]' : undefined); return true;
+        // Paper C2: a meta e o prazo em cinza ao lado do nome abrem o "Configurar quadro" já no campo da meta.
+        case "qmenu-abrir": if (el.dataset["foco"] === "meta") { aberto = null; abrir("config", "#qm-cfg-meta"); } else abrir("quadro"); return true;
         case "qmenu-prazo": passo = "prazo"; d.desenhar(); d.focar("#qm-pop-quadro #qd-prazo"); return true;
         case "fil-abrir": abrir("filtros"); return true;
         case "ativos-abrir": abrir("ativos"); return true;
@@ -289,6 +301,18 @@ export function criarBarraDoQuadro(d: DepsDaBarra) {
         }
         return false;
       }
+      const cfg = aberto === "config" ? doc?.querySelector(SEL_CONFIG) : null;
+      if (cfg && doc) {
+        // Paper C2: o modal prende o Tab (como o de Nova tarefa); o Esc fecha sem salvar.
+        if (ev.key === "Escape") { ev.preventDefault(); abrir("config"); return true; }
+        if (ev.key === "Tab") {
+          const fs = focaveisDe(cfg);
+          const i = fs.indexOf(doc.activeElement as HTMLElement);
+          if (i === -1 || (ev.shiftKey ? i === 0 : i === fs.length - 1)) { ev.preventDefault(); (ev.shiftKey ? fs.at(-1) : fs[0])?.focus(); }
+          return true;
+        }
+        return false;
+      }
       const alvo = ev.target as Element | null;
       // O Esc no campo da meta é de quadro-na-tela.ts (desiste e devolve o foco ao item Meta, com o menu aberto).
       if (aberto === "quadro" && ev.key === "Escape" && alvo?.id === "qd-meta-in") return false;
@@ -305,7 +329,7 @@ export function criarBarraDoQuadro(d: DepsDaBarra) {
         return true;
       }
       // O menu do quadro: setas, Home e End andam entre os itens (o foco dá a volta).
-      if (aberto === "quadro" && /^(ArrowDown|ArrowUp|Home|End)$/.test(ev.key) && alvo?.closest?.("#qm-pop-quadro") && alvo.getAttribute("role") === "menuitem") {
+      if (aberto === "quadro" && /^(ArrowDown|ArrowUp|Home|End)$/.test(ev.key) && alvo?.closest?.("#qm-pop-quadro") && alvo.getAttribute("role")?.startsWith("menuitem")) {
         const itens = [...(alvo.ownerDocument?.querySelectorAll<HTMLElement>(MENU_ITENS) ?? [])];
         const i = itens.indexOf(alvo as HTMLElement);
         const n = itens.length;
