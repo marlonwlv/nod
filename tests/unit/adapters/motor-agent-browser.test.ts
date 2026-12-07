@@ -312,6 +312,47 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     expect(recebidos.map((r) => r.args[0])).toEqual(["eval", "snapshot", "dialog", "screenshot", "eval", "eval", "snapshot", "dialog", "screenshot", "eval", "eval", "snapshot", "dialog", "screenshot", "eval"]);
   });
 
+  /** Um Chrome falso para o snapshot: `pagina()` diz em que documento ele está agora; `falhar` derruba um comando. */
+  function motorDoSnapshot(pagina: () => string, falhar: (cmd: string) => string | null = () => null) {
+    return criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", executor: async (p) => {
+      if (p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE))) return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+      recebidos.push(p);
+      const cmd = p.args[0]!;
+      const erro = falhar(cmd);
+      if (erro) return { codigo: 1, saida: JSON.stringify({ success: false, data: null, error: erro }), erro: "", estourou: false };
+      const pg = pagina();
+      if (cmd === "eval") return { codigo: 0, saida: ok({ result: { url: `https://${pg}.example/`, documento: pg, viewport: { w: 800, h: 600 } } }), erro: "", estourou: false };
+      if (cmd === "snapshot") return { codigo: 0, saida: ok({ origin: `https://${pg}.example/`, snapshot: `- button ${pg} [ref=e1]`, refs: { e1: { role: "button", name: pg } } }), erro: "", estourou: false };
+      if (cmd === "screenshot") { await writeFile(p.args[1]!, Buffer.from([0xff, 0xd8, 0xff])); return { codigo: 0, saida: ok({ path: p.args[1] }), erro: "", estourou: false }; }
+      return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+    } });
+  }
+
+  it("snapshot: a navegação que derruba um comando no meio da captura repete, em vez de falhar a leitura", async () => {
+    let pagina = "a";
+    let prints = 0;
+    const m = motorDoSnapshot(() => pagina, (cmd) => {
+      if (cmd !== "screenshot" || prints++ > 0) return null;
+      pagina = "b";
+      return "Execution context was destroyed, most likely because of a navigation";
+    });
+    const r = await m.snapshot(s);
+    expect(r).toMatchObject({ url: "https://b.example/", arvore: "- button b [ref=e1]", navigationGeneration: 1 });
+    expect(recebidos.map((x) => x.args[0])).toEqual(["eval", "snapshot", "dialog", "screenshot", "eval", "eval", "snapshot", "dialog", "screenshot", "eval"]);
+  });
+
+  it("snapshot: o erro com a página parada sobe na hora (sem repetir), e a página que não assenta falha clara na 3ª tentativa", async () => {
+    const parada = motorDoSnapshot(() => "a", (cmd) => (cmd === "snapshot" ? "Unsupported selector: ##" : null));
+    await expect(parada.snapshot(s, { dentro: "##" })).rejects.toMatchObject({ motivo: "acao_falhou", detalhe: "Unsupported selector: ##" });
+    expect(recebidos.filter((x) => x.args[0] === "snapshot")).toHaveLength(1);
+
+    recebidos = [];
+    let evals = 0;
+    const inquieta = motorDoSnapshot(() => `p${evals++}`);
+    await expect(inquieta.snapshot(s)).rejects.toMatchObject({ motivo: "acao_falhou", detalhe: expect.stringContaining("três tentativas") });
+    expect(recebidos.filter((x) => x.args[0] === "screenshot")).toHaveLength(3);
+  });
+
   it("eval vai em base64; get url, stream status e abas", async () => {
     const m = motor();
     respostas.push(() => ({ codigo: 0, saida: ok({ origin: "https://a/", result: "Example Domain" }) }));

@@ -834,10 +834,21 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       // (documento + URL + viewport) cerca árvore, diálogo e imagem. Três mudanças seguidas falham em vez de misturar.
       for (let tentativa = 0; tentativa < 3; tentativa++) {
         const antes = await identidadeSnapshot(s);
-        const leitura = lerLeitura(await rodar(s, ["snapshot", ...(l?.soInterativos === false ? [] : ["-i"]), ...(l?.dentro ? ["-s", l.dentro] : [])]));
-        const dialogos = await dialogosSnapshot(s);
-        const { jpeg } = await capturarPrint(s);
-        const depois = await identidadeSnapshot(s);
+        let captura: { leitura: LeituraNavegador; dialogos: DialogoNavegador[]; jpeg: string; depois: Awaited<ReturnType<typeof identidadeSnapshot>> };
+        try {
+          const leitura = lerLeitura(await rodar(s, ["snapshot", ...(l?.soInterativos === false ? [] : ["-i"]), ...(l?.dentro ? ["-s", l.dentro] : [])]));
+          const dialogos = await dialogosSnapshot(s);
+          const { jpeg } = await capturarPrint(s);
+          captura = { leitura, dialogos, jpeg, depois: await identidadeSnapshot(s) };
+        } catch (e) {
+          // A navegação no meio também chega como erro do comando ("Execution context was destroyed"), não só como
+          // identidade diferente: com a página mudada (ou sem identidade), repete; com ela parada, o erro é de verdade.
+          if (!ehFalhaNavegador(e)) throw e;
+          const agora = await identidadeSnapshot(s).catch(() => null);
+          if (agora?.chave === antes.chave) throw e;
+          continue;
+        }
+        const { leitura, dialogos, jpeg, depois } = captura;
         if (antes.chave !== depois.chave) continue;
         return { ...leitura, url: depois.url, snapshotId: randomUUID(), navigationGeneration: proximaGeracao(s, depois.chave), viewport: depois.viewport, dialogos, jpeg };
       }
