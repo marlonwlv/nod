@@ -137,6 +137,10 @@ const ISENCOES_DE_ACOES_NOVAS: Readonly<Record<string, string>> = {
   // corpo para barrar antes da busca, e o fuzz não semeia despertadores; nenhum servidor passa de 404. Semear os
   // despertadores do quadro no fuzz é da NOD-409 (ADA-55), como os comentários e labels acima.
   "quadro.parar_despertador": "NOD-409",
+  // Os irmãos do mesmo #510, só com ids que o fuzz não semeia: retomar leva o id do despertador e resolver a conversa leva o
+  // id do comentário (como quadro.apagar_comentario). A semente 3018729851 (head faea4c2c do PR #503) caiu no resolver.
+  "quadro.retomar_despertador": "NOD-409",
+  "quadro.resolver_conversa": "NOD-409",
   // ADR-196 (PR #372): remover uma conta a mais só leva o id, sem corpo para barrar antes da busca, e só acha a conta com
   // sessão do Composio da própria pessoa; o fuzz não semeia sessão do Composio (e corta a rede, onde o DELETE da conta iria).
   // O caminho é coberto por tests/integration/marketplace-contas.test.ts. Semear as entidades no fuzz é da NOD-409 (ADA-55).

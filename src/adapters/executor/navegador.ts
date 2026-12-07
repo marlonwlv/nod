@@ -176,6 +176,8 @@ function falha(id: string, e: unknown): ResultadoComandoNavegador {
 export type NavegadorDaMaquina = { parar(): void; /** Só testes: vistas abertas agora. */ vivos(): number };
 
 export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): NavegadorDaMaquina {
+  // ADR-197: o que esta máquina atende além do navegador; `snapshot` (XUM-53) diz ao servidor que ela conhece a operação.
+  const RECURSOS_DA_PUXADA = o.seuComputador ? ["seu_computador", "snapshot"] : ["snapshot"];
   const agora = o.agora ?? (() => Date.now());
   const dormir = o.dormir ?? ((ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); t.unref?.(); }));
   const conectarStream = o.conectarStream ?? ((porta: number) => conectarStreamGlobal(porta));
@@ -327,7 +329,7 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
     let semLog = 0;
     while (!parado) {
       const inicio = agora();
-      const r = await o.canal.puxar(o.seuComputador ? ["seu_computador"] : []).catch((): FalhaPuxadaNavegador => ({ falha: "excecao" }));
+      const r = await o.canal.puxar(RECURSOS_DA_PUXADA).catch((): FalhaPuxadaNavegador => ({ falha: "excecao" }));
       if (parado) break;
       const codigo = codigoDaPuxada(r);
       if (codigo !== null || !Array.isArray(r)) {

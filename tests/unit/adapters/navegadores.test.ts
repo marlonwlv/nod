@@ -663,6 +663,29 @@ describe("target ativo consistente (NOD-524)", () => {
     expect(chamadas.filter((c) => c.op === "abaTrocar" && c.args[0] === "feed")).toHaveLength(2);
   });
 
+  it("o snapshot que ainda sai do about:blank troca para a aba ativa e devolve árvore e imagem só da segunda captura", async () => {
+    const feed = "https://www.linkedin.com/feed/";
+    urlAgora = feed;
+    abasFalsas = [{ id: "feed", titulo: "Feed | LinkedIn", url: feed, ativa: true }];
+    let capturas = 0;
+    const comBranco = new Proxy(motor, {
+      get(t, op: string) {
+        if (op !== "snapshot") return Reflect.get(t, op);
+        return async (...args: unknown[]) => {
+          chamadas.push({ op, args: args.slice(1) });
+          capturas++;
+          const branco = capturas === 1;
+          return { url: branco ? "about:blank" : feed, arvore: branco ? "" : '- link "Início" [ref=e1]', refs: branco ? {} : { e1: { papel: "link", nome: "Início" } }, snapshotId: `00000000-0000-4000-8000-00000000000${capturas}`, navigationGeneration: capturas, viewport: { w: 1280, h: 720 }, dialogos: [], jpeg: branco ? "/9j/BRANCO" : "/9j/FEED" };
+        };
+      },
+    });
+    const r = await criar({ motor: () => comBranco }).chamar(MARLON, plano(A), "navegador_ler", {});
+    // XUM-52: a sessão reconcilia a aba ativa antes de ler (o abaTrocar inicial); o fallback do about:blank vem depois.
+    expect(ops().filter((o) => o === "snapshot" || o === "abaTrocar")).toEqual(["abaTrocar", "snapshot", "abaTrocar", "snapshot"]);
+    expect(r).toMatchObject({ ok: true, imagem: { data: "/9j/FEED" } });
+    expect(corpo(r)).toMatchObject({ url: feed, snapshotId: "00000000-0000-4000-8000-000000000002", navigationGeneration: 2, referencias: 1 });
+  });
+
   it("não confirma a sessão de outro domínio antes de pedir login", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
@@ -708,6 +731,32 @@ describe("segredo na página (L3)", () => {
     const r = corpo(await n.chamar(MARLON, plano(A), "navegador_ver", {}));
     expect(r).toMatchObject({ erro: "segredo_na_pagina" });
     expect(ops()).not.toContain("print");
+  });
+
+  it("o fallback do about:blank no navegador_ler confere a trava de novo antes de capturar a aba do segredo (imagem não sai)", async () => {
+    const login = urlAgora;
+    abasFalsas = [{ id: "login", titulo: "Entrar", url: login, ativa: true }];
+    // O target preso no about:blank (NOD-524): o primeiro abaTrocar não pega, e a trava conferiu o about:blank.
+    let trocas = 0;
+    const preso = new Proxy(motor, {
+      get(t, op: string) {
+        if (op === "url") return async () => { chamadas.push({ op, args: [] }); return trocas >= 2 ? login : "about:blank"; };
+        if (op === "abaTrocar") return async () => { chamadas.push({ op, args: [] }); trocas++; };
+        if (op !== "snapshot") return Reflect.get(t, op);
+        return async () => {
+          chamadas.push({ op, args: [] });
+          const branco = trocas < 2;
+          return { url: branco ? "about:blank" : login, arvore: "", refs: {}, snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: [], jpeg: branco ? "/9j/BRANCO" : "/9j/OTP" };
+        };
+      },
+    });
+    const n = criar({ motor: () => preso });
+    n.marcarSegredo(MARLON, A, login);
+    chamadas = [];
+    const r = await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(r).not.toHaveProperty("imagem");
+    expect(corpo(r)).toMatchObject({ erro: "segredo_na_pagina" });
+    expect(ops().filter((o) => o === "snapshot")).toEqual(["snapshot"]);
   });
 
   it("abrir outra aba e voltar não solta a trava da aba com o segredo (QA-204)", async () => {
