@@ -115,6 +115,14 @@ describe("o motor remoto (motor-remoto)", () => {
     expect(() => lerValor("snapshot", { ...snap, navigationGeneration: 0 })).toThrow("navegador_acao_falhou");
     expect(() => lerValor("snapshot", { ...snap, jpeg: "png" })).toThrow("navegador_acao_falhou");
   });
+
+  it("o snapshot remoto aceita a URL que o Chrome da máquina mostra (página de erro, blob), como o motor local", () => {
+    const snap = { snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: [], arvore: "- heading \"Não é possível acessar esse site\"", refs: {}, jpeg: "/9j/AAAA" };
+    expect(lerValor("snapshot", { ...snap, url: "chrome-error://chromewebdata/" })).toMatchObject({ url: "chrome-error://chromewebdata/" });
+    expect(lerValor("snapshot", { ...snap, url: "blob:https://a.com/0b6c1f0e-0000-4000-8000-000000000001" })).toMatchObject({ url: "blob:https://a.com/0b6c1f0e-0000-4000-8000-000000000001" });
+    expect(() => lerValor("snapshot", { ...snap, url: "não é url" })).toThrow("navegador_acao_falhou");
+    expect(() => lerValor("snapshot", { ...snap, url: `https://a.com/${"x".repeat(8192)}` })).toThrow("navegador_acao_falhou");
+  });
 });
 
 /** Um motor falso: registra as operações e devolve o mínimo de cada uma. */
