@@ -7,7 +7,9 @@ import type { PlanoTurno } from "../../contracts/plano-turno.ts";
 import { ErroDeDominio } from "../../domain/erro.ts";
 import { modoNoTurno } from "../../domain/modo-aprovacao.ts";
 import { motorLe, tipoDoAnexo } from "../../domain/anexo.ts";
-import { classificarAcao, decidirNoNavegador, juntarLiberacoes, perguntaDaAcao, SEM_LIBERACOES, siteLegivel, type AlvoResolvido, type LiberacoesNavegador } from "../../domain/navegador-aprovacao.ts";
+import { alvoMaisGrave, classificarAcao, decidirNoNavegador, juntarLiberacoes, perguntaDaAcao, SEM_LIBERACOES, siteLegivel, teclaAciona, type AlvoResolvido, type LiberacoesNavegador } from "../../domain/navegador-aprovacao.ts";
+import { scriptSoLeitura } from "../../domain/navegador-script-leitura.ts";
+import { jsAlvoNoPonto, jsAlvosDaBusca, jsAlvosDoSeletor, lerAlvos, type AlvoLido } from "../navegador/alvo-na-pagina.ts";
 import { aplicarDigitacao, codigoValido, destinoNaPagina, DIGITADO_DURA_MS, dominioRegistravel, ehLoginDoGoogle, googleRecusouOLogin, hostDoSite, itemCasaComHost, textosDoAparelho, type AparelhoDaPessoa, OPCOES_MAX, ordenarOpcoes, rotuloDoItem, textoDoCombinar, textoDoLembrar, type Digitado } from "../../domain/navegador-cofre.ts";
 import { entradaDigita } from "../../domain/navegador-entrada.ts";
 import { arquivoDosPassos, campoDoElemento, mensagemDoEnsinado, nomeDoArquivoDosPassos, eventoDoClique, gravar, nomeSugerido, novaGravacao, passosDaGravacao, type ElementoNaPagina, type EventoGravado, type Gravacao } from "../../domain/navegador-ensinar.ts";
@@ -43,6 +45,9 @@ export { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts"
  * definido em 2026-11-20 (ADR-190, decisão 3): a classe da ação sai do alvo que o SERVIDOR resolveu da última leitura
  * (papel e nome da referência), nunca do texto do modelo. Referência que não está na última leitura é recusada ("leia de
  * novo"); seletor CSS no clique é resolvido pelo texto do elemento na página e conta como botão (o pior caso).
+ * XUM-57 (definido em 2026-12-07): a mesma classe vale pelos quatro caminhos até um elemento. O seletor CSS e a busca
+ * (`navegador_procurar`) são resolvidos em TODOS os elementos que casam (o mais grave decide), o pixel pelo elemento sob
+ * o ponto (quadro de outro site é opaco: pior caso), e `navegador_avaliar` só roda leitura (`navegador-script-leitura`).
  *
  * Estado em memória por bot (vista, controle, última leitura): um reinício volta tudo a "desligado" e o próximo comando
  * religa o Chrome com o perfil persistente (logins guardados).
@@ -239,6 +244,14 @@ const TEXTO_MAX = 200_000;
 /** Resultados de ações aprovadas esperando o turno que as pediu (entregues uma vez). */
 const RESULTADOS_MAX = 200;
 const PAPEIS_DE_ACAO_NO_CSS = "button";
+/**
+ * XUM-57: o rótulo do alvo que o servidor não vê (quadro de outro site sob o pixel, página que não respondeu). Vira a
+ * pergunta da aprovação ("Clicar numa área que o nod não consegue ler no site?").
+ */
+export const ROTULO_OPACO = "Clicar numa área que o nod não consegue ler";
+
+/** XUM-57: o que o bot lê quando `navegador_avaliar` recusa um script que não é só leitura. */
+const INSTRUCAO_SO_LEITURA = "navegador_avaliar só roda JavaScript que lê a página. Para clicar, preencher, enviar ou navegar, use navegador_clicar, navegador_preencher, navegador_tecla ou navegador_abrir (que passam pela aprovação). Para ler, reescreva com métodos de leitura (querySelectorAll, map com x => …, innerText, getAttribute) sem gravar em propriedade nem chamar função do site.";
 
 /** Ferramentas que não entram num script (nem script dentro de script). */
 const FORA_DO_SCRIPT: ReadonlySet<string> = new Set(["navegador_buscar", "navegador_usar", "navegador_rodar_script", "navegador_entrar", "navegador_pedir_ajuda", "navegador_tarefa_ensinada", "navegador_combinar"]);
@@ -707,27 +720,50 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if (!est.sessao.refs || !Object.hasOwn(est.sessao.refs, ref(alvo))) throw new FalhaNavegador("alvo_invalido", `A referência @${ref(alvo)} não está na última leitura desta página. Leia de novo (navegador_ler) e use uma referência da leitura nova.`);
   }
 
-  /** O alvo como o servidor o conhece (para classificar): ref → da leitura; seletor → texto do elemento na página. */
+  /**
+   * O alvo como o servidor o conhece (para classificar): ref → da leitura; seletor, busca e pixel → os elementos que a
+   * página mostra agora (XUM-57). Sem como ver o que o clique atinge, o alvo é opaco (pior caso), nunca livre.
+   */
   async function resolverAlvo(c: Contexto, ferramenta: string, args: Record<string, unknown>): Promise<AlvoResolvido | null> {
     const host = hostDe(c.est.sessao.url);
+    const s = sessao(c.plano.agenteId);
+    const opaco: AlvoResolvido = { papel: PAPEIS_DE_ACAO_NO_CSS, nome: ROTULO_OPACO, host, opaco: true };
+    /** Pelo seletor, pela busca e pelo pixel, o elemento conta como botão (o pior caso), menos o campo de digitar. */
+    const comoBotao = (a: AlvoLido): AlvoResolvido => ({ papel: a.editavel ? "textbox" : PAPEIS_DE_ACAO_NO_CSS, nome: a.nome, host });
+    const naPagina = async (js: string) => lerAlvos(await c.motor.avaliar(s, js).catch(() => null));
     if (ferramenta === "navegador_procurar") {
       if (args.acao !== "clicar") return null;
       const papel = args.por === "papel" ? String(args.valor) : PAPEIS_DE_ACAO_NO_CSS;
       const nome = typeof args.nome === "string" ? args.nome : args.por === "papel" ? "" : String(args.valor);
-      return { papel, nome, host };
+      // O que o bot disse continua contando, e junto vão os elementos que a busca acha na página: `find role button`
+      // sem nome clica no primeiro botão, que pode ser "Pagar".
+      const r = await naPagina(jsAlvosDaBusca(args.por as "texto", String(args.valor), typeof args.nome === "string" ? args.nome : null));
+      if (!r || "invalido" in r) return opaco;
+      return alvoMaisGrave([{ papel, nome, host }, ...r.alvos.map(comoBotao)]);
     }
     if (ferramenta === "navegador_tecla") {
-      if (typeof args.tecla !== "string" || !/^(enter|space| )$/i.test(args.tecla)) return null;
-      const f = await c.motor.focado(sessao(c.plano.agenteId));
+      if (typeof args.tecla !== "string" || !teclaAciona(args.tecla)) return null;
+      const f = await c.motor.focado(s);
       return f ? { ...f, host } : null;
     }
-    if (ferramenta !== "navegador_clicar" || typeof args.alvo !== "string") return null;
+    if (ferramenta === "navegador_pixel") {
+      if (args.acao !== "clicar") return null;
+      const r = await naPagina(jsAlvoNoPonto(Number(args.x), Number(args.y)));
+      if (!r || "invalido" in r || r.opaco) return opaco;
+      return alvoMaisGrave(r.alvos.map(comoBotao));
+    }
+    if ((ferramenta !== "navegador_clicar" && ferramenta !== "navegador_baixar") || typeof args.alvo !== "string") return null;
     if (ehRef(args.alvo)) {
       const r = c.est.sessao.refs?.[ref(args.alvo)];
       return r ? { ...r, host } : null;
     }
-    const nome = await c.motor.texto(sessao(c.plano.agenteId), args.alvo).catch(() => "");
-    return { papel: PAPEIS_DE_ACAO_NO_CSS, nome: nome.slice(0, 200), host };
+    const r = await naPagina(jsAlvosDoSeletor(args.alvo));
+    if (r && !("invalido" in r) && r.alvos.length) return alvoMaisGrave(r.alvos.map(comoBotao));
+    // Seletor que o CSS do navegador não lê (o agent-browser aceita outras sintaxes) ou que não casa aqui (shadow DOM):
+    // o texto do elemento pelo motor, como antes. Se nem o motor o acha e a página respondeu, não há o que clicar.
+    const texto = await c.motor.texto(s, args.alvo).catch(() => null);
+    if (texto !== null) return { papel: PAPEIS_DE_ACAO_NO_CSS, nome: texto.slice(0, 200), host };
+    return r && !("invalido" in r) ? null : opaco;
   }
 
   /** L3: o nod pôs um segredo nesta página; a página fica lembrada para a volta pelo histórico (QA-210). */
@@ -1278,6 +1314,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       case "navegador_avaliar": {
         const expressao = String(args.expressao);
         if (EVAL_PROIBIDO.test(expressao)) return { conteudo: { erro: "expressao_recusada", instrucao: "navegador_avaliar não lê cookies, armazenamento nem campos protegidos, e não manda nada para fora da página. Use navegador_texto ou navegador_obter." }, isError: true };
+        // XUM-57: só leitura. Clicar, enviar, navegar ou chamar função do site tem ferramenta própria, com aprovação.
+        const v = scriptSoLeitura(expressao);
+        if (!v.ok) return { conteudo: { erro: "expressao_recusada", motivo: v.motivo, trecho: v.trecho, instrucao: INSTRUCAO_SO_LEITURA }, isError: true };
         const r = JSON.stringify(await m.avaliar(s, expressao)) ?? "undefined";
         return { conteudo: { resultado: r.slice(0, AVALIAR_MAX), ...(r.length > AVALIAR_MAX ? { cortado: true } : {}) } };
       }
