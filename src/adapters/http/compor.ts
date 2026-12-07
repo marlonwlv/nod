@@ -936,7 +936,7 @@ export function comporApp(o: OpcoesCompor): App {
       if (relato.operacao) await d.repos.computadores.progredirOperacao(relato.computadorId, relato.operacao.tipo, { pct: relato.operacao.pct, etapa: relato.operacao.etapa });
       // O anúncio prova que a máquina voltou a falar, não que o navegador/boot do computador se recuperou. Só a
       // indisponibilidade transitória causada pela perda desse contato pode ser limpa por um heartbeat genérico.
-      const restaurouSaude = relato.ligado && daPessoa.falhaMotivo === "maquina_sem_contato"
+      const restaurouSaude = daPessoa.falhaMotivo === "maquina_sem_contato"
         ? await d.repos.computadores.registrarSucesso(relato.computadorId)
         : false;
       return { desfecho: await d.repos.computadores.fixarSupervisor(relato.computadorId, Buffer.from(relato.supervisorPub, "base64")), restaurouSaude };

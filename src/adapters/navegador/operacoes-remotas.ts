@@ -1,7 +1,7 @@
 import { OPERACOES_MOTOR_NAVEGADOR, type OperacaoMotorNavegador } from "../../contracts/navegador-maquina.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
 import type { CookieNavegador } from "../../contracts/navegador-maquina.ts";
-import { FalhaNavegador, type AbaMotor, type AlvoProcurar, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador } from "./motor-agent-browser.ts";
+import { FalhaNavegador, type AbaMotor, type AlvoProcurar, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador, type SnapshotNavegador } from "./motor-agent-browser.ts";
 
 /**
  * As chamadas do `MotorNavegador` que atravessam a fila da máquina (ADR-190, decisão 5), dos dois lados:
@@ -17,7 +17,7 @@ const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v)
 
 /** Leituras podem ser refeitas depois de timeout; ações não, porque a resposta pode ter se perdido após o efeito. */
 const OPERACOES_SO_LEITURA: ReadonlySet<OperacaoMotorNavegador> = new Set([
-  "ler", "esperar", "print", "texto", "obter", "estilos", "abas", "focado", "descreverElemento", "url", "camposDeLogin",
+  "ler", "snapshot", "esperar", "print", "texto", "obter", "estilos", "abas", "focado", "descreverElemento", "url", "camposDeLogin",
 ]);
 export const operacaoPodeTerEfeito = (op: OperacaoMotorNavegador): boolean => !OPERACOES_SO_LEITURA.has(op);
 
@@ -79,6 +79,10 @@ export async function executarOperacao(m: MotorNavegador, s: SessaoNavegador, op
     case "ler": {
       const l = obj(a[0]);
       return m.ler(s, { ...(l.soInterativos === false ? { soInterativos: false } : {}), ...(typeof l.dentro === "string" && l.dentro ? { dentro: texto(op, l.dentro) } : {}) });
+    }
+    case "snapshot": {
+      const l = obj(a[0]);
+      return m.snapshot(s, { ...(l.soInterativos === false ? { soInterativos: false } : {}), ...(typeof l.dentro === "string" && l.dentro ? { dentro: texto(op, l.dentro) } : {}) });
     }
     case "clicar": return m.clicar(s, texto(op, a[0], false), a[1] === true);
     case "preencher": return m.preencher(s, texto(op, a[0], false), texto(op, a[1]));
@@ -146,17 +150,36 @@ export async function executarOperacao(m: MotorNavegador, s: SessaoNavegador, op
 }
 
 const vazio = (): undefined => undefined;
+const JPEG = /^\/9j\/[A-Za-z0-9+/]*={0,2}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function refLida(v: unknown): RefLida | null {
   const r = obj(v);
   return typeof r.papel === "string" ? { papel: r.papel.slice(0, 200), nome: str(r.nome).slice(0, 500) } : null;
 }
 const LEITORES: { [K in OperacaoMotorNavegador]: (v: unknown) => unknown } = {
-  abrir: (v) => ({ url: str(obj(v).url), titulo: str(obj(v).titulo) }),
+  abrir: (v) => ({ url: str(obj(v).url), titulo: str(obj(v).titulo), ...(typeof obj(v).targetId === "string" && obj(v).targetId ? { targetId: str(obj(v).targetId) } : {}) }),
   ler: (v): LeituraNavegador => {
     const l = obj(v);
     const refs: Record<string, RefLida> = {};
     for (const [k, r] of Object.entries(obj(l.refs))) { const x = refLida(r); if (/^e\d+$/.test(k) && x) refs[k] = x; }
     return { url: str(l.url), arvore: str(l.arvore), refs };
+  },
+  snapshot: (v): SnapshotNavegador => {
+    const s = obj(v);
+    const leitura = LEITORES.ler(s) as LeituraNavegador;
+    const viewport = obj(s.viewport);
+    const jpeg = str(s.jpeg);
+    let endereco: URL | null = null;
+    try { endereco = new URL(leitura.url); } catch { /* inválida */ }
+    if (typeof s.snapshotId !== "string" || !UUID.test(s.snapshotId)
+      || !Number.isSafeInteger(s.navigationGeneration) || Number(s.navigationGeneration) < 1
+      || !Number.isInteger(viewport.w) || !Number.isInteger(viewport.h)
+      || Number(viewport.w) < 1 || Number(viewport.h) < 1 || Number(viewport.w) > 8192 || Number(viewport.h) > 8192
+      || !endereco || !["http:", "https:", "about:"].includes(endereco.protocol) || leitura.url.length > 8192
+      || !Array.isArray(s.dialogos) || s.dialogos.length > 4
+      || jpeg.length > 8 * 1024 * 1024 || !JPEG.test(jpeg)) throw new FalhaNavegador("acao_falhou", "o snapshot da máquina veio inválido");
+    const dialogos = s.dialogos.map(obj).map((d) => ({ tipo: str(d.tipo).slice(0, 40), mensagem: str(d.mensagem).slice(0, 2_000), textoPadrao: typeof d.textoPadrao === "string" ? d.textoPadrao.slice(0, 2_000) : null }));
+    return { ...leitura, snapshotId: s.snapshotId, navigationGeneration: Number(s.navigationGeneration), viewport: { w: Number(viewport.w), h: Number(viewport.h) }, dialogos, jpeg };
   },
   clicar: vazio, preencher: vazio, digitar: vazio, tecla: vazio, rolar: vazio, esperar: vazio, selecionar: vazio, marcar: vazio, passarMouse: vazio,
   arrastar: vazio, mouse: vazio, historico: vazio, abaNova: vazio, abaTrocar: vazio, abaFechar: vazio, quadro: vazio, dialogo: vazio, enviarArquivo: vazio,
@@ -164,14 +187,14 @@ const LEITORES: { [K in OperacaoMotorNavegador]: (v: unknown) => unknown } = {
   camposDeLogin: (v) => ({ usuario: obj(v).usuario === true, senha: obj(v).senha === true, codigo: obj(v).codigo === true }),
   print: (v) => {
     const jpeg = str(obj(v).jpeg);
-    if (!/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(jpeg)) throw new FalhaNavegador("acao_falhou", "o print da máquina veio sem imagem");
+    if (!JPEG.test(jpeg)) throw new FalhaNavegador("acao_falhou", "o print da máquina veio sem imagem");
     return { jpeg };
   },
   texto: str, url: str,
   obter: (v) => v ?? null,
   avaliar: (v) => v ?? null,
   estilos: (v) => Object.fromEntries(Object.entries(obj(v)).filter(([, x]) => typeof x === "string")),
-  abas: (v): AbaMotor[] => (Array.isArray(v) ? v.slice(0, 100).map(obj).filter((a) => typeof a.id === "string").map((a) => ({ id: str(a.id), titulo: str(a.titulo), url: str(a.url), ativa: a.ativa === true })) : []),
+  abas: (v): AbaMotor[] => (Array.isArray(v) ? v.slice(0, 100).map(obj).filter((a) => typeof a.id === "string").map((a) => ({ id: str(a.id), ...(typeof a.targetId === "string" && a.targetId ? { targetId: a.targetId } : {}), titulo: str(a.titulo), url: str(a.url), ativa: a.ativa === true })) : []),
   baixar: (v) => ({ nome: str(obj(v).nome), bytes: num(obj(v).bytes) }),
   pdf: (v) => ({ nome: str(obj(v).nome), bytes: num(obj(v).bytes) }),
   focado: refLida,

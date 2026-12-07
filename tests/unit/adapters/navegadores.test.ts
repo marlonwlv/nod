@@ -63,6 +63,7 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
       switch (op) {
         case "abrir": urlAgora = String(args[1]); return { url: urlAgora, titulo: tituloAoAbrir };
         case "ler": return leitura;
+        case "snapshot": return { ...leitura, snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: [], jpeg: "/9j/AAAA" };
         case "url": return urlAgora;
         case "abas": return abasFalsas ?? [{ id: "t1", titulo: "Loja", url: urlAgora, ativa: true }];
         case "abaNova": {
@@ -230,14 +231,25 @@ describe("catálogo: buscar e usar", () => {
     const r = await criar().chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_texto", argumentos: {} });
     expect(r).toMatchObject({ ok: true, confianca: "nao_confiavel" });
     expect(corpo(r)).toMatchObject({ texto: "Pagar agora" });
-    expect(ops()).toEqual(["abas", "url", "texto"]);
+    expect(ops()).toEqual(["abas", "url", "abaTrocar", "abas", "url", "texto"]);
+  });
+
+  it("XUM-52: com a aba já confirmada e o target na mesma URL, a leitura seguinte não reseleciona nem perde as refs", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = [];
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(ops()).toEqual(["abas", "url", "snapshot"]);
+    const r = await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_texto", argumentos: { alvo: "@e1" } });
+    expect(r).toMatchObject({ ok: true });
   });
 });
 
 describe("ler → agir por referência", () => {
   it("a leitura sai com a senha trocada por [campo protegido] e não confiável", async () => {
     const r = await criar().chamar(MARLON, plano(A), "navegador_ler", {});
-    expect(r).toMatchObject({ ok: true, confianca: "nao_confiavel" });
+    expect(r).toMatchObject({ ok: true, confianca: "nao_confiavel", imagem: { mimeType: "image/jpeg", data: "/9j/AAAA" } });
+    expect(corpo(r)).toMatchObject({ snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 1, url: urlAgora, viewport: { w: 1280, h: 720 }, dialogos: [] });
     const arvore = String(corpo(r).arvore);
     expect(arvore).toContain('textbox "Senha" [ref=e2]: [campo protegido]');
     expect(arvore).not.toContain("hunter22");
@@ -460,7 +472,7 @@ describe("aprovação no ponto sem volta (quadro A)", () => {
 
   it("Enter num campo de formulário classifica pelo botão que ele dispara", async () => {
     expect(await criar().chamar(MARLON, plano(A), "navegador_tecla", { tecla: "Enter" })).toEqual({ aguardar: "decisao-1" });
-    expect(ops()).toEqual(["focado"]);
+    expect(ops()).toEqual(["abas", "url", "abaTrocar", "abas", "url", "focado"]);
   });
 
   it("seletor CSS no clique é classificado pelo texto do elemento (pior caso: botão)", async () => {
@@ -515,7 +527,7 @@ describe("controle e pedidos à pessoa", () => {
     turnosInfo.set("turno-a", { origem: "conversa", criadoEm: T0 + 2_000 });
     expect(await n.chamar(MARLON, plano(A), "navegador_ler", {})).toMatchObject({ ok: true });
     expect(n.vista(MARLON, A)).toMatchObject({ controle: "bot" });
-    expect(ops()).toContain("ler");
+    expect(ops()).toContain("snapshot");
     // A mensagem de ANTES de assumir não tira o navegador da mão dela.
     turnosInfo.set("turno-a", { origem: "conversa", criadoEm: T0 + 2_000 });
     agora = T0 + 3_000;
@@ -564,7 +576,7 @@ describe("controle e pedidos à pessoa", () => {
     decisoes.set("pedido-1", { estado: "respondida" });
     expect(await n.chamar(MARLON, plano(A), "navegador_ler", {})).toMatchObject({ ok: true, confianca: "nao_confiavel" });
     expect(n.vista(MARLON, A)).toMatchObject({ controle: "bot", pedido: null });
-    expect(ops()).toEqual(["abas", "url", "ler"]);
+    expect(ops()).toEqual(["abas", "url", "abaTrocar", "abas", "url", "snapshot"]);
   });
 
   it("entrar com a URL inteira: o cartão e a fala ficam com o domínio (prova real: 'precisa entrar no https://…/login')", async () => {
@@ -580,7 +592,7 @@ describe("controle e pedidos à pessoa", () => {
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     expect(n.vista({ ...MARLON, pessoaId: "00000000-0000-4000-8000-0000000000ff" }, A)).toBeNull();
     expect(n.vista(MARLON, A)).toMatchObject({ agenteId: A, estado: "ao_vivo", lugar: { tipo: "nod" } });
-    expect(vistas.some((v) => v.passo?.frase === "Lendo a página")).toBe(true);
+    expect(vistas.some((v) => v.passo?.frase === "Lendo loja.exemplo.com")).toBe(true);
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     expect(vistas.some((v) => v.passo?.frase === "Lendo loja.exemplo.com")).toBe(true);
   });
@@ -663,7 +675,7 @@ describe("segredo na página (L3)", () => {
     expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ erro: "segredo_na_pagina" });
     expect(await n.chamar(MARLON, plano(A), "navegador_ver", {})).not.toHaveProperty("imagem");
     expect(corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_avaliar", argumentos: { expressao: "1+1" } }))).toMatchObject({ erro: "segredo_na_pagina" });
-    expect(ops()).not.toContain("ler");
+    expect(ops()).not.toContain("snapshot");
     expect(ops()).not.toContain("print");
     urlAgora = "https://loja.exemplo.com/conta#topo";
     expect(await n.chamar(MARLON, plano(A), "navegador_ler", {})).toMatchObject({ ok: true });
@@ -695,7 +707,7 @@ describe("segredo na página (L3)", () => {
     chamadas = [];
     expect(corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_avaliar", argumentos: { expressao: "document.forms[0].elements[1].value" } }))).toMatchObject({ erro: "segredo_na_pagina" });
     expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ erro: "segredo_na_pagina" });
-    expect(ops()).not.toContain("ler");
+    expect(ops()).not.toContain("snapshot");
     expect(ops()).not.toContain("avaliar");
     expect(n.vista(MARLON, A)).toMatchObject({ segredoNaPagina: true });
     // A aba do login saiu da página (entrou): a trava sai.
@@ -719,7 +731,7 @@ describe("segredo na página (L3)", () => {
     chamadas = [];
     expect(corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_avaliar", argumentos: { expressao: "document.forms[0].elements[1].value" } }))).toMatchObject({ erro: "segredo_na_pagina" });
     expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ erro: "segredo_na_pagina" });
-    expect(ops().filter((o) => o === "ler" || o === "print")).toEqual([]);
+    expect(ops().filter((o) => o === "snapshot" || o === "print")).toEqual([]);
     expect(chamadas.filter((c) => c.op === "avaliar" && c.args[0] !== JS_CAMPO_PREENCHIDO && c.args[0] !== DETECTAR_DESAFIO)).toEqual([]);
     expect(n.vista(MARLON, A)).toMatchObject({ segredoNaPagina: true });
   });
@@ -749,7 +761,7 @@ describe("segredo na página (L3)", () => {
     chamadas = [];
     expect(corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_avaliar", argumentos: { expressao: "document.forms[0].elements[1].value" } }))).toMatchObject({ erro: "segredo_na_pagina" });
     expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ erro: "segredo_na_pagina" });
-    expect(ops().filter((o) => o === "ler" || o === "print")).toEqual([]);
+    expect(ops().filter((o) => o === "snapshot" || o === "print")).toEqual([]);
     expect(chamadas.filter((c) => c.op === "avaliar" && c.args[0] !== JS_SEGREDO_MARCADO && c.args[0] !== DETECTAR_DESAFIO)).toEqual([]);
     expect(n.vista(MARLON, A)).toMatchObject({ segredoNaPagina: true });
   });
@@ -1071,6 +1083,7 @@ describe("o lugar decidido a cada chamada (ADR-190, decisão 5)", () => {
         if (op === "abrir") return { url: String(args[1]), titulo: "No Mac" };
         if (op === "url") return String(urlAgora);
         if (op === "ler") return leitura;
+        if (op === "snapshot") return { ...leitura, snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: [], jpeg: "/9j/AAAA" };
         if (op === "abas") return [{ id: "t1", titulo: "No Mac", url: urlAgora, ativa: true }];
         return undefined;
       };
@@ -1162,7 +1175,7 @@ describe("o lugar decidido a cada chamada (ADR-190, decisão 5)", () => {
     decidido = { tipo: "roda", lugar: MAC, desvio: null };
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     expect(ops()).toContain("fechar");
-    expect(doMac).toEqual(["abas", "url", "ler"]);
+    expect(doMac).toEqual(["abas", "url", "abaTrocar", "abas", "url", "snapshot"]);
     expect(n.vista(MARLON, A)?.lugar).toEqual(MAC);
   });
 
@@ -1449,5 +1462,45 @@ describe("NOD-507: a aba em que o bot está vem para frente, com quadro novo (o 
     expect(r).toMatchObject({ ok: false, negacao: { motivo: "parada_ativa" } });
     expect(pedidosAPessoa).toEqual([]);
     expect(n.vista(MARLON, A)?.pedido).toBeNull();
+  });
+});
+
+describe("XUM-52: sessão autoritativa do navegador", () => {
+  it("reconcilia a aba anunciada com o target real antes de ler", async () => {
+    const n = criar();
+    abasFalsas = [
+      { id: "t1", titulo: "Antiga", url: "https://antiga.test/", ativa: false },
+      { id: "t2", titulo: "Atual", url: "https://atual.test/", ativa: true },
+    ];
+    urlAgora = "about:blank";
+    leitura = { url: "https://atual.test/", arvore: '- button "Atual" [ref=e1]', refs: { e1: { papel: "button", nome: "Atual" } } };
+
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+
+    expect(r).toMatchObject({ url: "https://atual.test/", referencias: 1 });
+    expect(chamadas.find((c) => c.op === "abaTrocar")?.args).toEqual(["t2"]);
+    expect(ops().indexOf("abaTrocar")).toBeLessThan(ops().indexOf("snapshot"));
+    expect(n.vista(MARLON, A)?.abas.find((a) => a.ativa)?.id).toBe("t2");
+  });
+
+  it("prefere uma página útil a about:blank e invalida a ref da geração anterior", async () => {
+    const n = criar();
+    abasFalsas = [
+      { id: "t1", titulo: "Em branco", url: "about:blank", ativa: true },
+      { id: "t2", titulo: "Conta", url: "https://conta.test/", ativa: false },
+    ];
+    leitura = { url: "https://conta.test/", arvore: '- button "Sair" [ref=e1]', refs: { e1: { papel: "button", nome: "Sair" } } };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(chamadas.find((c) => c.op === "abaTrocar")?.args).toEqual(["t2"]);
+
+    abasFalsas = [
+      { id: "t2", titulo: "Conta", url: "https://conta.test/", ativa: false },
+      { id: "t3", titulo: "Outra", url: "https://outra.test/", ativa: true },
+    ];
+    n.doStream(MARLON, A, { abas: abasFalsas });
+    chamadas = [];
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(r).toMatchObject({ erro: "alvo_invalido" });
+    expect(ops()).not.toContain("clicar");
   });
 });

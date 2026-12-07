@@ -20,7 +20,7 @@ export type MotivoFalhaNavegador = (typeof MOTIVOS_FALHA_NAVEGADOR)[number];
  * da máquina e só ela a usa, pela vista ao vivo).
  */
 export const OPERACOES_MOTOR_NAVEGADOR = [
-  "abrir", "ler", "clicar", "preencher", "digitar", "tecla", "rolar", "esperar", "print", "texto", "obter", "estilos",
+  "abrir", "ler", "snapshot", "clicar", "preencher", "digitar", "tecla", "rolar", "esperar", "print", "texto", "obter", "estilos",
   "selecionar", "marcar", "passarMouse", "arrastar", "mouse", "historico", "abas", "abaNova", "abaTrocar", "abaFechar",
   "quadro", "dialogo", "baixar", "enviarArquivo", "pdf", "procurar", "avaliar", "focado", "descreverElemento", "url", "fechar",
   "camposDeLogin", "inserirTexto", "definirCookies", "tamanho",

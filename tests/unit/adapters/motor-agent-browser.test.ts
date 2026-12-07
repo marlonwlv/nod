@@ -53,7 +53,7 @@ describe("argv e ambiente", () => {
     process.env.NOD_CREDENTIAL_KEY = "nao-pode-vazar";
     try {
       respostas.push(() => ({ codigo: 0, saida: ok({ title: "Example Domain", url: "https://example.com/", targetId: "X" }) }));
-      expect(await motor().abrir(s, "https://example.com")).toEqual({ url: "https://example.com/", titulo: "Example Domain" });
+      expect(await motor().abrir(s, "https://example.com")).toEqual({ url: "https://example.com/", titulo: "Example Domain", targetId: "X" });
     } finally {
       for (const [k, v] of Object.entries(antes)) {
         if (v === undefined) delete process.env[k];
@@ -501,6 +501,45 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     expect(await m.print(s)).toEqual({ jpeg: Buffer.from([0xff, 0xd8, 0xff]).toString("base64") });
     expect(recebidos.at(-1)!.args[0]).toBe("screenshot");
     expect(await readdir(join(dados, pastaDoBot(A), "prints"))).toEqual([]);
+  });
+
+  it("snapshot cerca árvore e imagem pela mesma navegação, repete se ela mudar e incrementa a geração", async () => {
+    let identidades = 0;
+    let arvores = 0;
+    let prints = 0;
+    let dialogos = 0;
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", executor: async (p) => {
+      if (p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE))) return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+      recebidos.push(p);
+      if (p.args[0] === "eval") {
+        identidades++;
+        const pagina = identidades === 1 ? "a" : identidades <= 4 ? "b" : "c";
+        return { codigo: 0, saida: ok({ result: { url: `https://${pagina}.example/`, documento: pagina, viewport: { w: pagina === "c" ? 900 : 800, h: 600 } } }), erro: "", estourou: false };
+      }
+      if (p.args[0] === "snapshot") {
+        arvores++;
+        return { codigo: 0, saida: ok({ origin: `https://${["a", "b", "c"][arvores - 1]}.example/`, snapshot: `- button ${arvores} [ref=e1]`, refs: { e1: { role: "button", name: String(arvores) } } }), erro: "", estourou: false };
+      }
+      if (p.args[0] === "dialog") {
+        dialogos++;
+        return { codigo: 0, saida: ok(dialogos === 2 ? { hasDialog: true, type: "confirm", message: "Continuar?", defaultPrompt: "sim" } : { hasDialog: false }), erro: "", estourou: false };
+      }
+      if (p.args[0] === "screenshot") {
+        prints++;
+        await writeFile(p.args[1]!, Buffer.from([0xff, 0xd8, 0xff, prints]));
+        return { codigo: 0, saida: ok({ path: p.args[1] }), erro: "", estourou: false };
+      }
+      return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+    } });
+
+    const b = await m.snapshot(s);
+    expect(b).toMatchObject({ url: "https://b.example/", arvore: "- button 2 [ref=e1]", navigationGeneration: 1, viewport: { w: 800, h: 600 }, dialogos: [{ tipo: "confirm", mensagem: "Continuar?", textoPadrao: "sim" }] });
+    expect(b.snapshotId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(b.jpeg).toBe(Buffer.from([0xff, 0xd8, 0xff, 2]).toString("base64"));
+    const c = await m.snapshot(s);
+    expect(c).toMatchObject({ url: "https://c.example/", arvore: "- button 3 [ref=e1]", navigationGeneration: 2, viewport: { w: 900, h: 600 }, dialogos: [] });
+    expect(c.snapshotId).not.toBe(b.snapshotId);
+    expect(recebidos.map((r) => r.args[0])).toEqual(["eval", "snapshot", "dialog", "screenshot", "eval", "eval", "snapshot", "dialog", "screenshot", "eval", "eval", "snapshot", "dialog", "screenshot", "eval"]);
   });
 
   it("eval vai em base64; get url, stream status e abas", async () => {

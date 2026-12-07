@@ -56,6 +56,7 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
       switch (op) {
         case "abrir": urlAgora = String(args[1]); return { url: urlAgora, titulo: "Itaú" };
         case "ler": return { ...leitura, url: urlAgora };
+        case "snapshot": return { ...leitura, url: urlAgora, snapshotId: "snap-1", navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: [], jpeg: "" };
         case "url": return urlAgora;
         case "abas": return [{ id: "t1", titulo: "Itaú", url: urlAgora, ativa: true }];
         case "camposDeLogin": return campos;

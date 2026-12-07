@@ -7,7 +7,7 @@ import { criarPonteHttp } from "../../../src/adapters/executor/ponte-http.ts";
 import { criarCanalNavegador, PRESENCA_MS } from "../../../src/adapters/navegador/canal-maquina.ts";
 import { ehFalhaNavegador, type MotorNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
 import { criarMotorRemoto } from "../../../src/adapters/navegador/motor-remoto.ts";
-import { lerValor } from "../../../src/adapters/navegador/operacoes-remotas.ts";
+import { lerValor, operacaoPodeTerEfeito } from "../../../src/adapters/navegador/operacoes-remotas.ts";
 import { criarVivoDaMaquina } from "../../../src/adapters/navegador/vivo-maquina.ts";
 import { anexarCanaisVoz } from "../../../src/adapters/voz/ws.ts";
 import type { ResultadoComandoNavegador } from "../../../src/contracts/navegador-maquina.ts";
@@ -84,6 +84,11 @@ describe("a fila do navegador por máquina (canal-maquina)", () => {
     expect(await clique).toMatchObject({ ok: false, motivo: "efeito_desconhecido", detalhe: expect.stringContaining("não repita") });
     expect(await naoLevado).toMatchObject({ ok: false, motivo: "tempo_esgotado", detalhe: expect.stringContaining("nada foi executado") });
   });
+
+  it("as operações que só leem (inclusive o snapshot atômico) seguem tempo_esgotado; as ações, efeito_desconhecido", () => {
+    for (const op of ["ler", "snapshot", "esperar", "print", "texto", "abas", "url", "camposDeLogin"] as const) expect(operacaoPodeTerEfeito(op)).toBe(false);
+    for (const op of ["abrir", "clicar", "digitar", "inserirTexto", "abaNova", "avaliar", "enviarArquivo"] as const) expect(operacaoPodeTerEfeito(op)).toBe(true);
+  });
 });
 
 describe("o motor remoto (motor-remoto)", () => {
@@ -98,6 +103,14 @@ describe("o motor remoto (motor-remoto)", () => {
     expect(c).toMatchObject({ tipo: "motor", operacao: "ler", agenteId: BOT, args: [{ soInterativos: true }] });
     canal.resultado(ESCOPO, MAQ, { id: c!.id, ok: true, valor: { url: "https://a.com/", arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" }, lixo: { papel: "x" } } } });
     expect(await lendo).toEqual({ url: "https://a.com/", arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" } } });
+
+    const valorSnapshot = { snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 3, url: "https://a.com/", viewport: { w: 1280, h: 720 }, dialogos: [], arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" } }, jpeg: "/9j/AAAA" };
+    const capturando = m.snapshot({ agenteId: BOT }, { soInterativos: false });
+    await ate(() => canal.temPara(ESCOPO, MAQ));
+    const [cs] = canal.puxar(ESCOPO, MAQ);
+    expect(cs).toMatchObject({ tipo: "motor", operacao: "snapshot", agenteId: BOT, args: [{ soInterativos: false }] });
+    canal.resultado(ESCOPO, MAQ, { id: cs!.id, ok: true, valor: valorSnapshot });
+    expect(await capturando).toEqual(valorSnapshot);
 
     const clicando = m.clicar({ agenteId: BOT }, "@e9");
     await ate(() => canal.temPara(ESCOPO, MAQ));
@@ -114,6 +127,10 @@ describe("o motor remoto (motor-remoto)", () => {
     expect(lerValor("abas", [{ id: "t1", titulo: "A", url: "https://a.com/", ativa: true }, { titulo: "sem id" }])).toEqual([{ id: "t1", titulo: "A", url: "https://a.com/", ativa: true }]);
     expect(lerValor("clicar", { qualquer: 1 })).toBeUndefined();
     expect(lerValor("focado", null)).toBeNull();
+    const snap = { snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 7, url: "https://a.com/", viewport: { w: 1280, h: 720 }, dialogos: [{ tipo: "alert", mensagem: "Oi", textoPadrao: null }], arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" } }, jpeg: "/9j/AAAA" };
+    expect(lerValor("snapshot", snap)).toEqual(snap);
+    expect(() => lerValor("snapshot", { ...snap, navigationGeneration: 0 })).toThrow("navegador_acao_falhou");
+    expect(() => lerValor("snapshot", { ...snap, jpeg: "png" })).toThrow("navegador_acao_falhou");
   });
 
   it("o motor remoto não entrega uma segunda ação da mesma aba enquanto a primeira está em voo", async () => {
