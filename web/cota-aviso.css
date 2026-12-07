@@ -37,19 +37,19 @@
 
 /* O popover (o mesmo da barra e da conversa): abre embaixo de quem clicou; fecha ao clicar fora ou no Esc. */
 .relogio-pop {
-  position: fixed; inset: auto; margin: 0; width: 272px; box-sizing: border-box; padding: 14px 16px 12px;
+  position: fixed; inset: auto; margin: 0; width: 400px; box-sizing: border-box; padding: 14px 16px 12px;
   border: 1px solid var(--divisoria); border-radius: var(--raio-12); background: var(--surface-elevated); color: var(--ink);
   box-shadow: var(--sombra-popover);
 }
 .relogio-pop .rp-tit { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-corpo); }
 .relogio-pop .rp-tit b { font-weight: var(--peso-medio); }
 .relogio-pop .rp-txt { margin: 2px 0 0 20px; font-size: var(--fs-corpo-2); color: var(--ink-2); }
+.relogio-pop .rp-acoes { display: flex; align-items: center; justify-content: flex-end; gap: 16px; margin: 14px 0 0 20px; }
 .relogio-pop .rp-pri {
-  display: inline-flex; align-items: center; height: 30px; margin: 10px 0 0 20px; padding: 0 14px; border: 0;
-  border-radius: var(--raio-8); background: var(--ink); color: var(--surface); font: inherit; font-size: var(--fs-corpo-2);
-  font-weight: var(--peso-medio); cursor: pointer;
+  display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border: 0; border-radius: var(--raio-8);
+  background: var(--ink); color: var(--surface); font: inherit; font-size: var(--fs-corpo-2); font-weight: var(--peso-medio); cursor: pointer;
 }
-.relogio-pop .rp-link { display: block; margin: 12px 0 0 20px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-corpo-2); color: var(--ink-2); cursor: pointer; }
+.relogio-pop .rp-link { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-corpo-2); color: var(--ink-2); cursor: pointer; }
 .relogio-pop .rp-link:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 
 /* 4 · Conversa: o selo entra na pílula do topo, depois de um separador; a cápsula vira uma só. */
@@ -72,3 +72,6 @@
   font-size: var(--fs-corpo-2); white-space: nowrap;
 }
 .pilula-cota b { font-weight: var(--peso-medio); color: var(--ink); }
+
+/* 6 · a tarefa que segue noutra IA só desta vez leva o ↻ na frente do passo (o mesmo arranjo do relógio). */
+.tela-tarefas .tf-passo-cota svg { flex: none; width: 12px; height: 12px; }

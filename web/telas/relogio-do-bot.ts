@@ -2,7 +2,9 @@ import type { RelogioNoBot } from "../../src/contracts/cota.ts";
 import type { TrabalhoDto } from "../../src/contracts/trabalho.ts";
 import type { Estado } from "../estado/reducer.ts";
 import { esc } from "../lib/render.ts";
-import { ateQuando, esperaDoProvedorDe, ICONE_RELOGIO, seloDaEsperaDoProvedor } from "../lib/trabalhos.ts";
+import type { Mensagem } from "../../src/contracts/mensagem.ts";
+import { ICONE_TROCA } from "../lib/recomeco.ts";
+import { ateQuando, esperaDoProvedorDe, ICONE_RELOGIO, quandoVolta, seloDaEsperaDoProvedor } from "../lib/trabalhos.ts";
 
 /**
  * XUM-79 (07/12, pedido do Marlon, opções 2 e 3; desenho do Gil no Paper "nod x Grok Bot", p-16-1): o aviso da cota mora
@@ -39,8 +41,9 @@ function popoverDoRelogio(estado: Pick<Estado, "trabalhos" | "agora">, onde: "ba
   return `<div class="relogio-pop" id="${esc(idDoPop(onde, a.id))}" popover="auto" role="dialog" aria-label="${esc(`${a.nome} usa só ${r.nome}`)}">`
     + `<p class="rp-tit">${ICONE_RELOGIO}<b>${esc(a.nome)} usa só ${esc(r.nome)}</b></p>`
     + `<p class="rp-txt">No limite ${esc(ateQuando(r.voltaEm, estado.agora))} · as tarefas dele esperam até lá</p>`
-    // Regra B5 (aprovado por Marlon, 07/12): o mais fraco primeiro — o link "desta vez" antes do principal.
-    + `${seguir}<button type="button" class="rp-pri" data-act="bot-no-automatico" data-agente="${esc(a.id)}">Pôr no Automático</button></div>`;
+    // Regra B5 (aprovado por Marlon, 07/12): o mais fraco primeiro — o link "desta vez" e, à direita, o principal, numa
+    // linha só (desenho v2 do Gil: o popover tem 400 px).
+    + `<div class="rp-acoes">${seguir}<button type="button" class="rp-pri" data-act="bot-no-automatico" data-agente="${esc(a.id)}">Pôr no Automático</button></div></div>`;
 }
 
 /** Barra lateral: o relógio no canto de baixo do avatar (irmão do botão do bot, que não aninha botão) e o popover. */
@@ -69,4 +72,31 @@ export function acoesDaEsperaDoProvedor(t: TrabalhoDto, estado: Pick<Estado, "ag
   const seguir = e.seguirCom ? `<button type="button" class="ep-seguir" data-act="trabalho-seguir-outra-ia" data-id="${esc(t.id)}" data-ia="${esc(e.seguirCom.ia)}">Seguir com ${esc(e.seguirCom.nome)} desta vez</button>` : "";
   const auto = e.automatico ? `<button type="button" class="ep-auto" data-act="bot-no-automatico" data-agente="${esc(t.agenteId)}">Pôr ${esc(nomeDoBot)} no Automático</button>` : "";
   return seguir || auto ? `<p class="espera-provedor-acoes" role="group" aria-label="${esc(`Saídas: esperando o ${e.nome}`)}">${seguir}${auto}</p>` : "";
+}
+
+/**
+ * Desenho do Gil (6b e 7): a linha de sistema da saída escolhida no aviso da cota — centrada, ↻, sem cor e sem botão. O
+ * texto vem do servidor (`fraseDestaVez`, `fraseNoAutomatico`).
+ */
+export function linhaAvisoDaCota(m: Pick<Mensagem, "texto" | "payload">): string | null {
+  if (m.payload?.kind !== "aviso_da_cota") return null;
+  return `<div class="linha-centro-wrap linha-ia linha-aviso-cota"><span class="linha-centro estatica"><span class="linha-ic" aria-hidden="true">${ICONE_TROCA}</span><span>${esc(m.texto)}</span></span></div>`;
+}
+
+/**
+ * Desenho do Gil (8): o pedido novo enquanto o bot fixo espera o provedor dele. A conversa não fica presa: a mensagem
+ * sai, o bot não responde e quem fala é o nod, numa linha de sistema sob ela — "Na fila do Dante · ele responde às 19:21,
+ * quando o ChatGPT voltar" — com "Responder com Claude desta vez" (o mesmo `contas_ia.responder_com_outra_ia` do cartão
+ * do desvio: refaz esta fala uma vez noutra IA, o bot não muda). Sem relógio no bot (outra conta livre, Automático),
+ * null: a nota de limite de sempre.
+ */
+export function linhaNaFilaDoBot(m: Pick<Mensagem, "conversaId" | "turnoId" | "payload">, estado: Pick<Estado, "trabalhos" | "agora">, bot: Bot | undefined): string | null {
+  if (m.payload?.kind !== "limite_do_plano" || !bot) return null;
+  const r = relogioDoBotNaTela(estado, bot.id);
+  if (!r) return null;
+  const texto = `Na fila do ${bot.nome} · ele responde ${quandoVolta(r.voltaEm, estado.agora)}, quando o ${r.nome} voltar`;
+  const link = r.seguirCom && m.turnoId
+    ? `<button type="button" class="linha-link" data-act="responder-com-outra-ia" data-conversa="${esc(m.conversaId)}" data-turno="${esc(m.turnoId)}" data-ia="${esc(r.seguirCom.ia)}">Responder com ${esc(r.seguirCom.nome)} desta vez</button>`
+    : "";
+  return `<div class="linha-centro-wrap linha-espera linha-na-fila" role="status" data-fica><span class="linha-centro estatica"><span class="linha-ic" aria-hidden="true">${ICONE_RELOGIO}</span><span>${esc(texto)}</span>${link}</span></div>`;
 }

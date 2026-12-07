@@ -32,6 +32,11 @@ export type CotaNoTrabalho = {
   esperaDoProvedor?: EsperaDoProvedor | null;
   /** XUM-79 (caso 5): todas as IAs no limite — a linha diz só "volta às 19:21", sem saídas. Ausente: não é esse caso. */
   voltaDaCota?: EpochMs | null;
+  /**
+   * XUM-79 (desenho do Gil, 6): a tarefa do bot fixo roda noutra IA só desta vez ("Seguir com Claude desta vez") enquanto
+   * o provedor dele está no limite. A linha diz "↻ no Claude desta vez · <o que está fazendo>". Ausente: roda na do bot.
+   */
+  destaVezNa?: { ia: IdHarness; nome: string } | null;
 };
 
 /**

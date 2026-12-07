@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CotaDaIa } from "../../../src/contracts/cota.ts";
-import { esperaDoProvedor, outroProvedorLivre, relogioDoBot, voltaDaCota } from "../../../src/domain/espera-do-provedor.ts";
+import { destaVezNa, esperaDoProvedor, fraseDestaVez, fraseNoAutomatico, outroProvedorLivre, relogioDoBot, voltaDaCota } from "../../../src/domain/espera-do-provedor.ts";
 
 /** XUM-79 (07/12): o aviso da cota sai de quem de fato espera — a task do bot fixo e o avatar dele. */
 const VOLTA = Date.UTC(2026, 11, 7, 22, 21);
@@ -59,5 +59,23 @@ describe("voltaDaCota (caso 5: todas no limite)", () => {
     expect(voltaDaCota({ pendente: null, bot: AUTO, cota: todas, conectadas: AS_DUAS })).toBe(VOLTA - 60_000);
     expect(voltaDaCota({ pendente: null, bot: AUTO, cota: todas, conectadas: ["codex-cli"] })).toBe(VOLTA);
     expect(voltaDaCota({ pendente: null, bot: { harness: "gemini-cli", modelo: "auto" }, cota: todas, conectadas: AS_DUAS })).toBeNull();
+  });
+});
+
+describe("XUM-79 v2 (telas 6, 6b e 7)", () => {
+  it("destaVezNa: a tarefa do bot fixo no ChatGPT no limite que roda (ou vai rodar) no Claude", () => {
+    const claude = { harness: "claude-cli", modelo: "auto" };
+    expect(destaVezNa({ bot: FIXO_CHATGPT, pendente: claude, sessaoHarness: null, vivo: false, cota: chatGptNoLimite })).toEqual({ ia: "claude-cli", nome: "Claude" });
+    expect(destaVezNa({ bot: FIXO_CHATGPT, pendente: null, sessaoHarness: "claude-cli", vivo: true, cota: chatGptNoLimite })).toEqual({ ia: "claude-cli", nome: "Claude" });
+    // Na IA do bot, sem turno vivo, bot no Automático ou o ChatGPT de volta: nada.
+    expect(destaVezNa({ bot: FIXO_CHATGPT, pendente: FIXO_CHATGPT, sessaoHarness: "claude-cli", vivo: false, cota: chatGptNoLimite })).toBeNull();
+    expect(destaVezNa({ bot: FIXO_CHATGPT, pendente: null, sessaoHarness: "claude-cli", vivo: false, cota: chatGptNoLimite })).toBeNull();
+    expect(destaVezNa({ bot: AUTO, pendente: claude, sessaoHarness: null, vivo: false, cota: chatGptNoLimite })).toBeNull();
+    expect(destaVezNa({ bot: FIXO_CHATGPT, pendente: claude, sessaoHarness: null, vivo: false, cota: [] })).toBeNull();
+  });
+
+  it("as frases das notas, como no desenho", () => {
+    expect(fraseDestaVez({ de: "ChatGPT", para: "Claude", ate: "até 19:21" })).toBe("ChatGPT no limite até 19:21 → seguindo no Claude só nesta tarefa · as próximas voltam ao ChatGPT");
+    expect(fraseNoAutomatico({ bot: "Dante", para: "Claude" })).toBe("Dante agora no Automático → seguindo no Claude · usa a IA que tiver saldo");
   });
 });

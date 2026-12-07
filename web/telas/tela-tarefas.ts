@@ -10,6 +10,7 @@ import { switchLinha } from "../lib/linha-config.ts";
 import { esc, hora, horaSemZero, iconeAgente } from "../lib/render.ts";
 import { aberto, agrupar, inicioDe, trabalhosDaTela, dicaSemContato, emEspera, esperaDoProvedorDe, filtrar, ICONE_RELOGIO, meiaNoiteDe, naFilaDaCota, pilulaDaCota, situacaoDe, tempoDe, textoNaFilaDaCota, tituloCurto, voltaDaCotaDe, type GruposTrabalhos } from "../lib/trabalhos.ts";
 import { acoesDaEsperaDoProvedor } from "./relogio-do-bot.ts";
+import { ICONE_TROCA } from "../lib/recomeco.ts";
 import { iconeDaAba } from "./abas-de-tarefa.ts";
 import { botAceitaTarefa } from "./nova-tarefa.ts";
 import { ANEL_FILA, ANEL_RODANDO, PONTO_PRECISA } from "./icones-da-tarefa.ts";
@@ -402,7 +403,7 @@ function linhaDaTarefa(estado: Estado, t: TrabalhoDto, todos: readonly TrabalhoD
   const daCota = aberto(t) && (esperaDoProvedorDe(t, estado.agora) !== null || voltaDaCotaDe(t, estado.agora) !== null);
   const acoes = aberto(t) ? acoesDaEsperaDoProvedor(t, estado, bot?.nome ?? "o bot") : "";
   const linha = `<button type="button" class="tf-tarefa" data-act="abrir-trabalho" data-id="${esc(t.id)}" data-grupo="${grupo}"><span class="tf-ic">${iconeDaTarefa(t)}</span>`
-    + `<span class="tf-meio"><span class="tf-t-titulo"${curto === t.titulo ? "" : ` title="${esc(t.titulo)}"`}>${esc(curto)}</span><span class="tf-t-passo${daCota ? " tf-passo-cota" : ""}"${dica ? ` title="${esc(dica)}"` : passo ? ` title="${esc(passo)}"` : ""}>${daCota ? ICONE_RELOGIO : ""}${esc(passo)}</span></span>`
+    + `<span class="tf-meio"><span class="tf-t-titulo"${curto === t.titulo ? "" : ` title="${esc(t.titulo)}"`}>${esc(curto)}</span><span class="tf-t-passo${daCota || (aberto(t) && t.destaVezNa) ? " tf-passo-cota" : ""}"${dica ? ` title="${esc(dica)}"` : passo ? ` title="${esc(passo)}"` : ""}>${daCota ? ICONE_RELOGIO : aberto(t) && t.destaVezNa ? ICONE_TROCA : ""}${esc(passo)}</span></span>`
     + `<span class="tf-quem">${bot ? iconeAgente(bot, "sm") : ""}<span>${esc(bot?.nome ?? "bot")}</span></span><span class="tf-origem">${origem ? `<span class="tf-origem-chip">${esc(origem)}</span>` : ""}</span><span class="tf-tempo">${esc(tempoDaTarefa(t, estado.agora))}</span></button>`;
   return acoes ? `<div class="tf-tarefa-com-acoes">${linha}${acoes}</div>` : linha;
 }

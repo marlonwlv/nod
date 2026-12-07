@@ -7,7 +7,7 @@ import { estadoInicial, type Estado } from "../../../web/estado/reducer.ts";
 import { agrupar } from "../../../web/lib/trabalhos.ts";
 import { partesDoCard } from "../../../web/telas/quadro.ts";
 import { cardDaTarefa, quadroDaMeta } from "../../../web/telas/quadro-real.ts";
-import { relogioNaBarra, relogioNaPilula } from "../../../web/telas/relogio-do-bot.ts";
+import { linhaAvisoDaCota, linhaNaFilaDoBot, relogioNaBarra, relogioNaPilula } from "../../../web/telas/relogio-do-bot.ts";
 import { renderTelaTarefas } from "../../../web/telas/tela-tarefas.ts";
 
 /**
@@ -136,5 +136,42 @@ describe("3 e 4 · o relógio do bot fixo (barra e pílula da conversa)", () => 
     expect(html).toContain('class="relogio-selo" data-act="relogio-bot" data-pop="relogio-pop-conversa-dante"');
     expect(html).toContain("<span>ChatGPT até 19:21</span>");
     expect(html).toContain('id="relogio-pop-conversa-dante"');
+  });
+});
+
+describe("v2 do desenho (telas 3, 6, 6b, 7 e 8)", () => {
+  const dante = { id: "dante", nome: "Dante" };
+  const comEspera = estadoCom({ relogios: [relogio], trabalhos: [trabalho("f", { esperaDaCota: true, esperaDoProvedor: espera() })] });
+
+  it("3: o popover põe o link e o botão principal na mesma linha, o link primeiro", () => {
+    const html = relogioNaBarra(comEspera, dante);
+    expect(html).toMatch(/<div class="rp-acoes"><button type="button" class="rp-link"[^>]*>Seguir com Claude desta vez<\/button><button type="button" class="rp-pri"[^>]*>Pôr no Automático<\/button><\/div>/);
+  });
+
+  it("6: a tarefa que segue no Claude desta vez sobe para Trabalhando, com o ↻ e o que está fazendo", () => {
+    const t = trabalho("Fila de e-mails", { turnoVivoId: "t9", ultimoPasso: "subindo o alerta do #ops", destaVezNa: { ia: "claude-cli", nome: "Claude" } });
+    expect(agrupar([t], AGORA).trabalhando.map((x) => x.id)).toEqual(["Fila de e-mails"]);
+    const html = renderTelaTarefas(estadoCom({ trabalhos: [t], relogios: [relogio] }));
+    expect(html).toContain("no Claude desta vez · subindo o alerta do #ops");
+    expect(html).not.toContain("espera-provedor-acoes");
+  });
+
+  it("6b e 7: a linha de sistema com o ↻, sem botão", () => {
+    const html = linhaAvisoDaCota({ texto: "ChatGPT no limite até 19:21 → seguindo no Claude só nesta tarefa · as próximas voltam ao ChatGPT", payload: { kind: "aviso_da_cota", tipo: "desta_vez", de: "codex-cli", para: "claude-cli", voltaEm: VOLTA } });
+    expect(html).toContain("seguindo no Claude só nesta tarefa");
+    expect(html).toContain("linha-aviso-cota");
+    expect(html).not.toContain("<button");
+    expect(linhaAvisoDaCota({ texto: "x", payload: null })).toBeNull();
+  });
+
+  it("8: o pedido novo com o bot no limite — na fila, a hora, o provedor e \"Responder com Claude desta vez\"", () => {
+    const m = { conversaId: "c-dante", turnoId: "t-novo", payload: { kind: "limite_do_plano" as const, harness: "codex-cli" as const, voltaEm: VOLTA } };
+    const html = linhaNaFilaDoBot(m, comEspera, dante) ?? "";
+    expect(html).toContain("Na fila do Dante · ele responde às 19:21, quando o ChatGPT voltar");
+    expect(html).toContain('data-act="responder-com-outra-ia" data-conversa="c-dante" data-turno="t-novo" data-ia="claude-cli">Responder com Claude desta vez');
+    // Sem relógio (outra conta livre, Automático, hora passada): a nota de limite de sempre.
+    expect(linhaNaFilaDoBot(m, estadoCom({ relogios: [] }), dante)).toBeNull();
+    expect(linhaNaFilaDoBot(m, { ...comEspera, agora: VOLTA + 1 }, dante)).toBeNull();
+    expect(linhaNaFilaDoBot({ ...m, payload: { kind: "conta_escolhida", contaId: "x", apelido: "x", ia: "codex-cli" } } as never, comEspera, dante)).toBeNull();
   });
 });

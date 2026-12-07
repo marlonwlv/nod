@@ -269,7 +269,8 @@ export function situacaoDe(t: TrabalhoDto, todos: readonly TrabalhoDto[] = [], s
     case "fechado_ocioso":
       return "esperando você · fechada para liberar memória";
     case "rodando":
-      return t.ultimoPasso ?? "trabalhando";
+      // XUM-79 (desenho do Gil, 6): a tarefa do bot fixo que segue noutra IA só desta vez diz qual.
+      return t.destaVezNa ? `no ${t.destaVezNa.nome} desta vez · ${t.ultimoPasso ?? "trabalhando"}` : (t.ultimoPasso ?? "trabalhando");
     case "terminado":
       return "terminou";
     case "parado":

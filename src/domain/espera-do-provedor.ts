@@ -71,3 +71,24 @@ export function relogioDoBot(bot: { harness?: string | null; modelo: string }, c
   const outra = outroProvedorLivre(cota, ia, conectadas);
   return { ia, nome: nomeDaIa(ia), voltaEm: segura.voltaEm, seguirCom: outra ? { ia: outra, nome: nomeDaIa(outra) } : null };
 }
+
+/** XUM-79 (6b): a nota na conversa da tarefa que seguiu noutra IA só desta vez. */
+export function fraseDestaVez(p: { de: string; para: string; ate: string | null }): string {
+  return `${p.de} no limite${p.ate ? ` ${p.ate}` : ""} → seguindo no ${p.para} só nesta tarefa · as próximas voltam ao ${p.de}`;
+}
+
+/** XUM-79 (7): a nota na conversa do bot que saiu de "Uma IA só" pelo aviso da cota. */
+export function fraseNoAutomatico(p: { bot: string; para: string | null }): string {
+  return `${p.bot} agora no Automático → ${p.para ? `seguindo no ${p.para} · ` : ""}usa a IA que tiver saldo`;
+}
+
+/**
+ * XUM-79 (6): a tarefa aberta do bot fixo cuja IA está no limite roda (ou vai rodar) noutra IA só desta vez — o turno
+ * pendente fixado noutra IA ou, sem pendente, a sessão da tarefa noutra IA com turno vivo. null = roda na IA do bot.
+ */
+export function destaVezNa(p: { bot: { harness: string; modelo: string } | null; pendente: { harness: string; modelo: string } | null | undefined; sessaoHarness: string | null; vivo: boolean; cota: readonly CotaDaIa[] }): { ia: IdHarness; nome: string } | null {
+  const doBot = p.bot ? harnessFixado(p.bot.harness, p.bot.modelo) : null;
+  if (!doBot || !p.cota.some((c) => c.ia === doBot)) return null;
+  const agora = p.pendente ? harnessFixado(p.pendente.harness, p.pendente.modelo) : p.vivo ? (p.sessaoHarness as IdHarness | null) : null;
+  return agora && agora !== doBot ? { ia: agora, nome: nomeDaIa(agora) } : null;
+}

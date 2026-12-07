@@ -4,6 +4,9 @@ import { nomeDaIa as nomeDaIaCurto } from "../domain/espera-da-cota.ts";
 import type { ContaAnunciada, ContaIa, ContasIaDto, CotaDaContaDto, MotivoDaNota } from "../contracts/contas-ia.ts";
 import type { JanelaDoPlano, UsoDoPlano } from "../contracts/uso-do-plano.ts";
 import { cotaDasContas, entradaDaTrocaDeIa } from "../domain/cota-da-ia.ts";
+import { quandoDaFrase } from "../domain/erro-fornecedor.ts";
+import { fraseDestaVez } from "../domain/espera-do-provedor.ts";
+import { lerCotaDosBots } from "./cota-dos-bots.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { EpochMs } from "../contracts/ids.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
@@ -197,7 +200,7 @@ export async function responderComOutraIa(d: Deps, p: { conversaId: string; turn
  * tasks", só com esta task). O bot segue com a IA dele, como o "Responder com o <IA> desta vez" da conversa (regra 5 do
  * Lote B: o "desta vez" não muda o bot). A IA precisa estar pronta numa máquina viva da pessoa.
  */
-export async function seguirTrabalhoComOutraIa(d: Deps, p: { trabalhoId: string; ia: IdHarness; prontos: readonly IdHarness[] }): Promise<{ data: { turnos: number; motivo: MotivoDaNota | "nada_na_fila" | null } }> {
+export async function seguirTrabalhoComOutraIa(d: Deps, p: { trabalhoId: string; ia: IdHarness; prontos: readonly IdHarness[] }): Promise<{ data: { turnos: number; motivo: MotivoDaNota | "nada_na_fila" | null }; events?: RuntimeEvent[] }> {
   const trabalho = await d.repos.trabalhos.buscar(p.trabalhoId);
   if (!trabalho) throw new ErroDeDominio("nao_encontrado", { cause: "trabalho" });
   if (!p.prontos.includes(p.ia)) return { data: { turnos: 0, motivo: "conta_fora_da_maquina" } };
@@ -208,7 +211,20 @@ export async function seguirTrabalhoComOutraIa(d: Deps, p: { trabalhoId: string;
   const nomePara = HARNESSES.find((h) => h.id === p.ia)?.nome ?? p.ia;
   const ids = await d.repos.turnos.levarTasksDoBot({ agenteId: trabalho.agenteId, iaDe: null, harness: p.ia, modelo: "auto", entradaDaVolta: entradaDaTrocaDeIa(nomeDe, nomePara), trabalhoId: trabalho.id });
   log("info", "seguir_trabalho_com_outra_ia", { trabalho_id: trabalho.id, agente_id: trabalho.agenteId, de, para: p.ia, turnos: ids.length });
-  return { data: { turnos: ids.length, motivo: ids.length > 0 ? null : "nada_na_fila" } };
+  if (ids.length === 0) return { data: { turnos: 0, motivo: "nada_na_fila" } };
+  // Desenho do Gil (6b): a conversa da tarefa ganha a linha de sistema "ChatGPT no limite até 19:21 → seguindo no Claude só
+  // nesta tarefa · as próximas voltam ao ChatGPT" (a confirmação é a própria mudança, sem toast).
+  const agora = d.agora();
+  const voltaEm = de ? ((await lerCotaDosBots(d)).cota.find((c) => c.ia === de)?.voltaEm ?? null) : null;
+  const ate = voltaEm !== null && voltaEm > agora ? quandoDaFrase(voltaEm, agora).replace(/^(às|em) /, "até ") : null;
+  const autoria = autoriaPessoa(d.escopo);
+  const linha = await d.repos.mensagens.criar({
+    conversaId: trabalho.conversaId, autoria, kind: "sistema", confianca: "confiavel",
+    texto: fraseDestaVez({ de: de ? nomeDaIaCurto(de) : "A IA", para: nomeDaIaCurto(p.ia), ate }),
+    payload: { kind: "aviso_da_cota", tipo: "desta_vez", de, para: p.ia, voltaEm },
+  });
+  const events = linha ? [evento(d.escopo, { kind: "mensagem_criada", autoria, agora, conversaId: trabalho.conversaId, dados: { mensagem_id: linha.id, kind: "sistema", trabalho_id: trabalho.id } })] : [];
+  return { data: { turnos: ids.length, motivo: null }, events };
 }
 
 /** Desvio 9: quanto a fala espera a IA reinstalada antes de sair de qualquer jeito (a máquina avisa antes, ao anunciar). */

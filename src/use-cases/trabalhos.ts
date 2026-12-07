@@ -18,7 +18,7 @@ import { lerCotaDosBots } from "./cota-dos-bots.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
 import { harnessFixado } from "../domain/harness.ts";
 import { esperaDaConta, iaDaEntrada } from "../domain/espera-da-cota.ts";
-import { esperaDoProvedor, relogioDoBot, voltaDaCota } from "../domain/espera-do-provedor.ts";
+import { destaVezNa, esperaDoProvedor, relogioDoBot, voltaDaCota } from "../domain/espera-do-provedor.ts";
 import { acabaLogo, DISCO_ALERTA_MB, DISCO_CRITICO_MB, esperaDoMac, esperaNaMaquina, nivelDoDisco, piorNivel, portaoDoMac, seguravelPeloMac, type PortaoDoMac } from "../domain/memoria-mac.ts";
 import { pastaDoBot } from "../domain/nativas.ts";
 import { nomeDaMaquina, semContatoDesde as semContatoDaMaquina } from "../domain/presenca-da-maquina.ts";
@@ -340,12 +340,16 @@ export const listarTrabalhos: CasoDeUso<{ agenteId?: string }, TrabalhosDto> = a
   const conectadas = iasProntas && iasProntas.length > 0 ? iasProntas : conhecidas;
   // XUM-79: a pílula do topo só com todas as conectadas segurando (caso 5 do desenho: aí a linha diz só a volta).
   const pilula = cotaParaTela(cotaAgora, conectadas);
+  const sessoes = new Map(trabalhos.map((t) => [t.id, t.sessaoHarness ?? null] as const));
   const cotaDoTrabalho = (t: TrabalhoDto, e: ExtrasTrabalho | undefined): Partial<TrabalhoDto> => {
     if (cotaAgora.length === 0 || !trabalhoAberto(t.estado)) return {};
     const bot = botsPorId.get(t.agenteId);
     const doBot = bot ? { harness: bot.harness ?? "auto", modelo: bot.modelo } : null;
     const situacao = situacaoDaCotaDoTrabalho({ pendente: e?.pendente, bot: doBot, cota: cotaAgora, iasProntas, noLimite, conhecidas });
     const espera = esperaDaCotaNaTela(t, situacao);
+    // XUM-79 (6): a tarefa do bot fixo que segue noutra IA só desta vez diz qual.
+    const destaVez = destaVezNa({ bot: doBot, pendente: e?.pendente, sessaoHarness: sessoes.get(t.id) ?? null, vivo: t.turnoVivoId !== null, cota: cotaAgora });
+    if (destaVez) return { destaVezNa: destaVez };
     if (!espera && !t.esperaDaConta) return {};
     // XUM-79: com todas as IAs no limite, a linha diz só quando volta (não há outra IA para seguir).
     if (pilula) {

@@ -10998,7 +10998,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     if (!pop || typeof pop.togglePopover !== "function") return;
     const r = el.getBoundingClientRect();
     pop.style.top = `${Math.round(r.bottom + 6)}px`;
-    pop.style.left = `${Math.round(Math.max(8, Math.min(r.left, window.innerWidth - 300)))}px`;
+    pop.style.left = `${Math.round(Math.max(8, Math.min(r.left, window.innerWidth - 410)))}px`;
     pop.togglePopover();
   },
   // XUM-79: o "Seguir com <IA> desta vez" do popover leva as tarefas do bot que esperam o provedor agora (uma a uma, a
@@ -11013,7 +11013,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   // XUM-79: "Pôr o bot no Automático" do aviso (linha da task e relógio do avatar): o mesmo PUT da IA do bot
   // (bots.definir_inteligencia), já levando as tasks — quem clica no aviso quer que a espera acabe.
   "bot-no-automatico": (el) => agir(async () => {
-    await api!.gravarInteligencia(el.dataset.agente ?? "", { modo: "auto", levarTasks: true });
+    await api!.gravarInteligencia(el.dataset.agente ?? "", { modo: "auto", levarTasks: true, avisoDaCota: true });
     el.closest<HTMLElement>("[popover]")?.hidePopover?.();
     dispatch({ tipo: "invalidar", quais: ["frota", "gestao", "trabalhos"] });
   }),

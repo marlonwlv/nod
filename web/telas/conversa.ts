@@ -1,4 +1,4 @@
-import { relogioNaPilula } from "./relogio-do-bot.ts";
+import { linhaAvisoDaCota, linhaNaFilaDoBot, relogioNaPilula } from "./relogio-do-bot.ts";
 import { htmlAvisoDoWorkspace, situacaoDoConvite } from "./aviso-workspace.ts";
 import { cartaoSemIaPronta, desvioNaConversa, encolhidoDoDesvio, faseDoCartao } from "./desvio.ts";
 import { textoAberto } from "../lib/textos-abertos.ts";
@@ -402,8 +402,16 @@ function linhaDeIa(m: Mensagem, estado: Estado): string | null {
   if (p?.kind === "conta_seguiu" || p?.kind === "conta_escolhida") return linhaContaSeguiu(m, recomeco);
   // ADR-108 (R4/R6): o aviso de troca de IA do bot (o bot vem do payload: a linha pode ter nascido do despacho).
   if (p?.kind === "troca_de_ia") return cartaoTrocaDeIa(m, { nomeDoBot: agenteDe(estado, p.agenteId)?.nome ?? null, agora: estado.agora, ...(recomeco ? { recomeco } : {}) });
+  // XUM-79 (desenho do Gil, 6b e 7): a saída escolhida no aviso da cota.
+  if (p?.kind === "aviso_da_cota") return linhaAvisoDaCota(m);
   if (p?.kind !== "ia_trocada" && p?.kind !== "limite_do_plano") return null;
   const bot = m.autoria.autor_tipo === "agente" ? agenteDe(estado, m.autoria.autor_id) : undefined;
+  // XUM-79 (desenho do Gil, 8): o bot fixo cujo provedor está no limite — "Na fila do Dante · ele responde às 19:21".
+  if (p.kind === "limite_do_plano") {
+    const doBot = bot ?? (estado.frota?.agentes ?? []).find((a) => a.conversaId === m.conversaId);
+    const naFila = linhaNaFilaDoBot(m, estado, doBot);
+    if (naFila) return naFila;
+  }
   const ias = iasDaTela(estado);
   if (p.kind === "ia_trocada") {
     const ia = ias.find((i) => i.id === p.para);
