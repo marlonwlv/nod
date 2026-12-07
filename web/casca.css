@@ -835,9 +835,9 @@ nod-mascote[data-estado="aguardando"]:not([data-aviso="pergunta"], [data-aviso="
 .pg-menu-traco { height: 1px; margin: 4px 6px; border: 0; background: var(--divisoria); }
 .pg-menu-it.pg-menu-perigo, .pg-menu-it.pg-menu-perigo .pg-menu-ic { color: var(--danger); }
 html.pg-menu-aberto .cabecalho-pilula .pg-tip { opacity: 0 !important; }
-/* Paper 17/17b (rodada 3): o ponto da página que pede você fica laranja também quando é a atual (o traço largo). */
-.pg-pt.pg-pt-atual.pg-pt-pede { background: var(--aguardando); }
-.pg-pt.pg-pt-pede { background: var(--aguardando); }
+/* Paper 17/17b (rodada 3): o ponto da página que pede você fica laranja também quando é a atual (o traço largo), no
+   âmbar exato do Paper (o token --aguardando-ponto). */
+.pg-pt.pg-pt-atual.pg-pt-pede, .pg-pt.pg-pt-pede { background: var(--aguardando-ponto); }
 /* Paper 07 (rodada 3): o × dos Ajustes na altura do título (centro a 50 do topo do modal na janela), 4 px mais para a borda. */
 .cfg-modal .cfg-fechar { margin-top: -4px; position: relative; left: 4px; }
 /* PR 333 (achado 5, QA do rc.10 no Windows): o × é sticky por cima do conteúdo; o cabeçalho que tem botão à direita

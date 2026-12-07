@@ -51,7 +51,7 @@ describe.skipIf(!chrome)("XUM-38: geometria da lateral da tarefa no Chrome", () 
   }, 30000);
   afterAll(async () => {
     if (processo && processo.exitCode === null) { const saiu = once(processo, "exit"); cdp.fechar(); await saiu; }
-    if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 });
   });
   async function esperar(expr: string) {
     for (let i = 0; i < 100; i++) {

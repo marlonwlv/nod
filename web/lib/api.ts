@@ -62,7 +62,7 @@ import type { PreviaAssumir, ResultadoAssumir } from "../../src/contracts/quadro
 import type { EventoTrilhaQuadro } from "../../src/contracts/trilha-quadro.ts";
 import type { Projeto, QuadrosDoBotDto } from "../../src/contracts/quadros-do-bot.ts";
 import type { EstadoExecucao, ExecucoesDaTarefa } from "../../src/contracts/quadro-execucoes.ts";
-import type { AppDto, PaginasDto } from "../../src/contracts/apps.ts";
+import type { AppDto, PaginasDto, TelaDoAppDto } from "../../src/contracts/apps.ts";
 import type { AppCanvasDto, CanvasItemDto, ComentarioCanvasDto, NivelCanvasDto, NovoComentarioDto, VersaoCanvasDto, VistaCanvasDto } from "../../src/contracts/canvas.ts";
 import type { AtividadeTarefa } from "../../src/contracts/quadro-pela-conversa.ts";
 import type { EventoLinha, TaxaDeAbertura, TrabalhoDetalheDto, TrabalhoDto, TrabalhosDto } from "../../src/contracts/trabalho.ts";
@@ -370,6 +370,9 @@ export function criarApi(escopo: Escopo) {
     ordenarPaginas: (agenteId: string, ordem: string[]) => pedir<{ paginas: PaginasDto }>("PUT", `${base}/agentes/${encodeURIComponent(agenteId)}/paginas/ordem`, { ordem }),
     removerApp: (agenteId: string, appId: string) => del<{ paginas: PaginasDto; app: AppDto }>(`agentes/${encodeURIComponent(agenteId)}/apps/${encodeURIComponent(appId)}`),
     restaurarApp: (agenteId: string, appId: string) => post<{ paginas: PaginasDto; app: AppDto }>(`agentes/${encodeURIComponent(agenteId)}/apps/${encodeURIComponent(appId)}/restaurar`),
+    /** ADA-351: a tela do app instalado (HTML do pacote, só para o iframe sandbox) e a faixa de permissões. */
+    telaDoApp: (agenteId: string, appId: string) => get<{ tela: TelaDoAppDto }>(`agentes/${encodeURIComponent(agenteId)}/apps/${encodeURIComponent(appId)}/tela`),
+    permitirApp: (agenteId: string, appId: string, corpo: { permitir?: string[]; revogar?: boolean }) => pedir<{ app: AppDto }>("PUT", `${base}/agentes/${encodeURIComponent(agenteId)}/apps/${encodeURIComponent(appId)}/permissoes`, corpo),
     /** ADA-13 (ADR-150): o app Canvas. A gaveta do Marketplace (instalar, desinstalar, o nível por bot) e a página do bot. */
     appCanvas: () => get<AppCanvasDto>("canvas/app"),
     instalarCanvas: () => pedir<AppCanvasDto>("PUT", `${base}/canvas/app`, {}),
@@ -386,7 +389,7 @@ export function criarApi(escopo: Escopo) {
     quadro: (agenteId: string) => get<{ quadro: QuadroDto | null }>(`agentes/${encodeURIComponent(agenteId)}/quadro`),
     /** NOD-415 (ADR-141): meta e prazo opcionais; meta null tira (fluxo contínuo). */
     criarQuadro: (agenteId: string, campos: { meta?: string | null; prazo?: string | null; nome?: string; projeto?: string | null }) => post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro`, campos),
-    editarQuadro: (agenteId: string, campos: { meta?: string | null; prazo?: string | null }) => patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro`, campos),
+    editarQuadro: (agenteId: string, campos: { meta?: string | null; prazo?: string | null; nome?: string }) => patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro`, campos),
     removerQuadro: (agenteId: string) => del<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro`),
     mudarTarefa: (agenteId: string, tarefaId: string, campos: { status?: StatusTarefa | string; agente?: string | null; titulo?: string; descricao?: string; sem_iniciar?: boolean; parar_anterior?: boolean; prioridade?: Prioridade } & CamposDeLabel) =>
       patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}`, campos),

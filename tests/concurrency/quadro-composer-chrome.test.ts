@@ -154,7 +154,7 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
     ({ cdp } = await abrirChrome(9400 + (process.pid % 400), join(dir, "perfil")));
     await cdp.enviar("Page.enable");
   }, 120_000);
-  afterAll(() => { cdp?.fechar(); rmSync(dir, { recursive: true, force: true }); });
+  afterAll(() => { cdp?.fechar(); rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 }); });
 
   const ate = async (expr: string, ms = 5000): Promise<void> => {
     for (let i = 0; i < ms / 50; i++) { if (await avaliar<boolean>(cdp, `!!(${expr})`)) return; await esperar(50); }
@@ -569,9 +569,10 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
     expect(await valor(sel)).toBe("outra coisa");
   });
 
-  it("revisão 6: a resposta começada no card e mandada pela tarefa aberta não deixa o rascunho do card", async () => {
-    await abrir();
-    const card = "#quadro #qd-cresp-card-t2";
+  it("revisão 6: a resposta começada na linha e mandada pela tarefa aberta não deixa o rascunho da linha", async () => {
+    // Paper ADA-24 (04/12): o card da grade não tem mais o Responder; ele segue na linha da lista (celular).
+    await abrir(390);
+    const card = "#quadro #qd-cresp-linha-t2";
     await ate(`document.querySelector(${JSON.stringify(card)})`);
     await focar(card);
     await digitar("comecei no card");

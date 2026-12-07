@@ -50,7 +50,7 @@ descrever("revisão 7 do PR #623: o link ?tarefa= no boot do app (Chrome real)",
 
   afterAll(async () => {
     cdp?.fechar();
-    if (dir) rmSync(dir, { recursive: true, force: true });
+    if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 });
     if (!srv) return;
     await srv.fechar();
     await limparPessoaE2E(srv.db, srv.dbDono, srv.pessoa, { agentes, conversas });

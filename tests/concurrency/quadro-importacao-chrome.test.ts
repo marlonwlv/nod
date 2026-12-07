@@ -106,7 +106,7 @@ descrever("NOD-422 no Chrome real: Trazer do Linear pela tela", () => {
     ({ cdp } = await abrirChrome(9800 + (process.pid % 150), join(dir, "perfil")));
     await cdp.enviar("Page.enable");
   }, 120_000);
-  afterAll(() => { cdp?.fechar(); rmSync(dir, { recursive: true, force: true }); });
+  afterAll(() => { cdp?.fechar(); rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 }); });
 
   const ate = async (expr: string, ms = 5000): Promise<void> => {
     for (let i = 0; i < ms / 50; i++) { if (await avaliar<boolean>(cdp, `!!(${expr})`)) return; await esperar(50); }
@@ -126,12 +126,14 @@ descrever("NOD-422 no Chrome real: Trazer do Linear pela tela", () => {
     await cdp.enviar("Page.navigate", { url });
     await ate("window.__montar");
     await avaliar(cdp, "window.__montar()");
-    // Quadro mínimo (2026-11-10): "Trazer do Linear…" mora no menu do quadro (o nome com o chevron).
+    // Paper C2 (04/12): "Trazer do Linear…" mora no "Configurar quadro" (o menu do nome → Configurar quadro…).
     await ate(`document.querySelector("#quadro .qm-cab-bt")`);
     await clicar("#quadro .qm-cab-bt");
-    await ate(`document.querySelector('#qm-pop-quadro [data-act="trazer-linear"]')`);
+    await ate(`document.querySelector('#qm-pop-quadro [data-act="qcfg-abrir"]')`);
+    await clicar('#qm-pop-quadro [data-act="qcfg-abrir"]');
+    await ate(`document.querySelector('#qm-cfg [data-act="trazer-linear"]')`);
 
-    // Abre o painel com o foco no time (o menu fecha); sem conector, a recusa pede para conectar e nada é importado.
+    // Abre o painel com o foco no time (o modal fecha); sem conector, a recusa pede para conectar e nada é importado.
     await clicar('#quadro [data-act="trazer-linear"]');
     await ate(`document.activeElement?.id === "ci-time-in"`);
     await pedirPrevia("nod");

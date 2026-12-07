@@ -587,6 +587,7 @@ function renderAcoes(item: Item, aberta: boolean, estado: Pick<Estado, "conector
     // NOD-445: o card Criar app (o Ajustar é pela conversa): o nome, a forma e o bot que ganha a página.
     case "app": {
       const p = item.proposta?.payload.kind === "app" ? item.proposta.payload : null;
+      if (p?.pacote) return `<p class="mini">${esc(p.pacote.repo)} · v${esc(p.pacote.versao)} · em ${esc(p.alvoNome)}</p>${fila(botao("decidir-proposta", "Instalar", { id: d.id }), botao("recusar-decisao", "Agora não", { id: d.id }))}`;
       return `${p ? `<p class="mini">${esc(p.nome)} · ${esc(p.forma)} · em ${esc(p.alvoNome)}</p>` : ""}${fila(botao("decidir-proposta", "Criar", { classe: "pri", id: d.id }), botao("recusar-decisao", "Agora não", { id: d.id }))}`;
     }
     // NOD-430: o mesmo verbo do card da conversa; não tem Desfazer. Sutil como ele (pedido da Ada, revisão 1 do PR #627):

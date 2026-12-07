@@ -129,6 +129,7 @@ import { gerirMaquinas } from "../../use-cases/gerir-maquinas.ts";
 import { gerirWorkspace } from "../../use-cases/gerir-workspace.ts";
 import { gerirCanvas } from "../../use-cases/gerir-canvas.ts";
 import { criarImportador, origensDoAmbiente } from "../canvas/importador.ts";
+import { criarBuscadorDePacotes } from "../pacotes/buscador-github.ts";
 import { naoLidosNoChat } from "../../use-cases/nao-lidos-no-chat.ts";
 import { decisoesNoChat } from "../../use-cases/decisoes-no-chat.ts";
 import { fecharPedido } from "../../use-cases/fechar-pedido.ts";
@@ -719,6 +720,8 @@ export function comporApp(o: OpcoesCompor): App {
     trabalhosVivos,
     // ADA-13: o importar do gerir_canvas busca o protótipo só nas origens da allowlist (NOD_CANVAS_ORIGENS; padrão o nod-prototipos).
     canvas: { importar: criarImportador({ origens: origensDoAmbiente(env.NOD_CANVAS_ORIGENS) }) },
+    // ADA-351: o gerir_apps instalar lê o nod-pacote.json do raw do GitHub (repositório público, sem credencial).
+    pacotes: criarBuscadorDePacotes(),
     // NOD-422: o servidor traz o time do Linear pelo Composio só com a flag (a ferramenta do provedor é suposição do PR).
     ...(o.linear ? { linear: o.linear } : env.NOD_LINEAR_SERVIDOR === "1" ? { linear: criarFonteLinearComposio((c) => (f, p) => criarClienteComposio(decifrar(c, chave)).executar(f, p)) } : {}),
     ...(compartilhado ? { webhooks: { cifrar: (s: string) => cifrar(s, chave) } } : {}),
