@@ -19,7 +19,12 @@ import { lerValor } from "./operacoes-remotas.ts";
 const PRAZO_COMUM_MS = 30_000;
 const PRAZO_LONGO_MS = 60_000;
 const PRAZO_ESPERAR_MS = 12_000;
-const LONGOS: ReadonlySet<OperacaoMotorNavegador> = new Set(["abrir", "historico", "abaNova", "baixar", "pdf"]);
+/**
+ * O snapshot (XUM-53) é longo: um só comando faz identidade, árvore, diálogo, print e identidade de novo, e repete até
+ * três vezes se a página mudar no meio. Com o prazo comum, o servidor desistia enquanto a máquina ainda capturava (e a
+ * fila do bot lá seguia presa nele); antes eram duas idas de 30 s, a leitura e o print.
+ */
+const LONGOS: ReadonlySet<OperacaoMotorNavegador> = new Set(["abrir", "historico", "abaNova", "baixar", "pdf", "snapshot"]);
 
 export function prazoDaOperacao(op: OperacaoMotorNavegador): number {
   if (op === "esperar") return PRAZO_ESPERAR_MS;

@@ -6,7 +6,7 @@ import { iniciarNavegadorDaMaquina, lerComandoNavegador, chromeDoLinux, chromeDo
 import { criarPonteHttp } from "../../../src/adapters/executor/ponte-http.ts";
 import { criarCanalNavegador, PRESENCA_MS } from "../../../src/adapters/navegador/canal-maquina.ts";
 import { ehFalhaNavegador, type MotorNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
-import { criarMotorRemoto } from "../../../src/adapters/navegador/motor-remoto.ts";
+import { criarMotorRemoto, prazoDaOperacao } from "../../../src/adapters/navegador/motor-remoto.ts";
 import { lerValor } from "../../../src/adapters/navegador/operacoes-remotas.ts";
 import { criarVivoDaMaquina } from "../../../src/adapters/navegador/vivo-maquina.ts";
 import { anexarCanaisVoz } from "../../../src/adapters/voz/ws.ts";
@@ -114,6 +114,11 @@ describe("o motor remoto (motor-remoto)", () => {
     expect(lerValor("snapshot", snap)).toEqual(snap);
     expect(() => lerValor("snapshot", { ...snap, navigationGeneration: 0 })).toThrow("navegador_acao_falhou");
     expect(() => lerValor("snapshot", { ...snap, jpeg: "png" })).toThrow("navegador_acao_falhou");
+  });
+
+  it("o snapshot é um comando só com árvore, diálogo, print e as duas identidades: ganha o prazo longo da fila", () => {
+    expect(prazoDaOperacao("snapshot")).toBe(prazoDaOperacao("abrir"));
+    expect(prazoDaOperacao("snapshot")).toBeGreaterThan(prazoDaOperacao("ler"));
   });
 
   it("o snapshot remoto aceita a URL que o Chrome da máquina mostra (página de erro, blob), como o motor local", () => {
