@@ -131,6 +131,8 @@ type Estado = {
   /** As referências da última leitura (`e3` → papel e nome). null = ainda não leu nesta página. */
   refs: Readonly<Record<string, RefLida>> | null;
   url: string;
+  /** Um input de arquivo interceptado no último clique, válido somente nesta URL. */
+  seletorArquivo: { url: string; alvo: string } | null;
   /** L3: a URL em que o nod pôs um segredo; enquanto a página não muda, leitura, print e eval travam. */
   urlDoSegredo: string | null;
   /** As páginas (URL sem fragmento) em que o nod já pôs um segredo: voltar a uma delas com o campo cheio religa a trava (QA-210). */
@@ -201,7 +203,10 @@ type AcaoPendente =
 
 /** O conteúdo de uma ferramenta que rodou, antes de virar JSON. */
 type Saida = { conteudo: Record<string, unknown>; imagem?: string; isError?: boolean };
-type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador };
+type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "pastaDoBot">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador };
+
+export const JS_INTERCEPTAR_FILE_CHOOSER = `(() => { if (window.__nodFileChooserArmado) return true; window.__nodFileChooserArmado = true; window.__nodFileChooser = null; document.addEventListener('click', (e) => { const a = e.target instanceof Element ? e.target.closest('input[type="file"]') : null; if (!a) return; e.preventDefault(); e.stopImmediatePropagation(); document.querySelectorAll('[data-nod-filechooser]').forEach((x) => x.removeAttribute('data-nod-filechooser')); a.setAttribute('data-nod-filechooser', 'pronto'); window.__nodFileChooser = { alvo: '[data-nod-filechooser="pronto"]' }; }, true); return true; })()`;
+export const JS_LER_FILE_CHOOSER = `(() => { const r = window.__nodFileChooser || null; window.__nodFileChooser = null; return r; })()`;
 
 const MAX_PADRAO = 4;
 
@@ -464,7 +469,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   const resultados = new Map<string, { pessoaId: string; cifrado: string }>();
 
   const motorDe = (est: Estado): MotorNavegador | null => o.motor(est.vista.lugar, est.escopo);
-  const sessao = (agenteId: string): SessaoNavegador => ({ agenteId });
+  const sessao = (agenteId: string, pastaDoBot?: string): SessaoNavegador => ({ agenteId, ...(pastaDoBot ? { pastaDoBot } : {}) });
 
   function estadoDe(escopo: Escopo, agenteId: string): Estado {
     const e = estados.get(agenteId);
@@ -473,7 +478,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       return e;
     }
     const novo: Estado = {
-      escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, refs: null, url: "", urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
+      escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, refs: null, url: "", seletorArquivo: null, urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
       abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, loginUrl: null, cutucadoEm: agora(), siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null,
       tamanho: { pedido: null, aplicado: null, mudando: false }, refsPorTamanho: false, turnoId: null, ultimoPasso: null, desafioEm: null, assumidoEm: null, entradaPessoaEm: null, turnoEsperando: null,
       vista: { agenteId, estado: "desligado", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: agora(), erro: null, viewport: { w: 1280, h: 720 } },
@@ -785,6 +790,28 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     }
   }
 
+  /** Faz todas as operações observáveis apontarem para a mesma aba ativa que `abas` anuncia. */
+  async function reconciliarAbaAtiva(est: Estado, motor: MotorNavegador, pastaDoBot?: string): Promise<{ abas: AbaMotor[]; religou: boolean }> {
+    const s = sessao(est.vista.agenteId, pastaDoBot);
+    const abas = await motor.abas(s);
+    const ativa = abas.find((a) => a.ativa);
+    let religou = false;
+    if (ativa && /^https?:/iu.test(ativa.url)) {
+      const urlDoTarget = await motor.url(s).catch(() => "");
+      if (!urlDoTarget || urlDoTarget === "about:blank" || urlDoTarget !== ativa.url) {
+        await motor.abaTrocar(s, ativa.id);
+        religou = true;
+      }
+    }
+    aplicarAbas(est, abas);
+    if (ativa && religou) {
+      const confirmada = await motor.url(s);
+      est.url = confirmada || ativa.url;
+      notarUrl(est, est.url);
+    }
+    return { abas, religou };
+  }
+
   /**
    * NOD-507: medido em 2026-12-01 (agent-browser 0.43.0): selecionar de novo a aba que já está ativa não gera quadro numa
    * página parada (o QR), mas o stream manda o quadro da página atual a quem conecta. A vista reabre o stream depois de o
@@ -805,6 +832,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   function aplicarAbas(est: Estado, abas: readonly AbaMotor[]): void {
     const ativa = abas.find((a) => a.ativa);
     if (ativa && ativa.url !== est.url) {
+      est.seletorArquivo = null;
       est.url = ativa.url;
       notarUrl(est, ativa.url);
       est.refs = null; est.refsPorTamanho = false;
@@ -1097,10 +1125,14 @@ export function criarNavegadores(o: OpcoesNavegadores) {
 
   /** O efeito de uma ferramenta já aprovada (ou que não pede): fala com o motor e devolve o que o bot lê. */
   async function efeito(c: Contexto, ferramenta: NomeFerramentaNavegador, args: Record<string, unknown>): Promise<Saida> {
-    const s = sessao(c.plano.agenteId);
+    const s = sessao(c.plano.agenteId, c.plano.pastaDoBot);
     const m = c.motor;
     const alvo = typeof args.alvo === "string" ? args.alvo : "";
+    let seletorArquivoNaoInterceptado = false;
     for (const chave of ["alvo", "de", "para"]) conferirRef(c.est, args[chave]);
+    // O target precisa estar na aba real antes da trava: reconciliar só dentro de `ver` permitiria que a checagem lesse
+    // about:blank e, logo depois, o print mudasse para a aba que ainda contém senha/cookie visível.
+    const reconciliada = LEEM_A_PAGINA.has(ferramenta) ? await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot) : null;
     if (LEEM_A_PAGINA.has(ferramenta) && (await segredoTrava(c))) return { conteudo: SEGREDO_NA_PAGINA, isError: true };
     switch (ferramenta) {
       case "navegador_abrir": {
@@ -1127,7 +1159,13 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         return { conteudo: { ok: true, url: r.url, titulo, instrucao: c.est.vista.googleRecusou ? GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) : "Leia a página (navegador_ler) antes de agir." } };
       }
       case "navegador_ler": {
-        const l = await m.ler(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
+        const alvoAtual = reconciliada ?? await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot);
+        let l = await m.ler(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
+        const ativaReal = alvoAtual.abas.find((a) => a.ativa && /^https?:/iu.test(a.url));
+        if (l.url === "about:blank" && ativaReal) {
+          await m.abaTrocar(s, ativaReal.id);
+          l = await m.ler(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
+        }
         c.est.refs = l.refs;
         c.est.refsPorTamanho = false;
         if (l.url) { c.est.url = l.url; notarUrl(c.est, l.url); }
@@ -1136,7 +1174,20 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         const recusa = c.est.vista.googleRecusou ? { instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } : {};
         return { conteudo: { url: l.url || c.est.url, referencias, arvore: redigirArvore(l.arvore), ...vazia, ...recusa } };
       }
-      case "navegador_clicar": await m.clicar(s, alvo, args.duplo === true); break;
+      case "navegador_clicar": {
+        await m.avaliar(s, JS_INTERCEPTAR_FILE_CHOOSER).catch(() => null);
+        await m.clicar(s, alvo, args.duplo === true);
+        const chooser = await m.avaliar(s, JS_LER_FILE_CHOOSER).catch(() => null) as { alvo?: unknown } | null;
+        if (chooser && typeof chooser.alvo === "string") {
+          c.est.seletorArquivo = { url: c.est.url, alvo: chooser.alvo };
+          return { conteudo: { ok: true, seletor_arquivo: { estado: "interceptado", alvo: chooser.alvo }, instrucao: "O seletor de arquivo abriu e foi interceptado. Chame navegador_enviar_arquivo; o alvo pode ser omitido." } };
+        }
+        // Um clique novo invalida o chooser anterior na mesma página. Sem isto, o envio seguinte poderia usar um input
+        // velho, embora o clique atual não tenha aberto seletor nenhum.
+        c.est.seletorArquivo = null;
+        seletorArquivoNaoInterceptado = true;
+        break;
+      }
       case "navegador_preencher":
       case "navegador_digitar": {
         if (alvoSecreto(c.est, alvo)) return { conteudo: { erro: "campo_protegido", instrucao: "Este campo é de senha, código ou cartão: você nunca o preenche. Use navegador_entrar (login) ou navegador_pedir_ajuda (código, cartão)." }, isError: true };
@@ -1147,7 +1198,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       }
       case "navegador_tecla": await m.tecla(s, String(args.tecla)); break;
       case "navegador_rolar": await m.rolar(s, { ...(typeof args.direcao === "string" ? { direcao: args.direcao as "cima" } : {}), ...(typeof args.pixels === "number" ? { pixels: args.pixels } : {}), ...(alvo ? { alvo } : {}) }); break;
-      case "navegador_esperar": await m.esperar(s, { ...(alvo ? { alvo } : {}), ...(typeof args.texto === "string" ? { texto: args.texto } : {}), ...(typeof args.ms === "number" ? { ms: args.ms } : {}) }); break;
+      case "navegador_esperar": await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot).then(() => m.esperar(s, { ...(alvo ? { alvo } : {}), ...(typeof args.texto === "string" ? { texto: args.texto } : {}), ...(typeof args.ms === "number" ? { ms: args.ms } : {}) })); break;
       case "navegador_ver": {
         const p = await m.print(s, { paginaInteira: args.pagina_inteira === true });
         return { conteudo: { ok: true, url: c.est.url }, imagem: p.jpeg };
@@ -1168,7 +1219,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       case "navegador_pixel": await m.mouse(s, { acao: args.acao as "clicar", x: Number(args.x), y: Number(args.y), ...(typeof args.delta === "number" ? { delta: args.delta } : {}) }); break;
       case "navegador_historico": await m.historico(s, args.acao as "voltar"); break;
       case "navegador_abas": {
-        const abas = await m.abas(s);
+        const abas = (await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot)).abas;
         const n = typeof args.aba === "number" ? abas[args.aba - 1] : undefined;
         if ((args.acao === "trocar" || (args.acao === "fechar" && args.aba !== undefined)) && !n) return { conteudo: { erro: "aba_inexistente", abas: abas.map((a, i) => ({ aba: i + 1, titulo: a.titulo, url: a.url, ativa: a.ativa })), instrucao: "Use o número de uma aba desta lista." }, isError: true };
         if (args.acao === "nova") {
@@ -1190,7 +1241,14 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         // TODO(2026-11-20): levar o arquivo aos Arquivos do bot (hoje fica na pasta do navegador no servidor).
         return { conteudo: { ok: true, arquivo: r.nome, bytes: r.bytes, instrucao: ARQUIVO_SO_NO_NAVEGADOR } };
       }
-      case "navegador_enviar_arquivo": await m.enviarArquivo(s, alvo, (args.arquivos as string[]) ?? []); break;
+      case "navegador_enviar_arquivo": {
+        const alvoDoChooser = c.est.seletorArquivo?.url === c.est.url ? c.est.seletorArquivo.alvo : null;
+        const destino = alvo || alvoDoChooser;
+        if (!destino) return { conteudo: { erro: "seletor_ausente", instrucao: "Clique no botão de upload primeiro ou informe o alvo do campo de arquivo." }, isError: true };
+        await m.enviarArquivo(s, destino, (args.arquivos as string[]) ?? []);
+        c.est.seletorArquivo = null;
+        break;
+      }
       case "navegador_pdf": {
         const r = await m.pdf(s, typeof args.nome === "string" && args.nome ? args.nome : `pagina-${agora()}`);
         return { conteudo: { ok: true, arquivo: r.nome, bytes: r.bytes, instrucao: ARQUIVO_SO_NO_NAVEGADOR } };
@@ -1214,6 +1272,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (url !== c.est.url) { c.est.refs = null; c.est.refsPorTamanho = false; c.est.url = url; notarUrl(c.est, url); }
     }
     if (c.est.vista.googleRecusou) return { conteudo: { ok: true, url: c.est.url, instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } };
+    if (seletorArquivoNaoInterceptado) return { conteudo: { ok: true, url: c.est.url, seletor_arquivo: { estado: "nao_interceptado" }, instrucao: `${c.est.refs ? "" : "A página mudou: leia de novo antes do próximo passo. "}Se este era um botão de upload, o seletor não foi interceptado. Leia a página e informe o alvo do campo input[type=file] ao chamar navegador_enviar_arquivo.` } };
     return { conteudo: { ok: true, url: c.est.url, ...(c.est.refs ? {} : { instrucao: "A página mudou: leia de novo (navegador_ler) antes do próximo passo." }) } };
   }
 
@@ -1379,12 +1438,18 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   }
 
   async function pedirLogin(escopo: Escopo, plano: PlanoTurno, est: Estado, site: string, motivo: string, nome: string): Promise<ResultadoChamada> {
+    const motor = motorDe(est);
+    const hostPedido = hostDoSite(site);
+    const reconciliada = motor && est.vivo ? await reconciliarAbaAtiva(est, motor, plano.pastaDoBot).catch(() => null) : null;
+    if (motor && reconciliada?.religou && hostPedido && itemCasaComHost(est.url, hostPedido) && /^https?:/iu.test(est.url) && !/(?:login|sign[\s_-]?in|auth)/iu.test(new URL(est.url).pathname)) {
+      const campos = await motor.camposDeLogin(sessao(plano.agenteId, plano.pastaDoBot)).catch(() => ({ usuario: false, senha: false, codigo: false }));
+      if (!campos.usuario && !campos.senha) return { ok: true, conteudo: JSON.stringify({ estado: "sessao_atual_confirmada", url: est.url, instrucao: "A aba ativa já está numa sessão sem campos de login. Leia a página antes de pedir entrada." }), confianca: "confiavel" };
+    }
     const daAba = /^https?:/i.test(est.url) ? hostDe(est.url) : "";
     const host = daAba || hostDoSite(site);
     // Prova real (2026-11-20): o modelo passou a URL inteira ("https://…/login") e o cartão dizia "precisa entrar no
     // https://…/login". Com esquema ou caminho, o cartão e a fala ficam com o domínio; um nome solto ("Itaú") fica.
     site = /[:/]/.test(site) ? hostDoSite(site) || site : site;
-    const motor = motorDe(est);
     if (motor && est.vivo) adiantarImagem(est);
     // NOD-507: o painel que abre com o pedido mostra a aba em que o bot está, com quadro novo (renovarVista no fim).
     const [{ opcoes, podeTrazerDoChrome }] = await Promise.all([montarOpcoes(escopo, plano.agenteId, host), motor ? focarAbaAtiva(est, motor) : undefined]);
@@ -1962,9 +2027,11 @@ export function criarNavegadores(o: OpcoesNavegadores) {
               const cookies = await mac.cookies(escopo, agenteId, host, false);
               await conferir();
               if (typeof cookies !== "number" && cookies.length) {
+                await reconciliarAbaAtiva(est, motor).catch(() => null);
                 await motor.definirCookies(s, cookies);
                 await conferir();
                 await motor.historico(s, "recarregar");
+                await reconciliarAbaAtiva(est, motor).catch(() => null);
                 n = cookies.length;
               }
             }
@@ -2013,7 +2080,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const trazer = (async () => {
         if (noMac) { n = Number(await mac.cookies(escopo, agenteId, host, true)); return; }
         const cookies = await mac.cookies(escopo, agenteId, host, false);
-        if (typeof cookies !== "number" && cookies.length) { await motor.definirCookies(s, cookies); n = cookies.length; }
+        if (typeof cookies !== "number" && cookies.length) { await reconciliarAbaAtiva(est, motor).catch(() => null); await motor.definirCookies(s, cookies); n = cookies.length; }
       })();
       est.loginEmCurso = trazer.catch(() => undefined);
       try {
@@ -2029,6 +2096,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       // Na recusa do Google (ou noutro site), a página de agora não é do site: o navegador vai a ele, já com a sessão.
       if (!itemCasaComHost(hostDe(url), host)) await motor.abrir(s, `https://${host}/`, false).catch(() => undefined);
       else await motor.historico(s, "recarregar").catch(() => undefined);
+      await reconciliarAbaAtiva(est, motor).catch(() => null);
       est.refs = null; est.refsPorTamanho = false;
       await atualizarAbasDe(est, motor);
       const p = est.vista.pedido;
