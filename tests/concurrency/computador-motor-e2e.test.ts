@@ -184,7 +184,7 @@ describeIntegracao("computador da pessoa: servidor → ponte → motor → super
     expect(sup.estados()[0]?.ligado).toBe(true);
   }, 90000);
 
-  it("XUM-48: heartbeat ligado limpa o offline de todos os bots; desligado e máquina antiga não limpam", async () => {
+  it("XUM-48: heartbeat da máquina limpa o offline de todos os bots mesmo com computador desligado; máquina antiga não limpa", async () => {
     const [, auto, outro] = bots;
     const c = await srv.app.dentro(srv.pessoa, (d) => d.repos.computadores.daPessoa());
     const foto = sup.estados().find((e) => e.computadorId === c?.id);
@@ -213,10 +213,10 @@ describeIntegracao("computador da pessoa: servidor → ponte → motor → super
     expect(frames).toContainEqual(expect.objectContaining({ tipo: "computador.mudou", dados: { agenteId: "", saude: true } }));
     expect(await mensagens()).toEqual(mensagensAntes);
 
-    // Uma foto realmente desligada não apaga a falha persistida.
+    // O computador pode estar dormindo: a foto desligada ainda prova que a máquina voltou a responder.
     await derrubar();
     await canalDaMaquina!.estado({ ...foto, ligado: false } as EstadoComputadorRelatado);
-    expect(await fora()).toEqual([expect.objectContaining({ motivo: "maquina_sem_contato" }), expect.objectContaining({ motivo: "maquina_sem_contato" })]);
+    expect(await fora()).toEqual([null, null]);
 
     // O heartbeat só prova contato com a máquina: uma falha real do computador continua até uma ação responder.
     await srv.app.dentro(srv.pessoa, async (d) => {
