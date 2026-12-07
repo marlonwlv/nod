@@ -273,19 +273,31 @@ describe("voltaPorEventoPronta (2026-11-10, os wakeups do Multica)", () => {
 describe("XUM-45: a volta acordou pelo fato (voltaAcordouPorFato)", () => {
   const desde = 1_000_000;
   it("ci: checks terminados depois da volta ou PR fora de aberto são fato; pendente, antigo, sem checks e sem PR não", () => {
-    expect(voltaAcordouPorFato("ci", { estado: "aberto", ci: "ok", vistoEm: desde + 1 }, desde)).toBe(true);
-    expect(voltaAcordouPorFato("ci", { estado: "aberto", ci: "falhou", vistoEm: desde }, desde)).toBe(true);
-    expect(voltaAcordouPorFato("ci", { estado: "mergeado", ci: "pendente", vistoEm: 0 }, desde)).toBe(true);
-    expect(voltaAcordouPorFato("ci", { estado: "fechado", ci: null, vistoEm: 0 }, desde)).toBe(true);
-    expect(voltaAcordouPorFato("ci", { estado: "aberto", ci: "pendente", vistoEm: desde + 1 }, desde)).toBe(false);
-    expect(voltaAcordouPorFato("ci", { estado: "aberto", ci: "ok", vistoEm: desde - 1 }, desde)).toBe(false);
+    const ci = (pr: Parameters<typeof voltaAcordouPorFato>[1]["pr"]) => voltaAcordouPorFato("ci", { pr }, desde);
+    expect(ci({ estado: "aberto", ci: "ok", vistoEm: desde + 1 })).toBe(true);
+    expect(ci({ estado: "aberto", ci: "falhou", vistoEm: desde })).toBe(true);
+    expect(ci({ estado: "mergeado", ci: "pendente", vistoEm: desde + 1 })).toBe(true);
+    expect(ci({ estado: "fechado", ci: null, vistoEm: desde + 1 })).toBe(true);
+    expect(ci({ estado: "aberto", ci: "pendente", vistoEm: desde + 1 })).toBe(false);
+    expect(ci({ estado: "aberto", ci: "ok", vistoEm: desde - 1 })).toBe(false);
     // A folga da CI sem nenhum check (PR em draft) acorda, mas não é fato.
-    expect(voltaAcordouPorFato("ci", { estado: "aberto", ci: null, vistoEm: desde + 1 }, desde)).toBe(false);
-    expect(voltaAcordouPorFato("ci", null, desde)).toBe(false);
+    expect(ci({ estado: "aberto", ci: null, vistoEm: desde + 1 })).toBe(false);
+    expect(ci(null)).toBe(false);
   });
-  it("merge, conflito e tarefa só acordam pelo fato", () => {
-    expect(voltaAcordouPorFato("merge", null, desde)).toBe(true);
-    expect(voltaAcordouPorFato("conflito", null, desde)).toBe(true);
-    expect(voltaAcordouPorFato("tarefa", null, desde)).toBe(true);
+  it("revisão: o PR que já tinha saído de aberto antes da volta nascer acorda na hora, mas não é fato novo", () => {
+    expect(voltaAcordouPorFato("ci", { pr: { estado: "mergeado", ci: "ok", vistoEm: desde - 1 } }, desde)).toBe(false);
+    expect(voltaAcordouPorFato("ci", { pr: { estado: "fechado", ci: null, vistoEm: desde - 1 } }, desde)).toBe(false);
+    expect(voltaAcordouPorFato("merge", { pr: { estado: "mergeado", ci: "ok", vistoEm: desde - 1 } }, desde)).toBe(false);
+    expect(voltaAcordouPorFato("conflito", { pr: { estado: "aberto", ci: "ok", conflito: true, vistoEm: desde - 1 } }, desde)).toBe(false);
+    expect(voltaAcordouPorFato("tarefa", { tarefa: { mudadoEm: desde - 1 } }, desde)).toBe(false);
+  });
+  it("merge, conflito e tarefa: o fato visto depois que a volta nasceu", () => {
+    expect(voltaAcordouPorFato("merge", { pr: { estado: "mergeado", ci: "ok", vistoEm: desde + 1 } }, desde)).toBe(true);
+    expect(voltaAcordouPorFato("merge", { pr: null }, desde)).toBe(false);
+    expect(voltaAcordouPorFato("conflito", { pr: { estado: "aberto", ci: "ok", conflito: true, vistoEm: desde } }, desde)).toBe(true);
+    expect(voltaAcordouPorFato("conflito", { pr: { estado: "fechado", ci: null, vistoEm: desde + 1 } }, desde)).toBe(true);
+    expect(voltaAcordouPorFato("tarefa", { tarefa: { mudadoEm: desde + 1 } }, desde)).toBe(true);
+    // A outra tarefa apagada: a espera perdeu o sentido (o fato é o sumiço).
+    expect(voltaAcordouPorFato("tarefa", { tarefa: null }, desde)).toBe(true);
   });
 });

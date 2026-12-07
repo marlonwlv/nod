@@ -29,6 +29,17 @@ describe("prompt da tarefa do quadro (ADA-16)", () => {
     expect(CI_DA_TAREFA_DO_QUADRO).toContain('me_chame_as com quando "ci"');
   });
 
+  it("revisão do PR #505: com terminal, a linha geral do esperar_comando não diz que me_chame_as é só para hora marcada", () => {
+    const plano = montarPlano({ ...base, terminal: true, trabalho: { titulo: "Tela de login", origem: "quadro", trabalhoMaeId: null } });
+    expect(plano.catalogo.ferramentas.some((f) => f.nome === "esperar_comando")).toBe(true);
+    expect(plano.promptSistema).toContain(CI_DA_TAREFA_DO_QUADRO);
+    expect(plano.promptSistema).not.toContain("me_chame_as é só para hora marcada");
+    expect(plano.promptSistema).toContain('a CI do PR desta tarefa (quando "ci")');
+    // Fora da tarefa do quadro a linha geral segue a mesma.
+    const conversa = montarPlano({ ...base, modo: "conversa", terminal: true, trabalho: { titulo: "X", origem: "pessoa", trabalhoMaeId: null } });
+    expect(conversa.promptSistema).toContain("me_chame_as é só para hora marcada");
+  });
+
   it("a task da pessoa ou da rotina não ganha a frase da pasta do quadro", () => {
     for (const origem of ["pessoa", "rotina"] as const) {
       const { volatil } = montarPlano({ ...base, modo: "conversa", trabalho: { titulo: "X", origem, trabalhoMaeId: null } }).promptSistemaPartes!;

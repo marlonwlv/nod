@@ -761,4 +761,39 @@ describeIntegracao("XUM-45: espera de CI sem intervenção", () => {
       expect((await m.repos.decisoes.pendentesDaConversa(m.beto.conversaId)).map((d) => d.tipo)).toEqual(["pergunta"]);
     });
   });
+
+  it("revisão: PR que já tinha mergeado antes da volta acorda na hora, mas não é fato novo: a terceira vira pergunta", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const { m, raiz, gravarPr, esperar, pendente } = await comPr(trx);
+      // O laço viu o merge uma hora antes: a volta nasce com o PR já fora de aberto (o bot insiste no gh pr checks).
+      await gravarPr("ok", "mergeado");
+      await trx`update quadro_tarefa_prs set visto_em = now() - interval '1 hour' where url = ${PR}`;
+      await esperar(raiz.id, "gh pr checks 677 --watch");
+      await m.assentar(raiz.id, ["mcp__nod__esperar_comando"]);
+      for (let i = 0; i < 3; i++) {
+        expect(await acordarVoltasDeCi(m.deps)).toBe(1);
+        const volta = await m.pegar();
+        await esperar(volta.id, "gh pr checks 677 --watch");
+        await m.assentar(volta.id, ["mcp__nod__esperar_comando"]);
+      }
+      expect(await pendente()).toHaveLength(0);
+      expect((await m.repos.decisoes.pendentesDaConversa(m.beto.conversaId)).map((d) => d.tipo)).toEqual(["pergunta"]);
+    });
+  });
+
+  it("revisão: o Acordar agora da tela não é fato: três voltas acordadas assim seguem virando pergunta", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const { m, raiz, esperar, pendente } = await comPr(trx);
+      await esperar(raiz.id, "gh pr checks 677 --watch");
+      await m.assentar(raiz.id, ["mcp__nod__esperar_comando"]);
+      for (let i = 0; i < 3; i++) {
+        await trabalhoDaTarefa(m.deps, m.p, { tipo: "acordar_trabalho", tarefa: "T" });
+        const volta = await m.pegar();
+        await esperar(volta.id, "gh pr checks 677 --watch");
+        await m.assentar(volta.id, ["mcp__nod__esperar_comando"]);
+      }
+      expect(await pendente()).toHaveLength(0);
+      expect((await m.repos.decisoes.pendentesDaConversa(m.beto.conversaId)).map((d) => d.tipo)).toEqual(["pergunta"]);
+    });
+  });
 });
