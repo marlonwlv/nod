@@ -29,6 +29,14 @@ export const OPERACOES_MOTOR_NAVEGADOR = [
 ] as const;
 export type OperacaoMotorNavegador = (typeof OPERACOES_MOTOR_NAVEGADOR)[number];
 
+/**
+ * O que a máquina anuncia a cada puxada além das operações de sempre (ADR-197). `seu_computador`: ela controla o computador
+ * da pessoa. `snapshot` (XUM-53): ela conhece a operação `snapshot`; o app de antes descarta, sem responder, o comando que
+ * não conhece, e o servidor esperaria o prazo inteiro em toda leitura. Sem o anúncio, o motor remoto cerca a captura com
+ * operações que o app antigo já tem.
+ */
+export const RECURSOS_MAQUINA_NAVEGADOR = ["seu_computador", "snapshot"] as const;
+
 /** O que vale para todo comando: o id (a resposta volta com ele), o bot (a sessão do agent-browser) e até quando vale. */
 type BaseComando = { id: string; agenteId: string; prazoEm: number; pastaDoBot?: string };
 

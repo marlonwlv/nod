@@ -10,6 +10,7 @@ import { SEM_LIBERACOES, type LiberacoesNavegador } from "../../../src/domain/na
 import type { ElementoNaPagina } from "../../../src/domain/navegador-ensinar.ts";
 import { PAUSA_APOS_MS } from "../../../src/domain/navegador-vista.ts";
 import { comLembrarNoNavegador, executarItens } from "../../../src/use-cases/decidir.ts";
+import { MARCA_ALVOS } from "../../../src/adapters/navegador/alvo-na-pagina.ts";
 import { MARLON } from "../use-cases/deps-l5.ts";
 
 /**
@@ -56,6 +57,10 @@ let segredoMarcado: unknown;
 let chooserAberto: boolean;
 /** XUM-58: o recurso que o motor falso devolve no baixar (null = o app antigo, sem recurso). */
 let recursoFalso: { id: string; nome: string; mime: string; bytes: number; sha256: string; expiraEm: number; origem: "download" } | null;
+/** XUM-57: o que o JS de alvos (seletor, busca, pixel) responde, como a página responderia; undefined = não respondeu. */
+let alvosNaPagina: unknown;
+/** O texto que o motor devolve para um alvo (`get text`). */
+let textoDoAlvo: string;
 
 const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
   get(_t, op: string) {
@@ -81,7 +86,7 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
           return undefined;
         }
         case "print": return { jpeg: "/9j/AAAA" };
-        case "texto": return "Pagar agora";
+        case "texto": return textoDoAlvo;
         case "focado": return { papel: "button", nome: "Enviar mensagem" };
         case "clicar": if (falhaNoClique) throw falhaNoClique; return undefined;
         case "obter": return args[1] === "caixa" && caixaNaPagina ? caixaNaPagina : "valor";
@@ -91,7 +96,7 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
         case "lerRecurso": return { total: 3, sha256: "a".repeat(64), base64: "YWJj" };
         case "pdf": return { nome: `${String(args[1])}.pdf`, bytes: 20 };
         case "camposDeLogin": return { usuario: false, senha: false, codigo: false };
-        case "avaliar": return args[1] === DETECTAR_DESAFIO ? desafio : args[1] === JS_CAMPO_PREENCHIDO ? campoPreenchido : args[1] === JS_SEGREDO_MARCADO ? segredoMarcado : args[1] === JS_INTERCEPTAR_FILE_CHOOSER ? true : args[1] === JS_LER_FILE_CHOOSER && chooserAberto ? { alvo: '[data-nod-filechooser="pronto"]' } : String(args[1]).includes("document.title") ? tituloDepois : undefined;
+        case "avaliar": return String(args[1]).startsWith(MARCA_ALVOS) ? alvosNaPagina : args[1] === DETECTAR_DESAFIO ? desafio : args[1] === JS_CAMPO_PREENCHIDO ? campoPreenchido : args[1] === JS_SEGREDO_MARCADO ? segredoMarcado : args[1] === JS_INTERCEPTAR_FILE_CHOOSER ? true : args[1] === JS_LER_FILE_CHOOSER && chooserAberto ? { alvo: '[data-nod-filechooser="pronto"]' } : String(args[1]).includes("document.title") ? tituloDepois : undefined;
         default: return undefined;
       }
     };
@@ -167,6 +172,8 @@ beforeEach(() => {
   segredoMarcado = false;
   chooserAberto = false;
   recursoFalso = null;
+  alvosNaPagina = undefined;
+  textoDoAlvo = "Pagar agora";
   leitura = { url: urlAgora, arvore: '- button "Pagar R$ 120,00" [ref=e1]\n- textbox "Senha" [ref=e2]: hunter22\n- button "Enviar" [ref=e3]\n- link "Alterar senha" [ref=e4]\n- button "Ver mais" [ref=e5]', refs: { e1: { papel: "button", nome: "Pagar R$ 120,00" }, e2: { papel: "textbox", nome: "Senha" }, e3: { papel: "button", nome: "Enviar" }, e4: { papel: "link", nome: "Alterar senha" }, e5: { papel: "button", nome: "Ver mais" } } };
   trilha = [];
   concluidos = new Set();
@@ -783,6 +790,29 @@ describe("target ativo consistente (NOD-524)", () => {
     expect(chamadas.filter((c) => c.op === "abaTrocar" && c.args[0] === "feed")).toHaveLength(2);
   });
 
+  it("o snapshot que ainda sai do about:blank troca para a aba ativa e devolve árvore e imagem só da segunda captura", async () => {
+    const feed = "https://www.linkedin.com/feed/";
+    urlAgora = feed;
+    abasFalsas = [{ id: "feed", titulo: "Feed | LinkedIn", url: feed, ativa: true }];
+    let capturas = 0;
+    const comBranco = new Proxy(motor, {
+      get(t, op: string) {
+        if (op !== "snapshot") return Reflect.get(t, op);
+        return async (...args: unknown[]) => {
+          chamadas.push({ op, args: args.slice(1) });
+          capturas++;
+          const branco = capturas === 1;
+          return { url: branco ? "about:blank" : feed, arvore: branco ? "" : '- link "Início" [ref=e1]', refs: branco ? {} : { e1: { papel: "link", nome: "Início" } }, snapshotId: `00000000-0000-4000-8000-00000000000${capturas}`, navigationGeneration: capturas, viewport: { w: 1280, h: 720 }, dialogos: [], jpeg: branco ? "/9j/BRANCO" : "/9j/FEED" };
+        };
+      },
+    });
+    const r = await criar({ motor: () => comBranco }).chamar(MARLON, plano(A), "navegador_ler", {});
+    // XUM-52: a sessão reconcilia a aba ativa antes de ler (o abaTrocar inicial); o fallback do about:blank vem depois.
+    expect(ops().filter((o) => o === "snapshot" || o === "abaTrocar")).toEqual(["abaTrocar", "snapshot", "abaTrocar", "snapshot"]);
+    expect(r).toMatchObject({ ok: true, imagem: { data: "/9j/FEED" } });
+    expect(corpo(r)).toMatchObject({ url: feed, snapshotId: "00000000-0000-4000-8000-000000000002", navigationGeneration: 2, referencias: 1 });
+  });
+
   it("não confirma a sessão de outro domínio antes de pedir login", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
@@ -828,6 +858,32 @@ describe("segredo na página (L3)", () => {
     const r = corpo(await n.chamar(MARLON, plano(A), "navegador_ver", {}));
     expect(r).toMatchObject({ erro: "segredo_na_pagina" });
     expect(ops()).not.toContain("print");
+  });
+
+  it("o fallback do about:blank no navegador_ler confere a trava de novo antes de capturar a aba do segredo (imagem não sai)", async () => {
+    const login = urlAgora;
+    abasFalsas = [{ id: "login", titulo: "Entrar", url: login, ativa: true }];
+    // O target preso no about:blank (NOD-524): o primeiro abaTrocar não pega, e a trava conferiu o about:blank.
+    let trocas = 0;
+    const preso = new Proxy(motor, {
+      get(t, op: string) {
+        if (op === "url") return async () => { chamadas.push({ op, args: [] }); return trocas >= 2 ? login : "about:blank"; };
+        if (op === "abaTrocar") return async () => { chamadas.push({ op, args: [] }); trocas++; };
+        if (op !== "snapshot") return Reflect.get(t, op);
+        return async () => {
+          chamadas.push({ op, args: [] });
+          const branco = trocas < 2;
+          return { url: branco ? "about:blank" : login, arvore: "", refs: {}, snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: [], jpeg: branco ? "/9j/BRANCO" : "/9j/OTP" };
+        };
+      },
+    });
+    const n = criar({ motor: () => preso });
+    n.marcarSegredo(MARLON, A, login);
+    chamadas = [];
+    const r = await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(r).not.toHaveProperty("imagem");
+    expect(corpo(r)).toMatchObject({ erro: "segredo_na_pagina" });
+    expect(ops().filter((o) => o === "snapshot")).toEqual(["snapshot"]);
   });
 
   it("abrir outra aba e voltar não solta a trava da aba com o segredo (QA-204)", async () => {
@@ -1598,6 +1654,104 @@ describe("NOD-507: a aba em que o bot está vem para frente, com quadro novo (o 
     expect(r).toMatchObject({ ok: false, negacao: { motivo: "parada_ativa" } });
     expect(pedidosAPessoa).toEqual([]);
     expect(n.vista(MARLON, A)?.pedido).toBeNull();
+  });
+});
+
+describe("XUM-57: a mesma política para referência, CSS, busca, pixel e script", () => {
+  const botao = (nome: string) => ({ papel: "button", nome, editavel: false });
+  const pergunta = () => aprovacoes[0]?.itens[0]?.texto ?? "";
+  const efeitos = () => ops().filter((o) => ["mouse", "clicar", "procurar", "baixar", "tecla"].includes(o));
+
+  it("clique por pixel em cima de \"Pagar\" pede aprovação como o clique pela referência, e nada clica antes", async () => {
+    alvosNaPagina = { alvos: [botao("Pagar R$ 120,00")], opaco: false };
+    const r = await criar().chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_pixel", argumentos: { acao: "clicar", x: 640, y: 400 } });
+    expect(r).toEqual({ aguardar: "decisao-1" });
+    expect(pergunta()).toContain("Pagar R$ 120,00");
+    expect(efeitos()).toEqual([]);
+  });
+
+  it("pixel num quadro de outro site (opaco) ou com a página sem responder é o pior caso: pede, com a pergunta honesta", async () => {
+    modo = "total";
+    alvosNaPagina = { alvos: [], opaco: true };
+    expect(await criar().chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_pixel", argumentos: { acao: "clicar", x: 10, y: 10 } })).toEqual({ aguardar: "decisao-1" });
+    expect(pergunta()).toContain("não consegue ler");
+    alvosNaPagina = undefined;
+    expect(await criar().chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_pixel", argumentos: { acao: "clicar", x: 10, y: 10 } })).toEqual({ aguardar: "decisao-2" });
+    expect(efeitos()).toEqual([]);
+  });
+
+  it("pixel num botão comum, num canvas, ou só movendo/rolando segue sem perguntar", async () => {
+    const n = criar();
+    alvosNaPagina = { alvos: [botao("Ver mais")], opaco: false };
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_pixel", argumentos: { acao: "clicar", x: 5, y: 5 } }))).toMatchObject({ ok: true });
+    alvosNaPagina = { alvos: [{ papel: "canvas", nome: "", editavel: false }], opaco: false };
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_pixel", argumentos: { acao: "clicar", x: 5, y: 5 } }))).toMatchObject({ ok: true });
+    alvosNaPagina = { alvos: [], opaco: true };
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_pixel", argumentos: { acao: "rolar", x: 5, y: 5, delta: 300 } }))).toMatchObject({ ok: true });
+    expect(aprovacoes).toEqual([]);
+    expect(efeitos()).toEqual(["mouse", "mouse", "mouse"]);
+  });
+
+  it("seletor CSS que casa com vários elementos é classificado pelo mais grave", async () => {
+    modo = "automatico";
+    alvosNaPagina = { alvos: [botao("Ver mais"), botao("Excluir conta"), botao("Salvar")], opaco: false };
+    expect(await criar().chamar(MARLON, plano(A), "navegador_clicar", { alvo: "button.acao" })).toEqual({ aguardar: "decisao-1" });
+    expect(pergunta()).toContain("Excluir conta");
+  });
+
+  it("seletor CSS de um input de envio é classificado pelo value (o texto do elemento é vazio)", async () => {
+    textoDoAlvo = "";
+    alvosNaPagina = { alvos: [botao("Finalizar compra")], opaco: false };
+    expect(await criar().chamar(MARLON, plano(A), "navegador_clicar", { alvo: "input[type=submit]" })).toEqual({ aguardar: "decisao-1" });
+  });
+
+  it("seletor que não é CSS (text=…) cai no texto pelo motor; sem texto e sem página, é opaco", async () => {
+    alvosNaPagina = { invalido: true };
+    textoDoAlvo = "Pagar agora";
+    expect(await criar().chamar(MARLON, plano(A), "navegador_clicar", { alvo: "text=Pagar" })).toEqual({ aguardar: "decisao-1" });
+    textoDoAlvo = "Ver mais";
+    expect(corpo(await criar().chamar(MARLON, plano(A), "navegador_clicar", { alvo: "text=Ver mais" }))).toMatchObject({ ok: true });
+  });
+
+  it("busca por papel sem nome classifica pelos botões que a página tem (find role button clica no primeiro)", async () => {
+    alvosNaPagina = { alvos: [botao("Pagar R$ 50,00"), botao("Voltar")], opaco: false };
+    expect(await criar().chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_procurar", argumentos: { por: "papel", valor: "button", acao: "clicar" } })).toEqual({ aguardar: "decisao-1" });
+    expect(efeitos()).toEqual([]);
+  });
+
+  it("baixar clica no alvo: um link \"Pagar\" pede como o clique", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_baixar", argumentos: { alvo: "@e1" } })).toEqual({ aguardar: "decisao-1" });
+    expect(efeitos()).toEqual([]);
+  });
+
+  it("Control+Enter (envia no Gmail e no Slack) classifica pelo focado como o Enter", async () => {
+    expect(await criar().chamar(MARLON, plano(A), "navegador_tecla", { tecla: "Control+Enter" })).toEqual({ aguardar: "decisao-1" });
+    expect(await criar().chamar(MARLON, plano(A), "navegador_tecla", { tecla: "Meta+Enter" })).toEqual({ aguardar: "decisao-2" });
+    expect(corpo(await criar().chamar(MARLON, plano(A), "navegador_tecla", { tecla: "Control+a" }))).toMatchObject({ ok: true });
+  });
+
+  it("navegador_avaliar não clica nem chama função do site: recusa com o motivo, sem rodar nada", async () => {
+    for (const expressao of ["document.querySelector('#pagar').click()", "document.forms[0].submit()", "window.app.pagar()", "el['cli' + 'ck']()", "location.href = 'https://exemplo.com'"]) {
+      const r = corpo(await criar().chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_avaliar", argumentos: { expressao } }));
+      expect(r, expressao).toMatchObject({ erro: "expressao_recusada", motivo: expect.any(String), instrucao: expect.stringContaining("navegador_clicar") });
+    }
+    expect(chamadas.filter((c) => c.op === "avaliar" && c.args[0] !== DETECTAR_DESAFIO)).toEqual([]);
+  });
+
+  it("navegador_avaliar de leitura segue rodando", async () => {
+    tituloDepois = "Loja";
+    const r = corpo(await criar().chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_avaliar", argumentos: { expressao: "document.title" } }));
+    expect(r).toMatchObject({ resultado: "\"Loja\"" });
+  });
+
+  it("num script, o passo por pixel e o passo por avaliar passam pelas mesmas regras", async () => {
+    alvosNaPagina = { alvos: [botao("Comprar agora")], opaco: false };
+    expect(await criar().chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_rodar_script", argumentos: { passos: [{ ferramenta: "navegador_pixel", argumentos: { acao: "clicar", x: 1, y: 1 } }] } })).toEqual({ aguardar: "decisao-1" });
+    const r = corpo(await criar().chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_rodar_script", argumentos: { passos: [{ ferramenta: "navegador_avaliar", argumentos: { expressao: "document.forms[0].submit()" } }] } }));
+    expect(r).toMatchObject({ parou_em: 1, passos: [{ erro: "expressao_recusada" }] });
+    expect(efeitos()).toEqual([]);
   });
 });
 

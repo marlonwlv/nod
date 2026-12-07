@@ -196,7 +196,10 @@ const LEITORES: { [K in OperacaoMotorNavegador]: (v: unknown) => unknown } = {
       || !Number.isSafeInteger(s.navigationGeneration) || Number(s.navigationGeneration) < 1
       || !Number.isInteger(viewport.w) || !Number.isInteger(viewport.h)
       || Number(viewport.w) < 1 || Number(viewport.h) < 1 || Number(viewport.w) > 8192 || Number(viewport.h) > 8192
-      || !endereco || !["http:", "https:", "about:"].includes(endereco.protocol) || leitura.url.length > 8192
+      // A URL é o `location.href` do Chrome da máquina, a mesma que o motor local devolve: além de http(s) e about:, a
+      // página de erro (chrome-error://) e um PDF ou prévia em blob:. Recusar o esquema aqui fazia a leitura de uma
+      // página que não carregou falhar só fora do nod. Vale a forma (URL absoluta, com teto), não o esquema.
+      || !endereco || leitura.url.length > 8192
       || !Array.isArray(s.dialogos) || s.dialogos.length > 4
       || jpeg.length > 8 * 1024 * 1024 || !JPEG.test(jpeg)) throw new FalhaNavegador("acao_falhou", "o snapshot da máquina veio inválido");
     const dialogos = s.dialogos.map(obj).map((d) => ({ tipo: str(d.tipo).slice(0, 40), mensagem: str(d.mensagem).slice(0, 2_000), textoPadrao: typeof d.textoPadrao === "string" ? d.textoPadrao.slice(0, 2_000) : null }));
