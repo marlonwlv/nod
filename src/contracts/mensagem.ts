@@ -108,13 +108,7 @@ export type PayloadMensagem =
    * definido em 2026-10-12 (ADR-101 item 6): a conta em uso bateu no limite, "Trocar sozinho" estava ligado e o turno foi
    * refeito na conta `para`. Só posições; `foraDaTroca` são as contas livres que a troca pulou (NOD-308: sempre vazia; fica por compat).
    */
-  /**
-   * XUM-79 (desenho do Gil, 6b e 7): a linha de sistema (↻, centrada, sem botão) da saída que a pessoa escolheu no aviso da
-   * cota. `desta_vez`: só esta tarefa seguiu noutra IA ("ChatGPT no limite até 19:21 → seguindo no Claude só nesta tarefa ·
-   * as próximas voltam ao ChatGPT"); `automatico`: o bot saiu de "Uma IA só" ("Dante agora no Automático → seguindo no
-   * Claude · usa a IA que tiver saldo"). O `texto` da mensagem já traz a frase; o payload, os nomes para a tela.
-   */
-  | { kind: "aviso_da_cota"; tipo: "desta_vez" | "automatico"; de: IdHarness | null; para: IdHarness | null; voltaEm: EpochMs | null }
+  | { kind: "aviso_da_cota"; tipo: "desta_vez" | "automatico"; de: IdHarness | null; para: IdHarness | null; voltaEm: EpochMs | null } // XUM-79 (6b, 7): a linha ↻ da saída do aviso da cota
   | { kind: "conta_trocada"; harness: IdHarness; de: number; para: number; voltaEm: EpochMs | null; foraDaTroca: number[] }
   | { kind: "parada"; interrompidas: number; nadaRodando: boolean }
   /**
