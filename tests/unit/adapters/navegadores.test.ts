@@ -673,7 +673,8 @@ describe("target ativo consistente (NOD-524)", () => {
       },
     });
     const r = await criar({ motor: () => comBranco }).chamar(MARLON, plano(A), "navegador_ler", {});
-    expect(ops().filter((o) => o === "snapshot" || o === "abaTrocar")).toEqual(["snapshot", "abaTrocar", "snapshot"]);
+    // XUM-52: a sessão reconcilia a aba ativa antes de ler (o abaTrocar inicial); o fallback do about:blank vem depois.
+    expect(ops().filter((o) => o === "snapshot" || o === "abaTrocar")).toEqual(["abaTrocar", "snapshot", "abaTrocar", "snapshot"]);
     expect(r).toMatchObject({ ok: true, imagem: { data: "/9j/FEED" } });
     expect(corpo(r)).toMatchObject({ url: feed, snapshotId: "00000000-0000-4000-8000-000000000002", navigationGeneration: 2, referencias: 1 });
   });
