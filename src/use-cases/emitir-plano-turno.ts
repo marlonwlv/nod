@@ -218,7 +218,7 @@ export const emitirPlanoTurno: CasoDeUso<EntradaEmitirPlano, PlanoTurno> = async
   const usosPorConta = lidas && deFundo ? await deps.repos.usoDoPlano.listarPorConta() : [];
   const daMaquina = lidas && deFundo ? { ...lidas, contas: contasPelaCota(lidas.contas, cotaDasContas({ usos: usosPorConta, agora }), "fundo_seguindo") } : lidas;
   const pelaCota = fundo ? cotaDasIasComContas({ usos: await deps.repos.usoDoPlano.listar(), usosPorConta, limites: preferencias.iasNoLimite, contas: lidas, agora }).map((c) => c.ia).filter((ia) => !temSessaoNaIa(daSessao, ia)) : [];
-  const contas = daMaquina ? escolherContaDoTurno(daMaquina, inteligencia.ordem, agora) : null;
+  const contas = daMaquina ? escolherContaDoTurno(daMaquina, agora) : null;
   const governadas = (ia: IdHarness) => contas !== null && ia in contas.porIa;
   // NOD-401 (definido em 2026-10-28, ADR-108 R4): a task com sessão numa IA que ainda tem conta utilizável na máquina fica
   // nessa IA — a conta em uso dela parou e a próxima da fila segue com o --resume (a sessão do Claude vale em qualquer

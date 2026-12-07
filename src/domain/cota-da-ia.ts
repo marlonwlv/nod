@@ -122,7 +122,7 @@ export function cotaDasIasComContas(p: {
   const limites = Object.fromEntries(Object.entries(p.limites ?? {}).filter(([ia]) => !governadas.has(ia))) as LimitesIa;
   const base = cotaDasIas({ usos: p.usos.filter((u) => !governadas.has(u.harness)), limites, agora: p.agora });
   const porConta = cotaDasContas({ usos: p.usosPorConta, agora: p.agora });
-  const ver = (tipo: TipoParaCota) => contaDoTurno({ ...p.contas!, contas: contasPelaCota(p.contas!.contas, porConta, tipo), ordemDoBot: null, agora: p.agora });
+  const ver = (tipo: TipoParaCota) => contaDoTurno({ ...p.contas!, contas: contasPelaCota(p.contas!.contas, porConta, tipo), agora: p.agora });
   const noLimite = ver("fundo_seguindo");
   const naReserva = ver("fundo_novo");
   const extra: CotaDaIa[] = [];

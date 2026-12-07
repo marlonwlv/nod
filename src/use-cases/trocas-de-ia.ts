@@ -11,7 +11,7 @@ import { filaLivre, naFila, voltaDaIa } from "../domain/contas-da-pessoa.ts";
 import { contasPelaCota, cotaDasContas, cotaDasIas, cotaSegura, entradaDaTrocaDeContaSemSessao, entradaDaTrocaDeIa, situacaoDaIa, type TipoParaCota } from "../domain/cota-da-ia.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
 import { quandoDaFrase } from "../domain/erro-fornecedor.ts";
-import { derivadosDa, iaDoAutomatico, iasNoLimite, inteligenciaDoAgente, ordemEfetiva, proximaIaNoLimite } from "../domain/inteligencia.ts";
+import { derivadosDa, iaDoAutomatico, iasNoLimite, inteligenciaDoAgente, ordemCompleta, ordemEfetiva, proximaIaNoLimite } from "../domain/inteligencia.ts";
 import { aplicarEmDaTroca, fraseDaTroca, nomeDoProvedor, recomendacaoDaTroca } from "../domain/troca-de-ia.ts";
 import { log } from "../obs/log.ts";
 import { alvoDoBot } from "./alvo-do-bot.ts";
@@ -81,7 +81,7 @@ export function contasComCota(l: LeituraDasIas, agora: number, tipo: TipoParaCot
  *   como no limite até a janela dela renovar; a linha por IA (`uso_do_plano`) só no terceiro (sem conta na máquina).
  * `voltaEm` null = ninguém disse quando (I6: nada inventa 1 h aqui).
  */
-export function estadoDaIa(l: LeituraDasIas, p: { ia: IdHarness; machineId: string | null; ordemDoBot: readonly IdHarness[] | null; agora: number; contaDe?: string | null; tipo?: TipoParaCota }): { parou: boolean; voltaEm: number | null } {
+export function estadoDaIa(l: LeituraDasIas, p: { ia: IdHarness; machineId: string | null; agora: number; contaDe?: string | null; tipo?: TipoParaCota }): { parou: boolean; voltaEm: number | null } {
   const { ia, agora } = p;
   let parou = false;
   let voltaEm: number | null = null;
@@ -97,7 +97,7 @@ export function estadoDaIa(l: LeituraDasIas, p: { ia: IdHarness; machineId: stri
     parou = daConta.noLimiteAte !== null && daConta.noLimiteAte > agora;
     voltaEm = parou ? daConta.noLimiteAte : null;
   } else if (daMaquina && temContaAqui && ehIaComConta(ia)) {
-    const r = escolherContaDoTurno(daMaquina, p.ordemDoBot, agora);
+    const r = escolherContaDoTurno(daMaquina, agora);
     parou = r !== null && r.porIa[ia] === null;
     voltaEm = parou ? voltaDaIa(daMaquina.contas, ia, agora, { naMaquina: daMaquina.naMaquina, escolhida: daMaquina.escolhidas[ia] ?? null }) : null;
   } else {
@@ -239,7 +239,7 @@ export async function avisarTrocaDeIa(deps: Deps, p: NovoAvisoDeTroca): Promise<
  */
 async function contaParaDoAviso(deps: Deps, p: NovoAvisoDeTroca): Promise<{ id: string; apelido: string } | null> {
   if (p.fixo || !p.iaPara || p.iaPara === p.iaDe || !p.machineId || !ehIaComConta(p.iaPara)) return null;
-  const conta = escolherContaDoTurno(contasDaMaquinaDe(await lerContas(deps), p.machineId, p.agora), null, p.agora)?.porIa[p.iaPara] ?? null;
+  const conta = escolherContaDoTurno(contasDaMaquinaDe(await lerContas(deps), p.machineId, p.agora), p.agora)?.porIa[p.iaPara] ?? null;
   return conta ? { id: conta.id, apelido: conta.apelido } : null;
 }
 
@@ -403,7 +403,7 @@ export async function iaDoAutomaticoNaMaquina(deps: Deps, p: { agenteId: string;
   const prontos = alvo ? (p.prontosPorMaquina[alvo] ?? []) : [...new Set(Object.values(p.prontosPorMaquina).flat())];
   const l = await lerIas(deps);
   const ordem = ordemEfetiva({ doBot: p.inteligencia.ordem, daPessoa: l.preferencias.ordemIas ?? null });
-  const parada = prontos.filter((ia) => estadoDaIa(l, { ia, machineId: alvo, ordemDoBot: p.inteligencia.ordem, agora: p.agora }).parou);
+  const parada = prontos.filter((ia) => estadoDaIa(l, { ia, machineId: alvo, agora: p.agora }).parou);
   const ia = iaDoAutomatico({ ordem, prontos, noLimite: parada });
   return ia && !parada.includes(ia) ? ia : null;
 }
@@ -420,8 +420,7 @@ export async function seguirNaContaFechaATroca(deps: Deps, p: { agenteId: string
 /** Quando a IA volta para as tasks do bot na máquina dele (a mesma regra do "parou", `estadoDaIa`). null = ninguém disse. */
 export async function quandoAIaVolta(deps: Pick<Deps, "repos">, p: { ia: IdHarness; machineId: string | null; agenteId: string; agora: number; contaDe?: string | null; leitura?: LeituraDasIas }): Promise<number | null> {
   const l = p.leitura ?? (await lerIas(deps));
-  const agente = await deps.repos.agentes.buscar(p.agenteId);
-  const e = estadoDaIa(l, { ia: p.ia, machineId: p.machineId, ordemDoBot: agente ? inteligenciaDoAgente(agente).ordem : null, agora: p.agora, contaDe: p.contaDe });
+  const e = estadoDaIa(l, { ia: p.ia, machineId: p.machineId, agora: p.agora, contaDe: p.contaDe });
   return e.voltaEm !== null && e.voltaEm > p.agora ? e.voltaEm : null;
 }
 
@@ -435,11 +434,13 @@ export async function outraIaParaAsTasks(deps: Pick<Deps, "repos">, p: { agenteI
   const [agente, preferencias, usosPorConta] = await Promise.all([deps.repos.agentes.buscar(p.agenteId), deps.repos.preferencias.buscar(), deps.repos.usoDoPlano.listarPorConta()]);
   if (!agente) return { ia: null, noutraMaquina: null };
   const inteligencia = inteligenciaDoAgente(agente);
-  const ordem = ordemEfetiva({ doBot: inteligencia.ordem, daPessoa: preferencias.ordemIas ?? null });
+  const daOrdem = ordemEfetiva({ doBot: inteligencia.ordem, daPessoa: preferencias.ordemIas ?? null });
   // NOD-401 (definido em 2026-10-28): a outra IA também se mede pela cota POR CONTA (a mesma visão de estadoDaIa) — a IA
   // cuja única conta a leitura dela segura não é oferecida para "levar"; a IA com conta na máquina não usa o limite por IA.
   const daMaquina = p.daMaquina ? { ...p.daMaquina, contas: contasPelaCota(p.daMaquina.contas, cotaDasContas({ usos: usosPorConta, agora: p.agora }), "fundo_seguindo") } : null;
-  const r = daMaquina ? escolherContaDoTurno(daMaquina, inteligencia.ordem, p.agora) : null;
+  const r = daMaquina ? escolherContaDoTurno(daMaquina, p.agora) : null;
+  // XUM-78: com conta anunciada na máquina, a fila decide a ordem das IAs (a mesma do plano, emitir-plano-turno.ts).
+  const ordem = r ? ordemCompleta([...r.ordemIas, ...daOrdem]) : daOrdem;
   const governada = (ia: IdHarness) => r !== null && ia in r.porIa;
   const semConta = IAS_COM_CONTA.filter((ia) => governada(ia) && r!.porIa[ia] === null);
   const noLimite = [...new Set([...iasNoLimite(preferencias.iasNoLimite, p.agora).filter((ia) => !governada(ia)), ...semConta, p.iaDe])];
@@ -486,8 +487,7 @@ export async function varrerTrocasDeIa(deps: Deps, o: { isolar?: Isolar } = {}):
 
 async function varrerUma(deps: Deps, t: TrocaDeIa, l: LeituraDasIas, agora: number, r: ResultadoDaVarredura): Promise<void> {
   const autoria = { ...autoriaPessoa(deps.escopo), decidido_por: "regra:varredor-troca-de-ia" as const };
-  const agente = await deps.repos.agentes.buscar(t.agenteId);
-  const estado = () => estadoDaIa(l, { ia: t.iaDe, machineId: t.machineId, ordemDoBot: agente ? inteligenciaDoAgente(agente).ordem : null, agora, contaDe: t.contaDe });
+  const estado = () => estadoDaIa(l, { ia: t.iaDe, machineId: t.machineId, agora, contaDe: t.contaDe });
   if (t.decididoEm === null) {
     const voltou = !estado().parou;
     const decisao: DecisaoDaTroca | null = voltou ? "voltou" : t.recomendacao === "levar" && t.aplicarEm !== null && t.aplicarEm <= agora && t.iaPara ? "expirou" : null;

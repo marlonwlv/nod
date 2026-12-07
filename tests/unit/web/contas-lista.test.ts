@@ -44,7 +44,7 @@ describe("lista única de contas (ADR-102)", () => {
     // A corporativa só no título da linha; o selo mora na conta aberta (Paper G1 não mostra selo na lista).
     expect(html).toContain('title="Conta corporativa"');
     expect(renderListaDeContas(ctx({ ui: { aberta: LUMEN.id } }))).toContain('<span class="selo">Corporativa</span>');
-    expect(html).toContain("No limite até");
+    expect(html).toContain("Volta às"); // XUM-78 (Paper D6): limite é espera, selo cinza com relógio
     expect(html).toContain("Em uso");
     expect(html).toContain("<span>2 máquinas</span>");
     expect(html).toContain(`data-act="cl-abrir" data-id="${PESSOAL.id}" aria-label="Abrir Claude · Pessoal"`);
@@ -277,10 +277,13 @@ describe("lista única de contas (ADR-102)", () => {
     expect(html).toContain("Quando uma conta acabar");
     for (const r of REGRAS_DA_FILA) expect(html).toContain(`<dt>${r.titulo}</dt>`); // tela 19: tabela de duas colunas
     // Revisão do PR 2 (I1): só no Claude nada se perde; no ChatGPT a tarefa com sessão recomeçaria do resumo noutra conta.
-    expect(REGRAS_DA_FILA[0]?.texto).toContain("No Claude, nada se perde.");
-    expect(REGRAS_DA_FILA[0]?.texto).toContain("No ChatGPT, a tarefa com sessão recomeçaria do resumo noutra conta");
-    expect(html).toContain("<dt>Outra IA</dt><dd>só nos bots em Automático");
-    expect(html).toContain("o Nod recomenda esperar ou trocar");
+    // XUM-78: a primeira regra é a fila, seja de qual IA for; a mesma IA não tem mais preferência escondida.
+    expect(REGRAS_DA_FILA[0]?.texto).toContain("próxima conta ligada na fila, seja de qual IA for");
+    // Paper J1-6 (B-4): uma regra de caixa só nas células; no ChatGPT, a conversa segue do resumo.
+    expect(REGRAS_DA_FILA.map((r) => r.titulo)).toEqual(["A fila manda", "Na conversa", "Mesma IA", "Tarefas em andamento"]);
+    expect(html).toContain("<dt>Mesma IA</dt><dd>no Claude, nada se perde; no ChatGPT, a conversa segue do resumo.</dd>");
+    expect(html).toContain("<dt>Tarefas em andamento</dt><dd>o nod diz quando a conta volta e você escolhe esperar ou seguir na próxima da fila.</dd>");
+    expect(html).toContain("o nod diz quando a conta volta e você escolhe esperar ou seguir na próxima da fila");
     // Fora da fila e livre: a linha diz isso (no lugar de "Disponível").
     const foraLivre = { ...CONTAS, contas: [PESSOAL, GPT, { ...LUMEN, noLimiteAte: null }] };
     expect(renderListaDeContas(ctx({ contas: foraLivre }))).toContain("Fora da fila");
@@ -710,7 +713,7 @@ describe("o uso de cada conta na lista (NOD-302 CA12; NOD-12)", () => {
     const d = new Date(amanha);
     const dia = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
     const contas = { ...CONTAS, contas: [PESSOAL, GPT, { ...LUMEN, noLimiteAte: amanha }] };
-    expect(renderListaDeContas(ctx({ contas }))).toContain(`No limite até ${dia} às ${hora(amanha)}`);
+    expect(renderListaDeContas(ctx({ contas }))).toContain(`Volta ${dia} às ${hora(amanha)}`);
     // Na conta aberta, o limite vem com o Tentar de novo.
     expect(renderListaDeContas(ctx({ contas, ui: { aberta: LUMEN.id } }))).toContain(`data-act="cl-tentar-de-novo" data-id="${LUMEN.id}"`);
   });

@@ -364,6 +364,27 @@ recusam. Fica de fora o código do próprio site que roda por baixo de uma leitu
 reversão: o sandbox sem DOM vivo (XUM-73) substitui esta trava quando entrar. Fora deste recorte: aceitar um `confirm()`
 do site (`navegador_dialogo`) e o rótulo velho de uma referência depois de mutação sem troca de URL (XUM-63).
 
+### Emenda de 2026-12-07 — contenção de rede do Chrome do bot (XUM-56)
+
+Até aqui só o `abrir` era conferido, pelo texto do endereço (`endereco.ts`). Medido em 2026-12-07 no Chrome real
+(Chromium 1255, agent-browser 0.43.0, VM do GCP): `127.0.0.1.nip.io` passava pelo portão e abria um serviço em
+127.0.0.1; um redirect de site público (`postman-echo.com/redirect-to`) chegava ao metadata em 169.254.169.254; e o
+`location.href` da própria página levava o Chrome a 127.0.0.1.
+
+Decisão: o Chrome do bot só sai por um proxy HTTP/CONNECT do próprio motor, em 127.0.0.1 (`contencao-rede.ts`),
+com `--proxy-server`, `--proxy-bypass-list=<-loopback>` (o loopback também passa por ele) e
+`--force-webrtc-ip-handling-policy=disable_non_proxied_udp`. O proxy resolve o nome, descarta os IPs que não são
+da internet pública (`ipPublico`: loopback, RFC 1918, CGNAT, link-local/metadata, ULA, multicast, reservadas,
+IPv6 que embute IPv4 de dentro) e os IPs das interfaces da máquina, e conecta no IP conferido. Resolver e conectar
+são o mesmo passo, então o DNS rebinding não tem janela. Cada salto de redirect é uma requisição nova. O download
+direto usa a mesma regra (`buscarContido`). Sem a contenção de pé, o motor não sobe o Chrome. A porta fica em
+`<dados>/rede-porta`: depois de um reinício, o Chrome que ficou de pé continua achando o proxy. Se a porta muda, o
+agent-browser vê o `--args` diferente e reabre o Chrome (medido em 2026-12-07).
+
+Vale para o motor do servidor e para o motor da máquina da pessoa: o Chrome do bot não alcança a rede local dela,
+como o `abrir` já recusava. Gatilho de reversão: se um uso legítimo precisar da rede local da máquina (um site da
+intranet da pessoa), a saída é uma lista explícita por máquina, nunca desligar a contenção.
+
 ### Emenda de 2026-12-07 — arquivos como recursos (XUM-58, benchmark XUM-51)
 
 O download e o PDF viram um **recurso** do bot: `{id, nome, mime, bytes, sha256, expiraEm}`, sem caminho do host. O

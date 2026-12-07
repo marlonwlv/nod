@@ -137,7 +137,7 @@ descrever("Lista de contas de IA com selo longo (Chrome real)", () => {
     it(`o selo não cobre o uso, que fica inteiro (${nome})`, async () => {
       const linhas = await medir(vm, largura, celular);
       expect(linhas).toHaveLength(7);
-      expect(linhas[0]!.estado).toMatch(/^No limite até /);
+      expect(linhas[0]!.estado).toMatch(/^Volta /); // XUM-78 (Paper D6): o limite é "Volta às …"
       expect(linhas[1]!.estado).toBe(`Em uso na ${vm}`);
       for (const l of linhas) {
         expect(l.uso.filter((u) => cruza(l.selo, u)), `${l.estado} cobre o uso`).toEqual([]);
