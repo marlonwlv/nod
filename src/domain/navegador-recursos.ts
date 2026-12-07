@@ -107,6 +107,16 @@ export function cabecaTemChavePrivada(cabeca: string): boolean {
   return /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|PuTTY-User-Key-File-\d/.test(cabeca);
 }
 
+/**
+ * XUM-58: o texto (o erro do agent-browser, que repete o caminho que recebeu) com cada raiz do host trocada pelo rótulo.
+ * A raiz mais longa primeiro, para a pasta do bot não sair como "a pasta de dados/nod-…".
+ */
+export function trocarCaminhos(texto: string, raizes: readonly (readonly [string, string])[]): string {
+  let t = texto;
+  for (const [raiz, rotulo] of [...raizes].filter(([r]) => r.length > 1).sort((a, b) => b[0].length - a[0].length)) t = t.split(raiz).join(rotulo);
+  return t;
+}
+
 /** O tamanho legível (pt-BR) para o aviso do download: "820 bytes", "12 KB", "3,4 MB". */
 export function tamanhoLegivel(bytes: number): string {
   if (bytes < 1024) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;

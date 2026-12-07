@@ -11,7 +11,7 @@ import type { CookieNavegador, MotivoFalhaNavegador } from "../../contracts/nave
 import { relayPadrao } from "./stream-local.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
 import { enderecoPermitido } from "./endereco.ts";
-import { cabecaTemChavePrivada, ehIdDeRecurso, lerManifesto, mimeDoRecurso, podarRecursos, RECURSO_FATIA_BYTES, RECURSO_TTL_MS, recursoPeloNome, RECURSOS_POR_BOT as RECURSOS_MAX, recursoVale, STAGING_TTL_MS } from "../../domain/navegador-recursos.ts";
+import { cabecaTemChavePrivada, ehIdDeRecurso, trocarCaminhos, lerManifesto, mimeDoRecurso, podarRecursos, RECURSO_FATIA_BYTES, RECURSO_TTL_MS, recursoPeloNome, RECURSOS_POR_BOT as RECURSOS_MAX, recursoVale, STAGING_TTL_MS } from "../../domain/navegador-recursos.ts";
 
 /**
  * O motor do navegador do bot (ADR-190): o agent-browser 0.43.0 (binário nativo do pacote npm, versão fixa), um daemon
@@ -479,13 +479,14 @@ export function daemonNovo(data: Record<string, unknown>): boolean {
   return l.launched === true || l.restartedBackground === true;
 }
 
-export function lerResposta(saida: string, codigo: number | null): Record<string, unknown> {
+export function lerResposta(saida: string, codigo: number | null, redigir: (erro: string) => string = (e) => e): Record<string, unknown> {
   const linha = saida.trim().split("\n").filter(Boolean).at(-1) ?? "";
   let r: unknown;
   try { r = JSON.parse(linha); } catch { throw new FalhaNavegador("acao_falhou", codigo === 0 ? "resposta sem JSON" : `o navegador saiu com ${codigo ?? "sinal"}`); }
   const o = obj(r);
   if (o.success === true) return obj(o.data);
-  const erro = str(o.error) || "falhou";
+  // XUM-58: o erro inteiro passa por `redigir` (o caminho do host sai) antes do corte de 500 caracteres da falha.
+  const erro = redigir(str(o.error) || "falhou");
   if (/unknown ref|no element|not found|no node|did not match|not visible|not attached|is not an? (input|select|checkbox)/i.test(erro)) throw new FalhaNavegador("alvo_invalido", erro);
   if (/timed? ?out|timeout/i.test(erro)) throw new FalhaNavegador("tempo_esgotado", erro);
   throw new FalhaNavegador("acao_falhou", erro);
@@ -644,7 +645,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     await mkdir(join(pasta(s), "arquivos"), { recursive: true });
     const r = await executor({ bin, args: [...args, "--session", nomeDaSessao(s.agenteId), "--json", "--no-webmcp"], env: ambiente(s, await identificacaoDoChrome(), await socketPronto()), prazoMs, limiteSaida: LIMITE_SAIDA });
     if (r.estourou) throw new FalhaNavegador("tempo_esgotado", "o navegador não respondeu a tempo");
-    const d = lerResposta(r.saida, r.codigo);
+    const d = lerResposta(r.saida, r.codigo, (erro) => trocarCaminhos(erro, [[pasta(s), "a pasta do navegador"], [o.dados, "a pasta do navegador"], [o.raizBots ?? join(homedir(), "nod"), "a pasta dos bots"], [homedir(), "~"]]));
     // revisto em 2026-11-25 (QA-209): o daemon nasce com o stream ligado num WebSocket de 127.0.0.1 sem token (agent-browser
     // 0.43.0: aceita qualquer Origin de loopback e o relay só confere o cabeçalho Origin, que um processo forja). Por ele
     // passam os quadros, o JS e os resultados do bot e o `insertText` do cofre com a senha. Daemon novo → desliga; só a

@@ -225,4 +225,23 @@ describe("motor: upload por handle com staging privado", () => {
     agora += RECURSO_TTL_MS;
     await expect(m.enviarArquivo(s, "input", [rec.id])).rejects.toMatchObject({ motivo: "alvo_invalido" });
   });
+
+  it("o erro do agent-browser que ecoa o caminho do envio, do download ou do PDF chega sem o caminho do host", async () => {
+    conteudos.push(Buffer.from("abc"));
+    const rec = (await motor().baixar(s, "@e1", "a.txt")).recurso!;
+    // O agent-browser repete o caminho que recebeu ("Failed to write <caminho>"); o erro longo é cortado no meio do caminho.
+    const ecoa: ExecutorProcesso = async (p) => {
+      const caminho = ["upload", "download"].includes(p.args[0]!) ? p.args[2]! : p.args[0] === "pdf" ? p.args[1]! : null;
+      if (!caminho) return executor(p);
+      const erro = `Failed to write ${caminho}: permission denied`;
+      return { codigo: 1, saida: JSON.stringify({ success: false, data: null, error: p.args[0] === "pdf" ? `${"x".repeat(500 - 20)} ${caminho}` : erro }), erro: "", estourou: false };
+    };
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", executor: ecoa, dirSocket: null, agora: () => agora });
+    const falhas = await Promise.all([m.enviarArquivo(s, "input", [rec.id]), m.baixar(s, "@e2", "b.txt"), m.pdf(s, "pagina")].map((p) => p.then(() => null, (e: unknown) => e as FalhaNavegador)));
+    for (const f of falhas) {
+      expect(f).toBeInstanceOf(FalhaNavegador);
+      expect(f!.detalhe).not.toContain(dados.slice(0, 8));
+    }
+    expect(falhas[0]!.detalhe).toContain("a pasta do navegador");
+  });
 });

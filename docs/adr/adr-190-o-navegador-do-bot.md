@@ -362,7 +362,8 @@ conteúdo. O staging fica 1 h, ou até o
 Chrome fechar: o Chrome lê o arquivo do input só no submit, e a cópia apagada logo depois do `upload` quebrava o envio.
 O seletor interceptado no clique vale na mesma URL e na mesma geração da sessão (ADR-202: outra aba,
 navegação ou viewport o invalidam, como as refs), por 2 min e uma vez. As mensagens de recusa dizem a pasta relativa
-("Chico/"), nunca o caminho do host.
+("Chico/"), nunca o caminho do host; o erro do agent-browser que repete um caminho (do envio, do download, do PDF) sai
+com a raiz trocada por "a pasta do navegador".
 
 Limites conhecidos: o registro dos recursos é em memória, então um reinício do servidor invalida os links (o arquivo
 segue no disco até vencer). O app antigo do Mac não conhece `lerRecurso` (a rota responde 409 indisponível) nem devolve
