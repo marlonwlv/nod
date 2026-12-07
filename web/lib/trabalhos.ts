@@ -1,4 +1,4 @@
-import type { EsperaDaConta } from "../../src/contracts/cota.ts";
+import type { EsperaDaConta, EsperaDoProvedor } from "../../src/contracts/cota.ts";
 import type { LeituraDeMaquinaDto, MaquinaDoTrabalho } from "../../src/contracts/maquina.ts";
 import type { EstadoTrabalho, MotivoEsperaMac, NivelPressao, TrabalhoDto, TrabalhosDto } from "../../src/contracts/trabalho.ts";
 import type { Estado, FiltroTrabalhos, Tela } from "../estado/reducer.ts";
@@ -194,6 +194,20 @@ export function textoDaEsperaDaConta(e: EsperaDaConta, agora: number): string {
 }
 
 /**
+ * XUM-79 (07/12): a task que espera um provedor fixo com todas as contas no limite (o servidor decide,
+ * `esperaDoProvedor`). Só aberta e com a volta ainda no futuro (ou sem hora) — passada a hora, a linha volta ao de sempre.
+ */
+export function esperaDoProvedorDe(t: Pick<TrabalhoDto, "estado"> & Partial<Pick<TrabalhoDto, "esperaDoProvedor">>, agora: number): EsperaDoProvedor | null {
+  const e = t.esperaDoProvedor ?? null;
+  return e && aberto(t) && (e.voltaEm === null || e.voltaEm > agora) ? e : null;
+}
+
+/** XUM-79: "esperando o ChatGPT · volta às 19:21"; sem a hora, "esperando o ChatGPT · volta quando a cota renovar". */
+export function textoDaEsperaDoProvedor(e: Pick<EsperaDoProvedor, "nome" | "voltaEm">, agora: number): string {
+  return `esperando o ${e.nome} · volta ${e.voltaEm !== null ? quandoVolta(e.voltaEm, agora) : "quando a cota renovar"}`;
+}
+
+/**
  * O que o trabalho está fazendo, em poucas palavras: o último passo, quem segura o computador, quem ele espera, ou o
  * estado. Sem o tempo (quem desenha junta o tempo quando cabe).
  */
@@ -203,6 +217,9 @@ export function situacaoDe(t: TrabalhoDto, todos: readonly TrabalhoDto[] = [], s
   // definido em 2026-10-16 (NOD-274, C10): a cota da IA do colega acabou — diz qual e quando ele volta, com o dia
   // (`quandoVolta`: "às 14:00", "amanhã às 14:00", "em 18/10 às 14:00"; revisão do Gil no #340).
   if (colega) return colega.cota ? `esperando ${colega.nome} · ${cotaDaIa(colega.cota.ia)} acabou, volta ${quandoVolta(colega.cota.voltaEm, agora)}` : `esperando ${colega.nome}`;
+  // XUM-79: o provedor fixo inteiro no limite diz qual e quando volta (ganha da conta: nenhuma conta dele está livre).
+  const provedor = esperaDoProvedorDe(t, agora);
+  if (provedor) return textoDaEsperaDoProvedor(provedor, agora);
   const daConta = esperaDaContaDe(t, agora);
   if (daConta) return textoDaEsperaDaConta(daConta, agora);
   // definido em 2026-10-12 (ADR-099 §7): a cota da IA segura a task (o servidor decide, a mesma regra do `reivindicar`); a

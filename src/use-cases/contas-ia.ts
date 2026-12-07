@@ -1,9 +1,9 @@
 import { iaDoModelo } from "../domain/ia-do-modelo.ts";
-import type { IdHarness } from "../contracts/harness.ts";
+import { HARNESSES, type IdHarness } from "../contracts/harness.ts";
 import { nomeDaIa as nomeDaIaCurto } from "../domain/espera-da-cota.ts";
 import type { ContaAnunciada, ContaIa, ContasIaDto, CotaDaContaDto, MotivoDaNota } from "../contracts/contas-ia.ts";
 import type { JanelaDoPlano, UsoDoPlano } from "../contracts/uso-do-plano.ts";
-import { cotaDasContas } from "../domain/cota-da-ia.ts";
+import { cotaDasContas, entradaDaTrocaDeIa } from "../domain/cota-da-ia.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { EpochMs } from "../contracts/ids.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
@@ -188,6 +188,27 @@ export async function responderComOutraIa(d: Deps, p: { conversaId: string; turn
   const r = await refazerTurnoDaNota(d, { turno, harnessDestaVez: outra, linha: { texto: `Respondendo com o ${nomeDaIaCurto(outra)} desta vez.` } });
   log("info", "responder_com_outra_ia", { turno_id: turno.id, novo_turno_id: r.data.turnoId, para: outra, motivo: r.data.motivo });
   return r;
+}
+
+/**
+ * XUM-79 (07/12, pedido do Marlon, opção 2): "Seguir com <IA> desta vez" na linha da task que espera um provedor fixo com
+ * todas as contas no limite. Os turnos pendentes DESTA task passam à outra IA (fixa neles, modelo pela escolha do bot) e a
+ * espera da cota acorda agora, com a entrada que diz que a task mudou de IA (o mesmo `levarTasksDoBot` do "Levar as
+ * tasks", só com esta task). O bot segue com a IA dele, como o "Responder com o <IA> desta vez" da conversa (regra 5 do
+ * Lote B: o "desta vez" não muda o bot). A IA precisa estar pronta numa máquina viva da pessoa.
+ */
+export async function seguirTrabalhoComOutraIa(d: Deps, p: { trabalhoId: string; ia: IdHarness; prontos: readonly IdHarness[] }): Promise<{ data: { turnos: number; motivo: MotivoDaNota | "nada_na_fila" | null } }> {
+  const trabalho = await d.repos.trabalhos.buscar(p.trabalhoId);
+  if (!trabalho) throw new ErroDeDominio("nao_encontrado", { cause: "trabalho" });
+  if (!p.prontos.includes(p.ia)) return { data: { turnos: 0, motivo: "conta_fora_da_maquina" } };
+  const agente = await d.repos.agentes.buscar(trabalho.agenteId);
+  const de = agente ? harnessFixado(agente.harness ?? "auto", agente.modelo) : null;
+  if (de === p.ia) throw new ErroDeDominio("entrada_invalida", { cause: "ia" });
+  const nomeDe = de ? HARNESSES.find((h) => h.id === de)?.nome ?? de : "IA";
+  const nomePara = HARNESSES.find((h) => h.id === p.ia)?.nome ?? p.ia;
+  const ids = await d.repos.turnos.levarTasksDoBot({ agenteId: trabalho.agenteId, iaDe: null, harness: p.ia, modelo: "auto", entradaDaVolta: entradaDaTrocaDeIa(nomeDe, nomePara), trabalhoId: trabalho.id });
+  log("info", "seguir_trabalho_com_outra_ia", { trabalho_id: trabalho.id, agente_id: trabalho.agenteId, de, para: p.ia, turnos: ids.length });
+  return { data: { turnos: ids.length, motivo: ids.length > 0 ? null : "nada_na_fila" } };
 }
 
 /** Desvio 9: quanto a fala espera a IA reinstalada antes de sair de qualquer jeito (a máquina avisa antes, ao anunciar). */

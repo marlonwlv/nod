@@ -42,6 +42,14 @@ describe("a cota da IA na tela", () => {
     expect(situacaoDe(trabalho("b"), [], false, AGORA)).toBe("na fila");
   });
 
+  it("XUM-79: a tarefa que espera um provedor diz qual e quando volta; passada a hora, volta ao de sempre", () => {
+    const voltaEm = new Date(2026, 9, 12, 19, 21).getTime();
+    const esperaDoProvedor = { ia: "codex-cli" as const, nome: "ChatGPT", voltaEm, seguirCom: { ia: "claude-cli" as const, nome: "Claude" }, automatico: true };
+    expect(situacaoDe(trabalho("a", { esperaDaCota: true, esperaDoProvedor }), [], false, AGORA)).toBe("esperando o ChatGPT · volta às 19:21");
+    expect(situacaoDe(trabalho("a", { esperaDaCota: true, esperaDoProvedor: { ...esperaDoProvedor, voltaEm: null } }), [], false, AGORA)).toBe("esperando o ChatGPT · volta quando a cota renovar");
+    expect(situacaoDe(trabalho("a", { esperaDaCota: true, esperaDoProvedor }), [], false, voltaEm + 1)).toBe("esperando a cota da IA");
+  });
+
   it("a pílula diz quando o fundo volta e que a conversa segue; nada sem cota", () => {
     const voltaEm = new Date(2026, 9, 12, 17, 30).getTime();
     const html = pilulaDaCota({ situacao: "reserva", ias: ["claude-cli"], voltaEm }, [trabalho("a", { esperaDaCota: true }), trabalho("b", { esperaDaCota: true })], AGORA);

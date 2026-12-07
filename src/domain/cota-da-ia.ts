@@ -222,9 +222,14 @@ export function portaoDaCota(cota: readonly CotaDaIa[], iasDoAutomatico: readonl
 /**
  * Para a tela (`GET trabalhos`): a pior situação, as IAs que seguram e quando o fundo volta (a última renovação).
  * null = nada segura.
+ * XUM-79 (07/12, pedido do Marlon): a pílula do topo de Tarefas diz que a cota acabou PARA TODOS — só sai quando todas as
+ * IAs conectadas da pessoa (`conectadas`: as prontas nas máquinas vivas, ou as que ela já usou) seguram. Com o ChatGPT no
+ * limite e o Claude livre, nada aqui: a tarefa que de fato espera diz o provedor na linha dela (`esperaDoProvedor`) e o bot
+ * fixo ganha o relógio no avatar. Sem nenhuma conectada conhecida, valem as que seguram (a regra de antes).
  */
-export function cotaParaTela(cota: readonly CotaDaIa[]): CotaDto | null {
+export function cotaParaTela(cota: readonly CotaDaIa[], conectadas: readonly string[] = []): CotaDto | null {
   if (cota.length === 0) return null;
+  if (conectadas.some((ia) => situacaoDaIa(cota, ia) === "livre")) return null;
   return {
     situacao: cota.some((c) => c.situacao === "limite") ? "limite" : "reserva",
     ias: cota.map((c) => c.ia),

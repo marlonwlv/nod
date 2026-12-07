@@ -95,7 +95,7 @@ Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrat
 | `contas_ia.entrar` | Entrar numa IA numa máquina | muda | falta (NOD-400) | `POST ^\/maquinas\/(?<id>[^/]+)\/logins$` |
 | `contas_ia.codigo_do_login` | Mandar o código do login da IA | pessoa_confirma | falta (NOD-400) | `POST ^\/maquinas\/(?<id>[^/]+)\/logins\/(?<login>[^/]+)\/codigo$` |
 | `contas_ia.cancelar_login` | Cancelar o login da IA | muda | falta (NOD-400) | `POST ^\/maquinas\/(?<id>[^/]+)\/logins\/(?<login>[^/]+)\/cancelar$` |
-| `contas_ia.responder_com_outra_ia` | Responder com a outra IA desta vez | muda | nunca: a IA da conversa parou: o caminho é o botão do cartão ou o seletor de IA do campo | `POST ^\/conversas\/(?<id>[^/]+)\/responder-com-outra-ia$` |
+| `contas_ia.responder_com_outra_ia` | Responder ou seguir com a outra IA desta vez | muda | nunca: a IA do bot parou: o caminho é o botão do cartão ou da tarefa, ou o seletor de IA do campo | `POST ^\/conversas\/(?<id>[^/]+)\/responder-com-outra-ia$`<br>`POST ^\/trabalhos\/(?<id>[^/]+)\/seguir-com-outra-ia$` |
 | `contas_ia.reinstalar_e_tentar` | Reinstalar a IA e tentar de novo | muda | nunca: a IA não abriu na máquina: o caminho é o botão do cartão, ou Provedores de IA › Atualizar | `POST ^\/conversas\/(?<id>[^/]+)\/reinstalar-e-tentar$` |
 | `contas_ia.trocar_executor` | Trocar a IA deste Mac (modo local) | muda | falta (NOD-400) | `POST ^\/executor$` |
 

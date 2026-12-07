@@ -1890,6 +1890,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       async levarTasksDoBot(p) {
         const ids: string[] = [];
         for (const t of tasksNaIa(p.agenteId, p.iaDe)) {
+          if (p.trabalhoId && t.trabalhoId !== p.trabalhoId) continue;
           const daCota = t.entradaTexto.startsWith(ENTRADA_DA_VOLTA_DA_COTA);
           Object.assign(t, { harness: p.harness, modelo: p.modelo, ...(daCota ? { acordarEm: null, entradaTexto: entradaLevadaComPedido(t.entradaTexto, p.entradaDaVolta) } : {}) });
           ids.push(t.id);
