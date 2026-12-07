@@ -47,8 +47,13 @@ export const esperarComando: CasoNod<Deps, "esperar_comando"> = async (deps, inp
     return { data: { ok: false, erro: "voltas_demais", instrucao: `Você já voltou ${VOLTAS_SEGUIDAS_MAX} vezes para conferir a mesma coisa. Não espere de novo: diga à pessoa o que está esperando e por quê, e encerre o turno.` } };
   }
   // XUM-45: a CI do PR da própria tarefa já tem quem acompanhe (o laço de PRs): vira a volta nativa quando "ci".
+  // Revisão do PR #505: só se o laço já vê este PR (a mesma leitura do varredor, `prPorUrl`). O laço só lê os repos de
+  // NOD_QUADRO_GITHUB_REPOS, nos tenants de NOD_QUADRO_GITHUB_TENANTS; fora disso a volta nativa dormiria as 24 h do prazo
+  // no lugar do gh que termina com a CI. O PR que o laço ainda não viu segue no esperar_comando.
   const tarefa = await tarefaDoTurno(deps, turno);
-  if (tarefa?.prUrl && esperaEhCiDoPr(v.pedido.comando, tarefa.prUrl)) return voltaNativaDaCi(deps, turno, tarefa.prUrl, v.pedido.motivo);
+  if (tarefa?.prUrl && esperaEhCiDoPr(v.pedido.comando, tarefa.prUrl) && (await deps.repos.quadros.prPorUrl(tarefa.prUrl)) !== null) {
+    return voltaNativaDaCi(deps, turno, tarefa.prUrl, v.pedido.motivo);
+  }
   if (!turno.machineId) return { data: { ok: false, erro: "sem_maquina", instrucao: "O Nod não sabe em que máquina este turno roda. Use me_chame_as para voltar mais tarde e encerre o turno." } };
   const liberado = await comandoRodaSemCard(deps, plano, v.pedido.comando);
   if (!liberado) {

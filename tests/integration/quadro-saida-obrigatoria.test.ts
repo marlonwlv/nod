@@ -683,6 +683,7 @@ describeIntegracao("XUM-45: espera de CI sem intervenção", () => {
   it("esperar_comando com gh pr checks do PR da tarefa vira a volta nativa: sem espera na máquina, acorda quando a CI termina", async () => {
     await withRollback(MARLON, async (trx) => {
       const { m, raiz, gravarPr, esperar, pendente } = await comPr(trx);
+      await gravarPr("pendente");
       const r = await esperar(raiz.id, "gh pr checks 677 --watch -R gamefik/nod");
       expect(r.data).toMatchObject({ ok: true, espera_id: null, volta: "ci" });
       expect((r.data as { instrucao: string }).instrucao).toContain("encerre o turno");
@@ -704,15 +705,28 @@ describeIntegracao("XUM-45: espera de CI sem intervenção", () => {
 
   it("outro comando (outro PR, gh run watch) continua no esperar_comando", async () => {
     await withRollback(MARLON, async (trx) => {
-      const { m, raiz, esperar } = await comPr(trx);
+      const { m, raiz, gravarPr, esperar } = await comPr(trx);
+      await gravarPr("pendente");
       const r = await esperar(raiz.id, "gh run watch 123 -R gamefik/nod");
       expect(r.data).toMatchObject({ ok: true });
       expect((r.data as { espera_id: string | null }).espera_id).toEqual(expect.any(String));
       expect(await m.repos.turnos.despertarDoTurno(raiz.id)).toBeNull();
     });
     await withRollback(MARLON, async (trx) => {
-      const { m, raiz, esperar } = await comPr(trx);
+      const { m, raiz, gravarPr, esperar } = await comPr(trx);
+      await gravarPr("pendente");
       const r = await esperar(raiz.id, "gh pr checks 678 --watch -R gamefik/nod");
+      expect((r.data as { espera_id: string | null }).espera_id).toEqual(expect.any(String));
+      expect(await m.repos.turnos.despertarDoTurno(raiz.id)).toBeNull();
+    });
+  });
+
+  it("revisão: o PR da tarefa que o laço de PRs não acompanha (repo fora de NOD_QUADRO_GITHUB_REPOS) continua no esperar_comando", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const { m, raiz, esperar } = await comPr(trx);
+      // Sem linha em quadro_tarefa_prs o varredor nunca acorda a volta nativa: ela dormiria 24 h no lugar do gh que termina.
+      const r = await esperar(raiz.id, "gh pr checks 677 --watch -R gamefik/nod");
+      expect(r.data).toMatchObject({ ok: true });
       expect((r.data as { espera_id: string | null }).espera_id).toEqual(expect.any(String));
       expect(await m.repos.turnos.despertarDoTurno(raiz.id)).toBeNull();
     });
@@ -729,6 +743,7 @@ describeIntegracao("XUM-45: espera de CI sem intervenção", () => {
   it("três voltas acordadas pela CI (corrigiu, empurrou, esperou de novo) não viram pergunta à pessoa", async () => {
     await withRollback(MARLON, async (trx) => {
       const { m, raiz, gravarPr, esperar, pendente } = await comPr(trx);
+      await gravarPr("pendente");
       expect((await esperar(raiz.id, "gh pr checks 677 --watch")).data).toMatchObject({ volta: "ci" });
       await m.assentar(raiz.id, ["mcp__nod__esperar_comando"]);
       const ciclos: ("falhou" | "ok")[] = ["falhou", "ok", "falhou", "ok"];
@@ -747,13 +762,14 @@ describeIntegracao("XUM-45: espera de CI sem intervenção", () => {
 
   it("três voltas que só acordaram pelo prazo (sem fato) seguem virando pergunta", async () => {
     await withRollback(MARLON, async (trx) => {
-      const { m, raiz, esperar, pendente } = await comPr(trx);
-      await esperar(raiz.id, "gh pr checks 677 --watch");
+      const { m, raiz, gravarPr, esperar, pendente } = await comPr(trx);
+      await gravarPr("pendente");
+      expect((await esperar(raiz.id, "gh pr checks 677 --watch")).data).toMatchObject({ volta: "ci" });
       await m.assentar(raiz.id, ["mcp__nod__esperar_comando"]);
       for (let i = 0; i < 3; i++) {
         await trx`update turnos set acordar_em = now() - interval '1 second' where estado = 'pendente' and conversa_id = ${m.beto.conversaId}`;
         const volta = await m.pegar();
-        await esperar(volta.id, "gh pr checks 677 --watch");
+        expect((await esperar(volta.id, "gh pr checks 677 --watch")).data).toMatchObject({ volta: "ci" });
         await m.assentar(volta.id, ["mcp__nod__esperar_comando"]);
       }
       // A terceira volta sem novidade não marca a quarta: vira pergunta (ADR-099 §5).
@@ -773,7 +789,7 @@ describeIntegracao("XUM-45: espera de CI sem intervenção", () => {
       for (let i = 0; i < 3; i++) {
         expect(await acordarVoltasDeCi(m.deps)).toBe(1);
         const volta = await m.pegar();
-        await esperar(volta.id, "gh pr checks 677 --watch");
+        expect((await esperar(volta.id, "gh pr checks 677 --watch")).data).toMatchObject({ volta: "ci" });
         await m.assentar(volta.id, ["mcp__nod__esperar_comando"]);
       }
       expect(await pendente()).toHaveLength(0);
@@ -783,13 +799,14 @@ describeIntegracao("XUM-45: espera de CI sem intervenção", () => {
 
   it("revisão: o Acordar agora da tela não é fato: três voltas acordadas assim seguem virando pergunta", async () => {
     await withRollback(MARLON, async (trx) => {
-      const { m, raiz, esperar, pendente } = await comPr(trx);
-      await esperar(raiz.id, "gh pr checks 677 --watch");
+      const { m, raiz, gravarPr, esperar, pendente } = await comPr(trx);
+      await gravarPr("pendente");
+      expect((await esperar(raiz.id, "gh pr checks 677 --watch")).data).toMatchObject({ volta: "ci" });
       await m.assentar(raiz.id, ["mcp__nod__esperar_comando"]);
       for (let i = 0; i < 3; i++) {
         await trabalhoDaTarefa(m.deps, m.p, { tipo: "acordar_trabalho", tarefa: "T" });
         const volta = await m.pegar();
-        await esperar(volta.id, "gh pr checks 677 --watch");
+        expect((await esperar(volta.id, "gh pr checks 677 --watch")).data).toMatchObject({ volta: "ci" });
         await m.assentar(volta.id, ["mcp__nod__esperar_comando"]);
       }
       expect(await pendente()).toHaveLength(0);
