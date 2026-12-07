@@ -657,11 +657,15 @@ export function resumoDaMeta(q: { prazo: string | null; colunas?: readonly Colun
 /** O que o lote fez, numa frase (a faixa do quadro e o histórico mostram). */
 export function resumoDoLote(ops: readonly OpQuadro[], frasesDasColunas: readonly string[] = []): string {
   const n = { quadro: 0, criadas: 0, trazidas: 0, mudadas: 0, respostas: 0, meta: 0, prazo: 0, nome: 0, projeto: 0 };
+  const motivos: string[] = [];
   for (const o of ops) {
     if (o.tipo === "criar_quadro") n.quadro++;
     else if (o.tipo === "criar_tarefa") n.criadas++;
     else if (o.tipo === "importar_linear") n.trazidas += o.itens.length;
-    else if (o.tipo === "mudar_tarefa" || o.tipo === "terminei") n.mudadas++;
+    else if (o.tipo === "mudar_tarefa" || o.tipo === "terminei") {
+      n.mudadas++;
+      if ("motivo" in o && o.motivo && !motivos.includes(o.motivo)) motivos.push(o.motivo);
+    }
     else if (o.tipo === "responder") n.respostas++;
     else if (o.tipo === "editar_quadro") { if (o.meta !== undefined) n.meta++; if (o.prazo !== undefined) n.prazo++; if (o.nome !== undefined) n.nome++; if (o.projeto !== undefined) n.projeto++; }
   }
@@ -678,7 +682,7 @@ export function resumoDoLote(ops: readonly OpQuadro[], frasesDasColunas: readonl
     n.respostas ? "respondeu" : "",
   ].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase());
   // As colunas falam a frase do protótipo ("Compras removida · 2 tarefas em Produção"), antes das tarefas.
-  return [...frasesDasColunas, ...(tarefas ? [tarefas] : [])].join(" · ") || "Nada mudou";
+  return [...frasesDasColunas, ...(tarefas ? [tarefas] : []), ...(motivos.length ? [`Motivo: ${motivos.join("; ")}`] : [])].join(" · ") || "Nada mudou";
 }
 
 /**
@@ -1031,6 +1035,8 @@ export function planejarLote(p: {
   turnoConfiavel?: boolean;
   /** O autor fala num turno da pessoa (conversa/ligação): pode começar a própria tarefa (revisão rodada 3). */
   autorNaConversa?: boolean;
+  /** true só no turno confiável aberto pelo scheduler; não amplia outros poderes do limite normal. */
+  origemRotina?: boolean;
   /** Revisão 5 do PR #623: os códigos de outro prefixo que são de tarefas deste quadro (código → id), para o resolverTarefa. */
   codigosAntigos?: ReadonlyMap<string, string>;
   /** A tarefa que o turno do autor executa: o `terminei` sem tarefa vale para ela (ADR-142). */
@@ -1360,12 +1366,27 @@ export function planejarLote(p: {
     }
     const agenteId = agenteDe(op.agente);
     if (falhou(agenteId)) return agenteId.erro;
-    // As duas travas (merge da NOD-417 com a NOD-430): o limite normal (só a própria tarefa) e o turno de fora (não se toma).
-    const limitado = limiteNaTarefa(t, agenteId, op.titulo !== undefined || op.descricao !== undefined || op.prioridade !== undefined || op.sem_iniciar === true || mexeEmLabelOuPrazo(op));
-    if (limitado) return limitado;
-    if (!pelaFala.has(t.id) && seToma(t.nova ? null : t.id, agenteId)) return t.nova ? ERRO_CRIAR_PARA_SI : ERRO_SE_TOMA;
     const status = colunaDe(op.status);
     if (falhou(status)) return status.erro;
+    // XUM-76: o scheduler pode repetir o mesmo ciclo depois de uma falha de transporte. Se a rotina já está exatamente
+    // com a própria tarefa no destino e não pediu outra mutação, o retry é um no-op: não cria lote/atividade dizendo que
+    // moveu de novo. Reabertura, texto, PR, pergunta, labels, prazo e os demais campos continuam no caminho normal.
+    const retryDaRotina = sozinho && p.origemRotina === true && p.origemConfiavel !== false
+      && t.agenteId === p.autorAgenteId && agenteId === p.autorAgenteId && status !== undefined && status === t.status
+      && op.titulo === undefined && op.descricao === undefined && op.prioridade === undefined && op.pergunta === undefined
+      && op.pr_url === undefined && !op.excluir && !op.sem_iniciar && !op.parar_anterior && !mexeEmLabelOuPrazo(op);
+    if (retryDaRotina) return null;
+    // XUM-76: uma rotina de orquestração pode pegar trabalho disponível, mas só para si, saindo do Backlog para a
+    // primeira coluna que inicia trabalho. O motivo vai ao histórico pelo caminho comum abaixo. Repetir a chamada não
+    // pega outra vez: depois do primeiro movimento a tarefa já tem dona e já saiu do Backlog.
+    const antesDaTarefa = antes.get(t.id);
+    const pegaDoBacklog = sozinho && p.origemRotina === true && p.origemConfiavel !== false && antesDaTarefa?.agenteId === null
+      && antesDaTarefa.status === colunaDoBacklog(colunas) && agenteId === p.autorAgenteId && status !== undefined
+      && (status === colunaDeAndamento(colunas) || op.status === "afazer");
+    // As duas travas (merge da NOD-417 com a NOD-430): o limite normal (só a própria tarefa) e o turno de fora (não se toma).
+    const limitado = pegaDoBacklog ? null : limiteNaTarefa(t, agenteId, op.titulo !== undefined || op.descricao !== undefined || op.prioridade !== undefined || op.sem_iniciar === true || mexeEmLabelOuPrazo(op));
+    if (limitado) return limitado;
+    if (!pegaDoBacklog && !pelaFala.has(t.id) && seToma(t.nova ? null : t.id, agenteId)) return t.nova ? ERRO_CRIAR_PARA_SI : ERRO_SE_TOMA;
     if (status !== undefined && status !== t.status && pessoaFecha() && grupoDe(colunas, status) === "feito") return ERRO_QUEM_FECHA;
     // A proveniência anda com o conteúdo (codex, rodada 3): escrito por turno não confiável, a tarefa fica de fora.
     // Revisão 3 do PR #628 (pós-merge), achado 2: o PR também (entra no turno da resposta, entradaDaResposta), e o pedido de
