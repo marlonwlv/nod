@@ -420,13 +420,13 @@ export function pilulaMac(segurando: boolean, esperando: number, comVer = true, 
 export function pilulaDaCota(cota: TrabalhosDto["cota"], trabalhos: readonly TrabalhoDto[], agora: number, pedidosNaFila: TrabalhosDto["pedidosNaFila"] = []): string {
   if (!cota) return "";
   // XUM-79 (desenho do Gil, caso 5): a pílula só sai com TODAS as IAs conectadas segurando (o servidor decide) e é neutra
-  // — espera não é erro nem pede você. "Ver contas ›" leva a Provedores de IA (a saída quando nada anda).
+  // — espera não é erro nem pede você. Só o texto: o "Ver contas ›" do desenho saiu (aprovado por Marlon, 07/12).
   const titulo = cota.situacao === "limite" ? "Todas as IAs estão no limite" : "Todas as IAs estão no fim da cota";
   const volta = cota.voltaEm ? `voltam ${quandoVolta(cota.voltaEm, agora)}` : "voltam quando renovarem";
   // NOD-302: o pedido de colega sem task que a cota segura também espera.
   const esperam = trabalhos.filter((t) => t.esperaDaCota === true).length + (pedidosNaFila?.length ?? 0);
   const rotulo = `${titulo} · ${volta}${esperam > 0 ? ` · ${esperam} ${esperam === 1 ? "tarefa espera" : "tarefas esperam"}` : ""} · a conversa com você segue`;
-  return `<div class="pilula-cota" role="status" title="${esc(rotulo)}">${ICONE_RELOGIO}<b>${esc(titulo)}</b><span class="pc-detalhe">· ${esc(volta)}</span><button type="button" class="pc-ver" data-act="secao-espaco" data-secao="conexao">Ver contas ›</button></div>`;
+  return `<div class="pilula-cota" role="status" title="${esc(rotulo)}">${ICONE_RELOGIO}<b>${esc(titulo)}</b><span class="pc-detalhe">· ${esc(volta)}</span></div>`;
 }
 
 /** "620 MB", "1,4 GB". */

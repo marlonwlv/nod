@@ -10,7 +10,7 @@
  *   onde ela está (sem salto).
  * - O modo é por conversa e só em memória: trocar de conversa (ou sair dela) volta para Conversa, sem animação.
  */
-import type { EsperaDoProvedor } from "../../src/contracts/cota.ts";
+import type { EsperaDoProvedorNoCard } from "../telas/quadro-real.ts";
 import type { AppDto } from "../../src/contracts/apps.ts";
 import { iniciais } from "./render.ts";
 import { previaDoComentario, textoDaPrevia } from "./previa-comentario.ts";
@@ -184,7 +184,7 @@ export interface DadosDoQuadro {
   /** ADA-18: a tela é de celular (o quadro do celular no lugar da grade). Padrão: a consulta canônica (web/lib/celular.ts). */
   celular?: () => boolean;
   /** XUM-79: a tarefa do quadro cujo trabalho espera um provedor no limite (id da tarefa → a espera), do `GET trabalhos`. */
-  esperasDoProvedor?: () => ReadonlyMap<string, EsperaDoProvedor>;
+  esperasDoProvedor?: () => ReadonlyMap<string, EsperaDoProvedorNoCard>;
 }
 
 /** ADA-5: o que a pílula do Quadro usa do composer do chat (o main dá as peças que são dele: anexos, ditado, Parar). */

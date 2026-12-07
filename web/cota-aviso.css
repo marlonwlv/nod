@@ -1,0 +1,74 @@
+/* =====================================================================================
+   XUM-79 (07/12, desenho do Gil no Paper "nod x Grok Bot", p-16-1): o aviso da cota mora onde a espera está.
+   Espera é neutra: cinza (--ink-2) e o relógio. Não é erro (vermelho) nem pede você (âmbar).
+   ===================================================================================== */
+
+.ic-relogio { flex: none; width: 12px; height: 12px; }
+
+/* 1 · Tarefas: o relógio na frente do passo e as duas ações de texto embaixo, alinhadas ao título. */
+.tela-tarefas .tf-t-passo.tf-passo-cota { display: inline-flex; align-items: center; gap: 4px; }
+.tela-tarefas .tf-tarefa-com-acoes { border-bottom: 0.5px solid var(--chat-spinner-trilho); }
+.tela-tarefas .tf-tarefa-com-acoes > .tf-tarefa { border-bottom: 0; }
+.tela-tarefas .tf-tarefa-com-acoes > .espera-provedor-acoes { padding: 0 12px 12px 40px; margin-top: -4px; }
+.espera-provedor-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 0; }
+.espera-provedor-acoes button { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-corpo-2); line-height: 18px; cursor: pointer; }
+.espera-provedor-acoes .ep-seguir { color: var(--ink); font-weight: var(--peso-medio); }
+.espera-provedor-acoes .ep-auto { color: var(--ink-2); }
+.espera-provedor-acoes button:hover { text-decoration: underline; text-underline-offset: 2px; }
+.tk-topo .espera-provedor-acoes { margin-top: 8px; }
+
+/* 2 · Quadro: o selo curto no lugar do "Trabalhando" e a ação da tarefa no rodapé, depois de um fio. */
+.qd-e-cota { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); white-space: nowrap; }
+.qd-card-cota { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--divisoria); }
+.qd-cota-seguir { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-corpo-2); color: var(--ink); cursor: pointer; }
+.qd-cota-seguir:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* 3 · Barra lateral: o relógio de 22 px no canto de baixo do avatar (o de cima é do ponto de status). */
+#sidebar :is(.fixado, .bot-row) { position: relative; }
+.relogio-bot {
+  position: absolute; z-index: 2; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px;
+  padding: 0; border: 0; border-radius: 50%; background: var(--surface-elevated); color: var(--ink-2);
+  box-shadow: 0 0 0 2px var(--surface-side), var(--sombra-controle); cursor: pointer;
+}
+.relogio-bot:hover, .relogio-bot:focus-visible { color: var(--ink); }
+#sidebar .fixado > .relogio-bot { top: 40px; left: calc(50% + 10px); }
+#sidebar .bot-row > .relogio-bot { width: 16px; height: 16px; top: 24px; left: 26px; }
+#sidebar .bot-row > .relogio-bot .ic-relogio { width: 10px; height: 10px; }
+
+/* O popover (o mesmo da barra e da conversa): abre embaixo de quem clicou; fecha ao clicar fora ou no Esc. */
+.relogio-pop {
+  position: fixed; inset: auto; margin: 0; width: 272px; box-sizing: border-box; padding: 14px 16px 12px;
+  border: 1px solid var(--divisoria); border-radius: var(--raio-12); background: var(--surface-elevated); color: var(--ink);
+  box-shadow: var(--sombra-popover);
+}
+.relogio-pop .rp-tit { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-corpo); }
+.relogio-pop .rp-tit b { font-weight: var(--peso-medio); }
+.relogio-pop .rp-txt { margin: 2px 0 0 20px; font-size: var(--fs-corpo-2); color: var(--ink-2); }
+.relogio-pop .rp-pri {
+  display: inline-flex; align-items: center; height: 30px; margin: 10px 0 0 20px; padding: 0 14px; border: 0;
+  border-radius: var(--raio-8); background: var(--ink); color: var(--surface); font: inherit; font-size: var(--fs-corpo-2);
+  font-weight: var(--peso-medio); cursor: pointer;
+}
+.relogio-pop .rp-link { display: block; margin: 12px 0 0 20px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-corpo-2); color: var(--ink-2); cursor: pointer; }
+.relogio-pop .rp-link:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+
+/* 4 · Conversa: o selo entra na pílula do topo, depois de um separador; a cápsula vira uma só. */
+.pilula-com-relogio {
+  display: inline-flex; align-items: center; height: 36px; box-sizing: border-box; border: 1px solid var(--divisoria);
+  border-radius: var(--raio-full); background: var(--surface-elevated); box-shadow: var(--sombra-controle);
+}
+.cabecalho-pilula .pilula-com-relogio > .pilula-bot { height: 34px; border: 0; box-shadow: none; background: transparent; }
+.pilula-com-relogio .pcr-sep { width: 1px; height: 16px; background: var(--divisoria); }
+.relogio-selo {
+  display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 14px 0 10px; border: 0; border-radius: 0 var(--raio-full) var(--raio-full) 0;
+  background: transparent; font: inherit; font-size: var(--fs-corpo-2); color: var(--ink-2); white-space: nowrap; cursor: pointer;
+}
+.relogio-selo:hover, .relogio-selo:focus-visible { color: var(--ink); }
+
+/* 5 · Todas no limite: a pílula global volta, neutra, abaixo dos filtros. */
+.pilula-cota {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; box-sizing: border-box; margin: 4px 0 8px; padding: 0 12px;
+  border: 1px solid var(--divisoria); border-radius: var(--raio-full); background: var(--surface); color: var(--ink-2);
+  font-size: var(--fs-corpo-2); white-space: nowrap;
+}
+.pilula-cota b { font-weight: var(--peso-medio); color: var(--ink); }

@@ -11,8 +11,8 @@ import { ateQuando, esperaDoProvedorDe, ICONE_RELOGIO, seloDaEsperaDoProvedor } 
  *   segue fixo) e "Pôr Dante no Automático" (só com o bot em "Uma IA só").
  * - O bot fixo cujo provedor está todo no limite: o relógio de 22 px no canto de baixo do avatar (barra lateral) e o selo
  *   "ChatGPT até 19:21" na pílula do topo da conversa. O clique abre o mesmo popover: "Dante usa só ChatGPT", "No limite
- *   até 19:21 · as tarefas dele esperam até lá", "Pôr no Automático" e, com outro provedor livre, "Seguir com Claude desta
- *   vez" (as tarefas que esperam agora).
+ *   até 19:21 · as tarefas dele esperam até lá", com outro provedor livre, "Seguir com Claude desta vez" (as tarefas que
+ *   esperam agora) e, por último, o principal "Pôr no Automático" (regra B5: o mais fraco primeiro).
  * Espera é neutra (cinza, o relógio): não é erro nem pede você. Passada a hora, tudo some sem aviso.
  */
 
@@ -39,7 +39,8 @@ function popoverDoRelogio(estado: Pick<Estado, "trabalhos" | "agora">, onde: "ba
   return `<div class="relogio-pop" id="${esc(idDoPop(onde, a.id))}" popover="auto" role="dialog" aria-label="${esc(`${a.nome} usa só ${r.nome}`)}">`
     + `<p class="rp-tit">${ICONE_RELOGIO}<b>${esc(a.nome)} usa só ${esc(r.nome)}</b></p>`
     + `<p class="rp-txt">No limite ${esc(ateQuando(r.voltaEm, estado.agora))} · as tarefas dele esperam até lá</p>`
-    + `<button type="button" class="rp-pri" data-act="bot-no-automatico" data-agente="${esc(a.id)}">Pôr no Automático</button>${seguir}</div>`;
+    // Regra B5 (aprovado por Marlon, 07/12): o mais fraco primeiro — o link "desta vez" antes do principal.
+    + `${seguir}<button type="button" class="rp-pri" data-act="bot-no-automatico" data-agente="${esc(a.id)}">Pôr no Automático</button></div>`;
 }
 
 /** Barra lateral: o relógio no canto de baixo do avatar (irmão do botão do bot, que não aninha botão) e o popover. */

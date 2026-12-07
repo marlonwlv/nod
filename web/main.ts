@@ -1574,7 +1574,7 @@ const quadroNaTela = criarQuadroNaTela(document, {
     // 2026-11-10: o SSE mudo (um proxy que segura o stream) faz o quadro reler sozinho.
     ultimoDadoAoVivo: () => live?.ultimoDado() ?? 0,
     // XUM-79: o card da tarefa cujo trabalho espera um provedor no limite diz qual e quando volta.
-    esperasDoProvedor: () => new Map((estado.trabalhos?.trabalhos ?? []).flatMap((t) => (t.tarefaId && t.esperaDoProvedor ? [[t.tarefaId, t.esperaDoProvedor] as const] : []))),
+    esperasDoProvedor: () => new Map((estado.trabalhos?.trabalhos ?? []).flatMap((t) => (t.tarefaId && t.esperaDoProvedor ? [[t.tarefaId, { espera: t.esperaDoProvedor, trabalhoId: t.id }] as const] : []))),
     // Os bots da pessoa: quem recebe a passagem de uma coluna (ADR-142) e quem pode ser o Responsável da tarefa aberta
     // (NOD-416). O código da tarefa aberta vai para a URL.
     agentes: () => responsaveisDaTarefa(estado.frota?.agentes ?? [], estado.sessao?.pessoaId),
