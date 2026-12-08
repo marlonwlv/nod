@@ -135,8 +135,17 @@ As telas estão no Paper, arquivo "nod · Chat e conversa":
    `navegador_tarefa_ensinada` a devolve.
 8. **Limites.**
    - O navegador pausa com 10 min sem uso e guarda as abas (D0, decisão 6).
-   - No servidor, no máximo `NOD_NAVEGADORES_MAX` Chromes vivos (padrão 4, como o OpenMausBot no servidor). Quando
-     passa disso, a vista diz que está na fila.
+   - XUM-61 (2026-12-08): a admissão aplica três cotas antes de subir o Chrome, nesta ordem: por tarefa/trabalho
+     (`NOD_NAVEGADORES_MAX_POR_TAREFA`, padrão 1; fora de tarefa, o turno), por pessoa (`NOD_NAVEGADORES_MAX_POR_PESSOA`,
+     padrão 2) e por host (`NOD_NAVEGADORES_MAX`, padrão 4, contado por host: o servidor e cada máquina). Assim uma
+     pessoa ou tarefa não ocupa o host inteiro. O Mac da pessoa é dela: só a cota da tarefa vale lá. A tarefa solta a
+     vaga quando o turno termina; pessoa e host soltam na pausa ou no fechamento. Sem vaga, antes de recusar, o nod pausa
+     os parados há 10 min e depois o Chrome que terminou há mais tempo na mesma pessoa ou no mesmo host (LRU); quem
+     trabalha, espera a pessoa, está com ela ou grava nunca é tirado. Se ainda faltar, nada sobe e a chamada responde
+     `na_fila` com a `cota` que encheu (o log `navegador_na_fila` também).
+   - O ciclo é único e previsível: ao fim do turno a vista fica `terminou`; após 10 min sem uso ela guarda até dez URLs,
+     fecha o Chrome e limpa só o cache; a próxima ação reabre as URLs no perfil persistente. Pedido aberto, gravação e a
+     pessoa no controle impedem a pausa. "Encerrar" fecha sem guardar abas; excluir o bot fecha e apaga o perfil inteiro.
    - O servidor de produção (e2-medium) já está cheio: navegador "no nod" em produção pede uma máquina à parte,
      `NOD_NAVEGADOR_NO_SERVIDOR=1` só onde couber. Sem ela, "no nod" responde "indisponível" com o motivo, e o bot usa o
      Mac.

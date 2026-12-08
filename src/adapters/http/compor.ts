@@ -1043,7 +1043,7 @@ export function comporApp(o: OpcoesCompor): App {
   // ("Trazer do meu Chrome" sem o app; chrome-deste-mac.ts). Nunca no compartilhado nem fora do macOS.
   const chromeDesteMac = !canalNavegador && !compartilhado && env.NOD_LOGIN === "stub" && process.platform === "darwin" && env.NOD_NAVEGADOR_CHROME_DESTE_MAC === "1";
   const macDoNavegador = canalNavegador ? criarMacDaPessoa({ canal: canalNavegador }) : chromeDesteMac ? criarChromeDesteMac({ home: env.HOME ?? homedir() }) : null;
-  const navegadores = criarNavegadores({ dentro, cifrar: (s) => cifrar(s, chave), decifrar: (s) => decifrar(s, chave), max: numero(env.NOD_NAVEGADORES_MAX, 4),
+  const navegadores = criarNavegadores({ dentro, cifrar: (s) => cifrar(s, chave), decifrar: (s) => decifrar(s, chave), max: numero(env.NOD_NAVEGADORES_MAX, 4), maxPorPessoa: numero(env.NOD_NAVEGADORES_MAX_POR_PESSOA, 2), maxPorTarefa: numero(env.NOD_NAVEGADORES_MAX_POR_TAREFA, 1),
     ...(ociosoDoNavegador ? { manterVivoMs: Math.min(4 * 60_000, Math.floor(ociosoDoNavegador * 0.4)) } : {}),
     motor: (lugar, escopo) => (lugar.tipo === "nod" ? motorNoServidor : motorRemoto(lugar, escopo)),
     ...(macDoNavegador ? { mac: macDoNavegador, ...(canalNavegador ? { maquinaDoLugar } : {}) } : {}),

@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { cotaNavegadorExcedida, respostaNaFila, type UsoNavegador } from "../../../src/domain/navegador-quotas.ts";
+
+const limites = { porPessoa: 2, porTarefa: 1, porHost: 4 };
+const uso = (agenteId: string, pessoaId: string, tarefaId: string | null, host = "nod"): UsoNavegador => ({ agenteId, pessoaId, tarefaId, host, daPessoa: host.startsWith("mac:") });
+
+describe("quotas do navegador", () => {
+  it("uma pessoa não ocupa o host inteiro", () => {
+    const vivos = [uso("a", "p1", "t1"), uso("b", "p1", "t2"), uso("c", "p2", "t3")];
+    expect(cotaNavegadorExcedida(vivos, uso("d", "p1", "t4"), limites)).toBe("pessoa");
+    expect(cotaNavegadorExcedida(vivos, uso("d", "p2", "t4"), limites)).toBeNull();
+  });
+
+  it("uma tarefa tem uma sessão ativa, mesmo usando bots diferentes", () => {
+    expect(cotaNavegadorExcedida([uso("a", "p1", "t1")], uso("b", "p1", "t1"), limites)).toBe("tarefa");
+    expect(cotaNavegadorExcedida([uso("a", "p1", null)], uso("b", "p1", null), limites)).toBeNull();
+  });
+
+  it("cada host tem seu próprio orçamento e a mesma sessão é idempotente", () => {
+    const vivos = [uso("a", "p1", "t1", "h1"), uso("b", "p2", "t2", "h1")];
+    expect(cotaNavegadorExcedida(vivos, uso("c", "p3", "t3", "h1"), { ...limites, porHost: 2 })).toBe("host");
+    expect(cotaNavegadorExcedida(vivos, uso("c", "p3", "t3", "h2"), { ...limites, porHost: 2 })).toBeNull();
+    expect(cotaNavegadorExcedida(vivos, uso("a", "p1", "t9", "h1"), { ...limites, porHost: 2 })).toBeNull();
+  });
+
+  it("o Mac da pessoa fica fora das cotas de pessoa e host, mas não da tarefa", () => {
+    const vivos = [uso("a", "p1", "t1", "mac:p1"), uso("b", "p1", "t2", "mac:p1"), uso("c", "p1", "t3")];
+    expect(cotaNavegadorExcedida(vivos, uso("d", "p1", "t4"), limites)).toBeNull();
+    expect(cotaNavegadorExcedida(vivos, uso("d", "p1", "t4", "mac:p1"), { ...limites, porPessoa: 1, porHost: 1 })).toBeNull();
+    expect(cotaNavegadorExcedida(vivos, uso("d", "p1", "t1"), limites)).toBe("tarefa");
+  });
+
+  it("a ordem é tarefa, pessoa e host, e a resposta da fila diz qual encheu", () => {
+    const vivos = [uso("a", "p1", "t1"), uso("b", "p1", "t2")];
+    expect(cotaNavegadorExcedida(vivos, uso("c", "p1", "t1"), { porPessoa: 2, porTarefa: 1, porHost: 2 })).toBe("tarefa");
+    expect(cotaNavegadorExcedida(vivos, uso("c", "p1", "t3"), { porPessoa: 2, porTarefa: 1, porHost: 2 })).toBe("pessoa");
+    expect(cotaNavegadorExcedida(vivos, uso("c", "p2", "t3"), { porPessoa: 2, porTarefa: 1, porHost: 2 })).toBe("host");
+    for (const cota of ["pessoa", "tarefa", "host"] as const) {
+      expect(respostaNaFila(cota)).toMatchObject({ estado: "na_fila", cota, instrucao: expect.stringContaining("Nada foi executado") });
+    }
+  });
+});

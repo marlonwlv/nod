@@ -695,7 +695,7 @@ export const emitirPlanoTurno: CasoDeUso<EntradaEmitirPlano, PlanoTurno> = async
   }
 
   const tokenDeTurno = input.recompor?.tokenDeTurno ?? deps.services.tokenTurno.cunhar(turno.id, { tenantId: deps.escopo.tenantId, pessoaId: deps.escopo.pessoaId, agenteId: agente.id });
-  const plano: PlanoTurno = { ...parcial, ...(escolha ? { harness: escolha.harness } : {}), ...(conta ? { conta: contaDoPlano(conta) } : {}), machineId: input.machineId, autoria: { ...parcial.autoria, machine_id: input.machineId }, tokenDeTurno };
+  const plano: PlanoTurno = { ...parcial, ...(turno.trabalhoId ? { trabalhoId: turno.trabalhoId } : {}), ...(escolha ? { harness: escolha.harness } : {}), ...(conta ? { conta: contaDoPlano(conta) } : {}), machineId: input.machineId, autoria: { ...parcial.autoria, machine_id: input.machineId }, tokenDeTurno };
   // NOD-214: o recomposto é guardado por quem pediu (tokenTurno.planoOuRecompor), e só se o token ainda for o mesmo.
   if (input.recompor) return { data: plano, events: [] };
   // NOD-291 (0084): o turno roda numa CÓPIA da sessão da conversa — o total que o CLI devolver traz o histórico da mãe,

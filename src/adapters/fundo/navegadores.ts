@@ -36,6 +36,7 @@ import { turnoPermitido } from "./computadores.ts";
 import { retomarAposDevolverNavegador } from "../../use-cases/retomar-apos-devolver.ts";
 import { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 import { BrowserSession } from "../navegador/browser-session.ts";
+import { cotaNavegadorExcedida, respostaNaFila, type CotaNavegadorExcedida, type UsoNavegador } from "../../domain/navegador-quotas.ts";
 export { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 
 /**
@@ -86,6 +87,10 @@ export type OpcoesNavegadores = {
   decifrar(s: string): string;
   /** NOD_NAVEGADORES_MAX: Chromes vivos ao mesmo tempo no servidor (ADR-190, decisão 8; padrão 4). */
   max?: number;
+  /** XUM-61: Chromes vivos por pessoa (padrão 2), antes do teto físico de cada host. */
+  maxPorPessoa?: number;
+  /** XUM-61: sessões ativas do navegador por tarefa/trabalho (padrão 1). */
+  maxPorTarefa?: number;
   agora?: () => number;
   /**
    * Bug do "Entrar eu mesmo" (02/12): de quanto em quanto tempo o nod cutuca o Chrome de quem espera a pessoa (pedido aberto
@@ -145,6 +150,8 @@ type Estado = {
   paginasComSegredo: Set<string>;
   /** O Chrome deste bot conta no limite de vivos. */
   vivo: boolean;
+  /** Dimensões da quota enquanto o Chrome está vivo. A tarefa sai no fim do turno; pessoa e host saem ao fechar. */
+  quota: { host: string; tarefaId: string | null };
   /** D0: as URLs das abas quando o Chrome pausou; `retomar` as reabre. */
   abasGuardadas: string[];
   /** T: a gravação em curso (só com a pessoa no controle) e o campo em que ela digita agora (rótulo, nunca o valor). */
@@ -207,7 +214,7 @@ type AcaoPendente =
 
 /** O conteúdo de uma ferramenta que rodou, antes de virar JSON. */
 type Saida = { conteudo: Record<string, unknown>; imagem?: string; isError?: boolean };
-type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "pastaDoBot">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador;
+type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "pastaDoBot" | "trabalhoId">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador;
   /** XUM-52: a reconciliação que o portão acabou de fazer; o efeito de leitura a reaproveita em vez de repetir. */
   reconciliada?: { abas: readonly AbaMotor[]; religou: boolean } };
 
@@ -354,7 +361,6 @@ const PESSOA_NO_CONTROLE = { estado: "pessoa_no_controle", instrucao: "A pessoa 
 export const DEVOLVE_SOZINHO_MS = 5 * 60_000;
 /** A pílula avisa ("volta para a Ada em 1 min") este tempo antes. */
 export const AVISO_DEVOLVE_MS = 60_000;
-const NA_FILA = { estado: "na_fila", instrucao: "Os navegadores do nod estão todos em uso agora. Nada foi executado. Siga com o que dá sem o navegador e tente de novo em 30 s; não diga que o navegador quebrou." };
 const SEGREDO_NA_PAGINA = { erro: "segredo_na_pagina", instrucao: "A página tem uma senha ou código que o nod preencheu; a leitura e o print ficam travados até a página mudar. Clique no botão de entrar (ou espere a página seguinte) e leia de novo." };
 /**
  * As frases que fecham o pedido de login e retomam o bot (nunca com valor nenhum). Exportadas para o teste da web, que
@@ -458,6 +464,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   const msDesafio = o.msDesafio ?? MS_DESAFIO_CONFERIR;
   const msCarregar = o.msCarregar ?? 1_000;
   const max = Math.max(1, o.max ?? MAX_PADRAO);
+  const maxPorPessoa = Math.max(1, o.maxPorPessoa ?? Math.min(2, max));
+  const maxPorTarefa = Math.max(1, o.maxPorTarefa ?? 1);
   const manterVivoMs = Math.max(1, o.manterVivoMs ?? MANTER_VIVO_MS);
   const aprovar = o.pedirAprovacao ?? pedirAprovacaoComputador;
   const perguntar = o.pedirAPessoa ?? pedirAPessoa;
@@ -494,7 +502,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       return e;
     }
     const novo: Estado = {
-      escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, sessao: new BrowserSession(), seletorArquivo: null, urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
+      escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, sessao: new BrowserSession(), seletorArquivo: null, urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false, quota: { host: "nod", tarefaId: null },
       abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, loginUrl: null, cutucadoEm: agora(), siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null,
       tamanho: { pedido: null, aplicado: null, mudando: false }, turnoId: null, ultimoPasso: null, desafioEm: null, assumidoEm: null, entradaPessoaEm: null, turnoEsperando: null,
       vista: { agenteId, estado: "desligado", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: agora(), erro: null, viewport: { w: 1280, h: 720 } },
@@ -610,6 +618,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const t = await o.dentro(est.escopo, (d) => d.repos.turnos.buscar(turnoId)).catch(() => null);
       if (!t || (t.estado !== "concluido" && t.estado !== "interrompido") || est.turnoId !== turnoId) continue;
       est.turnoId = null;
+      est.quota.tarefaId = null;
       mudar(est, { estado: "terminou", passo: est.ultimoPasso });
     }
   }
@@ -679,6 +688,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const abas = await motor?.abas(sessao(est.vista.agenteId)).catch(() => null);
     est.abasGuardadas = (abas ?? est.vista.abas).map((a) => a.url).filter(enderecoPermitido).slice(0, ABAS_GUARDADAS_MAX);
     est.vivo = false;
+    est.quota.tarefaId = null;
     est.sessao.desligar();
     await motor?.fechar(sessao(est.vista.agenteId)).catch((e: unknown) => log("aviso", "navegador_pausar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
     mudar(est, { estado: "pausa", passo: null });
@@ -691,24 +701,42 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    * tinham terminado (só pausam depois de 10 min parados). O Chrome de quem terminou há mais tempo pausa na hora e cede a
    * vaga; quem trabalha, espera alguém, está com a pessoa ou gravando uma tarefa nunca é tirado.
    */
-  function quemCedeAVaga(): Estado | null {
-    const livres = [...estados.values()].filter((e) => e.vivo && e.vista.lugar.tipo === "nod" && e.vista.estado === "terminou"
-      && e.vista.controle === "bot" && !e.vista.pedido && !e.gravacao);
+  function quemCedeAVaga(est: Estado, motivo: CotaNavegadorExcedida): Estado | null {
+    if (motivo === "tarefa") return null;
+    const livres = [...estados.values()].filter((e) => e.vivo && e !== est && e.vista.lugar.tipo !== "mac" && e.vista.estado === "terminou"
+      && e.vista.controle === "bot" && !e.vista.pedido && !e.gravacao
+      && (motivo !== "pessoa" || e.escopo.pessoaId === est.escopo.pessoaId)
+      && (motivo !== "host" || e.quota.host === est.quota.host));
     return livres.sort((a, b) => a.vista.atividadeEm - b.vista.atividadeEm)[0] ?? null;
   }
 
-  /** O Chrome do bot conta no limite; sem vaga, o bot espera na fila (ADR-190, decisão 8). Só o lugar "nod" tem limite. */
-  async function vaga(est: Estado): Promise<boolean> {
-    if (est.vivo) return true;
-    if (est.vista.lugar.tipo === "nod") {
-      const vivos = () => [...estados.values()].filter((e) => e.vivo && e.vista.lugar.tipo === "nod").length;
-      if (vivos() >= max) await pausarOciosos();
-      if (vivos() >= max) { const cede = quemCedeAVaga(); if (cede) await pausar(cede); }
-      if (vivos() >= max) return false;
+  const hostDaQuota = (est: Estado): string => est.vista.lugar.tipo === "maquina" ? `maquina:${est.vista.lugar.maquinaId}` : est.vista.lugar.tipo === "mac" ? `mac:${est.escopo.pessoaId}` : "nod";
+  const usos = (): UsoNavegador[] => [...estados.values()].filter((e) => e.vivo).map((e) => ({ agenteId: e.vista.agenteId, pessoaId: e.escopo.pessoaId, tarefaId: e.quota.tarefaId, host: e.quota.host, daPessoa: e.quota.host.startsWith("mac:") }));
+
+  /**
+   * XUM-61: pessoa, tarefa e host têm orçamentos independentes; sem vaga, o bot espera sem subir outro Chrome e a
+   * resposta diz qual cota encheu. Antes de recusar, fecha os parados há 10 min e, se ainda faltar, o Chrome que
+   * terminou há mais tempo na mesma dimensão (LRU). null = admitido.
+   */
+  async function vaga(est: Estado, tarefaId: string | null = null): Promise<CotaNavegadorExcedida | null> {
+    est.quota.host = hostDaQuota(est);
+    const candidato = { agenteId: est.vista.agenteId, pessoaId: est.escopo.pessoaId, tarefaId, host: est.quota.host, daPessoa: est.vista.lugar.tipo === "mac" };
+    let excedida = cotaNavegadorExcedida(usos(), candidato, { porPessoa: maxPorPessoa, porTarefa: maxPorTarefa, porHost: max });
+    if (excedida) {
+      await pausarOciosos();
+      excedida = cotaNavegadorExcedida(usos(), candidato, { porPessoa: maxPorPessoa, porTarefa: maxPorTarefa, porHost: max });
     }
+    if (excedida) {
+      const cede = quemCedeAVaga(est, excedida);
+      if (cede) await pausar(cede);
+      excedida = cotaNavegadorExcedida(usos(), candidato, { porPessoa: maxPorPessoa, porTarefa: maxPorTarefa, porHost: max });
+    }
+    if (excedida) { log("info", "navegador_na_fila", { agente_id: est.vista.agenteId, cota: excedida }); return excedida; }
+    est.quota.tarefaId = tarefaId;
+    if (est.vivo) return null;
     est.vivo = true;
     mudar(est, { estado: "ligando", erro: null });
-    return true;
+    return null;
   }
 
   const resposta = (conteudo: unknown, isError = false): ResultadoChamada => ({ ok: true, conteudo: JSON.stringify(redigirDadosSensiveis(conteudo, "sensivel")), confianca: "nao_confiavel", ...(isError ? { isError: true } : {}) });
@@ -1146,7 +1174,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const motor = motorDe(est);
     if (!motor) throw new ErroDeDominio("estado_invalido", { cause: "indisponivel" });
     if (est.vivo && est.vista.estado !== "erro") return;
-    if (!(await vaga(est))) throw new ErroDeDominio("estado_invalido", { cause: "na_fila" });
+    if (await vaga(est, est.quota.tarefaId)) throw new ErroDeDominio("estado_invalido", { cause: "na_fila" });
     const s = sessao(est.vista.agenteId);
     const [primeira, ...outras] = est.abasGuardadas;
     try {
@@ -1690,7 +1718,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if ("entrar" in r) return pedirLogin(escopo, plano, r.entrar.est, r.entrar.site, r.entrar.motivo, nome);
       if ("ajuda" in r) return pedirAjudaNaAba(escopo, plano, nome, r.ajuda);
       if (!("est" in r)) return r;
-      if (!(await vaga(r.est))) return { ok: true, conteudo: JSON.stringify(NA_FILA), confianca: "confiavel" };
+      const cheia = await vaga(r.est, r.plano.trabalhoId ?? r.plano.turnoId);
+      if (cheia) return { ok: true, conteudo: JSON.stringify(respostaNaFila(cheia)), confianca: "confiavel" };
       // O bot voltou a mexer depois de terminar (D3, 5): a vista volta ao vivo.
       if (r.est.vista.estado === "terminou") mudar(r.est, { estado: "ao_vivo", atividadeEm: agora() });
       try {
@@ -1750,7 +1779,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       mudar(est, { controle: "bot", pedido: null });
       const motor = motorDe(est);
       const guardar = guardarResultado;
-      if (!motor || !(await vaga(est))) {
+      if (!motor || (await vaga(est, est.quota.tarefaId ?? p.turnoId))) {
         guardar({ erro: "indisponivel", instrucao: "O navegador não estava disponível quando a pessoa aprovou. Nada foi executado; peça de novo." });
         throw new ErroDeDominio("estado_invalido", { cause: "navegador indisponível" });
       }
@@ -1800,7 +1829,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         limparCaptura(est);
         // Preserva o encerramento da vista utilizado pela dispensa ao seguir conversando.
         const terminou = est.vivo && est.vista.estado === "ao_vivo" && !est.gravacao;
-        if (terminou) est.turnoId = null;
+        if (terminou) { est.turnoId = null; est.quota.tarefaId = null; }
         mudar(est, { controle: "bot", pedido: null, devolveEm: null, atividadeEm: agora(), ...(terminou ? { estado: "terminou" as const, passo: est.ultimoPasso } : {}) });
         est.loginEmCurso = null;
         est.loginHost = null;
@@ -1815,6 +1844,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       for (const est of estados.values()) {
         if (est.escopo.pessoaId !== pessoaId || est.turnoId !== turnoId || !est.vivo || est.vista.estado !== "ao_vivo" || est.vista.controle !== "bot" || est.vista.pedido || est.gravacao) continue;
         est.turnoId = null;
+        est.quota.tarefaId = null;
         mudar(est, { estado: "terminou", passo: est.ultimoPasso });
       }
     },
@@ -1870,6 +1900,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       }
       if (!est || est.escopo.pessoaId !== escopo.pessoaId) return;
       est.vivo = false;
+      est.quota.tarefaId = null;
       est.sessao.desligar();
       await motorDe(est)?.fechar(sessao(agenteId));
       mudar(est, { estado: "desligado", passo: null, abas: [] });
