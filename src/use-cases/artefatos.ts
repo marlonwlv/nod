@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Artefato, ArtefatoDto } from "../contracts/artefato.ts";
 import type { Confianca } from "../contracts/mensagem.ts";
 import type { CasoNod, ContextoFerramenta } from "../contracts/servicos.ts";
@@ -44,9 +45,15 @@ async function confiancaDoTurno(deps: Deps, input: ContextoFerramenta): Promise<
 export const publicarArtefato: CasoNod<Deps, "publicar_artefato"> = async (deps, input) => {
   let artefato: Artefato;
   let html: string;
+  let chave: string;
   try {
     const titulo = normalizarTitulo(input.titulo);
     html = validarHtml(input.html);
+    // QA-368 (r440): a mesma publicação repetida no mesmo turno (retry depois de timeout, ou chamadas iguais em paralelo)
+    // espera a primeira commitar e devolve a resposta dela, sem outro artefato, outra versão nem outro cartão.
+    chave = chaveDaPublicacaoNoTurno(input.artefato_id ?? null, titulo, html);
+    const anterior = (await deps.repos.nativasIdempotencia.travar(input.turnoId, chave)) as unknown as { artefato_id: string; versao: number } | null;
+    if (anterior) return { data: { artefato_id: anterior.artefato_id, versao: anterior.versao } };
     if (input.artefato_id !== undefined) {
       const atual = await artefatoDoAgente(deps, input.agenteId, input.artefato_id);
       const proxima = await deps.repos.artefatos.proximaVersao(atual.id, titulo);
@@ -77,8 +84,20 @@ export const publicarArtefato: CasoNod<Deps, "publicar_artefato"> = async (deps,
   if (!mensagem) throw new ErroDeDominio("estado_invalido", { cause: "mensagem do artefato não criada" });
   await deps.repos.artefatos.gravarVersao({ artefatoId: artefato.id, versao, html, mensagemId: mensagem.id });
   const events = [evento(deps.escopo, { kind: "mensagem_criada", autoria, agora, conversaId: input.conversaId, turnoId: input.turnoId, dados: { mensagem_id: mensagem.id, kind: "artefato", artefato_id: artefato.id, versao } })];
-  return { data: { artefato_id: artefato.id, versao }, events };
+  const resposta = { artefato_id: artefato.id, versao };
+  await deps.repos.nativasIdempotencia.registrar(input.turnoId, chave, resposta as unknown as Parameters<Deps["repos"]["nativasIdempotencia"]["registrar"]>[2]);
+  return { data: resposta, events };
 };
+
+/**
+ * QA-368 (r440): a chave da publicação no turno — o artefato (ou "novo"), o título e o HTML já validados. Sem ela, o
+ * mesmo publicar_artefato repetido no turno criava outro artefato com outro cartão na conversa (a pessoa marcava num e
+ * o bot lia o outro), ou outra versão idêntica. HTML diferente, ou a mesma publicação em outro turno, publica como sempre.
+ */
+export function chaveDaPublicacaoNoTurno(artefatoId: string | null, titulo: string, html: string): string {
+  const h = createHash("sha256").update(`publicar_artefato:${artefatoId ?? "novo"}:${titulo}:${html}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
 
 /**
  * `ler_artefato`: o que a pessoa marcou e o HTML da versão atual (até 60 000 caracteres, com marca de
