@@ -67,7 +67,15 @@ export async function aguardarQuietude(p: PortaQuietude, base: BaseQuietude, tet
       if (leitura && pagina) {
         abertas = pendentes(base, lerRequisicoes(leitura[1]), pagina, p.agora());
         const a = avaliarLeitura(abertas, pagina);
-        if (a.estavel) { if (++seguidas >= 2) return { estavel: true, ms: p.agora() - inicio }; }
+        if (a.estavel) {
+          if (++seguidas >= 2) {
+            const ms = p.agora() - inicio;
+            // Assentou: nada relevante segue aberto. Limpar mantém cada leitura da próxima ação só com o que veio depois;
+            // o polling volta a se repetir antes dela e segue reconhecido.
+            await p.limpar().catch(() => undefined);
+            return { estavel: true, ms };
+          }
+        }
         else { seguidas = 0; motivo = a.motivo; }
       } else {
         // Navegação no meio (o contexto do eval morreu) ou o CDP não respondeu: ainda não dá para dizer que parou.

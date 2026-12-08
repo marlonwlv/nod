@@ -36,11 +36,12 @@ const fetchAberto = (id: string, url = "http://x/busca") => ({ requestId: id, ur
 const fetchPronto = (id: string, url = "http://x/busca") => ({ ...fetchAberto(id, url), status: 200 });
 
 describe("aguardarQuietude", () => {
-  it("página parada: estável em duas leituras seguidas, e desliga o observador no fim", async () => {
+  it("página parada: estável em duas leituras seguidas, limpa o histórico da rede e desliga o observador no fim", async () => {
     const f = porta([{}]);
     const base = (await baseDaPagina(f.p, true))!;
     expect(await aguardarQuietude(f.p, base, 5_000)).toEqual({ estavel: true, ms: INTERVALO_MS });
     expect(f.leituras()).toBe(2);
+    expect(f.limpou()).toBe(1);
     expect(f.js[f.js.length - 1]).toBe("desligar");
   });
 
@@ -70,6 +71,8 @@ describe("aguardarQuietude", () => {
     expect(a).toMatchObject({ estavel: false, motivo: "rede", pendentes: 2 });
     expect(a.ms).toBeLessThanOrEqual(1_000);
     expect(f.js[f.js.length - 1]).toBe("desligar");
+    // Não assentou: o que segue aberto fica no histórico para o navegador_esperar seguinte ver.
+    expect(f.limpou()).toBe(0);
   });
 
   it("animação que mexe sem parar e página que não sai de loading: motivos dom e carregando", async () => {

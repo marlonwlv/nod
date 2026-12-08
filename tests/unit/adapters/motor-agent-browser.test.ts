@@ -904,7 +904,7 @@ describe("XUM-64: a ação volta com a página assentada", () => {
     const f = falso();
     const a = await comQuietude(f.exec).clicar(s, "@e3");
     expect(a).toMatchObject({ estavel: true });
-    expect(f.cmds).toEqual(["quietude:iniciar", "network requests", "click @e3", "dialog status", "quietude:ler", "network requests", "quietude:ler", "network requests", "quietude:desligar"]);
+    expect(f.cmds).toEqual(["quietude:iniciar", "network requests", "click @e3", "dialog status", "quietude:ler", "network requests", "quietude:ler", "network requests", "network requests --clear", "quietude:desligar"]);
   });
 
   it("as leituras da quietude são leitura: timeout nelas não vira efeito desconhecido do clique", async () => {
@@ -942,7 +942,8 @@ describe("XUM-64: a ação volta com a página assentada", () => {
     const f = falso();
     const m = comQuietude(f.exec);
     expect(await m.esperar(s, {})).toMatchObject({ estavel: true });
-    expect(f.cmds).not.toContain("network requests --clear");
+    // A base do esperar não limpa (o que já estava no ar conta); só a página assentada limpa, no fim.
+    expect(f.cmds.indexOf("network requests --clear")).toBe(f.cmds.length - 2);
     expect(f.cmds.filter((c) => c === "click @e3")).toEqual([]);
     f.cmds.length = 0;
     expect(await m.esperar(s, { ms: 300 })).toBeUndefined();
