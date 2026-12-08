@@ -255,6 +255,25 @@ describeIntegracao("apps do bot (NOD-445)", () => {
     });
   });
 
+  it("QA-364: renomear pelo nome repetido no mesmo turno devolve ja_estava, sem evento; o nome antigo segue nao_encontrado em outro turno", async () => {
+    await withRollback(MARLON, async (trx) => {
+      trxAtual = trx;
+      const { d, bot } = await montar(trx);
+      const vagas = (await criarDireto(d, bot.agenteId, "Vagas"))!;
+      const t = await turno(d, bot);
+      const r1 = await executar(d, gerirApps, { ...t, op: "editar", app: "Vagas", nome: "Candidatos", icone: "estrela" });
+      expect(r1.data).toMatchObject({ ok: true, app_id: vagas.id });
+      // O retry do bot (timeout, chamada em paralelo): o mesmo pedido, pelo nome antigo, no mesmo turno.
+      const r2 = await executar(d, gerirApps, { ...t, op: "editar", app: "Vagas", nome: "Candidatos", icone: "estrela" });
+      expect(r2.data).toMatchObject({ ok: true, ja_estava: true, app_id: vagas.id });
+      expect(r2.events ?? []).toHaveLength(0);
+      // Pedido diferente pelo nome antigo no mesmo turno não é repetição: segue nao_encontrado.
+      expect((await executar(d, gerirApps, { ...t, op: "editar", app: "Vagas", nome: "Outro" })).data).toMatchObject({ ok: false, erro: "nao_encontrado" });
+      // Em outro turno, o nome antigo não existe mais.
+      expect((await executar(d, gerirApps, { ...(await turno(d, bot)), op: "editar", app: "Vagas", nome: "Candidatos" })).data).toMatchObject({ ok: false, erro: "nao_encontrado" });
+    });
+  });
+
   it("revisão 4 do #626: restaurar pelo chat aceita o nome (sem acento nem caixa) e traz o removido mais recente com ele", async () => {
     await withRollback(MARLON, async (trx) => {
       trxAtual = trx;
