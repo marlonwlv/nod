@@ -1959,6 +1959,11 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const c: Contexto = { escopo, plano, est, motor, modo: "total", liberacoes: SEM_LIBERACOES };
       // XUM-65 (revisão): uma janela do site abriu ou fechou enquanto a pessoa decidia e o alvo foi para outra aba; a tecla,
       // o pixel ou o seletor aprovados cairiam nela (só a referência `@eN` cai sozinha). Nada roda; o bot pede de novo.
+      // QA-346: o site pode fechar (ou abrir) a janela sem ninguém na vista; sem stream, `sessao.abaId` ainda é o popup
+      // que fechou e a ação cairia na aba que o Chrome ativou. Com janela do site aberta, confere as abas antes.
+      if (acao.abaId && temJanelaDoSite(est.janelas)) {
+        await comFerramenta(est, () => reconciliarAbaAtiva(est, motor)).catch((e: unknown) => log("aviso", "navegador_aprovado_conferir_abas_falhou", { agente_id: p.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
+      }
       if (acao.abaId && est.sessao.abaId !== acao.abaId) {
         guardar({ erro: "aba_mudou", instrucao: "A aba do navegador mudou enquanto a pessoa decidia (uma janela do site abriu ou fechou). Nada foi executado. Leia a página (navegador_ler) e, se ainda fizer sentido, peça de novo." });
         devolverAoBot();

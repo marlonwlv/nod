@@ -1853,6 +1853,31 @@ describe("XUM-65: popup e OAuth como abas de primeira classe", () => {
     expect(JSON.parse(n.resultadoDaAcao(MARLON, acaoId)!)).toMatchObject({ erro: "aba_mudou" });
   });
 
+  // Regression: QA-346 — o popup em que o bot pediu a ação fecha enquanto a pessoa decide, sem ninguém vendo pela vista:
+  // o portão ainda achava que o alvo era o popup e a tecla aprovada caía na aba que sobrou (a loja).
+  it("QA: a ação aprovada no popup não roda na loja quando o site fecha o popup enquanto a pessoa decide (sem stream)", async () => {
+    for (const [ferramenta, args, op] of [["navegador_tecla", { tecla: "Enter" }, "tecla"]] as const) {
+      const n = criar();
+      await lojaComPopup(n);
+      const abre = aoClicar!;
+      aoClicar = () => { abre(); popupCarregou(); };
+      await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+      await n.chamar(MARLON, plano(A), "navegador_ler", {});
+      modo = "manual";
+      aprovacoes.length = 0;
+      expect(await n.chamar(MARLON, plano(A), ferramenta, args), ferramenta).toMatchObject({ aguardar: expect.any(String) });
+      const { acaoId, acao } = aprovacoes[0]!.itens[0]!.destino.argumentos as { acaoId: string; acao: string };
+      // O site fecha o popup (window.close) enquanto a pessoa lê o cartão; ninguém está na vista, então nada observa.
+      abasFalsas = abasFalsas!.filter((a) => a.id !== "t2");
+      for (const a of abasFalsas) a.ativa = a.id === "t1";
+      urlAgora = LOJA;
+      chamadas = [];
+      await n.executarAprovado({ ...MARLON, agenteId: A, turnoId: "turno-a", acaoId, acao }).catch(() => undefined);
+      expect(ops(), ferramenta).not.toContain(op);
+      expect(JSON.parse(n.resultadoDaAcao(MARLON, acaoId)!), ferramenta).toMatchObject({ erro: "aba_mudou" });
+    }
+  });
+
   it("revisão: o stream vê o popup durante o clique: o portão ainda espera ele carregar e o resultado vem do login", async () => {
     const n = criar();
     await lojaComPopup(n);
