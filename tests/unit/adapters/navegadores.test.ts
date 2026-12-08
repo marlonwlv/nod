@@ -59,6 +59,8 @@ let chooserAberto: boolean;
 let alvosNaPagina: unknown;
 /** O texto que o motor devolve para um alvo (`get text`). */
 let textoDoAlvo: string;
+/** XUM-64: o que o motor devolve de assentamento nas ações (undefined = app de antes, sem medida). */
+let assentamentoFalso: unknown;
 
 const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
   get(_t, op: string) {
@@ -66,7 +68,7 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
     return async (...args: unknown[]) => {
       chamadas.push({ op, args: args.slice(1) });
       switch (op) {
-        case "abrir": urlAgora = String(args[1]); return { url: urlAgora, titulo: tituloAoAbrir };
+        case "abrir": urlAgora = String(args[1]); return { url: urlAgora, titulo: tituloAoAbrir, ...(assentamentoFalso ? { assentamento: assentamentoFalso } : {}) };
         case "ler": return leitura;
         case "snapshot": return { ...leitura, snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: [], jpeg: "/9j/AAAA" };
         case "url": return urlAgora;
@@ -86,7 +88,8 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
         case "print": return { jpeg: "/9j/AAAA" };
         case "texto": return textoDoAlvo;
         case "focado": return { papel: "button", nome: "Enviar mensagem" };
-        case "clicar": if (falhaNoClique) throw falhaNoClique; return undefined;
+        case "clicar": if (falhaNoClique) throw falhaNoClique; return assentamentoFalso;
+        case "tecla": case "preencher": case "esperar": return assentamentoFalso;
         case "obter": return args[1] === "caixa" && caixaNaPagina ? caixaNaPagina : "valor";
         case "descreverElemento": return elemento;
         case "baixar": return { nome: String(args[2]), bytes: 10 };
@@ -169,6 +172,7 @@ beforeEach(() => {
   chooserAberto = false;
   alvosNaPagina = undefined;
   textoDoAlvo = "Pagar agora";
+  assentamentoFalso = undefined;
   leitura = { url: urlAgora, arvore: '- button "Pagar R$ 120,00" [ref=e1]\n- textbox "Senha" [ref=e2]: hunter22\n- button "Enviar" [ref=e3]\n- link "Alterar senha" [ref=e4]\n- button "Ver mais" [ref=e5]', refs: { e1: { papel: "button", nome: "Pagar R$ 120,00" }, e2: { papel: "textbox", nome: "Senha" }, e3: { papel: "button", nome: "Enviar" }, e4: { papel: "link", nome: "Alterar senha" }, e5: { papel: "button", nome: "Ver mais" } } };
   trilha = [];
   concluidos = new Set();
@@ -397,6 +401,52 @@ describe("ler → agir por referência", () => {
     expect(corpo(await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://www.imdb.com/search/title/" }))).toMatchObject({ ok: true, titulo: "Filmes de 2024" });
     leitura = { url: urlAgora, arvore: "(no interactive elements)", refs: {} };
     expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ referencias: 0, instrucao: expect.stringContaining("leia de novo") });
+  });
+
+  describe("XUM-64: a página assentada na resposta", () => {
+    it("o clique que assentou diz pagina: estavel; o que estourou o teto diz carregando e o que segura, antes da instrução de sempre", async () => {
+      const n = criar();
+      await n.chamar(MARLON, plano(A), "navegador_ler", {});
+      assentamentoFalso = { estavel: true, ms: 420 };
+      // O clique sem seletor de arquivo já trazia a instrução do upload; a página assentada não muda a frase.
+      const c = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }));
+      expect(c).toMatchObject({ ok: true, url: urlAgora, pagina: "estavel", seletor_arquivo: { estado: "nao_interceptado" } });
+      expect(String(c.instrucao)).toMatch(/^Se este era um botão de upload/u);
+      assentamentoFalso = { estavel: false, ms: 5000, motivo: "rede", pendentes: 2 };
+      urlAgora = "https://loja.exemplo.com/outra";
+      const r = corpo(await n.chamar(MARLON, plano(A), "navegador_tecla", { tecla: "Tab" }));
+      expect(r).toMatchObject({ ok: true, pagina: "carregando" });
+      expect(String(r.instrucao)).toMatch(/^A página não assentou em 5 s: 2 requisição\(ões\).*navegador_esperar sem argumentos.* A página mudou: leia de novo/su);
+    });
+
+    it("diálogo aberto e sem medida têm nome próprio; o app de antes (sem assentamento) responde como antes", async () => {
+      const n = criar();
+      await n.chamar(MARLON, plano(A), "navegador_ler", {});
+      assentamentoFalso = { estavel: false, ms: 10, motivo: "dialogo" };
+      expect(corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }))).toMatchObject({ pagina: "dialogo_aberto", instrucao: expect.stringContaining("navegador_dialogo") });
+      assentamentoFalso = undefined;
+      const antigo = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }));
+      expect(antigo).not.toHaveProperty("pagina");
+      expect(String(antigo.instrucao)).toMatch(/^Se este era um botão de upload/u);
+      assentamentoFalso = { estavel: false, ms: 300, motivo: "sem_sinal" };
+      expect(corpo(await n.chamar(MARLON, plano(A), "navegador_esperar", {}))).toMatchObject({ pagina: "sem_medida", instrucao: expect.stringContaining("não deu para medir") });
+    });
+
+    it("esperar sem argumentos devolve se a página assentou", async () => {
+      const n = criar();
+      assentamentoFalso = { estavel: true, ms: 800 };
+      expect(corpo(await n.chamar(MARLON, plano(A), "navegador_esperar", {}))).toMatchObject({ ok: true, pagina: "estavel" });
+      expect(chamadas.find((c) => c.op === "esperar")?.args).toEqual([{}]);
+    });
+
+    it("abrir com assentamento não dorme atrás do título (as voltas fixas ficam só para o app antigo)", async () => {
+      tituloAoAbrir = "";
+      tituloDepois = "Filmes de 2024";
+      assentamentoFalso = { estavel: true, ms: 900 };
+      const r = corpo(await criar({ msCarregar: 60_000 }).chamar(MARLON, plano(A), "navegador_abrir", { url: "https://www.imdb.com/search/title/" }));
+      expect(r).toMatchObject({ ok: true, titulo: "", pagina: "estavel", instrucao: "Leia a página (navegador_ler) antes de agir." });
+      expect(chamadas.some((c) => c.op === "avaliar" && String(c.args[0]).includes("document.title"))).toBe(false);
+    });
   });
 
   it("abrir só aceita http(s) da internet", async () => {

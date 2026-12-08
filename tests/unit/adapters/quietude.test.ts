@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aguardarQuietude, baseDaPagina, jsQuietude, type PortaQuietude } from "../../../src/adapters/navegador/quietude.ts";
 import { HISTORICO_MAX, INTERVALO_MS, QUIETUDE_MS } from "../../../src/domain/navegador-quietude.ts";
+import { lerValor } from "../../../src/adapters/navegador/operacoes-remotas.ts";
 
 /**
  * XUM-64: o laço da quietude com relógio e comandos falsos. Cada leitura devolve o estado do "quadro" atual; o relógio
@@ -131,5 +132,16 @@ describe("jsQuietude", () => {
     expect(js).toContain("type: 'resource', buffered: true");
     expect(jsQuietude("iniciar")).toContain("if (true) q.ultima = performance.now()");
     expect(jsQuietude("desligar")).toContain("if (true) { if (q)");
+  });
+});
+
+describe("o assentamento que volta da máquina", () => {
+  it("as ações trazem o assentamento conferido; o app de antes (nada) segue sem; o abrir leva o dele junto", () => {
+    expect(lerValor("clicar", { estavel: true, ms: 812.4 })).toEqual({ estavel: true, ms: 812 });
+    expect(lerValor("esperar", { estavel: false, ms: 10_000, motivo: "rede", pendentes: 1 })).toEqual({ estavel: false, ms: 10_000, motivo: "rede", pendentes: 1 });
+    expect(lerValor("clicar", undefined)).toBeUndefined();
+    expect(lerValor("tecla", { estavel: "talvez" })).toBeUndefined();
+    expect(lerValor("abrir", { url: "https://a.com/", titulo: "A", assentamento: { estavel: true, ms: 5 } })).toEqual({ url: "https://a.com/", titulo: "A", assentamento: { estavel: true, ms: 5 } });
+    expect(lerValor("abrir", { url: "https://a.com/", titulo: "A" })).toEqual({ url: "https://a.com/", titulo: "A" });
   });
 });
