@@ -15,11 +15,17 @@ export const TAREFAS_POR_LIGACAO = 3;
 export async function iniciarTarefa(deps: Deps, input: ContextoFerramenta & ArgsIniciarTarefa): Promise<SaidaCasoDeUso<ResultadoIniciarTarefa>> {
   const turno = await deps.repos.turnos.buscar(input.turnoId);
   if (!turno || turno.origem !== "ligacao" || !turno.ligacaoId) return { data: { ok: false, erro: "fora_da_ligacao", instrucao: "iniciar_tarefa só existe durante uma ligação." } };
+  // QA-357: trava a ligação antes de contar — chamadas paralelas no mesmo turno de voz furavam o teto de 3.
+  await deps.repos.ligacoes.travar(turno.ligacaoId);
+  const pedido = input.pedido.trim();
+  const entradaTexto = `[nod] Pedido feito por você mesmo durante uma ligação de voz com a pessoa (ela não está lendo o chat agora; o resultado será avisado a ela na ligação):\n${pedido}`;
   const anteriores = (await deps.repos.turnos.listarDaConversa(turno.conversaId, 200)).filter((t) => t.ligacaoId === turno.ligacaoId && t.origem !== "ligacao");
+  // QA-357: o mesmo pedido de novo na mesma ligação (timeout, chamada repetida) devolve a tarefa que já existe.
+  const mesma = anteriores.find((t) => t.entradaTexto === entradaTexto);
+  if (mesma) return { data: { ok: true, tarefa_id: mesma.id, instrucao: "Essa tarefa já estava em andamento. Siga a conversa; o resultado chega como aviso [nod]." } };
   if (anteriores.length >= TAREFAS_POR_LIGACAO) return { data: { ok: false, erro: "limite_de_tarefas", instrucao: "Já há 3 tarefas nesta ligação. Diga à pessoa que você continua depois, pelo chat." } };
   const agente = await deps.repos.agentes.buscar(turno.agenteId);
   const agora = deps.agora();
-  const pedido = input.pedido.trim();
   const autoria = autoriaAgente({ agenteId: turno.agenteId, contaDeExecucao: deps.escopo.pessoaId, executor: "local" });
   const linha = await deps.repos.mensagens.criar({ conversaId: turno.conversaId, turnoId: turno.id, autoria, kind: "texto", texto: `Pedido na ligação: ${pedido}`, confianca: turno.entradaConfianca });
   const tarefa = await deps.repos.turnos.enfileirar({
@@ -28,7 +34,7 @@ export async function iniciarTarefa(deps: Deps, input: ContextoFerramenta & Args
     origem: "conversa",
     prazoEm: agora + PRAZO_DECISAO_PADRAO_MS,
     profundidade: 0,
-    entradaTexto: `[nod] Pedido feito por você mesmo durante uma ligação de voz com a pessoa (ela não está lendo o chat agora; o resultado será avisado a ela na ligação):\n${pedido}`,
+    entradaTexto,
     entradaConfianca: turno.entradaConfianca,
     modelo: agente?.modelo ?? turno.modelo,
     harness: agente?.harness ?? turno.harness,

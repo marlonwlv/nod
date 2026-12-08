@@ -4105,6 +4105,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
         async vivas() { return minhas().filter((l) => l.estado === "chamando" || l.estado === "em_curso").map((l) => sem(l)!); },
         async vincularMensagem(id: string, mensagemId: string) { const l = minhas().find((x) => x.id === id); if (l) l.mensagemId = mensagemId; },
         async atender(id: string, em: number) { const l = minhas().find((x) => x.id === id && (x.estado === "chamando" || x.estado === "em_curso")); if (!l) return null; l.estado = "em_curso"; l.atendidaEm ??= em; return sem(l); },
+        async travar() {},
         async religou(id: string) { const l = minhas().find((x) => x.id === id); if (l) l.religacoes += 1; },
         async encerrar(id: string, p: { motivo: import("../../src/contracts/voz.ts").MotivoFimLigacao; agora: number }) {
           const l = minhas().find((x) => x.id === id && (x.estado === "chamando" || x.estado === "em_curso"));

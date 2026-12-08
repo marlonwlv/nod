@@ -154,6 +154,11 @@ export function ligacoesRepo(conn: Conn, escopo: Escopo) {
       return l ? paraLigacao(l) : null;
     },
 
+    /** QA-357: trava a linha da ligação até o fim da transação (serializa as tarefas pedidas nela). */
+    async travar(id: string): Promise<void> {
+      await conn`select id from ligacoes where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and id = ${id} for update`;
+    },
+
     async religou(id: string): Promise<void> {
       await conn`update ligacoes set religacoes = religacoes + 1 where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and id = ${id}`;
     },
