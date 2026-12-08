@@ -13,20 +13,21 @@
     },
     "pedido": {
      "estado": "pendente",
-     "decisao_id": "c5b70546-c5cf-461c-9df8-ed60df8221f4",
+     "decisao_id": "bfa00b13-eaee-4225-a488-cfd3503a6444",
      "instrucao": "encerre o turno; a resposta retoma depois"
     }
    }
   ],
   "parou_em": 1,
-  "estado": "aguardando_pessoa"
+  "estado": "aguardando_pessoa",
+  "instrucao": "O navegador espera a pessoa resolver o pedido que você fez a ela (login, ajuda ou aprovação). Nada foi executado. Encerre o turno e aguarde; quando ela resolver, você continua."
  },
  "temCartao": true,
  "controleLogo": "pessoa",
  "estado": {
-  "agente": "4f1fce8f-6925-4484-8636-1b391b63c4f8",
+  "agente": "7914dd05-80be-4fc5-a22d-0261d5e605b6",
   "vista": {
-   "agenteId": "4f1fce8f-6925-4484-8636-1b391b63c4f8",
+   "agenteId": "7914dd05-80be-4fc5-a22d-0261d5e605b6",
    "estado": "ao_vivo",
    "controle": "pessoa",
    "lugar": {
@@ -35,7 +36,7 @@
    "abas": [
     {
      "id": "t1",
-     "targetId": "AF0DEF14379DF486FE7B5EDF7EAD5A41",
+     "targetId": "97A1D5D029C05D87888784D75B92C38C",
      "titulo": "Demonstração de ReCAPTCHA",
      "url": "https://www.google.com/recaptcha/api2/demo",
      "ativa": true,
@@ -47,7 +48,7 @@
    "passo": null,
    "pedido": {
     "tipo": "ajuda",
-    "decisaoId": "c5b70546-c5cf-461c-9df8-ed60df8221f4",
+    "decisaoId": "bfa00b13-eaee-4225-a488-cfd3503a6444",
     "motivo": "www.google.com pede para provar que é gente (CAPTCHA). Resolva na tela e devolva para mim.",
     "desafio": {
      "tipo": "captcha"
@@ -58,7 +59,7 @@
    "descarte": null,
    "segredoNaPagina": false,
    "ofertaGuardar": null,
-   "atividadeEm": 1796692843181,
+   "atividadeEm": 1796693768863,
    "erro": null,
    "viewport": {
     "w": 651,

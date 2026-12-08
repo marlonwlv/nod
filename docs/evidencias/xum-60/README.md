@@ -1,6 +1,6 @@
 # XUM-60 · Controle humano e desafios tipados
 
-## No app real (`evidencia.mp4`, 69 s)
+## No app real (`evidencia.mp4`, 75 s; DEPOIS gravado no SHA 96446086)
 
 O nod inteiro (`boot.ts`, o mesmo do `npm start`), `NOD_LOGIN=stub`, Postgres próprio, web do build de cada lado e
 Chrome + agent-browser reais no servidor. O turno do Xumbrega roda pelo portão real um lote `abrir` a demo pública do
