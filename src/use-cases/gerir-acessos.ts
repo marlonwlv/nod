@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { AcaoNoLote, MotivoCardDoLote, PayloadPropostaLoteBots } from "../contracts/conversa.ts";
 import type { Conector } from "../contracts/conector.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
@@ -98,6 +98,10 @@ export const gerirAcessos: CasoNod<Deps, "gerir_acessos"> = async (deps, input) 
   if (!(ACOES_GERIR_ACESSOS as readonly string[]).includes(args.acao)) return falha("entrada_invalida", [{ motivo: "acao é lote, padrao ou desfazer" }]);
 
   const resumo = args.resumo.trim();
+  // QA-366: a repetição no mesmo turno espera a primeira commitar (trava do turno + chave) e recebe a resposta dela.
+  const chave = chaveDosAcessosNoTurno(args);
+  const anterior = await deps.repos.nativasIdempotencia.travarChamada<ResultadoGerirAcessos>(input.turnoId, chave);
+  if (anterior && anterior.ok) return { data: { ...anterior, instrucao: `${anterior.instrucao} ${JA_FEITO_NO_TURNO}` } };
   let acao: AcaoNoLote;
   let devolveEscrita = false;
   if (args.acao === "desfazer") {
@@ -161,7 +165,9 @@ export const gerirAcessos: CasoNod<Deps, "gerir_acessos"> = async (deps, input) 
     events.push(evento(deps.escopo, { kind: "proposta_criada", autoria, agora, conversaId: input.conversaId, turnoId: input.turnoId, dados: { proposta_id: proposta.id, kind: "lote_bots", acoes: 1 } }));
     if (decisao) events.push(evento(deps.escopo, { kind: "decisao_criada", autoria, agora, conversaId: input.conversaId, turnoId: input.turnoId, dados: { decisao_id: decisao.id, tipo: "lote_bots" } }));
     log("info", "gerir_acessos", { acao: acao.tipo, esperando: true, motivo });
-    return { data: { ok: true, feito: null, lote_id: null, esperando: true, decisao_id: proposta.id, instrucao: "A mudança espera a pessoa no card desta conversa. Diga isso em uma frase e encerre o turno; o card aplica quando ela aprovar." }, events };
+    const esperando = { ok: true as const, feito: null, lote_id: null, esperando: true, decisao_id: proposta.id, instrucao: "A mudança espera a pessoa no card desta conversa. Diga isso em uma frase e encerre o turno; o card aplica quando ela aprovar." };
+    await deps.repos.nativasIdempotencia.registrarChamada(input.turnoId, chave, esperando);
+    return { data: esperando, events };
   }
 
   let linha = "";
@@ -198,5 +204,22 @@ export const gerirAcessos: CasoNod<Deps, "gerir_acessos"> = async (deps, input) 
   if (m) events.push(evento(deps.escopo, { kind: "mensagem_criada", autoria, agora, conversaId: input.conversaId, turnoId: input.turnoId, dados: { mensagem_id: m.id, kind: "sistema" } }));
   log("info", "gerir_acessos", { acao: acao.tipo, esperando: false });
   const desfazer = loteId ? ` Para desfazer em até 24 h, chame gerir_acessos com acao desfazer e lote_id ${loteId}.` : "";
-  return { data: { ok: true, feito: linha, lote_id: loteId, esperando: false, decisao_id: null, instrucao: `Pronto: ${linha}. Conte em uma frase curta.${desfazer}` }, events };
+  const pronto = { ok: true as const, feito: linha, lote_id: loteId, esperando: false, decisao_id: null, instrucao: `Pronto: ${linha}. Conte em uma frase curta.${desfazer}` };
+  await deps.repos.nativasIdempotencia.registrarChamada(input.turnoId, chave, pronto);
+  return { data: pronto, events };
 };
+
+/**
+ * QA-366 (r438): a chave da chamada no turno — ação, app, nível, bots, aplicar e lote_id, como vieram (o resumo é prosa
+ * e pode variar no retry). A mesma chamada repetida no mesmo turno (o modelo chama de novo depois de um timeout, ou manda
+ * chamadas iguais em paralelo) é a mesma chamada: sem a chave, o lote repetido respondia "Nada mudou: já estavam com Ler"
+ * sem lote_id (o bot contava que nada mudou e perdia o Desfazer) e o desfazer repetido respondia "lote já desfeito" (o bot
+ * contava que falhou). Em outro turno, o pedido roda como sempre.
+ */
+export function chaveDosAcessosNoTurno(args: ArgsGerirAcessos): string {
+  const { acao, app, nivel, bots, aplicar, lote_id } = args;
+  const h = createHash("sha256").update(`gerir_acessos:${JSON.stringify({ acao, app, nivel, bots, aplicar, lote_id })}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+const JA_FEITO_NO_TURNO = "Essa mesma chamada já foi feita neste turno e nada foi feito de novo; o resultado é o dela. Não chame gerir_acessos outra vez com esses argumentos.";
