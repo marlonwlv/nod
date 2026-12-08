@@ -1107,4 +1107,41 @@ describe("XUM-63: a entrada leva o quadro que está na tela", () => {
     expect(dica.hidden).toBe(true);
     v.destruir();
   });
+
+  it("QA: a segunda recusa renova o prazo da dica (não some 1,5 s depois dela) e destruir não deixa o timer vivo", () => {
+    vi.useFakeTimers();
+    const v = montar();
+    chega(v, 1);
+    const dica = v.el.querySelector<HTMLElement>(".nv-dica-tela")!;
+    sockets[0]!.chega({ t: "entrada_recusada", v: 1, motivo: "tela_mudou" });
+    vi.advanceTimersByTime(1_000);
+    sockets[0]!.chega({ t: "entrada_recusada", v: 1, motivo: "tela_mudou" });
+    vi.advanceTimersByTime(2_000);
+    expect(dica.hidden).toBe(false);
+    vi.advanceTimersByTime(500);
+    expect(dica.hidden).toBe(true);
+    sockets[0]!.chega({ t: "entrada_recusada", v: 1, motivo: "tela_mudou" });
+    const antes = vi.getTimerCount();
+    v.destruir();
+    // O timer da dica sai junto com os outros (antes dele, a contagem incluía o da dica).
+    expect(antes).toBeGreaterThan(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("QA: a web que reconecta num servidor antigo (quadro em JSON) não manda mais o quadro do stream de antes", () => {
+    vi.useFakeTimers();
+    const v = montar();
+    const palco = palcoEm(v.el);
+    chega(v, 1);
+    sockets[0]!.onclose?.({ code: 1006 });
+    vi.advanceTimersByTime(ESPERAS_DO_CANAL_MS[0]);
+    expect(sockets).toHaveLength(2);
+    sockets[1]!.onopen?.({});
+    sockets[1]!.chega({ t: "quadro", seq: 7, jpeg: "REVG", w: 1280, h: 800 });
+    palco.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "a", code: "KeyA" }));
+    const tecla = sockets[1]!.enviados.filter((m) => (m as { t: string }).t === "tecla").at(-1);
+    expect(tecla).toMatchObject({ evento: "keyDown", tecla: "a" });
+    expect(tecla).not.toHaveProperty("quadro");
+    v.destruir();
+  });
 });

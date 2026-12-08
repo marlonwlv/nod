@@ -940,7 +940,7 @@ describe("XUM-63: entrada vinculada ao quadro exibido", () => {
   });
 
   it("reprodução: a aba mudou depois do quadro que a pessoa viu; o clique não vai ao site e a web é avisada", async () => {
-    const { ab, web, streamId, quadroNaWeb, mudar } = await preparar();
+    const { ab, web, streamId, quadroNaWeb, mudar, antes } = await preparar();
     await quadroNaWeb(1);
     mudar({ abas: [ABA_B] });
     web.json(clique({ streamId, seq: 1 }));
@@ -948,7 +948,88 @@ describe("XUM-63: entrada vinculada ao quadro exibido", () => {
     expect(controle(web, "entrada_recusada")[0]).toMatchObject({ v: 1, motivo: "outra_tela" });
     await new Promise((r) => setTimeout(r, 50));
     expect(mouses(ab)).toHaveLength(0);
+    // QA (XUM-63): nem a gravação o vê (senão o roteiro ganhava um "Clicou em …" que nunca aconteceu no site).
+    expect(antes).toHaveLength(0);
     web.ws.close();
+  });
+
+  it("QA: outro lugar ou o Chrome desligado depois do quadro visto também recusam (a chave da vista inteira, não só a aba)", async () => {
+    const { web, streamId, quadroNaWeb, mudar, passar } = await preparar();
+    await quadroNaWeb(1);
+    mudar({ lugar: { tipo: "maquina", maquinaId: "00000000-0000-4000-8000-0000000000aa", nome: "vm-sp" } });
+    web.json(clique({ streamId, seq: 1 }));
+    await ate(() => controle(web, "entrada_recusada").length === 1);
+    expect(controle(web, "entrada_recusada")[0]).toMatchObject({ motivo: "outra_tela" });
+    mudar({ lugar: { tipo: "nod" }, estado: "pausa" });
+    passar(1_000);
+    web.json(clique({ streamId, seq: 1 }));
+    await ate(() => controle(web, "entrada_recusada").length === 2);
+    expect(controle(web, "entrada_recusada")[1]).toMatchObject({ motivo: "outra_tela" });
+    web.ws.close();
+  });
+
+  it("QA: o quadro que chegou ao servidor mas ainda não foi mandado (ACK pendente) conta como nunca exibido", async () => {
+    const { ab, web, streamId, quadroNaWeb } = await preparar();
+    await quadroNaWeb(1);
+    ab.mandar(frame(2, jpegCom("q2")));
+    await ate(() => web.bin.some((q) => q.seq === 2));
+    // Sem o ACK do 2, o 3 fica guardado no servidor: a web não pode ter visto o 3.
+    ab.mandar(frame(3, jpegCom("q3")));
+    await new Promise((r) => setTimeout(r, 50));
+    web.json(clique({ streamId, seq: 3 }));
+    await ate(() => controle(web, "entrada_recusada").length === 1);
+    expect(controle(web, "entrada_recusada")[0]).toMatchObject({ motivo: "nao_exibido" });
+    expect(mouses(ab)).toHaveLength(0);
+    web.ws.close();
+  });
+
+  it("QA: mover ou soltar sem nada apertado numa tela velha cai calado, sem aviso (só o aperto avisa)", async () => {
+    const { ab, web, streamId, quadroNaWeb, mudar, passar } = await preparar();
+    await quadroNaWeb(1);
+    mudar({ abas: [ABA_B] });
+    web.json({ t: "mouse", evento: "mouseMoved", x: 30, y: 40, quadro: { streamId, seq: 1 } });
+    await new Promise((r) => setTimeout(r, 50));
+    passar(5_000);
+    web.json(clique({ streamId, seq: 1 }, "mouseReleased"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(controle(web, "entrada_recusada")).toHaveLength(0);
+    expect(mouses(ab)).toHaveLength(0);
+    passar(5_000);
+    web.json(clique({ streamId, seq: 1 }));
+    await ate(() => controle(web, "entrada_recusada").length === 1);
+    expect(mouses(ab)).toHaveLength(0);
+    web.ws.close();
+  });
+
+  it("QA: soltar o botão direito apertado também passa numa tela velha (o lembrado é o botão de verdade)", async () => {
+    const { ab, web, streamId, quadroNaWeb, mudar } = await preparar();
+    await quadroNaWeb(1);
+    web.json({ ...clique({ streamId, seq: 1 }), botao: "right" });
+    await ate(() => mouses(ab).length === 1);
+    mudar({ abas: [ABA_B] });
+    web.json({ ...clique({ streamId, seq: 1 }, "mouseReleased"), botao: "right" });
+    await ate(() => mouses(ab).length === 2);
+    expect(mouses(ab)[1]).toMatchObject({ eventType: "mouseReleased", button: "right" });
+    // O esquerdo nunca foi apertado: o soltar dele na tela velha não passa.
+    web.json(clique({ streamId, seq: 1 }, "mouseReleased"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mouses(ab)).toHaveLength(2);
+    web.ws.close();
+  });
+
+  it("QA: a web que caiu e retomou o mesmo stream numa página parada clica no quadro que ficou na tela", async () => {
+    const { ab, web, streamId, quadroNaWeb, host } = await preparar();
+    await quadroNaWeb(1);
+    web.ws.close();
+    await ate(() => ab.abertas() === 0);
+    const web2 = await abrirWebV1(host, { streamId, seq: 1, entradaComQuadro: true });
+    await ate(() => ab.abertas() === 1 && controle(web2, "stream").length === 1);
+    expect(controle(web2, "stream")[0]).toMatchObject({ streamId, resumed: true });
+    web2.json(clique({ streamId, seq: 1 }));
+    web2.json(clique({ streamId, seq: 1 }, "mouseReleased"));
+    await ate(() => mouses(ab).length === 2);
+    expect(controle(web2, "entrada_recusada")).toHaveLength(0);
+    web2.ws.close();
   });
 
   it("um quadro mais novo chegou há mais de 1,5 s e a pessoa clicou no de antes: recusado; dentro da tolerância, passa", async () => {
