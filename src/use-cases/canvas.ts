@@ -12,6 +12,7 @@ import {
   trocarPorHashes,
   validarComentario,
   type EstruturaCanvas,
+  type EstruturaEntrada,
   type NivelCanvas,
   type TipoComentario,
 } from "../domain/canvas.ts";
@@ -19,6 +20,7 @@ import { aprovadaEm, estadoDoCanvas, proximaRodada, type EstadoDoCanvas } from "
 import { lerCodigo } from "../domain/codigo-tarefa.ts";
 import { colunasDe } from "../domain/colunas.ts";
 import { acharTextoMalFormado } from "../domain/texto-bem-formado.ts";
+import { jsonEstavel } from "../domain/json-estavel.ts";
 import type { Autoria, RuntimeEvent } from "../contracts/evento.ts";
 import type { Canvas, ComentarioCanvas, VersaoCanvas } from "../repositories/canvas.repo.ts";
 import { ehUuid } from "./apoio-l7.ts";
@@ -203,7 +205,11 @@ export type PedidoPublicar = {
   resumo?: string;
 };
 
-export type Publicado = { ok: true; canvas: Canvas; estrutura: EstruturaCanvas<string>; confianca: Confianca; novo: boolean; arquivados: number; desarquivados: number; importados: number; avisos: string[] };
+export type Publicado = {
+  ok: true; canvas: Canvas; estrutura: EstruturaCanvas<string>; confianca: Confianca; novo: boolean; arquivados: number; desarquivados: number; importados: number; avisos: string[];
+  /** QA-352 (r424): o conteúdo é igual ao da versão no ar; nada foi gravado (nem canvas, nem versão, nem card). */
+  semMudanca?: true;
+};
 
 export async function publicar(deps: Deps, p: PedidoPublicar): Promise<Publicado | Falha> {
   const n = normalizarEstrutura(p.bruto);
@@ -214,11 +220,15 @@ export async function publicar(deps: Deps, p: PedidoPublicar): Promise<Publicado
   const mal = acharTextoMalFormado({ e, comentarios: p.comentarios ?? [], resumo });
   if (mal) return falha("entrada_invalida", `texto inválido (byte nulo ou caractere partido) em ${mal}`);
 
+  // QA-352 (r424): a mesma publicação repetida (em paralelo ou depois de um timeout) se enfileira por bot; a segunda acha a
+  // primeira e não cria outro canvas nem outra versão igual.
+  await deps.repos.canvas.travarDoBot(p.agenteId);
   let alvo: Canvas | null = null;
   if (p.canvas) {
     alvo = await canvasDoBot(deps, p.agenteId, p.canvas);
     if (!alvo) return falha("nao_encontrado", `o canvas ${p.canvas} não existe nos seus canvas`);
   } else if (e.issue) alvo = await deps.repos.canvas.porIssue(p.agenteId, e.issue);
+  else alvo = await igualSemIssue(deps, p.agenteId, e);
   // FOR UPDATE antes de ler a anterior: duas publicações juntas se enfileiram, e a segunda parte da versão da primeira.
   if (alvo) alvo = await deps.repos.canvas.buscar(alvo.id, "update");
   if (p.canvas && !alvo) return falha("nao_encontrado", "o canvas sumiu no meio");
@@ -239,6 +249,12 @@ export async function publicar(deps: Deps, p: PedidoPublicar): Promise<Publicado
   total += await deps.repos.canvas.tamanhoDosBlobs(reusados);
   if (total > LIMITES_CANVAS.versao) return falha("grande_demais", `a versão passa de ${Math.round(LIMITES_CANVAS.versao / 1_000_000)} MB`);
   for (const [hash, c] of novos) if (Buffer.byteLength(c, "utf8") > LIMITES_CANVAS.blob) return falha("grande_demais", `um arquivo ou tela passa de ${LIMITES_CANVAS.blob / 1_000_000} MB (${hash.slice(0, 8)})`);
+
+  // QA-352 (r424): igual à versão no ar (título, telas, notas, css/js) → nada a gravar. Com comentários a importar segue,
+  // para a reimportação trazer os novos (a dedupe deles fica mais abaixo).
+  if (alvo && anterior && (await igualAoNoAr(deps, p, alvo, anterior, estrutura, e.titulo, reusados.length > 0))) {
+    return { ok: true, canvas: alvo, estrutura, confianca: anterior.confianca, novo: false, arquivados: 0, desarquivados: 0, importados: 0, avisos: [], semMudanca: true };
+  }
 
   // Revisão 11 do #649 (M1): num turno com conteúdo de fora, a versão nova não pode sumir com a tela onde a pessoa
   // deixou um comentário aberto (seria o mesmo buraco que o resolver já fecha). Confere antes de gravar qualquer coisa.
@@ -296,6 +312,36 @@ export async function publicar(deps: Deps, p: PedidoPublicar): Promise<Publicado
     else avisos.push(`comentário em ${ci.endereco} ficou de fora: ${r.detalhe}`);
   }
   return { ok: true, canvas, estrutura, confianca, novo, arquivados: m.arquivar.length, desarquivados: m.desarquivar.length, importados, avisos };
+}
+
+/**
+ * QA-352 (r424): publicar de novo o que já está no ar não grava nada. Só quando nada mais mudaria: a confiança da versão
+ * (o turno sujo regrava a limpa como não confiável), a origem, os comentários a importar e os que arquivariam ou voltariam.
+ */
+async function igualAoNoAr(deps: Deps, p: PedidoPublicar, alvo: Canvas, anterior: VersaoCanvas, estrutura: EstruturaCanvas<string>, titulo: string, reusa: boolean): Promise<boolean> {
+  if (p.comentarios?.length || alvo.titulo !== titulo || (p.origemUrl !== null && p.origemUrl !== alvo.origemUrl)) return false;
+  if (jsonEstavel(anterior.estrutura) !== jsonEstavel(estrutura)) return false;
+  const confianca: Confianca = anterior.confianca === "nao_confiavel" && reusa ? "nao_confiavel" : p.confianca;
+  if (confianca !== anterior.confianca) return false;
+  const atuais = await deps.repos.canvas.comentarios(alvo.id);
+  const porId = new Map(atuais.map((c) => [c.id, c]));
+  const m = mesclarComentarios(estrutura, atuais.map((c) => enderecoDe(c, porId)));
+  return m.arquivar.length === 0 && m.desarquivar.length === 0;
+}
+
+/**
+ * QA-352 (r424): sem canvas nem issue, publicar criava um canvas novo a cada chamada. O canvas sem issue do bot com o mesmo
+ * título e a versão no ar igual a este conteúdo é o mesmo canvas (a repetição); só os sem issue entram, os da issue já se acham.
+ */
+async function igualSemIssue(deps: Deps, agenteId: string, e: EstruturaEntrada): Promise<Canvas | null> {
+  for (const c of await deps.repos.canvas.doAgente(agenteId)) {
+    if (c.issue !== null || c.titulo !== e.titulo) continue;
+    const v = await deps.repos.canvas.versao(c.id, c.versaoAtual);
+    if (!v) continue;
+    const h = trocarPorHashes(e, hashDoConteudo, v.estrutura);
+    if (h.ok && jsonEstavel(v.estrutura) === jsonEstavel({ ...h.estrutura, issue: null })) return c;
+  }
+  return null;
 }
 
 /** A importação já buscada (fora da transação, src/adapters/canvas/importador.ts) vira uma publicação. */

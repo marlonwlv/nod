@@ -4349,6 +4349,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       acessos: async () => [],
       nivelDe: async () => null,
       definirNivel: soNoPostgres,
+      travarDoBot: async () => {},
       doAgente: async () => [],
       buscar: async () => null,
       porIssue: async () => null,

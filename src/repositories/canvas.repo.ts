@@ -102,6 +102,13 @@ export function canvasRepo(conn: Conn, escopo: Escopo) {
     },
 
     // ---------- Canvas e versões ----------
+    /**
+     * QA-352 (r424): serializa publicar e comentar do mesmo bot até o fim da transação. Duas chamadas iguais em paralelo
+     * (o modelo repetindo, retry depois de timeout) liam "nada igual ainda" antes de qualquer commit e gravavam duas vezes.
+     */
+    async travarDoBot(agenteId: string): Promise<void> {
+      await conn`select pg_advisory_xact_lock(hashtextextended(${`canvas-do-bot:${escopo.tenantId}:${agenteId}`}, 0))`;
+    },
     async doAgente(agenteId: string): Promise<Canvas[]> {
       const ls = await conn<LinhaCanvas[]>`select ${conn.unsafe(COLUNAS_CANVAS)} from canvas where ${dona()} and agente_id = ${agenteId} order by atualizado_em desc, id`;
       return ls.map(paraCanvas);

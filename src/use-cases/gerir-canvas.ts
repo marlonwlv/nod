@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ArgsGerirCanvas, CanvasResumo, FalhaCanvas, ResultadoGerirCanvas, ResultadoImportarCanvas } from "../contracts/ferramentas-canvas.ts";
 import { OPS_DE_PUBLICAR } from "../contracts/ferramentas-canvas.ts";
 import type { ContextoFerramenta, SaidaCasoDeUso } from "../contracts/servicos.ts";
@@ -71,6 +72,8 @@ const autoriaDe = (deps: Deps, input: Entrada): Autoria =>
  */
 async function respostaPublicado(deps: Deps, input: Entrada, ctx: Contexto, p: Publicado, como: "publicou" | "importou"): Promise<Saida> {
   const r = resumoDe(p.canvas, p.estrutura, []);
+  // QA-352 (r424): a repetição (ou o mesmo conteúdo de novo) não cria canvas, versão nem card.
+  if (p.semMudanca) return { data: { ok: true, canvas: r, arquivados: 0, instrucao: `Nada mudou: o conteúdo é igual ao da v${p.canvas.versaoAtual} no ar (${r.jornadas} jornadas, ${r.telas} telas). Não publique de novo; se a pessoa pediu mudança, mande o conteúdo novo.` } };
   const autoria = autoriaDe(deps, input);
   const ids = { conversaId: input.conversaId, turnoId: input.turnoId };
   const events = [eventoCanvas(deps, autoria, p.canvas, "versao", ids)];
@@ -102,8 +105,32 @@ async function mostrarLista(deps: Deps, input: Entrada, ctx: Contexto, canvas: r
     ...ids, autoria, kind: "sistema", confianca: ctx.confianca,
     texto: `${itens.length === 1 ? "1 canvas" : `${itens.length} canvas`}: ${itens.map((c) => c.issue ?? c.titulo).join(", ")}.`,
     payload: { kind: "canvas_lista", agenteId: input.agenteId, itens },
+    // QA-352 (r424): uma lista por turno; listar {mostrar} repetido não empilha cards iguais na conversa.
+    idEnvio: chaveDaLista(input.turnoId),
   });
   return linha ? [evento(deps.escopo, { kind: "mensagem_criada", autoria, agora: deps.agora(), ...ids, dados: { mensagem_id: linha.id, kind: "sistema" } })] : [];
+}
+
+/** A chave da lista compacta do turno (uuid, como a do card da barra): o id_envio barra a segunda no banco. */
+function chaveDaLista(turnoId: string): string {
+  const h = createHash("sha256").update(`canvas-lista:${turnoId}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/**
+ * QA-352 (r424): o mesmo comentário do mesmo bot, no mesmo lugar e ainda aberto, é a repetição da chamada (paralela ou
+ * retry): devolve o que já está lá em vez de empilhar pinos iguais. A resposta repetida conta na mesma thread.
+ */
+async function comentarioRepetido(deps: Deps, canvasId: string, input: Entrada): Promise<ComentarioCanvas | null> {
+  const texto = input.texto?.trim();
+  const tela = input.endereco?.replace(/^#/, "").trim().toUpperCase() ?? null;
+  const coms = await deps.repos.canvas.comentarios(canvasId);
+  const pai = input.pai_id ? coms.find((c) => c.id === input.pai_id) : null;
+  const raiz = pai ? (pai.paiId ?? pai.id) : null;
+  return coms.find((c) =>
+    c.autorTipo === "bot" && c.autorId === input.agenteId && c.resolvidoEm === null && c.arquivadoEm === null && c.texto.trim() === texto &&
+    (raiz ? c.paiId === raiz : c.paiId === null && (c.telaId ?? c.jornada) === tela && (input.x === undefined || c.x === input.x) && (input.y === undefined || c.y === input.y)),
+  ) ?? null;
 }
 
 export const gerirCanvas = async (deps: Deps, input: Entrada): Promise<Saida> => {
@@ -121,8 +148,9 @@ export const gerirCanvas = async (deps: Deps, input: Entrada): Promise<Saida> =>
         canvas.push({ ...resumoDe(c, v?.estrutura ?? null, coms), ...estadoDe(v, coms, await aprovacaoDaIssue(deps, c.issue)) });
       }
       await contaminarSe(deps, input, ctx, sujo);
-      const events = input.mostrar === true && canvas.length ? await mostrarLista(deps, input, ctx, canvas) : [];
-      const instrucao = !canvas.length ? "Você ainda não tem canvas." : events.length ? "A lista dos que esperam a pessoa está na conversa; não a repita. Em uma linha, diga os que você ainda está fazendo (em_producao), se houver." : "Os seus canvas. ler {canvas} traz as telas e os comentários.";
+      const mostrar = input.mostrar === true && canvas.length > 0;
+      const events = mostrar ? await mostrarLista(deps, input, ctx, canvas) : [];
+      const instrucao = !canvas.length ? "Você ainda não tem canvas." : mostrar ? "A lista dos que esperam a pessoa está na conversa; não a repita. Em uma linha, diga os que você ainda está fazendo (em_producao), se houver." : "Os seus canvas. ler {canvas} traz as telas e os comentários.";
       return { data: { ok: true, canvas, instrucao }, events };
     }
     case "ler": {
@@ -150,8 +178,11 @@ export const gerirCanvas = async (deps: Deps, input: Entrada): Promise<Saida> =>
     }
     case "comentar": {
       if (!input.canvas || !input.texto) return recusaDe("entrada_invalida", "faltam o canvas e o texto");
+      await deps.repos.canvas.travarDoBot(input.agenteId);
       const alvo = await canvasDoBot(deps, input.agenteId, input.canvas);
       if (!alvo) return recusaDe("nao_encontrado", `o canvas ${input.canvas} não existe nos seus canvas`);
+      const repetido = await comentarioRepetido(deps, alvo.id, input);
+      if (repetido) return { data: { ok: true, canvas: resumoDe(alvo, null, []), comentario_id: repetido.id, instrucao: "Nada mudou: você já tinha deixado este comentário aqui, aberto. Não comente de novo." } };
       const r = await comentar(deps, {
         canvasId: alvo.id, autor: { tipo: "bot", id: input.agenteId, nome: ctx.nome }, confianca: ctx.confianca, texto: input.texto,
         ...(input.endereco ? { endereco: input.endereco } : {}), ...(input.tipo ? { tipo: input.tipo } : {}),
