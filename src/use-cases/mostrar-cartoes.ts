@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { CasoNod } from "../contracts/servicos.ts";
 import { normalizarCartoes, textoDosCartoes } from "../domain/cartoes-ricos.ts";
@@ -17,6 +18,11 @@ export const mostrarCartoes: CasoNod<Deps, "mostrar_cartoes"> = async (deps, inp
   }
   const v = normalizarCartoes({ resumo: input.resumo, cartoes: input.cartoes });
   if (!v.ok) return { data: { ok: false, erro: "cartao_invalido", instrucao: v.motivo } };
+  // QA-369 (r441): os mesmos cartões repetidos no mesmo turno (retry depois de timeout, ou chamadas iguais em paralelo)
+  // esperam a primeira commitar e devolvem a resposta dela, sem outra fala igual na conversa.
+  const chave = chaveDosCartoesNoTurno(v.valor.resumo, v.valor.cartoes);
+  const anterior = (await deps.repos.nativasIdempotencia.travar(turno.id, chave)) as unknown as { mensagem_id: string; cartoes: number } | null;
+  if (anterior) return { data: { ok: true, mensagem_id: anterior.mensagem_id, cartoes: anterior.cartoes } };
   const contaminado = turno.entradaConfianca !== "confiavel" || (await deps.repos.turnos.contaminado(turno.id));
   const autoria = autoriaAgente(input.agenteId, deps.escopo.pessoaId);
   const m = await deps.repos.mensagens.criar({
@@ -30,5 +36,16 @@ export const mostrarCartoes: CasoNod<Deps, "mostrar_cartoes"> = async (deps, inp
   });
   if (!m) return { data: { ok: false, erro: "fora_do_turno", instrucao: "A conversa não aceitou a fala agora. Nada foi mostrado." } };
   const events: RuntimeEvent[] = [evento(deps, "mensagem_criada", autoria, { mensagem_id: m.id, kind: "texto" }, { conversaId: turno.conversaId, turnoId: turno.id })];
-  return { data: { ok: true, mensagem_id: m.id, cartoes: v.valor.cartoes.length }, events };
+  const resposta = { mensagem_id: m.id, cartoes: v.valor.cartoes.length };
+  await deps.repos.nativasIdempotencia.registrar(turno.id, chave, resposta as unknown as Parameters<Deps["repos"]["nativasIdempotencia"]["registrar"]>[2]);
+  return { data: { ok: true, ...resposta }, events };
 };
+
+/**
+ * QA-369 (r441): a chave da fala no turno — o resumo e os cartões já normalizados. Cartões diferentes, ou os mesmos em
+ * outro turno, mostram como sempre.
+ */
+export function chaveDosCartoesNoTurno(resumo: string, cartoes: unknown): string {
+  const h = createHash("sha256").update(`mostrar_cartoes:${resumo}:${JSON.stringify(cartoes)}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
