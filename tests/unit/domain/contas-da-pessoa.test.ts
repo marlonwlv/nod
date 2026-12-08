@@ -28,7 +28,7 @@ const lista = (extra: Record<string, Partial<ContaDaPessoa>> = {}): ContaDaPesso
 ];
 const todas = new Set(["c-pessoal", "g-pessoal", "c-lumen", "c-pessoal-lumen"]);
 const turno = (contas: ContaDaPessoa[], extra: Partial<Parameters<typeof contaDoTurno>[0]> = {}) =>
-  contaDoTurno({ contas, naMaquina: todas, escolhidas: {}, ordemDoBot: null, agora: AGORA, ...extra });
+  contaDoTurno({ contas, naMaquina: todas, escolhidas: {}, agora: AGORA, ...extra });
 
 describe("textoDaImpressaoDaConta", () => {
   it("a mesma conta dá o mesmo texto com e-mail em outra caixa; outra pessoa ou outra organização mudam o texto", () => {
@@ -94,15 +94,16 @@ describe("contaDoTurno", () => {
     expect(r.ordemIas).toEqual(["codex-cli", "claude-cli"]);
   });
 
-  it("a ordem própria do bot manda entre as IAs; conta removida não entra", () => {
-    expect(turno(lista(), { ordemDoBot: ["codex-cli", "claude-cli"] })!.ordemIas).toEqual(["codex-cli", "claude-cli"]);
+  it("XUM-78: a fila manda entre as IAs (a ordem do bot não reordena por cima); conta removida não entra", () => {
+    expect(turno(lista())!.ordemIas).toEqual(["claude-cli", "codex-cli"]);
+    expect(turno(lista({ "c-pessoal": { noLimiteAte: AGORA + HORA } }))!.ordemIas).toEqual(["codex-cli"]);
     const semPessoal = lista({ "c-pessoal": { removidaEm: AGORA - HORA } });
     expect(turno(semPessoal)!.porIa["claude-cli"]?.id).toBe("c-lumen");
   });
 });
 
 describe("decidirLimiteDaConta", () => {
-  const base = { naMaquina: todas, noutraMaquina: new Map(), escolhidas: {}, ordemDoBot: null, agora: AGORA };
+  const base = { naMaquina: todas, noutraMaquina: new Map(), escolhidas: {}, agora: AGORA };
 
   it("sem outra conta do Claude na fila e com outra IA em uso na máquina, troca de provedor sozinha (no Automático)", () => {
     const r = decidirLimiteDaConta({ ...base, contas: lista(), contaId: "c-pessoal", ate: AGORA + 2 * HORA });
@@ -110,9 +111,55 @@ describe("decidirLimiteDaConta", () => {
     expect(r.contas.find((c) => c.id === "c-pessoal")?.noLimiteAte).toBe(AGORA + 2 * HORA);
   });
 
-  it("ADR-108 (R1): com outra conta do MESMO provedor na fila, segue nela sem perguntar, antes de mudar de IA", () => {
+  it("XUM-78 (emenda da ADR-108): a fila manda — com outra IA ANTES na fila, vai para ela mesmo com outra conta da mesma IA livre depois", () => {
     const r = decidirLimiteDaConta({ ...base, contas: lista({ "c-pessoal-lumen": { entraNaTrocaAutomatica: true } }), contaId: "c-pessoal", ate: AGORA + HORA });
-    expect(r.decisao).toMatchObject({ tipo: "trocou", para: { id: "c-pessoal-lumen" } });
+    // Antes da emenda: "trocou" para c-pessoal-lumen (a mesma IA vinha primeiro, uma regra escondida).
+    expect(r.decisao).toEqual({ tipo: "outra_ia", para: expect.objectContaining({ id: "g-pessoal" }), mesmaIa: expect.objectContaining({ id: "c-pessoal-lumen" }) });
+  });
+
+  describe("XUM-78: a fila A (ChatGPT), B (Claude), C (ChatGPT)", () => {
+    const fila = (extra: Record<string, Partial<ContaDaPessoa>> = {}) => [
+      conta("A", "codex-cli", 1, { entraNaTrocaAutomatica: true, ...extra.A }),
+      conta("B", "claude-cli", 2, { entraNaTrocaAutomatica: true, ...extra.B }),
+      conta("C", "codex-cli", 3, { entraNaTrocaAutomatica: true, ...extra.C }),
+    ];
+    const naMaquina = new Set(["A", "B", "C"]);
+
+    it("A no limite → B, a próxima da fila (antes ia para C); C fica como a da mesma IA para quem não troca de IA", () => {
+      const r = decidirLimiteDaConta({ ...base, naMaquina, contas: fila(), contaId: "A", ate: AGORA + HORA });
+      expect(r.decisao).toEqual({ tipo: "outra_ia", para: expect.objectContaining({ id: "B" }), mesmaIa: expect.objectContaining({ id: "C" }) });
+    });
+
+    it("B também no limite → C (a próxima livre da fila, agora da mesma IA)", () => {
+      const r = decidirLimiteDaConta({ ...base, naMaquina, contas: fila({ B: { noLimiteAte: AGORA + HORA } }), contaId: "A", ate: AGORA + HORA });
+      expect(r.decisao).toMatchObject({ tipo: "trocou", para: { id: "C" } });
+    });
+
+    it("B no limite enquanto A já voltou → A, a primeira livre da fila", () => {
+      const r = decidirLimiteDaConta({ ...base, naMaquina, contas: fila(), contaId: "B", ate: AGORA + HORA });
+      expect(r.decisao).toEqual({ tipo: "outra_ia", para: expect.objectContaining({ id: "A" }), mesmaIa: null });
+    });
+
+    it("fila já agrupada (A, C, B): igual a antes da emenda — a mesma IA primeiro, depois a outra", () => {
+      const agrupada = fila({ C: { posicao: 2 }, B: { posicao: 3 } });
+      expect(decidirLimiteDaConta({ ...base, naMaquina, contas: agrupada, contaId: "A", ate: AGORA + HORA }).decisao).toMatchObject({ tipo: "trocou", para: { id: "C" } });
+      const semC = agrupada.map((c) => (c.id === "C" ? { ...c, noLimiteAte: AGORA + HORA } : c));
+      expect(decidirLimiteDaConta({ ...base, naMaquina, contas: semC, contaId: "A", ate: AGORA + HORA }).decisao).toEqual({ tipo: "outra_ia", para: expect.objectContaining({ id: "B" }), mesmaIa: null });
+    });
+
+    it("\"Uma IA só\" (ChatGPT): pula B e segue em C, na ordem da fila; nunca outra IA", () => {
+      const r = decidirLimiteDaConta({ ...base, naMaquina, contas: fila(), contaId: "A", ate: AGORA + HORA, iaFixa: "codex-cli" });
+      expect(r.decisao).toMatchObject({ tipo: "trocou", para: { id: "C" } });
+      // Com 4 contas (A, B, C, D do ChatGPT), a ordem vale entre as do ChatGPT: C antes de D.
+      const comD = [...fila(), conta("D", "codex-cli", 0.5, { entraNaTrocaAutomatica: true, noLimiteAte: AGORA + HORA })];
+      const d = decidirLimiteDaConta({ ...base, naMaquina: new Set(["A", "B", "C", "D"]), contas: comD, contaId: "A", ate: AGORA + HORA, iaFixa: "codex-cli" });
+      expect(d.decisao).toMatchObject({ tipo: "trocou", para: { id: "C" } });
+    });
+
+    it("\"Uma IA só\" (Claude) com B no limite: só as contas do Claude contam — todas no limite, nunca A nem C", () => {
+      const r = decidirLimiteDaConta({ ...base, naMaquina, contas: fila(), contaId: "B", ate: AGORA + 2 * HORA, iaFixa: "claude-cli" });
+      expect(r.decisao).toEqual({ tipo: "todas_no_limite", voltaEm: AGORA + 2 * HORA });
+    });
   });
 
   it("ADR-108 (R2): com a IA fixa, nunca devolve outra_ia — segue na fila dela ou pergunta só com as contas dela", () => {
@@ -185,24 +232,37 @@ describe("fraseDoLimiteDaConta", () => {
   const p = { maquina: "vm-bots", quando: () => "14:00", quandoVolta: () => "às 14:00", voltaEm: AGORA + HORA };
   const de = { ia: "claude-cli" as const, apelido: "Pessoal" };
   it("cita a conta pelo apelido e a máquina", () => {
-    expect(fraseDoLimiteDaConta(de, { tipo: "outra_ia", para: conta("Pessoal", "codex-cli", 2) }, p)).toBe("Claude · Pessoal no limite na vm-bots até 14:00. Seguindo com ChatGPT · Pessoal.");
+    expect(fraseDoLimiteDaConta(de, { tipo: "outra_ia", para: conta("Pessoal", "codex-cli", 2), mesmaIa: null }, p)).toBe("Pessoal (Claude) acabou → seguindo no ChatGPT · Pessoal, próxima da fila");
     expect(fraseDoLimiteDaConta(de, { tipo: "perguntar", livres: [{ id: "x", apelido: "Lumen", ia: "claude-cli", naMaquina: true, outraMaquina: null }] }, p)).toBe("Claude · Pessoal no limite na vm-bots até 14:00. Seguir com Claude · Lumen?");
     expect(fraseDoLimiteDaConta(de, { tipo: "perguntar", livres: [{ id: "x", apelido: "Freela", ia: "claude-cli", naMaquina: false, outraMaquina: null }] }, p)).toBe("Claude · Pessoal no limite na vm-bots até 14:00. Claude · Freela está livre, mas não está na vm-bots.");
     expect(fraseDoLimiteDaConta(de, { tipo: "todas_no_limite", voltaEm: AGORA + HORA }, p)).toBe("Todas as suas contas estão no limite. A primeira volta às 14:00.");
   });
 
   it("NOD-284: na sala a troca não refaz sozinha — a frase pede para falar de novo", () => {
-    expect(fraseDoLimiteDaConta(de, { tipo: "outra_ia", para: conta("Pessoal", "codex-cli", 2) }, { ...p, origem: "sala" })).toBe("Claude · Pessoal no limite na vm-bots até 14:00. Fale de novo para seguir com ChatGPT · Pessoal.");
+    expect(fraseDoLimiteDaConta(de, { tipo: "outra_ia", para: conta("Pessoal", "codex-cli", 2), mesmaIa: null }, { ...p, origem: "sala" })).toBe("Claude · Pessoal no limite na vm-bots até 14:00. Fale de novo para seguir com ChatGPT · Pessoal.");
   });
 
-  it("ADR-108 (R7): na mesma IA a linha é leve — quem acabou, quando, e com quem seguiu no mesmo modelo", () => {
-    const d = { tipo: "trocou" as const, para: conta("Marlon 20x", "claude-cli", 4) };
-    expect(fraseDoLimiteDaConta({ ia: "claude-cli", apelido: "marlonwlv (20x)" }, d, { ...p, quando: () => "20:39", acabouEm: AGORA })).toBe("marlonwlv (20x) acabou às 20:39 → seguindo no Claude · Marlon 20x · mesmo modelo");
+  it("ADR-108 (R7) e XUM-78 (Paper J2-4): na mesma IA a mesma linha leve — quem acabou, de qual IA, quando e a próxima da fila", () => {
+    const d = { tipo: "trocou" as const, para: conta("Leapy", "codex-cli", 2) };
+    expect(fraseDoLimiteDaConta({ ia: "codex-cli", apelido: "Pessoal" }, d, { ...p, quando: () => "14:02", acabouEm: AGORA })).toBe("Pessoal (ChatGPT) acabou às 14:02 → seguindo no ChatGPT · Leapy, próxima da fila");
+  });
+
+  it("XUM-78 (Paper J2-3): olhando só as contas da IA (\"Uma IA só\"), a linha diz \"próxima do ChatGPT na fila\"", () => {
+    const d = { tipo: "trocou" as const, para: conta("Leapy", "codex-cli", 3), soDaIa: true };
+    expect(fraseDoLimiteDaConta({ ia: "codex-cli", apelido: "Pessoal" }, d, { ...p, quando: () => "14:02", acabouEm: AGORA })).toBe("Pessoal (ChatGPT) acabou às 14:02 → seguindo no ChatGPT · Leapy, próxima do ChatGPT na fila");
+    const fila = [conta("A", "codex-cli", 1, { entraNaTrocaAutomatica: true }), conta("B", "claude-cli", 2, { entraNaTrocaAutomatica: true }), conta("C", "codex-cli", 3, { entraNaTrocaAutomatica: true })];
+    const r = decidirLimiteDaConta({ contas: fila, naMaquina: new Set(["A", "B", "C"]), noutraMaquina: new Map(), escolhidas: {}, agora: AGORA, contaId: "A", ate: AGORA + HORA, iaFixa: "codex-cli" });
+    expect(r.decisao).toMatchObject({ tipo: "trocou", para: { id: "C" }, soDaIa: true });
+  });
+
+  it("XUM-78: na outra IA a linha diz que foi a fila — quem acabou (e de qual IA), quando, e a próxima da fila", () => {
+    const d = { tipo: "outra_ia" as const, para: conta("Marlon", "claude-cli", 2), mesmaIa: null };
+    expect(fraseDoLimiteDaConta({ ia: "codex-cli", apelido: "Pessoal" }, d, { ...p, quando: () => "14:02", acabouEm: AGORA })).toBe("Pessoal (ChatGPT) acabou às 14:02 → seguindo no Claude · Marlon, próxima da fila");
   });
 });
 
 describe("bot preso a uma IA no limite da conta (NOD-253)", () => {
-  const base = { naMaquina: todas, noutraMaquina: new Map(), escolhidas: {}, ordemDoBot: null, agora: AGORA };
+  const base = { naMaquina: todas, noutraMaquina: new Map(), escolhidas: {}, agora: AGORA };
 
   it("preso ao Claude: nunca 'outra_ia' — oferece só contas do Claude", () => {
     const r = decidirLimiteDaConta({ ...base, contas: lista(), contaId: "c-pessoal", ate: AGORA + HORA, iaFixa: "claude-cli" });

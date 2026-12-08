@@ -137,6 +137,13 @@ const ISENCOES_DE_ACOES_NOVAS: Readonly<Record<string, string>> = {
   // sessão do Composio da própria pessoa; o fuzz não semeia sessão do Composio (e corta a rede, onde o DELETE da conta iria).
   // O caminho é coberto por tests/integration/marketplace-contas.test.ts. Semear as entidades no fuzz é da NOD-409 (ADA-55).
   "apps.remover_conta": "NOD-409",
+  // PR #510 (ADR-203), medido em 2026-12-07 na CI do PR #512 (sementes 892119312 e 2466707190): resolver a conversa só leva
+  // os ids da tarefa e do comentário que abriu a thread, e parar/retomar o despertador só os da tarefa e do despertador; o
+  // fuzz não semeia comentário nem despertador, e só a semente que sorteia um id existente passa da busca. Semear as
+  // entidades do quadro é da NOD-409 (ADA-55), como as acima.
+  "quadro.resolver_conversa": "NOD-409",
+  "quadro.parar_despertador": "NOD-409",
+  "quadro.retomar_despertador": "NOD-409",
 };
 /** As ações do quadro que a NOD-420 mudou (o prazo_min): no PR levam as N entradas; as outras do quadro, metade. */
 const ACOES_DO_QUADRO_COM_N = new Set(["quadro.criar_coluna", "quadro.renomear_coluna"]);
@@ -294,6 +301,16 @@ for (const [ordem, config] of CONFIGURACOES.entries()) {
           }),
         );
       const [meuApp, meuAppRemovido, appDela] = [await appDe(sessao, meu, "Vagas", false), await appDe(sessao, meu, "Leads", true), await appDe(outra, dela, "Vagas", false)];
+      // ADA-351 (CI do PR #497, semente 1443856473): um app instalado de pacote no bot da pessoa, para `paginas.permitir_app`
+      // (`/agentes/:id/apps/:app/permissoes`) passar da busca: a rota só acha app com fonte 'pacote'.
+      const pacoteDoFuzz = { formato: 1, tipo: "app", slug: "fuzz/inbox", nome: "Inbox", versao: "1.0.0", permissoes: [{ id: "conversa.ler", motivo: "Listar." }], telas: [{ id: "principal", titulo: "Inbox", html: "<p>fuzz</p>" }] };
+      const meuAppDePacote = await srv.app.dentro({ tenantId: sessao.tenantId, pessoaId: sessao.pessoaId }, (d) =>
+        d.tx(async (trx) => {
+          const [r] = await trx<{ id: string }[]>`insert into apps_do_bot (tenant_id, owner_id, agente_id, nome, nome_chave, fonte, forma, pacote, pacote_hash, pacote_repo)
+            values (${sessao.tenantId}, ${sessao.pessoaId}, ${meu.agente.id}, 'Inbox', 'inbox', 'pacote', 'html', ${trx.json(pacoteDoFuzz)}, ${"a".repeat(64)}, 'fuzz/nod-app-inbox') returning id`;
+          return r!.id;
+        }),
+      );
       // NOD-437: um time de cada pessoa (e o Sem time da pessoa) para o `/times/:id`: renomear e excluir passam da busca.
       type ComTime = { time: { id: string } };
       const timeDoFuzz = (await srv.json<ComTime>("POST", "times", { nome: `Time do fuzz ${ordem}` })).time.id;
@@ -464,7 +481,7 @@ for (const [ordem, config] of CONFIGURACOES.entries()) {
             movimentos: { daPessoa: [movimentoDoFuzz], deOutraPessoa: [] },
             labels: { daPessoa: [labelQueFica, labelQueSai], deOutraPessoa: [] },
             pessoas: { daPessoa: [outraEscopo.pessoaId], deOutraPessoa: [] },
-            apps: { daPessoa: [meuApp, meuAppRemovido], deOutraPessoa: [appDela] },
+            apps: { daPessoa: [meuApp, meuAppRemovido, meuAppDePacote], deOutraPessoa: [appDela] },
             times: { daPessoa: [timeDoFuzz, semTimeDoFuzz], deOutraPessoa: [timeDela] },
             canvas: { daPessoa: [meuCanvas.canvas], deOutraPessoa: [canvasDela.canvas] },
             comentarios: { daPessoa: [meuCanvas.comentario], deOutraPessoa: [canvasDela.comentario] },
@@ -532,6 +549,7 @@ for (const [ordem, config] of CONFIGURACOES.entries()) {
           // real ("base plausível": o enxugar das ações do quadro sempre o mantém). Sem ele, o sorteio de ids podia nunca
           // acertar o quadro real (a CI do #697 caiu no `quadro.vincular_bot` com a semente 3626997374).
           const validoPorAcao: Record<string, { caminho: string; corpo: unknown }> = {
+            "paginas.permitir_app": { caminho: `/agentes/${meu.agente.id}/apps/${meuAppDePacote}/permissoes`, corpo: { permitir: ["conversa.ler"] } },
             "quadro.vincular_bot": { caminho: `/quadros/${quadroDoFuzz}/bots`, corpo: { bot: segundo.agente.id } },
             "quadro.editar_projeto": { caminho: `/projetos/${projetoDoFuzz}`, corpo: { nome: "Projeto do fuzz" } },
             "quadro.arquivar_projeto": { caminho: `/projetos/${projetoDoFuzz}/arquivar`, corpo: null },
@@ -562,6 +580,7 @@ for (const [ordem, config] of CONFIGURACOES.entries()) {
             "nuvem.dormir": { caminho: `/nuvem/maquinas/${sementes.nuvem[0]}/dormir`, corpo: null },
             "nuvem.acordar": { caminho: `/nuvem/maquinas/${sementes.nuvem[1]}/acordar`, corpo: null },
             "nuvem.excluir_maquina": { caminho: `/nuvem/maquinas/${sementes.nuvem[2]}`, corpo: null },
+            "navegador.apagar_tarefa": { caminho: `/agentes/${meu.agente.id}/navegador/habilidades/${sementes.habilidades[0]}`, corpo: null },
           };
           const valido = validoPorAcao[c.acao];
           if (valido && n === 1) enxuto.push({ ...c, caminho: valido.caminho, entrada: { rotulo: "base plausível", corpo: valido.corpo === null ? null : JSON.stringify(valido.corpo) } });

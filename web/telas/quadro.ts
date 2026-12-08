@@ -9,6 +9,7 @@
  * Os componentes não sabem de estado nem de dados: recebem o que mostrar e devolvem a string. As NOD-415 a 422 e 430
  * montam o quadro de verdade com eles.
  */
+import { ICONE_RELOGIO } from "../lib/trabalhos.ts";
 import { esc } from "../lib/escape.ts";
 import { colunasPadrao, GRUPO_DO_STATUS, trilhaDaColuna, type Grupo, type ModoDaConversa, type Status } from "../lib/quadro.ts";
 import type { Filtro } from "../lib/vista-do-quadro.ts";
@@ -172,6 +173,12 @@ export interface Card {
    * Ganha do "te perguntou" e do "Esperando · motivo".
    */
   espera?: { texto: string; voce: boolean };
+  /**
+   * XUM-79 (desenho do Gil, 2): o trabalho da tarefa espera um provedor no limite. O selo curto ("ChatGPT até 19:21", o
+   * `titulo` com a frase inteira) ocupa o lugar do "Trabalhando"; no rodapé, só a ação da tarefa ("Seguir com Claude
+   * desta vez"). A do bot ("Pôr no Automático") mora no relógio do avatar, para o card não crescer.
+   */
+  cota?: { texto: string; titulo: string; acao: { trabalhoId: string; ia: string; nome: string } | null };
   /** Quadro minimalista (2026-11-10): o ícone de prioridade antes do código (já pronto, web/telas/opcoes-quadro.ts). */
   prioridade?: Html;
   /** 2026-11-10: o nome da prioridade; com o card editável (arrastavel), as barrinhas viram o botão do seletor. */
@@ -200,7 +207,11 @@ function extrasDoCard(c: Card): string {
   return labels + prazo;
 }
 
-const COMENTARIO = svg('<path d="M4.5 18.5V6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H8z"/>', "qm-ic-com", 12, 1.8);
+// Paper K6-a: o balão do rodapé e o ramo do chip do PR, no traço de 1,4 da grade de 16 (os ícones do Paper).
+const svg16 = (d: string, classe: string, w: number): Html =>
+  h(`<svg class="qd-ic ${classe}" width="${w}" height="${w}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`);
+const COMENTARIO = svg16('<path d="M3 3h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.5V11H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/>', "qm-ic-com", 12);
+const RAMO_DO_PR = svg16('<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="12.5" r="1.5"/><path d="M4.5 5v6M11.5 11V6.5a2 2 0 0 0-2-2H7.5M9 3 7.5 4.5 9 6"/>', "qd-ic-ramo", 11);
 
 export const fraseEsperando = (motivo: string | null): string => (motivo ? `Esperando · ${motivo}` : "Esperando");
 
@@ -239,6 +250,10 @@ export function avataresDoCard(c: Card): { html: Html; rodam: QuemRoda[] } {
 }
 
 function estadoDoCard(c: Card): Html {
+  // Paper K6-a e ADA-24: a espera (por você, pela CI, pela volta marcada) ganha do motivo do bloqueio — no card do Bloqueado
+  // o chip âmbar diz pelo que ele espera ("Esperando a CI", "Te espera"); a coluna já diz que está bloqueado.
+  if (c.espera) return chipDeEspera(c.espera);
+  if (c.cota) return h(`<span class="qd-estado qd-e-cota" title="${esc(c.cota.titulo)}">${ICONE_RELOGIO}<span>${esc(c.cota.texto)}</span></span>`);
   if (c.motivo) {
     return h(`<span class="qd-estado qd-e-bloqueado" title="${esc(`bloqueado: ${c.motivo}`)}">${ICONE.pausa}<span>${esc(c.motivo)}</span></span>`);
   }
@@ -255,7 +270,8 @@ function estadoDoCard(c: Card): Html {
 
 /** NOD-460: o selo discreto de quem roda agora (bolinha verde parada, sem pulsar), com há quanto tempo. */
 export function seloTrabalhando(ha?: string, av?: Html): Html {
-  const txt = ha ? `Trabalhando · ${ha}` : "Trabalhando";
+  // Paper K6-a: "Trabalhando · 2 min" (o "há" fica no title, para não vazar do card de 214).
+  const txt = ha ? `Trabalhando · ${ha.replace(/^há /, "")}` : "Trabalhando";
   // Quadro minimalista (2026-11-10): com o avatar de quem roda (pequeno, mudo), como o "Working" do Multica.
   const marca = av ? `<span class="qm-selo-av" aria-hidden="true">${emudecer(av)}</span>` : `<i aria-hidden="true"></i>`;
   return h(`<span class="qd-selo${av ? " qm-selo" : ""}" title="${esc(ha ? `Trabalhando ${ha}` : "Trabalhando agora")}">${marca}${esc(txt)}</span>`);
@@ -320,13 +336,19 @@ export function partesDoCard(c: Card): { classe: string; corpo: Html } {
   const coms = c.comentarios ? `<span class="qm-coms" title="${esc(`${c.comentarios} ${c.comentarios === 1 ? "comentário" : "comentários"}`)}">${COMENTARIO}<span>${c.comentarios}</span><span class="qd-sr"> ${c.comentarios === 1 ? "comentário" : "comentários"}</span></span>` : "";
   const resp = formDoResponder(c, "card");
   const l1 = c.aviso ? aviso(c.aviso) : estadoDoCard(c);
-  const l3 = c.pr || c.tags?.length ? `<span class="qd-tags">${c.pr ? `<span class="qd-tag qd-tag-pr" title="${esc(c.pr.titulo)}"><i class="qd-pr-ponto qd-pr-${c.pr.tom}" aria-hidden="true"></i>${esc(c.pr.texto)}<span class="qd-sr"> (${esc(c.pr.titulo)})</span></span>` : ""}${(c.tags ?? []).map((t) => `<span class="qd-tag">${esc(t)}</span>`).join("")}${extrasDoCard(c)}</span>` : extrasDoCard(c) ? `<span class="qd-tags">${extrasDoCard(c)}</span>` : "";
+  const l3 = c.pr || c.tags?.length ? `<span class="qd-tags">${c.pr ? `<span class="qd-tag qd-tag-pr" title="${esc(c.pr.titulo)}">${RAMO_DO_PR}${esc(c.pr.texto)}<i class="qd-pr-ponto qd-pr-${c.pr.tom}" aria-hidden="true"></i><span class="qd-sr"> (${esc(c.pr.titulo)})</span></span>` : ""}${(c.tags ?? []).map((t) => `<span class="qd-tag">${esc(t)}</span>`).join("")}${extrasDoCard(c)}</span>` : extrasDoCard(c) ? `<span class="qd-tags">${extrasDoCard(c)}</span>` : "";
   const classe = cl("qd-card", c.menu && "qd-com-menu", c.motivo && "qd-bloqueado", c.brilho && "qd-brilho", c.aviso && "qd-com-aviso", c.classe && esc(c.classe));
   return { classe, corpo: h(
     `<div class="qd-card-l1">${prioridadeDoCard(c)}<span class="qd-id">${c.codigoHtml ?? esc(c.codigo ?? c.id)}</span>${l1}</div>` +
     `<button type="button" class="qd-card-bt" data-act="abrir-tarefa" data-id="${esc(c.id)}" aria-label="${esc(rotuloDoCard(c))}"><span class="qd-card-tit">${c.tituloHtml ?? esc(c.titulo)}</span></button>` +
     (c.descricao ? `<p class="qm-desc">${esc(c.descricao)}</p>` : "") +
-    l3 + resp + (quem || quando || coms ? `<div class="qd-card-pe">${quem}${coms}${quando}</div>` : "")) };
+    l3 + resp + (quem || quando || coms ? `<div class="qd-card-pe">${quem}${coms}${quando}</div>` : "") + acaoDaCota(c)) };
+}
+
+/** XUM-79: a ação da tarefa que espera o provedor, no rodapé do card, depois de um fio (desenho do Gil, 2). */
+function acaoDaCota(c: Card): string {
+  const a = c.cota?.acao;
+  return a ? `<div class="qd-card-cota"><button type="button" class="qd-cota-seguir" data-act="trabalho-seguir-outra-ia" data-id="${esc(a.trabalhoId)}" data-ia="${esc(a.ia)}">Seguir com ${esc(a.nome)} desta vez</button></div>` : "";
 }
 
 /** ADR-162: o sinal discreto da tarefa que espera você. 2026-11-10: com o chip da espera (`espera`), o chip fala por ele. */

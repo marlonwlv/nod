@@ -10,8 +10,16 @@
 /* Título e descrição editáveis: parecem texto; o hover e o foco mostram que se edita. */
 .ta-tit { margin: 0; padding: 2px 6px; margin-inline: -6px; font-size: 24px; line-height: 1.25; font-weight: 600; letter-spacing: -.01em; color: var(--ink); border-radius: 8px; overflow-wrap: anywhere; }
 .ta-desc { min-height: 24px; padding: 4px 6px; margin-inline: -6px; font-size: 14.5px; line-height: 1.6; color: var(--ink-2); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ta-tit:hover, .ta-desc:hover { background: var(--surface-raised); }
-.ta-tit:focus, .ta-desc:focus { background: var(--surface-raised); box-shadow: 0 0 0 1.6px var(--line-strong); }
+/* P1 do Paper (04/12): editar é um fundo suave, sem contorno nem anel (o texto não pula: o fundo sangra 6 px). A dica
+   "Enter salva · Esc desfaz" aparece só em edição. No modo de alto contraste, o contorno do sistema volta. */
+.ta-tit:hover, .ta-desc:hover { background: var(--hover); }
+.ta-tit:focus, .ta-desc:focus, .ta .ta-tit:focus, .ta-tit:focus-visible, .ta-desc:focus-visible { box-shadow: none; outline: none; }
+/* O fundo e a dica só na edição da pessoa (data-editando: o clique ou uma tecla no campo; quadro-na-tela.ts): o foco que o
+   código põe no título ao abrir a tarefa não parece edição nem empurra a tarefa. A descrição alcançada pelo Tab também. */
+.ta .ta-tit[data-editando]:focus, .ta .ta-desc[data-editando]:focus, .ta .ta-desc:focus-visible { background: var(--surface-raised); }
+.ta-dica-edicao { display: none; margin: -6px 0 0; font: 12px/16px var(--font-sans); color: var(--ink-3); }
+.ta-tit[data-editando]:focus + .ta-dica-edicao, .ta-desc[data-editando]:focus + .ta-dica-edicao, .ta-desc:focus-visible + .ta-dica-edicao { display: block; }
+@media (forced-colors: active) { .ta-tit:focus, .ta-desc:focus, .ta .ta-tit:focus, .ta-tit:focus-visible, .ta-desc:focus-visible { outline: 2px solid CanvasText; outline-offset: 2px; } }
 .ta-desc:empty::before { content: attr(data-vazio); color: var(--ink-3); }
 .ta-pergunta { margin-top: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
 
@@ -196,7 +204,7 @@
 .ta-bar-l[data-estado="falhou"] .ta-bar { background: var(--danger); }
 .ta-bar-l[data-estado="cancelado"] .ta-bar { background: var(--line-strong); }
 
-.ta-tit:focus-visible, .ta-desc:focus-visible, .ta-chip:focus-visible, .ta-chip-op:focus-visible, .ta-com-ac:focus-visible, .ta-run-mini:focus-visible, .ta-trabalhando:focus-visible, .ta-sec-tg:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.ta-chip:focus-visible, .ta-chip-op:focus-visible, .ta-com-ac:focus-visible, .ta-run-mini:focus-visible, .ta-trabalhando:focus-visible, .ta-sec-tg:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* Estreito (a vista de 700px ou menos, como o resto do quadro): uma coluna, o painel desce (o celular tem a árvore própria,
    tarefa-celular.ts, com as propriedades no topo). */
@@ -260,17 +268,13 @@
 .ta-trans .ta-passo-txt { white-space: normal; }
 /* 2026-11-10 (a lateral, o topo e a linha do tempo como os do Multica): tudo discreto, como mensagem — sem fundo chapado,
    sem botão cheio. O "+ Propriedade" é um link; os menus (⋯, "+ Propriedade") são popovers leves; os avisos são texto. */
-.ta-prop-mais { position: relative; margin-top: 6px; }
-.ta-prop-bt { font-size: 12.5px; color: var(--ink-3); }
-.ta-prop-bt:hover, .ta-prop-bt[aria-expanded="true"] { color: var(--ink); }
-.ta-prop-menu, .ta-menu-pop { position: absolute; z-index: 9; min-width: 180px; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-raised); box-shadow: var(--shadow-pop); display: flex; flex-direction: column; }
-.ta-prop-menu { top: calc(100% + 4px); left: 0; }
-.ta-prop-op, .ta-menu-op { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border: 0; border-radius: 9px; background: none; text-align: left; font: 13px var(--font-sans); color: var(--ink); cursor: pointer; }
-.ta-prop-op:hover, .ta-menu-op:hover, .ta-prop-op:focus-visible, .ta-menu-op:focus-visible { background: var(--surface); outline: none; }
+.ta-menu-pop { position: absolute; z-index: 9; min-width: 180px; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-raised); box-shadow: var(--shadow-pop); display: flex; flex-direction: column; }
+.ta-menu-op { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border: 0; border-radius: 9px; background: none; text-align: left; font: 13px var(--font-sans); color: var(--ink); cursor: pointer; }
+.ta-menu-op:hover, .ta-menu-op:focus-visible { background: var(--surface); outline: none; }
 .ta-menu { position: relative; display: inline-flex; margin-left: 6px; }
 .ta-menu-bt { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 999px; background: none; color: var(--ink-3); cursor: pointer; }
 .ta-menu-bt:hover, .ta-menu-bt[aria-expanded="true"] { color: var(--ink); border-color: var(--line); }
-.ta-menu-bt:focus-visible, .ta-prop-bt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.ta-menu-bt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .ta-menu-pop { top: calc(100% + 6px); right: 0; width: 220px; max-height: 70vh; overflow-y: auto; }
 .ta-menu-sub { display: flex; flex-direction: column; margin: 0 0 4px 10px; padding-left: 6px; border-left: 1.6px solid var(--line); }
 .ta-menu-g { margin: 6px 10px 2px; font-size: 11px; color: var(--ink-3); }
@@ -290,7 +294,7 @@
 .ta-citar[hidden] { display: none; }
 .ta-citar:hover { border-color: var(--line-strong); }
 .ta-citar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-@media (forced-colors: active) { .ta-prop-op:focus-visible, .ta-menu-op:focus-visible { outline: 2px solid CanvasText; outline-offset: -2px; } }
+@media (forced-colors: active) { .ta-menu-op:focus-visible { outline: 2px solid CanvasText; outline-offset: -2px; } }
 /* ---------- Tela 18b do Paper (rodada 2, 12/11) ----------
    Conteúdo à esquerda (padding 56 / 40, blocos a 16), a lateral de 360 (a mesma do painel da casca, web/casca.css) com a borda fina e seções com chevron, título
    26/32, os chips de estado acima do título, o cartão "te perguntou" com a borda laranja e as Propriedades em linhas de
@@ -308,7 +312,6 @@
 .ta-estado .ta-trabalhando .ta-pilha-av .icon.mascote, .ta-estado .ta-trabalhando .ta-pilha-av .qd-anel { width: 16px !important; height: 16px !important; min-width: 16px; }
 .ta-estado .ta-pulso { display: none; }
 .ta .ta-tit { padding: 0 6px; font-size: 26px; line-height: 32px; font-weight: 500; letter-spacing: -.015em; }
-.ta .ta-tit:focus:not(:focus-visible) { background: none; box-shadow: none; outline: none; }
 .ta .ta-desc { padding: 0 6px; font-size: 14px; line-height: 20px; }
 
 .ta-perg-card { margin: 0; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; border: 1px solid color-mix(in srgb, var(--aguardando-ponto) 33%, transparent); border-radius: 12px; background: var(--surface-elevated); box-shadow: var(--sombra-inline); }
@@ -590,4 +593,455 @@
 .ta-reg-ac .qd-link, .ta-reg-detalhe > summary { min-height: 28px; }
 @media (hover: none) and (pointer: coarse) and (max-width: 600px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
   .ta-reg-ac .qd-link, .ta-reg-detalhe > summary, .ta-sec-tg, .ta-lado-mais { min-height: 44px; }
+}
+
+/* ---------- 2026-12-04: T1 do Paper ("Tarefa aberta · a partir do Multica"): etapas, despertadores, ações rápidas,
+   Seguir, "Vai para", conversa resolvida, turnos sem novidade e entregas com versão. ---------- */
+
+/* O topo: "Seguindo" e o ⋯ (o × saiu). */
+.ta-cab-dir { gap: 6px; }
+.ta-seguir-g { position: relative; display: inline-flex; }
+.ta-seguir { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--borda-sutil); border-radius: 999px; background: none; color: var(--ink-2); font: 500 12px/16px var(--font-sans); white-space: nowrap; cursor: pointer; }
+.ta-seguir svg { color: var(--icone-2); }
+.ta-seguir:hover, .ta-seguir[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.ta-seguir-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; width: 260px; padding: 6px; border-radius: 12px; background: var(--surface); box-shadow: var(--sombra-menu); display: flex; flex-direction: column; gap: 2px; }
+.ta-seguir-op { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 10px 7px 30px; border: 0; border-radius: 8px; background: none; font: inherit; text-align: left; cursor: pointer; }
+.ta-seguir-op:hover, .ta-seguir-op:focus-visible { background: var(--menu-realce); }
+.ta-seguir-op[aria-checked="true"]::before { content: ""; position: absolute; left: 11px; top: 11px; width: 8px; height: 4px; border: solid var(--ink); border-width: 0 0 1.6px 1.6px; transform: rotate(-45deg); }
+.ta-seguir-rot { font-size: 13px; line-height: 18px; color: var(--ink); }
+.ta-seguir-desc { font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ta-seguir-pe { margin: 4px 0 0; padding: 6px 10px 2px; border-top: 1px solid var(--divisoria); font-size: 12px; color: var(--ink-3); }
+
+/* Subtarefas em etapas (regra 2). */
+.ta-subtarefas { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
+.ta-sub-cabeca { display: flex; align-items: center; gap: 8px; height: 26px; }
+.ta-sub-cabeca .ta-sec { font-size: 14px; line-height: 20px; }
+.ta-sub-anel { flex: none; }
+.ta-sub-anel circle { fill: none; stroke: var(--borda); stroke-width: 2; }
+.ta-sub-anel .ta-sub-anel-feito { stroke: var(--pronto-tinta); stroke-linecap: round; }
+.ta-sub-nova { margin-left: auto; padding: 2px 6px; margin-right: -6px; border: 0; border-radius: 6px; background: none; font: 500 12px/16px var(--font-sans); color: var(--ink-2); cursor: pointer; }
+.ta-sub-nova:hover, .ta-sub-nova:focus-visible { background: var(--hover); color: var(--ink); }
+.ta-etapas, .ta-subs { list-style: none; margin: 0; padding: 0; }
+.ta-etapa-cab { display: flex; align-items: center; gap: 6px; height: 24px; margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ta-etapa-cab b { font-weight: 500; }
+.ta-sub-bt { display: flex; align-items: center; gap: 8px; width: calc(100% + 12px); height: 30px; margin-inline: -6px; padding: 0 6px; border: 0; border-radius: 8px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.ta-sub-bt:hover, .ta-sub-bt:focus-visible { background: var(--hover); }
+.ta-sub-est { flex: none; display: flex; justify-content: center; width: 16px; }
+.ta-sub-ic { display: block; }
+.ta-sub-feita circle { fill: var(--pronto-tinta); }
+.ta-sub-feita path { fill: none; stroke: var(--on-status); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.ta-sub-andamento circle { fill: none; stroke: var(--mascote-cor, var(--warning)); stroke-width: 1.6; }
+.ta-sub-andamento path { fill: var(--mascote-cor, var(--warning)); }
+.ta-sub-esperando circle, .ta-sub-cancelada circle { fill: none; stroke: var(--ink-4); stroke-width: 1.6; stroke-dasharray: 2.4 2.2; }
+.ta-sub-cancelada circle { stroke-dasharray: none; }
+.ta-sub-cancelada path { stroke: var(--ink-4); stroke-width: 1.6; stroke-linecap: round; }
+.ta-sub-cod { flex: none; width: 64px; font: 12px/16px var(--font-mono); color: var(--ink-3); }
+.ta-sub-tit { flex: 1; min-width: 0; overflow: hidden; font-size: 13px; line-height: 18px; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.ta-sub[data-estado="feita"] .ta-sub-tit { color: var(--ink-2); }
+.ta-sub[data-estado="esperando"] .ta-sub-tit, .ta-sub[data-estado="cancelada"] .ta-sub-tit { color: var(--ink-3); }
+.ta-sub-resp { flex: none; display: flex; align-items: center; gap: 6px; width: 96px; min-width: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ta-sub-resp > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ta-sub-av { display: inline-grid; flex: none; line-height: 0; }
+.ta-sub-av svg, .ta-sub-av .icon.mascote, .ta-sub-av .qd-anel { width: 14px !important; height: 14px !important; min-width: 14px; font-size: 7px; }
+.ta-subtarefas + .ta-tempo { margin-top: 18px; }
+
+/* Na Atividade: a conversa resolvida (regra 7) e os turnos sem novidade (regra 6). */
+.ta-res-bt { display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 10px; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--ink) 3%, transparent); font: inherit; text-align: left; cursor: pointer; }
+.ta-res-bt:hover, .ta-res-bt:focus-visible { background: var(--hover); }
+.ta-res-ic { display: inline-flex; flex: none; color: var(--pronto-tinta); }
+.ta-res-tit { flex: none; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--ink); }
+.ta-res-trecho { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: 12px; line-height: 16px; color: var(--ink-3); text-overflow: ellipsis; white-space: nowrap; }
+.ta-res-pilha { display: inline-flex; flex: none; margin-left: auto; }
+.ta-res-av { display: inline-grid; line-height: 0; border-radius: 999px; box-shadow: 0 0 0 2px var(--surface); }
+.ta-res-av + .ta-res-av { margin-left: -4px; }
+.ta-res-av svg, .ta-res-av .icon.mascote, .ta-res-av .qd-anel, .ta-res-av .ta-ev-ponto { width: 18px !important; height: 18px !important; min-width: 18px; font-size: 7px; }
+.ta-res-seta, .ta-quietos-seta { display: inline-flex; flex: none; color: var(--icone-3); }
+.ta-quietos-bt { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.ta-quietos-bt .ta-ev-ponto { color: var(--icone-3); }
+.ta-quietos-txt { font-size: 13px; line-height: 18px; color: var(--ink-2); }
+.ta-quietos-hora { font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ta-quietos-bt:hover .ta-quietos-txt { color: var(--ink); }
+
+/* A linha "Vai para" acima do composer (regra 4): quem recebe e o que a mensagem faz; o chip abre as escolhas. */
+.ta-pe.ta-vai { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; gap: 6px; min-height: 26px; margin-top: auto; padding: 8px 14px 0; background: var(--qd-fundo, var(--surface)); }
+.ta-vai-rot { flex: none; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ta-vai .ta-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.ta-vai .ta-chip, .ta-vai .ta-chip-aviso { gap: 5px; height: 22px; padding: 0 7px; border: 0; border-radius: 999px; background: var(--hover); font: 12px/16px var(--font-sans); color: var(--ink); opacity: 1; cursor: pointer; }
+.ta-vai .ta-chip:hover, .ta-vai .ta-chip[aria-expanded="true"] { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.ta-vai .ta-chip-modo { color: var(--ink-2); }
+.ta-vai .ta-chip[data-modo="no_lugar"] .ta-chip-modo { color: var(--danger); }
+.ta-vai .ta-chip[data-modo="nao"] .ta-chip-nome { text-decoration: none; }
+.ta-vai .ta-chip-aviso { background: var(--danger-soft); cursor: help; }
+.ta-vai .ta-chip-aviso .ta-chip-modo { color: var(--danger); }
+.ta-vai .ta-chip svg { color: var(--icone-3); }
+.ta-vai .ta-chip-av .icon.mascote, .ta-vai .ta-chip-av .qd-anel, .ta-vai .ta-chip-av svg { width: 12px !important; height: 12px !important; min-width: 12px; font-size: 6px; }
+.ta-vai .ta-chip-menu { width: 300px; border: 0; border-radius: 12px; background: var(--surface); box-shadow: var(--sombra-menu); }
+
+/* A lateral: o cabeçalho com o "+" e as seções novas. */
+.ta-lado-cab { display: flex; align-items: center; gap: 6px; }
+.ta-lado-cab .qd-rotulo { flex: 1; min-width: 0; }
+.ta-lado-mais-ic { display: grid; flex: none; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--icone-3); cursor: pointer; }
+.ta-lado-mais-ic:hover, .ta-lado-mais-ic:focus-visible { background: var(--hover); color: var(--ink); }
+.ta-desps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ta-desp { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; }
+.ta-desp-ic { display: grid; flex: none; place-items: center; width: 18px; height: 18px; color: var(--icone-2); }
+.ta-desp-txt { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
+.ta-desp-tit { font-size: 13px; line-height: 18px; color: var(--ink); }
+.ta-desp-sub { font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ta-desp-pausa { font-size: 12px; line-height: 16px; color: var(--aguardando); }
+.ta-desp-hora { flex: none; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ta-desp-retomar { flex: none; font-size: 12px; }
+.ta-acoes { display: flex; flex-wrap: wrap; gap: 6px; }
+.ta-acao { height: 24px; padding: 0 8px; border: 0; border-radius: 8px; background: var(--hover); font: 500 12px/16px var(--font-sans); color: var(--ink); cursor: pointer; }
+.ta-acao:hover, .ta-acao:focus-visible { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+
+/* As Entregas em linhas com a versão (regra 9). */
+.ta-ents-linhas { display: block; }
+.ta-ents-lista { list-style: none; margin: 0; padding: 0; }
+.ta-ent-bt, .ta-ent-fora { display: flex; align-items: center; gap: 8px; width: calc(100% + 12px); height: 30px; margin-inline: -6px; padding: 0 6px; border: 0; border-radius: 8px; background: none; font: inherit; color: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.ta-ent-bt:hover, .ta-ent-bt:focus-visible { background: var(--hover); }
+.ta-ent-fora { cursor: default; opacity: .7; }
+.ta-ent-ic { display: flex; flex: none; justify-content: center; width: 18px; color: var(--icone-2); }
+.ta-ent-nome { flex: 1; min-width: 0; overflow: hidden; font-size: 13px; line-height: 18px; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.ta-ent-v { flex: none; height: 18px; padding: 0 6px; border-radius: 999px; background: var(--hover); font: 500 11px/18px var(--font-sans); color: var(--ink-2); }
+.ta-ent-hora { flex: none; width: 32px; font-size: 12px; line-height: 16px; color: var(--ink-3); text-align: right; }
+/* Ajustes da comparação com o T1: o código do topo no texto da casca, as listas da lateral sem o vão de 6 do .qd-lado. */
+.ta .qd-t-cab .qd-id { font: 400 13px/18px var(--font-sans); color: var(--ink); }
+.qd-lado .ta-ents-lista, .qd-lado .ta-desps { gap: 0; }
+.qd-lado .ta-ents-linhas { margin: 0; }
+.ta-sub-cabeca .ta-sec { margin: 0; }
+.ta-subtarefas + .ta-tempo, .ta-subtarefas + * + .ta-tempo { margin-top: 10px; }
+.ta-sub-cabeca .ta-sec { padding: 0; }
+/* T1 do Paper: o vão entre o cabeçalho da seção e as linhas é 4 (6 nas ações rápidas). */
+.ta .qd-lado .ta-lado-sec { gap: 4px; }
+.ta .qd-lado .ta-lado-sec[data-sec="acoes"] { gap: 6px; }
+.ta-etapas { display: flex; flex-direction: column; gap: 2px; }
+.qd-lado .ta-desps { gap: 4px; }
+.ta-subtarefas + .ta-tempo, .ta-subtarefas + * + .ta-tempo { margin-top: 4px; }
+
+/* T4–T6 do Paper: os bloqueios, a faixa da duplicada, as duplicadas, as versões e o cabeçalho do Seguir. */
+.ta-bloqueios .ta-sub { display: flex; align-items: center; gap: 8px; }
+.ta-bloqueios .ta-sub-bt { flex: 1; width: auto; min-width: 0; }
+.ta-sub-meio { flex: none; width: 110px; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ta-bloqueios .ta-sub-resp { width: 70px; }
+.ta-bloq-tirar { display: grid; flex: none; place-items: center; width: 22px; height: 22px; margin-right: -4px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--icone-3); cursor: pointer; }
+button.ta-bloq-tirar:hover, button.ta-bloq-tirar:focus-visible { background: var(--hover); color: var(--ink); }
+.ta-bloq-nota { margin: 0; padding: 6px 0 0 24px; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ta-espera-bloq svg { color: var(--icone-2); }
+.ta-dup { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border: 1px solid var(--borda-sutil); border-radius: 12px; background: color-mix(in srgb, var(--ink) 2%, transparent); font-size: 12px; line-height: 16px; }
+.ta-dup-ic { display: inline-flex; flex: none; color: var(--icone-2); }
+.ta-dup-de { flex: none; font-size: 13px; line-height: 18px; color: var(--ink-3); }
+.ta-dup-orig { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: var(--ink); cursor: pointer; }
+.ta-dup-orig:hover .ta-dup-tit { text-decoration: underline; }
+.ta-dup-cod { flex: none; font: 12px/16px var(--font-mono); }
+.ta-dup-tit { min-width: 0; overflow: hidden; font-size: 13px; line-height: 18px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.ta-dup-st { display: inline-flex; flex: none; align-items: center; gap: 5px; padding-left: 4px; color: var(--ink-2); }
+.ta-dup-nao { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-left: auto; padding: 0; border: 0; background: none; font: 500 12px/16px var(--font-sans); color: var(--ink-3); cursor: pointer; }
+.ta-dup-nao svg { color: var(--icone-3); }
+.ta-dup-nao:hover { color: var(--ink); }
+.ta-dup + .ta-tit { margin-top: 20px; }
+.ta-dupl-cod { flex: none; width: 52px; font: 12px/16px var(--font-mono); color: var(--ink-3); }
+.ta-mae { padding-left: 0; }
+.ta-mae-prop { max-width: 100%; overflow: hidden; padding: 0; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.ta-ent { position: relative; }
+.ta-ent-v-bt { cursor: pointer; }
+.ta-ent-v-bt:hover, .ta-ent-v-bt[aria-expanded="true"] { background: color-mix(in srgb, var(--ink) 12%, transparent); color: var(--ink); }
+.ta-versoes { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 20; width: 280px; padding: 6px; border-radius: 12px; background: var(--surface); box-shadow: var(--sombra-menu); display: flex; flex-direction: column; gap: 2px; }
+.ta-versoes-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0; padding: 6px 8px 4px; font-size: 12px; color: var(--ink-3); }
+.ta-versoes-cab b { font-size: 13px; font-weight: 600; color: var(--ink); }
+.ta-ver { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border: 0; border-radius: 8px; background: none; font: 13px/18px var(--font-sans); color: var(--ink); text-decoration: none; cursor: pointer; }
+.ta-ver:hover, .ta-ver:focus-visible, .ta-ver[aria-current="true"] { background: var(--menu-realce); }
+.ta-ver-v { flex: none; width: 20px; font-size: 12px; font-weight: 500; color: var(--ink-2); }
+.ta-ver-rot { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ta-ver-hora { flex: none; font-size: 12px; color: var(--ink-3); }
+.ta-ver-link { margin-top: 2px; border-top: 1px solid var(--divisoria); border-radius: 0 0 8px 8px; color: var(--ink-2); }
+.ta-ver-link svg { color: var(--icone-2); }
+.ta-seguir-cab { margin: 0; padding: 4px 10px 6px; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+/* T1/T4 do Paper: a linha "Vai para" fica logo acima do composer mesmo com pouca atividade (a tarefa ocupa a vista). */
+.qd-vista > .qd-conteudo:has(> .qd-tarefa.ta) { flex: 1 0 auto; }
+.qd-conteudo > .qd-tarefa.ta, .ta .qd-t-corpo, .ta .qd-t-principal > .ta-tempo:has(> .ta-vai) { flex: 1 0 auto; }
+.ta-estado .ta-espera.ta-espera-bloq { background: var(--hover); color: var(--ink-2); }
+.ta .qd-t-principal:has(> .ta-tempo > .ta-vai) { padding-bottom: 0; }
+.ta-pe.ta-vai { padding-bottom: 6px; }
+.ta-tit.ta-tit-fechada { color: var(--ink-2); }
+.ta-pe.ta-vai { bottom: var(--qc-wrap-alto, 60px); }
+.ta-seguir-menu { width: 280px; }
+.ta-vai .ta-chip-menu { width: 330px; }
+/* As linhas das Entregas: o nome é o botão; a versão e a hora ficam ao lado. */
+.ta-ent { display: flex; align-items: center; gap: 8px; }
+.ta-ent > .ta-ent-bt { flex: 1; width: auto; min-width: 0; margin-inline-end: 0; }
+.ta-ent-v-bt { border: 0; cursor: pointer; }
+.qd-lado li.ta-ent { align-items: center; gap: 8px; }
+.ta-subtarefas + .ta-tempo, .ta-subtarefas + * + .ta-tempo { margin-top: 0; }
+.qd-lado .ta-ents-linhas { align-self: stretch; width: 100%; }
+.ta-desp-acordar { align-self: flex-start; margin-top: 2px; font-size: 12px; }
+.ta-th-resolvida { display: inline-flex; gap: 12px; }
+/* App de verdade (2026-12-04): a linha "‹ Quadro / NOD-1 … Seguindo ⋯" divide a faixa do topo com a pílula da casca (o
+   #cabecalho, z 4, fundo opaco), como no K6-b: ela fica por cima, e a ponta direita deixa a vaga do botão do canto. */
+.palco-tarefa-aberta:has(> #quadro .qd-tarefa.ta) > #cabecalho { background: transparent; }
+.palco-tarefa-aberta .qd-tarefa.ta > .qd-t-cab { position: sticky; top: 0; z-index: 5; background: var(--qd-fundo, var(--surface)); box-shadow: 0 -14px 0 0 var(--qd-fundo, var(--surface)), 0 8px 0 0 var(--qd-fundo, var(--surface)); }
+.palco-tarefa-aberta:has(#cabecalho .nv-canto) .qd-tarefa.ta .ta-cab-dir { margin-right: 44px; }
+
+/* T3 do Paper: o popover "Novo despertador" (ao lado da seção, por cima da lateral). */
+.ta-desp-sec { position: relative; }
+.ta-nd { position: absolute; top: 34px; right: 0; z-index: 30; display: flex; flex-direction: column; gap: 14px; width: 360px; max-width: calc(100vw - 32px); padding: 16px; border: 1px solid var(--borda-sutil); border-radius: 14px; background: var(--surface); box-shadow: var(--sombra-menu); }
+.ta-nd-cab { display: flex; align-items: center; justify-content: space-between; }
+.ta-nd-cab h3 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; color: var(--ink); }
+.ta-nd-x { display: grid; place-items: center; width: 24px; height: 24px; margin-right: -4px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--icone-3); cursor: pointer; }
+.ta-nd-x:hover { background: var(--hover); color: var(--ink); }
+.ta-nd-bloco { display: flex; flex-direction: column; gap: 8px; }
+.ta-nd-linha { display: flex; align-items: center; gap: 10px; }
+.ta-nd-linha.ta-nd-topo { align-items: flex-start; }
+.ta-nd-topo .ta-nd-rot { padding-top: 8px; }
+.ta-nd-rot { flex: none; width: 64px; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ta-nd-campo { flex: 1; min-width: 0; }
+.ta-nd-sel, .ta-nd-in { width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--borda); border-radius: 10px; background: var(--surface); font: 13px/18px var(--font-sans); color: var(--ink); }
+.ta-nd-sel { appearance: none; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--icone-3) 50%), linear-gradient(135deg, var(--icone-3) 50%, transparent 50%); background-position: calc(100% - 15px) 14px, calc(100% - 11px) 14px; background-size: 4px 4px; background-repeat: no-repeat; }
+.ta-nd-sel:focus-visible, .ta-nd-in:focus-visible { border-color: var(--ink-3); outline: 2px solid var(--focus-ring, var(--ink-3)); outline-offset: 1px; }
+.ta-nd-pedido { height: auto; min-height: 56px; padding: 8px 10px; resize: vertical; }
+.ta-nd-sub { position: relative; display: flex; gap: 6px; }
+.ta-nd-ic { position: absolute; left: 10px; top: 9px; color: var(--icone-2); pointer-events: none; }
+.ta-nd-com-ic { padding-left: 30px; }
+.ta-nd-seg { display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--hover); }
+.ta-nd-seg-op { display: flex; flex: 1; align-items: center; justify-content: center; height: 28px; border-radius: 8px; font: 500 12px/16px var(--font-sans); color: var(--ink-2); cursor: pointer; }
+.ta-nd-seg-op input { position: absolute; opacity: 0; pointer-events: none; }
+.ta-nd-seg-op.ta-nd-seg-on { background: var(--surface); box-shadow: 0 1px 3px var(--borda); color: var(--ink); }
+.ta-nd-seg-op:has(input:focus-visible) { outline: 2px solid var(--focus-ring, var(--ink-3)); }
+.ta-nd-prazo { display: flex; flex-wrap: wrap; gap: 6px; }
+.ta-nd-pq { width: auto; height: 28px; border-radius: 8px; font-size: 12px; padding-inline: 8px; }
+.ta-nd-prazo .ta-nd-sel.ta-nd-pq { padding-right: 24px; background-position: calc(100% - 14px) 12px, calc(100% - 10px) 12px; }
+.ta-nd-pe { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--divisoria); }
+.ta-nd-nota { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ta-nd-erro { margin: 0; font-size: 12px; line-height: 16px; color: var(--danger); }
+.ta-nd-bts { display: flex; justify-content: flex-end; gap: 8px; }
+.ta-nd-cancelar, .ta-nd-criar { height: 32px; padding: 0 14px; border: 0; border-radius: 999px; font: 500 13px/18px var(--font-sans); cursor: pointer; }
+.ta-nd-cancelar { background: none; color: var(--ink-2); }
+.ta-nd-cancelar:hover { background: var(--hover); color: var(--ink); }
+.ta-nd-criar { background: var(--ink); color: var(--surface); }
+.ta-nd-criar:disabled { opacity: .5; cursor: default; }
+@media (forced-colors: active) { .ta-nd-seg-op.ta-nd-seg-on { outline: 1px solid CanvasText; } }
+/* Como no T3: o popover abre à esquerda da lateral, por cima da coluna principal, subindo para caber na vista. */
+.ta-nd { top: -96px; right: calc(100% + 16px); }
+.ta-nd-seg-op { flex: 1 1 auto; padding: 0 8px; white-space: nowrap; }
+.ta-nd-prazo { flex-wrap: nowrap; }
+.ta-nd-prazo .ta-nd-in.ta-nd-pq { width: 150px; flex: none; }
+.ta-nd-prazo .ta-nd-sel.ta-nd-pq { flex: 1; min-width: 0; }
+@media (max-width: 900px) { .ta-nd { top: 34px; right: 0; } }
+.ta-nd-prazo { flex-wrap: wrap; }
+.ta-nd-prazo .ta-nd-sel.ta-nd-pq { flex: none; width: auto; }
+
+/* ---------- P3 do Paper (04/12): a lateral sem "Propriedades", a vazia apagada na linha, o Quadro que move ---------- */
+.ta .ta-props { padding-top: 4px; border-top: 0; }
+/* A propriedade vazia fica na linha, apagada; o clique edita (o select, o campo de label e o de data estão ali). */
+.ta .qd-props dd.ta-vazia, .ta .qd-props dd.ta-vazia .qd-sel, .ta .qd-props dd.ta-vazia .qd-label-in::placeholder { color: var(--ink-3); }
+.ta .qd-props dd.ta-vazia .qm-t-pri svg { opacity: .5; }
+.ta .qd-branch { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+/* O seletor da linha Quadro: o nome é o botão (o fundo só no hover e aberto); a lista sai embaixo, alinhada à direita da lateral. */
+.ta-quadro-dd { position: relative; }
+.ta-quadro-campo { position: relative; flex: 1 1 auto; width: 100%; min-width: 0; }
+.ta-quadro-bt { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 28px; margin-inline: -8px; padding: 0 8px; border: 0; border-radius: 6px; background: none; font: 13px/18px var(--font-sans); color: var(--ink); cursor: pointer; }
+.ta-quadro-bt svg { flex: none; color: var(--icone-3, var(--ink-3)); }
+.ta-quadro-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ta-quadro-bt:hover, .ta-quadro-bt[aria-expanded="true"] { background: var(--hover); }
+.ta-quadro-bt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.ta-mover-pop { position: absolute; z-index: 20; top: calc(100% + 6px); right: -8px; width: 272px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--borda, var(--line)); border-radius: 12px; background: var(--surface-elevated); box-shadow: var(--sombra-flutuante, 0 12px 32px -8px rgba(0, 0, 0, .18), 0 2px 6px rgba(0, 0, 0, .06)); }
+.ta-mover-busca { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-bottom: 1px solid var(--line); color: var(--ink-3); }
+/* foco-no-conteiner: .ta-mover-busca */
+.ta-mover-in { flex: 1; min-width: 0; padding: 0; border: 0; background: none; font: 13px/18px var(--font-sans); color: var(--ink); outline: none; }
+.ta-mover-in::placeholder { color: var(--ink-3); }
+.ta-mover-in::-webkit-search-cancel-button { display: none; }
+.ta-mover-lista { max-height: min(320px, 50vh); overflow-y: auto; padding-top: 4px; }
+.ta-mover-g { margin: 0; padding: 8px 8px 4px; font: 500 11px/14px var(--font-sans); letter-spacing: .02em; text-transform: uppercase; color: var(--ink-3); }
+.ta-mover-grupo:first-child .ta-mover-g { padding-top: 4px; }
+.ta-mover-op { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: none; text-align: left; font: 13px/18px var(--font-sans); color: var(--ink); }
+.ta-mover-op[hidden], .ta-mover-grupo[hidden] { display: none; }
+button.ta-mover-op { cursor: pointer; }
+button.ta-mover-op:hover, button.ta-mover-op:focus-visible { background: var(--hover); outline: none; }
+.ta-mover-q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ta-mover-bot { flex: none; font-size: 12px; color: var(--ink-3); }
+.ta-mover-ok { flex: none; display: inline-flex; width: 14px; color: var(--ink); }
+.ta-mover-nada { margin: 0; padding: 8px; font: 12px/16px var(--font-sans); color: var(--ink-3); }
+.ta-mover-nota { margin: 0; padding: 8px 8px 4px; border-top: 1px solid var(--line); font: 12px/16px var(--font-sans); color: var(--ink-3); }
+@media (forced-colors: active) { button.ta-mover-op:focus-visible, .ta-mover-busca:focus-within { outline: 2px solid CanvasText; outline-offset: -2px; } .ta-mover-pop { border-color: CanvasText; } }
+/* As ações rápidas na linha "Vai para": chips de contorno, depois de quem recebe (mandam um comentário, como o campo). */
+.ta-vai .ta-acoes-pe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.ta-vai .ta-acao-pe { height: 22px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: none; font: 12px/16px var(--font-sans); color: var(--ink-2); }
+.ta-vai .ta-acao-pe:hover { background: var(--hover); color: var(--ink); }
+.ta-vai .ta-acao-pe:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* ---------- P4 do Paper (04/12, do Multica): atividade em linhas que recolhem; o comentário é um card com a resposta dentro ---------- */
+.ta .ta-lista { gap: 12px; }
+/* A atividade: uma linha (o ícone de 16, quem em negrito, o que fez; a hora à direita). */
+.ta .ta-ev.ta-ev-linha { display: flex; align-items: center; gap: 8px; min-height: 20px; padding: 0 2px; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ta .ta-ev-linha .ta-ev-ic { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; color: var(--icone-3, var(--ink-3)); }
+.ta .ta-ev-linha .ta-ev-ic svg { width: 13px; height: 13px; }
+.ta .ta-ev-ic-av .icon.mascote, .ta .ta-ev-ic-av .qd-anel { width: 16px !important; height: 16px !important; min-width: 16px; font-size: 7px; border-radius: 999px; }
+.ta-ev-bolinha { width: 5px; height: 5px; border-radius: 50%; background: var(--line-strong); }
+.ta .ta-ev-linha .ta-ev-txt { flex: 1; min-width: 0; margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ta .ta-ev-linha .ta-ev-txt b { font-weight: 500; color: var(--ink-2); }
+.ta .ta-ev-linha .ta-ev-sub { font-size: 12px; color: var(--ink-3); }
+.ta .ta-ev-linha .ta-ev-hora { flex: none; margin-left: 8px; }
+.ta .ta-ev-linha .ta-ev-acao { flex: none; margin-left: 0; }
+.ta-ev-espera { color: var(--aguardando, var(--ink-2)); }
+/* O bloco "N atividades": a seta gira em 150 ms (a curva do Multica); recolhido, só o cabeçalho. */
+.ta-ativ, .ta-ativ-mais { list-style: none; }
+.ta-ativ-bt { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 2px; border: 0; background: none; font: 12px/16px var(--font-sans); color: var(--ink-3); cursor: pointer; transition: color .15s; }
+.ta-ativ-bt:hover { color: var(--ink); }
+.ta-ativ-bt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+.ta-ativ-seta { flex: none; transition: transform .15s cubic-bezier(.23, 1, .32, 1); }
+.ta-ativ-bt[aria-expanded="true"] .ta-ativ-seta { transform: rotate(90deg); }
+.ta-ativ-mais { padding-left: 24px; font-size: 12px; }
+.ta .ta-quietos-txt { font-size: 12px; line-height: 16px; color: var(--ink-3); }
+@media (prefers-reduced-motion: reduce) { .ta-ativ-seta { transition: none; } }
+/* No toque, o "N atividades" e o "Mostrar mais" têm o alvo de 44 px (a linha segue com 20 de texto). */
+@media (hover: none) and (pointer: coarse) and (max-width: 600px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
+  .ta-ativ-bt, .ta-ativ-mais .qd-link { min-height: 44px; height: auto; }
+}
+/* O comentário: um card (raio 12, borda fina, sombra quase nula) com as respostas dentro, planas, separadas por fio. */
+.ta .ta-lista > .ta-th { padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-elevated); box-shadow: 0 1px 2px rgba(15, 23, 42, .04); overflow: clip; }
+.ta .ta-lista > .ta-th > .ta-com { padding: 12px 16px 10px; }
+.ta .ta-lista > .ta-th .ta-resps { margin: 0; padding: 0; border: 0; gap: 0; }
+.ta .ta-lista > .ta-th .ta-resp { border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.ta .ta-lista > .ta-th .ta-resp > .ta-com, .ta .ta-lista > .ta-th .ta-resp > .ta-run { padding: 10px 16px; }
+.ta .ta-lista > .ta-th > .ta-th-resolvida { display: block; padding: 0 16px 10px; }
+.ta .ta-th-pe { border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+/* A resposta em repouso: uma linha, o anel de quem lê, "Responder a Dante…" e o clipe. */
+.ta-th-resp-idle { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 16px; border: 0; background: none; font: 14px/20px var(--font-sans); color: var(--ink-3); text-align: left; cursor: text; }
+.ta-th-resp-idle:hover .ta-th-resp-ph { color: var(--ink-2); }
+.ta-th-resp-idle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 0 0 12px 12px; }
+.ta-th-resp-av { flex: none; line-height: 0; }
+.ta-th-resp-av .qd-anel { width: 20px !important; height: 20px !important; min-width: 20px; font-size: 8px; border-radius: 999px; }
+.ta-th-resp-ph { flex: 1; min-width: 0; }
+.ta-th-resp-clipe { flex: none; color: var(--icone-3, var(--ink-3)); }
+/* A resposta aberta: o campo sem moldura; a barra (quem recebe, o atalho, o enviar) entra com fade e 4 px de deslize em 150 ms. */
+.ta .ta-th-pe .ta-campo-resp.qd-com-form { display: flex; flex-direction: column; align-items: stretch; gap: 0; margin: 0; padding: 10px 16px 8px; border: 0; border-radius: 0; background: var(--surface); }
+.ta .ta-th-pe .ta-campo-resp .ta-campo-pe { width: 100%; }
+.ta .ta-th-pe .ta-campo-fechar { text-decoration: none; }
+/* foco-no-conteiner: .ta-campo-resp */
+.ta .ta-th-pe .ta-campo-resp .qd-com-in { width: 100%; min-height: 20px; padding: 0; border: 0; background: none; box-shadow: none; font: 14px/20px var(--font-sans); color: var(--ink); outline: none; }
+.ta .ta-th-pe .ta-campo-resp .ta-campo-pe { display: flex; align-items: center; gap: 6px; min-height: 32px; margin-top: 4px; animation: ta-barra-entra .15s ease-out; }
+.ta .ta-th-pe .ta-campo-resp .ta-chips { flex: 0 1 auto; }
+.ta .ta-th-pe .ta-campo-fechar { font-size: 12px; color: var(--ink-3); }
+.ta-campo-tecla { margin-left: auto; font: 11px/14px var(--font-sans); color: var(--ink-3); }
+.ta .ta-enviar.ta-enviar-resp { flex: none; display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 999px; background: var(--ink); color: var(--surface); }
+.ta .ta-enviar.ta-enviar-resp:disabled { background: var(--hover); color: var(--ink-3); }
+.ta .ta-enviar.ta-enviar-resp:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@keyframes ta-barra-entra { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .ta .ta-th-pe .ta-campo-resp .ta-campo-pe { animation: none; } }
+@media (forced-colors: active) { .ta-campo-resp:focus-within { outline: 2px solid CanvasText; outline-offset: -2px; } }
+
+/* ---------- P2b do Paper (04/12): a pergunta do bot presa acima do campo, com as opções ---------- */
+.ta .qd-t-principal > .ta-tempo:has(> .ta-perg-presa) { flex: 1 0 auto; }
+.ta .qd-t-principal:has(> .ta-tempo > .ta-perg-presa) { padding-bottom: 0; }
+.ta-pe.ta-perg-presa { position: sticky; bottom: var(--qc-wrap-alto, 60px); z-index: 3; display: flex; flex-direction: column; gap: 10px; margin-top: auto; padding: 12px 12px 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-elevated); box-shadow: 0 4px 14px -4px rgba(0, 0, 0, .08); }
+.ta-pp-cab { display: flex; align-items: center; gap: 8px; padding: 0 2px; font: 12px/16px var(--font-sans); color: var(--ink-3); }
+.ta-pp-ponto { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--aguardando, var(--signal)); }
+.ta-pp-tit { font-weight: 600; color: var(--ink); }
+.ta-pp-ver { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+.ta-pp-txt { margin: 0; padding: 0 2px; font: 500 14px/20px var(--font-sans); color: var(--ink); overflow-wrap: anywhere; }
+.ta-pp-dica { margin: 0; padding: 0 2px; font: 12px/16px var(--font-sans); color: var(--ink-3); }
+.ta-pp-ops { display: flex; flex-direction: column; gap: 4px; }
+.ta-pp-op { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 10px 6px 6px; border: 0; border-radius: 10px; background: none; font: 14px/20px var(--font-sans); color: var(--ink); text-align: left; cursor: pointer; transition: background-color .12s; }
+.ta-pp-op:hover, .ta-pp-op:focus-visible { background: var(--hover); outline: none; }
+.ta-pp-op.ta-pp-rec { background: color-mix(in srgb, var(--ink) 5%, transparent); font-weight: 500; }
+.ta-pp-op.ta-pp-rec:hover, .ta-pp-op.ta-pp-rec:focus-visible { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.ta-pp-letra { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--hover); font: 500 12px/16px var(--font-sans); color: var(--ink-3); }
+.ta-pp-rec .ta-pp-letra { background: var(--ink); color: var(--surface); font-weight: 600; }
+.ta-pp-rot { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ta-pp-recomendo { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--surface-elevated); font: 400 12px/16px var(--font-sans); color: var(--ink-2); }
+.ta-pp-tecla { flex: none; width: 40px; text-align: right; font: 12px/16px var(--font-sans); color: var(--ink-3); }
+@media (forced-colors: active) { .ta-pp-op:hover, .ta-pp-op:focus-visible, .ta-pp-op.ta-pp-rec:hover, .ta-pp-op.ta-pp-rec:focus-visible { outline: 2px solid CanvasText; outline-offset: -2px; } }
+
+/* ---------- P5 do Paper (07/12): as propriedades abrem o seletor do nod (busca, ✓, teclado, calendário, pílulas) ---------- */
+/* O valor é o botão: sem seta e sem caixa em repouso; o fundo suave no hover e aberto (o mesmo do Quadro da P3). */
+.ta .qd-props dd:has(> .ta-sel) { position: relative; }
+.ta-sel { position: relative; display: flex; align-items: center; min-width: 0; width: 100%; }
+.ta-sel-bt { display: inline-flex; align-items: center; gap: 7px; max-width: calc(100% + 8px); height: 28px; margin: 0 0 0 -8px; padding: 0 8px; border: 0; border-radius: 6px; background: none; font: 400 13px/18px var(--font-sans); color: var(--ink); text-align: left; cursor: pointer; }
+.ta-sel-bt:hover, .ta-sel-bt[aria-expanded="true"] { background: var(--hover); }
+.ta-sel-bt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ta-sel-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ta-sel-ic { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; color: var(--icone-3, var(--ink-3)); }
+.ta-sel-ic .qd-ic, .ta-sel-ic .qm-pri, .ta-sel-ic svg { display: block; }
+.ta-sel-av .icon.mascote, .ta-sel-av .qd-anel, .ta-sel-av svg { width: 16px !important; height: 16px !important; min-width: 16px; }
+.ta-sel-vazio { color: var(--ink-4); }
+.ta-sel-vazio .ta-sel-ic { color: var(--ink-4); }
+.ta-sel-vazio:hover { color: var(--ink-3); }
+/* Prazo: vencido em vermelho, vence hoje em âmbar (o texto e o ícone). */
+.ta-sel-bt.ta-prazo-vencida, .ta-sel-bt.ta-prazo-vencida .ta-sel-ic { color: var(--danger); }
+.ta-sel-bt.ta-prazo-hoje, .ta-sel-bt.ta-prazo-hoje .ta-sel-ic { color: var(--warning); }
+/* Labels: pílulas de 20 (ponto + nome); o × no hover da pílula; o + no fim, no hover da linha. */
+/* A margem negativa só à esquerda (o texto alinha com as outras linhas; à direita não passa da lateral estreita, XUM-38). */
+.ta-sel-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 28px; margin: 0 0 0 -8px; padding: 4px 8px; border-radius: 6px; cursor: pointer; flex: 1 1 auto; min-width: 0; }
+.ta-sel-labels:hover, .ta-sel-labels.ta-sel-aberta { background: var(--hover); }
+.ta-pils { display: contents; list-style: none; margin: 0; padding: 0; }
+.ta-pil { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 20px; padding: 0 8px 0 7px; border: 1px solid var(--borda); border-radius: 999px; background: var(--surface-elevated); font: 400 12px/16px var(--font-sans); color: var(--ink-2); }
+/* .ta li (a linha do tempo) mexe no alinhamento dos itens: a pílula repõe o dela. */
+.ta .qd-props .ta-pil { display: inline-flex; align-items: center; }
+.ta-pil .qd-label-ponto { width: 6px; height: 6px; }
+.ta-pil-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 12rem; }
+.ta-pil-x { display: none; place-items: center; width: 14px; height: 14px; margin: 0 -4px 0 -2px; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--ink-3); cursor: pointer; }
+.ta-pil:hover .ta-pil-x, .ta-pil-x:focus-visible { display: inline-grid; }
+.ta-pil-x:hover { background: var(--hover); color: var(--ink); }
+.ta-pil-x:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ta-sel-mais { width: 20px; height: 20px; margin: 0; padding: 0; justify-content: center; border-radius: 999px; color: var(--icone-3, var(--ink-3)); opacity: 0; }
+.ta-sel-labels:hover .ta-sel-mais, .ta-sel-mais:focus-visible, .ta-sel-mais[aria-expanded="true"] { opacity: 1; }
+.ta-sel-labels:hover .ta-sel-mais:hover, .ta-sel-mais[aria-expanded="true"] { background: none; color: var(--ink); }
+/* O popover: o mesmo do "Mover para outro quadro" (P3), alinhado à direita do valor; desce 3px e aparece em 140ms. */
+.ta-sel-pop { position: absolute; z-index: 20; top: calc(100% + 4px); right: -8px; width: 248px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--borda, var(--line)); border-radius: 12px; background: var(--surface-elevated); box-shadow: var(--sombra-flutuante, 0 12px 32px -8px rgba(0, 0, 0, .18), 0 2px 6px rgba(0, 0, 0, .06)); color: var(--ink); text-align: left; animation: ta-sel-entra .14s ease-out both; }
+.ta-sel-pop-prioridade { width: 200px; }
+.ta-sel-pop-labels { width: 272px; }
+.ta-sel-pop-prazo { width: 252px; }
+@keyframes ta-sel-entra { from { opacity: 0; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .ta-sel-pop { animation: none; } }
+.ta-sel-busca { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-bottom: 1px solid var(--line); color: var(--ink-3); }
+/* foco-no-conteiner: .ta-sel-busca */
+.ta-sel-in { flex: 1; min-width: 0; padding: 0; border: 0; background: none; font: 13px/18px var(--font-sans); color: var(--ink); outline: none; }
+.ta-sel-in::placeholder { color: var(--ink-3); }
+.ta-sel-lista { display: flex; flex-direction: column; max-height: min(320px, 50vh); overflow-y: auto; padding-top: 4px; }
+.ta-sel-pop-prioridade .ta-sel-lista { padding-top: 0; }
+.ta-sel-g { margin: 0; padding: 8px 8px 4px; font: 500 11px/14px var(--font-sans); letter-spacing: .02em; text-transform: uppercase; color: var(--ink-3); }
+.ta-sel-grupo:first-child .ta-sel-g { padding-top: 4px; }
+.ta-sel-grupo[hidden], .ta-sel-op[hidden], .ta-sel-cores[hidden] { display: none; }
+.ta-sel-op { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: none; text-align: left; font: 13px/18px var(--font-sans); color: var(--ink); cursor: pointer; flex: none; }
+.ta-sel-op:hover, .ta-sel-op.ta-sel-destaque { background: var(--hover); }
+.ta-sel-op:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ta-sel-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ta-sel-dir { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ta-sel-ok { flex: none; display: inline-flex; width: 14px; color: var(--ink); }
+.ta-sel-op .ta-sel-ic { width: 16px; }
+.ta-sel-ninguem .ta-sel-nome { color: var(--ink-2); }
+.ta-sel-trab { display: inline-flex; align-items: center; gap: 5px; }
+.ta-sel-trab i { width: 6px; height: 6px; border-radius: 999px; background: var(--warning); }
+.ta-sel-passa { white-space: nowrap; }
+.ta-sel-nada { margin: 0; padding: 8px; font: 12px/16px var(--font-sans); color: var(--ink-3); }
+.ta-sel-nota { margin: 0; padding: 8px 8px 4px; border-top: 1px solid var(--line); font: 12px/16px var(--font-sans); color: var(--ink-3); }
+/* Labels: criar pela busca, com as 9 cores (a escolhida tem o anel). */
+.ta-sel-criar b { font-weight: 500; }
+.ta-sel-cores { display: flex; align-items: center; gap: 2px; padding: 2px 8px 4px 28px; }
+.ta-sel-cor { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 999px; background: none; cursor: pointer; }
+.ta-sel-cor .qd-label-ponto { width: 14px; height: 14px; }
+.ta-sel-cor[aria-checked="true"] .qd-label-ponto { box-shadow: 0 0 0 2px var(--surface-elevated), 0 0 0 3.5px var(--ink); }
+.ta-sel-cor:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+/* Prazo: o calendário do nod (domingo primeiro); hoje com anel azul, o prazo cheio. */
+.ta-cal { display: flex; flex-direction: column; gap: 2px; padding: 8px 4px 4px; border-top: 1px solid var(--line); }
+.ta-cal-cab { display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 4px; }
+.ta-cal-mes { flex: 1; margin: 0; font: 500 13px/18px var(--font-sans); color: var(--ink); }
+.ta-cal-nav { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--icone-3, var(--ink-3)); cursor: pointer; }
+.ta-cal-nav:hover { background: var(--hover); color: var(--ink); }
+.ta-cal-nav:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.ta-cal-sem, .ta-cal-linha { display: flex; justify-content: space-between; padding: 0 2px; }
+.ta-cal-sem span { width: 32px; text-align: center; font: 11px/20px var(--font-sans); color: var(--ink-3); }
+.ta-cal-dia { display: inline-grid; place-items: center; width: 32px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; font: 12px/1 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink); cursor: pointer; }
+.ta-cal-dia:hover { background: var(--hover); }
+.ta-cal-dia:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ta-cal-fora { color: var(--ink-4); }
+.ta-cal-hoje { font-weight: 600; color: var(--acento); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acento) 40%, transparent); }
+.ta-cal-escolhido, .ta-cal-escolhido:hover { background: var(--ink); color: var(--surface-elevated); font-weight: 600; box-shadow: none; }
+.ta-sel-tirar { border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; color: var(--ink-2); }
+.ta-sel-tirar .ta-sel-ic { color: var(--ink-3); }
+@media (forced-colors: active) {
+  .ta-sel-busca:focus-within, .ta-sel-op.ta-sel-destaque, .ta-sel-op:focus-visible, .ta-sel-bt:focus-visible, .ta-cal-dia:focus-visible, .ta-sel-cor:focus-visible, .ta-cal-nav:focus-visible, .ta-pil-x:focus-visible { outline: 2px solid CanvasText; outline-offset: -2px; }
+  .ta-sel-pop { border-color: CanvasText; }
+  .ta-cal-escolhido { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .ta-sel-cor[aria-checked="true"] { outline: 2px solid CanvasText; }
 }

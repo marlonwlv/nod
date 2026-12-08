@@ -62,7 +62,7 @@ import type { PreviaAssumir, ResultadoAssumir } from "../../src/contracts/quadro
 import type { EventoTrilhaQuadro } from "../../src/contracts/trilha-quadro.ts";
 import type { Projeto, QuadrosDoBotDto } from "../../src/contracts/quadros-do-bot.ts";
 import type { EstadoExecucao, ExecucoesDaTarefa } from "../../src/contracts/quadro-execucoes.ts";
-import type { AppDto, PaginasDto } from "../../src/contracts/apps.ts";
+import type { AppDto, PaginasDto, TelaDoAppDto } from "../../src/contracts/apps.ts";
 import type { AppCanvasDto, CanvasItemDto, ComentarioCanvasDto, NivelCanvasDto, NovoComentarioDto, VersaoCanvasDto, VistaCanvasDto } from "../../src/contracts/canvas.ts";
 import type { AtividadeTarefa } from "../../src/contracts/quadro-pela-conversa.ts";
 import type { EventoLinha, TaxaDeAbertura, TrabalhoDetalheDto, TrabalhoDto, TrabalhosDto } from "../../src/contracts/trabalho.ts";
@@ -328,6 +328,8 @@ export function criarApi(escopo: Escopo) {
     /** ADR-190 (T3): as habilidades do bot — as tarefas que a pessoa ensinou no navegador dele. */
     tarefasEnsinadas: (agenteId: string) => get<{ tarefas: TarefaEnsinada[]; espacoBytes?: number | null }>(`agentes/${encodeURIComponent(agenteId)}/navegador/habilidades`),
     apagarTarefaEnsinada: (agenteId: string, id: string) => del<{ ok: true }>(`agentes/${encodeURIComponent(agenteId)}/navegador/habilidades/${encodeURIComponent(id)}`),
+    /** XUM-58: o download que o bot fez no navegador (o botão Baixar do aviso): GET autenticado pelo cookie, sempre anexo. */
+    urlArquivoDoNavegador: (agenteId: string, arquivoId: string) => `${base}/agentes/${encodeURIComponent(agenteId)}/navegador/arquivos/${encodeURIComponent(arquivoId)}`,
     /** ADR-190: o WebSocket do navegador ao vivo do bot (mesma origem; o cookie da sessão vai sozinho). */
     urlVivoNavegador: (agenteId: string) => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${base}/agentes/${encodeURIComponent(agenteId)}/navegador/vivo`,
     trocarLugarDoComputador: (maquinaId: string, semLogins: boolean) => post<{ ok: true }>("computador/lugar", { maquinaId, semLogins }),
@@ -370,6 +372,9 @@ export function criarApi(escopo: Escopo) {
     ordenarPaginas: (agenteId: string, ordem: string[]) => pedir<{ paginas: PaginasDto }>("PUT", `${base}/agentes/${encodeURIComponent(agenteId)}/paginas/ordem`, { ordem }),
     removerApp: (agenteId: string, appId: string) => del<{ paginas: PaginasDto; app: AppDto }>(`agentes/${encodeURIComponent(agenteId)}/apps/${encodeURIComponent(appId)}`),
     restaurarApp: (agenteId: string, appId: string) => post<{ paginas: PaginasDto; app: AppDto }>(`agentes/${encodeURIComponent(agenteId)}/apps/${encodeURIComponent(appId)}/restaurar`),
+    /** ADA-351: a tela do app instalado (HTML do pacote, só para o iframe sandbox) e a faixa de permissões. */
+    telaDoApp: (agenteId: string, appId: string) => get<{ tela: TelaDoAppDto }>(`agentes/${encodeURIComponent(agenteId)}/apps/${encodeURIComponent(appId)}/tela`),
+    permitirApp: (agenteId: string, appId: string, corpo: { permitir?: string[]; revogar?: boolean }) => pedir<{ app: AppDto }>("PUT", `${base}/agentes/${encodeURIComponent(agenteId)}/apps/${encodeURIComponent(appId)}/permissoes`, corpo),
     /** ADA-13 (ADR-150): o app Canvas. A gaveta do Marketplace (instalar, desinstalar, o nível por bot) e a página do bot. */
     appCanvas: () => get<AppCanvasDto>("canvas/app"),
     instalarCanvas: () => pedir<AppCanvasDto>("PUT", `${base}/canvas/app`, {}),
@@ -386,7 +391,7 @@ export function criarApi(escopo: Escopo) {
     quadro: (agenteId: string) => get<{ quadro: QuadroDto | null }>(`agentes/${encodeURIComponent(agenteId)}/quadro`),
     /** NOD-415 (ADR-141): meta e prazo opcionais; meta null tira (fluxo contínuo). */
     criarQuadro: (agenteId: string, campos: { meta?: string | null; prazo?: string | null; nome?: string; projeto?: string | null }) => post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro`, campos),
-    editarQuadro: (agenteId: string, campos: { meta?: string | null; prazo?: string | null }) => patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro`, campos),
+    editarQuadro: (agenteId: string, campos: { meta?: string | null; prazo?: string | null; nome?: string }) => patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro`, campos),
     removerQuadro: (agenteId: string) => del<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro`),
     mudarTarefa: (agenteId: string, tarefaId: string, campos: { status?: StatusTarefa | string; agente?: string | null; titulo?: string; descricao?: string; sem_iniciar?: boolean; parar_anterior?: boolean; prioridade?: Prioridade } & CamposDeLabel) =>
       patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}`, campos),
@@ -436,6 +441,24 @@ export function criarApi(escopo: Escopo) {
     /** 2026-11-10: `refazer` cancela o run vivo do comentário e reaciona (o mesmo texto: "Mandar como run novo", Repetir). */
     editarComentario: (agenteId: string, tarefaId: string, comentarioId: string, texto: string, refazer = false) =>
       patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/comentarios/${encodeURIComponent(comentarioId)}`, { texto, ...(refazer ? { refazer: true } : {}) }),
+    /** ADR-203 (regra 1, fase 2): criar um despertador (o popover "Novo despertador"). */
+    criarDespertador: (agenteId: string, tarefaId: string, corpo: Record<string, unknown>) =>
+      post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/despertadores`, corpo),
+    /** ADR-203 (regra 1, fase 2): retomar o despertador pausado. */
+    retomarDespertador: (agenteId: string, tarefaId: string, despertadorId: string) =>
+      post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/despertadores/${encodeURIComponent(despertadorId)}/retomar`, {}),
+    /** ADR-203 (regra 10): o nível de seguir de quem lê (null = deixar de seguir). */
+    seguirTarefa: (agenteId: string, tarefaId: string, nivel: "tudo" | "importante" | null) =>
+      post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/seguir`, { nivel: nivel ?? "nao" }),
+    /** ADR-203 (regra 3): tirar um bloqueio marcado à mão (os da etapa só saem mudando a etapa). */
+    tirarBloqueio: (agenteId: string, tarefaId: string, bloqueioId: string) =>
+      patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}`, { desbloquear: [bloqueioId] }),
+    /** ADR-203 (regra 8): "Não é duplicada" tira a marca e volta a tarefa para o Backlog (ninguém começa sozinho). */
+    naoEDuplicada: (agenteId: string, tarefaId: string) =>
+      patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}`, { duplicada_de: null, status: "backlog" }),
+    /** ADR-203 (regra 7): resolver ou reabrir a thread (a raiz). */
+    resolverConversa: (agenteId: string, tarefaId: string, comentarioId: string, resolvida: boolean) =>
+      post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/comentarios/${encodeURIComponent(comentarioId)}/resolvida`, { resolvida }),
     apagarComentario: (agenteId: string, tarefaId: string, comentarioId: string) =>
       del<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/comentarios/${encodeURIComponent(comentarioId)}`),
     /** ADR-165: os passos persistidos de um run da tarefa (o turno raiz), a página depois do seq `depois` (null = do começo). */
@@ -771,6 +794,9 @@ export function criarApi(escopo: Escopo) {
     // NOD-314: a task que espera uma máquina sem contato roda os turnos pendentes dela em outra, uma vez.
     rodarTrabalhoDestaVez: (trabalhoId: string, maquinaId: string) =>
       post<{ turnos: number; motivo?: "ja_refeito" | null }>(`trabalhos/${encodeURIComponent(trabalhoId)}/rodar-desta-vez`, { maquinaId }),
+    // XUM-79: "Seguir com <IA> desta vez" na task que espera um provedor no limite — só esta task, o bot não muda.
+    seguirTrabalhoComOutraIa: (trabalhoId: string, ia: string) =>
+      post<{ turnos: number }>(`trabalhos/${encodeURIComponent(trabalhoId)}/seguir-com-outra-ia`, { ia }),
     rodarDestaVez: (conversaId: string, maquinaId: string, turnoId?: string, contaId?: string) =>
       post<{ turnos: number; turnoId?: string | null; motivo?: MotivoDaNota | null }>(`conversas/${encodeURIComponent(conversaId)}/rodar-desta-vez`, { maquinaId, ...(turnoId ? { turnoId } : {}), ...(contaId ? { contaId } : {}) }),
     // Lote B (2026-11-22): "Responder com o <outra IA> desta vez" no cartão do desvio — refaz o turno uma vez na outra IA.

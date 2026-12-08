@@ -1,4 +1,6 @@
-import type { EntradaNavegador, OperacaoNavegador, QuadroAoVivoNavegador, RespostaNavegador, VistaNavegador } from "../../src/contracts/navegador-do-bot.ts";
+import type { EntradaNavegador, OperacaoNavegador, RespostaNavegador, VistaNavegador } from "../../src/contracts/navegador-do-bot.ts";
+import type { MensagemVivoNavegador } from "../../src/contracts/navegador-stream.ts";
+import { lerQuadroBinario } from "../lib/navegador-stream.ts";
 import type { Api } from "../lib/api.ts";
 import { movimentoReduzido } from "../lib/movimento.ts";
 import {
@@ -28,10 +30,11 @@ export type SocketDaVista = {
   send(dados: string): void;
   close(codigo?: number): void;
   readyState: number;
+  binaryType?: BinaryType;
 };
 
 export type OpcoesDaVista = {
-  api: Pick<Api, "operarNavegador" | "irParaNoNavegador" | "trocarAbaDoNavegador" | "urlVivoNavegador" | "navegador">;
+  api: Pick<Api, "operarNavegador" | "irParaNoNavegador" | "trocarAbaDoNavegador" | "urlVivoNavegador" | "urlArquivoDoNavegador" | "navegador">;
   agenteId: string;
   nome: () => string;
   /** A vista mudou por fora do REST (o canal trouxe uma nova, ou uma operação respondeu): quem hospeda redesenha. */
@@ -50,6 +53,13 @@ export type OpcoesDaVista = {
 
 /** O canal caiu: tenta de novo em 1, 2, 4 e 8 s (o último se repete), como a tela do computador. */
 export const ESPERAS_DO_CANAL_MS = [1_000, 2_000, 4_000, 8_000] as const;
+/** XUM-62: a fração máxima que o acaso tira de cada espera de reconexão (nunca passa da espera da tabela). */
+export const JITTER_DO_CANAL = 0.2;
+/**
+ * XUM-62: o canal v1 calado por este tempo está morto (o servidor manda heartbeat a cada 10 s; é o mesmo prazo de 25 s
+ * do lado de lá, PRAZO_HEARTBEAT_STREAM_MS): a vista fecha e religa em vez de ficar no quadro parado sem avisar.
+ */
+export const MS_CANAL_CALADO = 25_000;
 /** D3, 4: sem o canal, a imagem a cada 2 s (a vista relê o REST e o canal tenta de novo). */
 export const MS_IMAGEM_REDE_FRACA = 2_000;
 /** D8: a ondinha do clique e o anel (entrada). */
@@ -136,6 +146,8 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
   let sock: SocketDaVista | null = null;
   let tentativas = 0;
   let timerCanal = 0;
+  /** XUM-62: o vigia do canal v1 (desligado com o canal). */
+  let timerCalado = 0;
   let timerImagem = 0;
   let canalCaiu = false;
   let temQuadro = false;
@@ -171,6 +183,9 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
   /** XUM-15: o pedido calado da imagem (uma vez por aba/pedido), antes de qualquer aviso. */
   let timerPedirImagem = 0;
   let pediuImagem = false;
+  let streamId: string | null = null;
+  let streamSeq = 0;
+  let urlDoQuadro: string | null = null;
 
   const vista = (): VistaNavegador | null => r?.vista ?? null;
   const controla = (): boolean => vista()?.controle === "pessoa";
@@ -197,6 +212,9 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     temQuadro = false;
     tamQuadro = { w: 0, h: 0 };
     img.removeAttribute("src");
+    soltarUrlDoQuadro();
+    // Sem imagem na tela, o `resume` pede o quadro mais novo de novo (o mesmo stream, a partir do zero).
+    streamSeq = 0;
   }
   function pararSemImagem(): void {
     if (timerSemImagem) { window.clearTimeout(timerSemImagem); timerSemImagem = 0; }
@@ -259,7 +277,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     legenda.textContent = host === "aba" ? legendaDoPasso(nome, v, "aba") : "";
     legenda.hidden = host !== "aba";
     // Os avisos do site (D2, D): a faixa fina entre o cabeçalho e a vista. Rede fraca também mora aqui (sem selo na imagem).
-    const avisoHtml = e === "rede_fraca" ? '<div class="nv-aviso-site" data-tipo="rede" role="status"><b>Imagem a cada 2 s</b><span class="nv-aviso-txt">A conexão está fraca; volta ao vivo sozinha.</span></div>' : htmlAvisoDoSite(v?.aviso ?? (v ? avisoDoPedido(v) : null));
+    const avisoHtml = e === "rede_fraca" ? '<div class="nv-aviso-site" data-tipo="rede" role="status"><b>Imagem a cada 2 s</b><span class="nv-aviso-txt">A conexão está fraca; volta ao vivo sozinha.</span></div>' : htmlAvisoDoSite(v?.aviso ?? (v ? avisoDoPedido(v) : null), (id) => o.api.urlArquivoDoNavegador(o.agenteId, id));
     if (avisoHtml !== pintadoAviso) { avisoLugar.innerHTML = avisoHtml; pintadoAviso = avisoHtml; }
     // A barra: só com o navegador ligado (no desligado, na pausa e no erro, a vista é o estado).
     const comBarra = !!v && (v.abas.length > 0 || v.estado === "ao_vivo" || v.estado === "terminou" || v.estado === "rede_fraca");
@@ -404,13 +422,59 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
       s = (o.abrirSocket ?? ((url: string) => new WebSocket(url) as unknown as SocketDaVista))(o.api.urlVivoNavegador(o.agenteId));
     } catch { agendarCanal(); return; }
     sock = s;
-    s.onopen = () => { if (minha !== geracao) return; tentativas = 0; tamanhoMandado = ""; mandarTamanho(); };
+    let sinalEm = Date.now();
+    try { s.binaryType = "arraybuffer"; } catch { /* dublê ou implementação antiga */ }
+    s.onopen = () => {
+      if (minha !== geracao) return;
+      tentativas = 0;
+      tamanhoMandado = "";
+      try { s.send(JSON.stringify({ t: "resume", v: 1, streamId, seq: streamSeq })); } catch { /* a reconexão cuida */ }
+      mandarTamanho();
+    };
     s.onmessage = (ev) => {
-      if (minha !== geracao || typeof ev.data !== "string") return;
-      let m: QuadroAoVivoNavegador;
-      try { m = JSON.parse(ev.data) as QuadroAoVivoNavegador; } catch { return; }
-      if (m.t === "quadro") {
+      if (minha !== geracao) return;
+      sinalEm = Date.now();
+      if (ev.data instanceof ArrayBuffer) {
+        const q = lerQuadroBinario(ev.data);
+        if (!q || (streamId !== null && q.streamId !== streamId)) return;
+        // Repetido ou fora de ordem: não pinta, mas confirma o mais novo que tem (sem ACK o servidor não manda o próximo).
+        if (q.seq <= streamSeq) { try { s.send(JSON.stringify({ t: "ack", v: 1, streamId: q.streamId, seq: streamSeq })); } catch { /* a reconexão cuida */ } return; }
+        streamId = q.streamId;
+        streamSeq = q.seq;
+        soltarUrlDoQuadro();
+        urlDoQuadro = URL.createObjectURL(new Blob([q.jpeg.slice().buffer], { type: "image/jpeg" }));
+        img.src = urlDoQuadro;
+        tamQuadro = { w: q.w, h: q.h };
+        const primeiro = !temQuadro;
+        temQuadro = true;
+        try { s.send(JSON.stringify({ t: "ack", v: 1, streamId, seq: streamSeq })); } catch { /* a reconexão cuida */ }
+        if (primeiro) { semImagem = false; pararSemImagem(); }
+        if (canalCaiu || primeiro) { canalCaiu = false; pararImagem(); pintar(); }
+        return;
+      }
+      if (typeof ev.data !== "string") return;
+      let m: MensagemVivoNavegador;
+      try { m = JSON.parse(ev.data) as MensagemVivoNavegador; } catch { return; }
+      if (m.t === "stream") {
+        if (m.v !== 1) return;
+        if (!m.resumed) streamSeq = 0;
+        streamId = m.streamId;
+        // Só o servidor v1 manda heartbeat: o vigia arma aqui (o servidor antigo nunca manda `stream`).
+        if (!timerCalado) {
+          timerCalado = window.setInterval(() => {
+            if (minha !== geracao) { pararCalado(); return; }
+            if (Date.now() - sinalEm < MS_CANAL_CALADO) return;
+            geracao++;
+            sock = null;
+            try { s.close(4000); } catch { /* já fechado */ }
+            caiuCanal();
+          }, MS_CANAL_CALADO / 5);
+        }
+      } else if (m.t === "heartbeat") {
+        try { s.send(JSON.stringify({ t: "heartbeat", v: 1, em: m.em })); } catch { /* a reconexão cuida */ }
+      } else if (m.t === "quadro") {
         if (typeof m.jpeg !== "string") return;
+        soltarUrlDoQuadro();
         img.src = `data:image/jpeg;base64,${m.jpeg}`;
         tamQuadro = { w: m.w, h: m.h };
         const primeiro = !temQuadro;
@@ -426,21 +490,35 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     s.onclose = (ev) => {
       if (minha !== geracao) return;
       sock = null;
-      vistaDoCanal = null;
-      if (destruida || !visivel) return;
       // 4403: não é a dona (não tenta de novo). 4409: outra janela abriu; tenta de novo devagar.
-      if (ev.code === 4403) return;
-      canalCaiu = true;
-      pintar();
-      armarImagem();
-      agendarCanal();
+      if (ev.code === 4403) { pararCalado(); vistaDoCanal = null; return; }
+      caiuCanal();
     };
     s.onerror = () => undefined;
   }
 
+  /** O canal caiu (fechou ou ficou calado além de MS_CANAL_CALADO): rede fraca, a imagem pelo REST e a reconexão. */
+  function caiuCanal(): void {
+    pararCalado();
+    vistaDoCanal = null;
+    if (destruida || !visivel) return;
+    canalCaiu = true;
+    pintar();
+    armarImagem();
+    agendarCanal();
+  }
+  function pararCalado(): void {
+    if (timerCalado) { window.clearInterval(timerCalado); timerCalado = 0; }
+  }
+  function soltarUrlDoQuadro(): void {
+    if (urlDoQuadro) { URL.revokeObjectURL(urlDoQuadro); urlDoQuadro = null; }
+  }
+
   function agendarCanal(): void {
     if (timerCanal || destruida || !visivel) return;
-    const ms = ESPERAS_DO_CANAL_MS[Math.min(tentativas++, ESPERAS_DO_CANAL_MS.length - 1)]!;
+    const base = ESPERAS_DO_CANAL_MS[Math.min(tentativas++, ESPERAS_DO_CANAL_MS.length - 1)]!;
+    // XUM-62: até 20% a menos, ao acaso, para as abas que caíram juntas não voltarem no mesmo instante.
+    const ms = Math.round(base * (1 - Math.random() * JITTER_DO_CANAL));
     timerCanal = window.setTimeout(() => { timerCanal = 0; ligarCanal(); }, ms);
   }
 
@@ -450,6 +528,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     sock = null;
     vistaDoCanal = null;
     if (timerCanal) { window.clearTimeout(timerCanal); timerCanal = 0; }
+    pararCalado();
     pararImagem();
     try { s?.close(1000); } catch { /* já fechado */ }
   }
@@ -747,6 +826,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
       desligarCanal();
       ro?.disconnect();
       for (const t of [timerAssumindo, timerDica, timerCarregou, timerTamanho, timerCruzar, timerSemImagem]) if (t) window.clearTimeout(t);
+      soltarUrlDoQuadro();
       el.remove();
     },
   };

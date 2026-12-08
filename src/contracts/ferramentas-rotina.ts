@@ -62,6 +62,7 @@ export const FERRAMENTAS_ROTINA = {
       entregavel: { type: "string", description: "O que sai ao final.", minLength: 1 },
       limites_aprovacao: { type: "string", description: "O que exige aprovação antes de sair.", minLength: 1 },
       politica_sem_dado: { type: "string", description: "O que fazer quando não houver dado.", minLength: 1 },
+      primeiro_ciclo_agora: { type: "boolean", description: "true dispara o primeiro ciclo assim que a rotina for ativada; os ciclos seguintes respeitam o cron. Use para orquestrações que precisam começar sem esperar a próxima janela." },
       acessos: ACESSOS,
       para_bot: PARA_BOT,
     },
@@ -148,6 +149,8 @@ export type ArgsCriarRotina = {
   entregavel: string;
   limites_aprovacao: string;
   politica_sem_dado: string;
+  /** O primeiro tick vence na ativação; depois dele, o cron volta a comandar a agenda. */
+  primeiro_ciclo_agora?: boolean;
   acessos?: ArgsPedirAcesso[];
   /** ADR-077: só no onboarding, o bot novo da pessoa (o nome dele). */
   para_bot?: string;

@@ -1,0 +1,43 @@
+{
+  "fase": "antes",
+  "sha": "",
+  "lote": {
+    "ok": true,
+    "passos": [
+      {
+        "passo": 1,
+        "ferramenta": "navegador_clicar",
+        "ok": true,
+        "url": "http://127.0.0.1:4960/",
+        "seletor_arquivo": {
+          "estado": "nao_interceptado"
+        },
+        "instrucao": "Se este era um botão de upload, o seletor não foi interceptado. Leia a página e informe o alvo do campo input[type=file] ao chamar navegador_enviar_arquivo."
+      },
+      {
+        "passo": 2,
+        "ferramenta": "navegador_clicar",
+        "ok": true,
+        "url": "http://127.0.0.1:4960/",
+        "seletor_arquivo": {
+          "estado": "nao_interceptado"
+        },
+        "instrucao": "Se este era um botão de upload, o seletor não foi interceptado. Leia a página e informe o alvo do campo input[type=file] ao chamar navegador_enviar_arquivo."
+      }
+    ]
+  },
+  "cliques1": [
+    "Continuar",
+    "Próximo passo"
+  ],
+  "controle1": "bot",
+  "pedido1": null,
+  "pedido2": {
+    "tipo": "ajuda",
+    "decisaoId": "pedido-1",
+    "motivo": "Resolva o CAPTCHA na tela",
+    "codigo": false
+  },
+  "codigo": "aceito: digitado na página",
+  "noCampo": "481516"
+}

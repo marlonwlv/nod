@@ -60,8 +60,8 @@ describe("web/lib/barra-do-quadro", () => {
     expect(b.ui().aberto).toBe("opcoes");
     b.aoClicar(el(FalsoEl), "op-abrir");
     expect(b.ui().aberto).toBeNull();
-    // Tela 18 do Paper: as Opções abrem pelo menu do quadro; o foco volta ao item (se à vista) ou ao nome do quadro.
-    expect(focos.at(-1)).toBe('[data-act="op-abrir"], .qm-cab-bt');
+    // Paper C (04/12): as Opções abrem pelo pé do funil; ao fechar, o foco volta ao funil.
+    expect(focos.at(-1)).toBe('[data-act="fil-abrir"]');
   });
 
   it("os filtros: abre o campo, liga e desliga valores, tira um campo, limpa; ficam por quadro no Exibir", () => {
@@ -114,7 +114,7 @@ describe("web/lib/barra-do-quadro", () => {
     b.aoClicar(el(FalsoEl, { chave: "compacto" }), "exibir-alternar");
     expect(gravados).toEqual([
       { vista: "lista" }, { inverter: true }, { ocultas: ["backlog"] }, { ocultas: ["backlog"] },
-      { propriedades: ["prioridade", "descricao", "responsavel", "datas", "linear", "pr", "labels", "prazo"] }, { propriedades: ["descricao", "responsavel", "datas", "linear", "pr", "labels", "prazo"] },
+      { propriedades: ["prioridade", "descricao", "responsavel", "datas", "linear", "pr", "comentarios", "labels", "prazo"] }, { propriedades: ["descricao", "responsavel", "datas", "linear", "pr", "comentarios", "labels", "prazo"] },
       { compacto: true },
     ]);
     expect(b.aoMudar(el(FalsoSelect, { campo: "op-ordenar" }, { value: "prioridade" }))).toBe(true);

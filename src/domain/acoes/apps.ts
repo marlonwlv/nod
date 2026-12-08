@@ -67,4 +67,22 @@ export const ACOES_APPS = [
     chat: vivo,
     casoDeUso: "paginas.restaurar_app",
   },
+  {
+    // ADA-351 (ADR-164, passo 1 do estudo dos mods): o app de terceiro de um repositório público do GitHub. Vira o card
+    // Instalar / Agora não (o mesmo card 'app'); a tela ainda não instala por conta própria (só o chat lê o repositório).
+    id: "paginas.instalar_app",
+    titulo: "Instalar um app de terceiro a partir de um repositório do GitHub (nod-pacote.json)",
+    schema: objeto({ repo: P.repo, nome: P.nome }, ["repo"]),
+    risco: "muda",
+    cartaoNoChat: true,
+    chat: { estado: "parcial", via: VIA, falta: "a tela ainda não instala sozinha: o pedido sai pela conversa e o card se confirma em POST decisoes/:id/decidir" },
+    semRotaDePessoa: PELA_CONVERSA,
+  },
+  {
+    id: "paginas.permitir_app",
+    titulo: "Dar a um app instalado as permissões que o pacote pede (a faixa da página)",
+    risco: "pessoa_confirma",
+    cartaoNoChat: false,
+    chat: { estado: "nunca", motivo: "ADR-164: instalar não concede nada; a permissão a um app de terceiro é dada pela pessoa, na faixa nativa da página (fora do iframe do app)" },
+  },
 ] as const satisfies readonly DefinicaoAcao[];

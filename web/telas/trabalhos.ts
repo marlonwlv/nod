@@ -1,3 +1,4 @@
+import { acoesDaEsperaDoProvedor } from "./relogio-do-bot.ts";
 import type { Mensagem } from "../../src/contracts/mensagem.ts";
 import type { TrabalhoDto } from "../../src/contracts/trabalho.ts";
 import type { Estado, Tela } from "../estado/reducer.ts";
@@ -214,15 +215,15 @@ export function renderTopoTrabalho(estado: Estado, id: string, fileira?: (fim: s
   // Paper não o tem) e mora no menu da aba. Ficam embaixo dela só as esperas que pedem a mão da pessoa (o computador
   // ocupado, a máquina sem contato, a conta no limite).
   if (fileira) {
-    const extras = `${espera}${linhaDaEsperaDaMaquina(t, estado)}${linhaDaEsperaDaConta(t, estado.agora)}`;
+    const extras = `${espera}${linhaDaEsperaDaMaquina(t, estado)}${linhaDaEsperaDaConta(t, estado.agora)}${acoesDaEsperaDoProvedor(t, estado, agente(estado, t.agenteId)?.nome ?? "o bot")}`;
     return `<div class="tk-topo tk-topo-abas">${fileira("")}${extras ? `<div class="tk-topo-extras">${extras}</div>` : ""}</div>`;
   }
   if (t.forma === "frente") {
     const voltar = `<button type="button" class="tk-voltar" data-act="fechar-trabalho" aria-label="Voltar para a conversa">${ICONE_VOLTAR}<span>Conversa</span></button>`;
     const parar = aberto(t) ? `<button type="button" class="tk-parar-frente" data-act="parar-trabalho" data-id="${esc(t.id)}">${ICONE_PARAR}Parar tarefa</button>` : "";
-    return `<div class="tk-topo tk-topo-frente">${voltar}${chip}${parar}${abertoCartao ? cartaoDoTempoDaFrente(t, estado.agora, bot?.cor) : ""}${espera}${linhaDaEsperaDaMaquina(t, estado)}${linhaDaEsperaDaConta(t, estado.agora)}${acoesDeFazer(t, estado, t.conversaId)}</div>`;
+    return `<div class="tk-topo tk-topo-frente">${voltar}${chip}${parar}${abertoCartao ? cartaoDoTempoDaFrente(t, estado.agora, bot?.cor) : ""}${espera}${linhaDaEsperaDaMaquina(t, estado)}${linhaDaEsperaDaConta(t, estado.agora)}${acoesDaEsperaDoProvedor(t, estado, agente(estado, t.agenteId)?.nome ?? "o bot")}${acoesDeFazer(t, estado, t.conversaId)}</div>`;
   }
-  return `<div class="tk-topo">${chip}${abertoCartao ? cartaoDoTempo(t, estado.agora) : ""}<p class="tk-linha">${esc(linhaDeQuemPediu(t, estado))}</p>${espera}${linhaDaEsperaDaMaquina(t, estado)}${linhaDaEsperaDaConta(t, estado.agora)}${acoesDeFazer(t, estado, t.conversaId)}</div>`;
+  return `<div class="tk-topo">${chip}${abertoCartao ? cartaoDoTempo(t, estado.agora) : ""}<p class="tk-linha">${esc(linhaDeQuemPediu(t, estado))}</p>${espera}${linhaDaEsperaDaMaquina(t, estado)}${linhaDaEsperaDaConta(t, estado.agora)}${acoesDaEsperaDoProvedor(t, estado, agente(estado, t.agenteId)?.nome ?? "o bot")}${acoesDeFazer(t, estado, t.conversaId)}</div>`;
 }
 
 const ICONE_VOLTAR = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5L2.5 8 7 12.5"/><path d="M2.5 8H13.5"/></svg>';

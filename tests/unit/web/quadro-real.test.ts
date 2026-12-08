@@ -218,7 +218,7 @@ describe("quadro-real (o html)", () => {
     const c = cardDaTarefa(t("1", { prUrl: "https://github.com/gamefik/nod/pull/613", prs }), agente);
     expect(c.pr).toEqual({ texto: "PR #612 +1", tom: "falhou", titulo: "CI falhou · conflito · aberto" });
     expect(c.tags).toBeUndefined();
-    expect(String(card(c))).toContain(`<i class="qd-pr-ponto qd-pr-falhou" aria-hidden="true"></i>PR #612 +1<span class="qd-sr"> (CI falhou · conflito · aberto)</span></span>`);
+    expect(String(card(c))).toContain(`PR #612 +1<i class="qd-pr-ponto qd-pr-falhou" aria-hidden="true"></i><span class="qd-sr"> (CI falhou · conflito · aberto)</span></span>`);
     // Sem PR ligado nem linha: como antes (o pr_url do agente, sem Atividade).
     const antes = String(tarefaAberta({ t: t("1", { prUrl: "https://github.com/o/r/pull/3" }), q: q([]), agente }));
     expect(antes).toContain(`Pull requests <span class="qd-n">1</span>`);
@@ -250,11 +250,11 @@ describe("quadro-real (o html)", () => {
     expect(cardDaTarefa(t("1", { prUrl: "https://github.com/o/r/pull/3" }), agente).tags).toEqual(["PR #3"]);
   });
 
-  it("o Backlog recolhido abre quando tem tarefa; Feito e Cancelado ficam recolhidos mesmo com tarefa (Paper K6-a)", () => {
+  it("Backlog, Feito e Cancelado ficam recolhidos mesmo com tarefa (Paper K6-a)", () => {
     const desenhar = (status: string) => quadroDaMeta({ q: q([t("1"), t("2", { status })]), nome: "Ada", agente, filtro: "todos", alternadas: new Set(), acesas: new Set() });
     const vazio = quadroDaMeta({ q: q([t("1")]), nome: "Ada", agente, filtro: "todos", alternadas: new Set(), acesas: new Set() });
     const recolhidas = (h: unknown) => (String(h).match(/qd-col-recolhida/g) ?? []).length;
-    expect(recolhidas(desenhar("backlog"))).toBe(recolhidas(vazio) - 1);
+    expect(recolhidas(desenhar("backlog"))).toBe(recolhidas(vazio));
     expect(recolhidas(desenhar("feito"))).toBe(recolhidas(vazio));
     expect(recolhidas(desenhar("cancelado"))).toBe(recolhidas(vazio));
     // Um clique inverte: a pessoa abre o Feito com tarefa.
@@ -431,54 +431,51 @@ describe("NOD-416 (ADR-144): criar, Status e Responsável na tela, histórico e 
     expect(g.map((x) => x.grupo)).toEqual(["Não iniciado", "Andamento", "Feito", "Fechado"]);
     expect(g[0]?.colunas.map((c) => c.id)).toContain("backlog");
     expect(destinosDaTarefa([{ id: "q1", agenteId: "a", agenteNome: "Ada", prefixo: "ADA" }, { id: "q2", agenteId: "c", agenteNome: "Caio", prefixo: "CA" }, { id: "q3", agenteId: "b", agenteNome: "Bia", prefixo: null }], "q1"))
-      .toEqual([{ id: "q3", nome: "Bia" }, { id: "q2", nome: "Caio (CA)" }]);
+      .toEqual([{ id: "q3", nome: "Bia", quadro: "Tarefas", bot: "Bia", projeto: null }, { id: "q2", nome: "Caio (CA)", quadro: "Tarefas", bot: "Caio", projeto: null }]);
   });
 
-  it("a tarefa aberta: o código no cabeçalho, Status e Responsável como campos, o branch, o Mover para e o histórico", () => {
+  it("a tarefa aberta: o código no cabeçalho, Status e Responsável como campos, o branch, o seletor do Quadro e o histórico", () => {
     const tm = t("1", { codigo: "ADA-3", branch: "ada-3-secao-de-planos", titulo: "Seção de planos", status: "backlog" });
     const html = String(tarefaAberta({
       t: tm, q: q([tm]), agente,
       responsaveis: [{ id: "a", nome: "Ada" }, { id: "c", nome: "Caio" }],
-      destinos: [{ id: "q2", nome: "Caio (CA)" }],
+      destinos: [{ id: "q2", quadro: "Tarefas", bot: "Caio", projeto: null }],
       historico: [h({ campo: "criada", de: null, deNome: null, para: "backlog", paraNome: "Backlog" })],
     }));
     expect(html).toContain(`<span class="qd-id">ADA-3</span>`);
-    expect(html).toMatch(/<select id="qd-t-status"[^>]*data-campo="status" data-id="1">/);
-    expect(html).toContain(`<option value="backlog" selected>Backlog</option>`);
-    expect(html).toMatch(/<select id="qd-t-resp"[^>]*data-campo="agente"/);
-    expect(html).toContain(`<option value="a" selected>Ada</option>`);
-    expect(html).toContain(`<option value="">Ninguém</option>`);
-    expect(html).toMatch(/data-campo="mover"[\s\S]*<option value="q2" title="Caio \(CA\)">Caio \(CA\)<\/option>/);
-    expect(html).toContain(`<code class="qd-branch">ada-3-secao-de-planos</code>`);
+    // P5 do Paper (07/12): Status e Responsável são botões que abrem o seletor do nod (a lista só entra aberta).
+    expect(html).toContain(`id="ta-sel-status" data-act="sel-abrir" data-sel="status" aria-haspopup="dialog" aria-expanded="false" aria-label="Status: Backlog"`);
+    expect(html).toContain(`id="ta-sel-agente" data-act="sel-abrir" data-sel="agente"`);
+    expect(html).toContain(`aria-label="Responsável: Ada"`);
+    const aberto = (qual: "status" | "agente") => String(tarefaAberta({ t: tm, q: q([tm]), agente, responsaveis: [{ id: "a", nome: "Ada" }, { id: "c", nome: "Caio" }], historico: [], seletor: { qual, busca: "", mes: null, cor: null, ordem: null } }));
+    expect(aberto("status")).toMatch(/data-act="sel-escolher" data-sel="status" data-id="1" data-valor="backlog" data-busca="backlog" aria-selected="true"/);
+    expect(aberto("agente")).toMatch(/data-sel="agente" data-id="1" data-valor="a" data-busca="ada" aria-selected="true"/);
+    expect(aberto("agente")).toContain(`<span class="ta-sel-nome">Sem responsável</span>`);
+    expect(html).toContain(`data-act="quadro-mover"`);
+    expect(html).toContain(`<code class="qd-branch" title="ada-3-secao-de-planos">ada-3-secao-de-planos</code>`);
     expect(html).toContain("Histórico");
     expect(html).toContain("criou em Backlog");
-    // Sem a lista de bots, o Responsável é só leitura; sem outro quadro, sem o Mover para. Rodada 4 (tela 18b do Paper):
+    // Sem a lista de bots, o Responsável é só leitura; sem outro quadro, a linha Quadro é só o nome. Rodada 4 (tela 18b do Paper):
     // carregando ou vazio, o Histórico de campos não entra na lateral.
     const so = String(tarefaAberta({ t: tm, q: q([tm]), agente, historico: null }));
-    expect(so).not.toContain(`data-campo="agente"`);
-    expect(so).not.toContain(`data-campo="mover"`);
+    expect(so).not.toContain(`id="ta-sel-agente"`);
+    expect(so).not.toContain(`data-act="quadro-mover"`);
     expect(so).not.toContain("Histórico de campos");
     expect(String(tarefaAberta({ t: tm, q: q([tm]), agente, historico: [] }))).not.toContain("Histórico de campos");
   });
 
-  it("revisão do PR #623: Status sem \"Precisa de você\" (ADR-162: não é coluna) e Mover só com o botão; Responsável sem o Nod", () => {
+  it("revisão do PR #623: Status sem \"Precisa de você\" (ADR-162: não é coluna); o mover é o clique no quadro do seletor (P3); Responsável sem o Nod", () => {
     const tm = t("1", { status: "backlog" });
-    const html = String(tarefaAberta({ t: tm, q: q([tm]), agente, responsaveis: [{ id: "a", nome: "Ada" }], destinos: [{ id: "q2", nome: "Caio (CA)" }], historico: [] }));
-    expect(html).not.toContain(`<option value="voce"`);
-    // A tarefa que espera a pessoa mostra a coluna em que está (ADR-162), sem opção "voce".
+    const html = String(tarefaAberta({ t: tm, q: q([tm]), agente, responsaveis: [{ id: "a", nome: "Ada" }], destinos: [{ id: "q2", quadro: "Tarefas", bot: "Caio", projeto: null }], moverAberto: true, historico: [] }));
+    // A tarefa que espera a pessoa mostra a coluna em que está (ADR-162), sem opção "voce" (P5: no seletor de Status).
     const nv = t("2", { status: "fazendo", voltarPara: "fazendo", esperaPessoa: true, pergunta: "Qual?" });
-    const aberta = String(tarefaAberta({ t: nv, q: q([nv]), agente, historico: [] }));
-    expect(aberta).toContain(`<option value="fazendo" selected>`);
-    expect(aberta).not.toContain(`<option value="voce"`);
-    // "Mover para": escolher não move; o botão Mover confirma (WCAG 3.2.2), desligado até haver escolha.
-    expect(html).toMatch(/<button type="button" class="[^"]*" data-act="mover-quadro" data-id="1" disabled>Mover<\/button>/);
-    // QA do PR #623: o nome do quadro pode não caber no select; a opção e o select levam o title.
-    expect(html).toContain(`<option value="q2" title="Caio (CA)">Caio (CA)</option>`);
-    expect(html).toMatch(/<select id="qd-t-mover"[^>]* title="Outro quadro…">/);
-    // A escolha sobrevive a um redesenho (o histórico ou os comentários chegam depois): o destino e o botão ficam.
-    const escolhido = String(tarefaAberta({ t: tm, q: q([tm]), agente, destinos: [{ id: "q2", nome: "Caio (CA)" }], moverPara: "q2", historico: [] }));
-    expect(escolhido).toContain(`<option value="q2" selected title="Caio (CA)">`);
-    expect(escolhido).toMatch(/data-act="mover-quadro" data-id="1">Mover<\/button>/);
+    const aberta = String(tarefaAberta({ t: nv, q: q([nv]), agente, historico: [], seletor: { qual: "status", busca: "", mes: null, cor: null, ordem: null } }));
+    expect(aberta).toContain(`aria-label="Status: Fazendo"`);
+    expect(aberta).toMatch(/data-valor="fazendo"[^>]*aria-selected="true"/);
+    expect(aberta).not.toContain(`data-valor="voce"`);
+    // P3 do Paper (04/12): o seletor aberto lista o quadro; o clique nele é a ação explícita de mover (saiu o select + Mover).
+    expect(html).toContain(`data-act="mover-quadro" data-id="1" data-destino="q2"`);
+    expect(html).not.toContain(`id="qd-t-mover"`);
     expect(responsaveisDaTarefa([
       { id: "a", nome: "Ada", papel: "geral", ownerId: "p", excluidoEm: null, oculto: false },
       { id: "n", nome: "Nod", papel: "nod", ownerId: "p", excluidoEm: null, oculto: false },
@@ -488,26 +485,27 @@ describe("NOD-416 (ADR-144): criar, Status e Responsável na tela, histórico e 
     ], "p")).toEqual([{ id: "a", nome: "Ada" }]);
   });
 
-  it("revisão 2 do PR #623: o label do Responsável só aponta para o select; a tarefa que espera a pessoa segue com o bot (ADR-162)", () => {
+  it("revisão 2 do PR #623: o Responsável sem a lista é texto; a tarefa que espera a pessoa segue com o bot (ADR-162)", () => {
     const tm = t("1", { status: "backlog", agenteId: "a" });
     // Sem a lista, o Responsável é texto: nada de label for= apontando para um <span>.
     const so = String(tarefaAberta({ t: tm, q: q([tm]), agente, historico: [] }));
     expect(so).not.toContain(`for="qd-t-resp"`);
     expect(so).toContain(`<dt>Responsável</dt>`);
-    expect(String(tarefaAberta({ t: tm, q: q([tm]), agente, responsaveis: [{ id: "a", nome: "Ada" }], historico: [] }))).toContain(`<label for="qd-t-resp">Responsável</label>`);
-    // ADR-162: sem "Você" no select; o bot segue marcado, e a folha diz "<bot> te perguntou".
+    // P5 (07/12): com a lista, o rótulo é um dt simples e o botão diz o valor no aria-label.
+    expect(String(tarefaAberta({ t: tm, q: q([tm]), agente, responsaveis: [{ id: "a", nome: "Ada" }], historico: [] }))).toContain(`<dt>Responsável</dt>`);
+    // ADR-162: sem "Você" no seletor; o bot segue marcado, e a folha diz "<bot> te perguntou".
     const nv = t("2", { status: "fazendo", voltarPara: "fazendo", esperaPessoa: true, agenteId: "a", pergunta: "Qual?" });
-    const html = String(tarefaAberta({ t: nv, q: q([nv]), agente, responsaveis: [{ id: "a", nome: "Ada" }], historico: [] }));
-    const sel = html.match(/<select id="qd-t-resp"[\s\S]*?<\/select>/)?.[0] ?? "";
+    const html = String(tarefaAberta({ t: nv, q: q([nv]), agente, responsaveis: [{ id: "a", nome: "Ada" }], historico: [], seletor: { qual: "agente", busca: "", mes: null, cor: null, ordem: null } }));
+    const sel = html.match(/<div class="ta-sel-pop ta-sel-pop-agente"[\s\S]*?<\/div><\/div><\/div>/)?.[0] ?? html;
     expect(sel).not.toContain(">Você<");
-    expect(sel).toContain(`<option value="a" selected>Ada</option>`);
+    expect(sel).toMatch(/data-valor="a"[^>]*aria-selected="true"/);
     expect(html).toContain("te perguntou</h2>");
-    expect(sel.match(/ selected/g)).toHaveLength(1);
+    expect(sel.match(/aria-selected="true"/g)).toHaveLength(1);
   });
 
   it("o histórico e as opções escapam o texto hostil", () => {
     const tm = t("1", { titulo: MAL });
-    const html = String(tarefaAberta({ t: tm, q: q([tm]), agente, responsaveis: [{ id: MAL, nome: MAL }], destinos: [{ id: MAL, nome: MAL }], historico: [h({ autor: "agente", autorNome: MAL, deNome: MAL, paraNome: MAL })] }));
+    const html = String(tarefaAberta({ t: tm, q: q([tm]), agente, responsaveis: [{ id: MAL, nome: MAL }], destinos: [{ id: MAL, quadro: MAL, bot: MAL, projeto: MAL }], moverAberto: true, historico: [h({ autor: "agente", autorNome: MAL, deNome: MAL, paraNome: MAL })] }));
     expect(html).not.toContain("<img");
     expect(html).not.toMatch(/onerror="/);
   });
@@ -588,16 +586,16 @@ describe("NOD-460: a barra do quadro em tela cheia", () => {
     expect(String(quadroDaMeta({ ...base, q: q(comFeita), filtro: "todos", busca: "zebra", alternadas: new Set(["feito"]) }))).not.toContain("qd-vazio-1");
   });
 
-  it("o card rodando diz \"Trabalhando · há N min\"; Exibir compacto e sem recolhidas mudam a grade", () => {
+  it("o card rodando diz \"Trabalhando · N min\" (Paper K6-a); Exibir compacto e sem recolhidas mudam a grade", () => {
     const html = String(quadroDaMeta({ ...base, q: q(ts), filtro: "todos", agora: 1 + 5 * 60_000 }));
-    expect(html).toContain("Trabalhando · há 5 min");
+    expect(html).toContain("Trabalhando · 5 min");
     // Revisão 2 do PR #645: conta do começo do trabalho, não de quando a tarefa entrou na coluna.
     const velha = ts.map((x) => (x.id === "2" ? { ...x, naColunaDesde: 1, trabalhandoDesde: 1 + 3 * 60_000 } : x));
-    expect(String(quadroDaMeta({ ...base, q: q(velha), filtro: "todos", agora: 1 + 5 * 60_000 }))).toContain("Trabalhando · há 2 min");
+    expect(String(quadroDaMeta({ ...base, q: q(velha), filtro: "todos", agora: 1 + 5 * 60_000 }))).toContain("Trabalhando · 2 min");
     const semInicio = ts.map((x) => (x.id === "2" ? { ...x, trabalhandoDesde: null } : x));
     const so = String(quadroDaMeta({ ...base, q: q(semInicio), filtro: "todos", agora: 1 + 5 * 60_000 }));
     expect(so).toContain("Trabalhando");
-    expect(so).not.toContain("Trabalhando · há");
+    expect(so).not.toContain("Trabalhando ·");
     const ajust = String(quadroDaMeta({ ...base, q: q(ts), filtro: "todos", exibir: { recolhidas: false, compacto: true } }));
     expect(ajust).toContain("qd-compacto");
     expect(ajust).toContain("qd-ponto");
@@ -686,8 +684,8 @@ describe("ADA-16 (ADR-163): o card diz rodando, na fila há X min ou esperando",
   const html = (x: Partial<TarefaDto>) => String(quadroDaMeta({ ...base, q: q([t("2", { titulo: "Tela", agenteId: "b", agenteNome: "Bia", status: "fazendo", ...x })]), filtro: "todos", agora }));
 
   it("na fila com motivo real: \"na fila há 12 min\" e diz qual (a mesma tarefa em série ou o portão da máquina)", () => {
-    expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: "mesma_tarefa" })).toContain("na fila há 12 min · termina a etapa anterior deste card");
-    expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: "memoria" })).toContain("na fila há 12 min · a máquina está sem memória livre");
+    expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: "mesma_tarefa" })).toContain("na fila · 12 min · termina a etapa anterior deste card");
+    expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: "memoria" })).toContain("na fila · 12 min · a máquina está sem memória livre");
     expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: "processador" })).toContain("o processador da máquina está ocupado");
     expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: "disco" })).toContain("o disco da máquina está cheio");
   });
@@ -696,12 +694,12 @@ describe("ADA-16 (ADR-163): o card diz rodando, na fila há X min ou esperando",
   // T4 (comparação Multica × nod, 2026-11-10, aprovada pelo Marlon): com o relógio da tela a fila sem motivo também diz há quanto tempo.
   it("na fila sem motivo: \"na fila há X\", sem falar de vaga ou limite", () => {
     const h = html({ execucao: "fila", naFilaDesde: 1, motivoFila: null });
-    expect(h).toContain("na fila há 12 min");
+    expect(h).toContain("na fila · 12 min");
     expect(h).not.toMatch(/limite|vaga/);
   });
 
   it("2026-11-13: o card mostra a posição da tarefa quando há mais de uma na fila", () => {
-    expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: null, posicaoFila: { n: 2, m: 5 } })).toContain("na fila (2 de 5) há 12 min");
+    expect(html({ execucao: "fila", naFilaDesde: 1, motivoFila: null, posicaoFila: { n: 2, m: 5 } })).toContain("na fila (2 de 5) · 12 min");
   });
 
   it("2026-11-10 (uma fonte só): \"começando\" só no card otimista do mover; a fila do servidor diz \"na fila · motivo\"", () => {
@@ -722,7 +720,7 @@ describe("ADA-16 (ADR-163): o card diz rodando, na fila há X min ou esperando",
 
   it("o \"na fila há\" não vaza para o card rodando", () => {
     const h = html({ execucao: "rodando", trabalhandoDesde: 1, naFilaDesde: 1, motivoFila: "mesma_tarefa" });
-    expect(h).toContain("Trabalhando · há 12 min");
+    expect(h).toContain("Trabalhando · 12 min");
     expect(h).not.toContain("na fila");
   });
 });
@@ -762,9 +760,11 @@ describe("ADA-232: o card numa linha", () => {
 
 describe("2026-11-10: o aviso do Backlog (o backlog_hint do Multica)", () => {
   it("com tarefa de um responsável parada no Backlog, a coluna diz como começar; sem responsável ou noutra coluna, nada", () => {
-    const h = String(quadroDaMeta({ q: q([t("1", { status: "backlog", agenteId: "a" })]), nome: "Ada", agente, filtro: "todos", alternadas: new Set(), acesas: new Set() }));
+    // Paper K6-a: o Backlog começa recolhido (a tira); a dica aparece com ele aberto, um clique depois.
+    const aberto = new Set(["backlog"]);
+    const h = String(quadroDaMeta({ q: q([t("1", { status: "backlog", agenteId: "a" })]), nome: "Ada", agente, filtro: "todos", alternadas: aberto, acesas: new Set() }));
     expect(h).toContain('<p class="qd-col-dica">Parado no Backlog: mova para A fazer para começar.</p>');
-    expect(String(quadroDaMeta({ q: q([t("1", { status: "backlog", agenteId: null })]), nome: "Ada", agente, filtro: "todos", alternadas: new Set(), acesas: new Set() }))).not.toContain("qd-col-dica");
+    expect(String(quadroDaMeta({ q: q([t("1", { status: "backlog", agenteId: null })]), nome: "Ada", agente, filtro: "todos", alternadas: aberto, acesas: new Set() }))).not.toContain("qd-col-dica");
     expect(String(quadroDaMeta({ q: q([t("1", { status: "afazer", agenteId: "a" })]), nome: "Ada", agente, filtro: "todos", alternadas: new Set(), acesas: new Set() }))).not.toContain("qd-col-dica");
   });
 });

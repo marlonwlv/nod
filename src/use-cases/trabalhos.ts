@@ -9,7 +9,7 @@ import type { LeituraDeMaquinaDto, MaquinaDoTrabalho } from "../contracts/maquin
 import type { LeituraMemoria, NivelPressao, ServicoDasMaquinas, Trabalho, TrabalhoDetalheDto, TrabalhoDto, TrabalhosDto } from "../contracts/trabalho.ts";
 import type { Turno } from "../contracts/turno.ts";
 import type { TarefaNoTrabalho } from "../contracts/tarefa.ts";
-import type { PedidoNaFilaDaCota } from "../contracts/cota.ts";
+import type { PedidoNaFilaDaCota, RelogioNoBot } from "../contracts/cota.ts";
 import { cotaParaTela, cotaSegura, esperaDaCotaNaTela, situacaoDaCotaDoTrabalho } from "../domain/cota-da-ia.ts";
 import { ehIaComConta } from "../domain/contas-da-pessoa.ts";
 import { pedidoEmUmaLinha } from "../domain/delegacao.ts";
@@ -18,6 +18,7 @@ import { lerCotaDosBots } from "./cota-dos-bots.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
 import { harnessFixado } from "../domain/harness.ts";
 import { esperaDaConta, iaDaEntrada } from "../domain/espera-da-cota.ts";
+import { destaVezNa, esperaDoProvedor, relogioDoBot, voltaDaCota } from "../domain/espera-do-provedor.ts";
 import { acabaLogo, DISCO_ALERTA_MB, DISCO_CRITICO_MB, esperaDoMac, esperaNaMaquina, nivelDoDisco, piorNivel, portaoDoMac, seguravelPeloMac, type PortaoDoMac } from "../domain/memoria-mac.ts";
 import { pastaDoBot } from "../domain/nativas.ts";
 import { nomeDaMaquina, semContatoDesde as semContatoDaMaquina } from "../domain/presenca-da-maquina.ts";
@@ -335,11 +336,29 @@ export const listarTrabalhos: CasoDeUso<{ agenteId?: string }, TrabalhosDto> = a
   // NOD-260 (D3): as IAs prontas nas máquinas vivas decidem o Automático; a IA do turno pendente mais antigo, a fixa.
   const iasProntas = servico?.iasProntas ? servico.iasProntas(deps.escopo.pessoaId) : null;
   const noLimite = iasNoLimite(preferencias.iasNoLimite, deps.agora());
+  // XUM-79: os provedores que a pessoa tem para seguir — os prontos nas máquinas vivas, ou (sem a leitura) os que já usou.
+  const conectadas = iasProntas && iasProntas.length > 0 ? iasProntas : conhecidas;
+  // XUM-79: a pílula do topo só com todas as conectadas segurando (caso 5 do desenho: aí a linha diz só a volta).
+  const pilula = cotaParaTela(cotaAgora, conectadas);
+  const sessoes = new Map(trabalhos.map((t) => [t.id, t.sessaoHarness ?? null] as const));
   const cotaDoTrabalho = (t: TrabalhoDto, e: ExtrasTrabalho | undefined): Partial<TrabalhoDto> => {
     if (cotaAgora.length === 0 || !trabalhoAberto(t.estado)) return {};
     const bot = botsPorId.get(t.agenteId);
-    const situacao = situacaoDaCotaDoTrabalho({ pendente: e?.pendente, bot: bot ? { harness: bot.harness ?? "auto", modelo: bot.modelo } : null, cota: cotaAgora, iasProntas, noLimite, conhecidas });
-    return esperaDaCotaNaTela(t, situacao) ? { esperaDaCota: true } : {};
+    const doBot = bot ? { harness: bot.harness ?? "auto", modelo: bot.modelo } : null;
+    const situacao = situacaoDaCotaDoTrabalho({ pendente: e?.pendente, bot: doBot, cota: cotaAgora, iasProntas, noLimite, conhecidas });
+    const espera = esperaDaCotaNaTela(t, situacao);
+    // XUM-79 (6): a tarefa do bot fixo que segue noutra IA só desta vez diz qual.
+    const destaVez = destaVezNa({ bot: doBot, pendente: e?.pendente, sessaoHarness: sessoes.get(t.id) ?? null, vivo: t.turnoVivoId !== null, cota: cotaAgora });
+    if (destaVez) return { destaVezNa: destaVez };
+    if (!espera && !t.esperaDaConta) return {};
+    // XUM-79: com todas as IAs no limite, a linha diz só quando volta (não há outra IA para seguir).
+    if (pilula) {
+      const volta = voltaDaCota({ pendente: e?.pendente, bot: doBot, cota: cotaAgora, conectadas });
+      return { ...(espera ? { esperaDaCota: true } : {}), ...(volta !== null ? { voltaDaCota: volta } : {}) };
+    }
+    // XUM-79: a task que espera um provedor fixo diz qual e oferece as saídas (outro provedor livre, o bot no Automático).
+    const provedor = esperaDoProvedor({ pendente: e?.pendente, bot: doBot, cota: cotaAgora, conectadas });
+    return { ...(espera ? { esperaDaCota: true } : {}), ...(provedor ? { esperaDoProvedor: provedor } : {}) };
   };
   // NOD-302: o pedido de colega sem task que a cota segura não tem linha de task — vai à parte, "na fila (cota)".
   const pedidosNaFila: PedidoNaFilaDaCota[] = [];
@@ -354,7 +373,13 @@ export const listarTrabalhos: CasoDeUso<{ agenteId?: string }, TrabalhosDto> = a
   }
   const portao = portaoDoTopo(deps, usoDoMac);
   const agora = deps.agora();
-  const topo = { cota: cotaParaTela(cotaAgora), pedidosNaFila, pressao: memoria?.nivel ?? null, memoriaTotalMb: memoria?.totalMb ?? null, processador, cargaProcessador: memoria?.carga ?? null, usoProcessador: memoria?.uso ?? null, fila, segurando: portao.fundo !== null, motivoEspera: portao.fundo, seguraTudoNovo: portao.tudoNovo !== null, disco: disco && nivelDisco ? { ...disco, nivel: nivelDisco, alertaMb: DISCO_ALERTA_MB, criticoMb: DISCO_CRITICO_MB, acabaEmMs: acabaLogo(memoria?.discoAcabaEmMs) } : null, discoSuportado: memoria?.discoSuportado ?? disco !== null };
+  // XUM-79: o relógio no avatar do bot fixo cujo provedor está todo no limite (todos os bots da pessoa, para a barra).
+  // Com todas no limite, nenhum: a pílula do topo já diz (caso 5 do desenho).
+  const relogios: RelogioNoBot[] = cotaAgora.length === 0 || pilula ? [] : agentes.filter((a) => a.ownerId === deps.escopo.pessoaId && !a.excluidoEm).flatMap((a) => {
+    const r = relogioDoBot(a, cotaAgora, conectadas);
+    return r ? [{ agenteId: a.id, ...r }] : [];
+  });
+  const topo = { cota: pilula, pedidosNaFila, relogios, pressao: memoria?.nivel ?? null, memoriaTotalMb: memoria?.totalMb ?? null, processador, cargaProcessador: memoria?.carga ?? null, usoProcessador: memoria?.uso ?? null, fila, segurando: portao.fundo !== null, motivoEspera: portao.fundo, seguraTudoNovo: portao.tudoNovo !== null, disco: disco && nivelDisco ? { ...disco, nivel: nivelDisco, alertaMb: DISCO_ALERTA_MB, criticoMb: DISCO_CRITICO_MB, acabaEmMs: acabaLogo(memoria?.discoAcabaEmMs) } : null, discoSuportado: memoria?.discoSuportado ?? disco !== null };
   // definido em 2026-10-12 (ADR-099, I10): o dono de cada bot (a linha do bot em Trabalhos), calculado aqui no servidor.
   const bots = input.agenteId ? [input.agenteId] : agentes.filter((a) => a.ownerId === deps.escopo.pessoaId && !a.excluidoEm).map((a) => a.id);
   // Sem o serviço das máquinas (serviço de teste antigo): o portão único de antes.

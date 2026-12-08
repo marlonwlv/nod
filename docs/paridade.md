@@ -2,7 +2,7 @@
 
 <!-- Gerado por `npm run paridade` a partir de src/domain/acoes/ (NOD-391, ADR-135). Não edite à mão: a catraca (tests/conformidade/paridade.test.ts) compara. -->
 
-Ações de pessoa que mudam algo: **267**, mais 3 só de leitura. No chat: **90 vivas**, 8 parciais, 117 faltando e 55 que nunca vão para o chat. Piso de vivas: 90.
+Ações de pessoa que mudam algo: **274**, mais 3 só de leitura. No chat: **95 vivas**, 9 parciais, 117 faltando e 56 que nunca vão para o chat. Piso de vivas: 95.
 
 Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrato; **parcial** = o chat faz, mas diverge ou falta parâmetro; **falta** = a onda dona ainda vai ligar; **nunca** = exceção escrita.
 
@@ -95,7 +95,7 @@ Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrat
 | `contas_ia.entrar` | Entrar numa IA numa máquina | muda | falta (NOD-400) | `POST ^\/maquinas\/(?<id>[^/]+)\/logins$` |
 | `contas_ia.codigo_do_login` | Mandar o código do login da IA | pessoa_confirma | falta (NOD-400) | `POST ^\/maquinas\/(?<id>[^/]+)\/logins\/(?<login>[^/]+)\/codigo$` |
 | `contas_ia.cancelar_login` | Cancelar o login da IA | muda | falta (NOD-400) | `POST ^\/maquinas\/(?<id>[^/]+)\/logins\/(?<login>[^/]+)\/cancelar$` |
-| `contas_ia.responder_com_outra_ia` | Responder com a outra IA desta vez | muda | nunca: a IA da conversa parou: o caminho é o botão do cartão ou o seletor de IA do campo | `POST ^\/conversas\/(?<id>[^/]+)\/responder-com-outra-ia$` |
+| `contas_ia.responder_com_outra_ia` | Responder ou seguir com a outra IA desta vez | muda | nunca: a IA do bot parou: o caminho é o botão do cartão ou da tarefa, ou o seletor de IA do campo | `POST ^\/conversas\/(?<id>[^/]+)\/responder-com-outra-ia$`<br>`POST ^\/trabalhos\/(?<id>[^/]+)\/seguir-com-outra-ia$` |
 | `contas_ia.reinstalar_e_tentar` | Reinstalar a IA e tentar de novo | muda | nunca: a IA não abriu na máquina: o caminho é o botão do cartão, ou Provedores de IA › Atualizar | `POST ^\/conversas\/(?<id>[^/]+)\/reinstalar-e-tentar$` |
 | `contas_ia.trocar_executor` | Trocar a IA deste Mac (modo local) | muda | falta (NOD-400) | `POST ^\/executor$` |
 
@@ -360,6 +360,11 @@ Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrat
 | `quadro.remover_label` | Remover uma label do quadro (sai de todas as tarefas) | muda | vivo (`gerir_quadro`) | `DELETE ^\/agentes\/(?<id>[^/]+)\/quadro\/labels\/(?<lid>[^/]+)$` |
 | `quadro.editar_comentario` | Editar o próprio comentário numa tarefa (com refazer: cancela o run que ele abriu e reaciona com o texto novo) | muda | vivo (`gerir_quadro`) | `PATCH ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/comentarios\/(?<cid>[^/]+)$` |
 | `quadro.apagar_comentario` | Apagar o próprio comentário numa tarefa (as respostas da thread ficam) | muda | vivo (`gerir_quadro`) | `DELETE ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/comentarios\/(?<cid>[^/]+)$` |
+| `quadro.resolver_conversa` | Dar uma conversa (thread) da tarefa como resolvida, ou reabri-la | muda | vivo (`gerir_quadro`) | `POST ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/comentarios\/(?<cid>[^/]+)\/resolvida$` |
+| `quadro.seguir_tarefa` | Seguir uma tarefa (tudo, só o importante) ou deixar de seguir | muda | vivo (`gerir_quadro`) | `POST ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/seguir$` |
+| `quadro.despertar` | Criar um despertador na tarefa (uma condição, um horário, ou a cada N minutos até uma hora) | muda | vivo (`gerir_quadro`) | `POST ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/despertadores$` |
+| `quadro.parar_despertador` | Parar (apagar) um despertador da tarefa | muda | vivo (`gerir_quadro`) | `DELETE ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/despertadores\/(?<did>[^/]+)$` |
+| `quadro.retomar_despertador` | Retomar um despertador pausado (disparou demais) | muda | vivo (`gerir_quadro`) | `POST ^\/agentes\/(?<id>[^/]+)\/quadro\/tarefas\/(?<tid>[^/]+)\/despertadores\/(?<did>[^/]+)\/retomar$` |
 
 ## paginas
 
@@ -370,6 +375,8 @@ Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrat
 | `paginas.ordenar` | Reordenar as páginas do bot (a Conversa inclusive; a primeira é a tela inicial) | muda | vivo (`gerir_apps`) | `PUT ^\/agentes\/(?<id>[^/]+)\/paginas\/ordem$` |
 | `paginas.remover_app` | Tirar um app da pílula (o dado de origem fica; tem Desfazer) | muda | vivo (`gerir_apps`) | `DELETE ^\/agentes\/(?<id>[^/]+)\/apps\/(?<app>[^/]+)$` |
 | `paginas.restaurar_app` | Trazer de volta um app removido (o Desfazer) | muda | vivo (`gerir_apps`) | `POST ^\/agentes\/(?<id>[^/]+)\/apps\/(?<app>[^/]+)\/restaurar$` |
+| `paginas.instalar_app` | Instalar um app de terceiro a partir de um repositório do GitHub (nod-pacote.json) | muda | parcial (`gerir_apps`): a tela ainda não instala sozinha: o pedido sai pela conversa e o card se confirma em POST decisoes/:id/decidir | a tela leva à caixa da conversa com a frase começada (NOD-444); o card do chat se confirma em POST decisoes/:id/decidir |
+| `paginas.permitir_app` | Dar a um app instalado as permissões que o pacote pede (a faixa da página) | pessoa_confirma | nunca: ADR-164: instalar não concede nada; a permissão a um app de terceiro é dada pela pessoa, na faixa nativa da página (fora do iframe do app) | `PUT ^\/agentes\/(?<id>[^/]+)\/apps\/(?<app>[^/]+)\/permissoes$` |
 
 ## times
 

@@ -10,7 +10,17 @@
  *   onde ela está (sem salto).
  * - O modo é por conversa e só em memória: trocar de conversa (ou sair dela) volta para Conversa, sem animação.
  */
+import type { EsperaDoProvedorNoCard } from "../telas/quadro-real.ts";
+import type { AppDto } from "../../src/contracts/apps.ts";
 import { iniciais } from "./render.ts";
+import { textoDaBusca } from "../telas/campos-da-tarefa.ts";
+import { ordemDasLabels, type SeletorDaTarefa } from "../telas/seletores-da-tarefa.ts";
+import { andarNoSeletor, andarPeloFoco, filtrarSeletor, marcarCor, trocarCor } from "./seletores-na-tela.ts";
+import { somarMes } from "./data-falada.ts";
+import { diaNoFuso } from "./filtros-de-campo.ts";
+import { fusoDoAparelho } from "../telas/quadro-real.ts";
+import type { CorLabel } from "../../src/contracts/quadro-labels.ts";
+import { perguntaNoPe } from "../telas/tarefa-aberta-extras.ts";
 import { previaDoComentario, textoDaPrevia } from "./previa-comentario.ts";
 import { direcaoDaTroca, ehModo, turnoDoQuadro, ADIAR_ATE_MS, ARRASTO_ATE_MS, ECO_DA_PESSOA_MS, GESTO_MS, RESERVA_MS, movimentoDaTroca, releComecando, TURNO_MUDA_A_EXECUCAO, VIGIA_DO_QUADRO_MS, deveVigiarQuadro, type ModoDaConversa } from "./quadro.ts";
 import { dicaDeMover, nomeNaPrevia, previaDaTarefa } from "./acionamento.ts";
@@ -46,7 +56,7 @@ import type { DestinoDoMover } from "../react/quadro/card-da-grade.tsx";
 import { marcarEstadoDaPagina } from "./estado-da-pagina.ts";
 import { contarNaVista, ehFiltro, termoDaBusca } from "./vista-do-quadro.ts";
 import type { QuadrosDoBotDto } from "../../src/contracts/quadros-do-bot.ts";
-import { mostraSeletor, quadroQueAbre, seletorDeQuadro, type CriandoNoSeletor } from "../telas/seletor-de-quadro.ts";
+import { gruposDoSeletor, mostraSeletor, quadroQueAbre, seletorDeQuadro, type CriandoNoSeletor } from "../telas/seletor-de-quadro.ts";
 import { decidirSoltura, fraseDaTrava, RECUSA_MS, relogioDaRecusa, type RelogioDaRecusa } from "./freios.ts";
 import { sugestoesDoQuadro, contadorDaPilula } from "./sugestoes-do-quadro.ts";
 import { ajustarAltura, type ContextoDaBarra } from "./composer.ts";
@@ -112,6 +122,8 @@ export interface ApiDoQuadro extends ApiDosComentarios, ApiDosTrabalhos {
   /** NOD-416 (ADR-144): criar (cai no Backlog), mudar status e responsável, mudar de quadro, o histórico e os quadros. */
   criarTarefa?(agenteId: string, campos: { titulo: string; status?: string; descricao?: string; agente?: string | null; prioridade?: Prioridade }): Promise<MutacaoQuadro>;
   mudarTarefa?(agenteId: string, tarefaId: string, campos: { status?: string; agente?: string | null; prioridade?: Prioridade; titulo?: string; descricao?: string; parar_anterior?: boolean } & CamposDeLabel): Promise<MutacaoQuadro>;
+  /** P5 do Paper (07/12): a label nova com a cor escolhida no seletor (sem ela, o por_labels cria com a cor do nome). */
+  criarLabel?(agenteId: string, campos: { nome: string; cor?: CorLabel }): Promise<MutacaoQuadro>;
   /** 2026-11-10 (ADR-142): o diálogo de handoff (só leitura). Sem ela, o diálogo usa a prévia local, sem o texto da etapa. */
   previaMover?(agenteId: string, tarefaId: string, coluna: string): Promise<PreviaDoMoverDto>;
   /** NOD-419: a trava da coluna e o Desfazer de um movimento (o eco do agente e o histórico da tarefa). */
@@ -181,6 +193,8 @@ export interface DadosDoQuadro {
   reservaMs?: number;
   /** ADA-18: a tela é de celular (o quadro do celular no lugar da grade). Padrão: a consulta canônica (web/lib/celular.ts). */
   celular?: () => boolean;
+  /** XUM-79: a tarefa do quadro cujo trabalho espera um provedor no limite (id da tarefa → a espera), do `GET trabalhos`. */
+  esperasDoProvedor?: () => ReadonlyMap<string, EsperaDoProvedorNoCard>;
 }
 
 /** ADA-5: o que a pílula do Quadro usa do composer do chat (o main dá as peças que são dele: anexos, ditado, Parar). */
@@ -222,7 +236,8 @@ export function chaveDoRascunho(conversa: string, campo: { tarefa: string | null
   return campo ? `quadro:${conversa}:${campo.tarefa ?? "-"}:${campo.id}` : `quadro:${conversa}`;
 }
 /** Os campos de texto da vista cujo rascunho fica: a resposta, o comentário e o recado. */
-const CAMPOS_COM_RASCUNHO = "textarea.qd-resp-in[id], textarea.qd-com-in[id]";
+// 2026-12-04: o campo escondido da tarefa aberta (o composer escreve nele) não guarda rascunho: o do composer guarda.
+const CAMPOS_COM_RASCUNHO = 'textarea.qd-resp-in[id], textarea.qd-com-in[id]:not([aria-hidden="true"])';
 /** Depois de um envio da pílula, o Parar espera este tanto: o clique duplo em Enviar não cancela o turno novo (revisão 4). */
 const SEM_PARAR_DEPOIS_DE_ENVIAR_MS = 600;
 
@@ -285,6 +300,8 @@ export interface AcoesDasPaginas {
   lendo?(agenteId: string): boolean;
   /** ADA-13 (ADR-150): a página Canvas mora num host estável (o módulo dela cuida do DOM de dentro e dos frames). */
   canvas?: { montar(host: HTMLElement, agenteId: string, nome: string): void };
+  /** ADA-351: a página de um app instalado (pacote) mora num host estável (o iframe não é regravado a cada frame). */
+  appInstalado?: { montar(host: HTMLElement, agenteId: string, app: AppDto): void };
 }
 
 export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; menuDaPilula?: PilulaDePaginas["menuDaPilula"]; reduzido?: () => boolean; aoTrocar?: (m: ModoDaConversa) => void; aoMudarOrdem?: () => void; aoTarefasPedirem?: (pedem: boolean) => void; dados?: DadosDoQuadro; paginas?: AcoesDasPaginas;
@@ -594,8 +611,6 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
   let naoSalvouCel: NaoSalvouCel | null = null;
   let seqCel = 0;
   let respondendo: ({ tarefa: string } & Respondendo) | null = null;
-  /** O quadro escolhido no "Mover para…" da tarefa aberta: um redesenho (o histórico, os comentários) não o apaga. */
-  let moverPara: string | null = null;
   /** NOD-430: a tarefa pedida pelo código num chat (`nod-tarefa:`): abre quando a conversa do dono dela estiver na tela. */
   let pedidoDoChat: { agenteId: string; tarefaId: string } | null = null;
   /** NOD-417: os comentários da tarefa aberta. */
@@ -606,7 +621,21 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     aoLer: (runs) => { trabs.escutar(runs.filter((r) => r.estado === "fila" || r.estado === "rodando")); armarTickDosRuns(); },
     acaoDoTrabalho: (act) => { trabs.aoClicar(act); },
     carregarPassos: (raiz) => trabs.carregarPassos(raiz),
+    // 2026-12-04 (REA do Multica): a subtarefa abre como tarefa do quadro; "+ Subtarefa" e "+ Despertador" começam a mensagem.
+    abrirTarefa: (id) => { if (tarefaNoQuadro(q, id)) abrirTarefa(id, "link"); },
+    escreverNoComposer: (texto) => {
+      const txt = pilulaNaTela()?.querySelector<HTMLTextAreaElement>("#qc-txt");
+      if (!txt) return;
+      if (!txt.value.trim()) txt.value = texto;
+      composer?.atualizar(txt);
+      txt.focus();
+      txt.setSelectionRange?.(txt.value.length, txt.value.length);
+    },
   });
+  /** 2026-12-04 (T1 do Paper): no computador, a tarefa aberta recebe a mensagem pelo composer de baixo (o comentário dela). */
+  const comentaPeloComposer = (): boolean => !noCelular() && !(dd?.composer?.celular() ?? false) && coms.ligados();
+  /** O campo escondido do comentário da tarefa aberta (o composer escreve nele e o envia). */
+  const campoEscondido = (t: TarefaDto): HTMLTextAreaElement | null => (vista()?.querySelector<HTMLTextAreaElement>(`form[data-form="comentar-tarefa"][hidden] #qd-com-${CSS.escape(t.id)}`) ?? null);
   /** NOD-418: o trabalho da tarefa aberta (o atual ao vivo, os anteriores, Repetir, Cancelar e o recado). */
   const trabs = criarTrabalhosDaTarefa({
     api: () => dd?.api() ?? null,
@@ -719,7 +748,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       const resp = dd.agentes?.();
       // 2026-11-10 (a issue do Multica): a linha do tempo, o chip do topo e a lateral (Registro, Entregas, Runs no tempo).
       const voceNome = dd.voce?.() ?? null;
-      const partes = coms.partes(t, { colunas: comColunas(q).colunas, agente: dd.agente, nomes: (resp ?? []).map((a) => a.nome), passos: (turno, n) => trabs.passosDe(turno, n), quadro: q, runsNaLinha: ehCelular(), ...(trabalhos !== undefined ? { trabalho: trabalhos } : {}), voceIniciais: voceNome ? iniciais(voceNome) || null : null });
+      const partes = coms.partes(t, { colunas: comColunas(q).colunas, agente: dd.agente, nomes: (resp ?? []).map((a) => a.nome), passos: (turno, n) => trabs.passosDe(turno, n), quadro: q, runsNaLinha: ehCelular(), ...(trabalhos !== undefined ? { trabalho: trabalhos } : {}), voceIniciais: voceNome ? iniciais(voceNome) || null : null, campoNoComposer: comentaPeloComposer(), bots: resp ?? [] });
       if (ehCelular()) {
         // ADA-17 (ADR-148): a mesma tarefa, os mesmos dados e handlers; só a árvore muda no celular.
         const trabalho = trabs.vista(t.id, { bloqueada: t.status === "bloqueado" || (t.esperaPessoa === true && t.voltarPara !== null), agenteId: t.agenteId, conversaAtual: chave });
@@ -732,14 +761,16 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
           ...(partes ? { linha: partes.linha, topo: partes.topo, ...(partes.dialogo ? { dialogo: partes.dialogo } : {}) } : {}),
         });
       }
-      return tarefaAberta({ t, q, projeto: sel?.projetos.find((p) => p.id === q?.projetoId)?.nome ?? null, agente: dd.agente, hora: dd.hora, historico: dd.api()?.historicoTarefa ? histTarefa : undefined, ...(resp ? { responsaveis: resp } : {}), ...(quadros ? { destinos: destinosDaTarefa(quadros, q.id), moverPara } : {}), ...(trabalhos !== undefined ? { trabalhos } : {}), ...(partes ?? {}), ...coms.lateral(t.id), voceNome, nomesDosBots: (resp ?? []).map((a) => a.nome) });
+      return tarefaAberta({ t, q, projeto: sel?.projetos.find((p) => p.id === q?.projetoId)?.nome ?? null, agente: dd.agente, hora: dd.hora, historico: dd.api()?.historicoTarefa ? histTarefa : undefined, ...(resp ? { responsaveis: resp } : {}), ...(quadros ? { destinos: destinosDaTarefa(quadros, q.id) } : {}), ...(trabalhos !== undefined ? { trabalhos } : {}), ...(partes ?? {}), ...coms.lateral(t.id), voceNome, nomesDosBots: (resp ?? []).map((a) => a.nome) });
     }
     const comPessoas = !!dd.api()?.adicionarPessoa;
     const agentes = dd.agentes && dd.api()?.definirPassagem ? dd.agentes() : undefined;
     const seletor = seletorDeQuadro(sel, { aberto: selAberto, busca: selBusca, criando: selCriando, erro: selErro });
     // Quadro mínimo: no computador o seletor mora no cabeçalho (o item "Trocar de quadro…" do menu o abre).
     const noCab = !noCelular();
-    return confiar((noCab ? "" : seletor) + quadroDaMeta({ q, ...(noCab && mostraSeletor(sel) ? { seletor, trocar: true } : {}), projeto: sel?.projetos.find((p) => p.id === q?.projetoId)?.nome ?? null, nome, agente: dd.agente, voceNome: dd.voce?.() ?? null, filtro: filtroRapido(), alternadas, acesas, edicao, agora: Date.now(), editandoMeta, ...(comPessoas ? { pessoas: { painel, mural, hora: dd.hora, erro: erroPessoas } } : {}), ...(agentes ? { agentes } : {}), ...(importando ? { importando } : {}), ...(recusa ? { avisos: new Map([[recusa.tarefa, recusa.aviso]]) } : {}), busca, exibir: { ...exibirDoQuadro(), aberto: exibirAberto }, maisAberto, nova, podeCriar: !!dd.api()?.criarTarefa, ui: barraUi.ui(), ...(noCelular() ? { celular: { visao: visaoDoQuadro(), folha: cel.folha() } } : gradeRx ? { grade: gradeRx.desenhar } : {}) }));
+    // Paper C: os quadros do bot (agrupados como no seletor) viram a lista do menu do nome.
+    const menu = noCab && sel ? { quadros: gruposDoSeletor(sel).flatMap((g) => g.quadros.map((x) => ({ id: x.id, nome: x.nome, projeto: g.projeto?.nome ?? null }))), podeNovo: sel.podeCriarOutro } : null;
+    return confiar((noCab ? "" : seletor) + quadroDaMeta({ q, ...(noCab && mostraSeletor(sel) ? { seletor, trocar: true } : {}), ...(menu ? { menu } : {}), projeto: sel?.projetos.find((p) => p.id === q?.projetoId)?.nome ?? null, nome, agente: dd.agente, ...(dd.esperasDoProvedor ? { esperasDoProvedor: dd.esperasDoProvedor() } : {}), voceNome: dd.voce?.() ?? null, filtro: filtroRapido(), alternadas, acesas, edicao, agora: Date.now(), editandoMeta, ...(comPessoas ? { pessoas: { painel, mural, hora: dd.hora, erro: erroPessoas } } : {}), ...(agentes ? { agentes } : {}), ...(importando ? { importando } : {}), ...(recusa ? { avisos: new Map([[recusa.tarefa, recusa.aviso]]) } : {}), busca, exibir: { ...exibirDoQuadro(), aberto: exibirAberto }, maisAberto, nova, podeCriar: !!dd.api()?.criarTarefa, ui: barraUi.ui(), ...(noCelular() ? { celular: { visao: visaoDoQuadro(), folha: cel.folha() } } : gradeRx ? { grade: gradeRx.desenhar } : {}) }));
   }
 
   /** ADA-18: o quadro do celular (o teste injeta; o app lê a consulta canônica a cada desenho). */
@@ -772,6 +803,8 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
   let desenhoDaPessoa = false;
   /** ADA-12 (revisão 10): até quando os desenhos seguem o fim depois do comentário que a pessoa mandou colada no fim. */
   let fimDoComentarioAte = 0;
+  /** P1 (04/12): o campo de texto da tarefa aberta que a pessoa está editando ("titulo", "descricao"); null = nenhum. */
+  let editandoTexto: string | null = null;
   /** A tarefa do comentário: fechar e reabrir na janela não leva a tarefa recém-aberta ao fim. */
   let fimDoComentarioDe: string | null = null;
   /** ADA-12 (revisão 5): o último desenho mostrou a tarefa aberta ainda lendo os comentários. */
@@ -830,7 +863,21 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       o.paginas.canvas.montar(host, agenteId, nome);
       return;
     }
-    if (v.querySelector(":scope > .cv-host")) v.innerHTML = "";
+    const appPacote = paginas[pagina]?.app;
+    if (appPacote?.pacote && o.paginas?.appInstalado && agenteId) {
+      let host = v.querySelector<HTMLElement>(":scope > .ai-host");
+      if (!host || host.dataset["agente"] !== agenteId) {
+        v.innerHTML = "";
+        host = doc.createElement("div");
+        host.className = "ai-host";
+        host.dataset["agente"] = agenteId;
+        v.append(host);
+        vistaDesenhada = null;
+      }
+      o.paginas.appInstalado.montar(host, agenteId, appPacote);
+      return;
+    }
+    if (v.querySelector(":scope > .cv-host, :scope > .ai-host")) v.innerHTML = "";
     if (!dd) { v.innerHTML = conteudoHtml(); vistaDesenhada = null; return; }
     let conteudo = v.querySelector<HTMLElement>(":scope > .qd-conteudo");
     if (!conteudo) {
@@ -940,6 +987,11 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       if (alvo !== null && alvo >= 0 && alvo <= max + 0.5 && Math.abs(v.scrollTop - alvo) > 0.5) { v.scrollTop = alvo; rolagemDoPrograma(v); rol?.aceitar(); }
     }
     if (cabiaInteira || seguirFim) v.scrollTop = v.scrollHeight;
+    // P1 (04/12): o campo que a pessoa editava volta marcado (o nó é novo a cada desenho).
+    if (editandoTexto) conteudo.querySelector<HTMLElement>(`.qd-tarefa [data-texto="${editandoTexto}"]`)?.setAttribute("data-editando", "");
+    // P5 do Paper (07/12): o seletor aberto volta com a busca aplicada e o destaque onde estava.
+    const buscaDoSeletor = conteudo.querySelector<HTMLInputElement>("#ta-sel-busca");
+    if (buscaDoSeletor) coms.destacar(filtrarSeletor(buscaDoSeletor, coms.destaque()));
     // ADA-7: o foco volta sem rolar (o título da tarefa aberta, recriado e focado, levava a vista ao topo).
     if (focoColuna) focarSemRolar(conteudo.querySelector<HTMLElement>(focoColuna));
     if (focoFolha) focarSemRolar(conteudo.querySelector<HTMLElement>(focoFolha) ?? conteudo.querySelector<HTMLElement>(".qd-cel-folha"));
@@ -953,7 +1005,14 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     if (form && form.getAttribute("aria-label") !== rot) form.setAttribute("aria-label", rot);
     const txt = v.querySelector<HTMLTextAreaElement>("#qc-txt");
     const t = tarefaNoQuadro(q, aberta);
-    if (txt) txt.placeholder = t ? `Recado sobre ${t.linearId ?? t.titulo}` : "Novo card ou mensagem";
+    // Paper K6-a: no quadro, o campo fala com o bot dono ("Mensagem para Ada"), como na conversa.
+    // 2026-12-04 (T1 do Paper): com a tarefa aberta, a mensagem é para quem a tarefa aciona ("Mensagem para Dante sobre a NOD-510").
+    const fechadaT = !!t && q?.colunas.find((c) => c.id === t.status)?.grupo === "fechado";
+    const respT = t?.agenteId && !fechadaT ? dd?.agente(t.agenteId)?.nome ?? t.agenteNome : null;
+    // P2b (04/12): com a pergunta presa acima do campo, o campo é a resposta com as palavras da pessoa.
+    const comOpcoes = !!t?.perguntaOpcoes?.opcoes.length;
+    if (txt) txt.placeholder = t && comentaPeloComposer() && perguntaNoPe(t) ? `${comOpcoes ? "Nenhuma serve? " : ""}Responda a ${respT ?? t.agenteNome ?? "quem perguntou"} com suas palavras…`
+      : t && comentaPeloComposer() ? (respT ? `Mensagem para ${respT} sobre a ${codigoDaTarefa(t)}` : `Comentar na ${codigoDaTarefa(t)}`) : t ? `Recado sobre ${t.linearId ?? t.titulo}` : `Mensagem para ${nome}`;
     // Revisão 6 do #646: o pedido que falhou com a pessoa noutra conversa volta ao campo quando ela retorna.
     const perdido = chave !== null ? perdidosDaPilula.get(chave) : undefined;
     if (txt && perdido !== undefined && chave !== null) { perdidosDaPilula.delete(chave); if (!txt.value.trim()) { txt.value = perdido; atualizarBotaoDaPilula(); } }
@@ -1109,6 +1168,9 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     observador?.disconnect();
     observador = new ResizeObserver(() => medirFaixa());
     observador.observe(sobre);
+    // 2026-12-04: e a caixa do composer (cresce com o texto): a linha "Vai para" da tarefa aberta fica logo acima dela.
+    const caixa = sobre.closest(".qc-wrap");
+    if (caixa) observador.observe(caixa);
     observado = sobre;
   }
 
@@ -1123,6 +1185,9 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     const alto = Math.ceil(sobre.getBoundingClientRect().height);
     const valor = `${alto}px`;
     if (v.style.getPropertyValue("--qc-faixa-alto") !== valor) v.style.setProperty("--qc-faixa-alto", valor);
+    const caixa = sobre.closest(".qc-wrap");
+    const altoCaixa = caixa ? `${Math.ceil(caixa.getBoundingClientRect().height)}px` : "";
+    if (altoCaixa && v.style.getPropertyValue("--qc-wrap-alto") !== altoCaixa) v.style.setProperty("--qc-wrap-alto", altoCaixa);
   }
 
   /**
@@ -1138,7 +1203,8 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     // ADA-4 (revisão 3 do #646): o frame do turno não pode mexer no DOM fora da faixa; só grava o que mudou.
     if (conta) { const c = contadorDaPilula(n, txt.maxLength > 0 ? txt.maxLength : 4000); if (conta.hidden !== !c) conta.hidden = !c; if (conta.textContent !== (c ?? "")) conta.textContent = c ?? ""; }
     if (!ideias) return;
-    const s = !txt.value.trim() && faixa.tipo === "nada" && !histAberto ? sugestoesDoQuadro(q, aberta) : [];
+    // Paper K6-a (04/12): no quadro do computador o campo fica sozinho, como no Paper; as sugestões seguem no celular.
+    const s = !txt.value.trim() && faixa.tipo === "nada" && !histAberto && noCelular() ? sugestoesDoQuadro(q, aberta) : [];
     const html = ideiasDaPilula(s);
     if (ideias.innerHTML !== html) ideias.innerHTML = html;
     if (ideias.hidden !== !s.length) ideias.hidden = !s.length;
@@ -1517,7 +1583,8 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       const nomes = [...new Set((r.comecaram ?? []).map((c) => c.agenteNome))];
       return nomes.length ? `${nomes.join(" e ")} ${nomes.length === 1 ? "começou" : "começaram"}` : recibo;
     };
-    const foco = ehStatus ? "qd-t-status" : "qd-t-resp";
+    // P5 do Paper (07/12): no computador o foco volta ao botão do seletor; no celular, ao chip.
+    const foco = ehCelular() ? (ehStatus ? "qd-t-status" : "qd-t-resp") : ehStatus ? "ta-sel-status" : "ta-sel-agente";
     const envio = ehStatus && handoff?.parar ? { ...campos, parar_anterior: true } : campos;
     // ADA-17: no celular o chip troca na hora (otimista); se não salvar, diz para onde voltou e oferece Tentar de novo.
     const cel = ehCelular();
@@ -1609,6 +1676,89 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
    * 0159: labels e prazo da tarefa aberta, pelo mesmo quadro.mudar_tarefa da conversa (um lote com Desfazer). O foco volta
    * ao campo de onde veio (o id é o mesmo depois do redesenho).
    */
+  /**
+   * P5 do Paper (07/12): os seletores das propriedades da tarefa aberta (web/telas/seletores-da-tarefa.ts). Abrir alterna
+   * (e fecha os outros menus); escolher fecha e manda o mesmo mudar_tarefa de antes (Labels fica aberto: marca e desmarca);
+   * o mês do calendário e a cor da label nova só mudam a tela. true = era do seletor.
+   */
+  function aoSeletor(el: HTMLElement, act: string): boolean {
+    const t = tarefaNoQuadro(q, aberta);
+    if (!t || !q) return false;
+    const qual = (el.dataset["sel"] ?? el.closest<HTMLElement>(".ta-sel-pop")?.dataset["sel"] ?? "") as SeletorDaTarefa;
+    const focar = (sel: string): void => focarSemRolar(vista()?.querySelector<HTMLElement>(sel) ?? null);
+    if (act === "sel-abrir") {
+      const abriu = coms.alternarSeletor(qual, qual === "labels" ? ordemDasLabels(t, q.labels ?? []) : null);
+      desenharVista();
+      if (!abriu) { focar(`#ta-sel-${qual}`); return true; }
+      const pop = vista()?.querySelector<HTMLElement>(".qd-tarefa .ta-sel-pop");
+      pop?.scrollIntoView?.({ block: "nearest" });
+      focarSemRolar(pop?.querySelector<HTMLElement>("#ta-sel-busca") ?? pop?.querySelector<HTMLElement>('.ta-sel-op[aria-selected="true"]') ?? pop?.querySelector<HTMLElement>(".ta-sel-op") ?? null);
+      return true;
+    }
+    if (act === "sel-mes") {
+      const s = coms.lateral(t.id).seletor;
+      const base = s?.mes ?? (t.prazoEm ?? diaNoFuso(Date.now(), fusoDoAparelho())).slice(0, 7);
+      const delta = el.dataset["delta"] === "-1" ? -1 : 1;
+      coms.mexerNoSeletor({ mes: somarMes(base, delta) });
+      desenharVista();
+      focar(`.ta-cal-nav[data-delta="${delta}"]`);
+      return true;
+    }
+    if (act === "sel-cor") {
+      const cor = el.dataset["cor"] as CorLabel | undefined;
+      const pop = el.closest<HTMLElement>(".ta-sel-pop");
+      if (!cor || !pop) return true;
+      marcarCor(pop, cor);
+      coms.mexerNoSeletor({ cor });
+      focar("#ta-sel-busca");
+      return true;
+    }
+    if (act === "sel-criar-label") {
+      const nome = (el.dataset["nome"] ?? "").trim();
+      const cor = el.dataset["cor"] as CorLabel | undefined;
+      if (!nome) return true;
+      coms.mexerNoSeletor({ busca: "", cor: null });
+      coms.destacar(null);
+      void criarLabelNaTarefa(t.id, nome, cor ?? null);
+      return true;
+    }
+    if (act !== "sel-escolher") return false;
+    const valor = el.dataset["valor"] ?? "";
+    if (qual === "labels") {
+      // Marca e desmarca sem fechar; o destaque fica no item e o foco volta à busca.
+      const marcada = el.getAttribute("aria-selected") === "true";
+      const nome = (q.labels ?? []).find((l) => l.id === valor)?.nome ?? "label";
+      coms.destacar(el.id || null);
+      mudarLabelOuPrazo(t.id, marcada ? { tirar_labels: [valor] } : { por_labels: [valor] }, marcada ? `tirou ${nome}` : `label ${nome}`, "ta-sel-busca");
+      return true;
+    }
+    coms.fecharMenus();
+    desenharVista();
+    focar(`#ta-sel-${qual}`);
+    if (qual === "status") { if (valor && valor !== t.status) mudarNaTarefaAberta(t, { status: valor }); return true; }
+    if (qual === "agente") { const novo = valor || null; if (novo !== t.agenteId) mudarNaTarefaAberta(t, { agente: novo }); return true; }
+    if (qual === "prioridade") {
+      if (ehPrioridade(valor) && valor !== prioridadeDe(t)) void mudarTarefa((a, de) => a.mudarTarefa?.(de, t.id, { prioridade: valor }), `${t.titulo}: ${NOME_DA_PRIORIDADE[valor].toLowerCase()}`).then(() => focar("#ta-sel-prioridade"));
+      return true;
+    }
+    if (qual === "prazo") {
+      const novo = /^\d{4}-\d{2}-\d{2}$/.test(valor) ? valor : null;
+      if (novo !== (t.prazoEm ?? null)) mudarLabelOuPrazo(t.id, { prazo_em: novo }, novo ? `prazo ${novo.split("-").reverse().join("/")}` : "sem prazo", "ta-sel-prazo");
+      return true;
+    }
+    return true;
+  }
+
+  /** P5 (07/12): a label nova com a cor escolhida (a criação não tem Desfazer, como pela conversa) e já posta na tarefa. */
+  async function criarLabelNaTarefa(tarefaId: string, nome: string, cor: CorLabel | null): Promise<void> {
+    const a = dd?.api();
+    if (a?.criarLabel && agenteId && cor) {
+      // Já existe (outra aba criou) ou falhou: o por_labels abaixo põe a de mesmo nome, ou cria com a cor do nome.
+      try { await a.criarLabel(agenteId, { nome, cor }); } catch { /* segue para o por_labels */ }
+    }
+    mudarLabelOuPrazo(tarefaId, { por_labels: [nome] }, `label ${nome}`, "ta-sel-busca");
+  }
+
   function mudarLabelOuPrazo(tarefaId: string, campos: CamposDeLabel, recibo: string, foco: string | null): void {
     const t = tarefaNoQuadro(q, tarefaId);
     if (!t) return;
@@ -1674,22 +1824,70 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
         if (col && col !== t.status) mudarNaTarefaAberta(t, { status: col });
         return;
       }
-      if (act === "tmenu" || act === "tmenu-status" || act === "prop-menu") return;
-      // Fora dos menus, ou numa ação de dentro deles (Repetir, Parar, Mover, a propriedade): fecham.
-      if ((!alvo?.closest(".ta-menu, .ta-prop-mais") || act) && coms.fecharMenus()) {
-        queueMicrotask(() => { if (vista()?.querySelector(".ta-menu-pop, .ta-prop-menu")) desenharVista(); });
+      if (act === "tmenu" || act === "tmenu-status" || act === "quadro-mover") return;
+      // P5 (07/12): os seletores cuidam de si (abrir, o mês, a cor, a escolha; Labels fica aberto e o × da pílula também).
+      if (act === "sel-abrir" || act === "sel-mes" || act === "sel-cor" || act === "sel-escolher" || act === "sel-criar-label" || act === "label-tirar") return;
+      // Fora dos menus, ou numa ação de dentro deles (Repetir, Parar, o quadro do seletor): fecham.
+      if ((!alvo?.closest(".ta-menu, .ta-quadro-campo, .ta-sel-pop") || act) && coms.fecharMenus()) {
+        queueMicrotask(() => { if (vista()?.querySelector(".ta-menu-pop, .ta-mover-pop, .ta-sel-pop")) desenharVista(); });
       }
     }, true);
     doc.addEventListener("keydown", (ev) => {
-      if (!dd || !aberta || ev.key !== "Escape" || !(ev.target instanceof Element) || !ev.target.closest(".ta-menu, .ta-prop-mais")) return;
+      if (!dd || !aberta || ev.key !== "Escape" || !(ev.target instanceof Element) || !ev.target.closest(".ta-menu, .ta-quadro-campo, .ta-sel")) return;
       const doMenu = !!ev.target.closest(".ta-menu");
+      // P5 (07/12): o Esc do seletor devolve o foco ao botão dele.
+      const doSeletor = coms.lateral(aberta).seletor?.qual ?? null;
       if (!coms.fecharMenus()) return;
       ev.preventDefault();
+      ev.stopPropagation();
       desenharVista();
-      focarSemRolar(vista()?.querySelector<HTMLElement>(doMenu ? ".qd-tarefa .ta-menu-bt" : ".qd-tarefa .ta-prop-bt") ?? null);
+      focarSemRolar(vista()?.querySelector<HTMLElement>(doSeletor ? `#ta-sel-${doSeletor}` : doMenu ? ".qd-tarefa .ta-menu-bt" : "#ta-quadro-bt") ?? null);
+    });
+    // P2b do Paper (04/12): Enter no composer vazio, com a pergunta presa acima dele, escolhe a recomendada.
+    doc.addEventListener("keydown", (ev) => {
+      const el = ev.target;
+      if (ev.key !== "Enter" || ev.shiftKey || ev.isComposing || !(el instanceof HTMLTextAreaElement) || el.id !== "qc-txt" || el.value.trim() || !comentaPeloComposer()) return;
+      const rec = vista()?.querySelector<HTMLButtonElement>(".ta-perg-presa .ta-pp-rec");
+      if (!rec) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      rec.click();
+    }, true);
+    // P5 do Paper (07/12): na busca do seletor, ↑ ↓ andam o destaque, Enter escolhe, ← → trocam a cor da label nova; na
+    // Prioridade (sem busca), ↑ ↓ andam pelo foco.
+    doc.addEventListener("keydown", (ev) => {
+      const el = ev.target;
+      if (!(el instanceof HTMLElement) || ev.isComposing) return;
+      if (el instanceof HTMLInputElement && el.dataset["campo"] === "sel-busca") {
+        if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); coms.destacar(andarNoSeletor(el, ev.key === "ArrowDown" ? 1 : -1)); return; }
+        if ((ev.key === "ArrowLeft" || ev.key === "ArrowRight") && el.selectionStart === el.value.length) {
+          const cor = trocarCor(el, ev.key === "ArrowRight" ? 1 : -1);
+          if (cor) { ev.preventDefault(); coms.mexerNoSeletor({ cor }); }
+          return;
+        }
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          el.closest(".ta-sel-pop")?.querySelector<HTMLButtonElement>(".ta-sel-op.ta-sel-destaque:not([hidden])")?.click();
+        }
+        return;
+      }
+      if (el.matches(".ta-sel-pop-prioridade .ta-sel-op") && (ev.key === "ArrowDown" || ev.key === "ArrowUp")) { ev.preventDefault(); andarPeloFoco(el, ev.key === "ArrowDown" ? 1 : -1); }
+    });
+    // P3 do Paper (04/12): na busca do seletor do Quadro, Enter move para o primeiro que bate e ↓ desce para a lista.
+    doc.addEventListener("keydown", (ev) => {
+      const el = ev.target;
+      if (!(el instanceof HTMLInputElement) || el.dataset["campo"] !== "mover-busca" || (ev.key !== "Enter" && ev.key !== "ArrowDown")) return;
+      const primeiro = el.closest(".ta-mover-pop")?.querySelector<HTMLButtonElement>("button.ta-mover-op:not([hidden])");
+      if (!primeiro) return;
+      ev.preventDefault();
+      if (ev.key === "Enter") primeiro.click(); else primeiro.focus();
     });
     doc.addEventListener("input", (ev) => {
       const el = ev.target;
+      // P3 do Paper (04/12): a busca do seletor do Quadro filtra a lista ali mesmo (sem redesenhar: o foco fica no campo).
+      if (el instanceof HTMLInputElement && el.dataset["campo"] === "mover-busca") { filtrarSeletorDoQuadro(el); return; }
+      // P5 (07/12): a busca dos seletores das propriedades, também sem redesenhar (o texto fica guardado para o próximo desenho).
+      if (el instanceof HTMLInputElement && el.dataset["campo"] === "sel-busca") { coms.mexerNoSeletor({ busca: el.value }); coms.destacar(filtrarSeletor(el)); return; }
       if (!dd || !q || !ehCampoDaTarefa(el) || !el.closest(".qd-tarefa")) return;
       const t = tarefaNoQuadro(q, el.dataset["id"] ?? "");
       if (!t) return;
@@ -1896,9 +2094,51 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     pedir(c, txt, bruto, ids, ehComando);
   }
 
+  /**
+   * P2b do Paper (04/12): a resposta à pergunta do painel acima do campo (a opção clicada ou o que a pessoa escreveu no
+   * composer). O mesmo envio do cartão de antes; true = foi (o campo do painel esvazia só quando o servidor aceita).
+   */
+  async function responderPeloPainel(texto: string): Promise<boolean> {
+    const form = vista()?.querySelector<HTMLFormElement>('.ta-perg-presa form[data-form="responder-tarefa"]');
+    const campo = form?.querySelector<HTMLTextAreaElement>("textarea");
+    if (!form || !campo || !texto.trim()) return false;
+    campo.value = texto.trim();
+    await responder(form);
+    return !campo.isConnected || !campo.value.trim();
+  }
+
   /** O pedido otimista da pílula (a fala, os anexos prontos): a trava, a chave e o campo que esvazia na hora. */
   function pedir(c: string, txt: HTMLTextAreaElement, bruto: string, ids: readonly string[], ehComando: boolean): void {
     const t = tarefaNoQuadro(q, aberta);
+    // P2b (04/12): com a pergunta presa acima do campo, o que a pessoa escreve é a resposta dela (sem anexo nem "/").
+    if (t && comentaPeloComposer() && ids.length === 0 && !ehComando && vista()?.querySelector(".ta-perg-presa")) {
+      txt.value = "";
+      composer?.atualizar(txt);
+      guardarRascunho(txt);
+      void responderPeloPainel(bruto).then((foi) => {
+        if (foi) return;
+        const agora = pilulaNaTela()?.querySelector<HTMLTextAreaElement>("#qc-txt");
+        if (agora && !agora.value.trim()) { agora.value = bruto; composer?.atualizar(agora); guardarRascunho(agora); }
+      });
+      return;
+    }
+    // 2026-12-04 (T1 do Paper): a mensagem vira o comentário da tarefa, para quem a linha "Vai para" mostra (com a escolha
+    // feita no chip). Anexos e comandos "/" seguem o caminho de antes (o bot dono do quadro).
+    const escondido = t && comentaPeloComposer() && ids.length === 0 && !ehComando ? campoEscondido(t) : null;
+    if (escondido?.form) {
+      if (coms.ocupado()) { mostrarAviso("Aguarde: o comentário anterior ainda não voltou.", false, null); return; }
+      escondido.value = bruto;
+      txt.value = "";
+      composer?.atualizar(txt);
+      guardarRascunho(txt);
+      void enviarComentario(escondido.form).then((foi) => {
+        if (foi) return;
+        // Não saiu: o texto volta ao composer (se ele ainda está vazio); a linha do tempo diz "Não saiu".
+        const agora = pilulaNaTela()?.querySelector<HTMLTextAreaElement>("#qc-txt");
+        if (agora && !agora.value.trim()) { agora.value = bruto; composer?.atualizar(agora); guardarRascunho(agora); }
+      });
+      return;
+    }
     // Com uma tarefa aberta o recado vai sobre ela: só o id, que o bot lê pelo gerir_quadro. O título e o id do Linear
     // podem ter vindo de fora e não entram na fala confiável da pessoa (revisão do PR #612). Um comando "/" do CLI vai
     // cru: com o prefixo, o "/" deixaria de estar no começo e o CLI não o rodaria (ADA-5, revisão 1).
@@ -1925,6 +2165,48 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     // ADA-5: o rascunho acompanha o campo (A→B→A no voo não traz a fala enviada de volta para sair duas vezes).
     guardarRascunho(txt);
     void mandarPedido(c, bruto, texto, idEnvio, !!reuso, ids);
+  }
+
+  /** O envio do comentário da tarefa aberta (o campo da linha do tempo, a thread ou o composer pelo campo escondido). true = foi. */
+  function enviarComentario(form: HTMLFormElement): Promise<boolean> {
+    const de = agenteId;
+    // ADA-12 (revisão 8): a releitura do próprio comentário é eco da pessoa, não ao vivo.
+    daPessoaAte = Date.now() + ECO_DA_PESSOA_MS;
+    const vq = vista();
+    rol?.antes();
+    fimDoComentarioDe = aberta;
+    fimDoComentarioAte = vq && (rol?.alvo("caixa")?.colado || vq.scrollHeight - vq.clientHeight <= COLADO_PX) ? daPessoaAte : 0;
+    const enviado = form.querySelector<HTMLTextAreaElement>("textarea.qd-com-in");
+    // ADA-17 (S2): a resposta leva a citação no próprio texto ("> Ana: trecho"), sem campo novo no comentário.
+    const resp = respondendo?.tarefa === form.dataset["id"] ? respondendo : null;
+    if (resp && enviado?.value.trim() && !coms.ocupado()) { enviado.value = textoDaResposta(resp, enviado.value.trim()); respondendo = null; }
+    const chaveCom = enviado?.dataset["rascunho"];
+    const textoCom = enviado?.value.trim() ?? "";
+    // ADA-4: a falha fica no próprio comentário ("Não saiu · Tentar de novo"), não na faixa. O campo esvazia na hora
+    // (otimista) e o rascunho o acompanha; na falha, o texto que voltou ao campo volta ao rascunho.
+    const ida = coms.enviar(form);
+    if (enviado) guardarRascunho(enviado);
+    return ida.then((r) => {
+      if (!r) {
+        daPessoaAte = 0; fimDoComentarioAte = 0;
+        const atual = enviado ? doc.getElementById(enviado.id) : null;
+        if (atual instanceof HTMLTextAreaElement && atual.value.trim()) guardarRascunho(atual);
+      }
+      else {
+        // ADA-5: o comentário foi: o rascunho dele sai (o campo, se ainda está na tela, já está limpo).
+        // A vista pode ter se redesenhado no meio: o campo da tela que ainda tem o texto enviado é limpo também.
+        const atual = enviado ? doc.getElementById(enviado.id) : null;
+        if (atual instanceof HTMLTextAreaElement && atual.value.trim() === textoCom) atual.value = "";
+        // Com o campo fora da tela (a pessoa trocou de tarefa no voo), só sai o rascunho que ainda é o texto enviado: o
+        // digitado durante o voo fica (M12, a mesma regra do recado na revisão 7).
+        const rasc = dd?.composer?.rascunhos;
+        const guardado = chaveCom && rasc ? rasc.ler(chaveCom).trim() : "";
+        const sai = atual instanceof HTMLTextAreaElement ? !atual.value.trim() : !guardado || guardado === textoCom;
+        if (chaveCom && rasc && sai) rasc.guardar(chaveCom, "");
+        if (de === agenteId) aplicarQuadro(r.quadro, aberta ? [aberta] : []);
+      }
+      return !!r;
+    });
   }
 
   /** ADA-4: "Tentar de novo" da faixa: a mesma fala, com a chave que ela já tem. */
@@ -2148,7 +2430,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
    * NOD-415 (ADR-141): criar o quadro e mudar a meta ou o prazo pela tela. A resposta sobe na faixa com o Desfazer do lote
    * (o mesmo lote do gerir_quadro). Trocar de bot no meio: a resposta de um não entra na tela do outro.
    */
-  async function mexerNoQuadro(tipo: "criar" | "editar", campos: { meta?: string | null; prazo?: string | null }): Promise<void> {
+  async function mexerNoQuadro(tipo: "criar" | "editar", campos: { meta?: string | null; prazo?: string | null; nome?: string }, depois?: () => void): Promise<void> {
     const a = dd?.api();
     if (!a || !agenteId) return;
     const c = chave;
@@ -2160,9 +2442,11 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       if (!ok) throw new Error("recusado");
       editandoMeta = false;
       aplicarQuadro(r.quadro);
-      const texto = tipo === "criar" ? "Quadro criado." : campos.meta !== undefined ? (campos.meta ? "Meta trocada." : "Meta tirada: fluxo contínuo.") : campos.prazo ? "Prazo trocado." : "Prazo tirado.";
+      const varios = Object.keys(campos).length > 1;
+      const texto = tipo === "criar" ? "Quadro criado." : varios || campos.nome !== undefined ? "Quadro atualizado." : campos.meta !== undefined ? (campos.meta ? "Meta trocada." : "Meta tirada: fluxo contínuo.") : campos.prazo ? "Prazo trocado." : "Prazo tirado.";
       mudarFaixa({ tipo: "resposta", texto, loteId: r.lote?.id ?? null, mensagemId: "" });
-      if (tipo === "editar" && campos.meta !== undefined) focarSemRolar(itemDaMeta());
+      if (depois) depois();
+      else if (tipo === "editar" && campos.meta !== undefined) focarSemRolar(itemDaMeta());
     } catch {
       if (c !== chave) return;
       mudarFaixa({ tipo: "erro", texto: tipo === "criar" ? "Não consegui criar o quadro." : "Não consegui mudar o quadro." });
@@ -2620,7 +2904,6 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     aberta = id;
     if (via) trilhar(id, via);
     else trilhaPendente = id;
-    moverPara = null;
     histAberto = false;
     histTarefa = null;
     const t = tarefaNoQuadro(q, id);
@@ -2743,11 +3026,12 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       b.tabIndex = s ? 0 : -1;
     }
     for (const p of doc.querySelectorAll<HTMLElement>("#cabecalho .pg-pt")) p.classList.toggle("pg-pt-atual", Number(p.dataset["pagina"]) === pagina);
-    // Paper 17b (rodada 3 da casca): numa página de app, a pílula diz qual — "Ada · PM · Vagas" (o nome em cinza).
+    // Paper 17b (rodada 3 da casca): numa página de app, a pílula diz qual — "Ada · PM · Vagas" (o nome em cinza). Paper
+    // K6-a: no quadro também ("Ada · PM · Tarefas"); só a casa do bot (a Conversa) fica sem o nome.
     const txt = pil?.querySelector<HTMLElement>(".pilula-bot .pilula-txt");
     if (txt) {
       const aba = doc.querySelector<HTMLElement>(`#cabecalho .pg-ic[data-pagina="${pagina}"]`);
-      const nome = pagina > 0 && aba?.dataset["pgId"]?.startsWith("app:") ? (aba.querySelector(".pg-tip")?.firstChild?.textContent ?? "").trim() : "";
+      const nome = pagina > 0 && aba ? (aba.querySelector(".pg-tip")?.firstChild?.textContent ?? "").trim() : "";
       let el = txt.querySelector<HTMLElement>(".pilula-pagina");
       if (!nome) el?.remove();
       else {
@@ -3023,7 +3307,13 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
   // O clique que o navegador manda ao soltar não abre a tarefa; o menu do sistema (Android) não aparece sobre a linha.
   // O clique de soltar cai onde o dedo estava: já sobre o fundo da folha que abriu (não na linha). Engole qualquer alvo.
   doc.addEventListener("click", (ev) => { if (toque.engolirClique()) { ev.preventDefault(); ev.stopImmediatePropagation(); } }, { capture: true });
-  doc.addEventListener("contextmenu", (ev) => { if (noCelular() && linhaDoToque(ev.target)) ev.preventDefault(); });
+  doc.addEventListener("contextmenu", (ev) => {
+    if (noCelular() && linhaDoToque(ev.target)) { ev.preventDefault(); return; }
+    // Paper ADA-223 (J1-4, D6) na K6-a de 04/12: no computador o card não mostra o "Mover para…" no hover (ele cobria o
+    // chip da espera); o botão direito no card abre o mesmo menu, preso ao card. Em campo (Responder, busca) o menu do
+    // sistema segue valendo.
+    if (!noCelular() && abrirMoverDoCard(ev.target)) ev.preventDefault();
+  });
 
   // ADA-18: a rolagem do carrossel de colunas do celular acende o ponto da coluna à vista (scroll não sobe: captura).
   doc.addEventListener("scroll", (ev) => {
@@ -3074,24 +3364,30 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       if (act === "cel-responder-sair") { const de = aberta; respondendo = null; desenharVista(); focarSemRolar(doc.getElementById(`qd-com-${de ?? ""}`)); return; }
       if (act?.startsWith("trab-") && trabs.aoClicar(act)) return;
       // 0159: tirar uma label e limpar o prazo da tarefa aberta.
-      if (act === "label-tirar" && id) { const nome = tarefaNoQuadro(q, id)?.labels?.find((l) => l.id === el.dataset["label"])?.nome ?? "label"; mudarLabelOuPrazo(id, { tirar_labels: [el.dataset["label"] ?? ""] }, `tirou ${nome}`, el.closest(".qd-tarefa-cel") ? "qd-t-label-cel" : "qd-t-label-lado"); return; }
+      if (act === "label-tirar" && id) { const nome = tarefaNoQuadro(q, id)?.labels?.find((l) => l.id === el.dataset["label"])?.nome ?? "label"; mudarLabelOuPrazo(id, { tirar_labels: [el.dataset["label"] ?? ""] }, `tirou ${nome}`, el.closest(".qd-tarefa-cel") ? "qd-t-label-cel" : vista()?.querySelector("#ta-sel-busca") ? "ta-sel-busca" : "ta-sel-labels"); return; }
       if (act === "prazo-tarefa-limpar" && id) { mudarLabelOuPrazo(id, { prazo_em: null }, "sem prazo", el.closest(".qd-tarefa-cel") ? "qd-t-prazo-em-cel" : "qd-t-prazo-em-lado"); return; }
       // 2026-11-10: a linha do tempo e a lateral da tarefa aberta (thread, chips, editar/apagar, runs, seções).
       // ADA-12 revisão 10: abrir os passos de um run ou um grupo de atividades é gesto da pessoa; com a vista colada no fim,
       // esse desenho não segue o fim (o botão fica sob o dedo). Fora do fim ele leva a vista ao alvo, como a leitura, e os
       // passos que chegam depois seguem ao vivo (revisão 2).
       if (act === "run-abrir" || act === "run-passos-todos" || act === "ativ-abrir") desenhoDaPessoa = true;
+      if (act?.startsWith("sel-") && aberta && aoSeletor(el, act)) return;
       if (act && aberta && coms.aoClicar(act, el, doc)) return;
+      // P3 do Paper (04/12): o quadro escolhido no seletor da linha Quadro é o mover.
       if (act === "mover-quadro" && id) {
-        const destino = el.closest(".qd-mover")?.querySelector<HTMLSelectElement>('[data-campo="mover"]')?.value ?? "";
+        const destino = el.dataset["destino"] ?? "";
         if (destino) void moverDeQuadro(id, destino);
         return;
       }
+      // P2b do Paper (04/12): a opção da pergunta responde num clique (o responder-tarefa do formulário escondido do painel).
+      if (act === "perg-opcao") { void responderPeloPainel(el.dataset["texto"] ?? ""); return; }
       if (act === "qd-reler") { carga = "nada"; void lerQuadro(); return; }
       if (act === "quadro-seletor") { void abrirSeletor(!selAberto); return; }
       if (act === "quadro-seletor-fechar") { void abrirSeletor(false); return; }
       if (act === "quadro-escolher" && id) { void escolherQuadro(id); return; }
       if (act === "quadro-novo") { selCriando = { tipo: "quadro", projeto: null }; selErro = null; desenharVista(); focarNaVista("#qd-qs-novo-in"); return; }
+      // Paper C: "Novo quadro" no menu do nome abre o seletor já no formulário (no mesmo projeto do quadro aberto).
+      if (act === "quadro-novo-menu") { selAberto = true; selBusca = ""; selCriando = { tipo: "quadro", projeto: q?.projetoId ?? null }; selErro = null; desenharVista(); focarNaVista("#qd-qs-novo-in"); return; }
       if (act === "projeto-novo") { selCriando = { tipo: "projeto" }; selErro = null; desenharVista(); focarNaVista("#qd-qs-novo-in"); return; }
       if (act === "quadro-novo-cancelar") { selCriando = null; selErro = null; desenharVista(); focarNaVista('[data-act="quadro-novo"]'); return; }
       if (act === "editar-meta") { editarMeta(true); return; }
@@ -3541,45 +3837,11 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     if (qual === "editar-comentario") { ev.preventDefault(); coms.salvarEdicao(form, (ev as SubmitEvent).submitter?.getAttribute("name") === "refazer"); return; }
     if (qual === "comentar-tarefa") {
       ev.preventDefault();
-      const de = agenteId;
-      // ADA-12 (revisão 8): a releitura do próprio comentário é eco da pessoa, não ao vivo.
-      daPessoaAte = Date.now() + ECO_DA_PESSOA_MS;
-      const vq = vista();
-      rol?.antes();
-      fimDoComentarioDe = aberta;
-      fimDoComentarioAte = vq && (rol?.alvo("caixa")?.colado || vq.scrollHeight - vq.clientHeight <= COLADO_PX) ? daPessoaAte : 0;
-      const enviado = form.querySelector<HTMLTextAreaElement>("textarea.qd-com-in");
-      // ADA-17 (S2): a resposta leva a citação no próprio texto ("> Ana: trecho"), sem campo novo no comentário.
-      const resp = respondendo?.tarefa === form.dataset["id"] ? respondendo : null;
-      if (resp && enviado?.value.trim() && !coms.ocupado()) { enviado.value = textoDaResposta(resp, enviado.value.trim()); respondendo = null; }
-      const chaveCom = enviado?.dataset["rascunho"];
-      const textoCom = enviado?.value.trim() ?? "";
-      // ADA-4: a falha fica no próprio comentário ("Não saiu · Tentar de novo"), não na faixa. O campo esvazia na hora
-      // (otimista) e o rascunho o acompanha; na falha, o texto que voltou ao campo volta ao rascunho.
-      const ida = coms.enviar(form);
-      if (enviado) guardarRascunho(enviado);
-      void ida.then((r) => {
-        if (!r) {
-          daPessoaAte = 0; fimDoComentarioAte = 0;
-          const atual = enviado ? doc.getElementById(enviado.id) : null;
-          if (atual instanceof HTMLTextAreaElement && atual.value.trim()) guardarRascunho(atual);
-        }
-        else {
-          // ADA-5: o comentário foi: o rascunho dele sai (o campo, se ainda está na tela, já está limpo).
-          // A vista pode ter se redesenhado no meio: o campo da tela que ainda tem o texto enviado é limpo também.
-          const atual = enviado ? doc.getElementById(enviado.id) : null;
-          if (atual instanceof HTMLTextAreaElement && atual.value.trim() === textoCom) atual.value = "";
-          // Com o campo fora da tela (a pessoa trocou de tarefa no voo), só sai o rascunho que ainda é o texto enviado: o
-          // digitado durante o voo fica (M12, a mesma regra do recado na revisão 7).
-          const rasc = dd.composer?.rascunhos;
-          const guardado = chaveCom && rasc ? rasc.ler(chaveCom).trim() : "";
-          const sai = atual instanceof HTMLTextAreaElement ? !atual.value.trim() : !guardado || guardado === textoCom;
-          if (chaveCom && rasc && sai) rasc.guardar(chaveCom, "");
-          if (de === agenteId) aplicarQuadro(r.quadro, aberta ? [aberta] : []);
-        }
-      });
+      void enviarComentario(form);
       return;
     }
+    // ADR-203 (T3 do Paper): o Criar do popover "Novo despertador".
+    if (qual === "novo-despertador") { ev.preventDefault(); void coms.criarDespertador(); return; }
     if (qual === "nova-tarefa") {
       ev.preventDefault();
       const campo = form.querySelector<HTMLInputElement>('[name="titulo"]');
@@ -3608,6 +3870,27 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       const nome = campo?.value.trim() ?? "";
       if (!nome || !form.dataset["id"]) return;
       mudarLabelOuPrazo(form.dataset["id"], { por_labels: [nome] }, `label ${nome}`, campo?.id ?? null);
+      return;
+    }
+    if (qual === "configurar-quadro") {
+      // Paper C2: nome, meta e prazo saem juntos no Salvar (só o que mudou); nada mudou, o modal só fecha.
+      ev.preventDefault();
+      if (!q) return;
+      // Só o que a pessoa mudou (o valor de partida do campo): o quadro sem nome próprio mostra "Quadro de <bot>" e não
+      // ganha esse nome só por salvar a meta.
+      const nomeIn = form.querySelector<HTMLInputElement>('[name="nome"]');
+      const metaIn = form.querySelector<HTMLInputElement>('[name="meta"]');
+      const nome = nomeIn?.value.trim() ?? "";
+      const meta = metaIn?.value.trim() ?? "";
+      const prazo = prazoDoForm(form);
+      const campos: { nome?: string; meta?: string | null; prazo?: string | null } = {};
+      if (nome && nomeIn && nome !== nomeIn.defaultValue.trim()) campos.nome = nome;
+      if (metaIn && meta !== metaIn.defaultValue.trim()) campos.meta = meta || null;
+      if (prazo !== (q.prazo ?? null)) campos.prazo = prazo;
+      if (!Object.keys(campos).length) { barraUi.fecharConfig(); return; }
+      const botao = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (botao) botao.disabled = true;
+      void mexerNoQuadro("editar", campos, () => barraUi.fecharConfig()).finally(() => { if (botao?.isConnected) botao.disabled = false; });
       return;
     }
     if (qual !== "conversa-no-quadro" && qual !== "responder-tarefa" && qual !== "criar-quadro" && qual !== "editar-meta") return;
@@ -3658,16 +3941,6 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     }
     // NOD-416: Status e Responsável da tarefa aberta (pelo teclado, a escolha espera o Enter ou a saída do campo).
     if (ehCampoDaTarefa(el)) { if (!el.dataset["teclado"]) aplicarCampoDaTarefa(el); return; }
-    // "Mover para…": escolher só liga o botão Mover (revisão do PR #623).
-    if (campo === "mover") {
-      moverPara = (el as HTMLSelectElement).value || null;
-      const bt = el.closest(".qd-mover")?.querySelector<HTMLButtonElement>('[data-act="mover-quadro"]');
-      if (bt) bt.disabled = !(el as HTMLSelectElement).value;
-      // QA do PR #623: o nome pode não caber no select; o title acompanha a escolha.
-      const sel = el as HTMLSelectElement;
-      sel.title = sel.selectedOptions[0]?.textContent ?? "";
-      return;
-    }
     // 0159: o prazo da tarefa aberta (o campo de data; vazio tira).
     if (campo === "prazo-tarefa") {
       const v = (el as HTMLInputElement).value;
@@ -3686,7 +3959,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       if (data) { data.hidden = false; data.focus(); try { data.showPicker?.(); } catch { /* sem gesto: o campo fica à vista */ } }
       return;
     }
-    if (el.closest('[data-form="criar-quadro"]') || !q || !caixa) return;
+    if (el.closest('[data-form="criar-quadro"], [data-form="configurar-quadro"]') || !q || !caixa) return;
     const prazo = prazoDoForm(caixa);
     if (campo === "prazo-data" && !prazo) return;
     if (prazo === q.prazo) return;
@@ -3759,6 +4032,27 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
   // 2026-11-10: no campo da linha do tempo os chips vêm do servidor (a mesma conta do envio); o do celular segue local.
   const previaDoCampo = (campo: HTMLTextAreaElement): void => { if (campo.closest(".ta-campo")) coms.previa(campo); else desenharPrevia(campo); };
   doc.addEventListener("input", (ev) => { if (dd && ev.target instanceof HTMLTextAreaElement && ev.target.classList.contains("qd-com-in")) previaDoCampo(ev.target); });
+  // ADR-203 (T3 do Paper): o que a pessoa preenche no popover do despertador fica guardado entre os redesenhos; o Esc o fecha
+  // (antes do Esc da tarefa: a captura roda primeiro e não deixa o Esc fechar a tarefa junto).
+  const campoDoDespertador = (ev: Event): void => {
+    const el = ev.target;
+    if ((el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) && el.hasAttribute("data-desp-campo")) coms.campoDoDespertador(el);
+  };
+  doc.addEventListener("input", campoDoDespertador);
+  doc.addEventListener("change", campoDoDespertador);
+  doc.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape" || ev.isComposing || !(ev.target instanceof Element) || !ev.target.closest('[data-form="novo-despertador"]')) return;
+    if (coms.fecharDespertador()) { ev.preventDefault(); ev.stopImmediatePropagation(); doc.querySelector<HTMLElement>('.qd-tarefa [data-act="novo-despertador"]')?.focus(); }
+  }, true);
+  // 2026-12-04 (T1 do Paper): o composer, com a tarefa aberta, pede a prévia de quem recebe (a linha "Vai para" muda junto).
+  doc.addEventListener("input", (ev) => {
+    if (!dd || !(ev.target instanceof HTMLTextAreaElement) || ev.target.id !== "qc-txt" || !aberta || !comentaPeloComposer()) return;
+    const t = tarefaNoQuadro(q, aberta);
+    const h = t ? campoEscondido(t) : null;
+    if (!h) return;
+    h.value = ev.target.value.startsWith("/") ? "" : ev.target.value;
+    coms.previa(h);
+  });
   // 2026-11-10 (Passo 4): a busca de "Ver o trabalho" regrava só a lista de passos.
   doc.addEventListener("input", (ev) => {
     const t = aberta && q ? tarefaNoQuadro(q, aberta) : null;
@@ -3777,7 +4071,22 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     el.dataset["salvo"] = novo;
     void mudarTarefa((a, de) => a.mudarTarefa?.(de, t.id, campo === "titulo" ? { titulo: novo.slice(0, 200) } : { descricao: novo.slice(0, 4000) }), () => `${t.titulo}: ${campo === "titulo" ? "título" : "descrição"} salvo`);
   };
-  doc.addEventListener("focusout", (ev) => { if (dd && ev.target instanceof HTMLElement && ev.target.dataset["texto"] && ev.target.closest("#quadro .qd-tarefa")) salvarTexto(ev.target); });
+  doc.addEventListener("focusout", (ev) => {
+    if (!dd || !(ev.target instanceof HTMLElement) || !ev.target.dataset["texto"] || !ev.target.closest("#quadro .qd-tarefa")) return;
+    // P1 (04/12): saiu do campo, acabou a edição (o redesenho que troca o nó não conta: ele volta com o foco).
+    if (ev.target.isConnected && editandoTexto === ev.target.dataset["texto"]) { editandoTexto = null; delete ev.target.dataset["editando"]; }
+    salvarTexto(ev.target);
+  });
+  // P1 (04/12): o fundo e a dica "Enter salva · Esc desfaz" só quando a pessoa edita (o clique ou uma tecla no campo); o
+  // foco que o código põe no título ao abrir a tarefa (o leitor de tela) não parece edição.
+  const comecarEdicao = (ev: Event): void => {
+    const el = ev.target instanceof Element ? ev.target.closest<HTMLElement>("#quadro .qd-tarefa [data-texto]") : null;
+    if (!dd || !el || (ev instanceof KeyboardEvent && (ev.key === "Tab" || ev.key === "Shift" || ev.key === "Escape" || ev.metaKey || ev.ctrlKey || ev.altKey))) return;
+    editandoTexto = el.dataset["texto"] ?? null;
+    el.dataset["editando"] = "";
+  };
+  doc.addEventListener("pointerdown", comecarEdicao, true);
+  doc.addEventListener("keydown", comecarEdicao, true);
   doc.addEventListener("keydown", (ev) => {
     const el = ev.target;
     if (!dd || !(el instanceof HTMLElement) || !el.dataset["texto"] || !el.closest("#quadro .qd-tarefa")) return;
@@ -3815,6 +4124,9 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       // O teclado (e o leitor de tela) chega ao menu do toque longo pela linha focada.
       ev.preventDefault();
       cel.menuDaTarefa(linhaDoToque(el)?.dataset["tarefa"] ?? "");
+    } else if (((ev.key === "F10" && ev.shiftKey) || ev.key === "ContextMenu") && !noCelular() && abrirMoverDoCard(el)) {
+      // O par do botão direito no teclado: com o foco no card, Shift+F10 (ou a tecla de menu) abre o "Mover para…".
+      ev.preventDefault();
     } else if (ev.key === "Escape" && editandoMeta && el instanceof HTMLInputElement && el.id === "qd-meta-in") {
       ev.preventDefault();
       editarMeta(false);
@@ -3826,7 +4138,12 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       // ADA-5: Esc com texto num campo do Quadro só tira o foco (o rascunho fica); fechar a tarefa é o Esc seguinte.
       ev.preventDefault();
       sairDoCampo(el);
-    } else if (ev.key === "Escape" && aberta && el?.closest?.("#quadro .qd-conteudo")) {
+    } else if (ev.key === "Escape" && el instanceof HTMLTextAreaElement && el.closest("#quadro .ta-campo-resp")) {
+      // P4 do Paper (04/12): o Esc na resposta vazia dentro do card fecha a resposta (o card volta ao "Responder a…").
+      ev.preventDefault();
+      el.closest(".ta-campo-resp")?.querySelector<HTMLButtonElement>('[data-act="com-responder-fechar"]')?.click();
+    } else if (ev.key === "Escape" && aberta && (el?.closest?.("#quadro .qd-conteudo") || (el instanceof HTMLTextAreaElement && el.id === "qc-txt" && comentaPeloComposer()))) {
+      // 2026-12-04: o composer vazio é o campo da tarefa aberta (o comentário dela): o Esc fecha como o campo de antes.
       ev.preventDefault();
       voltarAoQuadro();
     } else if (el instanceof HTMLElement && el.matches("#quadro .qd-so-largo .qd-col-bt[aria-keyshortcuts]")) {
@@ -4498,4 +4815,41 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
 
   return { sincronizar, trocar, irPara, andar, moverAtual, totalDePaginas, abrirPagina, marcarChegada, aoFrame, reler, abrirTarefaDe, modo: () => modo, pagina: () => pagina, abrirTarefa: abrirPeloLink, aCaminhoDoQuadro,
     atualizarPilula: atualizarBotaoDaPilula, pilula: () => (modo === "quadro" ? pilulaNaTela() : null) };
+}
+
+/**
+ * O "Mover para…" do card do computador sob o alvo (o botão direito ou o Shift+F10 no card): abre o menu dele, que fica
+ * preso ao card. Falso fora de card, num campo ou sem o botão (o card que não se move).
+ */
+function abrirMoverDoCard(alvo: EventTarget | null): boolean {
+  if (!(alvo instanceof Element) || alvo.closest("input, textarea, select, [contenteditable]")) return false;
+  const card = alvo.closest<HTMLElement>("#quadro .qd-so-largo li.qd-card");
+  const bt = card?.querySelector<HTMLElement>(".qd-card-mover");
+  if (!bt) return false;
+  bt.focus({ preventScroll: true });
+  bt.click();
+  return true;
+}
+
+/**
+ * P3 do Paper (04/12): a busca do seletor do Quadro esconde os quadros que não batem (o quadro, o bot ou o projeto, sem
+ * acento), os grupos que ficaram vazios, e diz quando nada bate. Só a lista na tela: nada é relido.
+ */
+export function filtrarSeletorDoQuadro(campo: HTMLInputElement): void {
+  const pop = campo.closest(".ta-mover-pop");
+  if (!pop) return;
+  const termo = textoDaBusca(campo.value.trim());
+  let algum = false;
+  for (const g of pop.querySelectorAll<HTMLElement>(".ta-mover-grupo")) {
+    let noGrupo = false;
+    for (const op of g.querySelectorAll<HTMLElement>(".ta-mover-op")) {
+      const bate = !termo || (op.dataset["busca"] ?? "").includes(termo);
+      op.hidden = !bate;
+      noGrupo ||= bate;
+    }
+    g.hidden = !noGrupo;
+    algum ||= noGrupo;
+  }
+  const nada = pop.querySelector<HTMLElement>(".ta-mover-nada");
+  if (nada) nada.hidden = algum;
 }

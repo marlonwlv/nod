@@ -3,7 +3,7 @@ import { citacaoDoNo, textoDaCitacao } from "../../../web/lib/citar-na-tela.ts";
 import { criarComentariosNaTela } from "../../../web/lib/comentarios-na-tela.ts";
 
 /**
- * 2026-11-10: o "Citar" e o estado local da lateral e do topo da tarefa aberta (o ⋯, o "+ Propriedade", a nota "vai
+ * 2026-11-10: o "Citar" e o estado local da lateral e do topo da tarefa aberta (o ⋯, o seletor do Quadro, a nota "vai
  * começar"). Importa código de DOM (sem jsdom: falsos mínimos); quem o checa é o tsconfig.web.json.
  */
 
@@ -44,13 +44,16 @@ describe("D · Citar", () => {
 
 describe("o estado local da lateral (comentarios-na-tela)", () => {
   const doc = { querySelector: () => null, getElementById: () => null } as unknown as Document;
-  it("'+ Propriedade' abre o menu, a escolhida passa a aparecer; o ⋯ abre e fecha; o fechar dos menus diz se havia algo aberto", () => {
+  it("o seletor do Quadro (P3) abre e fecha; o 'Mover para outro quadro…' do ⋯ o abre; o ⋯ abre e fecha; o fechar dos menus diz se havia algo aberto", () => {
     const coms = criarComentariosNaTela({ api: () => null, redesenhar: () => {} });
-    expect(coms.aoClicar("prop-menu", { dataset: {} }, doc)).toBe(true);
-    expect(coms.lateral("t1").menuProp).toBe(true);
-    coms.aoClicar("prop-mostrar", { dataset: { prop: "prazo" } }, doc);
-    expect([...coms.lateral("t1").mostradas]).toEqual(["prazo"]);
-    expect(coms.lateral("t1").menuProp).toBe(false);
+    expect(coms.aoClicar("quadro-mover", { dataset: {} }, doc)).toBe(true);
+    expect(coms.lateral("t1").moverAberto).toBe(true);
+    coms.aoClicar("quadro-mover", { dataset: {} }, doc);
+    expect(coms.lateral("t1").moverAberto).toBe(false);
+    coms.aoClicar("tmenu-mover", { dataset: {} }, doc);
+    expect(coms.lateral("t1").moverAberto).toBe(true);
+    coms.aoClicar("tmenu", { dataset: {} }, doc);
+    expect(coms.lateral("t1").moverAberto).toBe(false);
     coms.aoClicar("tmenu", { dataset: {} }, doc);
     coms.aoClicar("tmenu-status", { dataset: {} }, doc);
     expect(coms.lateral("t1").menu).toEqual({ aberto: true, status: true });

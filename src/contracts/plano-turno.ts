@@ -67,6 +67,8 @@ export type PlanoTurno = {
   tenantId: TenantId;
   turnoId: string;
   conversaId: string;
+  /** XUM-59: o dono durável do navegador quando o turno pertence a uma tarefa; ausente = a conversa é a dona. */
+  trabalhoId?: string;
   agenteId: string;
   localidade: "local";
   machineId: string;
@@ -76,6 +78,8 @@ export type PlanoTurno = {
    * frames ao vivo levam a marca e a web não os põe no chat. Ausente = da faixa da pessoa.
    */
   bastidores?: true;
+  /** ADR-099: forma do trabalho, para o executor distinguir uma frente sem inferir pelo nome da pasta. */
+  formaTrabalho?: "task" | "frente";
   harness?: IdHarness;
   /**
    * ADR-102 (2026-10-13): a conta da lista da pessoa que este turno usa. A máquina acha a pasta dela pela impressão

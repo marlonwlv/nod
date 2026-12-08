@@ -79,6 +79,7 @@ export const EXEMPLO_DA_FORMA: Readonly<Record<FormaDoApp, string>> = {
   quadro: "separa os leads em novo, conversando e fechado",
   painel: "põe aqui o total gasto no mês e quanto falta do orçamento",
   doc: "mantém aqui um resumo da semana, atualizado toda sexta",
+  html: "instala o app dono/repo",
 };
 
 function item(i: ItemDoRetrato): string {
@@ -119,7 +120,7 @@ function tabelaDoApp(itens: readonly ItemDoRetrato[]): string {
 }
 
 /** "Lista", "Quadro", "Painel", "Doc": a forma no subtítulo da página. */
-const NOME_DA_FORMA: Readonly<Record<FormaDoApp, string>> = { lista: "Lista", quadro: "Quadro", painel: "Painel", doc: "Doc" };
+const NOME_DA_FORMA: Readonly<Record<FormaDoApp, string>> = { lista: "Lista", quadro: "Quadro", painel: "Painel", doc: "Doc", html: "App" };
 
 /** "há 12 min", "há 3 h", "há 2 dias": quando o bot atualizou o retrato. */
 function haQuanto(ms: number): string {

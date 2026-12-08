@@ -80,6 +80,7 @@ html.nv-arrastando, html.nv-arrastando * { cursor: col-resize !important; user-s
 .nv-aviso-acao { flex: none; height: 26px; padding: 0 8px; margin: 0; border: 0; border-radius: var(--raio-6); background: none; font: inherit; font-weight: var(--peso-medio); color: var(--ink); cursor: pointer; }
 .nv-aviso-acao:hover { background: var(--hover); }
 .nv-aviso-acao:focus-visible { outline: 2px solid var(--focus-ring); }
+a.nv-aviso-acao { display: inline-flex; align-items: center; text-decoration: none; }
 
 /* O cartão do navegador: raio 14, borda fina; no controle 2 px preta; precisa de você 2 px azul (D3, 8 e 9; D8: 180 ms). */
 .nv-moldura { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: var(--raio-14); background: var(--surface-elevated); box-shadow: 0 0 0 1px var(--line); overflow: hidden; transition: box-shadow 180ms var(--curva); }

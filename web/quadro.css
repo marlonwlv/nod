@@ -10,7 +10,7 @@
      de lado (web/lib/quadro-na-tela.ts), 220 ms com a curva de saída. Com menos movimento, fade curto sem deslocamento. */
 
 :root {
-  --qd-col-min: 192px; --qd-tira: 44px; --qd-raio: 10px;
+  --qd-col-min: 192px; --qd-col-vao: 8px; --qd-tira: 44px; --qd-raio: 10px;
   --qd-troca: 220ms; --qd-curva: cubic-bezier(.2, .8, .2, 1);
   --qd-fundo: color-mix(in srgb, var(--surface-side) 50%, var(--surface-raised));
   --qd-col-fundo: var(--surface-selected);
@@ -139,7 +139,7 @@
 
 /* ---------- O quadro: colunas sem borda ---------- */
 .qd-quadro { position: relative; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.qd-grade { display: grid; column-gap: 8px; align-items: stretch; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 6px; scrollbar-width: thin; }
+.qd-grade { display: grid; column-gap: var(--qd-col-vao); align-items: stretch; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 6px; scrollbar-width: thin; }
 .qd-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 6px 6px 8px; border-radius: 12px; background: var(--qd-col-fundo); }
 .qd-col-cab { display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 28px; margin: 0; padding: 0 4px; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); }
 .qd-col-nome { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -196,7 +196,7 @@
   background: transparent; color: var(--ink-2); cursor: pointer; opacity: 0; transition: opacity .12s ease-out, background-color .12s; }
 .qd-col-cab:hover .qd-col-mais, .qd-col-cab:focus-within .qd-col-mais, .qd-col-mais[aria-expanded="true"] { opacity: 1; }
 .qd-col-mais:hover, .qd-col-mais[aria-expanded="true"] { background: color-mix(in srgb, var(--qd-col-fundo) 70%, var(--line)); color: var(--ink); }
-.qd-col-mais:focus-visible, .qd-col-novo-bt:focus-visible, .qd-menu-it:focus-visible, .qd-chip-g:focus-within, .qd-fo-bt:focus-visible, .qd-fo-nome:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.qd-col-mais:focus-visible, .qd-menu-it:focus-visible, .qd-chip-g:focus-within, .qd-fo-bt:focus-visible, .qd-fo-nome:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 @media (hover: none) { .qd-col-mais { opacity: 1; } }
 /* ADR-142: a passagem da coluna. O nome do responsável fica à vista, em cinza; o "Passar para…" só no hover ou no foco. */
 .qd-col-passa { flex: 0 1000 auto; min-width: 2.5em; margin-left: auto; max-width: 9em; padding: 2px 6px; border: 0; border-radius: 6px; background: none; color: var(--ink-3);
@@ -252,12 +252,7 @@ li.qd-card[draggable="true"] { cursor: grab; }
 .qd-pop-bts { display: flex; justify-content: flex-end; gap: 6px; }
 .qd-bt-perigo { border-color: transparent; background: var(--danger); color: var(--on-action); }
 .qd-bt-perigo:hover { background: var(--danger); opacity: .9; }
-/* O + do fim, do tamanho de uma tira. */
-.qd-col-novo { display: flex; justify-content: center; padding-top: 6px; background: var(--qd-fundo); }
-.qd-col-novo-bt { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ink-3); cursor: pointer; }
-.qd-col-novo-bt:hover { background: var(--qd-col-fundo); color: var(--ink); }
-.qd-col-novo-bt[aria-disabled="true"] { opacity: .45; cursor: default; }
-/* NOD-429 na NOD-448: as tiras de Feito e Fechado do fim e o + ficam presas à direita; o resto rola por baixo. */
+/* NOD-429 na NOD-448: as tiras de Feito e Fechado do fim ficam presas à direita; o resto rola por baixo. */
 .qd-grade > .qd-fixa { position: sticky; z-index: 2; box-shadow: -8px 0 0 var(--qd-fundo); }
 .qd-grade > .qd-col-recolhida.qd-fixa { background: var(--qd-fundo); }
 /* O menu e o popover de remover, presos ao cabeçalho. */

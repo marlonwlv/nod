@@ -173,7 +173,7 @@ descrever("NOD-429 no Chrome real", () => {
     ({ cdp } = await abrirChrome(9400 + (process.pid % 400), join(dir, "perfil")));
     await cdp.enviar("Page.enable");
   }, 120_000); // o abrirChrome espera a porta até 80 s (a 1ª abertura no runner é lenta): o erro dele aparece antes do prazo do hook
-  afterAll(() => { cdp?.fechar(); rmSync(dir, { recursive: true, force: true }); });
+  afterAll(() => { cdp?.fechar(); rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 }); });
 
   /** 1440 é o computador; 390 é o celular de verdade (toque, sem hover: a CONSULTA_CELULAR do mobile.css casa). */
   async function abrir(largura: number, reduzido: boolean, comQuadro = true, deitado = false, montagem = `window.__montar(${comQuadro})`): Promise<void> {
@@ -308,7 +308,7 @@ descrever("NOD-429 no Chrome real", () => {
     expect(ida.ponto).toBeGreaterThan(0);
     await avaliar(cdp, `for (const a of document.getAnimations()) a.play()`);
     await acabar();
-    expect(await avaliar<number>(cdp, `document.querySelector("#cabecalho .pg-pt.pg-pt-atual").getBoundingClientRect().width`)).toBeCloseTo(14, 0);
+    expect(await avaliar<number>(cdp, `document.querySelector("#cabecalho .pg-pt.pg-pt-atual").getBoundingClientRect().width`)).toBeCloseTo(12, 0);
     expect(await estadoFinal()).toEqual({ atual: "quadro", quadroOculto: false, timelineVis: "hidden", timelineInert: true, selecionada: "quadro" });
     // ADR-162 (PR #723): "Precisa de você" deixou de ser coluna (virou a marca `voce`); o quadro padrão tem 7 colunas.
     expect(await avaliar<number>(cdp, `document.querySelectorAll("#quadro .qd-so-largo .qd-col").length`)).toBe(7);
@@ -912,7 +912,9 @@ descrever("NOD-429 no Chrome real", () => {
     await abrir(1440, false);
     await avaliar(cdp, `localStorage.removeItem("nod.paginas.dica"); window.__regravar()`);
     await avaliar(cdp, `new Promise((ok) => setTimeout(ok, 50))`);
-    expect(await avaliar<string>(cdp, `document.querySelector(".pg-dica")?.textContent ?? ""`)).toBe("passe o mouse ou deslize de lado na pílula · Alt ← → troca");
+    // A tecla é a da plataforma (web/lib/paginas.ts, ehMac): ⌥ no Mac, Alt no Linux/Windows (a CI).
+    const mac = await avaliar<boolean>(cdp, "/Mac|iPhone|iPad/.test(navigator.platform)");
+    expect(await avaliar<string>(cdp, `document.querySelector(".pg-dica")?.textContent ?? ""`)).toBe(`passe o mouse ou deslize de lado na pílula · ${mac ? "⌥" : "Alt"} ← → troca`);
     await avaliar(cdp, `window.__quadro.irPara(1)`);
     // Abrir a doca (aqui pelo foco) guarda a marca.
     await cdp.enviar("Page.bringToFront");
@@ -1006,6 +1008,9 @@ descrever("NOD-429 no Chrome real", () => {
     await avaliar(cdp, `new Promise((ok) => setTimeout(ok, 700))`);
     const xy = await avaliar<{ x: number; y: number }>(cdp, `(() => { const r = document.querySelector('${aba("conversa")}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     await clicar(xy.x, xy.y);
+    // No Mac o clique num botão não põe o foco nele (a convenção do macOS, que o Chrome segue); a pessoa que clicou na aba
+    // fica com o foco nela pelo teclado. O que o teste mede é o depois: a regravação não puxa nem perde o foco.
+    if (await avaliar<boolean>(cdp, "/Mac/.test(navigator.platform)")) await avaliar(cdp, `document.querySelector('${aba("conversa")}').focus()`);
     expect(await avaliar<string>(cdp, `document.activeElement.dataset.pagina ?? ""`)).toBe("0");
     // Regravar com o foco ainda na aba: o foco vai para a aba nova.
     await avaliar(cdp, `window.__regravar()`);

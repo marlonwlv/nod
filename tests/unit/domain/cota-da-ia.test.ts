@@ -119,6 +119,17 @@ describe("a tela", () => {
     expect(cotaParaTela([])).toBeNull();
   });
 
+  it("XUM-79: a pílula só sai quando TODOS os provedores conectados seguram", () => {
+    const soChatGpt = cotaDasIas({ usos: [uso(1, 0.2, { harness: "codex-cli", renovaCinco: AGORA + 4 * HORA })], limites: {}, agora: AGORA });
+    // ChatGPT no limite e Claude livre: nenhuma pílula (não acabou para todos).
+    expect(cotaParaTela(soChatGpt, ["claude-cli", "codex-cli"])).toBeNull();
+    // Só o ChatGPT conectado: acabou para todos.
+    expect(cotaParaTela(soChatGpt, ["codex-cli"])).toEqual({ situacao: "limite", ias: ["codex-cli"], voltaEm: AGORA + 4 * HORA });
+    // Os dois no limite: a pílula.
+    const todos = cotaDasIas({ usos: [uso(1), uso(1, 0.2, { harness: "codex-cli", renovaCinco: AGORA + 4 * HORA })], limites: {}, agora: AGORA });
+    expect(cotaParaTela(todos, ["claude-cli", "codex-cli"])).toEqual({ situacao: "limite", ias: ["claude-cli", "codex-cli"], voltaEm: AGORA + 4 * HORA });
+  });
+
   it("a linha da task: na reserva só a que nunca começou; no limite também a que espera o próximo turno; nunca a que roda, espera você ou um colega", () => {
     const fila = { estado: "na_fila", iniciadoEm: null, turnoVivoId: null };
     const seguindo = { estado: "rodando", iniciadoEm: AGORA - HORA, turnoVivoId: null };

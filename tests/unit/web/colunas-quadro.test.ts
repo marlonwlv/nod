@@ -4,7 +4,7 @@ import { COLUNAS_PADRAO, colunasDto } from "../../../src/domain/colunas.ts";
 import {
   COLUNAS_PADRAO_DA_WEB, comColunas, fraseDaColuna, fraseDoErroDeColuna, saidaComErroDesiste, seletorDoFocoDaColuna, destinosAoRemover, iconeDaColuna, inicioDoFimPreso, LIMITE_COLUNAS, LIMITE_NOME_COLUNA, nomeRepetido, passoDeMover, porqueNaoRemove, soltarEm,
 } from "../../../web/lib/colunas.ts";
-import { botaoDeNova, colunaNova, folhaDasColunas, menuDaColuna, naFolha, popoverDeRemover } from "../../../web/telas/colunas-quadro.ts";
+import { colunaNova, folhaDasColunas, menuDaColuna, naFolha, popoverDeRemover } from "../../../web/telas/colunas-quadro.ts";
 import { STATUS } from "../../../web/lib/quadro.ts";
 import { quadroDaMeta } from "../../../web/telas/quadro-real.ts";
 
@@ -159,7 +159,6 @@ describe("web/telas/colunas-quadro", () => {
     const h = colunaNova({ tipo: "nova", erro: "Escolha o grupo da coluna" });
     expect((h.match(/name="grupo"/g) ?? []).length).toBe(4);
     expect(h).toContain("Escolha o grupo da coluna");
-    expect(botaoDeNova(true)).toContain(`aria-disabled="true"`);
   });
 
   it("a folha do celular: por grupo, com alças e o título Ordem das colunas", () => {
@@ -193,11 +192,12 @@ describe("quadroDaMeta com colunas da pessoa", () => {
     expect(tela(q([]))).not.toContain("qd-st-pessoa");
   });
 
-  it("quadro com as padrão fica igual: as 7 colunas, as tiras de Feito e Cancelado presas e o +", () => {
+  it("quadro com as padrão fica igual: as 7 colunas e as tiras de Feito e Cancelado presas, sem a coluna + (Paper K6-a)", () => {
     const h = tela(q([t("1")]));
     expect((h.match(/<section class="qd-col [^"]*"[^>]*data-coluna="/g) ?? []).length).toBe(7);
-    expect((h.match(/qd-fixa/g) ?? []).length).toBeGreaterThanOrEqual(2);
-    expect(h).toContain(`data-act="col-nova"`);
+    expect((h.match(/qd-fixa/g) ?? []).length).toBe(2);
+    // A coluna nova nasce pelo ⋯ da coluna ("Adicionar coluna à direita") e pela Ordem das colunas.
+    expect(h).not.toContain("qd-col-novo");
   });
 
   it("a coluna nova entra no quadro quando a edição pede", () => {

@@ -5,7 +5,6 @@ import type { Turno } from "../contracts/turno.ts";
 import { contasPelaCota, cotaDasContas, fraseDaEsperaDaCota, situacaoDaIa, tipoParaCota } from "../domain/cota-da-ia.ts";
 import { ehIaComConta } from "../domain/contas-da-pessoa.ts";
 import { harnessFixado } from "../domain/harness.ts";
-import { inteligenciaDoAgente } from "../domain/inteligencia.ts";
 import { idDeterministico } from "../db/seed/id-deterministico.ts";
 import { log } from "../obs/log.ts";
 import { autoriaAgente, evento } from "./autoria-evento.ts";
@@ -66,10 +65,8 @@ async function notaDoBot(
   const trabalho = turno.trabalhoId ? await deps.repos.trabalhos.buscar(turno.trabalhoId) : null;
   // As contas como o turno de fundo as vê: a que a cota segura para ele fica "no limite" até renovar (contasPelaCota).
   const c: ContasDaMaquina = { ...p.contas, contas: contasPelaCota(p.contas.contas, p.porConta, tipoParaCota(turno, trabalho)) };
-  const agente = await deps.repos.agentes.buscar(turno.agenteId);
-  const ordemDoBot = agente ? inteligenciaDoAgente(agente).ordem : null;
   const fixo = harnessFixado(turno.harness, turno.modelo);
-  const sem = semContaParaOTurno(c, escolherContaDoTurno(c, ordemDoBot, agora), fixo ? [fixo] : p.iasDoAutomatico, agora, { iaFixa: fixo && ehIaComConta(fixo) ? fixo : null, ordemDoBot });
+  const sem = semContaParaOTurno(c, escolherContaDoTurno(c, agora), fixo ? [fixo] : p.iasDoAutomatico, agora, { iaFixa: fixo && ehIaComConta(fixo) ? fixo : null });
   // A IA sem conta da lista nesta máquina (motor, app antigo) segue a regra de antes: a pílula de Trabalhos, sem nota.
   if (!sem) return [];
   const voltaEm = voltaDaNota(sem.decisao, sem.voltaEm, agora);

@@ -43,7 +43,7 @@ describe("a pílula (D1b A, D4, A1)", () => {
     expect(htmlPilula("Nina", "assumindo")).toContain("disabled");
     expect(htmlPilula("Nina", "precisa")).toMatch(/Precisa de você.*Já resolvi.*Assumir o controle/s);
     // Ajuda entregue explicita o controle; ajuda ainda pendente oferece Assumir.
-    const ajuda = { tipo: "ajuda" as const, decisaoId: "d", motivo: "Resolver o CAPTCHA", codigo: false };
+    const ajuda = { tipo: "ajuda" as const, decisaoId: "d", motivo: "Resolver o CAPTCHA", desafio: { tipo: "captcha" as const }, codigo: false };
     expect(estadoDaPilula(vista({ controle: "pessoa", pedido: ajuda }), null, 0)).toBe("controle");
     expect(htmlPilula("Nina", "precisa", ajuda)).toMatch(/Precisa de você.*Já resolvi/s);
     expect(htmlPilula("Nina", "precisa", ajuda)).toContain("Assumir o controle");
@@ -134,6 +134,14 @@ describe("os avisos do site (D2 D, D1d)", () => {
     const tap = avisoDoPedido(vista({ controle: "precisa_de_voce", pedido: { tipo: "login", decisaoId: "d", site: "TAP", motivo: "", opcoes: [], podeTrazerDoChrome: false, etapa: "escolher", erro: null } }));
     expect(tap?.texto).toBe("Entrar na TAP");
     expect(avisoDoPedido(vista({ controle: "pessoa" }))).toBeNull();
+  });
+
+  it("XUM-58: o download com arquivo vira o link Baixar para a rota autenticada (nunca um caminho); sem a URL, nada de botão", () => {
+    const aviso = { tipo: "download" as const, texto: "fatura <1>.pdf · 2 KB", acao: "Baixar", em: 0, arquivo: { id: "3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", nome: "fatura <1>.pdf", mime: "application/pdf", bytes: 2048, expiraEm: 1 } };
+    const html = htmlAvisoDoSite(aviso, (id) => `/api/t/x/agentes/b/navegador/arquivos/${id}`);
+    expect(html).toContain('<a class="nv-aviso-acao" data-nv="baixar" href="/api/t/x/agentes/b/navegador/arquivos/3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d" download="fatura &lt;1&gt;.pdf">Baixar</a>');
+    expect(html).not.toContain("<button");
+    expect(htmlAvisoDoSite(aviso)).not.toMatch(/<a |<button/);
   });
 
   it("achado 10: 'Precisa de você' fica só com o motivo, mesmo quando o servidor manda a ação", () => {

@@ -201,7 +201,8 @@ descrever("NOD-442 no Chrome real", () => {
     // O t4 está no Feito, que começa recolhido mesmo com tarefa (Paper K6-a): ficam os 3 das colunas abertas.
     expect(r.cards).toBe(3);
     // ADR-162: o card que espera a pessoa fica na coluna dele; 2026-11-10: com o chip com sino (a pergunta está na tarefa).
-    expect(r.voce).toContain("Esperando você responder");
+    // Paper ADA-24 (04/12): no card da grade o chip é curto.
+    expect(r.voce).toContain("Te perguntou");
     expect(r.pr).toContain("PR #612");
     expect(r.pr).toContain("NOD-442");
     expect(r.meta).toContain("até 6 nov");
@@ -283,82 +284,18 @@ descrever("NOD-442 no Chrome real", () => {
     expect(await avaliar(cdp, "window.__chamadas.find((c) => c[0] === 'responder')")).toEqual(["responder", "t2", "O do EngApp"]);
   });
 
-  /** Mouse e teclado de verdade (Input.*), não el.click(): é o que mostra se o draggable do card rouba o gesto. */
-  const mouse = async (tipo: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number, cliques = 1) => {
-    // O ponteiro chega ao ponto antes de apertar, como a mão (o hover do campo vem antes do clique).
-    if (tipo === "mousePressed") await cdp.enviar("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", buttons: 0 });
-    await cdp.enviar("Input.dispatchMouseEvent", { type: tipo, x, y, button: "left", buttons: tipo === "mouseReleased" ? 0 : 1, clickCount: cliques });
-  };
   const tecla = async (key: string, code: string, vk: number) => {
     await cdp.enviar("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
     if (key === "Enter") await cdp.enviar("Input.dispatchKeyEvent", { type: "char", key, code, text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: vk });
     await cdp.enviar("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
   };
 
-  it("NOD-420 · o botão Enviar do Responder diz de qual tarefa é (o título escapado)", async () => {
+  it("Paper ADA-24 (04/12): o card do Bloqueado na grade não tem o Responder (a pergunta se responde na tarefa); a linha da lista tem", async () => {
     await abrir(1440, true, false, true);
-    expect(await avaliar<string | null>(cdp, `document.querySelector('#quadro .qd-so-largo li.qd-card[data-tarefa="t2"] .qd-card-resp-bt').getAttribute("aria-label")`))
+    expect(await avaliar<boolean>(cdp, `!!document.querySelector('#quadro .qd-so-largo li.qd-card[data-tarefa="t2"]')`)).toBe(true);
+    expect(await avaliar<boolean>(cdp, `!document.querySelector('#quadro .qd-so-largo li.qd-card[data-tarefa="t2"] .qd-card-resp')`)).toBe(true);
+    expect(await avaliar<string | null>(cdp, `document.querySelector('#quadro .qd-so-estreito [data-form="responder-tarefa"][data-id="t2"] .qd-card-resp-bt')?.getAttribute("aria-label") ?? null`))
       .toBe("Enviar resposta: Trocar o token do Linear");
-  });
-
-  it("NOD-420 · responder no card com Enter: no li arrastável o campo deixa digitar e selecionar; a tarefa volta à coluna de antes e o recibo aparece", async () => {
-    await abrir(1440, true, false, true);
-    const campo = '#quadro .qd-so-largo li.qd-card[data-tarefa="t2"] .qd-card-resp-in';
-    const r0 = await avaliar<{ arrastavel: string | null; x: number; y: number; w: number; h: number }>(cdp, `(() => {
-      const t = document.querySelector('${campo}'); t.scrollIntoView({ block: "center" }); const b = t.getBoundingClientRect();
-      return { arrastavel: t.closest("li").getAttribute("draggable"), x: b.left, y: b.top, w: b.width, h: b.height }; })()`);
-    expect(r0.arrastavel).toBe("true");
-    const meio = { x: r0.x + r0.w / 2, y: r0.y + r0.h / 2 };
-    // Clicar no campo foca o campo (não o card) e digitar escreve nele.
-    await mouse("mousePressed", meio.x, meio.y);
-    await mouse("mouseReleased", meio.x, meio.y);
-    expect(await avaliar<string>(cdp, `document.activeElement?.className ?? ""`)).toContain("qd-card-resp-in");
-    // Enter com o Responder vazio não envia o formulário (revisão do PR #624, achado 5).
-    await avaliar(cdp, `window.__submits = 0; document.addEventListener("submit", () => { window.__submits++; }, true)`);
-    await tecla("Enter", "Enter", 13);
-    expect(await avaliar<number>(cdp, "window.__submits")).toBe(0);
-    expect(await avaliar<string>(cdp, `document.querySelector('${campo}').value`)).toBe("");
-    await cdp.enviar("Input.insertText", { text: "Pode publicar sim" });
-    expect(await avaliar<string>(cdp, `document.querySelector('${campo}').value`)).toBe("Pode publicar sim");
-    // Apertar na borda de dentro do campo (o padding, ainda é o textarea) e arrastar: não pega o card. Sem a
-    // correção em quadro-na-tela.ts (o li perde o draggable com o ponteiro ou o foco no campo), aqui saía um dragstart.
-    await mouse("mousePressed", r0.x + 3, r0.y + 5);
-    for (const f of [0.25, 0.5, 0.75, 1]) await mouse("mouseMoved", r0.x + 3 + 60 * f, r0.y + 5 + 20 * f);
-    await mouse("mouseReleased", r0.x + 63, r0.y + 25);
-    expect(await avaliar<number>(cdp, "window.__arrastes")).toBe(0);
-    await avaliar(cdp, `document.querySelector('${campo}').setSelectionRange(17, 17)`);
-    // Selecionar com o mouse (apertar antes do texto, arrastar até o fim): seleciona o texto, não arrasta o card.
-    // Cartões rodada 4: a coluna mínima de 196 deixa o campo do card estreito (~100 px) e, focado, ele cresce para 64 e quebra
-    // o texto em linhas; a medida é a do campo de agora (do começo do texto ao fim da última linha), não a de antes de focar.
-    const r1 = await avaliar<{ x: number; y: number; w: number; h: number }>(cdp, `(() => { const b = document.querySelector('${campo}').getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; })()`);
-    const y = r1.y + 12, fimX = r1.x + r1.w - 4, fimY = r1.y + r1.h - 6;
-    await mouse("mousePressed", r1.x + 9, y);
-    for (const f of [0.25, 0.5, 0.75, 1]) await mouse("mouseMoved", r1.x + 9 + (fimX - r1.x - 9) * f, y + (fimY - y) * f);
-    await mouse("mouseReleased", fimX, fimY);
-    const sel = await avaliar<{ ini: number; fim: number; arrastes: number; foco: string }>(cdp, `(() => { const t = document.querySelector('${campo}');
-      return { ini: t.selectionStart, fim: t.selectionEnd, arrastes: window.__arrastes, foco: document.activeElement?.className ?? "" }; })()`);
-    process.stdout.write(`[NOD-420] seleção ${sel.ini}..${sel.fim}, dragstart ${sel.arrastes}\n`);
-    expect(sel.arrastes).toBe(0);
-    expect(sel.foco).toContain("qd-card-resp-in");
-    expect(sel.fim - sel.ini).toBeGreaterThan(5);
-    // Fora do campo (o ponteiro e o foco), o card volta a arrastar; de volta nele, o texto ficou.
-    await cdp.enviar("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5, button: "none", buttons: 0 });
-    await avaliar(cdp, `document.activeElement.blur()`);
-    expect(await avaliar<string | null>(cdp, `document.querySelector('${campo}').closest("li").getAttribute("draggable")`)).toBe("true");
-    await mouse("mousePressed", meio.x, meio.y);
-    await mouse("mouseReleased", meio.x, meio.y);
-    expect(await avaliar<string>(cdp, `document.querySelector('${campo}').value`)).toBe("Pode publicar sim");
-    // O fim do campo e Enter (a tecla de verdade): a resposta sai, a tarefa volta para Em revisão e o recibo diz isso.
-    await tecla("End", "End", 35);
-    await tecla("Enter", "Enter", 13);
-    await ate(`window.__chamadas.some((c) => c[0] === "responder")`);
-    expect(await avaliar(cdp, "window.__chamadas.find((c) => c[0] === 'responder')")).toEqual(["responder", "t2", "Pode publicar sim"]);
-    await ate(`document.querySelector('#quadro .qd-so-largo [data-id="t2"]')?.closest('.qd-col')?.textContent.includes("Em revisão")`);
-    await ate(`document.getElementById("qc-faixa")?.textContent.includes("Voltou para Em revisão")`);
-    expect(await avaliar<string>(cdp, `document.getElementById("qc-faixa").textContent`)).toContain("Voltou para Em revisão · Ada segue");
-    // Sem a pergunta, o card saiu da espera: nada do campo Responder nele.
-    expect(await avaliar<boolean>(cdp, `!!document.querySelector('${campo}')`)).toBe(false);
-    expect(await avaliar<string | null>(cdp, `document.querySelector('#quadro .qd-so-largo li.qd-card[data-tarefa="t2"]').getAttribute("draggable")`)).toBe("true");
   });
 
   it("NOD-420 · o popover do prazo: o foco entra no campo ao abrir e volta ao ⋯ da coluna ao fechar (Esc e Cancelar)", async () => {
