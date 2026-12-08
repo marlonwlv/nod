@@ -897,6 +897,49 @@ describe("limite de Chromes vivos (NOD_NAVEGADORES_MAX)", () => {
     expect(n.vivos()).toBe(1);
   });
 
+  it("XUM-61 (revisão): o bot que volta a mexer enquanto o Chrome dele pausa para ceder a vaga não perde o Chrome no meio do passo", async () => {
+    let soltarAbas: (() => void) | null = null;
+    let segurando = false;
+    const lento: MotorNavegador = new Proxy({} as MotorNavegador, {
+      get(_t, op: string) {
+        const real: unknown = Reflect.get(motor, op);
+        if (op !== "abas" || typeof real !== "function") return real;
+        return async (...args: unknown[]) => {
+          if (segurando) { segurando = false; await new Promise<void>((ok) => { soltarAbas = ok; }); }
+          return Reflect.apply(real, undefined, args);
+        };
+      },
+    });
+    const n = criar({ max: 4, maxPorPessoa: 1, motor: () => lento });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    concluidos.add("turno-a");
+    agora += 30_000;
+    segurando = true;
+    const doB = n.chamar(MARLON, plano(B), "navegador_ler", {});
+    // B fica preso na pausa do A (o motor guardando as abas)...
+    for (let i = 0; i < 50 && !soltarAbas; i++) await new Promise((ok) => setImmediate(ok));
+    expect(soltarAbas).not.toBeNull();
+    // ...e o bot A volta a mexer num turno novo bem nessa hora.
+    const doA = n.chamar(MARLON, { ...(plano(A) as object), turnoId: "turno-a2" } as never, "navegador_ler", {});
+    for (let i = 0; i < 20; i++) await new Promise((ok) => setImmediate(ok));
+    (soltarAbas as (() => void) | null)?.();
+    const [rB, rA] = await Promise.all([doB, doA]);
+    expect(corpo(rB)).not.toHaveProperty("estado", "na_fila");
+    // O A não pode ter seguido com o Chrome que a pausa fechou: espera na fila da cota da pessoa.
+    expect(corpo(rA)).toMatchObject({ estado: "na_fila", cota: "pessoa" });
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "pausa" });
+    expect(n.vivos()).toBe(1);
+  });
+
+  it("XUM-61 (revisão): o Chrome encerrado não guarda a vaga da tarefa; religar à mão não esbarra no trabalho antigo", async () => {
+    const n = criar({ max: 4, maxPorTarefa: 1 });
+    await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {});
+    await n.operar(MARLON, A, "encerrar");
+    expect(corpo(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).not.toHaveProperty("estado", "na_fila");
+    expect(await n.operar(MARLON, A, "ligar")).toMatchObject({ estado: "ao_vivo" });
+    expect(n.vivos()).toBe(2);
+  });
+
   it("XUM-61: quem ainda trabalha nunca é tirado para abrir vaga", async () => {
     const n = criar({ max: 4, maxPorPessoa: 1 });
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
@@ -906,11 +949,11 @@ describe("limite de Chromes vivos (NOD_NAVEGADORES_MAX)", () => {
   });
 
   it("sem vaga, o segundo bot fica na fila; o primeiro parado há 10 min cede a vaga e pausa", async () => {
-    const n = criar({ max: 1 });
+    const n = criar({ max: 1, maxPorPessoa: 4 });
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     expect(n.vivos()).toBe(1);
     const fila = await n.chamar(MARLON, plano(B), "navegador_ler", {});
-    expect(corpo(fila)).toMatchObject({ estado: "na_fila" });
+    expect(corpo(fila)).toMatchObject({ estado: "na_fila", cota: "host" });
     agora += PAUSA_APOS_MS;
     expect(await n.chamar(MARLON, plano(B), "navegador_ler", {})).toMatchObject({ ok: true, confianca: "nao_confiavel" });
     expect(n.vista(MARLON, A)).toMatchObject({ estado: "pausa" });
@@ -919,7 +962,7 @@ describe("limite de Chromes vivos (NOD_NAVEGADORES_MAX)", () => {
   });
 
   it("com o teto cheio, o Chrome de quem já terminou cede a vaga na hora (cenários 22/11, ponto 03)", async () => {
-    const n = criar({ max: 1 });
+    const n = criar({ max: 1, maxPorPessoa: 4 });
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     concluidos.add("turno-a");
     agora += 30_000;
@@ -942,10 +985,10 @@ describe("limite de Chromes vivos (NOD_NAVEGADORES_MAX)", () => {
   });
 
   it("quem ainda trabalha não cede: o bot novo fica na fila", async () => {
-    const n = criar({ max: 1 });
+    const n = criar({ max: 1, maxPorPessoa: 4 });
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     agora += 30_000;
-    expect(corpo(await n.chamar(MARLON, plano(B), "navegador_ler", {}))).toMatchObject({ estado: "na_fila" });
+    expect(corpo(await n.chamar(MARLON, plano(B), "navegador_ler", {}))).toMatchObject({ estado: "na_fila", cota: "host" });
     expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo" });
   });
 });
@@ -1232,6 +1275,17 @@ describe("o lugar decidido a cada chamada (ADR-190, decisão 5)", () => {
     expect(corpo(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).toMatchObject({ estado: "na_fila", cota: "tarefa" });
     expect(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-2" }), "navegador_ler", {})).toMatchObject({ ok: true });
     expect(n.vivos()).toBe(2);
+  });
+
+  it("XUM-61 (revisão): a máquina sempre ligada da pessoa também é dela: não gasta a cota dela nem a do servidor", async () => {
+    // Antes do XUM-61 só o lugar "nod" tinha teto; contar a VM da pessoa barrava o terceiro bot dela na própria máquina.
+    const n = criar({ max: 1, maxPorPessoa: 1, maxPorTarefa: 1, motor: () => motor, lugarDe: async () => decidido });
+    decidido = { tipo: "roda", lugar: VM, desvio: null };
+    expect(corpo(await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).not.toHaveProperty("estado", "na_fila");
+    expect(corpo(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-2" }), "navegador_ler", {}))).not.toHaveProperty("estado", "na_fila");
+    expect(n.vivos()).toBe(2);
+    // A cota da tarefa continua valendo na máquina.
+    expect(corpo(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).toMatchObject({ estado: "na_fila", cota: "tarefa" });
   });
 
   it("Mac desligado num pedido: o cartão vai à conversa uma vez por turno e a instrução dele toma o lugar da padrão", async () => {

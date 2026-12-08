@@ -3,8 +3,8 @@
  * A mesma sessão pode continuar em outro turno sem consumir outra vaga; tarefa significa o trabalho do quadro/frente
  * quando existe e, fora dele, o próprio turno.
  *
- * O Mac da pessoa (`daPessoa`) é dela: não entra nas cotas de pessoa nem de host, que protegem os hosts que o nod
- * divide (o servidor e as máquinas). A cota da tarefa vale em qualquer lugar.
+ * O Mac e a máquina sempre ligada da pessoa (`daPessoa`) são dela: não entram nas cotas de pessoa nem de host, que
+ * protegem o host que o nod divide (o servidor). A cota da tarefa vale em qualquer lugar.
  */
 export type UsoNavegador = {
   agenteId: string;

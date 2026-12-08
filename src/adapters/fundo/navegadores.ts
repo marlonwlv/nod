@@ -87,7 +87,7 @@ export type OpcoesNavegadores = {
   decifrar(s: string): string;
   /** NOD_NAVEGADORES_MAX: Chromes vivos ao mesmo tempo no servidor (ADR-190, decisão 8; padrão 4). */
   max?: number;
-  /** XUM-61: Chromes vivos por pessoa (padrão 2), antes do teto físico de cada host. */
+  /** XUM-61: Chromes vivos por pessoa no servidor (padrão 2), antes do teto do host; o Mac e a máquina dela não contam. */
   maxPorPessoa?: number;
   /** XUM-61: sessões ativas do navegador por tarefa/trabalho (padrão 1). */
   maxPorTarefa?: number;
@@ -682,13 +682,32 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     renovarVista(est);
   }
 
+  /** O Chrome deixa de contar: sem Chrome vivo, a vaga da tarefa também sai (XUM-61; retomar à mão não herda um trabalho velho). */
+  function soltarVaga(est: Estado): void {
+    est.vivo = false;
+    est.quota.tarefaId = null;
+  }
+
+  /**
+   * XUM-61 (revisão): a pausa em curso de cada Chrome. Quem pede a vaga desse bot (ele voltou a mexer) espera a pausa acabar
+   * e passa pela admissão de novo, em vez de seguir com um Chrome que a pausa vai fechar no meio do passo; duas pausas do
+   * mesmo Chrome (o varredor e a admissão ao mesmo tempo) viram uma.
+   */
+  const pausasEmCurso = new WeakMap<Estado, Promise<void>>();
+  function pausar(est: Estado): Promise<void> {
+    const emCurso = pausasEmCurso.get(est);
+    if (emCurso) return emCurso;
+    const pausa = pausarAgora(est).finally(() => pausasEmCurso.delete(est));
+    pausasEmCurso.set(est, pausa);
+    return pausa;
+  }
+
   /** Fecha o Chrome do bot: as abas ficam guardadas e o perfil guarda os logins (D0). */
-  async function pausar(est: Estado): Promise<void> {
+  async function pausarAgora(est: Estado): Promise<void> {
     const motor = motorDe(est);
     const abas = await motor?.abas(sessao(est.vista.agenteId)).catch(() => null);
     est.abasGuardadas = (abas ?? est.vista.abas).map((a) => a.url).filter(enderecoPermitido).slice(0, ABAS_GUARDADAS_MAX);
-    est.vivo = false;
-    est.quota.tarefaId = null;
+    soltarVaga(est);
     est.sessao.desligar();
     await motor?.fechar(sessao(est.vista.agenteId)).catch((e: unknown) => log("aviso", "navegador_pausar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
     mudar(est, { estado: "pausa", passo: null });
@@ -703,7 +722,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    */
   function quemCedeAVaga(est: Estado, motivo: CotaNavegadorExcedida): Estado | null {
     if (motivo === "tarefa") return null;
-    const livres = [...estados.values()].filter((e) => e.vivo && e !== est && e.vista.lugar.tipo !== "mac" && e.vista.estado === "terminou"
+    const livres = [...estados.values()].filter((e) => e.vivo && e !== est && !lugarDaPessoa(e) && e.vista.estado === "terminou"
       && e.vista.controle === "bot" && !e.vista.pedido && !e.gravacao
       && (motivo !== "pessoa" || e.escopo.pessoaId === est.escopo.pessoaId)
       && (motivo !== "host" || e.quota.host === est.quota.host));
@@ -711,7 +730,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   }
 
   const hostDaQuota = (est: Estado): string => est.vista.lugar.tipo === "maquina" ? `maquina:${est.vista.lugar.maquinaId}` : est.vista.lugar.tipo === "mac" ? `mac:${est.escopo.pessoaId}` : "nod";
-  const usos = (): UsoNavegador[] => [...estados.values()].filter((e) => e.vivo).map((e) => ({ agenteId: e.vista.agenteId, pessoaId: e.escopo.pessoaId, tarefaId: e.quota.tarefaId, host: e.quota.host, daPessoa: e.quota.host.startsWith("mac:") }));
+  /**
+   * XUM-61 (revisão, definido em 2026-12-08): o Mac e a máquina sempre ligada são da pessoa (as chaves de máquina têm o
+   * escopo dela). Antes do XUM-61 só o "nod" tinha teto; as cotas de pessoa e host valem só no host que o nod divide.
+   */
+  const lugarDaPessoa = (est: Estado): boolean => est.vista.lugar.tipo !== "nod";
+  const usos = (): UsoNavegador[] => [...estados.values()].filter((e) => e.vivo).map((e) => ({ agenteId: e.vista.agenteId, pessoaId: e.escopo.pessoaId, tarefaId: e.quota.tarefaId, host: e.quota.host, daPessoa: e.quota.host !== "nod" }));
 
   /**
    * XUM-61: pessoa, tarefa e host têm orçamentos independentes; sem vaga, o bot espera sem subir outro Chrome e a
@@ -719,8 +743,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    * terminou há mais tempo na mesma dimensão (LRU). null = admitido.
    */
   async function vaga(est: Estado, tarefaId: string | null = null): Promise<CotaNavegadorExcedida | null> {
+    await pausasEmCurso.get(est);
     est.quota.host = hostDaQuota(est);
-    const candidato = { agenteId: est.vista.agenteId, pessoaId: est.escopo.pessoaId, tarefaId, host: est.quota.host, daPessoa: est.vista.lugar.tipo === "mac" };
+    const candidato = { agenteId: est.vista.agenteId, pessoaId: est.escopo.pessoaId, tarefaId, host: est.quota.host, daPessoa: lugarDaPessoa(est) };
     let excedida = cotaNavegadorExcedida(usos(), candidato, { porPessoa: maxPorPessoa, porTarefa: maxPorTarefa, porHost: max });
     if (excedida) {
       await pausarOciosos();
@@ -1154,7 +1179,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const s = sessao(est.vista.agenteId);
     const abas = est.vista.abas.map((a) => a.url).filter(enderecoPermitido);
     if (abas.length) est.abasGuardadas = abas.slice(0, ABAS_GUARDADAS_MAX);
-    est.vivo = false;
+    soltarVaga(est);
     est.sessao.desligar();
     await motor?.fechar(s).catch((e: unknown) => log("aviso", "navegador_trocar_lugar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
   }
@@ -1173,6 +1198,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   async function ligarAgora(est: Estado): Promise<void> {
     const motor = motorDe(est);
     if (!motor) throw new ErroDeDominio("estado_invalido", { cause: "indisponivel" });
+    // A pausa em curso fecha o Chrome logo adiante: espera ela e liga de novo (as abas guardadas reabrem).
+    await pausasEmCurso.get(est);
     if (est.vivo && est.vista.estado !== "erro") return;
     if (await vaga(est, est.quota.tarefaId)) throw new ErroDeDominio("estado_invalido", { cause: "na_fila" });
     const s = sessao(est.vista.agenteId);
@@ -1181,7 +1208,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       await motor.abrir(s, primeira ?? "about:blank");
       for (const url of outras) await motor.abaNova(s, url);
     } catch (e) {
-      est.vivo = false;
+      soltarVaga(est);
       mudar(est, { estado: "erro", erro: { causa: ehFalhaNavegador(e) ? e.detalhe : "o navegador não abriu", em: agora() } });
       throw new ErroDeDominio("estado_invalido", { cause: "nao_ligou" });
     }
@@ -1398,7 +1425,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     try {
       return await fn();
     } catch (e) {
-      if (ehFalhaNavegador(e) && e.motivo === "indisponivel") { c.est.vivo = false; mudar(c.est, { estado: "erro", erro: { causa: e.detalhe, em: agora() } }); }
+      if (ehFalhaNavegador(e) && e.motivo === "indisponivel") { soltarVaga(c.est); mudar(c.est, { estado: "erro", erro: { causa: e.detalhe, em: agora() } }); }
       throw e;
     } finally {
       if (c.est.vivo) mudar(c.est, { estado: "ao_vivo", passo: null, atividadeEm: agora() });
@@ -1894,13 +1921,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         if (est && est.escopo.pessoaId !== escopo.pessoaId) return;
         const motor = est ? motorDe(est) : o.motor({ tipo: "nod" }, escopo);
         if (est?.vivo) await motor?.fechar(sessao(agenteId)).catch(() => undefined);
-        if (est) { est.vivo = false; mudar(est, { estado: "desligado", passo: null, abas: [] }); estados.delete(agenteId); }
+        if (est) { soltarVaga(est); mudar(est, { estado: "desligado", passo: null, abas: [] }); estados.delete(agenteId); }
         if (motor?.lugar.tipo === "nod") await motor.apagarPerfil?.(sessao(agenteId));
         return;
       }
       if (!est || est.escopo.pessoaId !== escopo.pessoaId) return;
-      est.vivo = false;
-      est.quota.tarefaId = null;
+      soltarVaga(est);
       est.sessao.desligar();
       await motorDe(est)?.fechar(sessao(agenteId));
       mudar(est, { estado: "desligado", passo: null, abas: [] });
@@ -1970,7 +1996,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       }
       if (op === "encerrar") {
         descartarGravacao(est);
-        est.vivo = false;
+        soltarVaga(est);
         est.sessao.desligar();
         est.abasGuardadas = [];
         await motorDe(est)?.fechar(sessao(agenteId));
