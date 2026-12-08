@@ -985,4 +985,37 @@ describe("XUM-62: a vista fala o stream binário v1 (resume, ACK, heartbeat, bac
     vi.advanceTimersByTime(1);
     expect(sockets).toHaveLength(2);
   });
+
+  // QA (mutantes): a tabela 1/2/4/8 s que só um teste do primeiro degrau não segurava, e o acaso medido contra 80%, não contra a constante.
+  it("backoff: 1, 2, 4, 8 e 8 s quando nada abre; o canal que abre volta ao primeiro degrau; o acaso nunca tira mais de 20%", () => {
+    vi.useFakeTimers();
+    const acaso = vi.spyOn(Math, "random").mockReturnValue(0);
+    montar();
+    const espera = (ms: number) => {
+      const n = sockets.length;
+      sockets.at(-1)!.onclose?.({ code: 1006 });
+      vi.advanceTimersByTime(ms - 1);
+      expect(sockets).toHaveLength(n);
+      vi.advanceTimersByTime(1);
+      expect(sockets).toHaveLength(n + 1);
+    };
+    for (const ms of [1_000, 2_000, 4_000, 8_000, 8_000]) espera(ms);
+    sockets.at(-1)!.onopen?.({});
+    espera(1_000);
+    acaso.mockReturnValue(0.999);
+    const n = sockets.length;
+    sockets.at(-1)!.onclose?.({ code: 1006 });
+    vi.advanceTimersByTime(2_000 * 0.8 - 1);
+    expect(sockets).toHaveLength(n);
+  });
+
+  it("`stream` de outra versão não arma o vigia (só o v1 promete heartbeat)", () => {
+    vi.useFakeTimers();
+    montar();
+    const s = sockets[0]!;
+    s.onopen?.({});
+    s.chega({ t: "stream", v: 2, streamId: ID, seq: 0, resumed: false });
+    vi.advanceTimersByTime(MS_CANAL_CALADO * 3);
+    expect(s.fechado).toBe(false);
+  });
 });
