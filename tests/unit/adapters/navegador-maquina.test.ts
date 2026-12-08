@@ -8,7 +8,7 @@ import { recursosDaPuxada } from "../../../src/adapters/http/rotas/ponte.ts";
 import { criarCanalNavegador, PRESENCA_MS } from "../../../src/adapters/navegador/canal-maquina.ts";
 import { ehFalhaNavegador, type MotorNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
 import { criarMotorRemoto, prazoDaOperacao } from "../../../src/adapters/navegador/motor-remoto.ts";
-import { lerValor } from "../../../src/adapters/navegador/operacoes-remotas.ts";
+import { lerValor, operacaoPodeTerEfeito } from "../../../src/adapters/navegador/operacoes-remotas.ts";
 import { criarVivoDaMaquina } from "../../../src/adapters/navegador/vivo-maquina.ts";
 import { anexarCanaisVoz } from "../../../src/adapters/voz/ws.ts";
 import type { ResultadoComandoNavegador } from "../../../src/contracts/navegador-maquina.ts";
@@ -72,6 +72,23 @@ describe("a fila do navegador por máquina (canal-maquina)", () => {
     canal.esquecerMaquina(MAQ);
     expect(await r).toMatchObject({ ok: false, motivo: "indisponivel", detalhe: "a máquina saiu" });
     expect(canal.pendentes()).toEqual([]);
+  });
+
+  it("timeout remoto distingue leitura segura de ação com efeito desconhecido; ação que a máquina nem levou não rodou", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now, folgaMs: 0 });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    const leitura = canal.enviar(ESCOPO, MAQ, { tipo: "motor", agenteId: BOT, operacao: "url", args: [] }, 5);
+    const clique = canal.enviar(ESCOPO, MAQ, { tipo: "motor", agenteId: BOT, operacao: "clicar", args: ["@e1", false] }, 5);
+    expect(canal.puxar(ESCOPO, MAQ)).toHaveLength(2);
+    const naoLevado = canal.enviar(ESCOPO, MAQ, { tipo: "motor", agenteId: BOT, operacao: "clicar", args: ["@e2", false] }, 5);
+    expect(await leitura).toMatchObject({ ok: false, motivo: "tempo_esgotado" });
+    expect(await clique).toMatchObject({ ok: false, motivo: "efeito_desconhecido", detalhe: expect.stringContaining("não repita") });
+    expect(await naoLevado).toMatchObject({ ok: false, motivo: "tempo_esgotado", detalhe: expect.stringContaining("nada foi executado") });
+  });
+
+  it("as operações que só leem (inclusive o snapshot atômico) seguem tempo_esgotado; as ações, efeito_desconhecido", () => {
+    for (const op of ["ler", "snapshot", "esperar", "print", "texto", "abas", "url", "camposDeLogin", "lerRecurso"] as const) expect(operacaoPodeTerEfeito(op)).toBe(false);
+    for (const op of ["abrir", "clicar", "digitar", "inserirTexto", "abaNova", "avaliar", "enviarArquivo"] as const) expect(operacaoPodeTerEfeito(op)).toBe(true);
   });
 });
 
@@ -198,6 +215,39 @@ describe("o motor remoto (motor-remoto)", () => {
     expect(() => lerValor("snapshot", { ...snap, jpeg: "png" })).toThrow("navegador_acao_falhou");
   });
 
+  it("o motor remoto não entrega uma segunda ação da mesma aba enquanto a primeira está em voo", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    const m = criarMotorRemoto({ canal, escopo: ESCOPO, maquinaId: MAQ, lugar: { tipo: "mac", nome: "seu Mac" } });
+    const um = m.clicar({ agenteId: BOT }, "@e1");
+    const dois = m.clicar({ agenteId: BOT }, "@e2");
+    await ate(() => canal.temPara(ESCOPO, MAQ));
+    const [primeiro] = canal.puxar(ESCOPO, MAQ);
+    expect(primeiro).toMatchObject({ tipo: "motor", operacao: "clicar", args: ["@e1", false] });
+    expect(canal.puxar(ESCOPO, MAQ)).toEqual([]);
+    canal.resultado(ESCOPO, MAQ, { id: primeiro!.id, ok: true });
+    await um;
+    await ate(() => canal.temPara(ESCOPO, MAQ));
+    const [segundo] = canal.puxar(ESCOPO, MAQ);
+    expect(segundo).toMatchObject({ tipo: "motor", operacao: "clicar", args: ["@e2", false] });
+    canal.resultado(ESCOPO, MAQ, { id: segundo!.id, ok: true });
+    await dois;
+  });
+
+  it("bots diferentes na mesma máquina não se esperam: as duas chamadas saem juntas para a máquina", async () => {
+    const BOT2 = "00000000-0000-4000-8000-0000000000d2";
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    const m = criarMotorRemoto({ canal, escopo: ESCOPO, maquinaId: MAQ, lugar: { tipo: "mac", nome: "seu Mac" } });
+    const um = m.clicar({ agenteId: BOT }, "@e1");
+    const dois = m.clicar({ agenteId: BOT2 }, "@e2");
+    const puxados: ReturnType<typeof canal.puxar> = [];
+    await ate(() => { puxados.push(...canal.puxar(ESCOPO, MAQ)); return puxados.length >= 2; }, 500).catch(() => undefined);
+    expect(puxados.map((c) => c.tipo === "motor" ? c.agenteId : null)).toEqual([BOT, BOT2]);
+    for (const c of puxados) canal.resultado(ESCOPO, MAQ, { id: c.id, ok: true });
+    await Promise.all([um, dois]);
+  });
+
   it("o snapshot é um comando só com árvore, diálogo, print e as duas identidades: ganha o prazo longo da fila", () => {
     expect(prazoDaOperacao("snapshot")).toBe(prazoDaOperacao("abrir"));
     expect(prazoDaOperacao("snapshot")).toBeGreaterThan(prazoDaOperacao("ler"));
@@ -213,8 +263,9 @@ describe("o motor remoto (motor-remoto)", () => {
 });
 
 /** Um motor falso: registra as operações e devolve o mínimo de cada uma. */
-function motorFalso(o: { porta?: number | null } = {}): { motor: MotorNavegador; ops: { op: string; args: unknown[] }[] } {
+function motorFalso(o: { porta?: number | null } = {}): { motor: MotorNavegador; ops: { op: string; args: unknown[] }[]; sessoes: unknown[] } {
   const ops: { op: string; args: unknown[] }[] = [];
+  const sessoes: unknown[] = [];
   const motor = new Proxy({} as MotorNavegador, {
     get(_t, op: string) {
       if (op === "lugar") return { tipo: "nod" };
@@ -222,6 +273,7 @@ function motorFalso(o: { porta?: number | null } = {}): { motor: MotorNavegador;
       if (op === "then") return undefined;
       return async (...args: unknown[]) => {
         ops.push({ op, args: args.slice(1) });
+        sessoes.push(args[0]);
         if (op === "abrir") return { url: String(args[1]), titulo: "Página" };
         if (op === "portaDoStream") return o.porta ?? null;
         if (op === "url") return "https://exemplo.com/";
@@ -229,7 +281,7 @@ function motorFalso(o: { porta?: number | null } = {}): { motor: MotorNavegador;
       };
     },
   });
-  return { motor, ops };
+  return { motor, ops, sessoes };
 }
 
 let paraParar: NavegadorDaMaquina[] = [];
@@ -237,7 +289,7 @@ afterEach(() => { for (const n of paraParar) n.parar(); paraParar = []; });
 
 describe("a máquina puxa e executa (iniciarNavegadorDaMaquina)", () => {
   it("roda os comandos conferidos no motor local, em ordem por bot, e responde; o resto é ignorado ou recusado", async () => {
-    const { motor, ops } = motorFalso();
+    const { motor, ops, sessoes } = motorFalso();
     const respostas: ResultadoComandoNavegador[] = [];
     const futuro = Date.now() + 60_000;
     const lote = [
@@ -255,13 +307,17 @@ describe("a máquina puxa e executa (iniciarNavegadorDaMaquina)", () => {
       vivo: async () => null,
     };
     paraParar.push(iniciarNavegadorDaMaquina({ canal, motor: async () => motor }));
-    await ate(() => respostas.length >= 3);
+    await ate(() => respostas.length >= 4);
     await esperar(30);
     expect(ops.map((o) => o.op)).toEqual(["abrir", "rolar"]);
     expect(ops[1]!.args).toEqual([{ direcao: "baixo", pixels: 300 }]);
+    // XUM-54: o motor local recebe o prazo da fila e mata o processo nele.
+    expect(sessoes).toEqual([{ agenteId: BOT, prazoEm: futuro }, { agenteId: BOT, prazoEm: futuro }]);
+    // O vencido não roda e responde na hora que nada foi executado (calado, o servidor diria efeito desconhecido no prazo).
     expect(respostas).toEqual([
       { id: "00000000-0000-4000-8000-000000000001", ok: true, valor: { url: "https://exemplo.com/", titulo: "Página" } },
       { id: "00000000-0000-4000-8000-000000000002", ok: false, motivo: "alvo_invalido", detalhe: "argumentos inválidos para abrir" },
+      { id: "00000000-0000-4000-8000-000000000004", ok: false, motivo: "tempo_esgotado", detalhe: "o prazo venceu antes de o comando começar nesta máquina; nada foi executado" },
       { id: "00000000-0000-4000-8000-000000000005", ok: true },
     ]);
   });

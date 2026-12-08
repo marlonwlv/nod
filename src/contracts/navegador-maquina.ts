@@ -12,7 +12,7 @@
 import type { PedidoSeuComputador } from "./seu-computador.ts";
 
 /** Por que um comando do navegador falhou (o mesmo motivo do motor local, `FalhaNavegador`). */
-export const MOTIVOS_FALHA_NAVEGADOR = ["alvo_invalido", "tempo_esgotado", "acao_falhou", "indisponivel", "recusado"] as const;
+export const MOTIVOS_FALHA_NAVEGADOR = ["alvo_invalido", "tempo_esgotado", "efeito_desconhecido", "acao_falhou", "indisponivel", "recusado"] as const;
 export type MotivoFalhaNavegador = (typeof MOTIVOS_FALHA_NAVEGADOR)[number];
 
 /**

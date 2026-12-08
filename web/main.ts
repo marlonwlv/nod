@@ -1,3 +1,4 @@
+import { relogioNaBarra, tarefasEsperandoOProvedor } from "./telas/relogio-do-bot.ts";
 import { ligarSpinnersSincronizados } from "./lib/spinners-sincronizados.ts";
 import { criarSugestoesDaNovaConversa } from "./lib/sugestao-nova-conversa.ts";
 import { htmlPainelSeuComputador } from "./lib/seu-computador-painel.ts";
@@ -1574,6 +1575,8 @@ const quadroNaTela = criarQuadroNaTela(document, {
     hora: horaDaFala,
     // 2026-11-10: o SSE mudo (um proxy que segura o stream) faz o quadro reler sozinho.
     ultimoDadoAoVivo: () => live?.ultimoDado() ?? 0,
+    // XUM-79: o card da tarefa cujo trabalho espera um provedor no limite diz qual e quando volta.
+    esperasDoProvedor: () => new Map((estado.trabalhos?.trabalhos ?? []).flatMap((t) => (t.tarefaId && t.esperaDoProvedor ? [[t.tarefaId, { espera: t.esperaDoProvedor, trabalhoId: t.id }] as const] : []))),
     // Os bots da pessoa: quem recebe a passagem de uma coluna (ADR-142) e quem pode ser o Responsável da tarefa aberta
     // (NOD-416). O código da tarefa aberta vai para a URL.
     agentes: () => responsaveisDaTarefa(estado.frota?.agentes ?? [], estado.sessao?.pessoaId),
@@ -3707,7 +3710,7 @@ function renderSidebar(estado: Estado): string {
     const extraAria = `${foraDoAr ? ", computador fora do ar" : ""}${!foraDoAr && paradas.has(a.id) ? ", rotina parada" : ""}${rotuloDoSinal(chip)}`;
     const nomeCompleto = a.titulo ? `${a.nome} · ${a.titulo}` : a.nome;
     const selecionado = selecaoBots.has(a.id);
-    return `<div class="bot-row${escondida ? " escondida" : ""}${selecionado ? " selecionado" : ""}" data-bot-contexto="${esc(a.id)}"${selecionado ? ' aria-selected="true"' : ""}${arrastavel(a)}${estadoBarra ? ` data-estado-barra="${estadoBarra}"` : ""} data-busca="${esc(`${a.nome} ${a.titulo}`.toLowerCase())}"${espera ? " data-aguardando" : ""}><button class="row"${atual(a.conversaId)} data-act="abrir-conversa" data-conversa="${esc(a.conversaId)}" data-agente="${esc(a.id)}"${dadoPendente(a)} data-busca="${esc(`${a.nome} ${a.titulo}`.toLowerCase())}" data-etiqueta="${esc(nomeCompleto)}" aria-label="${bv?.rotulo ? esc(bv.rotulo) : `Abrir conversa com ${esc(a.nome)}${emLigacao ? " (em ligação)" : ""}${rotuloAviso}${esc(extraAria)}`}${selecionado ? ", selecionado" : ""}"${semTitle ? "" : ` title="${esc(nomeCompleto)}"`}>${iconeAgente(a, "", estadoVisual, `${motorDaBarra(a.id)}${aviso ? ` data-aviso="${aviso}"` : ""}`)}<span class="txt"><span class="nome-linha"><b>${esc(a.nome)}</b>${chip}</span>${subtitulo}</span>${espera ? '<i class="ponto-aguardando" aria-hidden="true"></i>' : ""}</button><button type="button" class="bot-mais" data-act="menu-agente" data-id="${esc(a.id)}" aria-label="Ações de ${esc(a.nome)}" aria-haspopup="menu">⋯</button></div>`;
+    return `<div class="bot-row${escondida ? " escondida" : ""}${selecionado ? " selecionado" : ""}" data-bot-contexto="${esc(a.id)}"${selecionado ? ' aria-selected="true"' : ""}${arrastavel(a)}${estadoBarra ? ` data-estado-barra="${estadoBarra}"` : ""} data-busca="${esc(`${a.nome} ${a.titulo}`.toLowerCase())}"${espera ? " data-aguardando" : ""}><button class="row"${atual(a.conversaId)} data-act="abrir-conversa" data-conversa="${esc(a.conversaId)}" data-agente="${esc(a.id)}"${dadoPendente(a)} data-busca="${esc(`${a.nome} ${a.titulo}`.toLowerCase())}" data-etiqueta="${esc(nomeCompleto)}" aria-label="${bv?.rotulo ? esc(bv.rotulo) : `Abrir conversa com ${esc(a.nome)}${emLigacao ? " (em ligação)" : ""}${rotuloAviso}${esc(extraAria)}`}${selecionado ? ", selecionado" : ""}"${semTitle ? "" : ` title="${esc(nomeCompleto)}"`}>${iconeAgente(a, "", estadoVisual, `${motorDaBarra(a.id)}${aviso ? ` data-aviso="${aviso}"` : ""}`)}<span class="txt"><span class="nome-linha"><b>${esc(a.nome)}</b>${chip}</span>${subtitulo}</span>${espera ? '<i class="ponto-aguardando" aria-hidden="true"></i>' : ""}</button>${relogioNaBarra(estado, a)}<button type="button" class="bot-mais" data-act="menu-agente" data-id="${esc(a.id)}" aria-label="Ações de ${esc(a.nome)}" aria-haspopup="menu">⋯</button></div>`;
   };
   /**
    * NOD-379 (protótipo v3): a linha de mensageiro — mascote de 48, nome e título, a hora à direita e a prévia embaixo. Quando
@@ -3756,7 +3759,7 @@ function renderSidebar(estado: Estado): string {
     const nomeCompleto = a.titulo ? `${a.nome} · ${a.titulo}` : a.nome;
     // COP-12 (spec da barra): no computador a legenda do fixado é "Nome · título" numa linha, com reticências; o celular segue só com o nome.
     const legenda = ehCelular ? a.nome : nomeCompleto;
-    return `<div class="fixado${emLigacao ? " em-ligacao" : ""}${alem}" data-bot-contexto="${esc(a.id)}"${arrastavel(a)}${estadoBarra ? ` data-estado-barra="${estadoBarra}"` : ""} data-busca="${esc(`${a.nome} ${a.titulo}`.toLowerCase())}"><button class="fixado-bt"${atual(a.conversaId)} data-act="abrir-conversa" data-conversa="${esc(a.conversaId)}" data-agente="${esc(a.id)}"${dadoPendente(a)} data-etiqueta="${esc(nomeCompleto)}" aria-label="Abrir conversa com ${esc(a.nome)}${rotulo}${esc(extraAria)}"${semTitle ? "" : ` title="${esc(nomeCompleto)}"`}>${iconeAgente(a, "lg", novo ? mascote : mascoteComAviso(mascote, aviso), `${motorDaBarra(a.id)}${aviso && !novo ? ` data-aviso="${aviso}"` : ""}`)}${sinalGrade}<b>${esc(legenda)}</b>${emLigacao ? `<i class="chip chip-em-ligacao">${ICONE_LIGACAO.fone(11)}Em ligação</i>` : sinalDoBot(estado, a) || (a.titulo ? `<i class="chip">${esc(a.titulo)}</i>` : "")}</button><button type="button" class="bot-mais bot-mais-fixado" data-act="menu-agente" data-id="${esc(a.id)}" aria-label="Ações de ${esc(a.nome)}" aria-haspopup="menu">⋯</button></div>`;
+    return `<div class="fixado${emLigacao ? " em-ligacao" : ""}${alem}" data-bot-contexto="${esc(a.id)}"${arrastavel(a)}${estadoBarra ? ` data-estado-barra="${estadoBarra}"` : ""} data-busca="${esc(`${a.nome} ${a.titulo}`.toLowerCase())}"><button class="fixado-bt"${atual(a.conversaId)} data-act="abrir-conversa" data-conversa="${esc(a.conversaId)}" data-agente="${esc(a.id)}"${dadoPendente(a)} data-etiqueta="${esc(nomeCompleto)}" aria-label="Abrir conversa com ${esc(a.nome)}${rotulo}${esc(extraAria)}"${semTitle ? "" : ` title="${esc(nomeCompleto)}"`}>${iconeAgente(a, "lg", novo ? mascote : mascoteComAviso(mascote, aviso), `${motorDaBarra(a.id)}${aviso && !novo ? ` data-aviso="${aviso}"` : ""}`)}${sinalGrade}<b>${esc(legenda)}</b>${emLigacao ? `<i class="chip chip-em-ligacao">${ICONE_LIGACAO.fone(11)}Em ligação</i>` : sinalDoBot(estado, a) || (a.titulo ? `<i class="chip">${esc(a.titulo)}</i>` : "")}</button>${relogioNaBarra(estado, a)}<button type="button" class="bot-mais bot-mais-fixado" data-act="menu-agente" data-id="${esc(a.id)}" aria-label="Ações de ${esc(a.nome)}" aria-haspopup="menu">⋯</button></div>`;
   };
   // definido em 2026-10-07 (ADR-081): o Nod nunca entra numa seção. Fixado, é o primeiro da grade; desafixado (discreto),
   // vira o botão com o logo e o nome na barra de cima, à esquerda da lupa (canvas "Nod — bot fixo", Alt E).
@@ -11004,6 +11007,37 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     // QA do NOD-314: o 2º clique (os pendentes já iam para ela) diz que já foi, em vez de nada.
     avisarMotivoDaTask(r?.motivo);
     dispatch({ tipo: "invalidar", quais: ["trabalhos", `trabalho:${trabalhoId}` as Invalidacao] });
+  }),
+  // XUM-79: a task que espera um provedor no limite segue noutro, só desta vez (o bot não muda); relê a task e a lista.
+  "trabalho-seguir-outra-ia": (el) => agir(async () => {
+    const trabalhoId = el.dataset.id ?? "";
+    await api!.seguirTrabalhoComOutraIa(trabalhoId, el.dataset.ia ?? "");
+    dispatch({ tipo: "invalidar", quais: ["trabalhos", `trabalho:${trabalhoId}` as Invalidacao] });
+  }),
+  // XUM-79: o relógio do avatar (barra) e o selo da pílula da conversa abrem o popover do bot, embaixo de quem clicou.
+  "relogio-bot": (el) => {
+    const pop = document.getElementById(el.dataset.pop ?? "");
+    if (!pop || typeof pop.togglePopover !== "function") return;
+    const r = el.getBoundingClientRect();
+    pop.style.top = `${Math.round(r.bottom + 6)}px`;
+    pop.style.left = `${Math.round(Math.max(8, Math.min(r.left, window.innerWidth - 410)))}px`;
+    pop.togglePopover();
+  },
+  // XUM-79: o "Seguir com <IA> desta vez" do popover leva as tarefas do bot que esperam o provedor agora (uma a uma, a
+  // mesma ação da linha); o bot segue fixo.
+  "bot-seguir-outra-ia": (el) => agir(async () => {
+    const agenteId = el.dataset.agente ?? "";
+    const ids = tarefasEsperandoOProvedor(estado, agenteId).map((t) => t.id);
+    for (const id of ids) await api!.seguirTrabalhoComOutraIa(id, el.dataset.ia ?? "");
+    el.closest<HTMLElement>("[popover]")?.hidePopover?.();
+    dispatch({ tipo: "invalidar", quais: ["trabalhos", ...ids.map((id) => `trabalho:${id}` as Invalidacao)] });
+  }),
+  // XUM-79: "Pôr o bot no Automático" do aviso (linha da task e relógio do avatar): o mesmo PUT da IA do bot
+  // (bots.definir_inteligencia), já levando as tasks — quem clica no aviso quer que a espera acabe.
+  "bot-no-automatico": (el) => agir(async () => {
+    await api!.gravarInteligencia(el.dataset.agente ?? "", { modo: "auto", levarTasks: true, avisoDaCota: true });
+    el.closest<HTMLElement>("[popover]")?.hidePopover?.();
+    dispatch({ tipo: "invalidar", quais: ["frota", "gestao", "trabalhos"] });
   }),
   reabrir: (el) => agir(async () => void (await api!.reabrir(el.dataset.id ?? ""), dispatch({ tipo: "invalidar", quais: ["sua-vez"] }))),
   // revisto em 2026-10-18 (plano "pergunta com botões"): o × do cartão relê também a conversa (o fio diz "Deixada pra lá").

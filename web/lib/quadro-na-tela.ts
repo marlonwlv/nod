@@ -10,6 +10,7 @@
  *   onde ela está (sem salto).
  * - O modo é por conversa e só em memória: trocar de conversa (ou sair dela) volta para Conversa, sem animação.
  */
+import type { EsperaDoProvedorNoCard } from "../telas/quadro-real.ts";
 import type { AppDto } from "../../src/contracts/apps.ts";
 import { iniciais } from "./render.ts";
 import { textoDaBusca } from "../telas/campos-da-tarefa.ts";
@@ -192,6 +193,8 @@ export interface DadosDoQuadro {
   reservaMs?: number;
   /** ADA-18: a tela é de celular (o quadro do celular no lugar da grade). Padrão: a consulta canônica (web/lib/celular.ts). */
   celular?: () => boolean;
+  /** XUM-79: a tarefa do quadro cujo trabalho espera um provedor no limite (id da tarefa → a espera), do `GET trabalhos`. */
+  esperasDoProvedor?: () => ReadonlyMap<string, EsperaDoProvedorNoCard>;
 }
 
 /** ADA-5: o que a pílula do Quadro usa do composer do chat (o main dá as peças que são dele: anexos, ditado, Parar). */
@@ -767,7 +770,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     const noCab = !noCelular();
     // Paper C: os quadros do bot (agrupados como no seletor) viram a lista do menu do nome.
     const menu = noCab && sel ? { quadros: gruposDoSeletor(sel).flatMap((g) => g.quadros.map((x) => ({ id: x.id, nome: x.nome, projeto: g.projeto?.nome ?? null }))), podeNovo: sel.podeCriarOutro } : null;
-    return confiar((noCab ? "" : seletor) + quadroDaMeta({ q, ...(noCab && mostraSeletor(sel) ? { seletor, trocar: true } : {}), ...(menu ? { menu } : {}), projeto: sel?.projetos.find((p) => p.id === q?.projetoId)?.nome ?? null, nome, agente: dd.agente, voceNome: dd.voce?.() ?? null, filtro: filtroRapido(), alternadas, acesas, edicao, agora: Date.now(), editandoMeta, ...(comPessoas ? { pessoas: { painel, mural, hora: dd.hora, erro: erroPessoas } } : {}), ...(agentes ? { agentes } : {}), ...(importando ? { importando } : {}), ...(recusa ? { avisos: new Map([[recusa.tarefa, recusa.aviso]]) } : {}), busca, exibir: { ...exibirDoQuadro(), aberto: exibirAberto }, maisAberto, nova, podeCriar: !!dd.api()?.criarTarefa, ui: barraUi.ui(), ...(noCelular() ? { celular: { visao: visaoDoQuadro(), folha: cel.folha() } } : gradeRx ? { grade: gradeRx.desenhar } : {}) }));
+    return confiar((noCab ? "" : seletor) + quadroDaMeta({ q, ...(noCab && mostraSeletor(sel) ? { seletor, trocar: true } : {}), ...(menu ? { menu } : {}), projeto: sel?.projetos.find((p) => p.id === q?.projetoId)?.nome ?? null, nome, agente: dd.agente, ...(dd.esperasDoProvedor ? { esperasDoProvedor: dd.esperasDoProvedor() } : {}), voceNome: dd.voce?.() ?? null, filtro: filtroRapido(), alternadas, acesas, edicao, agora: Date.now(), editandoMeta, ...(comPessoas ? { pessoas: { painel, mural, hora: dd.hora, erro: erroPessoas } } : {}), ...(agentes ? { agentes } : {}), ...(importando ? { importando } : {}), ...(recusa ? { avisos: new Map([[recusa.tarefa, recusa.aviso]]) } : {}), busca, exibir: { ...exibirDoQuadro(), aberto: exibirAberto }, maisAberto, nova, podeCriar: !!dd.api()?.criarTarefa, ui: barraUi.ui(), ...(noCelular() ? { celular: { visao: visaoDoQuadro(), folha: cel.folha() } } : gradeRx ? { grade: gradeRx.desenhar } : {}) }));
   }
 
   /** ADA-18: o quadro do celular (o teste injeta; o app lê a consulta canônica a cada desenho). */

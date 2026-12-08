@@ -7,6 +7,8 @@ import { ErroDeDominio } from "../domain/erro.ts";
 import { inventarioHarnessSemSonda } from "../domain/harness.ts";
 import { aplicarPedidoInteligencia, derivadosDa, iasDaPessoa, inteligenciaDoAgente } from "../domain/inteligencia.ts";
 import { nomeDoProvedor } from "../domain/troca-de-ia.ts";
+import { nomeDaIa } from "../domain/espera-da-cota.ts";
+import { fraseNoAutomatico } from "../domain/espera-do-provedor.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import { log } from "../obs/log.ts";
 import { autoriaPessoa, evento } from "./autoria-evento.ts";
@@ -39,7 +41,7 @@ export const definirInteligenciaDoBot: CasoDeUso<{ agenteId: string; pedido: unk
   const existente = await deps.repos.agentes.buscar(input.agenteId);
   if (!existente) throw new ErroDeDominio("nao_encontrado");
   if (existente.ownerId !== deps.escopo.pessoaId) throw new ErroDeDominio("nao_permitido");
-  const { levarTasks, pedido } = separarLevarTasks(input.pedido);
+  const { levarTasks, avisoDaCota, pedido } = separarLevarTasks(input.pedido);
   const antes = inteligenciaDoAgente(existente);
   const nova = aplicarPedidoInteligencia(antes, pedido);
   const agente = await deps.repos.agentes.atualizarPerfil(input.agenteId, { inteligencia: nova });
@@ -66,6 +68,8 @@ export const definirInteligenciaDoBot: CasoDeUso<{ agenteId: string; pedido: unk
     const destino = para.harness === "auto" ? await iaDoAutomaticoNaMaquina(deps, { agenteId: agente.id, inteligencia: nova, prontosPorMaquina: input.prontosPorMaquina ?? {}, agora }) : para.harness;
     if (destino) {
       tasksLevadas = await levarTasksParaAInteligencia(deps, { agenteId: agente.id, harness: destino, modelo: para.harness === "auto" ? "auto" : para.modelo, nomeDe: nomeDaInteligencia(de.harness), nomePara: nomeDaInteligencia(destino), agora });
+      // XUM-79 (desenho do Gil, 7): "Pôr no Automático" pelo aviso da cota deixa a linha de sistema na conversa do bot.
+      if (avisoDaCota && antes.modo === "fixa" && nova.modo === "auto") events.push(...(await avisarNoAutomatico(deps, { agenteId: agente.id, nomeDoBot: agente.nome, de: antes.fixa, para: destino as IdHarness, agora })));
     } else {
       tasksLevadas = 0;
       semIaParaLevar = true;
@@ -87,14 +91,31 @@ async function avisarSemIaParaLevar(deps: Deps, p: { agenteId: string; nomeDoBot
   return linha ? [evento(deps.escopo, { kind: "mensagem_criada", autoria, agora: p.agora, conversaId: conversa.id, dados: { mensagem_id: linha.id, kind: "sistema" } })] : [];
 }
 
+/** XUM-79 (7): "Dante agora no Automático → seguindo no Claude · usa a IA que tiver saldo", na conversa do bot. */
+async function avisarNoAutomatico(deps: Deps, p: { agenteId: string; nomeDoBot: string; de: IdHarness | null; para: IdHarness; agora: number }): Promise<RuntimeEvent[]> {
+  const conversa = await deps.repos.conversas.buscarPropriaDoAgente(p.agenteId);
+  if (!conversa) return [];
+  const autoria = autoriaPessoa(deps.escopo);
+  const linha = await deps.repos.mensagens.criar({
+    conversaId: conversa.id, autoria, kind: "sistema", assunto: "inteligencia", confianca: "confiavel",
+    texto: fraseNoAutomatico({ bot: p.nomeDoBot, para: nomeDaIa(p.para) }),
+    payload: { kind: "aviso_da_cota", tipo: "automatico", de: p.de, para: p.para, voltaEm: null },
+  });
+  return linha ? [evento(deps.escopo, { kind: "mensagem_criada", autoria, agora: p.agora, conversaId: conversa.id, dados: { mensagem_id: linha.id, kind: "sistema" } })] : [];
+}
+
 const nomeDaInteligencia = (harness: string): string => (harness === "auto" ? "Automático" : nomeDoProvedor(harness));
 
-/** R5: tira `levarTasks` (boolean) do corpo; o resto segue para `aplicarPedidoInteligencia`, que valida estrito. */
-function separarLevarTasks(corpo: unknown): { levarTasks: boolean; pedido: unknown } {
-  if (typeof corpo !== "object" || corpo === null || Array.isArray(corpo) || !("levarTasks" in corpo)) return { levarTasks: false, pedido: corpo };
-  const { levarTasks, ...pedido } = corpo as Record<string, unknown>;
+/**
+ * R5: tira `levarTasks` (boolean) do corpo; o resto segue para `aplicarPedidoInteligencia`, que valida estrito. XUM-79:
+ * também `avisoDaCota` (boolean): o pedido veio do aviso da cota ("Pôr no Automático") e deixa a linha na conversa.
+ */
+function separarLevarTasks(corpo: unknown): { levarTasks: boolean; avisoDaCota: boolean; pedido: unknown } {
+  if (typeof corpo !== "object" || corpo === null || Array.isArray(corpo) || (!("levarTasks" in corpo) && !("avisoDaCota" in corpo))) return { levarTasks: false, avisoDaCota: false, pedido: corpo };
+  const { levarTasks = false, avisoDaCota = false, ...pedido } = corpo as Record<string, unknown>;
   if (typeof levarTasks !== "boolean") throw new ErroDeDominio("entrada_invalida", { cause: "levarTasks" });
-  return { levarTasks, pedido };
+  if (typeof avisoDaCota !== "boolean") throw new ErroDeDominio("entrada_invalida", { cause: "avisoDaCota" });
+  return { levarTasks, avisoDaCota, pedido };
 }
 
 /**

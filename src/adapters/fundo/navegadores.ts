@@ -405,6 +405,7 @@ export const ERRO_LOGIN: Readonly<Record<string, string>> = {
   recusado: "Você não confirmou no Mac. Escolha de novo.",
   alvo_invalido: "Não achei o campo de login nesta página.",
   tempo_esgotado: "O Mac não respondeu a tempo. Tente de novo.",
+  efeito_desconhecido: "O Mac perdeu a confirmação. Confira a página antes de fazer qualquer outra ação.",
   indisponivel: "O seu Mac não está ligado agora.",
   acao_falhou: "Não deu para preencher agora. Tente de novo.",
   site_mudou: "A página mudou de site. Peça o login de novo.",
@@ -429,6 +430,7 @@ function instrucaoDaFalha(e: FalhaNavegador): { erro: string; detalhe: string; i
   const instrucao = {
     alvo_invalido: "O alvo não existe, sumiu ou não aceita esta ação. Leia a página de novo (navegador_ler) e use uma referência da leitura nova.",
     tempo_esgotado: "O site não respondeu a tempo. Leia a página de novo antes de repetir; não afirme que a ação aconteceu.",
+    efeito_desconhecido: "A ação começou, mas o navegador perdeu a confirmação. Não repita a ação: leia a página de novo e confira se ela aconteceu.",
     acao_falhou: "A ação falhou no navegador. Leia a página de novo antes de repetir; não afirme que a ação aconteceu.",
     indisponivel: "O navegador não está disponível agora. Nada foi executado; siga com o que dá sem ele e diga em uma frase o que ficou de fora.",
     recusado: "A pessoa não confirmou. Nada foi executado; não tente de novo sem ela pedir.",

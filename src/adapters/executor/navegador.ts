@@ -282,7 +282,9 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
   }
 
   async function rodar(c: ComandoNavegadorMaquina): Promise<void> {
-    if (c.prazoEm <= agora()) return;
+    // XUM-54: o que venceu esperando a vez não começa, e diz isso na hora; calado, o servidor esperaria o prazo e
+    // responderia `efeito_desconhecido` por uma ação que nunca rodou.
+    if (c.prazoEm <= agora()) { await responder({ id: c.id, ok: false, motivo: "tempo_esgotado", detalhe: "o prazo venceu antes de o comando começar nesta máquina; nada foi executado" }); return; }
     let r: ResultadoComandoNavegador;
     try {
       if (c.tipo === "assistir") r = await abrirVivo(c);
@@ -293,7 +295,7 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
         const valor = await doMac(c);
         r = { id: c.id, ok: true, ...(valor === undefined ? {} : { valor }) };
       } else {
-        const valor = await executarOperacao(await o.motor(), { agenteId: c.agenteId, ...(c.pastaDoBot ? { pastaDoBot: c.pastaDoBot } : {}) }, c.operacao, c.args);
+        const valor = await executarOperacao(await o.motor(), { agenteId: c.agenteId, prazoEm: c.prazoEm, ...(c.pastaDoBot ? { pastaDoBot: c.pastaDoBot } : {}) }, c.operacao, c.args);
         r = { id: c.id, ok: true, ...(valor === undefined ? {} : { valor }) };
       }
     } catch (e) {

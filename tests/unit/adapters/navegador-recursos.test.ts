@@ -124,6 +124,37 @@ describe("motor: download e PDF viram recurso", () => {
     await expect(m.lerRecurso!(s, rec.id, 0)).rejects.toMatchObject({ motivo: "alvo_invalido", detalhe: expect.stringMatching(/24 h/) });
   });
 
+  it("XUM-54: baixar, PDF, envio e leitura de recurso esperam a operação em voo da mesma sessão (fila por aba)", async () => {
+    let soltar!: () => void;
+    const preso = new Promise<void>((r) => { soltar = r; });
+    let prendeu!: () => void;
+    const clicando = new Promise<void>((r) => { prendeu = r; });
+    const vistos: string[] = [];
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", dirSocket: null, agora: () => agora, executor: async (p) => {
+      if (p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE))) return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+      vistos.push(p.args[0]!);
+      if (p.args[0] === "click") { prendeu(); await preso; }
+      return executor(p);
+    } });
+    conteudos.push(Buffer.from("%PDF-1.4 base"));
+    const rec = (await m.baixar(s, "@e1", "base.pdf")).recurso!;
+    vistos.length = 0;
+    const clique = m.clicar(s, "@e2");
+    await clicando;
+    let leu = false;
+    const leitura = m.lerRecurso!(s, rec.id, 0).then((f) => { leu = true; return f; });
+    const outras = [m.baixar(s, "@e3", "outro.pdf"), m.pdf(s, "pagina"), m.enviarArquivo(s, "@e4", [rec.id])];
+    // Sem a fila, a leitura do recurso termina e o download/PDF/upload chegam ao executor com o clique ainda em voo.
+    await new Promise((r) => setTimeout(r, 100));
+    expect(vistos).toEqual(["click"]);
+    expect(leu).toBe(false);
+    soltar();
+    await clique;
+    expect((await leitura).sha256).toBe(sha("%PDF-1.4 base"));
+    await Promise.all(outras);
+    expect(vistos).toEqual(["click", "download", "pdf", "upload"]);
+  });
+
   it("o arquivo trocado no disco depois do download não sai (tamanho diferente do manifesto)", async () => {
     conteudos.push(Buffer.from("%PDF-1.4 original"));
     const m = motor();

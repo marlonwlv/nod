@@ -385,6 +385,24 @@ Vale para o motor do servidor e para o motor da máquina da pessoa: o Chrome do 
 como o `abrir` já recusava. Gatilho de reversão: se um uso legítimo precisar da rede local da máquina (um site da
 intranet da pessoa), a saída é uma lista explícita por máquina, nunca desligar a contenção.
 
+### Emenda de 2026-12-07 — uma operação por sessão e o timeout que não autoriza repetir (XUM-54)
+
+O motor local (`motor-agent-browser.ts`) roda uma operação pública inteira por sessão do bot de cada vez
+(`fila-por-aba.ts`); sessões diferentes não se esperam. A unidade é a operação, não o comando do CLI: o `inserirTexto`
+do cofre é foco + `insertText` pelo relay e o clique por coordenada é move + down + up, e um clique de outra chamada
+no meio punha a senha no campo errado. A fila não é reentrante: só a borda pública entra nela. O `portaDoStream` fica
+fora (a vista abre na hora, como o `assistir` na máquina) e só não cruza um comando em voo. O motor remoto entrega à
+máquina uma chamada por bot de cada vez, e a máquina já roda uma por bot.
+
+Na máquina, o `prazoEm` da fila chega ao motor: o que venceu esperando a vez não começa e responde `tempo_esgotado`
+na hora; o que começa recebe só o prazo restante e é morto nele. A limpeza (fechar o Chrome que segue baixando,
+desligar o stream sem token) roda mesmo com o prazo da ação vencido.
+
+O timeout de uma leitura segue `tempo_esgotado`. O de uma ação (a lista é das leituras; o resto conta como ação) vira
+`efeito_desconhecido`, motivo novo do contrato, com a instrução de não repetir e ler a página de novo. No servidor,
+só vira `efeito_desconhecido` o comando que a máquina levou; o que ninguém puxou não rodou. Máquina com o app novo e
+servidor antigo: a rota recusa o motivo novo e o servidor responde `tempo_esgotado` no prazo, como antes.
+
 ### Emenda de 2026-12-07 — arquivos como recursos (XUM-58, benchmark XUM-51)
 
 O download e o PDF viram um **recurso** do bot: `{id, nome, mime, bytes, sha256, expiraEm}`, sem caminho do host. O
