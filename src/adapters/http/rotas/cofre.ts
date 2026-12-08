@@ -19,6 +19,9 @@ export type OpcoesRotasCofre = { chaves: ChavesDoTenant; testar: TestarChave };
 export async function testarNoApp(o: OpcoesRotasCofre, appId: string | null, valor: string, agora: () => number): Promise<number | null> {
   const app = appDoCofre(appId);
   if (!app) return null;
+  // QA-349: o teste leva a chave num cabeçalho, que só aceita Latin-1. O travessão ou o apóstrofo curvo que o autocorretor
+  // põe ao colar faria o fetch lançar, e a pessoa veria "não respondeu" a cada Tentar de novo (o mesmo corte do conector http).
+  if (/[^\x20-\xff]/.test(valor)) throw new ErroDeDominio("entrada_invalida", { cause: "valor fora do que um header leva" });
   const veredito = await o.testar(app.id, valor);
   if (veredito === "recusada") throw new ErroDeDominio("integracao_autenticacao", { cause: `${app.nome} recusou a chave` });
   if (veredito === "indisponivel") throw new ErroDeDominio("conector_indisponivel", { cause: `${app.nome} não respondeu` });
