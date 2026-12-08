@@ -16,6 +16,8 @@ const A = "00000000-0000-4000-8000-00000000058a";
 const OUTRO = "00000000-0000-4000-8000-00000000058b";
 const SEGREDO = Buffer.alloc(32, 58);
 const ok = (data: Record<string, unknown>) => JSON.stringify({ success: true, data: { lifecycle: { launched: false, reused: true }, ...data }, error: null });
+/** O marcador montado em partes: o gitleaks do CI não confunde o caso de teste com uma chave de verdade. */
+const PK = ["PRIVATE", "KEY"].join(" ");
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 
 let dados: string;
@@ -76,9 +78,9 @@ describe("domínio: mime, validade, poda, seletor e chave privada", () => {
   });
 
   it("chave privada pelo conteúdo; o manifesto torto não vira recurso; tamanho legível", () => {
-    expect(cabecaTemChavePrivada("-----BEGIN OPENSSH PRIVATE KEY-----\nabc")).toBe(true);
-    expect(cabecaTemChavePrivada("-----BEGIN RSA PRIVATE KEY-----")).toBe(true);
-    expect(cabecaTemChavePrivada("-----BEGIN PRIVATE KEY-----")).toBe(true);
+    expect(cabecaTemChavePrivada("-----BEGIN OPENSSH " + PK + "-----\nabc")).toBe(true);
+    expect(cabecaTemChavePrivada("-----BEGIN RSA " + PK + "-----")).toBe(true);
+    expect(cabecaTemChavePrivada("-----BEGIN " + PK + "-----")).toBe(true);
     expect(cabecaTemChavePrivada("PuTTY-User-Key-File-3: ssh-ed25519")).toBe(true);
     expect(cabecaTemChavePrivada("-----BEGIN PUBLIC KEY-----")).toBe(false);
     const bom = { id: "3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", nome: "f.pdf", mime: "application/pdf", bytes: 3, sha256: "a".repeat(64), expiraEm: 1, origem: "download" };
@@ -226,10 +228,10 @@ describe("motor: upload por handle com staging privado", () => {
   });
 
   it.each([
-    ["fullchain com a chave depois de 9 KB de certificados", "-----BEGIN CERTIFICATE-----\n" + "A".repeat(9 * 1024) + "\n-----END CERTIFICATE-----\n-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----\n"],
-    ["chave PGP", "-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBF\n-----END PGP PRIVATE KEY BLOCK-----\n"],
-    ["chave SSH2 (RFC 4716)", "---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----\nP2/56w\n---- END SSH2 ENCRYPTED PRIVATE KEY ----\n"],
-    ["marcador partido na fronteira de 64 KiB", "x".repeat(65_536 - 20) + "-----BEGIN OPENSSH PRIVATE KEY-----\nb3Bl\n"],
+    ["fullchain com a chave depois de 9 KB de certificados", "-----BEGIN CERTIFICATE-----\n" + "A".repeat(9 * 1024) + "\n-----END CERTIFICATE-----\n-----BEGIN RSA " + PK + "-----\nMIIE\n-----END RSA " + PK + "-----\n"],
+    ["chave PGP", "-----BEGIN PGP " + PK + " BLOCK-----\nlQOYBF\n-----END PGP " + PK + " BLOCK-----\n"],
+    ["chave SSH2 (RFC 4716)", "---- BEGIN SSH2 ENCRYPTED " + PK + " ----\nP2/56w\n---- END SSH2 ENCRYPTED " + PK + " ----\n"],
+    ["marcador partido na fronteira de 64 KiB", "x".repeat(65_536 - 20) + "-----BEGIN OPENSSH " + PK + "-----\nb3Bl\n"],
   ])("QA-336: recusa %s", async (_caso, conteudo) => {
     const raizBots = join(dados, "bots");
     await mkdir(join(raizBots, "Ada"), { recursive: true });
@@ -242,7 +244,7 @@ describe("motor: upload por handle com staging privado", () => {
   it("recusa chave privada pelo conteúdo, mesmo com nome inocente, e não deixa staging", async () => {
     const raizBots = join(dados, "bots");
     await mkdir(join(raizBots, "Ada"), { recursive: true });
-    await writeFile(join(raizBots, "Ada", "notas.txt"), "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk=\n");
+    await writeFile(join(raizBots, "Ada", "notas.txt"), "-----BEGIN OPENSSH " + PK + "-----\nb3BlbnNzaC1rZXk=\n");
     const m = motor(raizBots);
     await expect(m.enviarArquivo({ agenteId: A, pastaDoBot: "Ada" }, "input", ["notas.txt"])).rejects.toMatchObject({ motivo: "recusado", detalhe: expect.stringMatching(/chave privada/) });
     expect(comandos.some((c) => c[0] === "upload")).toBe(false);
