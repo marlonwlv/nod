@@ -148,16 +148,8 @@ export type VistaNavegador = {
  */
 export type QuadroAoVivoNavegador =
   | { t: "quadro"; seq: number; jpeg: string; w: number; h: number }
-  | { t: "stream"; v: 1; streamId: string; seq: number; resumed: boolean }
-  | { t: "heartbeat"; v: 1; em: number }
   | { t: "vista"; vista: VistaNavegador }
   | { t: "fim"; motivo: string };
-
-/** Controle do protocolo v1, web → servidor. ACK também prova vida; `resume` pede só o quadro mais novo que falta. */
-export type ControleStreamNavegador =
-  | { t: "resume"; v: 1; streamId: string | null; seq: number }
-  | { t: "ack"; v: 1; streamId: string; seq: number }
-  | { t: "heartbeat"; v: 1; em: number };
 
 /** Por que o canal ao vivo fecha (o `motivo` do `fim`). */
 export const MOTIVOS_FIM_NAVEGADOR = ["outra_janela", "nao_permitido", "servidor_desligando"] as const;

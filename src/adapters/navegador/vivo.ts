@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import WebSocket, { type RawData } from "ws";
-import { FECHAMENTOS_NAVEGADOR_VIVO, type ControleStreamNavegador, type EntradaNavegador, type MotivoFimNavegador, type QuadroAoVivoNavegador, type VistaNavegador } from "../../contracts/navegador-do-bot.ts";
-import { serializarQuadroBinario } from "../../contracts/navegador-stream.ts";
+import { FECHAMENTOS_NAVEGADOR_VIVO, type EntradaNavegador, type MotivoFimNavegador, type VistaNavegador } from "../../contracts/navegador-do-bot.ts";
+import type { ControleStreamNavegador, MensagemVivoNavegador } from "../../contracts/navegador-stream.ts";
+import { serializarQuadroBinario } from "./quadro-binario.ts";
 import { comandosDaEntrada, lerEntradaNavegador } from "../../domain/navegador-entrada.ts";
 import { temChromeVivo } from "../../domain/navegador-vista.ts";
 import { log } from "../../obs/log.ts";
@@ -149,7 +150,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
   const adiantados = new Map<string, { promessa: Promise<{ q: { jpeg: string; w: number; h: number }; aba: string } | null>; em: number }>();
   const chave = (escopo: Escopo, agenteId: string) => `${escopo.tenantId}:${escopo.pessoaId}:${agenteId}`;
 
-  const enviar = (e: Espectador, msg: QuadroAoVivoNavegador) => { if (e.aberto) e.canal.enviarJson(msg); };
+  const enviar = (e: Espectador, msg: MensagemVivoNavegador) => { if (e.aberto) e.canal.enviarJson(msg); };
   const abaAtiva = (bot: Bot): string => o.portao.vistaDe(bot.escopo, bot.agenteId).abas.find((a) => a.ativa)?.id ?? "";
 
   function encerrar(e: Espectador, codigo: number, motivo: MotivoFimNavegador): void {

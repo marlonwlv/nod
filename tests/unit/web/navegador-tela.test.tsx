@@ -3,7 +3,7 @@ import type { OperacaoNavegador, RespostaNavegador, VistaNavegador } from "../..
 import { SELETOR_MODAL } from "../../../web/lib/atalhos.ts";
 import { criarNavegadorNaTela, lerAbasDeLugar, MS_RELOGIO_GRAVACAO } from "../../../web/telas/navegador.ts";
 import { ESPERAS_DO_CANAL_MS, JITTER_DO_CANAL, montarVistaNavegador, MS_CRUZAR_PILULA, type SocketDaVista } from "../../../web/telas/navegador-vista.ts";
-import { serializarQuadroBinario } from "../../../src/contracts/navegador-stream.ts";
+import { serializarQuadroBinario } from "../../../src/adapters/navegador/quadro-binario.ts";
 
 /**
  * ADR-190 (Paper D1–D8) em happy-dom: a vista do navegador (o canal ao vivo falso, a pílula, o assumir e devolver, o mouse e

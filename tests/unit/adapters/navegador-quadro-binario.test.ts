@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { NAVEGADOR_STREAM_CABECALHO, serializarQuadroBinario, streamIdEmBytes } from "../../../src/contracts/navegador-stream.ts";
+import { serializarQuadroBinario, streamIdEmBytes } from "../../../src/adapters/navegador/quadro-binario.ts";
+import { NAVEGADOR_STREAM_CABECALHO } from "../../../src/contracts/navegador-stream.ts";
 import { lerQuadroBinario } from "../../../web/lib/navegador-stream.ts";
 
 /** XUM-62: o quadro binário v1 da vista ao vivo (cabeçalho de 32 bytes + JPEG): o servidor escreve, a web lê; os dois lados batem. */

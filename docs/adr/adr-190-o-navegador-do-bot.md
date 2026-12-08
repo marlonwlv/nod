@@ -405,7 +405,7 @@ servidor antigo: a rota recusa o motivo novo e o servidor responde `tempo_esgota
 
 ### Emenda de 2026-12-08 — stream binário versionado com ACK, heartbeat e retomada (XUM-62)
 
-A imagem ao vivo da web passa a sair em binário (`src/contracts/navegador-stream.ts`): cabeçalho v1 de 32 bytes
+A imagem ao vivo da web passa a sair em binário (formato em `src/contracts/navegador-stream.ts`, escrito por `src/adapters/navegador/quadro-binario.ts` e lido por `web/lib/navegador-stream.ts`): cabeçalho v1 de 32 bytes
 (`NDBR`, versão, tipo, flags, tamanho do cabeçalho, seq de 32 bits, largura, altura e o id de 16 bytes do stream) e o
 JPEG cru, sem os 33% do base64. O controle segue em JSON (`vista`, `fim`, `stream`, `heartbeat`). Só entra no v1 quem
 abre o canal com `{t:"resume",v:1,streamId,seq}`; o cliente que não manda isso continua no `quadro` em JSON, então web

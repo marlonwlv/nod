@@ -1,4 +1,5 @@
-import type { EntradaNavegador, OperacaoNavegador, QuadroAoVivoNavegador, RespostaNavegador, VistaNavegador } from "../../src/contracts/navegador-do-bot.ts";
+import type { EntradaNavegador, OperacaoNavegador, RespostaNavegador, VistaNavegador } from "../../src/contracts/navegador-do-bot.ts";
+import type { MensagemVivoNavegador } from "../../src/contracts/navegador-stream.ts";
 import { lerQuadroBinario } from "../lib/navegador-stream.ts";
 import type { Api } from "../lib/api.ts";
 import { movimentoReduzido } from "../lib/movimento.ts";
@@ -443,8 +444,8 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
         return;
       }
       if (typeof ev.data !== "string") return;
-      let m: QuadroAoVivoNavegador;
-      try { m = JSON.parse(ev.data) as QuadroAoVivoNavegador; } catch { return; }
+      let m: MensagemVivoNavegador;
+      try { m = JSON.parse(ev.data) as MensagemVivoNavegador; } catch { return; }
       if (m.t === "stream") {
         if (m.v !== 1) return;
         if (!m.resumed) streamSeq = 0;

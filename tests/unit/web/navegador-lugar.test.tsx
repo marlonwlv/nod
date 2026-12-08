@@ -208,16 +208,19 @@ describe("a vista manda o tamanho da área (emenda de 2026-11-20 da ADR-190, ite
     v.atualizar(r);
     v.ligar(true);
     sockets[0]!.onopen?.({});
-    expect(sockets[0]!.enviados).toEqual([{ t: "tamanho", w: 560, h: 700 }]);
+    // XUM-62: o `resume` do stream v1 sai primeiro na abertura; aqui só conta o tamanho.
+    expect(sockets[0]!.enviados[0]).toMatchObject({ t: "resume", v: 1 });
+    const tamanhos = () => sockets[0]!.enviados.filter((m) => (m as { t?: string }).t === "tamanho");
+    expect(tamanhos()).toEqual([{ t: "tamanho", w: 560, h: 700 }]);
     area = { w: 390, h: 300 };
     v.hospedar("folha");
     vi.advanceTimersByTime(MS_TAMANHO_PARADO - 1);
-    expect(sockets[0]!.enviados).toHaveLength(1);
+    expect(tamanhos()).toHaveLength(1);
     vi.advanceTimersByTime(1);
-    expect(sockets[0]!.enviados).toEqual([{ t: "tamanho", w: 560, h: 700 }, { t: "tamanho", w: 390, h: 300 }]);
+    expect(tamanhos()).toEqual([{ t: "tamanho", w: 560, h: 700 }, { t: "tamanho", w: 390, h: 300 }]);
     v.hospedar("folha");
     vi.advanceTimersByTime(MS_TAMANHO_PARADO);
-    expect(sockets[0]!.enviados).toHaveLength(2);
+    expect(tamanhos()).toHaveLength(2);
     v.destruir();
   });
 });
