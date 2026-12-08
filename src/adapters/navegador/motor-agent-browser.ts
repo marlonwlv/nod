@@ -816,12 +816,12 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   const geracoes = contadorDeGeracoes();
   const quietudeLigada = o.quietude !== false;
   function portaQuietude(s: SessaoNavegador): PortaQuietude {
-    const ler = (args: readonly string[]) => rodar(s, args, PRAZO_LEITURA_QUIETUDE_MS, { leitura: true });
+    const ler = (args: readonly string[], prazoMs = PRAZO_LEITURA_QUIETUDE_MS) => rodar(s, args, Math.min(PRAZO_LEITURA_QUIETUDE_MS, prazoMs), { leitura: true });
     return {
-      avaliar: async (js) => (await ler(["eval", "-b", Buffer.from(js, "utf8").toString("base64")])).result,
-      requisicoes: () => ler(["network", "requests"]),
-      limpar: () => ler(["network", "requests", "--clear"]),
-      dialogoAberto: async () => (await ler(["dialog", "status"])).hasDialog === true,
+      avaliar: async (js, prazoMs) => (await ler(["eval", "-b", Buffer.from(js, "utf8").toString("base64")], prazoMs)).result,
+      requisicoes: (prazoMs) => ler(["network", "requests"], prazoMs),
+      limpar: (prazoMs) => ler(["network", "requests", "--clear"], prazoMs),
+      dialogoAberto: async (prazoMs) => (await ler(["dialog", "status"], prazoMs)).hasDialog === true,
       agora,
       dormir: (ms) => new Promise((ok) => setTimeout(ok, ms)),
     };
@@ -1063,7 +1063,8 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       // XUM-64: sem alvo, texto nem tempo, espera a página assentar, contando o que já estava no ar (não só o de uma ação).
       const porta = portaQuietude(s);
       const base = await baseDaPagina(porta, false);
-      if (!base) return { estavel: false, ms: 0, motivo: "sem_sinal" };
+      // Sem base porque um alert/confirm/prompt está aberto (o eval falha): o bot precisa responder o diálogo, não esperar.
+      if (!base) return { estavel: false, ms: 0, motivo: await porta.dialogoAberto().catch(() => false) ? "dialogo" : "sem_sinal" };
       return aguardarQuietude(porta, base, tetoQuietude(s, TETO_ESPERA_MS));
     }),
     print: serial(async (s, p) => capturarPrint(s, p?.paginaInteira === true)),

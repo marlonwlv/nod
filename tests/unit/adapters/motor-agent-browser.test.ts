@@ -938,6 +938,29 @@ describe("XUM-64: a ação volta com a página assentada", () => {
     expect(agora).toBeLessThanOrEqual(prazoEm);
   });
 
+  it("revisão: esperar sem argumentos com um alert/confirm aberto (o eval falha) diz diálogo, não sem medida", async () => {
+    const f = falso({ evalFalha: true, dialogo: true });
+    expect(await comQuietude(f.exec).esperar(s, {})).toEqual({ estavel: false, ms: 0, motivo: "dialogo" });
+    expect(await comQuietude(falso({ evalFalha: true }).exec).esperar(s, {})).toEqual({ estavel: false, ms: 0, motivo: "sem_sinal" });
+  });
+
+  it("revisão: cada leitura da quietude leva só o que sobra do teto, não os 3 s inteiros do comando", async () => {
+    let agora = 1_000_000;
+    let base = true;
+    const prazos: number[] = [];
+    const f = falso({ rede: () => (base ? [] : [{ requestId: "n", url: "https://loja.exemplo.com/api", resourceType: "Fetch", timestamp: 1 }]) });
+    const m = comQuietude(async (p) => {
+      const r = await f.exec(p);
+      if (p.args[0] === "click") base = false;
+      if (f.cmds[f.cmds.length - 1] === "quietude:ler") prazos.push(p.prazoMs);
+      agora += 400;
+      return r;
+    }, () => agora);
+    expect(await m.clicar(s, "@e3")).toMatchObject({ estavel: false, motivo: "rede" });
+    expect(Math.max(...prazos)).toBeLessThanOrEqual(3_000);
+    expect(prazos[prazos.length - 1]).toBeLessThan(3_000);
+  });
+
   it("esperar sem argumentos mede a página sem limpar a rede; com ms, segue o wait de tempo; mover o ponteiro não espera", async () => {
     const f = falso();
     const m = comQuietude(f.exec);

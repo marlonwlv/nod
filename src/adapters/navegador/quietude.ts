@@ -25,15 +25,19 @@ export function jsQuietude(modo: "iniciar" | "ler" | "desligar"): string {
   return { documento: String(performance.timeOrigin), pronto: document.readyState, quietoMs: performance.now() - q.ultima, agora: performance.now(), terminados: q.fim.slice() }; })()`;
 }
 
+/**
+ * Cada leitura recebe o prazo que sobra do teto (`prazoMs`, nunca maior que o próprio da porta): a página com o JS
+ * ocupado prende o `eval`, e uma leitura que começa no fim do teto não pode passar dele em segundos (revisão do XUM-64).
+ */
 export type PortaQuietude = {
-  /** O `eval` de leitura (prazo curto: um diálogo aberto trava o eval e não pode prender a ação). */
-  avaliar: (js: string) => Promise<unknown>;
+  /** O `eval` de leitura (prazo curto: a página ocupada prende o eval e não pode prender a ação). */
+  avaliar: (js: string, prazoMs?: number) => Promise<unknown>;
   /** `network requests` (o histórico do CDP desde a última limpeza). */
-  requisicoes: () => Promise<unknown>;
+  requisicoes: (prazoMs?: number) => Promise<unknown>;
   /** `network requests --clear`. */
-  limpar: () => Promise<unknown>;
+  limpar: (prazoMs?: number) => Promise<unknown>;
   /** `dialog status`: com um diálogo aberto, a página espera a resposta, não a rede. */
-  dialogoAberto: () => Promise<boolean>;
+  dialogoAberto: (prazoMs?: number) => Promise<boolean>;
   agora: () => number;
   dormir: (ms: number) => Promise<void>;
 };
@@ -52,17 +56,22 @@ export async function baseDaPagina(p: PortaQuietude, daAcao: boolean): Promise<B
   }
 }
 
+/** definido em 2026-12-08 (revisão do XUM-64): o menor prazo de uma leitura no fim do teto e o do `desligar`, depois dele. */
+export const LEITURA_MIN_MS = 250;
+export const DESLIGAR_MS = 500;
+
 /** Espera até a página assentar (duas leituras quietas seguidas) ou o teto passar. Nunca lança. */
 export async function aguardarQuietude(p: PortaQuietude, base: BaseQuietude, tetoMs: number): Promise<Assentamento> {
   const inicio = p.agora();
   const fim = inicio + Math.max(0, tetoMs);
+  const resta = () => Math.max(LEITURA_MIN_MS, fim - p.agora());
   let seguidas = 0;
   let motivo: MotivoNaoAssentou = "sem_sinal";
   let abertas = 0;
   try {
-    if (await p.dialogoAberto().catch(() => false)) return { estavel: false, ms: p.agora() - inicio, motivo: "dialogo" };
+    if (await p.dialogoAberto(resta()).catch(() => false)) return { estavel: false, ms: p.agora() - inicio, motivo: "dialogo" };
     for (;;) {
-      const leitura = await Promise.all([p.avaliar(jsQuietude("ler")), p.requisicoes()]).catch(() => null);
+      const leitura = await Promise.all([p.avaliar(jsQuietude("ler"), resta()), p.requisicoes(resta())]).catch(() => null);
       const pagina = leitura ? lerEstadoPagina(leitura[0]) : null;
       if (leitura && pagina) {
         abertas = pendentes(base, lerRequisicoes(leitura[1]), pagina, p.agora());
@@ -72,12 +81,15 @@ export async function aguardarQuietude(p: PortaQuietude, base: BaseQuietude, tet
             const ms = p.agora() - inicio;
             // Assentou: nada relevante segue aberto. Limpar mantém cada leitura da próxima ação só com o que veio depois;
             // o polling volta a se repetir antes dela e segue reconhecido.
-            await p.limpar().catch(() => undefined);
+            await p.limpar(DESLIGAR_MS).catch(() => undefined);
             return { estavel: true, ms };
           }
         }
         else { seguidas = 0; motivo = a.motivo; }
       } else {
+        // O eval falha na hora com um alert/confirm/prompt aberto (medido em 2026-12-08, Chrome 159, agent-browser
+        // 0.43.0): o diálogo que a ação abriu no meio da espera volta como diálogo, não como "sem medida" no teto.
+        if (await p.dialogoAberto(resta()).catch(() => false)) return { estavel: false, ms: p.agora() - inicio, motivo: "dialogo" };
         // Navegação no meio (o contexto do eval morreu) ou o CDP não respondeu: ainda não dá para dizer que parou.
         seguidas = 0;
         motivo = "sem_sinal";
@@ -87,6 +99,6 @@ export async function aguardarQuietude(p: PortaQuietude, base: BaseQuietude, tet
     }
     return { estavel: false, ms: p.agora() - inicio, motivo, ...(motivo === "rede" && abertas > 0 ? { pendentes: abertas } : {}) };
   } finally {
-    await p.avaliar(jsQuietude("desligar")).catch(() => undefined);
+    await p.avaliar(jsQuietude("desligar"), DESLIGAR_MS).catch(() => undefined);
   }
 }

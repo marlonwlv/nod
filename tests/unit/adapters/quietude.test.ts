@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aguardarQuietude, baseDaPagina, jsQuietude, type PortaQuietude } from "../../../src/adapters/navegador/quietude.ts";
+import { aguardarQuietude, baseDaPagina, DESLIGAR_MS, jsQuietude, LEITURA_MIN_MS, type PortaQuietude } from "../../../src/adapters/navegador/quietude.ts";
 import { HISTORICO_MAX, INTERVALO_MS, QUIETUDE_MS } from "../../../src/domain/navegador-quietude.ts";
 import { lerValor } from "../../../src/adapters/navegador/operacoes-remotas.ts";
 
@@ -7,7 +7,7 @@ import { lerValor } from "../../../src/adapters/navegador/operacoes-remotas.ts";
  * XUM-64: o laço da quietude com relógio e comandos falsos. Cada leitura devolve o estado do "quadro" atual; o relógio
  * só anda no `dormir`, então o teste não depende de tempo de verdade. O Chrome de verdade: navegador-quietude-fumaca.
  */
-type Quadro = { pronto?: string; quietoMs?: number; documento?: string; requisicoes?: unknown[]; terminados?: unknown[]; evalFalha?: boolean };
+type Quadro = { pronto?: string; quietoMs?: number; documento?: string; requisicoes?: unknown[]; terminados?: unknown[]; evalFalha?: boolean; dialogo?: boolean; ocupadaMs?: number };
 
 function porta(quadros: Quadro[], o: { base?: Quadro; dialogo?: boolean } = {}) {
   let agora = 0;
@@ -16,16 +16,18 @@ function porta(quadros: Quadro[], o: { base?: Quadro; dialogo?: boolean } = {}) 
   let limpou = 0;
   const atual = () => quadros[Math.min(i, quadros.length - 1)]!;
   const p: PortaQuietude = {
-    avaliar: async (codigo) => {
+    avaliar: async (codigo, prazoMs) => {
       js.push(codigo.includes("if (true) { if (q)") ? "desligar" : codigo.includes("if (true) q.ultima") ? "iniciar" : "ler");
       const q = js[js.length - 1] === "iniciar" ? (o.base ?? {}) : atual();
+      // A página com o JS ocupado prende o eval até o prazo do comando (3 s no motor, menos se a espera passar o dela).
+      if (q.ocupadaMs && js[js.length - 1] !== "iniciar") { const preso = Math.min(q.ocupadaMs, prazoMs ?? 3_000); agora += preso; if (preso < q.ocupadaMs) throw new Error("tempo_esgotado"); }
       if (js[js.length - 1] === "desligar") return true;
       if (q.evalFalha) throw new Error("Execution context was destroyed");
       return { documento: q.documento ?? "doc-1", pronto: q.pronto ?? "complete", quietoMs: q.quietoMs ?? 1_000, agora: 500, terminados: q.terminados ?? [] };
     },
     requisicoes: async () => ({ requests: (js[js.length - 1] === "iniciar" ? o.base?.requisicoes : atual().requisicoes) ?? [] }),
     limpar: async () => { limpou++; return {}; },
-    dialogoAberto: async () => o.dialogo === true,
+    dialogoAberto: async () => o.dialogo === true || atual().dialogo === true,
     agora: () => agora,
     dormir: async (ms) => { agora += ms; i++; },
   };
@@ -93,6 +95,23 @@ describe("aguardarQuietude", () => {
     const base = (await baseDaPagina(f.p, true))!;
     expect(await aguardarQuietude(f.p, base, 5_000)).toEqual({ estavel: false, ms: 0, motivo: "dialogo" });
     expect(f.leituras()).toBe(0);
+  });
+
+  it("revisão: o alert/confirm que a ação abriu no meio da espera volta como diálogo na hora, não como sem medida no teto", async () => {
+    // medido no Chrome: com o confirm aberto o eval falha na hora; antes, cada leitura falhava até o teto (5 s, sem_sinal).
+    const f = porta([{ requisicoes: [fetchAberto("n")] }, { evalFalha: true, dialogo: true }]);
+    const base = (await baseDaPagina(f.p, true))!;
+    expect(await aguardarQuietude(f.p, base, 5_000)).toEqual({ estavel: false, ms: INTERVALO_MS, motivo: "dialogo" });
+  });
+
+  it("revisão: a página com o JS ocupado (eval preso) não faz a espera passar do teto em segundos", async () => {
+    // Antes, cada leitura levava o prazo inteiro do comando (3 s): o teto de 5 s virava ~9 s com o desligar.
+    const f = porta([{ ocupadaMs: 60_000 }]);
+    const base = (await baseDaPagina(f.p, true))!;
+    const antes = f.p.agora();
+    const a = await aguardarQuietude(f.p, base, 5_000);
+    expect(a).toMatchObject({ estavel: false, motivo: "sem_sinal" });
+    expect(f.p.agora() - antes).toBeLessThanOrEqual(5_000 + LEITURA_MIN_MS + DESLIGAR_MS);
   });
 
   it("teto zero ou negativo (prazo da fila no fim): uma leitura só, sem dormir", async () => {

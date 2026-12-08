@@ -21,6 +21,7 @@ const PAGINA = `<!doctype html><meta charset=utf-8><title>Loja</title>
 <button id=buscar onclick="document.getElementById('r').textContent='Buscando…';fetch('/lento?ms=800').then(r=>r.json()).then(()=>{document.getElementById('r').innerHTML='<p>Resultado pronto</p>'})">Buscar</button>
 <button id=abortar onclick="const c=new AbortController();fetch('/lento?ms=4000',{signal:c.signal}).catch(()=>{document.getElementById('r').textContent='Cancelado'});setTimeout(()=>c.abort(),150)">Abortar</button>
 <button id=pendurar onclick="fetch('/pendura');document.getElementById('r').textContent='Esperando…'">Pendurar</button>
+<button id=confirmar onclick="fetch('/lento?ms=300').then(()=>{document.getElementById('r').textContent=String(confirm('Salvar?'))})">Confirmar</button>
 <a id=ir href="/devagar">Ir</a><div id=r></div>
 <script>setInterval(()=>fetch('/poll?t='+Date.now()),250)</script>`;
 
@@ -83,6 +84,18 @@ describe.skipIf(!LIGADO)("a página assenta de verdade depois da ação", () => 
     expect(a).toMatchObject({ estavel: true });
     expect((a as { ms: number }).ms).toBeLessThan(2_000);
     expect(await m.texto(s, "#r")).toContain("Cancelado");
+  });
+
+  it("revisão: o confirm que abre no meio da espera volta como diálogo na hora (antes: sem medida no teto de 5 s)", async () => {
+    const { m, s } = motor("00000000-0000-4000-8000-0000000000a4", true);
+    await m.abrir(s, base);
+    const a = await m.clicar(s, "#confirmar");
+    expect(a).toMatchObject({ estavel: false, motivo: "dialogo" });
+    expect((a as { ms: number }).ms).toBeLessThan(TETO_ACAO_MS / 2);
+    // O esperar sem argumentos com o diálogo ainda aberto diz o mesmo; respondido, a página assenta.
+    expect(await m.esperar(s, {})).toMatchObject({ estavel: false, motivo: "dialogo" });
+    expect(await m.dialogo(s, true)).toMatchObject({ estavel: true });
+    expect(await m.texto(s, "#r")).toContain("true");
   });
 
   it("o link para a página lenta espera o documento novo", async () => {

@@ -443,6 +443,8 @@ fim. A página não ganha wrapper em `fetch` nem em XHR.
 A espera tem teto de 5 s na ação e de 10 s no `navegador_esperar` sem argumentos, que passa a significar "espere a
 página assentar". Nos dois casos o teto respeita o `prazoEm` da fila. Passado o teto, a ação não falha: volta com
 `pagina: "carregando"` (ou `dialogo_aberto`) e a frase do que segura a página. Quando assenta, volta com
-`pagina: "estavel"`. O app da máquina de antes desta emenda não manda assentamento, e o portão responde como antes.
+`pagina: "estavel"`. Cada leitura da espera leva só o que sobra do teto (a página com o JS ocupado prende o `eval`),
+e o alert/confirm/prompt que abre no meio dela (o `eval` falha na hora) volta como `dialogo_aberto` na hora, também no
+`navegador_esperar` sem argumentos (revisão, medido no Chrome 159). O app da máquina de antes desta emenda não manda assentamento, e o portão responde como antes.
 Gatilho de reversão: se o teto de 5 s pesar no ritmo de sites que nunca param (SSE disfarçado de fetch, analytics
 com URL única), a saída é baixar o teto ou ignorar por tipo/host, nunca voltar ao sono fixo.
