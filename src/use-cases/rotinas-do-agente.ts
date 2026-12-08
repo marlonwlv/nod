@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PayloadProposta, PayloadPropostaRotinaAtualizacao, PayloadPropostaRotinaExclusao } from "../contracts/conversa.ts";
 import type { PayloadPropostaRotinaExecucao } from "../contracts/rotina-execucao.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
@@ -242,7 +243,33 @@ export const atualizarRotinaPeloAgente: CasoNod<Deps, "atualizar_rotina"> = asyn
 };
 
 /** `excluir_rotina`: também só PROPÕE. A exclusão em si é recuperável (ADR-034). */
+/**
+ * QA-374 (r447): a mesma excluir_rotina repetida no MESMO turno (o modelo chama de novo depois de um timeout, ou manda
+ * chamadas iguais em paralelo) é a mesma chamada. Sem isso, no automático a repetição em série voltava `nao_encontrado`
+ * (a rotina já tinha sido excluída: o bot contava que falhou) e no supervisionado as chamadas paralelas abriam um card de
+ * exclusão cada. A repetição espera a primeira commitar: no automático recebe a resposta dela; no supervisionado acha o
+ * card dela aberto. Erro não fica guardado e, em outro turno, o pedido roda como sempre.
+ */
 export const excluirRotinaPeloAgente: CasoNod<Deps, "excluir_rotina"> = async (deps, input) => {
+  if (!input.turnoId) return excluirRotina(deps, input);
+  const chave = chaveDaChamadaNoTurno("excluir_rotina", input);
+  type Resposta = Awaited<ReturnType<typeof excluirRotina>>["data"];
+  const anterior = await deps.repos.nativasIdempotencia.travarChamada<Resposta>(input.turnoId, chave);
+  if (anterior) return { data: anterior };
+  const r = await excluirRotina(deps, input);
+  if (!("erro" in r.data) && "aplicada" in r.data && r.data.aplicada) await deps.repos.nativasIdempotencia.registrarChamada(input.turnoId, chave, r.data);
+  return r;
+};
+
+/** QA-374: a chave da chamada no turno — os argumentos como vieram, sem o contexto do turno (uuid, como a tabela pede). */
+function chaveDaChamadaNoTurno(ferramenta: string, input: Record<string, unknown>): string {
+  const { turnoId: _t, agenteId: _a, conversaId: _c, plano: _p, ...args } = input;
+  const ordenado = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined).sort(([a], [b]) => a.localeCompare(b)));
+  const h = createHash("sha256").update(`${ferramenta}:${JSON.stringify(ordenado)}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+const excluirRotina: CasoNod<Deps, "excluir_rotina"> = async (deps, input) => {
   try {
     const atual = await rotinaDoAgente(deps, input.agenteId, input.rotina_id);
     const resumo = quandoDaRotina(atual);
@@ -279,6 +306,9 @@ export const excluirRotinaPeloAgente: CasoNod<Deps, "excluir_rotina"> = async (d
  * agora (EXECUTORES_ROTINAS), em aplicarExecucaoRotina. Pedir de novo com o card ainda aberto devolve o mesmo card.
  */
 export const executarRotinaPeloAgente: CasoNod<Deps, "executar_rotina"> = async (deps, input) => {
+  // QA-374 (r447): chamadas iguais em paralelo no mesmo turno abriam um card "Rodar agora" cada (a busca do card aberto
+  // abaixo não via o da outra transação). A trava do turno serializa: a repetição espera a primeira e acha o card dela.
+  if (input.turnoId) await deps.repos.nativasIdempotencia.travarChamada(input.turnoId, chaveDaChamadaNoTurno("executar_rotina", input));
   try {
     const atual = await rotinaDoAgente(deps, input.agenteId, input.rotina_id);
     const resumo = quandoDaRotina(atual);
