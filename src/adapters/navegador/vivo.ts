@@ -99,8 +99,9 @@ export const RETER_STREAM_MS = 60_000;
 const RECUSA_A_CADA_MS = 1_000;
 /** definido em 2026-11-20: entradas na fila de um espectador; passando disto, o movimento do mouse cai. */
 const FILA_ENTRADAS_MAX = 64;
-type Espectador = { canal: CanalVivoNavegador; ultimoQuadroEm: number; ultimaRecusaEm: number; fila: Promise<void>; naFila: number; aberto: boolean; v1: boolean; ackSeq: number; enviadoSeq: number; vistoEm: number; heartbeat: ReturnType<typeof setInterval> | null };
-type EstadoStream = { streamId: string; seq: number; ultimo: { jpeg: string; w: number; h: number } | null; expira: ReturnType<typeof setTimeout> | null };
+type Espectador = { canal: CanalVivoNavegador; ultimoQuadroEm: number; ultimaRecusaEm: number; fila: Promise<void>; naFila: number; aberto: boolean; v1: boolean; ackSeq: number; enviadoSeq: number; vistoEm: number; heartbeat: ReturnType<typeof setInterval> | null; adiado: ReturnType<typeof setTimeout> | null };
+/** O quadro guardado leva a chave da vista de quando chegou (lugar, Chrome ligado, aba ativa): só sai enquanto ela vale. */
+type EstadoStream = { streamId: string; seq: number; ultimo: { jpeg: string; w: number; h: number; chave: string } | null; expira: ReturnType<typeof setTimeout> | null };
 type Bot = {
   escopo: Escopo;
   agenteId: string;
@@ -119,6 +120,9 @@ type Bot = {
   /** XUM-15: a aba cujo print já chegou à web depois do último renovar (a fonte que abre depois não tira outro). */
   printDaAba: string | null;
 };
+
+/** NOD-507 (XUM-62): a mesma chave da imagem da web (`chaveDaImagem`): mudou, o quadro guardado não é mais desta tela. */
+const chaveDaVista = (v: VistaNavegador): string => `${JSON.stringify(v.lugar)}|${temChromeVivo(v.estado)}|${v.abas.find((a) => a.ativa)?.id ?? ""}`;
 
 const inteiro = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
 
@@ -157,8 +161,13 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     if (!e.aberto) return;
     enviar(e, { t: "fim", motivo });
     e.aberto = false;
-    if (e.heartbeat) { clearInterval(e.heartbeat); e.heartbeat = null; }
+    pararTimers(e);
     e.canal.fechar(codigo, motivo);
+  }
+
+  function pararTimers(e: Espectador): void {
+    if (e.heartbeat) { clearInterval(e.heartbeat); e.heartbeat = null; }
+    if (e.adiado) { clearTimeout(e.adiado); e.adiado = null; }
   }
 
   function fecharStream(bot: Bot): void {
@@ -170,7 +179,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
 
   function sair(bot: Bot, e: Espectador): void {
     e.aberto = false;
-    if (e.heartbeat) { clearInterval(e.heartbeat); e.heartbeat = null; }
+    pararTimers(e);
     if (!bot.espectadores.includes(e)) return;
     bot.espectadores = bot.espectadores.filter((x) => x !== e);
     if (bot.espectadores.length) return;
@@ -192,8 +201,16 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
 
   function entregarMaisNovo(bot: Bot, e: Espectador): void {
     const q = bot.stream.ultimo;
-    if (!q || !e.aberto || e.enviadoSeq >= bot.stream.seq || e.canal.pendente() > FILA_MAX_BYTES) return;
-    if (e.v1 && e.canal.enviarBinario && e.enviadoSeq > e.ackSeq) return;
+    if (!q || !e.aberto || e.enviadoSeq >= bot.stream.seq) return;
+    // NOD-507: o guardado sai depois (ACK, heartbeat, resume, adiado); a aba, o lugar ou o Chrome mudaram, ou veio um
+    // segredo, e ele não é mais desta tela (a web já soltou o quadro e pintaria este como o da aba de agora).
+    const vista = o.portao.vistaDe(bot.escopo, bot.agenteId);
+    if (vista.segredoNaPagina || chaveDaVista(vista) !== q.chave) { bot.stream.ultimo = null; return; }
+    if (e.v1 && e.enviadoSeq > e.ackSeq) return;
+    // v1: o teto de taxa e a fila cheia adiam o mais novo (latest-frame-wins), não o perdem numa página que parou.
+    const falta = e.v1 ? intervalo - (agora() - e.ultimoQuadroEm) : 0;
+    const cheio = e.canal.pendente() > FILA_MAX_BYTES;
+    if (falta > 0 || cheio) { if (e.v1) adiar(bot, e, cheio ? Math.max(falta, INTERVALO_QUADRO_MS) : falta); return; }
     e.ultimoQuadroEm = agora();
     e.enviadoSeq = bot.stream.seq;
     if (e.v1 && e.canal.enviarBinario) {
@@ -202,14 +219,20 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     } else enviar(e, { t: "quadro", seq: bot.stream.seq, jpeg: q.jpeg, w: q.w, h: q.h });
   }
 
+  function adiar(bot: Bot, e: Espectador, ms: number): void {
+    if (e.adiado || !e.aberto) return;
+    e.adiado = setTimeout(() => { e.adiado = null; entregarMaisNovo(bot, e); }, ms);
+    e.adiado.unref?.();
+  }
+
   function quadro(bot: Bot, q: { jpeg: string; w: number; h: number }): void {
     const vista = o.portao.vistaDe(bot.escopo, bot.agenteId);
     if (vista.segredoNaPagina) return;
     bot.stream.seq = bot.stream.seq >= 0xffff_ffff ? 1 : bot.stream.seq + 1;
-    bot.stream.ultimo = q;
+    bot.stream.ultimo = { jpeg: q.jpeg, w: q.w, h: q.h, chave: chaveDaVista(vista) };
     const t = agora();
     for (const e of bot.espectadores) {
-      if (t - e.ultimoQuadroEm < intervalo || e.canal.pendente() > FILA_MAX_BYTES) continue;
+      if (!e.v1 && (t - e.ultimoQuadroEm < intervalo || e.canal.pendente() > FILA_MAX_BYTES)) continue;
       entregarMaisNovo(bot, e);
     }
   }
@@ -381,7 +404,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
   return {
     /** A dona abriu o canal (o upgrade já conferiu cookie, tenant e Origin): confere o bot, manda a vista e liga o stream. */
     web(escopo: Escopo, agenteId: string, canal: CanalVivoNavegador): void {
-      const e: Espectador = { canal, ultimoQuadroEm: 0, ultimaRecusaEm: 0, fila: Promise.resolve(), naFila: 0, aberto: true, v1: false, ackSeq: 0, enviadoSeq: 0, vistoEm: agora(), heartbeat: null };
+      const e: Espectador = { canal, ultimoQuadroEm: 0, ultimaRecusaEm: 0, fila: Promise.resolve(), naFila: 0, aberto: true, v1: false, ackSeq: 0, enviadoSeq: 0, vistoEm: agora(), heartbeat: null, adiado: null };
       const recebidas: string[] = [];
       let bot: Bot | null = null;
       canal.aoFechar(() => { if (bot) sair(bot, e); else e.aberto = false; });

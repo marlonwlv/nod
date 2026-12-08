@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OperacaoNavegador, RespostaNavegador, VistaNavegador } from "../../../src/contracts/navegador-do-bot.ts";
 import { SELETOR_MODAL } from "../../../web/lib/atalhos.ts";
 import { criarNavegadorNaTela, lerAbasDeLugar, MS_RELOGIO_GRAVACAO } from "../../../web/telas/navegador.ts";
-import { ESPERAS_DO_CANAL_MS, JITTER_DO_CANAL, montarVistaNavegador, MS_CRUZAR_PILULA, type SocketDaVista } from "../../../web/telas/navegador-vista.ts";
+import { ESPERAS_DO_CANAL_MS, JITTER_DO_CANAL, montarVistaNavegador, MS_CANAL_CALADO, MS_CRUZAR_PILULA, type SocketDaVista } from "../../../web/telas/navegador-vista.ts";
 import { serializarQuadroBinario } from "../../../src/adapters/navegador/quadro-binario.ts";
 
 /**
@@ -926,6 +926,53 @@ describe("XUM-62: a vista fala o stream binário v1 (resume, ACK, heartbeat, bac
     chegaBinario(s, 1, NOVO);
     expect(s.enviados.at(-1)).toEqual({ t: "ack", v: 1, streamId: NOVO, seq: 1 });
     expect(v.el.dataset.estado).toBe("ao_vivo");
+  });
+
+  it("canal v1 calado além do prazo: fecha, mostra rede fraca e religa (não fica no quadro parado); com heartbeat, segue", () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const v = montar();
+    const s = sockets[0]!;
+    s.onopen?.({});
+    s.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
+    chegaBinario(s, 1);
+    // Vivo: o heartbeat a cada 10 s mantém o canal.
+    for (let i = 0; i < 4; i++) { vi.advanceTimersByTime(10_000); s.chega({ t: "heartbeat", v: 1, em: i }); }
+    expect(s.fechado).toBe(false);
+    // Calado (rede caiu sem fechar o TCP): no prazo, fecha e religa.
+    vi.advanceTimersByTime(MS_CANAL_CALADO + MS_CANAL_CALADO / 5);
+    expect(s.fechado).toBe(true);
+    expect(v.el.dataset.estado).toBe("rede_fraca");
+    vi.advanceTimersByTime(ESPERAS_DO_CANAL_MS[0]);
+    expect(sockets).toHaveLength(2);
+    // O fechamento atrasado do socket velho não mexe no novo.
+    s.onclose?.({ code: 1006 });
+    expect(sockets).toHaveLength(2);
+    v.destruir();
+  });
+
+  it("servidor antigo (sem `stream`): o vigia não arma e o canal calado não fecha", () => {
+    vi.useFakeTimers();
+    montar();
+    const s = sockets[0]!;
+    s.onopen?.({});
+    vi.advanceTimersByTime(MS_CANAL_CALADO * 3);
+    expect(s.fechado).toBe(false);
+  });
+
+  it("o blob do quadro binário é solto ao destruir a vista e quando um quadro JSON o substitui", () => {
+    const revogar = vi.spyOn(URL, "revokeObjectURL");
+    const v = montar();
+    const s = sockets[0]!;
+    s.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
+    chegaBinario(s, 1);
+    const url1 = v.el.querySelector<HTMLImageElement>(".nv-quadro")!.getAttribute("src")!;
+    s.chega({ t: "quadro", seq: 2, jpeg: "/9j/", w: 1280, h: 800 });
+    expect(revogar).toHaveBeenCalledWith(url1);
+    chegaBinario(s, 3);
+    const url3 = v.el.querySelector<HTMLImageElement>(".nv-quadro")!.getAttribute("src")!;
+    v.destruir();
+    expect(revogar).toHaveBeenCalledWith(url3);
   });
 
   it("backoff com acaso: a espera nunca passa da tabela e tira no máximo 20%", () => {

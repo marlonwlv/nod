@@ -699,6 +699,45 @@ describe("XUM-62: stream binário versionado com ACK, heartbeat e retomada", () 
     c.ws.close();
   });
 
+  it("NOD-507: o quadro guardado à espera do ACK não sai depois que a aba ativa muda pelo stream (sem renovar)", async () => {
+    const { ab, host, mudar } = await montar();
+    const aba = (id: string, ativa: boolean) => ({ id, titulo: id, url: `https://${id}.exemplo.com/`, ativa, carregando: false, inseguro: false });
+    mudar({ abas: [aba("t1", true)] });
+    const web = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    const streamId = controle(web, "stream")[0]!.streamId as string;
+    ab.mandar(frame(1));
+    await ate(() => web.bin.length === 1);
+    // O quadro 2 (da aba t1) fica guardado à espera do ACK; a aba ativa vira a t2 (o `tabs` do stream, sem renovar).
+    ab.mandar(frame(2, jpegCom("aba-t1")));
+    await new Promise((r) => setTimeout(r, 50));
+    mudar({ abas: [aba("t1", false), aba("t2", true)] });
+    web.json({ t: "ack", v: 1, streamId, seq: 1 });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(web.bin).toHaveLength(1);
+    // O da aba de agora passa.
+    ab.mandar(frame(3, jpegCom("aba-t2")));
+    await ate(() => web.bin.length === 2);
+    expect(Buffer.from(web.bin[1]!.jpeg).toString("base64")).toBe(jpegCom("aba-t2"));
+    web.ws.close();
+  });
+
+  it("latest-frame-wins com teto de taxa: o mais novo que chega antes do intervalo sai adiado, não se perde numa página parada", async () => {
+    const { ab, host } = await montar({ intervaloQuadroMs: 300 });
+    const web = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    const streamId = controle(web, "stream")[0]!.streamId as string;
+    ab.mandar(frame(1));
+    await ate(() => web.bin.length === 1);
+    web.json({ t: "ack", v: 1, streamId, seq: 1 });
+    // Chega logo depois do 1 (dentro do intervalo) e a página para: nenhum outro quadro vem.
+    ab.mandar(frame(2, jpegCom("ultimo")));
+    await ate(() => web.bin.length === 2, 2_000);
+    expect(web.bin[1]!.seq).toBe(2);
+    expect(Buffer.from(web.bin[1]!.jpeg).toString("base64")).toBe(jpegCom("ultimo"));
+    web.ws.close();
+  });
+
   it("controle fora da forma (versão, tipos, seq negativo) não vira nada nem entrada", async () => {
     const { ab, host, antes } = await montar();
     const web = await abrirWeb(host);
