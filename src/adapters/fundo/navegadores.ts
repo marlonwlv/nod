@@ -36,7 +36,7 @@ import { inserirCodigo, preencherLogin } from "../navegador/preencher-login.ts";
 import { turnoPermitido } from "./computadores.ts";
 import { retomarAposDevolverNavegador } from "../../use-cases/retomar-apos-devolver.ts";
 import { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
-import { BrowserSession } from "../navegador/browser-session.ts";
+import { BrowserSession, donoDaBrowserSession } from "../navegador/browser-session.ts";
 export { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 
 /**
@@ -208,7 +208,7 @@ type AcaoPendente =
 
 /** O conteúdo de uma ferramenta que rodou, antes de virar JSON. */
 type Saida = { conteudo: Record<string, unknown>; imagem?: string; isError?: boolean };
-type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "pastaDoBot">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador;
+type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "trabalhoId" | "pastaDoBot">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador;
   /** XUM-52: a reconciliação que o portão acabou de fazer; o efeito de leitura a reaproveita em vez de repetir. */
   reconciliada?: { abas: readonly AbaMotor[]; religou: boolean } };
 
@@ -539,6 +539,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const descarte = est.descartada && est.descartada.ate < agora() ? { descarte: null } : {};
     if ("descarte" in descarte) est.descartada = null;
     const antes = est.vista.estado;
+    // XUM-59: a sessão volta ao bot depois de esperar a pessoa; a retomada do dono começa com o lease inteiro.
+    if (parcial.controle === "bot" && est.vista.controle !== "bot") est.sessao.renovarParaRetomar(agora(), est.vista.pedido?.decisaoId ?? `devolvido-${agora()}`);
     est.vista = { ...est.vista, ...descarte, ...parcial };
     // O Chrome novo nasce no tamanho padrão; quando fica ao vivo, ganha o tamanho de quem assiste (se alguém pediu).
     if (est.vista.estado === "ligando" && antes !== "ligando") est.tamanho.aplicado = null;
@@ -1618,6 +1620,36 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     return !decisao || (decisao.estado !== "pendente" && decisao.estado !== "reaberta");
   }
 
+  /**
+   * XUM-59 (ADR-204): prende a sessão ao contexto durável do turno. A tarefa vem do turno no banco, não só do plano:
+   * o turno da conversa promovido a tarefa no meio (ADR-187) segue com o plano antigo, mas a propriedade já é da tarefa.
+   * Sem efeito no motor nem no estado do dono quando recusa. Devolve false = outro contexto é o dono.
+   */
+  async function vincularDono(d: Deps, est: Estado, p: { turnoId: string; agenteId: string; conversaId: string; trabalhoId?: string }, ocupada: boolean): Promise<boolean> {
+    const turno = await d.repos.turnos.buscar(p.turnoId);
+    const dono = donoDaBrowserSession({ tenantId: est.escopo.tenantId, agenteId: p.agenteId, conversaId: p.conversaId, trabalhoId: turno?.trabalhoId || p.trabalhoId });
+    const atual = est.sessao.dono;
+    if (est.sessao.vincular(dono, agora(), { ocupada, turnoId: p.turnoId }) !== "outro_dono") return true;
+    // A conversa dona cujo último turno virou esta tarefa passa o navegador a ela (mesma aba, mesma geração).
+    const ultimo = est.sessao.donoTurnoId;
+    if (!atual || atual.recurso !== "conversa" || dono.recurso !== "tarefa" || !ultimo) return false;
+    const anterior = ultimo === p.turnoId ? turno : await d.repos.turnos.buscar(ultimo);
+    if (!anterior || anterior.trabalhoId !== dono.recursoId || anterior.conversaId !== atual.recursoId) return false;
+    return est.sessao.transferir(atual, dono, agora(), p.turnoId);
+  }
+
+  /** A sessão espera a pessoa (pedido ainda aberto, ela no controle ou gravando): o lease do dono não vence. */
+  const ocupadaPelaPessoa = async (d: Deps, est: Estado): Promise<boolean> => {
+    if (est.gravacao !== null) return true;
+    if (!esperaAPessoa(est)) return false;
+    if (!(await pedidoResolvido(d, est))) return true;
+    // A pessoa já respondeu e a vista ainda não soube: a retomada do dono ganha o lease inteiro (uma vez por pedido).
+    if (est.vista.pedido) est.sessao.renovarParaRetomar(agora(), est.vista.pedido.decisaoId);
+    return false;
+  };
+
+  const SESSAO_DE_OUTRO_CONTEXTO = { erro: "sessao_de_outro_contexto", instrucao: "Este navegador está em uso por outra tarefa ou conversa deste bot. Nada foi executado. Siga com o que dá sem o navegador e tente de novo em alguns minutos; a pessoa pode liberar já em Encerrar, na tela do navegador." };
+
   return {
     /** NOD_NAVEGADOR_NO_SERVIDOR=1: o plano oferece as ferramentas (ADR-190, decisão 8). */
     /**
@@ -1658,6 +1690,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         // Os passos levam nomes de botão e de página tirados do site: voltam não confiáveis, como a leitura (ADR-026).
         if (ferramenta === "navegador_tarefa_ensinada") return { ok: true, conteudo: JSON.stringify(tarefasParaOBot(await d.repos.navegadorTarefas.doAgente(plano.agenteId), argsDaFerramenta.nome)), confianca: "nao_confiavel" };
         const est = estadoDe(escopo, plano.agenteId);
+        // XUM-59: a propriedade vem antes de qualquer coisa que mexa no estado do dono ou no motor (o turno, o lugar, que
+        // pode fechar o Chrome, e o aviso de fora do ar): o contexto recusado sai sem tocar em nada.
+        if (!(await vincularDono(d, est, plano, await ocupadaPelaPessoa(d, est)))) return { ok: true, isError: true, conteudo: JSON.stringify(SESSAO_DE_OUTRO_CONTEXTO), confianca: "confiavel" };
         est.turnoId = plano.turnoId;
         const lugar = await decidirLugar(d, est);
         if (lugar.tipo === "espera") {
@@ -1738,7 +1773,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const plano = await o.dentro(escopo, async (d) => {
         if (!await turnoPermitido(d, p.turnoId, p.agenteId, true)) throw new ErroDeDominio("nao_permitido");
         const t = await d.repos.turnos.buscar(p.turnoId);
-        return { turnoId: p.turnoId, agenteId: p.agenteId, conversaId: t?.conversaId ?? "" };
+        return { turnoId: p.turnoId, agenteId: p.agenteId, conversaId: t?.conversaId ?? "", ...(t?.trabalhoId ? { trabalhoId: t.trabalhoId } : {}) };
       });
       const devolverAoBot = () => {
         const e = estados.get(p.agenteId);
@@ -1766,6 +1801,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       }
       const est = estadoDe(escopo, p.agenteId);
       if (est.vista.controle === "pessoa") throw new ErroDeDominio("nao_permitido");
+      // XUM-59: a ação aprovada só roda na sessão do contexto que a pediu. Outro dono (depois de Encerrar ou de o lease
+      // vencer) recusa mesmo com o lease dele vencido: o clique por pixel ou seletor cairia na página de outra tarefa.
+      if (!(await o.dentro(escopo, (d) => vincularDono(d, est, plano, true)))) {
+        guardarResultado(SESSAO_DE_OUTRO_CONTEXTO);
+        throw new ErroDeDominio("estado_invalido", { cause: "sessao_de_outro_contexto" });
+      }
       mudar(est, { controle: "bot", pedido: null });
       const motor = motorDe(est);
       const guardar = guardarResultado;
@@ -1883,7 +1924,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         if (est && est.escopo.pessoaId !== escopo.pessoaId) return;
         const motor = est ? motorDe(est) : o.motor({ tipo: "nod" }, escopo);
         if (est?.vivo) await motor?.fechar(sessao(agenteId)).catch(() => undefined);
-        if (est) { est.vivo = false; mudar(est, { estado: "desligado", passo: null, abas: [] }); estados.delete(agenteId); }
+        if (est) { est.vivo = false; est.sessao.liberarDono(); mudar(est, { estado: "desligado", passo: null, abas: [] }); estados.delete(agenteId); }
         if (motor?.lugar.tipo === "nod") await motor.apagarPerfil?.(sessao(agenteId));
         return;
       }
@@ -1960,6 +2001,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         descartarGravacao(est);
         est.vivo = false;
         est.sessao.desligar();
+        est.sessao.liberarDono();
         est.abasGuardadas = [];
         await motorDe(est)?.fechar(sessao(agenteId));
         est.assumidoEm = null; est.entradaPessoaEm = null; est.turnoEsperando = null;
