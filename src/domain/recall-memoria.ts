@@ -95,8 +95,30 @@ export function consultaDoTurno(texto: string | null | undefined): string | null
  * 6 mil caracteres: o texto longo entra cortado em 1.500 e a linha que ainda estouraria é pulada (a seguinte tenta).
  * Achada que não é do bot (`todas` não a tem) é ignorada. A saída volta à ordem de criação.
  */
+/** QA-371: a chave que junta o mesmo conteúdo (tipo + texto sem diferença de espaço nem de forma Unicode). */
+function chaveDoConteudo(m: Pick<Memoria, "tipo" | "texto">): string {
+  return `${m.tipo}\u0000${m.texto.normalize("NFC").replace(/\s+/g, " ").trim()}`;
+}
+
+/**
+ * QA-371: a pessoa anota pela tela (origem pessoa) o que o bot já guardou com `lembrar` (origem agente), ou o contrário,
+ * e o `criarSeAusente` só junta a mesma origem: o prompt levava a mesma linha duas vezes e gastava duas vagas. Fica a
+ * mais antiga; a achada pela busca que é a cópia conta como a que ficou.
+ */
+function semRepeticao(ordenadas: readonly Memoria[]): { unicas: Memoria[]; idDaQueFicou: Map<string, string> } {
+  const porChave = new Map<string, Memoria>();
+  const idDaQueFicou = new Map<string, string>();
+  for (const m of ordenadas) {
+    const k = chaveDoConteudo(m);
+    const ficou = porChave.get(k);
+    if (ficou) idDaQueFicou.set(m.id, ficou.id);
+    else porChave.set(k, m);
+  }
+  return { unicas: [...porChave.values()], idDaQueFicou };
+}
+
 export function escolherMemoriasDoTurno(entrada: { todas: readonly Memoria[]; achadas?: readonly Memoria[] }): EscolhaDeMemorias {
-  const ordenadas = [...entrada.todas].sort(porCriacao);
+  const { unicas: ordenadas, idDaQueFicou } = semRepeticao([...entrada.todas].sort(porCriacao));
   const total = ordenadas.length;
   if (memoriaCabeInteira(ordenadas)) return { memorias: ordenadas, total, nucleo: total, recall: 0 };
 
@@ -130,7 +152,7 @@ export function escolherMemoriasDoTurno(entrada: { todas: readonly Memoria[]; ac
   let recall = 0;
   for (const a of entrada.achadas ?? []) {
     if (recall >= RECALL_POR_TURNO) break;
-    const m = doBot.get(a.id);
+    const m = doBot.get(idDaQueFicou.get(a.id) ?? a.id);
     if (m && tentar(m)) recall++;
   }
   for (const m of recentes) {

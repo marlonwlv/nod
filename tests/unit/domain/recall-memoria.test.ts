@@ -75,7 +75,7 @@ describe("NOD-60: escolherMemoriasDoTurno", () => {
   });
 
   it("nunca mais de ~6 mil caracteres: a longa que estouraria é pulada e a curta seguinte ainda entra", () => {
-    const longa = (i: number) => m(i, "fato", "x".repeat(1_400));
+    const longa = (i: number) => m(i, "fato", `${"x".repeat(1_396)} ${i}`);
     const todas = [...serie(50), longa(100), longa(101), longa(102), longa(103), longa(104)];
     const curtaAntiga = todas[1]!;
     const e = escolherMemoriasDoTurno({ todas, achadas: [curtaAntiga] });
@@ -85,7 +85,7 @@ describe("NOD-60: escolherMemoriasDoTurno", () => {
   });
 
   it("poucas memórias mas longas demais também passam pela escolha (o teto de caracteres vale sempre)", () => {
-    const todas = Array.from({ length: 10 }, (_, i) => m(i, "fato", "y".repeat(900)));
+    const todas = Array.from({ length: 10 }, (_, i) => m(i, "fato", `${"y".repeat(898)} ${i}`));
     expect(memoriaCabeInteira(todas)).toBe(false);
     const e = escolherMemoriasDoTurno({ todas });
     expect(chars(e.memorias)).toBeLessThanOrEqual(CHARS_DE_MEMORIA);
@@ -207,5 +207,31 @@ describe("NOD-60: consultaDoTurno", () => {
   it("corta a mensagem longa", () => {
     expect(consultaDoTurno("a".repeat(CONSULTA_MAX + 500))).toHaveLength(CONSULTA_MAX);
     expect(consultaDoTurno("  qual o CNPJ da Lumen?  ")).toBe("qual o CNPJ da Lumen?");
+  });
+});
+
+describe("QA-371: o mesmo conteúdo anotado pela pessoa e pelo bot entra uma vez", () => {
+  const texto = "O playbook do QA Nod fica em ~/nod/QA Nod/playbook-qa.md.";
+  const daPessoa: Memoria = { ...m(1, "fato", texto), origem: "pessoa" };
+  const doBot: Memoria = { ...m(2, "fato", texto), origem: "agente" };
+  const comEspaco: Memoria = { ...m(3, "fato", `  ${texto.replace(" fica", "  fica")} `), origem: "agente" };
+
+  it("cabe inteira: fica a mais antiga, uma linha só", () => {
+    const e = escolherMemoriasDoTurno({ todas: [doBot, comEspaco, daPessoa, m(4)] });
+    expect(ids(e.memorias)).toEqual(["m001", "m004"]);
+    expect(e.total).toBe(2);
+  });
+
+  it("tipo diferente não junta", () => {
+    const e = escolherMemoriasDoTurno({ todas: [daPessoa, { ...doBot, tipo: "resumo" }] });
+    expect(ids(e.memorias)).toEqual(["m001", "m002"]);
+  });
+
+  it("com escolha: a achada que é a cópia traz a que ficou, sem repetir", () => {
+    const longas = Array.from({ length: 60 }, (_, i) => m(100 + i, "fato", `${"x".repeat(200)} ${i}`));
+    const e = escolherMemoriasDoTurno({ todas: [daPessoa, doBot, ...longas], achadas: [doBot] });
+    expect(ids(e.memorias)).toContain("m001");
+    expect(ids(e.memorias)).not.toContain("m002");
+    expect(e.recall).toBe(1);
   });
 });
