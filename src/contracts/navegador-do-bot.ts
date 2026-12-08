@@ -138,7 +138,17 @@ export type VistaNavegador = {
   aparelho?: "mac" | "pc";
   /** 2026-11-23: o Google recusou o login aqui; `site` = o host de origem, para o "Trazer do meu Chrome". */
   googleRecusou?: { site: string } | null;
+  /** XUM-66: o perfil do Chrome de agora. Ausente = `persistente` (a vista de antes). */
+  perfil?: PerfilNavegador;
 };
+
+/**
+ * XUM-66: o perfil do Chrome do bot, sempre explícito. `persistente` (o padrão): o perfil do bot no lugar onde o navegador
+ * roda, cifrado, com os logins guardados. `incognito`: um perfil vazio e temporário, numa sessão à parte; nada fica
+ * salvo quando o Chrome fecha. Um nunca vira o outro sozinho: a troca é pedida pelo bot e fecha o Chrome do outro modo.
+ */
+export const PERFIS_NAVEGADOR = ["persistente", "incognito"] as const;
+export type PerfilNavegador = (typeof PERFIS_NAVEGADOR)[number];
 
 /**
  * Quadros do canal ao vivo, servidor → web (JSON por WebSocket, `/api/t/:tenant/agentes/:id/navegador/vivo`).

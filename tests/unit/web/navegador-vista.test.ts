@@ -3,7 +3,7 @@ import type { AbaNavegador, VistaNavegador } from "../../../src/contracts/navega
 import {
   ariaTecla, definirTecladoDoMac, tecla, textosDoAparelhoNaWeb, avisoDaAbaFechada, barraSoComAvatares, conversaEstreita,
   abasVisiveis, alturaDaFolha, avisoDoPedido, botNoMeio, caixaNaVista, dicaDaAbaDeLugar, duracaoDoCursor, estadoDaAbaDeLugar, estadoDaPilula, estadoDaTela, gravarLargura, htmlAbaDeLugar,
-  htmlAvisoDoSite, htmlBarraDoNavegador, htmlBotaoDoCanto, htmlEstadoDaTela, htmlLinhaDoNavegador, htmlLugares, htmlLugaresFechados, lugarFechadoAMao, htmlMenuDoNavegador, htmlPilula, imantar, larguraMaxima, larguraPadrao,
+  chaveDaBarra, htmlAvisoDoSite, htmlBarraDoNavegador, htmlBotaoDoCanto, htmlEstadoDaTela, htmlLinhaDoNavegador, htmlLugares, htmlLugaresFechados, lugarFechadoAMao, htmlMenuDoNavegador, htmlPilula, imantar, larguraMaxima, larguraPadrao,
   legendaDoPasso, lerLargura, limitarLargura, linhaDoNavegadorVisivel, modoDoPainel, MS_ASSUMINDO_VISIVEL, partesDoEndereco, pontoDoLugar, pontoNoViewport, proximoEncaixe,
   retanguloDaImagem, rotuloDaAprovacao, soltarFecha, soltarFolha, textoDoLugar,
   aoNome, aspasCurvas, causaCitaOLugar, comArtigo, deNome, quedaDaVista, subtituloDeEnsinar, fraseNoPassado,
@@ -119,6 +119,23 @@ describe("a barra do navegador (D2, A e B)", () => {
 
   it("o ponto azul na aba que precisa de você", () => {
     expect(htmlBarraDoNavegador(vista({ controle: "precisa_de_voce" }), { nome: "Nina" })).toContain("nv-aba-ponto");
+  });
+
+  // XUM-66: o perfil é explícito na barra; o incógnito nunca fica escondido.
+  it("perfil: o incógnito tem o selo antes do lugar; o guardado (ou a vista de antes, sem perfil) diz no título onde os logins ficam", () => {
+    const inc = htmlBarraDoNavegador(vista({ perfil: "incognito" }), { nome: "Nina" });
+    expect(inc).toContain('<span class="nv-perfil" data-perfil="incognito"');
+    expect(inc).toContain(">Incógnito</span>");
+    expect(inc).toContain("nada fica salvo quando o navegador fechar");
+    expect(inc.indexOf("nv-perfil")).toBeLessThan(inc.indexOf('class="nv-lugar"'));
+    for (const v of [vista({ perfil: "persistente" }), vista()]) {
+      const html = htmlBarraDoNavegador(v, { nome: "Nina" });
+      expect(html).not.toContain("nv-perfil");
+      expect(html).toContain('title="Perfil da Nina no nod: os logins guardados ficam neste perfil"');
+    }
+    // Trocar de perfil repinta a barra.
+    expect(chaveDaBarra(vista({ perfil: "incognito" }))).not.toBe(chaveDaBarra(vista()));
+    expect(chaveDaBarra(vista({ perfil: "persistente" }))).toBe(chaveDaBarra(vista()));
   });
 });
 
