@@ -403,6 +403,26 @@ O timeout de uma leitura segue `tempo_esgotado`. O de uma ação (a lista é das
 só vira `efeito_desconhecido` o comando que a máquina levou; o que ninguém puxou não rodou. Máquina com o app novo e
 servidor antigo: a rota recusa o motivo novo e o servidor responde `tempo_esgotado` no prazo, como antes.
 
+### Emenda de 2026-12-08 — stream binário versionado com ACK, heartbeat e retomada (XUM-62)
+
+A imagem ao vivo da web passa a sair em binário (formato em `src/contracts/navegador-stream.ts`, escrito por `src/adapters/navegador/quadro-binario.ts` e lido por `web/lib/navegador-stream.ts`): cabeçalho v1 de 32 bytes
+(`NDBR`, versão, tipo, flags, tamanho do cabeçalho, seq de 32 bits, largura, altura e o id de 16 bytes do stream) e o
+JPEG cru, sem os 33% do base64. O controle segue em JSON (`vista`, `fim`, `stream`, `heartbeat`). Só entra no v1 quem
+abre o canal com `{t:"resume",v:1,streamId,seq}`; o cliente que não manda isso continua no `quadro` em JSON, então web
+velha e servidor novo (e o contrário) seguem funcionando na transição.
+
+Um quadro em voo por espectador: o próximo só sai com o `ack` do anterior, e o que chega nesse meio substitui o
+guardado (latest-frame-wins, sem fila); o que chega antes do intervalo de 100 ms ou com o socket cheio sai adiado, não
+se perde numa página que parou. Vivo mas sem ACK por um ciclo de heartbeat, o mais novo sai assim mesmo. O
+servidor manda `heartbeat` a cada 10 s e a web devolve o mesmo `em` (o servidor não devolve o da web: a ida e volta não tem fim); 25 s sem ACK, heartbeat nem resume e o canal fecha
+com 1011. Do lado da web, o canal v1 calado por 25 s (nenhuma mensagem) também fecha e religa com o backoff, mostrando
+rede fraca em vez do quadro parado. O id e o seq do stream ficam 60 s depois do último espectador: quem volta com o mesmo id e um seq que o
+servidor já passou recebe `resumed:true` e não ganha o quadro repetido. O quadro guardado nunca atravessa a saída de
+todos, o `renovar` (troca de aba) nem o segredo na página (NOD-507), e leva a chave da vista de quando chegou (lugar,
+Chrome ligado, aba ativa, a mesma `chaveDaImagem` da web): mudou, inclusive pela troca de aba que vem do próprio stream
+sem `renovar`, ele cai em vez de sair depois do ACK. A reconexão da web segue 1, 2, 4 e 8 s, agora com
+até 20% a menos ao acaso para as abas que caíram juntas não voltarem no mesmo instante.
+
 ### Emenda de 2026-12-08 — perfis persistente e incógnito explícitos (XUM-66)
 
 O benchmark XUM-51 mostrou o T3 prometendo persistência implícita (#24686) e trocando de perfil em silêncio quando
@@ -420,7 +440,9 @@ resposta de todo `navegador_abrir` (`perfil` e `onde`, com o lugar):
 
 A troca só acontece com `navegador_abrir {perfil}` diferente do de agora. O Chrome do outro modo fecha, e nada passa de
 um para o outro: abas, leitura, referências e trava do segredo. Sem `perfil`, vale o de agora. O modo é do estado do bot
-na memória do processo: depois de um reinício, volta ao `persistente`, o padrão explícito.
+na memória do processo: depois de um reinício, volta ao `persistente`, o padrão explícito. Com a propriedade da sessão
+(ADR-204), ele é do contexto dono. O "Encerrar" da pessoa acaba o incógnito. Outro contexto que assume depois do lease
+vencido começa no `persistente` e não herda o incógnito de quem saiu. A tarefa que nasce da conversa dona segue nele.
 
 Sem fallback silencioso: o comando à máquina da pessoa leva `perfil: "incognito"` só se ela anuncia `perfil_incognito`
 na puxada. O app de antes ignoraria o campo e abriria o perfil guardado. Sem o anúncio, o servidor responde
