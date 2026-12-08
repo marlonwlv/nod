@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { decisaoEmAberto } from "../domain/revisor.ts";
 import type { AcessoPedido, RecusaPedirAcesso, ResultadoPedirAcesso } from "../contracts/acesso.ts";
 import type { Conector } from "../contracts/conector.ts";
@@ -138,8 +139,20 @@ export const pedirAcesso = async (deps: Deps, input: ContextoFerramenta & ArgsPe
     }
     return { data: aguardandoPessoa(g.proposta.id), events: g.events };
   }
+  // QA-378 (r450): o mesmo pedido repetido no turno (retry depois de timeout, ou chamadas iguais em paralelo) espera a
+  // primeira commitar. Sem a trava, em paralelo o pedidoRepetido (que só lê o já commitado) deixava passar outro card, e as
+  // concorrentes do automático morriam em deadlock (o bot contava como falha um acesso concedido). Só o CONCEDIDO fica
+  // guardado: no automático a 1ª já fecha a decisão, e cada repetição abria e concedia outra; o pendente segue pelo
+  // pedidoRepetido, para que um card recusado no meio do turno ainda deixe pedir de novo.
+  const chave = chaveDoPedidoNoTurno(pedido);
+  const jaFeito = (await deps.repos.nativasIdempotencia.travar(input.turnoId, chave)) as unknown as ResultadoPedirAcesso | null;
+  if (jaFeito) return { data: jaFeito, events: [] };
+  const responder = async (saida: { data: ResultadoPedirAcesso; events: RuntimeEvent[] }) => {
+    if (saida.data.estado === "concedido") await deps.repos.nativasIdempotencia.registrar(input.turnoId, chave, saida.data as unknown as Parameters<Deps["repos"]["nativasIdempotencia"]["registrar"]>[2]);
+    return saida;
+  };
   const repetido = await pedidoRepetido(deps, entrada, pedido);
-  if (repetido) return { data: aguardandoPessoa(repetido.id), events: [] };
+  if (repetido) return responder({ data: aguardandoPessoa(repetido.id), events: [] });
 
   const payload: PayloadPropostaAcesso = {
     kind: "acesso",
@@ -156,7 +169,7 @@ export const pedirAcesso = async (deps: Deps, input: ContextoFerramenta & ArgsPe
     const proposta = await deps.repos.propostas.criar({ conversaId: input.conversaId, agenteId: input.agenteId, payload });
     if (!proposta) throw new ErroDeDominio("estado_invalido", { cause: "proposta não criada" });
     const criada = evento(deps.escopo, { kind: "proposta_criada", autoria, agora: deps.agora(), conversaId: input.conversaId, turnoId: input.turnoId, dados: { proposta_id: proposta.id, kind: "acesso", conector: pedido.conector, capacidades: 0, nivel: pedido.nivel } });
-    return { data: aguardandoPessoa(proposta.id), events: [criada] };
+    return responder({ data: aguardandoPessoa(proposta.id), events: [criada] });
   }
   const aberto = await abrirPedidoDeAcesso(deps, { conversaId: input.conversaId, agenteId: input.agenteId, turnoId: input.turnoId, payload, conector, autoria });
   // ADR-059 (emenda de 2026-09-30): no automático e no total o modo concede na hora, pelo mesmo decidirAcesso do
@@ -170,10 +183,21 @@ export const pedirAcesso = async (deps: Deps, input: ContextoFerramenta & ArgsPe
   if (porRegra) {
     // `executor` só serve ao disparo de rotina, e o pedido da rotina sai pelo ramo de cima (garantirPedidoDeAcesso).
     const decidido = await decidirAcesso(deps, { decisaoId: aberto.proposta.id, recusar: false, executor: "catcher", porRegra });
-    return { data: concedidoPeloModo(aberto.proposta.id), events: [...semCard(aberto.events), ...(decidido.events ?? [])] };
+    return responder({ data: concedidoPeloModo(aberto.proposta.id), events: [...semCard(aberto.events), ...(decidido.events ?? [])] });
   }
-  return { data: aguardandoPessoa(aberto.proposta.id), events: aberto.events };
+  return responder({ data: aguardandoPessoa(aberto.proposta.id), events: aberto.events });
 };
+
+/**
+ * QA-378 (r450): a chave do pedido no turno — app, nível, capacidades (sem ordem), `conectar`, `para` e o que não foi
+ * pedido. Outro nível ou outro app no mesmo turno, ou o mesmo pedido em outro turno, seguem virando pedido novo.
+ */
+export function chaveDoPedidoNoTurno(pedido: AcessoPedido): string {
+  const h = createHash("sha256")
+    .update(`pedir_acesso:${JSON.stringify([pedido.conector, pedido.nivel, [...new Set(pedido.capacidades)].sort(), pedido.conectar === true, pedido.para ?? null, [...pedido.naoPedido].sort()])}`)
+    .digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
 
 /**
  * `pedir_acesso` com `para_bot` (definido em 2026-10-04, ADR-077): no onboarding por ligação a Nina pede o app PARA o bot
