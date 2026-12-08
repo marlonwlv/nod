@@ -136,6 +136,14 @@ describe("os avisos do site (D2 D, D1d)", () => {
     expect(avisoDoPedido(vista({ controle: "pessoa" }))).toBeNull();
   });
 
+  it("XUM-58: o download com arquivo vira o link Baixar para a rota autenticada (nunca um caminho); sem a URL, nada de botão", () => {
+    const aviso = { tipo: "download" as const, texto: "fatura <1>.pdf · 2 KB", acao: "Baixar", em: 0, arquivo: { id: "3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", nome: "fatura <1>.pdf", mime: "application/pdf", bytes: 2048, expiraEm: 1 } };
+    const html = htmlAvisoDoSite(aviso, (id) => `/api/t/x/agentes/b/navegador/arquivos/${id}`);
+    expect(html).toContain('<a class="nv-aviso-acao" data-nv="baixar" href="/api/t/x/agentes/b/navegador/arquivos/3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d" download="fatura &lt;1&gt;.pdf">Baixar</a>');
+    expect(html).not.toContain("<button");
+    expect(htmlAvisoDoSite(aviso)).not.toMatch(/<a |<button/);
+  });
+
   it("achado 10: 'Precisa de você' fica só com o motivo, mesmo quando o servidor manda a ação", () => {
     const html = htmlAvisoDoSite({ tipo: "precisa_de_voce", texto: "O site quer provar que é uma pessoa (CAPTCHA)", acao: "Assumir", em: 0 });
     expect(html).toContain("O site quer provar que é uma pessoa (CAPTCHA)");

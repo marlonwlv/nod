@@ -37,6 +37,7 @@ function apiFalsa(controleDepois: Partial<Record<OperacaoNavegador, VistaNavegad
     irParaNoNavegador: vi.fn(async () => ({ ok: true as const, vista: vista({ controle: "pessoa" }) })),
     trocarAbaDoNavegador: vi.fn(async () => ({ ok: true as const, vista: vista({ controle: "pessoa" }) })),
     urlVivoNavegador: (id: string) => `ws://teste/agentes/${id}/navegador/vivo`,
+    urlArquivoDoNavegador: (id: string, aid: string) => `/api/t/x/agentes/${id}/navegador/arquivos/${aid}`,
     navegador: vi.fn(async () => resposta()),
   };
   return { api, ops };
@@ -319,6 +320,15 @@ describe("o painel, a aba e a tela cheia (D1, D1c, D4 E, D5, D7)", () => {
   afterEach(() => navegador.destruir());
   const painel = () => document.getElementById("navegador-painel")!;
   const app = () => document.querySelector<HTMLElement>(".app")!;
+
+  it("XUM-58: o aviso do download no painel tem o link Baixar para a rota autenticada", () => {
+    const arquivo = { id: "3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", nome: "fatura.pdf", mime: "application/pdf", bytes: 2048, expiraEm: 9_999_999 };
+    navegador.sincronizar({ agenteId: "a1", navegadores: { a1: resposta({ aviso: { tipo: "download", texto: "fatura.pdf · 2 KB", acao: "Baixar", em: 1, arquivo } }) } });
+    navegador.abrirPainel("a1");
+    const link = painel().querySelector<HTMLAnchorElement>('a[data-nv="baixar"]');
+    expect(link?.getAttribute("href")).toBe(`/api/t/x/agentes/a1/navegador/arquivos/${arquivo.id}`);
+    expect(link?.getAttribute("download")).toBe("fatura.pdf");
+  });
 
   it("XUM-32: oferece o ícone antes da primeira leitura e com o motor indisponível", () => {
     expect(navegador.htmlBotaoDoCanto("novo")).toContain('data-agente="novo"');

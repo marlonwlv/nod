@@ -27,10 +27,10 @@ export type AbaNavegador = {
   inseguro: boolean;
 };
 
-/** Os avisos do site (D2, D): uma faixa fina entre o cabeçalho e a vista, um por vez. */
+/** Os avisos do site (D2, D): uma faixa fina, um por vez. `arquivo` (XUM-58): o do "Download"; o Baixar abre pelo id. */
 export const TIPOS_AVISO_NAVEGADOR = ["download", "pergunta", "permissao", "precisa_de_voce", "janela_nova"] as const;
 export type TipoAvisoNavegador = (typeof TIPOS_AVISO_NAVEGADOR)[number];
-export type AvisoNavegador = { tipo: TipoAvisoNavegador; texto: string; acao: string | null; em: number };
+export type AvisoNavegador = { tipo: TipoAvisoNavegador; texto: string; acao: string | null; em: number; arquivo?: import("./navegador-arquivos.ts").ArquivoDoAviso };
 
 /** O passo que o bot está dando (D2, C): desenha o anel, o cursor com o nome e a ondinha. Coordenadas da página. */
 export type PassoNavegador = {

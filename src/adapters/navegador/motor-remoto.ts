@@ -2,7 +2,7 @@ import type { LugarNavegador } from "../../contracts/navegador-do-bot.ts";
 import type { OperacaoMotorNavegador } from "../../contracts/navegador-maquina.ts";
 import type { Escopo } from "../../shared/types.ts";
 import type { CanalNavegador } from "./canal-maquina.ts";
-import { contadorDeGeracoes, FalhaNavegador, JS_IDENTIDADE_SNAPSHOT, lerIdentidadeSnapshot, snapshotCercado, type AbaMotor, type CamposDeLogin, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador, type SnapshotNavegador } from "./motor-agent-browser.ts";
+import { contadorDeGeracoes, FalhaNavegador, JS_IDENTIDADE_SNAPSHOT, lerIdentidadeSnapshot, snapshotCercado, type AbaMotor, type ArquivoEnviado, type ArquivoSalvo, type FatiaRecurso, type CamposDeLogin, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador, type SnapshotNavegador } from "./motor-agent-browser.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
 import { lerValor } from "./operacoes-remotas.ts";
 import { criarFilaPorAba } from "./fila-por-aba.ts";
@@ -85,9 +85,10 @@ export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maq
     abaFechar: (s, id) => vazio("abaFechar", s, [id ?? null]),
     quadro: (s, alvo) => vazio("quadro", s, [alvo]),
     dialogo: (s, aceitar, t) => vazio("dialogo", s, [aceitar, t ?? null]),
-    baixar: async (s, alvo, nome) => (await chamar("baixar", s, [alvo, nome])) as { nome: string; bytes: number },
-    enviarArquivo: (s, alvo, nomes) => vazio("enviarArquivo", s, [alvo, [...nomes]]),
-    pdf: async (s, nome) => (await chamar("pdf", s, [nome])) as { nome: string; bytes: number },
+    baixar: async (s, alvo, nome) => (await chamar("baixar", s, [alvo, nome])) as ArquivoSalvo,
+    enviarArquivo: async (s, alvo, nomes) => (await chamar("enviarArquivo", s, [alvo, [...nomes]])) as ArquivoEnviado[] | undefined,
+    pdf: async (s, nome) => (await chamar("pdf", s, [nome])) as ArquivoSalvo,
+    lerRecurso: async (s, id, inicio) => (await chamar("lerRecurso", s, [id, inicio])) as FatiaRecurso,
     procurar: (s, p) => vazio("procurar", s, [p]),
     avaliar: (s, expressao) => chamar("avaliar", s, [expressao]),
     focado: async (s) => (await chamar("focado", s, [])) as RefLida | null,

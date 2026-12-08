@@ -87,7 +87,7 @@ describe("a fila do navegador por máquina (canal-maquina)", () => {
   });
 
   it("as operações que só leem (inclusive o snapshot atômico) seguem tempo_esgotado; as ações, efeito_desconhecido", () => {
-    for (const op of ["ler", "snapshot", "esperar", "print", "texto", "abas", "url", "camposDeLogin"] as const) expect(operacaoPodeTerEfeito(op)).toBe(false);
+    for (const op of ["ler", "snapshot", "esperar", "print", "texto", "abas", "url", "camposDeLogin", "lerRecurso"] as const) expect(operacaoPodeTerEfeito(op)).toBe(false);
     for (const op of ["abrir", "clicar", "digitar", "inserirTexto", "abaNova", "avaliar", "enviarArquivo"] as const) expect(operacaoPodeTerEfeito(op)).toBe(true);
   });
 });

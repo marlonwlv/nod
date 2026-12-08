@@ -55,6 +55,8 @@ let campoPreenchido: unknown;
 /** O que JS_SEGREDO_MARCADO responde: o campo que o nod marcou ainda tem valor (QA-214). */
 let segredoMarcado: unknown;
 let chooserAberto: boolean;
+/** XUM-58: o recurso que o motor falso devolve no baixar (null = o app antigo, sem recurso). */
+let recursoFalso: { id: string; nome: string; mime: string; bytes: number; sha256: string; expiraEm: number; origem: "download" } | null;
 /** XUM-57: o que o JS de alvos (seletor, busca, pixel) responde, como a página responderia; undefined = não respondeu. */
 let alvosNaPagina: unknown;
 /** O texto que o motor devolve para um alvo (`get text`). */
@@ -96,7 +98,9 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
         case "clicar": if (falhaNoClique) throw falhaNoClique; aoClicar?.(); return undefined;
         case "obter": return args[1] === "caixa" && caixaNaPagina ? caixaNaPagina : "valor";
         case "descreverElemento": return elemento;
-        case "baixar": return { nome: String(args[2]), bytes: 10 };
+        case "baixar": return recursoFalso ? { nome: recursoFalso.nome, bytes: recursoFalso.bytes, recurso: recursoFalso } : { nome: String(args[2]), bytes: 10 };
+        case "enviarArquivo": return recursoFalso ? [{ nome: recursoFalso.nome, bytes: recursoFalso.bytes, sha256: recursoFalso.sha256 }] : undefined;
+        case "lerRecurso": return { total: 3, sha256: "a".repeat(64), base64: "YWJj" };
         case "pdf": return { nome: `${String(args[1])}.pdf`, bytes: 20 };
         case "camposDeLogin": return { usuario: false, senha: false, codigo: false };
         case "avaliar": return String(args[1]).startsWith(MARCA_ALVOS) ? alvosNaPagina : args[1] === DETECTAR_DESAFIO ? desafio : args[1] === JS_CAMPO_PREENCHIDO ? campoPreenchido : args[1] === JS_SEGREDO_MARCADO ? segredoMarcado : args[1] === JS_INTERCEPTAR_FILE_CHOOSER ? true : args[1] === JS_LER_FILE_CHOOSER && chooserAberto ? { alvo: '[data-nod-filechooser="pronto"]' } : String(args[1]).includes("document.title") ? tituloDepois : undefined;
@@ -174,6 +178,7 @@ beforeEach(() => {
   campoPreenchido = false;
   segredoMarcado = false;
   chooserAberto = false;
+  recursoFalso = null;
   alvosNaPagina = undefined;
   textoDoAlvo = "Pagar agora";
   leitura = { url: urlAgora, arvore: '- button "Pagar R$ 120,00" [ref=e1]\n- textbox "Senha" [ref=e2]: hunter22\n- button "Enviar" [ref=e3]\n- link "Alterar senha" [ref=e4]\n- button "Ver mais" [ref=e5]', refs: { e1: { papel: "button", nome: "Pagar R$ 120,00" }, e2: { papel: "textbox", nome: "Senha" }, e3: { papel: "button", nome: "Enviar" }, e4: { papel: "link", nome: "Alterar senha" }, e5: { papel: "button", nome: "Ver mais" } } };
@@ -625,7 +630,7 @@ describe("controle e pedidos à pessoa", () => {
 });
 
 describe("arquivos do navegador (QA-205)", () => {
-  it("baixar e PDF não prometem os Arquivos do bot: o retorno diz onde o arquivo ficou", async () => {
+  it("app antigo (sem recurso): baixar e PDF não prometem os Arquivos do bot: o retorno diz onde o arquivo ficou", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     const b = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_baixar", argumentos: { alvo: "@e5", nome: "fatura.pdf" } }));
@@ -652,6 +657,128 @@ describe("arquivos do navegador (QA-205)", () => {
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     const clique = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }));
     expect(clique).toMatchObject({ seletor_arquivo: { estado: "nao_interceptado" }, instrucao: expect.stringContaining("informe o alvo") });
+  });
+});
+
+describe("arquivos como recursos (XUM-58)", () => {
+  const ID = "3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+  const recurso = () => ({ id: ID, nome: "fatura.pdf", mime: "application/pdf", bytes: 2048, sha256: "a".repeat(64), expiraEm: agora + 24 * 3_600_000, origem: "download" as const });
+
+  it("o download vira recurso: o bot recebe id/mime/sha256 sem caminho e a vista mostra o aviso com Baixar", async () => {
+    recursoFalso = recurso();
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const b = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_baixar", argumentos: { alvo: "@e5", nome: "fatura.pdf" } }));
+    expect(b).toMatchObject({ ok: true, arquivo: { id: ID, nome: "fatura.pdf", mime: "application/pdf", bytes: 2048, sha256: "a".repeat(64) }, instrucao: expect.stringContaining("Baixar") });
+    expect(JSON.stringify(b)).not.toMatch(/\/home|\/tmp|recursos\//);
+    expect(n.vista(MARLON, A)?.aviso).toMatchObject({ tipo: "download", texto: "fatura.pdf · 2 KB", acao: "Baixar", arquivo: { id: ID, nome: "fatura.pdf" } });
+  });
+
+  it("abrirArquivo: só a dona, só o id deste bot, dentro da validade; lê pelo motor do lugar", async () => {
+    recursoFalso = recurso();
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_baixar", argumentos: { alvo: "@e5" } });
+    const a = await n.abrirArquivo(MARLON, A, ID);
+    expect(a.recurso.id).toBe(ID);
+    expect(await a.lerFatia(0)).toEqual({ total: 3, sha256: "a".repeat(64), base64: "YWJj" });
+    expect(chamadas.find((c) => c.op === "lerRecurso")?.args).toEqual([ID, 0]);
+    // Outra pessoa (mesmo tenant), outro bot e id desconhecido: não existe.
+    await expect(n.abrirArquivo({ ...MARLON, pessoaId: "00000000-0000-4000-8000-0000000000ff" }, A, ID)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+    await expect(n.abrirArquivo(MARLON, B, ID)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+    await expect(n.abrirArquivo(MARLON, A, "4f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")).rejects.toMatchObject({ codigo: "nao_encontrado" });
+    agora += 24 * 3_600_000;
+    await expect(n.abrirArquivo(MARLON, A, ID)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+  });
+
+  // Regression: QA XUM-58 — cada trava do abrirArquivo segura sozinha (os mutantes que tiravam uma delas sobreviviam).
+  // Found by /qa on 2026-12-07
+  it("abrirArquivo: a dona atual no repositório E o escopo do estado conferem, cada um sozinho", async () => {
+    recursoFalso = recurso();
+    let dona = MARLON.pessoaId;
+    const n = criar({
+      // O repositório falso não tem RLS: responde para qualquer tenant, com a dona que o teste mandar.
+      dentro: async <T>(_e: unknown, fn: (d: never) => Promise<T>) => {
+        const d = deps();
+        return fn({ ...d, repos: { ...d.repos, agentes: { buscar: async (id: string) => (id === A ? { id, ownerId: dona, modoAprovacao: modo, soLeitura } : null), execucaoBloqueada: async () => false } } } as never);
+      },
+    });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_baixar", argumentos: { alvo: "@e5" } });
+    expect((await n.abrirArquivo(MARLON, A, ID)).recurso.id).toBe(ID);
+    // O bot mudou de dona depois do download: nem a antiga (o repositório recusa) nem a nova (o estado é da antiga) abrem.
+    const outra = { ...MARLON, pessoaId: "00000000-0000-4000-8000-0000000000ff" };
+    dona = outra.pessoaId;
+    await expect(n.abrirArquivo(MARLON, A, ID)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+    await expect(n.abrirArquivo(outra, A, ID)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+    // Outro tenant com o mesmo id de pessoa: o estado é do tenant de origem.
+    dona = MARLON.pessoaId;
+    await expect(n.abrirArquivo({ ...MARLON, tenantId: "00000000-0000-4000-8000-0000000000ee" }, A, ID)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+  });
+
+  it("o aviso do download sai quando o arquivo vence", async () => {
+    recursoFalso = recurso();
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_baixar", argumentos: { alvo: "@e5" } });
+    agora += 24 * 3_600_000;
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(n.vista(MARLON, A)?.aviso ?? null).toBeNull();
+  });
+
+  it("upload por handle: o id tem de ser um recurso deste bot e válido; o envio devolve nome, tamanho e hash", async () => {
+    recursoFalso = recurso();
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const desconhecido = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_enviar_arquivo", argumentos: { alvo: "input[type=file]", arquivos: [ID] } }));
+    expect(desconhecido).toMatchObject({ erro: "arquivo_desconhecido" });
+    expect(chamadas.some((c) => c.op === "enviarArquivo")).toBe(false);
+    await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_baixar", argumentos: { alvo: "@e5" } });
+    const ok = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_enviar_arquivo", argumentos: { alvo: "input[type=file]", arquivos: [ID] } }));
+    expect(ok).toMatchObject({ ok: true, enviados: [{ nome: "fatura.pdf", bytes: 2048, sha256: "a".repeat(64) }] });
+    agora += 24 * 3_600_000;
+    const vencido = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_enviar_arquivo", argumentos: { alvo: "input[type=file]", arquivos: [ID] } }));
+    expect(vencido).toMatchObject({ erro: "arquivo_desconhecido" });
+  });
+
+  it("o seletor interceptado vale uma vez e por 2 min", async () => {
+    chooserAberto = true;
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" });
+    await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_enviar_arquivo", argumentos: { arquivos: ["video.mp4"] } });
+    const segunda = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_enviar_arquivo", argumentos: { arquivos: ["video.mp4"] } }));
+    expect(segunda).toMatchObject({ erro: "seletor_ausente" });
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" });
+    agora += 2 * 60_000;
+    const vencido = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_enviar_arquivo", argumentos: { arquivos: ["video.mp4"] } }));
+    expect(vencido).toMatchObject({ erro: "seletor_ausente" });
+    expect(chamadas.filter((c) => c.op === "enviarArquivo")).toHaveLength(1);
+  });
+
+  it("ADR-202: o seletor interceptado não sobrevive à troca de geração (outra aba na mesma URL)", async () => {
+    chooserAberto = true;
+    abasFalsas = [{ id: "t1", titulo: "Loja", url: urlAgora, ativa: true }, { id: "t2", titulo: "Loja", url: urlAgora, ativa: false }];
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" });
+    await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_abas", argumentos: { acao: "trocar", aba: 2 } });
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_enviar_arquivo", argumentos: { arquivos: ["video.mp4"] } }));
+    expect(r).toMatchObject({ erro: "seletor_ausente" });
+    expect(chamadas.some((c) => c.op === "enviarArquivo")).toBe(false);
+  });
+
+  it("upload por id baixado noutro lugar é recusado antes do motor", async () => {
+    recursoFalso = recurso();
+    let lugar: { tipo: "nod" } | { tipo: "maquina"; maquinaId: string; nome: string } = { tipo: "nod" };
+    const motorDoLugar = new Proxy(motor, { get: (t, op) => (op === "lugar" ? lugar : Reflect.get(t, op)) });
+    const n = criar({ motor: () => motorDoLugar });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_baixar", argumentos: { alvo: "@e5" } });
+    lugar = { tipo: "maquina", maquinaId: "m1", nome: "Mac mini" };
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_enviar_arquivo", argumentos: { alvo: "input[type=file]", arquivos: [ID] } }));
+    expect(r).toMatchObject({ erro: "arquivo_noutro_lugar" });
+    expect(chamadas.some((c) => c.op === "enviarArquivo")).toBe(false);
   });
 });
 
