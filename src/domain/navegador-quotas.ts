@@ -43,3 +43,10 @@ export function respostaNaFila(cota: CotaNavegadorExcedida): { estado: "na_fila"
       : "Os navegadores deste host estão todos em uso agora.";
   return { estado: "na_fila", cota, instrucao: `${porque} Nada foi executado. Siga com o que dá sem o navegador e tente de novo em 30 s; não diga que o navegador quebrou.` };
 }
+
+/** XUM-61: o que a pessoa lê na faixa do painel enquanto o bot espera a vaga (o bot lê `respostaNaFila`). */
+export function avisoDaFila(cota: CotaNavegadorExcedida, limites: LimitesNavegador): string {
+  if (cota === "tarefa") return "Outro bot desta tarefa já está usando um navegador. Este espera a vez e segue sozinho quando ele terminar.";
+  if (cota === "pessoa") return `Você já tem ${limites.porPessoa} navegadores abertos no nod ao mesmo tempo. Este espera um terminar ou pausar.`;
+  return `Os ${limites.porHost} navegadores do nod estão em uso agora. Este espera uma vaga.`;
+}

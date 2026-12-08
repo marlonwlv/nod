@@ -874,6 +874,11 @@ describe("limite de Chromes vivos (NOD_NAVEGADORES_MAX)", () => {
     expect(chamadas).toEqual([]);
     expect(n.vista(MARLON, B)?.estado).not.toBe("ligando");
     expect(n.vivos()).toBe(1);
+    // A pessoa vê no painel por que o navegador do B não abriu; a faixa sai quando ele consegue a vaga.
+    expect(n.vista(MARLON, B)?.aviso).toMatchObject({ tipo: "fila", texto: expect.stringMatching(/Outro bot desta tarefa/u) });
+    n.turnoAcabou(MARLON.pessoaId, "turno-a");
+    expect(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {})).toMatchObject({ ok: true });
+    expect(n.vista(MARLON, B)?.aviso).toBeNull();
   });
 
   it("XUM-61: o turno que o varredor vê concluído solta a vaga da tarefa", async () => {

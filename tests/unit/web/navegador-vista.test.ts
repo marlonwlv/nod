@@ -136,6 +136,13 @@ describe("os avisos do site (D2 D, D1d)", () => {
     expect(avisoDoPedido(vista({ controle: "pessoa" }))).toBeNull();
   });
 
+  it("XUM-61: a fila vira a faixa 'Na fila' com o motivo, sem botão", () => {
+    const html = htmlAvisoDoSite({ tipo: "fila", texto: "Você já tem 2 navegadores abertos no nod ao mesmo tempo.", acao: null, em: 0 });
+    expect(html).toContain('data-tipo="fila"');
+    expect(html).toContain("<b>Na fila</b>");
+    expect(html).not.toContain("nv-aviso-acao");
+  });
+
   it("achado 10: 'Precisa de você' fica só com o motivo, mesmo quando o servidor manda a ação", () => {
     const html = htmlAvisoDoSite({ tipo: "precisa_de_voce", texto: "O site quer provar que é uma pessoa (CAPTCHA)", acao: "Assumir", em: 0 });
     expect(html).toContain("O site quer provar que é uma pessoa (CAPTCHA)");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cotaNavegadorExcedida, respostaNaFila, type UsoNavegador } from "../../../src/domain/navegador-quotas.ts";
+import { avisoDaFila, cotaNavegadorExcedida, respostaNaFila, type UsoNavegador } from "../../../src/domain/navegador-quotas.ts";
 
 const limites = { porPessoa: 2, porTarefa: 1, porHost: 4 };
 const uso = (agenteId: string, pessoaId: string, tarefaId: string | null, host = "nod"): UsoNavegador => ({ agenteId, pessoaId, tarefaId, host, daPessoa: host.startsWith("mac:") });
@@ -38,5 +38,11 @@ describe("quotas do navegador", () => {
     for (const cota of ["pessoa", "tarefa", "host"] as const) {
       expect(respostaNaFila(cota)).toMatchObject({ estado: "na_fila", cota, instrucao: expect.stringContaining("Nada foi executado") });
     }
+  });
+
+  it("o aviso da pessoa diz o limite que encheu", () => {
+    expect(avisoDaFila("pessoa", limites)).toMatch(/2 navegadores abertos/u);
+    expect(avisoDaFila("host", limites)).toMatch(/4 navegadores do nod/u);
+    expect(avisoDaFila("tarefa", limites)).toMatch(/desta tarefa/u);
   });
 });

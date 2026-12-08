@@ -36,7 +36,7 @@ import { turnoPermitido } from "./computadores.ts";
 import { retomarAposDevolverNavegador } from "../../use-cases/retomar-apos-devolver.ts";
 import { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 import { BrowserSession } from "../navegador/browser-session.ts";
-import { cotaNavegadorExcedida, respostaNaFila, type CotaNavegadorExcedida, type UsoNavegador } from "../../domain/navegador-quotas.ts";
+import { avisoDaFila, cotaNavegadorExcedida, respostaNaFila, type CotaNavegadorExcedida, type UsoNavegador } from "../../domain/navegador-quotas.ts";
 export { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 
 /**
@@ -756,7 +756,13 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (cede) await pausar(cede);
       excedida = cotaNavegadorExcedida(usos(), candidato, { porPessoa: maxPorPessoa, porTarefa: maxPorTarefa, porHost: max });
     }
-    if (excedida) { log("info", "navegador_na_fila", { agente_id: est.vista.agenteId, cota: excedida }); return excedida; }
+    if (excedida) {
+      log("info", "navegador_na_fila", { agente_id: est.vista.agenteId, cota: excedida });
+      // A pessoa vê no painel por que este navegador não abriu (a fila não é erro nem silêncio).
+      mudar(est, { aviso: { tipo: "fila", texto: avisoDaFila(excedida, { porPessoa: maxPorPessoa, porTarefa: maxPorTarefa, porHost: max }), acao: null, em: agora() } });
+      return excedida;
+    }
+    if (est.vista.aviso?.tipo === "fila") mudar(est, { aviso: null });
     est.quota.tarefaId = tarefaId;
     if (est.vivo) return null;
     est.vivo = true;

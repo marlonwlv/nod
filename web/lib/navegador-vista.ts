@@ -302,6 +302,7 @@ const TITULO_DO_AVISO: Readonly<Record<AvisoNavegador["tipo"], string>> = {
   permissao: "Pedido do navegador",
   precisa_de_voce: "Precisa de você",
   janela_nova: "Janela nova",
+  fila: "Na fila",
 };
 
 /**
