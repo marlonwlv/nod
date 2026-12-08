@@ -1,5 +1,5 @@
 import type { EntradaNavegador, OperacaoNavegador, RespostaNavegador, VistaNavegador } from "../../src/contracts/navegador-do-bot.ts";
-import type { EntradaNavegadorNoQuadro, MensagemVivoNavegador, QuadroVisto } from "../../src/contracts/navegador-stream.ts";
+import type { ControleStreamNavegador, EntradaNavegadorNoQuadro, MensagemVivoNavegador, QuadroVisto } from "../../src/contracts/navegador-stream.ts";
 import { lerQuadroBinario } from "../lib/navegador-stream.ts";
 import type { Api } from "../lib/api.ts";
 import { movimentoReduzido } from "../lib/movimento.ts";
@@ -445,7 +445,8 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
       if (minha !== geracao) return;
       tentativas = 0;
       tamanhoMandado = "";
-      try { s.send(JSON.stringify({ t: "resume", v: 1, streamId, seq: streamSeq })); } catch { /* a reconexão cuida */ }
+      // XUM-63: `entradaComQuadro` = o clique, a rolagem e a tecla desta web levam o quadro exibido (o servidor confere).
+      try { s.send(JSON.stringify({ t: "resume", v: 1, streamId, seq: streamSeq, entradaComQuadro: true } satisfies ControleStreamNavegador)); } catch { /* a reconexão cuida */ }
       mandarTamanho();
     };
     s.onmessage = (ev) => {

@@ -866,7 +866,7 @@ describe("XUM-62: a vista fala o stream binário v1 (resume, ACK, heartbeat, bac
     const s = sockets[0]!;
     expect((s as SocketFalso & { binaryType?: string }).binaryType).toBe("arraybuffer");
     s.onopen?.({});
-    expect(s.enviados[0]).toEqual({ t: "resume", v: 1, streamId: null, seq: 0 });
+    expect(s.enviados[0]).toEqual({ t: "resume", v: 1, streamId: null, seq: 0, entradaComQuadro: true });
     s.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
     chegaBinario(s, 1);
     expect(v.el.dataset.estado).toBe("ao_vivo");
@@ -905,7 +905,7 @@ describe("XUM-62: a vista fala o stream binário v1 (resume, ACK, heartbeat, bac
     sockets[0]!.onclose?.({ code: 1006 });
     vi.advanceTimersByTime(ESPERAS_DO_CANAL_MS[0]);
     sockets[1]!.onopen?.({});
-    expect(sockets[1]!.enviados[0]).toEqual({ t: "resume", v: 1, streamId: ID, seq: 4 });
+    expect(sockets[1]!.enviados[0]).toEqual({ t: "resume", v: 1, streamId: ID, seq: 4, entradaComQuadro: true });
     // Retomado: o quadro que ficou na tela continua e o próximo seq vale.
     sockets[1]!.chega({ t: "stream", v: 1, streamId: ID, seq: 4, resumed: true });
     chegaBinario(sockets[1]!, 5);
@@ -913,7 +913,7 @@ describe("XUM-62: a vista fala o stream binário v1 (resume, ACK, heartbeat, bac
     v.ligar(false);
     v.ligar(true);
     sockets[2]!.onopen?.({});
-    expect(sockets[2]!.enviados[0]).toEqual({ t: "resume", v: 1, streamId: ID, seq: 0 });
+    expect(sockets[2]!.enviados[0]).toEqual({ t: "resume", v: 1, streamId: ID, seq: 0, entradaComQuadro: true });
   });
 
   it("stream novo (não retomado): o seq zera e o quadro 1 do stream novo pinta", () => {
@@ -1042,6 +1042,12 @@ describe("XUM-63: a entrada leva o quadro que está na tela", () => {
     if (carregou) img(v).dispatchEvent(new Event("load"));
   };
   const entradas = () => sockets[0]!.enviados.filter((m) => (m as { t: string }).t === "mouse" || (m as { t: string }).t === "tecla") as Record<string, unknown>[];
+
+  it("o `resume` avisa que a entrada leva o quadro (só assim o servidor confere; a web do XUM-62 não manda quadro)", () => {
+    montar();
+    sockets[0]!.onopen?.({});
+    expect(sockets[0]!.enviados[0]).toMatchObject({ t: "resume", v: 1, entradaComQuadro: true });
+  });
 
   it("o clique, a rolagem e a tecla levam o quadro exibido; o que chegou e ainda carrega não conta", () => {
     const v = montar();

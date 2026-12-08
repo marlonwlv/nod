@@ -49,8 +49,12 @@ export type MensagemVivoNavegador =
   /** XUM-63: a entrada foi feita numa tela que já mudou e não foi ao site; o quadro mais novo vem em seguida. */
   | { t: "entrada_recusada"; v: 1; motivo: MotivoEntradaRecusada };
 
-/** Controle do protocolo v1, web → servidor. ACK também prova vida; `resume` pede só o quadro mais novo que falta. */
+/**
+ * Controle do protocolo v1, web → servidor. ACK também prova vida; `resume` pede só o quadro mais novo que falta.
+ * XUM-63: `entradaComQuadro` diz que a entrada desta web leva o `quadro`; só então o servidor confere (a web do XUM-62
+ * faz `resume` mas não manda quadro, e teria toda entrada recusada).
+ */
 export type ControleStreamNavegador =
-  | { t: "resume"; v: 1; streamId: string | null; seq: number }
+  | { t: "resume"; v: 1; streamId: string | null; seq: number; entradaComQuadro?: true }
   | { t: "ack"; v: 1; streamId: string; seq: number }
   | { t: "heartbeat"; v: 1; em: number };

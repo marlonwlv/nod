@@ -425,9 +425,11 @@ até 20% a menos ao acaso para as abas que caíram juntas não voltarem no mesmo
 
 ### Emenda de 2026-12-08 — a entrada vale para o quadro que a pessoa viu (XUM-63)
 
-No v1, o clique, a rolagem e a tecla da pessoa levam `quadro: {streamId, seq}`, o do `<img>` que já carregou (o que
-chegou e ainda decodifica não conta: até carregar, quem clica clicou no anterior). O servidor lembra os últimos 64
-quadros (seq, chave da vista de quando chegou, hora) e, na vez da entrada na fila (não só ao chegar), confere em
+No v1, a web abre com `{t:"resume",…,entradaComQuadro:true}` e o clique, a rolagem e a tecla da pessoa levam
+`quadro: {streamId, seq}`, o do `<img>` que já carregou (o que chegou e ainda decodifica não conta: até carregar, quem
+clica clicou no anterior). O servidor lembra os últimos 64 quadros (seq, chave da vista de quando chegou, hora) e, na
+vez da entrada na fila (não só ao chegar) e de novo depois da gravação (o `antesDaEntrada`, que no Mac é uma ida ao
+app), logo antes de ir ao site, confere em
 `src/domain/navegador-quadro-visto.ts`: recusa sem quadro, de outro stream, com seq que nunca foi mandado a este
 espectador, de outra vista (lugar, Chrome ou aba ativa, a mesma chave do quadro guardado do XUM-62) ou substituído por
 um mais novo há mais de 1,5 s. A tolerância é para a página que mexe (cursor, vídeo, spinner), onde a tela está sempre
@@ -435,5 +437,6 @@ uma ida da rede atrás; o benchmark XUM-51 (T3) usa 2 s, aqui menos porque o qua
 aperto passou, mover com ele apertado e soltar tecla passam sempre (nada fica preso no site); o movimento numa tela
 velha cai calado. A recusa vira `{t:"entrada_recusada",v:1,motivo}` no máximo uma vez por segundo e a web mostra, perto
 do toque, "A tela mudou. Confira e tente de novo." (o leitor de tela ouve o mesmo). Quem não fez `resume` (a web velha)
-segue sem a conferência na transição; o servidor velho ignora o `quadro`. A URL não entra na chave: site que muda a
+e quem fez sem `entradaComQuadro` (a web do XUM-62, que não manda quadro e teria toda entrada recusada em silêncio)
+seguem sem a conferência na transição; o servidor velho ignora o `quadro` e o `entradaComQuadro`. A URL não entra na chave: site que muda a
 URL a cada tecla (filtro, busca) perderia letras, e a navegação já traz quadro novo, que a tolerância pega.

@@ -546,7 +546,7 @@ describe("XUM-15: o QR aparece direto (o print não espera o stream)", () => {
 
 /** XUM-62: a web v1 (binário + controle JSON). Não confirma sozinha: o teste decide quando manda o ACK. */
 type WebV1 = Web & { bin: QuadroBinarioNavegador[]; json: (m: object) => void };
-async function abrirWebV1(host: string, resume: { streamId: string | null; seq: number } = { streamId: null, seq: 0 }, escopo = ESCOPO): Promise<WebV1> {
+async function abrirWebV1(host: string, resume: { streamId: string | null; seq: number; entradaComQuadro?: true } = { streamId: null, seq: 0 }, escopo = ESCOPO): Promise<WebV1> {
   const ws = new WebSocket(`ws://${host}/api/t/${escopo.tenantId}/agentes/${BOT}/navegador/vivo`, { headers: { origin: `http://${host}`, "x-escopo": JSON.stringify(escopo) } });
   const msgs: Record<string, unknown>[] = [];
   const bin: QuadroBinarioNavegador[] = [];
@@ -909,11 +909,14 @@ describe("XUM-63: entrada vinculada ao quadro exibido", () => {
   const clique = (quadro: unknown, evento = "mousePressed") => ({ t: "mouse", evento, x: 10, y: 20, botao: "left", cliques: 1, quadro });
   const mouses = (ab: { recebidas: Record<string, unknown>[] }) => ab.recebidas.filter((m) => m.type === "input_mouse");
 
+  /** A web do XUM-63: o `resume` diz que a entrada leva o quadro (a do XUM-62 não diz e não manda). */
+  const RESUME_COM_QUADRO = { streamId: null, seq: 0, entradaComQuadro: true } as const;
+
   async function preparar() {
     let t = 1_000_000;
     const m = await montar({ agora: () => t });
     m.mudar({ controle: "pessoa", abas: [ABA_A] });
-    const web = await abrirWebV1(m.host);
+    const web = await abrirWebV1(m.host, RESUME_COM_QUADRO);
     await ate(() => m.ab.abertas() === 1 && controle(web, "stream").length === 1);
     const streamId = controle(web, "stream")[0]!.streamId as string;
     const passar = (ms: number) => { t += ms; };
@@ -993,12 +996,14 @@ describe("XUM-63: entrada vinculada ao quadro exibido", () => {
     const segura = new Promise<void>((r) => { soltar = r; });
     const m = await montar({ antesDaEntrada: (e) => (e.t === "mouse" ? segura : Promise.resolve()) });
     m.mudar({ controle: "pessoa", abas: [ABA_A] });
-    const web = await abrirWebV1(m.host);
+    const web = await abrirWebV1(m.host, RESUME_COM_QUADRO);
     await ate(() => m.ab.abertas() === 1 && controle(web, "stream").length === 1);
     const streamId = controle(web, "stream")[0]!.streamId as string;
     m.ab.mandar(frame(1));
     await ate(() => web.bin.length === 1);
-    // O clique passa na conferência e fica preso na gravação; a tecla atrás dele espera na fila e a aba muda nesse meio.
+    // O clique passa na conferência e fica preso na gravação (no Mac, o `descreverElemento` é uma ida à fila do app); a
+    // tecla atrás dele espera na fila e a aba muda nesse meio. Revisão: nem o clique vai (conferido de novo depois da
+    // gravação, já na hora de ir ao site), nem a tecla.
     web.json(clique({ streamId, seq: 1 }));
     await ate(() => m.antes.length === 1);
     web.json({ t: "tecla", evento: "char", texto: "a", quadro: { streamId, seq: 1 } });
@@ -1007,8 +1012,23 @@ describe("XUM-63: entrada vinculada ao quadro exibido", () => {
     soltar();
     await ate(() => controle(web, "entrada_recusada").length === 1);
     expect(controle(web, "entrada_recusada")[0]).toMatchObject({ motivo: "outra_tela" });
-    expect(mouses(m.ab)).toHaveLength(1);
+    // O aperto não foi: o soltar dele na tela velha cai calado (nada de soltar sem aperto no site).
+    web.json(clique({ streamId, seq: 1 }, "mouseReleased"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mouses(m.ab)).toHaveLength(0);
     expect(m.ab.relay).toHaveLength(0);
+    web.ws.close();
+  });
+
+  it("a web do XUM-62 (resume sem `entradaComQuadro`, entrada sem quadro) segue sem a conferência: o clique vai", async () => {
+    const { ab, host, mudar } = await montar();
+    mudar({ controle: "pessoa", abas: [ABA_A] });
+    const web = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    web.json({ t: "mouse", evento: "mousePressed", x: 1, y: 1, botao: "left", cliques: 1 });
+    web.json({ t: "tecla", evento: "char", texto: "a" });
+    await ate(() => mouses(ab).length === 1 && ab.relay.length === 1);
+    expect(controle(web, "entrada_recusada")).toHaveLength(0);
     web.ws.close();
   });
 
