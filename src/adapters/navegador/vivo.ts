@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
 import WebSocket, { type RawData } from "ws";
-import { FECHAMENTOS_NAVEGADOR_VIVO, type EntradaNavegador, type MotivoFimNavegador, type QuadroAoVivoNavegador, type VistaNavegador } from "../../contracts/navegador-do-bot.ts";
+import { FECHAMENTOS_NAVEGADOR_VIVO, type EntradaNavegador, type MotivoFimNavegador, type VistaNavegador } from "../../contracts/navegador-do-bot.ts";
+import type { ControleStreamNavegador, MensagemVivoNavegador } from "../../contracts/navegador-stream.ts";
+import { serializarQuadroBinario } from "./quadro-binario.ts";
 import { comandosDaEntrada, lerEntradaNavegador } from "../../domain/navegador-entrada.ts";
 import { temChromeVivo } from "../../domain/navegador-vista.ts";
 import { log } from "../../obs/log.ts";
@@ -30,6 +33,7 @@ export { lerAbasDoStream, lerQuadroDoStream, relayPadrao, type StreamDoNavegador
 /** O lado da web: JSON por WebSocket (o `canalDeSocket` da voz serve). */
 export type CanalVivoNavegador = {
   enviarJson(msg: object): void;
+  enviarBinario?(dados: Uint8Array): void;
   fechar(codigo: number, motivo?: string): void;
   aoMensagem(fn: (m: { texto: string } | { binario: Uint8Array }) => void): void;
   aoFechar(fn: (codigo: number) => void): void;
@@ -65,6 +69,9 @@ export type OpcoesVivoNavegador = {
   /** Testes: encurtam o intervalo entre quadros e a espera para reabrir o stream. */
   intervaloQuadroMs?: number;
   reabrirMs?: number;
+  /** Testes: encurtam o heartbeat do protocolo v1 e o prazo sem sinal de vida. */
+  heartbeatMs?: number;
+  prazoHeartbeatMs?: number;
 };
 
 /**
@@ -82,11 +89,19 @@ export const POR_BOT = 2;
 export const ADIANTADO_MS = 20_000;
 /** definido em 2026-11-20: o socket da web com mais que isto na fila não recebe o próximo quadro (pula; vem o mais novo). */
 export const FILA_MAX_BYTES = 1024 * 1024;
+/** definido em 2026-12-08 (XUM-62): o servidor manda heartbeat ao espectador v1 a cada 10 s; a web devolve o mesmo `em`. */
+export const HEARTBEAT_STREAM_MS = 10_000;
+/** definido em 2026-12-08 (XUM-62): 25 s sem ACK, heartbeat nem resume (dois heartbeats e meio) e o canal fecha (1011). */
+export const PRAZO_HEARTBEAT_STREAM_MS = 25_000;
+/** definido em 2026-12-08 (XUM-62): o id e o seq do stream ficam 60 s depois do último espectador, para o `resume`. */
+export const RETER_STREAM_MS = 60_000;
 /** definido em 2026-11-20: a vista de resposta a uma entrada recusada sai no máximo uma vez por segundo por espectador. */
 const RECUSA_A_CADA_MS = 1_000;
 /** definido em 2026-11-20: entradas na fila de um espectador; passando disto, o movimento do mouse cai. */
 const FILA_ENTRADAS_MAX = 64;
-type Espectador = { canal: CanalVivoNavegador; ultimoQuadroEm: number; ultimaRecusaEm: number; fila: Promise<void>; naFila: number; aberto: boolean };
+type Espectador = { canal: CanalVivoNavegador; ultimoQuadroEm: number; ultimaRecusaEm: number; fila: Promise<void>; naFila: number; aberto: boolean; v1: boolean; ackSeq: number; enviadoSeq: number; vistoEm: number; heartbeat: ReturnType<typeof setInterval> | null; adiado: ReturnType<typeof setTimeout> | null };
+/** O quadro guardado leva a chave da vista de quando chegou (lugar, Chrome ligado, aba ativa): só sai enquanto ela vale. */
+type EstadoStream = { streamId: string; seq: number; ultimo: { jpeg: string; w: number; h: number; chave: string } | null; expira: ReturnType<typeof setTimeout> | null };
 type Bot = {
   escopo: Escopo;
   agenteId: string;
@@ -96,7 +111,7 @@ type Bot = {
   lugarDaFonte: string;
   conectando: boolean;
   reabrir: ReturnType<typeof setTimeout> | null;
-  seq: number;
+  stream: EstadoStream;
   /** A última vista tinha segredo na página (os quadros de então foram descartados). */
   segredo: boolean;
   /** XUM-15: um print da aba de agora está a caminho; outro pedido nesse meio só refaz se este for descartado. */
@@ -105,6 +120,9 @@ type Bot = {
   /** XUM-15: a aba cujo print já chegou à web depois do último renovar (a fonte que abre depois não tira outro). */
   printDaAba: string | null;
 };
+
+/** NOD-507 (XUM-62): a mesma chave da imagem da web (`chaveDaImagem`): mudou, o quadro guardado não é mais desta tela. */
+const chaveDaVista = (v: VistaNavegador): string => `${JSON.stringify(v.lugar)}|${temChromeVivo(v.estado)}|${v.abas.find((a) => a.ativa)?.id ?? ""}`;
 
 const inteiro = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
 
@@ -128,19 +146,28 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
   const conectar = o.conectar ?? conectarPadrao;
   const relay = o.relay ?? relayPadrao;
   const intervalo = o.intervaloQuadroMs ?? INTERVALO_QUADRO_MS;
+  const heartbeatMs = o.heartbeatMs ?? HEARTBEAT_STREAM_MS;
+  const prazoHeartbeat = o.prazoHeartbeatMs ?? PRAZO_HEARTBEAT_STREAM_MS;
   const bots = new Map<string, Bot>();
+  const streams = new Map<string, EstadoStream>();
   /** XUM-15: o print tirado antes do pedido (junto com a troca de aba no Mac), à espera do `renovar` ou de quem chega. */
   const adiantados = new Map<string, { promessa: Promise<{ q: { jpeg: string; w: number; h: number }; aba: string } | null>; em: number }>();
   const chave = (escopo: Escopo, agenteId: string) => `${escopo.tenantId}:${escopo.pessoaId}:${agenteId}`;
 
-  const enviar = (e: Espectador, msg: QuadroAoVivoNavegador) => { if (e.aberto) e.canal.enviarJson(msg); };
+  const enviar = (e: Espectador, msg: MensagemVivoNavegador) => { if (e.aberto) e.canal.enviarJson(msg); };
   const abaAtiva = (bot: Bot): string => o.portao.vistaDe(bot.escopo, bot.agenteId).abas.find((a) => a.ativa)?.id ?? "";
 
   function encerrar(e: Espectador, codigo: number, motivo: MotivoFimNavegador): void {
     if (!e.aberto) return;
     enviar(e, { t: "fim", motivo });
     e.aberto = false;
+    pararTimers(e);
     e.canal.fechar(codigo, motivo);
+  }
+
+  function pararTimers(e: Espectador): void {
+    if (e.heartbeat) { clearInterval(e.heartbeat); e.heartbeat = null; }
+    if (e.adiado) { clearTimeout(e.adiado); e.adiado = null; }
   }
 
   function fecharStream(bot: Bot): void {
@@ -152,10 +179,18 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
 
   function sair(bot: Bot, e: Espectador): void {
     e.aberto = false;
+    pararTimers(e);
+    if (!bot.espectadores.includes(e)) return;
     bot.espectadores = bot.espectadores.filter((x) => x !== e);
     if (bot.espectadores.length) return;
     fecharStream(bot);
-    bots.delete(chave(bot.escopo, bot.agenteId));
+    const k = chave(bot.escopo, bot.agenteId);
+    bots.delete(k);
+    // Fica só o id e o seq (para o `resume`): o quadro guardado pode ser de outra aba quando alguém voltar (NOD-507).
+    bot.stream.ultimo = null;
+    if (bot.stream.expira) clearTimeout(bot.stream.expira);
+    bot.stream.expira = setTimeout(() => { if (!bots.has(k) && streams.get(k) === bot.stream) streams.delete(k); }, RETER_STREAM_MS);
+    bot.stream.expira.unref?.();
   }
 
   function agendarReabrir(bot: Bot): void {
@@ -164,15 +199,41 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     bot.reabrir.unref?.();
   }
 
+  function entregarMaisNovo(bot: Bot, e: Espectador): void {
+    const q = bot.stream.ultimo;
+    if (!q || !e.aberto || e.enviadoSeq >= bot.stream.seq) return;
+    // NOD-507: o guardado sai depois (ACK, heartbeat, resume, adiado); a aba, o lugar ou o Chrome mudaram, ou veio um
+    // segredo, e ele não é mais desta tela (a web já soltou o quadro e pintaria este como o da aba de agora).
+    const vista = o.portao.vistaDe(bot.escopo, bot.agenteId);
+    if (vista.segredoNaPagina || chaveDaVista(vista) !== q.chave) { bot.stream.ultimo = null; return; }
+    if (e.v1 && e.enviadoSeq > e.ackSeq) return;
+    // v1: o teto de taxa e a fila cheia adiam o mais novo (latest-frame-wins), não o perdem numa página que parou.
+    const falta = e.v1 ? intervalo - (agora() - e.ultimoQuadroEm) : 0;
+    const cheio = e.canal.pendente() > FILA_MAX_BYTES;
+    if (falta > 0 || cheio) { if (e.v1) adiar(bot, e, cheio ? Math.max(falta, INTERVALO_QUADRO_MS) : falta); return; }
+    e.ultimoQuadroEm = agora();
+    e.enviadoSeq = bot.stream.seq;
+    if (e.v1 && e.canal.enviarBinario) {
+      const bytes = serializarQuadroBinario({ streamId: bot.stream.streamId, seq: bot.stream.seq, w: q.w, h: q.h, jpeg: new Uint8Array(Buffer.from(q.jpeg, "base64")) });
+      if (bytes) e.canal.enviarBinario(bytes);
+    } else enviar(e, { t: "quadro", seq: bot.stream.seq, jpeg: q.jpeg, w: q.w, h: q.h });
+  }
+
+  function adiar(bot: Bot, e: Espectador, ms: number): void {
+    if (e.adiado || !e.aberto) return;
+    e.adiado = setTimeout(() => { e.adiado = null; entregarMaisNovo(bot, e); }, ms);
+    e.adiado.unref?.();
+  }
+
   function quadro(bot: Bot, q: { jpeg: string; w: number; h: number }): void {
     const vista = o.portao.vistaDe(bot.escopo, bot.agenteId);
     if (vista.segredoNaPagina) return;
-    bot.seq++;
+    bot.stream.seq = bot.stream.seq >= 0xffff_ffff ? 1 : bot.stream.seq + 1;
+    bot.stream.ultimo = { jpeg: q.jpeg, w: q.w, h: q.h, chave: chaveDaVista(vista) };
     const t = agora();
     for (const e of bot.espectadores) {
-      if (t - e.ultimoQuadroEm < intervalo || e.canal.pendente() > FILA_MAX_BYTES) continue;
-      e.ultimoQuadroEm = t;
-      enviar(e, { t: "quadro", seq: bot.seq, jpeg: q.jpeg, w: q.w, h: q.h });
+      if (!e.v1 && (t - e.ultimoQuadroEm < intervalo || e.canal.pendente() > FILA_MAX_BYTES)) continue;
+      entregarMaisNovo(bot, e);
     }
   }
 
@@ -247,11 +308,11 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     bot.printDeNovo = false;
     let entregue = false;
     try {
-      const seq = bot.seq;
+      const seq = bot.stream.seq;
       const aba = abaAtiva(bot);
       const q = await printAdiantado(bot, aba) ?? await o.portao.quadroAgora(bot.escopo, bot.agenteId).catch(() => null);
       if (!q || q.jpeg.length > QUADRO_MAX || abaAtiva(bot) !== aba) return;
-      if (bot.seq !== seq) { entregue = true; return; }
+      if (bot.stream.seq !== seq) { entregue = true; return; }
       if (!bot.espectadores.length || bots.get(chave(bot.escopo, bot.agenteId)) !== bot) return;
       quadro(bot, q);
       bot.printDaAba = aba;
@@ -277,6 +338,40 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
 
   /** Uma entrada da pessoa: conferida, só com ela no controle, na ordem em que chegou. */
   function entrada(bot: Bot, e: Espectador, texto: string): void {
+    const controle = lerJson(texto) as Partial<ControleStreamNavegador> | null;
+    if (controle?.v === 1 && controle.t === "heartbeat" && typeof controle.em === "number") {
+      // Só prova vida: quem puxa o ritmo é o servidor. Devolver aqui fazia ida e volta sem fim com a web, que responde a
+      // todo heartbeat (prova real no app: 147 em 20 s).
+      e.vistoEm = agora();
+      return;
+    }
+    if (controle?.v === 1 && controle.t === "ack" && controle.streamId === bot.stream.streamId && inteiro(controle.seq, 0, bot.stream.seq)) {
+      e.vistoEm = agora();
+      e.ackSeq = Math.max(e.ackSeq, controle.seq);
+      entregarMaisNovo(bot, e);
+      return;
+    }
+    if (controle?.v === 1 && controle.t === "resume" && inteiro(controle.seq, 0, 0xffff_ffff) && (controle.streamId === null || typeof controle.streamId === "string")) {
+      if (!e.canal.enviarBinario) return;
+      e.v1 = true;
+      e.vistoEm = agora();
+      const retomou = controle.streamId === bot.stream.streamId && controle.seq <= bot.stream.seq;
+      e.ackSeq = retomou ? controle.seq : 0;
+      e.enviadoSeq = retomou ? controle.seq : 0;
+      enviar(e, { t: "stream", v: 1, streamId: bot.stream.streamId, seq: bot.stream.seq, resumed: retomou });
+      if (!e.heartbeat) {
+        e.heartbeat = setInterval(() => {
+          if (!e.aberto) return;
+          if (agora() - e.vistoEm > prazoHeartbeat) { sair(bot, e); e.canal.fechar(1011, "heartbeat"); return; }
+          // Vivo, mas sem ACK do último quadro há um ciclo inteiro: não trava a vista, manda o mais novo assim mesmo.
+          if (e.enviadoSeq > e.ackSeq && agora() - e.ultimoQuadroEm >= heartbeatMs) { e.ackSeq = e.enviadoSeq; entregarMaisNovo(bot, e); }
+          enviar(e, { t: "heartbeat", v: 1, em: agora() });
+        }, heartbeatMs);
+        e.heartbeat.unref?.();
+      }
+      entregarMaisNovo(bot, e);
+      return;
+    }
     const vista = o.portao.vistaDe(bot.escopo, bot.agenteId);
     const ent = lerEntradaNavegador(lerJson(texto), vista.viewport);
     if (!ent) return;
@@ -310,7 +405,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
   return {
     /** A dona abriu o canal (o upgrade já conferiu cookie, tenant e Origin): confere o bot, manda a vista e liga o stream. */
     web(escopo: Escopo, agenteId: string, canal: CanalVivoNavegador): void {
-      const e: Espectador = { canal, ultimoQuadroEm: 0, ultimaRecusaEm: 0, fila: Promise.resolve(), naFila: 0, aberto: true };
+      const e: Espectador = { canal, ultimoQuadroEm: 0, ultimaRecusaEm: 0, fila: Promise.resolve(), naFila: 0, aberto: true, v1: false, ackSeq: 0, enviadoSeq: 0, vistoEm: agora(), heartbeat: null, adiado: null };
       const recebidas: string[] = [];
       let bot: Bot | null = null;
       canal.aoFechar(() => { if (bot) sair(bot, e); else e.aberto = false; });
@@ -322,7 +417,10 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       o.portao.conferirDona(escopo, agenteId).then(() => {
         if (!e.aberto) return;
         const k = chave(escopo, agenteId);
-        const b = bots.get(k) ?? { escopo, agenteId, espectadores: [], fonte: null, lugarDaFonte: "", conectando: false, reabrir: null, seq: 0, segredo: o.portao.vistaDe(escopo, agenteId).segredoNaPagina, printando: false, printDeNovo: false, printDaAba: null };
+        let estado = streams.get(k);
+        if (!estado) { estado = { streamId: randomUUID(), seq: 0, ultimo: null, expira: null }; streams.set(k, estado); }
+        if (estado.expira) { clearTimeout(estado.expira); estado.expira = null; }
+        const b = bots.get(k) ?? { escopo, agenteId, espectadores: [], fonte: null, lugarDaFonte: "", conectando: false, reabrir: null, stream: estado, segredo: o.portao.vistaDe(escopo, agenteId).segredoNaPagina, printando: false, printDeNovo: false, printDaAba: null };
         bots.set(k, b);
         bot = b;
         for (const velho of b.espectadores.slice(0, Math.max(0, b.espectadores.length - POR_BOT + 1))) {
@@ -348,6 +446,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       // Saindo do segredo, o stream abre de novo: o agent-browser manda o quadro da página atual ao conectar.
       const saiuDoSegredo = bot.segredo && !vista.segredoNaPagina;
       bot.segredo = vista.segredoNaPagina;
+      if (vista.segredoNaPagina) bot.stream.ultimo = null;
       if (bot.fonte && (saiuDoSegredo || bot.lugarDaFonte !== JSON.stringify(vista.lugar))) fecharStream(bot);
       if (temChromeVivo(vista.estado)) void garantirStream(bot);
       else fecharStream(bot);
@@ -361,6 +460,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       const bot = bots.get(chave(escopo, agenteId));
       if (!bot?.espectadores.length) return;
       bot.printDaAba = null;
+      bot.stream.ultimo = null;
       // XUM-15: no Mac, o print vai à fila antes do `assistir` novo: a imagem chega numa ida ao app, não depois de o
       // WebSocket da máquina abrir (que era quando o print saía). No nod o stream local manda o quadro ao conectar.
       if (o.portao.vistaDe(escopo, agenteId).lugar.tipo !== "nod") void quadroDoPrint(bot);
@@ -386,6 +486,8 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
         bot.espectadores = [];
       }
       bots.clear();
+      for (const s of streams.values()) if (s.expira) clearTimeout(s.expira);
+      streams.clear();
       adiantados.clear();
     },
     /** Só testes. */
