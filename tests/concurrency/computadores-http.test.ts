@@ -117,6 +117,15 @@ describeIntegracao("computadores: autorização e controle pelo servidor complet
     const itens:ItemAprovacao[]=await srv.app.dentro(srv.pessoa,x=>x.repos.itensAprovacao.listar(d!.id));expect(itens).toHaveLength(0);
     const tela=await (await humano({tipo:"observar"})).json() as ResultadoComputador;expect(tela.tela!.quadro).toBe(quadro);
   });
+  // Regression: QA-360 — motivo só com espaços virava o cartão "concluir este passo:    ." sem dizer o passo
+  it("pedir_ajuda com motivo só de espaços é negado sem cartão nem mudar o controle; o motivo útil chega aparado",async()=>{
+    await configurar("iniciar");await configurar("devolver");await emitirPlano();
+    for(const motivo of ["   ","\n\t "])expect(await chamar("computador_pedir_ajuda",{motivo})).toMatchObject({ok:false,negacao:expect.anything()});
+    expect((await consultar()).computador).toMatchObject({controle:"bot",ajuda:null,ajudaDecisaoId:null});
+    expect(await chamar("computador_pedir_ajuda",{motivo:"  Entrar no portal  "})).toMatchObject({ok:true});
+    expect((await consultar()).computador).toMatchObject({controle:"aguardando_pessoa",ajuda:"Entrar no portal"});
+    await configurar("assumir");await configurar("devolver");
+  });
   it("texto passa pelo catálogo, aprovação e revisão antes de alterar arquivos reais",async()=>{
     await configurar("supervisionado");
     const antes=efeitos.length;

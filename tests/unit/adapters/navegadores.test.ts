@@ -1452,6 +1452,18 @@ describe("CAPTCHA na página (prova real de 2026-11-20: o modelo pediu no chat, 
     expect(n.vista(MARLON, A)).toMatchObject({ controle: "pessoa", pedido: { tipo: "ajuda", motivo: "resolver o CAPTCHA" } });
   });
 
+  // Regression: QA-360 — motivo só com espaços passava pelo minLength e virava um cartão sem o passo
+  it("motivo ou site só com espaços são recusados sem entregar o navegador; o motivo útil chega aparado", async () => {
+    const n = criar();
+    for (const [nome, args] of [["navegador_pedir_ajuda", { motivo: "   " }], ["navegador_entrar", { site: "exemplo.com", motivo: " \n " }], ["navegador_entrar", { site: "  ", motivo: "entrar" }], ["navegador_usar", { ferramenta: "navegador_pedir_ajuda", argumentos: { motivo: "\t" } }]] as const) {
+      expect(await n.chamar(MARLON, plano(A), nome, args)).toMatchObject({ ok: false, negacao: expect.anything() });
+    }
+    expect(pedidosAPessoa).toEqual([]);
+    expect(n.vista(MARLON, A)?.controle ?? "bot").toBe("bot");
+    await n.chamar(MARLON, plano(A), "navegador_pedir_ajuda", { motivo: "  resolver o CAPTCHA  " });
+    expect(n.vista(MARLON, A)).toMatchObject({ controle: "pessoa", pedido: { tipo: "ajuda", motivo: "resolver o CAPTCHA" } });
+  });
+
   it("a mensagem nova que dispensa o pedido (ADR-191) devolve o navegador à Ada e tira o 'precisa de você' (cenários 22/11, ponto 02)", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A), "navegador_pedir_ajuda", { motivo: "resolver o CAPTCHA" });

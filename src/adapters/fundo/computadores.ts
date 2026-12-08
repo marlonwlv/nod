@@ -277,6 +277,8 @@ async function respostaDaPessoaAAjuda(d: Deps, c: Vaga, plano: { turnoId: string
 }
 
 /** NOD-96 PR 4: as operações do portão sobre a vaga, uma implementação por modelo (docker por bot; tela no da pessoa). */
+/** QA-360: texto que só tem espaços (o minLength do esquema não pega). */
+const semTexto = (v: unknown) => typeof v !== "string" || v.trim() === "";
 type Lugar = {
   obter(d: Deps, agenteId: string): Promise<Vaga>;
   /** Relê a vaga com a linha travada (a tela; o computador por bot). */
@@ -1106,6 +1108,8 @@ export function criarComputadores(o: Opcoes) {
         if (!await turnoPermitido(d, plano.turnoId, plano.agenteId)) return negar("parada_ativa");
         const schema = FERRAMENTAS_COMPUTADOR[nome as keyof typeof FERRAMENTAS_COMPUTADOR];
         if (!schema || errosDoSchema(schema, argumentos).length) return negar("args_invalidos");
+        // QA-360: motivo só com espaços passava pelo minLength e virava o cartão "concluir este passo:    ." sem o passo.
+        if (nome === "computador_pedir_ajuda" && semTexto((argumentos as Record<string, unknown>).motivo)) return negar("args_invalidos");
         let c = await obter(d, plano.agenteId);
         if (!c.habilitado) return negar("capacidade_desligada");
         // definido em 2026-09-24 (emenda da ADR-037): fora do ar, a ferramenta responde na hora — sem
@@ -1151,7 +1155,7 @@ export function criarComputadores(o: Opcoes) {
         esperando.delete(plano.turnoId);
         if (nome === "computador_pedir_ajuda") {
           livre(c, d.agora());
-          const motivo = String(args.motivo).slice(0, 1000);
+          const motivo = String(args.motivo).trim().slice(0, 1000);
           const ajuda = await pedirAjudaDoComputador(d, { turnoId: plano.turnoId, agenteId: plano.agenteId, conversaId: plano.conversaId, tipo: "pergunta", texto: textoPedidoDeTela(motivo) });
           await lugar.configurar(d, c, { controle: "aguardando_pessoa", ajuda: motivo, ajudaDecisaoId: ajuda.data.decisao_id });
           if (ajuda.events?.length) await d.repos.events.gravarComOutbox(ajuda.events);

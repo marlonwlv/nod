@@ -299,6 +299,8 @@ function campoDoLogin(el: ElementoNaPagina | null): "usuario" | "senha" | null {
   if (el.tipo === "password" || /^(current-password|new-password)/.test(el.autocomplete ?? "")) return "senha";
   return campoEhSecreto({ papel: el.papel, nome: el.rotulo || el.nome, tipo: el.tipo, autocomplete: el.autocomplete }) ? null : "usuario";
 }
+/** QA-360: texto que só tem espaços (o minLength do esquema não pega). */
+const semTexto = (v: unknown) => typeof v !== "string" || v.trim() === "";
 const obj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /** definido em 2026-11-20 (D2 C, D8): o anel aparece no alvo 300 ms antes do clique. */
@@ -1757,6 +1759,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           if (!ehDoCatalogo(alvo) || errosDoSchema(FERRAMENTAS_NAVEGADOR[alvo], argsDaFerramenta).length) return negar("args_invalidos");
           ferramenta = alvo;
         }
+        // QA-360: motivo (e site) só com espaços passavam pelo minLength e viravam um cartão que não diz o passo.
+        if ((ferramenta === "navegador_pedir_ajuda" || ferramenta === "navegador_entrar") && semTexto(argsDaFerramenta.motivo)) return negar("args_invalidos");
+        if (ferramenta === "navegador_entrar" && semTexto(argsDaFerramenta.site)) return negar("args_invalidos");
         // Os passos levam nomes de botão e de página tirados do site: voltam não confiáveis, como a leitura (ADR-026).
         if (ferramenta === "navegador_tarefa_ensinada") return { ok: true, conteudo: JSON.stringify(tarefasParaOBot(await d.repos.navegadorTarefas.doAgente(plano.agenteId), argsDaFerramenta.nome)), confianca: "nao_confiavel" };
         const est = estadoDe(escopo, plano.agenteId);
@@ -1795,12 +1800,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           return { ok: true, conteudo: JSON.stringify(AGUARDANDO_PESSOA), confianca: "confiavel" };
         }
         // L1: o cartão de login monta as opções fora da transação (o Mac pode levar uns segundos para listar o cofre).
-        if (ferramenta === "navegador_entrar") return { entrar: { est, site: String(args.site).slice(0, 300), motivo: String(args.motivo).slice(0, 300) } };
+        if (ferramenta === "navegador_entrar") return { entrar: { est, site: String(args.site).trim().slice(0, 300), motivo: String(args.motivo).trim().slice(0, 300) } };
         if (ferramenta === "navegador_pedir_ajuda") {
           // XUM-60: o tipo declarado decide o fluxo; `codigo: true` (o contrato antigo) vira dois_fatores.
           const declarado = (TIPOS_DESAFIO_NAVEGADOR as readonly unknown[]).includes(argsDaFerramenta.tipo) ? argsDaFerramenta.tipo as TipoDesafioNavegador : null;
           const tipo = declarado ?? (argsDaFerramenta.codigo === true ? "dois_fatores" : "outro");
-          return { ajuda: { est, motor, motivo: String(argsDaFerramenta.motivo).slice(0, 300), tipo } };
+          return { ajuda: { est, motor, motivo: String(argsDaFerramenta.motivo).trim().slice(0, 300), tipo } };
         }
         if (ferramenta === "navegador_combinar") return combinar(d, escopo, plano, est, argsDaFerramenta);
         const modo = modoNoTurno(agente?.modoAprovacao, plano.autoria) ?? "manual";
