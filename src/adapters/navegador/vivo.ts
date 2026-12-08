@@ -355,11 +355,11 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
    * tela velha). Soltar o que já foi apertado e arrastar com o botão apertado passam. Sem efeito: roda antes e depois da
    * gravação; quem lembra o aperto é `lembrarAperto`, quando a entrada vai mesmo ao site.
    */
-  function telaVelha(bot: Bot, e: Espectador, ent: EntradaNavegador, visto: QuadroVisto | null): MotivoTelaVelha | "calado" | null {
+  function telaVelha(bot: Bot, e: Espectador, ent: EntradaNavegador, visto: QuadroVisto | null, chegouEm: number): MotivoTelaVelha | "calado" | null {
     if (ent.t === "tecla" && ent.evento === "keyUp") return null;
     if (ent.t === "mouse" && ent.evento === "mouseReleased" && e.apertados.has(ent.botao ?? "left")) return null;
     if (ent.t === "mouse" && ent.evento === "mouseMoved" && e.apertados.size > 0) return null;
-    const motivo = conferirQuadroVisto({ visto, streamId: bot.stream.streamId, enviadoSeq: e.enviadoSeq, quadros: bot.stream.quadros, chaveAgora: chaveDaVista(o.portao.vistaDe(bot.escopo, bot.agenteId)), agora: agora() });
+    const motivo = conferirQuadroVisto({ visto, streamId: bot.stream.streamId, enviadoSeq: e.enviadoSeq, quadros: bot.stream.quadros, chaveAgora: chaveDaVista(o.portao.vistaDe(bot.escopo, bot.agenteId)), agora: agora(), chegouEm });
     if (!motivo) return null;
     return ent.t === "mouse" && (ent.evento === "mouseMoved" || ent.evento === "mouseReleased") ? "calado" : motivo;
   }
@@ -372,9 +372,9 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
   }
 
   /** XUM-63: a entrada caiu numa tela velha (e a web, se não for o movimento, é avisada)? */
-  function recusada(bot: Bot, e: Espectador, ent: EntradaNavegador, visto: QuadroVisto | null): boolean {
+  function recusada(bot: Bot, e: Espectador, ent: EntradaNavegador, visto: QuadroVisto | null, chegouEm: number): boolean {
     if (!e.confereQuadro) return false;
-    const velha = telaVelha(bot, e, ent, visto);
+    const velha = telaVelha(bot, e, ent, visto, chegouEm);
     if (velha && velha !== "calado") recusarTelaVelha(bot, e, velha);
     return velha !== null;
   }
@@ -439,14 +439,15 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     }
     if (e.naFila >= FILA_ENTRADAS_MAX && ent.t === "mouse" && ent.evento === "mouseMoved") return;
     e.naFila++;
+    const chegouEm = agora();
     e.fila = e.fila.then(async () => {
       try {
         if (o.portao.vistaDe(bot.escopo, bot.agenteId).controle !== "pessoa") return;
-        if (recusada(bot, e, ent, visto)) return;
+        if (recusada(bot, e, ent, visto, chegouEm)) return;
         await o.portao.antesDaEntrada(bot.escopo, bot.agenteId, ent).catch((erro: unknown) => log("aviso", "navegador_gravacao_falhou", { agente_id: bot.agenteId, erro: erro instanceof Error ? erro.name : "desconhecido" }));
         // Revisão (XUM-63): a gravação descreve o elemento antes (no Mac, uma ida à fila do app); a tela pode mudar nesse
         // meio, então confere de novo já na hora de ir ao site.
-        if (recusada(bot, e, ent, visto)) return;
+        if (recusada(bot, e, ent, visto, chegouEm)) return;
         lembrarAperto(e, ent);
         for (const c of comandosDaEntrada(ent)) {
           const f = bot.fonte;
