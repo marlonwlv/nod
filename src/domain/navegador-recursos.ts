@@ -100,12 +100,15 @@ export function seletorVale(s: SeletorArquivo | null, onde: { url: string; gerac
 }
 
 /**
- * A cabeça de um arquivo mostra uma chave privada (PEM, OpenSSH, PuTTY)? O upload recusa mesmo com nome inocente: o nome é
- * a primeira barreira (`credentials`, `id_*`), o conteúdo a segunda.
+ * O trecho mostra uma chave privada (PEM, OpenSSH, PGP, SSH2/RFC 4716, PuTTY)? O upload recusa mesmo com nome inocente: o
+ * nome é a primeira barreira (`credentials`, `id_*`), o conteúdo a segunda. Revisto em 2026-12-08 (QA-336): o motor confere
+ * o arquivo INTEIRO (o fullchain com a chave depois de 8 KB de certificados passava) e os formatos PGP e SSH2 entraram.
  */
 export function cabecaTemChavePrivada(cabeca: string): boolean {
-  return /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|PuTTY-User-Key-File-\d/.test(cabeca);
+  return /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|---- BEGIN SSH2 (?:ENCRYPTED )?PRIVATE KEY ----|PuTTY-User-Key-File-\d/.test(cabeca);
 }
+/** definido em 2026-12-08 (QA-336): o trecho do pedaço anterior que entra no seguinte (o maior marcador tem 41 bytes). */
+export const SOBRA_MARCADOR_CHAVE = 64;
 
 /**
  * XUM-58: o texto (o erro do agent-browser, que repete o caminho que recebeu) com cada raiz do host trocada pelo rótulo.

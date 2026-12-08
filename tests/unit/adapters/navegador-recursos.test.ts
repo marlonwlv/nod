@@ -225,6 +225,20 @@ describe("motor: upload por handle com staging privado", () => {
     expect(r.map((x) => x.nome)).toEqual(["f.txt", "f-2.txt"]);
   });
 
+  it.each([
+    ["fullchain com a chave depois de 9 KB de certificados", "-----BEGIN CERTIFICATE-----\n" + "A".repeat(9 * 1024) + "\n-----END CERTIFICATE-----\n-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----\n"],
+    ["chave PGP", "-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBF\n-----END PGP PRIVATE KEY BLOCK-----\n"],
+    ["chave SSH2 (RFC 4716)", "---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----\nP2/56w\n---- END SSH2 ENCRYPTED PRIVATE KEY ----\n"],
+    ["marcador partido na fronteira de 64 KiB", "x".repeat(65_536 - 20) + "-----BEGIN OPENSSH PRIVATE KEY-----\nb3Bl\n"],
+  ])("QA-336: recusa %s", async (_caso, conteudo) => {
+    const raizBots = join(dados, "bots");
+    await mkdir(join(raizBots, "Ada"), { recursive: true });
+    await writeFile(join(raizBots, "Ada", "bundle.pem.txt"), conteudo);
+    const m = motor(raizBots);
+    await expect(m.enviarArquivo({ agenteId: A, pastaDoBot: "Ada" }, "input", ["bundle.pem.txt"])).rejects.toMatchObject({ motivo: "recusado", detalhe: expect.stringMatching(/chave privada/) });
+    expect(comandos.some((c) => c[0] === "upload")).toBe(false);
+  });
+
   it("recusa chave privada pelo conteúdo, mesmo com nome inocente, e não deixa staging", async () => {
     const raizBots = join(dados, "bots");
     await mkdir(join(raizBots, "Ada"), { recursive: true });

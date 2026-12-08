@@ -12,7 +12,7 @@ import { relayPadrao } from "./stream-local.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
 import { buscarContido, criarContencaoRede, type ContencaoRede } from "./contencao-rede.ts";
 import { enderecoPermitido } from "./endereco.ts";
-import { cabecaTemChavePrivada, ehIdDeRecurso, trocarCaminhos, lerManifesto, mimeDoRecurso, podarRecursos, RECURSO_FATIA_BYTES, RECURSO_TTL_MS, recursoPeloNome, RECURSOS_POR_BOT as RECURSOS_MAX, recursoVale, STAGING_TTL_MS } from "../../domain/navegador-recursos.ts";
+import { cabecaTemChavePrivada, SOBRA_MARCADOR_CHAVE, ehIdDeRecurso, trocarCaminhos, lerManifesto, mimeDoRecurso, podarRecursos, RECURSO_FATIA_BYTES, RECURSO_TTL_MS, recursoPeloNome, RECURSOS_POR_BOT as RECURSOS_MAX, recursoVale, STAGING_TTL_MS } from "../../domain/navegador-recursos.ts";
 import { criarFilaPorAba } from "./fila-por-aba.ts";
 
 /**
@@ -1119,10 +1119,9 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
           const saida = await open(caminho, "wx", 0o600);
           try {
             for await (const pedaco of origem.fd.createReadStream({ autoClose: false, start: 0 }) as AsyncIterable<Buffer>) {
-              if (cabeca.length < 8192) {
-                cabeca += pedaco.subarray(0, 8192).toString("latin1");
-                if (cabecaTemChavePrivada(cabeca)) throw new FalhaNavegador("recusado", "o arquivo parece uma chave privada; o navegador do bot não envia credenciais");
-              }
+              // QA-336: o arquivo inteiro, com a sobra do pedaço anterior (o marcador partido entre dois pedaços também é visto).
+              cabeca = cabeca.slice(-SOBRA_MARCADOR_CHAVE) + pedaco.toString("latin1");
+              if (cabecaTemChavePrivada(cabeca)) throw new FalhaNavegador("recusado", "o arquivo parece uma chave privada; o navegador do bot não envia credenciais");
               hash.update(pedaco);
               bytes += pedaco.byteLength;
               if (bytes > origem.info.size) throw new FalhaNavegador("recusado", "o arquivo cresceu durante a cópia; tente de novo");
