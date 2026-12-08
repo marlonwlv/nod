@@ -3984,6 +3984,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       const CAMPO = { apelido: "apelido", como_conheceu: "comoConheceu", objetivo: "objetivo", tamanho_time: "tamanhoTime" } as const;
       return {
         async buscar() { return atual(); },
+        async buscarTravando() { return atual(); },
         definirEtapa: (etapa: Exclude<LinhaOnboarding["etapa"], "concluido" | null>) => mudar((l) => ({ ...l, etapa })),
         reiniciar: () => mudar((l) => ({ ...l, etapa: "ola", concluidoEm: null, botId: null, campos: { apelido: null, comoConheceu: null, objetivo: null, tamanhoTime: null } })),
         concluir: (em: number) => mudar((l) => ({ ...l, etapa: "concluido", concluidoEm: em })),

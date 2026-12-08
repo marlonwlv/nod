@@ -191,7 +191,8 @@ export type EntradaCriarBot = { nome: unknown; descricao: unknown; forma?: unkno
  * único que aceita o `para_bot`.
  */
 export const criarBotDoOnboarding: CasoDeUso<EntradaCriarBot, { bot: BotDoOnboarding; agente: Agente }> = async (deps, input) => {
-  const linha = await deps.repos.onboarding.buscar();
+  // QA-355: trava a linha do onboarding até o commit; o segundo pedido simultâneo lê o bot do primeiro e recusa.
+  const linha = await deps.repos.onboarding.buscarTravando();
   const jaTem = await botComConversa(deps, linha.botId);
   if (jaTem) throw new ErroDeDominio("estado_invalido", { cause: "o onboarding já criou o bot" });
   const nome = typeof input.nome === "string" ? input.nome.trim() : "";

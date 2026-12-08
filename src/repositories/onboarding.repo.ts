@@ -61,6 +61,12 @@ export function onboardingRepo(conn: Conn, escopo: Escopo) {
         select ${conn.unsafe(COLUNAS)} from preferencias where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId}`;
       return paraOnboarding(l);
     },
+    /**
+     * A mesma leitura, travando a linha até o fim da transação (QA-355): quem cria o bot do onboarding lê
+     * `onboarding_bot_id` e grava o bot novo; dois pedidos ao mesmo tempo (duas abas, o clique de novo depois de um
+     * timeout) liam os dois "sem bot" e criavam dois. O upsert trava a linha e o segundo lê o que o primeiro gravou.
+     */
+    buscarTravando: () => gravar({}),
     definirEtapa: (etapa: Exclude<EtapaOnboarding, "concluido">) => gravar({ onboarding_etapa: etapa }),
     /**
      * "Ver o onboarding de novo": volta ao "olá", tira a conclusão e esquece a entrevista e o bot novo (ele continua um
