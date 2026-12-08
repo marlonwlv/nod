@@ -77,6 +77,8 @@ export type DepsWorkspaces = {
 export type ComSessao<T> = T & { sessao: SessaoNova; trocaApp: string | null };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** QA-380 (r452): a janela em que reenviar o mesmo convite de novo devolve o mesmo, sem token novo nem outro e-mail. */
+const REENVIO_RECENTE_S = 60;
 const naoPermitido = (cause: string) => new ErroDeDominio("nao_permitido", { cause });
 const invalido = (cause: string) => new ErroDeDominio("entrada_invalida", { cause });
 const naoEncontrado = (cause: string) => new ErroDeDominio("nao_encontrado", { cause });
@@ -401,6 +403,9 @@ export function servicoWorkspaces(d: DepsWorkspaces) {
         const c = UUID.test(conviteId) ? await ws.convitePorId(trx, conviteId, true) : null;
         if (!c || c.tenantId !== escopo.tenantId || c.tipo !== "email" || c.estado !== "aberto") throw naoEncontrado("convite");
         const minhaConta = await contaDe(trx, escopo);
+        // QA-380 (r452): reenviado agora há pouco (a linha está travada acima, então o reenvio em paralelo espera e cai aqui):
+        // devolve o convite como está, sem token novo e sem outro e-mail. O link que acabou de sair continua valendo.
+        if (await ws.reenviadoHaPouco(trx, c.id, REENVIO_RECENTE_S)) return { id: c.id, email: c.email!, papel: c.papel, criadoEm: c.criadoEm, expiraEm: c.expiraEm, vencido: false, pedido: false, reenviadoEm: c.reenviadoEm };
         if ((await ws.convitesDaContaNoDia(trx, minhaConta.id)) >= MAX_CONVITES_POR_DIA) throw new ErroDeDominio("limite_atingido", { cause: "convites por dia" });
         const expiraEm = d.agora() + VALIDADE_CONVITE_MS;
         await ws.renovarConvite(trx, c.id, hashDo(tokenDo(c.id, expiraEm)), expiraEm);

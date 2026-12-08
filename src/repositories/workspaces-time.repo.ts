@@ -189,6 +189,16 @@ export async function renovarConvite(conn: Conn, id: string, hash: Buffer, expir
   return r.count > 0;
 }
 
+/**
+ * QA-380 (r452): o convite foi reenviado há menos de `segundos` (o relógio do banco, o mesmo que grava `reenviado_em`). O
+ * reenvio repetido (o bot que chama de novo depois de um timeout, o clique duplo na tela) não troca o link nem manda outro
+ * e-mail: cada reenvio gerava token novo e matava o link do e-mail anterior.
+ */
+export async function reenviadoHaPouco(conn: Conn, id: string, segundos: number): Promise<boolean> {
+  const [l] = await conn<{ recente: boolean }[]>`select coalesce(reenviado_em > clock_timestamp() - make_interval(secs => ${segundos}), false) as recente from convites where id = ${id}`;
+  return l?.recente === true;
+}
+
 export async function resolverConvite(conn: Conn, id: string, estado: "recusado" | "cancelado"): Promise<boolean> {
   const r = await conn`update convites set estado = ${estado}, resolvido_em = clock_timestamp() where id = ${id} and estado = 'aberto'`;
   return r.count > 0;
