@@ -170,9 +170,12 @@ async function lerResultado(m: Mundo, turnoId: string, antes: readonly { id: str
 }
 
 /** O modelo chama pedir_aprovacao pelo proxy: um item por [app, ferramenta]. */
+/** QA-376 (r449): cada pedido leva outro texto — o mesmo lote repetido no turno devolve o desfecho do primeiro, sem rodar de novo. */
+let pedidoN = 0;
 async function pedir(m: Mundo, p: PlanoTurno, itens: readonly [App, string][]): Promise<{ r: Resultado; decisaoId: string | null }> {
   const antes = await decisoesDoTurno(m, p.turnoId);
-  const argumentos = { resumo: "Atualizar o trabalho", itens: itens.map(([app, ferramenta]) => ({ texto: `${ferramenta} na 86abc`, destino: { conector: m.slug[app], ferramenta, argumentos: { task_id: "86abc", texto: "deploy saiu" } } })) };
+  pedidoN++;
+  const argumentos = { resumo: "Atualizar o trabalho", itens: itens.map(([app, ferramenta]) => ({ texto: `${ferramenta} na 86abc`, destino: { conector: m.slug[app], ferramenta, argumentos: { task_id: "86abc", texto: `deploy saiu (${pedidoN})` } } })) };
   const c = await chamarFerramenta(m.deps, { turnoId: p.turnoId, agenteId: p.agenteId, nome: "pedir_aprovacao", argumentos, plano: p });
   return { r: await lerResultado(m, p.turnoId, antes, c.data), decisaoId: "aguardar" in c.data ? c.data.aguardar : null };
 }
