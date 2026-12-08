@@ -36,6 +36,7 @@ import { turnoPermitido } from "./computadores.ts";
 import { retomarAposDevolverNavegador } from "../../use-cases/retomar-apos-devolver.ts";
 import { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 import { BrowserSession } from "../navegador/browser-session.ts";
+import { ehJanelaDoSite, escolherAlvo, janelaEmBrancoTransitoria, observarJanelas, registroVazio, voltaFeita, type OrigemJanela, type RegistroJanelas } from "../../domain/navegador-janelas.ts";
 export { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 
 /**
@@ -188,6 +189,13 @@ type Estado = {
   assumidoEm: number | null;
   entradaPessoaEm: number | null;
   turnoEsperando: string | null;
+  /** XUM-65: as janelas que o site abriu (popup, OAuth), com a aba de origem; e quem abre a próxima aba (o nod ou o site). */
+  janelas: RegistroJanelas;
+  origemProxima: OrigemJanela;
+  /** XUM-65: a janela do site abriu ou fechou desde o último resultado; o próximo resultado de ferramenta conta ao bot. */
+  janelaPendente: { tipo: "abriu"; id: string } | { tipo: "fechou"; voltouPara: string | null } | null;
+  /** XUM-65: a janela do site que o aviso "Janela nova" da vista descreve. */
+  avisoJanela: string | null;
 };
 
 /** L5: o usuário e a senha que a pessoa digitou (cada um cifrado), o campo em que ela está e a URL de quando começou. */
@@ -261,6 +269,8 @@ const PERMITIDAS_EM_SO_LEITURA: ReadonlySet<string> = new Set([...NAVEGADOR_SO_L
 const LEEM_A_PAGINA: ReadonlySet<string> = new Set(["navegador_ler", "navegador_ver", "navegador_texto", "navegador_obter", "navegador_avaliar", "navegador_estilos", "navegador_pdf"]);
 /** O que pode mudar de página: as referências antigas deixam de valer. */
 const NAVEGAM: ReadonlySet<string> = new Set(["navegador_abrir", "navegador_historico", "navegador_abas", "navegador_quadro"]);
+/** XUM-65: o que pode abrir (ou fechar) uma janela do site: depois delas o portão confere as abas uma vez. */
+const PODEM_ABRIR_JANELA: ReadonlySet<string> = new Set(["navegador_clicar", "navegador_tecla", "navegador_pixel", "navegador_procurar"]);
 
 
 /**
@@ -497,6 +507,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, sessao: new BrowserSession(), seletorArquivo: null, urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
       abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, loginUrl: null, cutucadoEm: agora(), siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null,
       tamanho: { pedido: null, aplicado: null, mudando: false }, turnoId: null, ultimoPasso: null, desafioEm: null, assumidoEm: null, entradaPessoaEm: null, turnoEsperando: null,
+      janelas: registroVazio(), origemProxima: "pagina", janelaPendente: null, avisoJanela: null,
       vista: { agenteId, estado: "desligado", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: agora(), erro: null, viewport: { w: 1280, h: 720 } },
     };
     estados.set(agenteId, novo);
@@ -677,9 +688,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   async function pausar(est: Estado): Promise<void> {
     const motor = motorDe(est);
     const abas = await motor?.abas(sessao(est.vista.agenteId)).catch(() => null);
-    est.abasGuardadas = (abas ?? est.vista.abas).map((a) => a.url).filter(enderecoPermitido).slice(0, ABAS_GUARDADAS_MAX);
+    est.abasGuardadas = abasParaGuardar(est, abas ?? est.vista.abas);
     est.vivo = false;
     est.sessao.desligar();
+    esquecerJanelas(est);
     await motor?.fechar(sessao(est.vista.agenteId)).catch((e: unknown) => log("aviso", "navegador_pausar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
     mudar(est, { estado: "pausa", passo: null });
     // Ponto 09 dos cenários (2026-11-22): com o Chrome fechado, o cache sai do disco (os logins ficam).
@@ -840,20 +852,24 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   async function reconciliarAbaAtiva(est: Estado, motor: MotorNavegador, pastaDoBot?: string): Promise<{ abas: readonly AbaMotor[]; religou: boolean }> {
     const s = sessao(est.vista.agenteId, pastaDoBot);
     let abas = await motor.abas(s);
-    let ativa = abas.find((a) => a.ativa);
-    if (!ativa || ativa.url === "about:blank") ativa = abas.find((a) => /^https?:/iu.test(a.url)) ?? ativa;
+    // XUM-65: a janela que o site abriu entra no registro antes da escolha; o popup em about:blank é transitório (não
+    // perde para a aba de origem) e a janela-alvo que fechou devolve o alvo à aba que a abriu.
+    notarJanelas(est, abas);
+    let ativa = escolherAlvo(est.janelas, abas, agora());
+    const voltando = ativa !== undefined && ativa.id === est.janelas.voltarPara;
     if (!ativa) {
       est.sessao.confirmar(null, await motor.url(s).catch(() => ""));
       aplicarAbas(est, abas, true);
       return { abas, religou: false };
     }
     const urlDoTarget = await motor.url(s).catch(() => "");
-    if (est.sessao.targetId !== null && est.sessao.abaId === ativa.id && urlDoTarget !== "" && urlDoTarget === ativa.url) {
+    if (!voltando && ativa.ativa && est.sessao.targetId !== null && est.sessao.abaId === ativa.id && urlDoTarget !== "" && urlDoTarget === ativa.url) {
       if (est.sessao.confirmarUrl(urlDoTarget)) notarUrl(est, urlDoTarget);
       aplicarAbas(est, abas, true);
       return { abas, religou: false };
     }
     await motor.abaTrocar(s, ativa.id);
+    if (voltando) est.janelas = voltaFeita(est.janelas);
     abas = await motor.abas(s);
     const escolhida = ativa;
     ativa = abas.find((a) => a.ativa) ?? abas.find((a) => a.id === escolhida.id) ?? escolhida;
@@ -881,7 +897,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    * As abas de agora (do motor ou do stream ao vivo): a URL ativa mudou, as referências e o segredo na página caem (L3) e,
    * gravando, a página nova vira "Abriu …". Só avisa a web se algo mudou.
    */
-  function aplicarAbas(est: Estado, abas: readonly AbaMotor[], targetConfirmado = false): void {
+  function aplicarAbas(est: Estado, abas: readonly AbaMotor[], targetConfirmado = false): boolean {
+    const janela = notarJanelas(est, abas);
     const ativa = abas.find((a) => a.ativa);
     const urlAnterior = est.sessao.url;
     if (!targetConfirmado) est.sessao.observar(ativa ?? null);
@@ -895,6 +912,117 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     }
     const novas = abas.map((a) => abaDaVista({ ...a, ativa: a.id === est.sessao.abaId }));
     if (JSON.stringify(novas) !== JSON.stringify(est.vista.abas)) mudar(est, { abas: novas });
+    atualizarAvisoJanela(est, abas);
+    return janela;
+  }
+
+  /**
+   * XUM-65: registra as janelas que abriram e fecharam desde a última observação (motor ou stream). A janela do site
+   * vira aviso na vista ("Janela nova") e fica pendente para o próximo resultado do bot. Devolve true quando uma janela
+   * do site abriu ou fechou (quem não está no meio de uma ferramenta prende o stream nela).
+   */
+  function notarJanelas(est: Estado, abas: readonly AbaMotor[]): boolean {
+    const o = observarJanelas(est.janelas, abas, est.sessao.abaId, agora(), est.origemProxima);
+    est.janelas = o.registro;
+    let mudou = false;
+    for (const j of o.abertas) {
+      if (j.origem !== "pagina") continue;
+      mudou = true;
+      est.janelaPendente = { tipo: "abriu", id: j.id };
+      est.avisoJanela = j.id;
+      log("info", "navegador_janela_nova", { agente_id: est.vista.agenteId, aba: j.id, aberta_por: j.abertaPor });
+    }
+    for (const j of o.fechadas) {
+      if (j.origem !== "pagina") continue;
+      mudou = true;
+      const voltou = est.janelas.voltarPara;
+      // A janela que abriu e fechou antes de o bot saber dela não vira dois avisos: só o "fechou" importa.
+      if (est.janelaPendente?.tipo !== "abriu" || est.janelaPendente.id !== j.id || voltou !== null) est.janelaPendente = { tipo: "fechou", voltouPara: voltou };
+      else est.janelaPendente = null;
+      if (est.avisoJanela === j.id) { est.avisoJanela = null; if (est.vista.aviso?.tipo === "janela_nova") mudar(est, { aviso: null }); }
+      log("info", "navegador_janela_fechou", { agente_id: est.vista.agenteId, aba: j.id, voltou_para: voltou });
+    }
+    return mudou;
+  }
+
+  /** XUM-65: o aviso "Janela nova" da vista diz o site da janela (about:blank: "carregando") e some quando ela fecha. */
+  function atualizarAvisoJanela(est: Estado, abas: readonly AbaMotor[]): void {
+    if (est.avisoJanela === null) return;
+    const aba = abas.find((a) => a.id === est.avisoJanela);
+    if (!aba) { est.avisoJanela = null; if (est.vista.aviso?.tipo === "janela_nova") mudar(est, { aviso: null }); return; }
+    const host = /^https?:/iu.test(aba.url) ? siteLegivel(hostDe(aba.url)) : "";
+    const texto = host ? `${host} abriu numa janela nova. O navegador está nela e volta para a aba de antes quando ela fechar.` : "O site está abrindo uma janela nova (login ou autorização). O navegador vai para ela e volta para a aba de antes quando ela fechar.";
+    if (est.vista.aviso?.tipo === "janela_nova" && est.vista.aviso.texto === texto) return;
+    mudar(est, { aviso: { tipo: "janela_nova", texto, acao: null, em: agora() } });
+  }
+
+  /** XUM-65: o que a ação conta ao bot sobre a janela do site que abriu ou fechou (uma vez, no próximo resultado). */
+  function contarJanela(est: Estado, conteudo: Record<string, unknown>): Record<string, unknown> {
+    const p = est.janelaPendente;
+    if (!p) return conteudo;
+    est.janelaPendente = null;
+    const numero = (id: string | null) => { const i = id === null ? -1 : est.vista.abas.findIndex((a) => a.id === id); return i < 0 ? null : i + 1; };
+    const antes = typeof conteudo.instrucao === "string" ? ` ${conteudo.instrucao}` : "";
+    if (p.tipo === "abriu") {
+      const aba = est.vista.abas.find((a) => a.id === p.id);
+      if (!aba) return conteudo;
+      const j = est.janelas.janelas.get(p.id);
+      const carregando = aba.url === "about:blank";
+      const n = numero(p.id);
+      return { ...conteudo, janela_nova: { aba: n, url: aba.url, aberta_por: numero(j?.abertaPor ?? null), carregando, atual: aba.id === est.sessao.abaId },
+        instrucao: `O site abriu uma janela nova (aba ${n ?? "nova"}, popup de login ou autorização)${aba.id === est.sessao.abaId ? " e o navegador está nela" : ""}${carregando ? "; ela ainda está carregando: espere (navegador_esperar) e" : "."} Leia a página (navegador_ler) e continue nela. Quando ela fechar, o navegador volta sozinho para a aba de origem.${antes}` };
+    }
+    const n = numero(p.voltouPara);
+    return { ...conteudo, janela_fechou: { voltou_para: n },
+      instrucao: `A janela do site fechou${n !== null ? ` e o navegador voltou para a aba de origem (aba ${n})` : ""}. Leia a página de novo (navegador_ler) antes do próximo passo.${antes}` };
+  }
+
+  /** XUM-65: as abas da pausa sem as janelas do site (a URL de OAuth carrega code/state; o popup não volta sozinho). */
+  function abasParaGuardar(est: Estado, abas: readonly { id: string; url: string }[]): string[] {
+    return abas.filter((a) => !ehJanelaDoSite(est.janelas, a.id)).map((a) => a.url).filter(enderecoPermitido).slice(0, ABAS_GUARDADAS_MAX);
+  }
+
+  /** XUM-65: o Chrome fechou (pausa, troca de lugar) ou religou: o registro recomeça e o aviso da janela some. */
+  function esquecerJanelas(est: Estado): void {
+    est.janelas = registroVazio();
+    est.janelaPendente = null;
+    est.origemProxima = "pagina";
+    if (est.avisoJanela !== null) { est.avisoJanela = null; if (est.vista.aviso?.tipo === "janela_nova") mudar(est, { aviso: null }); }
+  }
+
+  /** XUM-65: a aba que o nod abre (abaNova, `nova_aba`) não é janela do site: sem aviso nem "janela_nova" para o bot. */
+  async function abrindoPeloNod<T>(est: Estado, fn: () => Promise<T>): Promise<T> {
+    est.origemProxima = "nod";
+    try { return await fn(); } finally { est.origemProxima = "pagina"; }
+  }
+
+  /**
+   * XUM-65: a janela do site abriu ou fechou sem ferramenta no meio (a pessoa no controle clicou "Entrar com o Google",
+   * o popup fechou sozinho): o alvo e o stream vão para ela (ou voltam à aba de origem) na hora.
+   */
+  function seguirJanela(est: Estado): void {
+    const motor = motorDe(est);
+    if (!motor || !est.vivo) return;
+    void reconciliarAbaAtiva(est, motor).then(() => renovarVista(est)).catch((e: unknown) => log("aviso", "navegador_seguir_janela_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
+  }
+
+  /**
+   * XUM-65: o clique que abriu a janela do site. A janela nasce em about:blank e navega logo depois: espera um pouco ela
+   * sair do branco, prende o alvo e o stream nela e o resultado conta ao bot.
+   */
+  async function conferirJanelaNova(c: Contexto): Promise<void> {
+    const s = sessao(c.plano.agenteId, c.plano.pastaDoBot);
+    const abas = await c.motor.abas(s).catch(() => null);
+    if (!abas || !aplicarAbas(c.est, abas)) return;
+    for (let i = 0; i < 3; i++) {
+      const pendente = c.est.janelaPendente;
+      if (pendente?.tipo !== "abriu") break;
+      const atual = (await c.motor.abas(s).catch(() => null))?.find((a) => a.id === pendente.id);
+      if (!atual || !janelaEmBrancoTransitoria(c.est.janelas, atual, agora())) break;
+      await new Promise((ok) => setTimeout(ok, msCarregar));
+    }
+    await reconciliarAbaAtiva(c.est, c.motor, c.plano.pastaDoBot);
+    renovarVista(c.est);
   }
 
   const vistaDaGravacao = (est: Estado): GravacaoNavegador | null => (est.gravacao ? { desde: est.gravacao.desde, passos: passosDaGravacao(est.gravacao), parou: est.parou } : null);
@@ -1124,10 +1252,11 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if (!est.vivo) return;
     const motor = motorDe(est);
     const s = sessao(est.vista.agenteId);
-    const abas = est.vista.abas.map((a) => a.url).filter(enderecoPermitido);
-    if (abas.length) est.abasGuardadas = abas.slice(0, ABAS_GUARDADAS_MAX);
+    const abas = abasParaGuardar(est, est.vista.abas);
+    if (abas.length) est.abasGuardadas = abas;
     est.vivo = false;
     est.sessao.desligar();
+    esquecerJanelas(est);
     await motor?.fechar(s).catch((e: unknown) => log("aviso", "navegador_trocar_lugar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
   }
 
@@ -1159,6 +1288,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     }
     est.abasGuardadas = [];
     est.sessao.desligar();
+    // XUM-65: as abas reabertas da pausa são a linha de base, não janelas que o site abriu.
+    esquecerJanelas(est);
     await reconciliarAbaAtiva(est, motor);
     mudar(est, { estado: "ao_vivo", erro: null, passo: null, atividadeEm: agora() });
   }
@@ -1194,9 +1325,13 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         if (enderecoMalformado(url)) return { conteudo: { erro: "endereco_malformado", instrucao: "Isto não é um endereço válido. Corrija para a forma https://site.com.br (com https:// e pontos, sem espaços) se a intenção for clara; senão, pergunte à pessoa." }, isError: true };
         if (!enderecoPermitido(url)) return { conteudo: { erro: "endereco_recusado", instrucao: "Só endereços http(s) da internet abrem no navegador do bot (nada de localhost, rede interna ou file:)." }, isError: true };
         const novaAba = args.nova_aba === true;
-        const r = await m.abrir(s, url, novaAba);
-        // NOD-507: na aba nova, o stream vai junto (o `abaNova` do motor já fazia isto; o abrir com nova_aba, não).
-        if (novaAba) await focarAbaAtiva(c.est, m);
+        // XUM-65: a aba que o bot pede não é janela do site (sem aviso de popup).
+        const r = await abrindoPeloNod(c.est, async () => {
+          const aberta = await m.abrir(s, url, novaAba);
+          // NOD-507: na aba nova, o stream vai junto (o `abaNova` do motor já fazia isto; o abrir com nova_aba, não).
+          if (novaAba) await focarAbaAtiva(c.est, m);
+          return aberta;
+        });
         c.est.sessao.confirmarUrl(r.url);
         notarUrl(c.est, r.url);
         // 2026-11-22 (teste do dono, IMDb): o firewall passa por uma página de conferência que se recarrega sozinha; o
@@ -1211,7 +1346,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         const ativaEncontrada = abas.find((a) => a.ativa) ?? null;
         const ativa = ativaEncontrada && r.targetId ? { ...ativaEncontrada, targetId: r.targetId } : ativaEncontrada;
         c.est.sessao.confirmar(ativa, r.url);
-        aplicarAbas(c.est, abas, true);
+        await abrindoPeloNod(c.est, async () => { aplicarAbas(c.est, abas, true); });
         if (novaAba) renovarVista(c.est);
         return { conteudo: { ok: true, url: r.url, titulo, instrucao: c.est.vista.googleRecusou ? GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) : "Leia a página (navegador_ler) antes de agir." } };
       }
@@ -1285,14 +1420,22 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         if (args.acao === "nova") {
           const url = typeof args.url === "string" && args.url ? args.url : undefined;
           if (url && !enderecoPermitido(url)) return { conteudo: { erro: "endereco_recusado", instrucao: "Só endereços http(s) da internet abrem no navegador do bot." }, isError: true };
-          await m.abaNova(s, url);
-        } else if (args.acao === "trocar" && n) await m.abaTrocar(s, n.id);
-        else if (args.acao === "fechar") await m.abaFechar(s, n?.id);
+          await abrindoPeloNod(c.est, async () => { await m.abaNova(s, url); await focarAbaAtiva(c.est, m); });
+        } else if (args.acao === "trocar" && n) {
+          await m.abaTrocar(s, n.id);
+          // XUM-65: a troca pedida vale mais que a volta pendente à aba de origem.
+          c.est.janelas = voltaFeita(c.est.janelas);
+        } else if (args.acao === "fechar") await m.abaFechar(s, n?.id);
         // NOD-507: o app do Mac de antes de 25/11 não seleciona de novo a aba depois de abrir ou fechar; o portão garante.
-        if (args.acao === "nova" || args.acao === "fechar") await focarAbaAtiva(c.est, m);
+        if (args.acao === "fechar") await focarAbaAtiva(c.est, m);
         await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot);
         if (args.acao === "nova" || args.acao === "trocar" || args.acao === "fechar") renovarVista(c.est);
-        return { conteudo: { abas: c.est.vista.abas.map((a, i) => ({ aba: i + 1, titulo: a.titulo, url: a.url, ativa: a.ativa })) } };
+        const numeroDe = (id: string | null) => { const i = id === null ? -1 : c.est.vista.abas.findIndex((a) => a.id === id); return i < 0 ? null : i + 1; };
+        return { conteudo: { abas: c.est.vista.abas.map((a, i) => {
+          // XUM-65: a janela do site (popup, OAuth) aparece como tal, com a aba que a abriu.
+          const j = ehJanelaDoSite(c.est.janelas, a.id) ? c.est.janelas.janelas.get(a.id) : undefined;
+          return { aba: i + 1, titulo: a.titulo, url: a.url, ativa: a.ativa, ...(j ? { janela_do_site: true, aberta_por: numeroDe(j.abertaPor) } : {}) };
+        }) } };
       }
       case "navegador_quadro": await m.quadro(s, args.principal === true || !alvo ? null : alvo); break;
       case "navegador_dialogo": await m.dialogo(s, args.aceitar === true, typeof args.texto === "string" ? args.texto : undefined); break;
@@ -1330,6 +1473,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       c.est.sessao.invalidar();
       await atualizarAbas(c);
     } else {
+      // XUM-65: o clique, a tecla ou o pixel pode ter aberto (ou fechado) a janela do site: o alvo vai para ela.
+      if (PODEM_ABRIR_JANELA.has(ferramenta)) await conferirJanelaNova(c);
       // Clicar ou apertar uma tecla pode navegar: a URL de agora diz se as referências ainda valem.
       const url = await m.url(s).catch(() => c.est.sessao.url);
       if (c.est.sessao.confirmarUrl(url)) notarUrl(c.est, url);
@@ -1420,7 +1565,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     }
     // O campo protegido (senha, código, cartão) não leva caixa: o efeito recusa sem tocar nele.
     const caixa = FERRAMENTAS_COM_ALVO_NA_TELA.has(ferramenta) && typeof args.alvo === "string" && !alvoSecreto(c.est, args.alvo) ? await caixaDoAlvo(c, args.alvo) : null;
-    return { saida: await comPasso(c, ferramenta, alvo, () => efeito(c, ferramenta, args), caixa) };
+    const saida = await comPasso(c, ferramenta, alvo, () => efeito(c, ferramenta, args), caixa);
+    return { saida: { ...saida, conteudo: contarJanela(c.est, saida.conteudo) } };
   }
 
   /** A3: o que vai ser enviado, para a pessoa ler no cartão — o último texto que o bot preencheu nesta mesma página. */
@@ -1980,6 +2126,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const abas = await motor.abas(sessao(agenteId));
       if (!abas.some((a) => a.id === aba)) throw new ErroDeDominio("nao_encontrado", { cause: "aba" });
       await motor.abaTrocar(sessao(agenteId), aba);
+      est.janelas = voltaFeita(est.janelas);
       const novas = await motor.abas(sessao(agenteId));
       const ativa = novas.find((a) => a.ativa) ?? novas.find((a) => a.id === aba) ?? null;
       est.sessao.confirmar(ativa, ativa?.url ?? "");
@@ -2244,7 +2391,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     doStream(escopo: Escopo, agenteId: string, m: { abas?: readonly AbaMotor[]; viewport?: { w: number; h: number } }): void {
       const est = estados.get(agenteId);
       if (!est || est.escopo.pessoaId !== escopo.pessoaId || est.escopo.tenantId !== escopo.tenantId || !est.vivo) return;
-      if (m.abas) aplicarAbas(est, m.abas);
+      // XUM-65: a janela do site que abriu ou fechou sem o bot no meio (a pessoa clicou no login) leva o stream junto.
+      if (m.abas && aplicarAbas(est, m.abas) && !est.vista.passo) seguirJanela(est);
       // medido em 2026-12-02 (agent-browser 0.43.0): status continua em 1280×720 após set viewport.
       // O tamanho confirmado pelo motor é a autoridade até o próximo boot, que limpa aplicado.
       const viewport = est.tamanho.aplicado ?? m.viewport;

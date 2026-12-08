@@ -402,3 +402,31 @@ O timeout de uma leitura segue `tempo_esgotado`. O de uma ação (a lista é das
 `efeito_desconhecido`, motivo novo do contrato, com a instrução de não repetir e ler a página de novo. No servidor,
 só vira `efeito_desconhecido` o comando que a máquina levou; o que ninguém puxou não rodou. Máquina com o app novo e
 servidor antigo: a rota recusa o motivo novo e o servidor responde `tempo_esgotado` no prazo, como antes.
+
+### Emenda de 2026-12-08 — a janela que o site abre é aba de primeira classe (XUM-65)
+
+Medido em 2026-12-08 (agent-browser 0.43.0): `window.open('about:blank')` vira uma aba nova ativa em about:blank, que
+só depois navega para o login; o `target=_blank` vira aba ativa já no endereço; quando o popup fecha, o agent-browser
+ativa a aba que escolher. O portão tratava todo about:blank ativo como aba perdida e voltava para a primeira página
+http: no "Entrar com o Google" o alvo voltava para a loja, o popup navegava em segundo plano e nem o bot nem a pessoa o
+viam.
+
+O portão guarda em memória, por bot, as abas da última observação (motor ou stream) e as janelas novas, com a aba de
+origem e a hora (`domain/navegador-janelas.ts`). A primeira observação depois de ligar só aprende as abas. Regras:
+
+- about:blank de janela nova com menos de 15 s é transitório e continua sendo o alvo. Depois disso, e no about:blank
+  que não é janela nova (Chrome reaberto), vale a regra antiga.
+- A janela que era o alvo e fechou devolve o alvo à aba que a abriu, se ela ainda existe. A troca de aba pedida (pelo bot
+  ou pela pessoa) vale mais que essa volta.
+- A janela do site vira o aviso "Janela nova" na vista. Sem ferramenta no meio (a pessoa no controle clicou no login),
+  o alvo e o stream vão para ela na hora. O próximo resultado de ferramenta conta ao bot uma vez (`janela_nova` ou
+  `janela_fechou`, com o número da aba e a de origem), e `navegador_abas` marca `janela_do_site`. Depois de clicar,
+  apertar tecla, clicar por pixel ou `procurar … clicar`, o portão confere as abas uma vez e espera até 3 s o popup
+  sair do branco.
+- A aba que o nod abre (`navegador_abas nova`, `nova_aba`) não é janela do site.
+- A pausa não guarda as janelas do site (a URL do OAuth carrega code/state), e o registro recomeça quando o Chrome
+  fecha ou religa.
+
+O popup herda o perfil e o controle do Chrome do bot (o controle é do navegador inteiro, não da aba). Popup que o
+Chrome bloqueia não cria target e fica fora desta emenda. Gatilho de reversão: se o agent-browser passar a informar o
+`openerId` do target, a origem sai dele, e não da aba em que o bot estava.

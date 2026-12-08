@@ -59,6 +59,8 @@ let chooserAberto: boolean;
 let alvosNaPagina: unknown;
 /** O texto que o motor devolve para um alvo (`get text`). */
 let textoDoAlvo: string;
+/** XUM-65: o que o clique faz nas abas (abrir ou fechar o popup do site); null = nada. */
+let aoClicar: (() => void) | null;
 
 const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
   get(_t, op: string) {
@@ -86,7 +88,7 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
         case "print": return { jpeg: "/9j/AAAA" };
         case "texto": return textoDoAlvo;
         case "focado": return { papel: "button", nome: "Enviar mensagem" };
-        case "clicar": if (falhaNoClique) throw falhaNoClique; return undefined;
+        case "clicar": if (falhaNoClique) throw falhaNoClique; aoClicar?.(); return undefined;
         case "obter": return args[1] === "caixa" && caixaNaPagina ? caixaNaPagina : "valor";
         case "descreverElemento": return elemento;
         case "baixar": return { nome: String(args[2]), bytes: 10 };
@@ -186,6 +188,7 @@ beforeEach(() => {
   elemento = null;
   caixaNaPagina = null;
   desafio = null;
+  aoClicar = null;
 });
 
 describe("negações do portão (molde de computadores.chamar)", () => {
@@ -1665,5 +1668,141 @@ describe("XUM-52: sessão autoritativa do navegador", () => {
     const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
     expect(r).toMatchObject({ erro: "alvo_invalido" });
     expect(ops()).not.toContain("clicar");
+  });
+});
+
+describe("XUM-65: popup e OAuth como abas de primeira classe", () => {
+  const LOJA = "https://loja.exemplo.com/entrar";
+  const OAUTH = "https://accounts.google.com/o/oauth2/auth?client_id=loja&state=abc";
+  /** O state do OAuth sai redigido no resultado (XUM-55): o bot vê o site e o caminho. */
+  const OAUTH_VISTO = expect.stringContaining("https://accounts.google.com/o/oauth2/auth?client_id=loja&state=");
+  const ultimaVista = () => vistas.at(-1)!;
+  /** A loja com o botão "Entrar com o Google" lido; o clique abre o popup em about:blank, como o window.open real. */
+  async function lojaComPopup(n: ReturnType<typeof criar>, outras: { id: string; titulo: string; url: string; ativa: boolean }[] = []) {
+    modo = "total";
+    urlAgora = LOJA;
+    abasFalsas = [{ id: "t1", titulo: "Loja", url: LOJA, ativa: true }, ...outras];
+    leitura = { url: LOJA, arvore: '- button "Entrar com o Google" [ref=e1]', refs: { e1: { papel: "button", nome: "Entrar com o Google" } } };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoClicar = () => {
+      for (const a of abasFalsas!) a.ativa = false;
+      abasFalsas!.push({ id: "t2", titulo: "about:blank", url: "about:blank", ativa: true });
+      urlAgora = "about:blank";
+    };
+  }
+  const popupCarregou = () => { abasFalsas!.find((a) => a.id === "t2")!.url = OAUTH; urlAgora = OAUTH; leitura = { url: OAUTH, arvore: '- button "Autorizar" [ref=e1]', refs: { e1: { papel: "button", nome: "Autorizar" } } }; };
+
+  it("o popup que nasce em about:blank continua sendo o alvo (antes: o portão voltava para a loja e o login ficava escondido)", async () => {
+    const n = criar();
+    await lojaComPopup(n);
+    chamadas = [];
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(r).toMatchObject({ janela_nova: { aba: 2, aberta_por: 1, carregando: true, atual: true } });
+    expect(String(r.instrucao)).toContain("janela nova");
+    expect(chamadas.filter((c) => c.op === "abaTrocar").map((c) => c.args[0])).not.toContain("t1");
+    expect(ultimaVista().aviso).toMatchObject({ tipo: "janela_nova" });
+    expect(ultimaVista().abas.find((a) => a.ativa)?.id).toBe("t2");
+
+    // O popup navega para o login: a leitura é do OAuth, e o bot já sabe da janela (não repete o aviso).
+    popupCarregou();
+    chamadas = [];
+    const l = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(l.url).toEqual(OAUTH_VISTO);
+    expect(String(l.url)).not.toContain("abc");
+    expect(l.janela_nova).toBeUndefined();
+    expect(chamadas.filter((c) => c.op === "abaTrocar").map((c) => c.args[0])).not.toContain("t1");
+    expect(ultimaVista().aviso?.texto).toContain("accounts.google.com");
+  });
+
+  it("o popup que já carregou no clique volta como janela nova já no login", async () => {
+    const n = criar();
+    await lojaComPopup(n);
+    const abre = aoClicar!;
+    aoClicar = () => { abre(); popupCarregou(); };
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(r).toMatchObject({ url: OAUTH_VISTO, janela_nova: { aba: 2, aberta_por: 1, carregando: false, atual: true } });
+  });
+
+  it("o popup fecha depois de autorizar: o alvo volta à aba de origem, mesmo que o Chrome ative outra, e o aviso some", async () => {
+    const n = criar();
+    await lojaComPopup(n, [{ id: "t9", titulo: "Outra", url: "https://outra.exemplo.com/", ativa: false }]);
+    const abre = aoClicar!;
+    aoClicar = () => { abre(); popupCarregou(); };
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    // "Autorizar" fecha o popup; o agent-browser ativa a outra aba, não a loja.
+    aoClicar = () => { abasFalsas = abasFalsas!.filter((a) => a.id !== "t2"); for (const a of abasFalsas) a.ativa = a.id === "t9"; urlAgora = "https://outra.exemplo.com/"; };
+    chamadas = [];
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(chamadas.filter((c) => c.op === "abaTrocar").map((c) => c.args[0])).toContain("t1");
+    expect(r).toMatchObject({ url: LOJA, janela_fechou: { voltou_para: 1 } });
+    expect(ultimaVista().aviso).toBeNull();
+    expect(ultimaVista().abas.find((a) => a.ativa)?.id).toBe("t1");
+  });
+
+  it("o popup que ficou em about:blank além do prazo volta à regra antiga (a primeira página http)", async () => {
+    const n = criar();
+    await lojaComPopup(n);
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    agora += 15_000;
+    chamadas = [];
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(chamadas.filter((c) => c.op === "abaTrocar").map((c) => c.args[0])).toContain("t1");
+  });
+
+  it("a aba que o bot abre (navegador_abas nova) não vira aviso de popup nem janela_nova", async () => {
+    const n = criar();
+    modo = "total";
+    urlAgora = LOJA;
+    abasFalsas = [{ id: "t1", titulo: "Loja", url: LOJA, ativa: true }];
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_abas", argumentos: { acao: "nova", url: "https://outra.exemplo.com/" } }));
+    expect(r.janela_nova).toBeUndefined();
+    expect(JSON.stringify(r.abas)).not.toContain("janela_do_site");
+    expect(ultimaVista().aviso).toBeNull();
+  });
+
+  it("navegador_abas mostra a janela do site e a aba que a abriu", async () => {
+    const n = criar();
+    await lojaComPopup(n);
+    const abre = aoClicar!;
+    aoClicar = () => { abre(); popupCarregou(); };
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_abas", argumentos: { acao: "listar" } }));
+    expect(r.abas).toEqual([
+      expect.objectContaining({ aba: 1, url: LOJA }),
+      expect.objectContaining({ aba: 2, janela_do_site: true, aberta_por: 1 }),
+    ]);
+  });
+
+  it("pausar não guarda a URL do popup (OAuth com code/state); retomar reabre só a loja", async () => {
+    const n = criar();
+    await lojaComPopup(n);
+    const abre = aoClicar!;
+    aoClicar = () => { abre(); popupCarregou(); };
+    await n.operar(MARLON, A, "ligar");
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    agora += PAUSA_APOS_MS;
+    expect(await n.pausarOciosos()).toBe(1);
+    chamadas = [];
+    abasFalsas = null;
+    await n.operar(MARLON, A, "retomar");
+    const abertas = chamadas.filter((c) => c.op === "abrir" || c.op === "abaNova").map((c) => c.args[0]);
+    expect(abertas).toEqual([LOJA]);
+  });
+
+  it("com a pessoa no controle, o popup que abre pelo stream leva o alvo e a vista junto, sem ferramenta no meio", async () => {
+    const renovados: string[] = [];
+    const n = criar({ renovarVista: (_e, agenteId) => { renovados.push(agenteId); } });
+    await lojaComPopup(n);
+    await n.operar(MARLON, A, "assumir");
+    // A pessoa clicou no login pelo stream; o agent-browser ainda está preso na loja.
+    abasFalsas = [{ id: "t1", titulo: "Loja", url: LOJA, ativa: false }, { id: "t2", titulo: "Google", url: OAUTH, ativa: true }];
+    chamadas = [];
+    n.doStream(MARLON, A, { abas: abasFalsas });
+    for (let i = 0; i < 10 && !renovados.length; i++) await new Promise((ok) => setTimeout(ok, 0));
+    expect(chamadas.filter((c) => c.op === "abaTrocar").map((c) => c.args[0])).toEqual(["t2"]);
+    expect(renovados).toEqual([A]);
+    expect(ultimaVista().aviso).toMatchObject({ tipo: "janela_nova" });
   });
 });
