@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Agente } from "../contracts/agente.ts";
 import { CORES_AGENTE, FORMAS_AGENTE, type CorAgente, type FormaAgente } from "../contracts/agente.ts";
 import type { PayloadPropostaBot } from "../contracts/conversa.ts";
@@ -297,6 +298,12 @@ export async function proporBot(deps: Deps, input: ContextoFerramenta & ArgsProp
   const agora = deps.agora();
   const autoria = autoriaAgente({ agenteId: input.agenteId, contaDeExecucao: deps.escopo.pessoaId, executor: "local" });
   const events: RuntimeEvent[] = [];
+  // QA-373 (r446): o mesmo propor_bot repetido no turno (retry depois de timeout, ou chamadas iguais em paralelo) espera a
+  // primeira commitar e devolve a proposta dela. Sem isto, em série cada repetição recusava a anterior em nome da pessoa
+  // (decisão "recusada" com decidida_por = ela, sem clique nenhum) e, em paralelo, ficavam N cards "Novo bot" em Sua vez.
+  const chave = chaveDoProporBotNoTurno(payload);
+  const anterior = (await deps.repos.nativasIdempotencia.travar(input.turnoId, chave)) as unknown as ResultadoProporBot | null;
+  if (anterior) return { data: anterior };
   // Uma proposta por vez: a nova (a pessoa pediu outro nome) tira a anterior da tela.
   for (const p of await deps.repos.propostas.pendentesDaConversa(input.conversaId)) {
     if (p.payload.kind !== "bot") continue;
@@ -309,7 +316,18 @@ export async function proporBot(deps: Deps, input: ContextoFerramenta & ArgsProp
   const decisao = await deps.repos.decisoes.criar({ id: proposta.id, tipo: "bot", agenteId: input.agenteId, conversaId: input.conversaId, turnoId: input.turnoId, prazoDecisaoEm: agora + PRAZO_DECISAO_PADRAO_MS, frase: nome });
   events.push(evento(deps.escopo, { kind: "proposta_criada", autoria, agora, conversaId: input.conversaId, turnoId: input.turnoId, dados: { proposta_id: proposta.id, kind: "bot" } }));
   if (decisao) events.push(evento(deps.escopo, { kind: "decisao_criada", autoria, agora, conversaId: input.conversaId, turnoId: input.turnoId, dados: { decisao_id: decisao.id, tipo: "bot" } }));
-  return { data: { ok: true, proposta_id: proposta.id, instrucao: "O card está na tela. Pergunte se ela quer mudar algo; ela confirma clicando ou dizendo \"pode criar\". Espere o aviso [nod] antes de seguir." }, events };
+  const data: ResultadoProporBot = { ok: true, proposta_id: proposta.id, instrucao: "O card está na tela. Pergunte se ela quer mudar algo; ela confirma clicando ou dizendo \"pode criar\". Espere o aviso [nod] antes de seguir." };
+  await deps.repos.nativasIdempotencia.registrar(input.turnoId, chave, data as unknown as Parameters<Deps["repos"]["nativasIdempotencia"]["registrar"]>[2]);
+  return { data, events };
+}
+
+/**
+ * QA-373 (r446): a chave do propor_bot no turno — nome, descrição, forma, cor e voz já normalizados. Outro nome (a pessoa
+ * pediu para mudar) ou o mesmo pedido em outro turno seguem trocando o card como sempre.
+ */
+export function chaveDoProporBotNoTurno(p: Pick<PayloadPropostaBot, "nome" | "descricao" | "forma" | "cor" | "voz">): string {
+  const h = createHash("sha256").update(`propor_bot:${JSON.stringify([p.nome, p.descricao, p.forma, p.cor, p.voz])}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
 /**
