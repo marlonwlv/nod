@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { ArgsCriarBots, ProblemaBotNovo, ResultadoCriarBots } from "../contracts/ferramentas-criar-bots.ts";
 import type { ContextoFerramenta, SaidaCasoDeUso } from "../contracts/servicos.ts";
-import { linhaDoDesfecho, mensagemDeNascimento, validarBotsNovos } from "../domain/criar-bots.ts";
+import { chaveDoNome, linhaDoDesfecho, mensagemDeNascimento, validarBotsNovos } from "../domain/criar-bots.ts";
 import { ehErroDeDominio, ErroDeDominio } from "../domain/erro.ts";
 import { log } from "../obs/log.ts";
 import { evento } from "./autoria-evento.ts";
@@ -29,9 +30,19 @@ import type { Deps } from "./tipos.ts";
  *    A pessoa muda em Aprovações. Quem pede não muda.
  */
 
-type Criado = { bot_id: string; nome: string; secao: string | null };
+type Criado = { bot_id: string; nome: string; secao: string | null; repetido?: true };
 
 const NADA_CRIADO = { problemas: [] as ProblemaBotNovo[] };
+
+/**
+ * QA-356 (r428): o id do bot é derivado do turno e do nome. A mesma chamada repetida no mesmo turno (timeout, duas
+ * chamadas iguais em paralelo) acha o bot que já nasceu e o devolve, em vez de recusar com "já existe… escolha outro
+ * nome" — que levava o modelo a criar um "X 2" que a pessoa não pediu. Outro turno gera outro id: o nome segue único.
+ */
+export function idDoBotNoTurno(turnoId: string, nome: string): string {
+  const h = createHash("sha256").update(`criar-bots:${turnoId}:${chaveDoNome(nome)}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
 
 export async function criarBots(deps: Deps, input: ContextoFerramenta & ArgsCriarBots): Promise<SaidaCasoDeUso<ResultadoCriarBots>> {
   const portao = await turnoComAPessoa(deps, input, "bot_comum");
@@ -48,9 +59,18 @@ export async function criarBots(deps: Deps, input: ContextoFerramenta & ArgsCria
 
   // Cerca 2: a trava dos nomes antes de ler — dois pedidos juntos não criam o mesmo nome (o segundo espera e o vê).
   await deps.repos.agentes.travarNomesDeBots();
+  const pedidos = Array.isArray(input.bots) ? input.bots : [];
+  // QA-356: os bots que esta mesma chamada já criou neste turno (repetição) — por id, não por nome.
+  const jaFeitos = new Map<number, { id: string; nome: string; secao: string | null }>();
+  for (const [i, b] of pedidos.entries()) {
+    if (typeof b?.nome !== "string") continue;
+    const feito = await deps.repos.agentes.buscar(idDoBotNoTurno(turno.id, b.nome), true);
+    if (feito && feito.ownerId === deps.escopo.pessoaId && !feito.excluidoEm) jaFeitos.set(i, { id: feito.id, nome: feito.nome, secao: feito.secao && feito.secao.trim() !== "" ? feito.secao : null });
+  }
+  const idsFeitos = new Set([...jaFeitos.values()].map((f) => f.id));
   // Todos os bots que a pessoa vê, dela e da empresa: pedir_a_bot e gerir_bots resolvem pelo nome no tenant inteiro.
-  const existentes = (await deps.repos.agentes.listar({ incluirOcultos: true })).map((b) => b.nome);
-  const validado = validarBotsNovos(Array.isArray(input.bots) ? input.bots : [], existentes);
+  const existentes = (await deps.repos.agentes.listar({ incluirOcultos: true })).filter((b) => !idsFeitos.has(b.id)).map((b) => b.nome);
+  const validado = validarBotsNovos(pedidos, existentes);
   if (!validado.ok) return { data: { ok: false, erro: "entrada_invalida", problemas: validado.problemas, instrucao: "Nada foi criado. Corrija os problemas e chame criar_bots de novo com o pedido inteiro." } };
 
   const pessoa = (await deps.repos.pessoas.buscar(deps.escopo.pessoaId))?.nome ?? "a pessoa";
@@ -62,8 +82,14 @@ export async function criarBots(deps: Deps, input: ContextoFerramenta & ArgsCria
   try {
     criados = await emSavepoint(deps, async () => {
       const feitos: Criado[] = [];
-      for (const b of validado.bots) {
+      for (const [i, b] of validado.bots.entries()) {
+        const feito = jaFeitos.get(i);
+        if (feito) {
+          feitos.push({ bot_id: feito.id, nome: feito.nome, secao: feito.secao, repetido: true });
+          continue;
+        }
         const r = await criarAgente(deps, {
+          id: idDoBotNoTurno(turno.id, b.nome),
           dono: "pessoa",
           nome: b.nome,
           titulo: b.titulo,
@@ -91,15 +117,21 @@ export async function criarBots(deps: Deps, input: ContextoFerramenta & ArgsCria
     return { data: { ok: false, erro: "nao_deu_para_criar", problemas: [{ i: -1, motivo: `a criação falhou no meio (${e.codigo}) e foi desfeita` }], instrucao: "Nada foi criado: a criação falhou no meio e foi desfeita inteira. Diga à pessoa em uma frase que não deu certo e por quê; não tente de novo no mesmo turno." } };
   }
 
-  const nomes = criados.map((c) => c.nome);
+  const novos = criados.filter((c) => !c.repetido);
+  const resposta = criados.map(({ bot_id, nome, secao }) => ({ bot_id, nome, secao }));
+  if (novos.length === 0) {
+    log("info", "criar_bots_repetido", { pedidos: criados.length });
+    return { data: { ok: true, criados: resposta, instrucao: `Esses bots já tinham sido criados neste turno (${criados.length}); nada foi criado de novo. Não chame criar_bots outra vez para eles nem crie com outro nome: conte à pessoa em poucas linhas o que criou.` } };
+  }
+  const nomes = novos.map((c) => c.nome);
   const msg = await deps.repos.mensagens.criar({ conversaId: input.conversaId, autoria, kind: "sistema", assunto: "bot.criado", texto: linhaDoDesfecho(quem.nome, pessoa, nomes), confianca: "confiavel" });
   if (msg) events.push(evento(deps.escopo, { kind: "mensagem_criada", autoria, agora, conversaId: input.conversaId, turnoId: input.turnoId, dados: { mensagem_id: msg.id, kind: "sistema" } }));
-  log("info", "criar_bots", { criados: criados.length, apos_conteudo_de_fora: aposConteudoDeFora });
+  log("info", "criar_bots", { criados: novos.length, apos_conteudo_de_fora: aposConteudoDeFora });
   return {
     data: {
       ok: true,
-      criados,
-      instrucao: `Criados agora (${criados.length}), sem card: já estão na barra lateral e você pode passar trabalho a eles com pedir_a_bot. Conte à pessoa em poucas linhas o que criou, com os nomes. Você continua como é: não mude o seu perfil.`,
+      criados: resposta,
+      instrucao: `Criados agora (${novos.length}${novos.length < criados.length ? `; ${criados.length - novos.length} já tinham sido criados neste turno` : ""}), sem card: já estão na barra lateral e você pode passar trabalho a eles com pedir_a_bot. Conte à pessoa em poucas linhas o que criou, com os nomes. Você continua como é: não mude o seu perfil.`,
     },
     events,
   };
