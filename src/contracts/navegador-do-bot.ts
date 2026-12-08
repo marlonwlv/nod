@@ -1,7 +1,7 @@
 /**
  * O navegador do bot (ADR-190): o que a web e o servidor trocam sobre ele. Só tipos e `as const`.
  */
-
+import type { DesafioNavegador } from "./navegador-desafio.ts";
 /** Onde o Chrome do bot roda. "mac" = o computador da pessoa (app do nod); "nod" = o servidor; "maquina" = uma máquina
  * sempre ligada da pessoa (Linux, motor), pelo nome que ela deu. */
 export type LugarNavegador =
@@ -59,20 +59,6 @@ export type OpcaoLogin = { fonte: FonteCofre; ref: string; rotulo: string; dispo
 export const ETAPAS_LOGIN = ["escolher", "confirme_no_mac", "eu_mesmo"] as const;
 export type EtapaLogin = (typeof ETAPAS_LOGIN)[number];
 
-/**
- * O motivo tipado que entregou o navegador à pessoa. O texto explica o caso concreto, mas nunca decide o fluxo: CAPTCHA,
- * segundo fator, diálogo bloqueante e permissão do navegador têm saídas diferentes e não podem voltar a ser inferidos de
- * uma frase livre. `outro` preserva os pedidos humanos que não pertencem a uma dessas quatro classes.
- */
-export const TIPOS_DESAFIO_NAVEGADOR = ["captcha", "dois_fatores", "dialogo", "permissao", "outro"] as const;
-export type TipoDesafioNavegador = (typeof TIPOS_DESAFIO_NAVEGADOR)[number];
-export type DesafioNavegador =
-  | { tipo: "captcha" }
-  | { tipo: "dois_fatores" }
-  | { tipo: "dialogo" }
-  | { tipo: "permissao" }
-  | { tipo: "outro" };
-
 /** A caixa do alvo na página (coordenadas do viewport), para a web desenhar o realce fora da imagem (A1). */
 export type CaixaNavegador = { x: number; y: number; w: number; h: number };
 
@@ -92,13 +78,7 @@ export type PedidoDaVistaNavegador =
     /** A última tentativa falhou (frase pronta, sem dado da pessoa). `chromeSemSessao`: o Chrome não tinha a sessão (XUM-23). */
     erro: string | null; chromeSemSessao?: boolean;
   }
-  | {
-    tipo: "ajuda"; decisaoId: string; motivo: string;
-    /** Estado autoritativo do handoff; a interface e a retomada não inferem a classe pelo texto. */
-    desafio: DesafioNavegador;
-    /** Compatibilidade de apresentação do cartão privado de OTP. Derivado de `desafio.tipo`. */
-    codigo: boolean;
-  }
+  | { tipo: "ajuda"; decisaoId: string; motivo: string; desafio: DesafioNavegador; codigo: boolean }
   | {
     tipo: "aprovacao"; decisaoId: string; pergunta: string; botao: string;
     classe: "pagar" | "apagar" | "enviar";
