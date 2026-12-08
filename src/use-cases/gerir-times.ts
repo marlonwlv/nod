@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AcaoNoLote, PayloadPropostaLoteBots } from "../contracts/conversa.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import { MAX_ACOES_TIMES, TIPOS_ACAO_TIMES, type AcaoTimes, type ErroGerirTimes, type ResultadoGerirTimes } from "../contracts/ferramentas-times.ts";
@@ -146,6 +147,10 @@ export const gerirTimes: CasoNod<Deps, "gerir_times"> = async (deps, input) => {
   const limpo = turno.entradaConfianca === "confiavel" && input.plano?.confiancaEntrada !== "nao_confiavel" && !(await deps.repos.turnos.contaminado(turno.id));
   if (!limpo) return falha("fora_da_conversa", [], "Este turno leu conteúdo de fora: os times só mudam a pedido direto da pessoa.");
   if (typeof input.resumo !== "string" || input.resumo.trim() === "") return falha("entrada_invalida", [{ i: -1, motivo: "falta o resumo" }]);
+  // QA-363: a repetição no mesmo turno espera a primeira commitar (trava do turno + chave) e recebe a resposta dela.
+  const chave = chaveDosTimesNoTurno(input.acoes);
+  const anterior = await deps.repos.nativasIdempotencia.travarChamada<ResultadoGerirTimes>(input.turnoId, chave);
+  if (anterior && anterior.ok) return { data: { ...anterior, instrucao: JA_FEITO_NO_TURNO } };
 
   const { data } = await listarTimes(deps, {});
   const todos = await deps.repos.agentes.listar({ incluirOcultos: true });
@@ -251,5 +256,20 @@ export const gerirTimes: CasoNod<Deps, "gerir_times"> = async (deps, input) => {
   const instrucao = cartao.length > 0
     ? `${feitas.length ? `Feito: ${feitas.map((f) => f.linha).join("; ")}. ` : ""}Excluir ${cartao.map((c) => `o time ${c.alvoNome}`).join(" e ")} espera a pessoa no card desta conversa (os bots vão para Sem time, nenhum é excluído). Diga isso em uma frase e encerre o turno.`
     : `Pronto: ${feitas.map((f) => f.linha).join("; ")}. Conte em uma frase curta ("Pronto. Time Marketing criado no topo, com a Bia e a Vivi"); a pessoa desfaz pela barra ou pedindo de novo.`;
-  return { data: { ok: true, feitas, esperando: cartao.map((_, k) => k), decisao_id: decisaoId, instrucao }, events };
+  const resultado: ResultadoGerirTimes = { ok: true, feitas, esperando: cartao.map((_, k) => k), decisao_id: decisaoId, instrucao };
+  await deps.repos.nativasIdempotencia.registrarChamada(input.turnoId, chave, resultado);
+  return { data: resultado, events };
 };
+
+/**
+ * QA-363 (r435): a chave da chamada no turno — as ações, como vieram (o resumo é prosa e pode variar no retry). A mesma
+ * chamada repetida no mesmo turno (o modelo chama de novo depois de um timeout, ou manda chamadas iguais em paralelo) é a
+ * mesma chamada: sem a chave, criar de novo recusava "já existe o time" (e o bot inventava outro nome), excluir um time
+ * com bots abria outro card igual e mover repetia a linha do histórico. Em outro turno, o pedido roda como sempre.
+ */
+export function chaveDosTimesNoTurno(acoes: unknown): string {
+  const h = createHash("sha256").update(`gerir_times:${JSON.stringify(acoes ?? null)}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+const JA_FEITO_NO_TURNO = "Essa mesma chamada já foi feita neste turno e nada foi feito de novo; o resultado é o dela (o card, se houver, é o mesmo). Não chame gerir_times outra vez com essas ações: conte à pessoa em uma frase o que mudou.";

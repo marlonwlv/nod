@@ -384,7 +384,10 @@ describeIntegracao("times: o card do excluir aprovado depois que o time mudou (Q
     await withRollback(MARLON, async (trx) => {
       const { d, ctx } = await montar(trx);
       const r1 = await gerirTimes(d, { ...ctx, resumo: "x", acoes: [{ tipo: "excluir", time: "Produção" }] });
-      const r2 = await gerirTimes(d, { ...ctx, resumo: "x", acoes: [{ tipo: "excluir", time: "Produção" }] });
+      // QA-363: no mesmo turno a repetição devolve o mesmo card; o segundo card vem de outro turno (outra mensagem).
+      const t2 = await d.repos.turnos.enfileirar({ executor: "catcher", conversaId: ctx.conversaId, agenteId: ctx.agenteId, origem: "conversa", prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "pedido", entradaConfianca: "confiavel", modelo: "auto" });
+      if (!t2) throw new Error("turno");
+      const r2 = await gerirTimes(d, { ...ctx, turnoId: t2.id, resumo: "x", acoes: [{ tipo: "excluir", time: "Produção" }] });
       if (!r1.data.ok || !r1.data.decisao_id || !r2.data.ok || !r2.data.decisao_id) throw new Error("sem card");
       await executar(d, decidirLoteDeBots, { decisaoId: r1.data.decisao_id, recusar: false });
       await executar(d, decidirLoteDeBots, { decisaoId: r2.data.decisao_id, recusar: false });

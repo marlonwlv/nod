@@ -21,6 +21,25 @@ export function nativasIdempotenciaRepo(conn: Conn, escopo: Escopo) {
         values (${escopo.tenantId}, ${escopo.pessoaId}, ${turnoId}, ${chave}, ${jsonb(conn, resposta)})`;
     },
 
+    /**
+     * QA-358 (r430): a mesma tabela guarda a resposta de uma ferramenta do Nod que muda algo (gerir_bots) por turno e
+     * chamada: a repetição no mesmo turno (timeout, chamadas iguais em paralelo) espera a primeira commitar e recebe a
+     * resposta dela, sem refazer nada. A chave é derivada dos argumentos (uuid), a poda de 1 dia vale igual.
+     */
+    async travarChamada<T>(turnoId: string, chave: string): Promise<T | null> {
+      await conn`select pg_advisory_xact_lock(hashtextextended(${`${escopo.tenantId}:${escopo.pessoaId}:${turnoId}:${chave}`}, 0))`;
+      const [l] = await conn<{ resposta: T }[]>`
+        select resposta from nativas_idempotencia
+        where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and turno_id = ${turnoId} and chave = ${chave}`;
+      return l?.resposta ?? null;
+    },
+
+    async registrarChamada<T>(turnoId: string, chave: string, resposta: T): Promise<void> {
+      await conn`
+        insert into nativas_idempotencia (tenant_id, owner_id, turno_id, chave, resposta)
+        values (${escopo.tenantId}, ${escopo.pessoaId}, ${turnoId}, ${chave}, ${jsonb(conn, resposta as never)})`;
+    },
+
     /** Retenção de 1 dia (0097): a dona apaga as próprias chaves mais velhas que `antesDe`. Devolve quantas. */
     async podar(antesDe: number): Promise<number> {
       const r = await conn`delete from nativas_idempotencia where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and criado_em < ${data(antesDe)}`;
