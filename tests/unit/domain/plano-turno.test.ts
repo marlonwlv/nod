@@ -22,6 +22,11 @@ const base: EntradaPlano = { turno, agente, memorias: [], concessoes, conectores
 const nomes = (p: ReturnType<typeof montarPlano>) => p.catalogo.ferramentas.map((f) => f.nome);
 
 describe("montarPlano", () => {
+  // XUM-59: o dono durável do navegador é a tarefa quando ela existe; o turno segue só como metadado.
+  it("leva o trabalhoId da tarefa ao plano e omite sem tarefa", () => {
+    expect(montarPlano({ ...base, turno: { ...turno, trabalhoId: "w1" } })).toMatchObject({ trabalhoId: "w1", turnoId: "t1", conversaId: "c1" });
+    expect(montarPlano(base)).not.toHaveProperty("trabalhoId");
+  });
   // NOD-442: gerir_quadro é de QUALQUER bot, mas só com o experimento ligado e nos modos de trabalho.
   it("gerir_quadro só com o experimento Quadro e nos modos do quadro", () => {
     expect(nomes(montarPlano(base))).not.toContain("gerir_quadro");

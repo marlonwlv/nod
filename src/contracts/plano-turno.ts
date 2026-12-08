@@ -67,6 +67,8 @@ export type PlanoTurno = {
   tenantId: TenantId;
   turnoId: string;
   conversaId: string;
+  /** XUM-59: o dono durável do navegador quando o turno pertence a uma tarefa; ausente = a conversa é a dona. */
+  trabalhoId?: string;
   agenteId: string;
   localidade: "local";
   machineId: string;
