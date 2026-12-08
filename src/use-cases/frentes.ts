@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { FrentePedida } from "../contracts/ferramentas-frente.ts";
 import type { CasoNod, ContextoFerramenta } from "../contracts/servicos.ts";
@@ -197,12 +198,29 @@ export const mandarParaFrente: CasoNod<Deps, "mandar_para_frente"> = async (deps
   // reabre a resolvida (Continuar). Sem isto o recado enfileirava trabalho novo numa Tarefa escondida ou decidida.
   const tarefa = await deps.repos.tarefas.doTrabalho(t.id);
   if (tarefa?.estado === "arquivada" || tarefa?.estado === "resolvida") return { data: { ok: false, erro: "task_fechada", instrucao: `"${t.titulo}" foi ${tarefa.estado === "arquivada" ? "arquivada" : "marcada como resolvida"} pela pessoa: o recado não entra nela. Se precisa continuar, abra outra frente com abrir_frentes ou faça aqui.` } };
-  const rodando = (await deps.repos.turnos.doTrabalho(t.id)).some((x) => x.estado === "despachando");
   const texto = input.texto.trim();
+  // QA-365 (r437): a mesma chamada repetida no mesmo turno (retry depois de timeout, ou chamadas iguais em paralelo)
+  // espera a primeira commitar (trava do turno + chave) e não enfileira o recado de novo na frente.
+  const chave = chaveDoRecadoNoTurno(t.id, texto);
+  if (await deps.repos.nativasIdempotencia.travar(input.turnoId, chave)) return { data: { ok: true, entrou: "na_fila", instrucao: JA_REPASSADO_NO_TURNO } };
+  const rodando = (await deps.repos.turnos.doTrabalho(t.id)).some((x) => x.estado === "despachando");
   const r = await enfileirarNoTrabalho(deps, t, { texto, entrada: `[nod] Recado da conversa com a pessoa, repassado por você: ${texto}`, deQuem: { agenteId: turno.agenteId, turno } });
   const events = [...r.events, ...(await copiaDoRecado(deps, { turno, trabalho: t, texto }))];
+  await deps.repos.nativasIdempotencia.registrar(input.turnoId, chave, { ok: true });
   return { data: { ok: true, entrou: rodando ? "no_meio" : "na_fila", instrucao: rodando ? "O recado entra na frente no meio do trabalho dela." : "O recado vira o próximo passo da frente." }, events };
 };
+
+/**
+ * QA-365 (r437): a chave do recado no turno — a frente e o texto (já sem espaços nas pontas). Sem ela, o mesmo recado
+ * repetido no turno virava outro turno na frente (ela fazia o passo duas vezes, com gasto) e outra linha "Recado para a
+ * tarefa" na conversa. Texto diferente, ou o mesmo texto em outro turno, entra como sempre.
+ */
+export function chaveDoRecadoNoTurno(trabalhoId: string, texto: string): string {
+  const h = createHash("sha256").update(`mandar_para_frente:${trabalhoId}:${texto}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+const JA_REPASSADO_NO_TURNO = "Esse mesmo recado já foi repassado a essa frente neste turno e não entrou de novo. Não chame mandar_para_frente outra vez com ele: siga com a pessoa.";
 
 export const mandarParaTask: CasoNod<Deps, "mandar_para_task"> = (deps, input) => mandarParaFrente(deps, input);
 
