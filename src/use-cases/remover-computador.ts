@@ -78,6 +78,8 @@ export const removerComputadorPeloChat: CasoNod<Deps, "remover_computador"> = as
   const quem = previa.assume ? `passam para ${previa.assume.nome}` : "esperam um computador";
   const bots = previa.bots.length ? `${listaFalada(previa.bots)} ${quem}` : "nenhum bot roda lá";
   const instrucao = `Remover o nod de ${alvo.nome} espera a pessoa no card desta conversa (${bots}${manterConexao ? "; ele continua ligado à conta" : "; ele sai da conta"}). Diga isso em uma frase e encerre o turno.`;
+  // QA r423: chamadas paralelas iguais esperam a anterior commitar, para o anti-repetição ver o card dela.
+  await deps.repos.propostas.travarRemoverComputador(input.conversaId);
   const aberto = await cardIgualAberto(deps, input.conversaId, agente.id, acao);
   if (aberto) return { data: { ok: true, decisao_id: aberto.id, computador: alvo.nome, bots: previa.bots, assume: previa.assume?.nome ?? null, instrucao } };
   const payload: PayloadPropostaLoteBots = { kind: "lote_bots", resumo, acoes: [acao], turnoId: input.turnoId };

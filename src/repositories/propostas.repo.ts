@@ -68,6 +68,14 @@ export function propostasRepo(conn: Conn, escopo: Escopo) {
       return l ? paraProposta(l) : null;
     },
 
+    /**
+     * QA r423 (QA-350): serializa os cards de remover_computador da mesma conversa. O anti-repetição (QA r139) lê os cards
+     * abertos e depois cria; duas chamadas paralelas, cada uma na sua transação, liam "nenhum" e abriam um card cada.
+     */
+    async travarRemoverComputador(conversaId: string): Promise<void> {
+      await conn`select pg_advisory_xact_lock(hashtextextended(${`${escopo.tenantId}:${escopo.pessoaId}:remover_computador:${conversaId}`}, 0))`;
+    },
+
     /** NOD-50: serializa os pedidos de credencial do mesmo turno (o anti-repetição lê e depois cria). */
     async travarPedidosDoTurno(turnoId: string): Promise<void> {
       await conn`select pg_advisory_xact_lock(hashtextextended(${`${escopo.tenantId}:${escopo.pessoaId}:credencial:${turnoId}`}, 0))`;

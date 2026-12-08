@@ -1276,6 +1276,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
         return doTenant(b.propostas).find((p) => p.id === id) ?? null;
       },
       async travarPedidosDoTurno() {},
+      async travarRemoverComputador() {},
       async buscarParaAtualizar(id) {
         // Espelha `buscar`; sem concorrência na memória, sem lock.
         return doTenant(b.propostas).find((p) => p.id === id) ?? null;
