@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type { PlanoTurno } from "../../src/contracts/plano-turno.ts";
 import { criarRotasRotinas, type DepsRotasL7 } from "../../src/adapters/http/rotas/rotinas.ts";
@@ -42,6 +41,12 @@ function plano(confiancaEntrada: PlanoTurno["confiancaEntrada"]): PlanoTurno {
 /** Por rotina: o estado e se está num lote. Os ids de lote mudam entre os dois caminhos; o que conta é quem está junto. */
 type Retrato = { estados: Record<string, string>; noLote: string[]; lotes: number };
 
+const turnoReal = async (repos: { turnos: { enfileirar: (x: never) => Promise<{ id: string } | null> } }, bot: { agenteId: string; conversaId: string }) => {
+  const t = await repos.turnos.enfileirar({ executor: "catcher", conversaId: bot.conversaId, agenteId: bot.agenteId, origem: "conversa", prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "pedido", entradaConfianca: "confiavel", modelo: "auto" } as never);
+  if (!t) throw new Error("turno");
+  return t.id;
+};
+
 describeIntegracao("paridade tela × chat de rotinas.pausar_todas e rotinas.reativar_lote (desfazer a pausa em lote)", () => {
   let srv: ServidorDeTeste;
 
@@ -74,7 +79,7 @@ describeIntegracao("paridade tela × chat de rotinas.pausar_todas e rotinas.reat
       }
       return { estados, noLote: noLote.sort(), lotes: lotes.size };
     };
-    return { ids, deps, repos, ctx: { agenteId: lia.agenteId, conversaId: lia.conversaId, turnoId: randomUUID(), plano: plano("confiavel") }, retrato };
+    return { ids, deps, repos, ctx: { agenteId: lia.agenteId, conversaId: lia.conversaId, turnoId: await turnoReal(repos as never, lia), plano: plano("confiavel") }, retrato };
   }
 
   it("cobre as ações vivas da pausa em lote do registro", () => {

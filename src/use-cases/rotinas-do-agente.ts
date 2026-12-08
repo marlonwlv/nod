@@ -91,14 +91,27 @@ export const pausarTodasRotinasPeloAgente: CasoNod<Deps, "pausar_todas_rotinas">
   return { data: { lote_id: r.data.lote?.id ?? null, pausadas: r.data.rotinaIds.length, pausado_em: r.data.lote?.em ?? null }, events: r.events ?? [] };
 };
 
+type SaidaReativarLote = { lote_id: string; pausado_em: number | null; reativadas: number };
+/** QA-361: chave fixa (uuid) da chamada sem lote_id no turno, na tabela nativas_idempotencia. */
+const CHAVE_REATIVAR_LOTE_SEM_ID = "6f1d2c3a-4b5e-4f60-8a71-0000000000a1";
 export const reativarLoteRotinasPeloAgente: CasoNod<Deps, "reativar_lote_rotinas"> = async (deps, input) => {
   try {
     assertUuid(input.agenteId, "agenteId");
     if (input.plano?.confiancaEntrada !== "confiavel") return { data: { erro: "nao_permitido" } };
+    // QA-361 (r433): sem lote_id, "o mais recente" muda depois do primeiro desfazer — passa a ser um lote antigo, que a
+    // pessoa deixou pausado de propósito. A repetição no mesmo turno (timeout, chamadas iguais em paralelo) espera a
+    // primeira e recebe a resposta dela, em vez de religar esse outro lote.
+    const chave = input.lote_id === undefined ? CHAVE_REATIVAR_LOTE_SEM_ID : null;
+    if (chave) {
+      const anterior = await deps.repos.nativasIdempotencia.travarChamada<SaidaReativarLote>(input.turnoId, chave);
+      if (anterior) return { data: anterior };
+    }
     const loteId = input.lote_id ?? (await deps.repos.rotinas.ultimoLoteDePausa())?.id ?? null;
     if (loteId === null) return { data: { lote_id: null, pausado_em: null, reativadas: 0 } };
     const r = await reativarLoteDePausa(deps, { loteId, autoria: autoriaAgente(input.agenteId, deps.escopo.pessoaId) });
-    return { data: { lote_id: loteId, pausado_em: r.data.lote?.em ?? null, reativadas: r.data.reativadas.length }, events: r.events ?? [] };
+    const saida: SaidaReativarLote = { lote_id: loteId, pausado_em: r.data.lote?.em ?? null, reativadas: r.data.reativadas.length };
+    if (chave) await deps.repos.nativasIdempotencia.registrarChamada(input.turnoId, chave, saida);
+    return { data: saida, events: r.events ?? [] };
   } catch (e) {
     if (ehErroDeDominio(e)) return { data: { erro: e.codigo } };
     throw e;
