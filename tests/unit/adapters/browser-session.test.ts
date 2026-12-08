@@ -120,4 +120,15 @@ describe("BrowserSession", () => {
     expect(s.transferir(conversa, tarefa, 1, "turno-1")).toBe(true);
     expect(s).toMatchObject({ geracao: antes, dono: { recurso: "tarefa", recursoId: "tarefa-1" } });
   });
+
+  it("a retomada depois da pessoa renova o lease uma vez por chave", () => {
+    const s = new BrowserSession();
+    const a = donoDaBrowserSession({ tenantId: "w", agenteId: "b", conversaId: "c1" });
+    const b = donoDaBrowserSession({ tenantId: "w", agenteId: "b", conversaId: "c2" });
+    s.vincular(a, 0, { leaseMs: 100 });
+    s.renovarParaRetomar(500, "decisao-1");
+    expect(s.vincular(b, 550, { leaseMs: 100 })).toBe("outro_dono");
+    s.renovarParaRetomar(590, "decisao-1");
+    expect(s.vincular(b, 600, { leaseMs: 100 })).toBe("assumida");
+  });
 });

@@ -1767,7 +1767,7 @@ describe("XUM-59: propriedade durável da sessão", () => {
     expect(chamadas).toEqual([]);
   });
 
-  it("com a aprovação pendente, o lease não vence; respondida, o lease vencido volta a valer", async () => {
+  it("com a aprovação pendente, o lease não vence; respondida, a retomada ganha um lease inteiro e depois ele vence", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     expect(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" })).toEqual({ aguardar: "decisao-1" });
@@ -1777,8 +1777,25 @@ describe("XUM-59: propriedade durável da sessão", () => {
     expect(n.vista(MARLON, A)).toMatchObject({ controle: "precisa_de_voce", pedido: { decisaoId: "decisao-1" } });
 
     decisoes.set("decisao-1", { estado: "decidida" });
-    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-3" }), "navegador_ler", {});
+    // XUM-59 (QA): respondido o pedido, o turno de retomada do dono não pode achar a sessão de outro contexto.
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-3" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
+    agora += 14 * 60_000;
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-4" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
+    agora += 2 * 60_000;
+    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-5" }), "navegador_ler", {});
     expect(r).toMatchObject({ ok: true });
+    expect((r as { isError?: boolean }).isError).not.toBe(true);
+  });
+
+  it("a pessoa devolve o controle depois de 20 min: o dono retoma com um lease inteiro", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_ler", {});
+    await n.operar(MARLON, A, "assumir");
+    agora += 20 * 60_000;
+    await n.operar(MARLON, A, "devolver");
+
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
+    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-3" }), "navegador_ler", {});
     expect((r as { isError?: boolean }).isError).not.toBe(true);
   });
 

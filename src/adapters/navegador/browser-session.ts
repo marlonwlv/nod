@@ -35,6 +35,8 @@ export class BrowserSession {
   dono: DonoBrowserSession | null = null;
   /** Último uso do dono atual (heartbeat do lease); metadado de tempo, nunca parte da identidade. */
   donoRenovadoEm = 0;
+  /** A última devolução da pessoa que já renovou o lease (o id do pedido ou o instante da devolução). */
+  private ultimaRetomada: string | null = null;
   /**
    * O turno que renovou o lease por último. Só metadado: reconhece a conversa cujo turno foi promovido a tarefa
    * (`transferir`); nunca entra em `mesmoDono`.
@@ -82,6 +84,17 @@ export class BrowserSession {
     this.dono = null;
     this.donoRenovadoEm = 0;
     this.donoTurnoId = null;
+  }
+
+  /**
+   * A pessoa devolveu a sessão ao bot (respondeu o pedido ou devolveu o controle): o dono ganha um lease inteiro para a
+   * retomada, em vez de herdar o relógio de antes da espera. Uma vez por chave, para que tentativas de outro contexto não
+   * prendam a sessão para sempre.
+   */
+  renovarParaRetomar(agora: number, chave: string): void {
+    if (!this.dono || this.ultimaRetomada === chave) return;
+    this.ultimaRetomada = chave;
+    this.donoRenovadoEm = agora;
   }
 
   private renovar(agora: number, turnoId: string | undefined): void {

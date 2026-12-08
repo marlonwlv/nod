@@ -523,6 +523,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const descarte = est.descartada && est.descartada.ate < agora() ? { descarte: null } : {};
     if ("descarte" in descarte) est.descartada = null;
     const antes = est.vista.estado;
+    // XUM-59: a sessão volta ao bot depois de esperar a pessoa; a retomada do dono começa com o lease inteiro.
+    if (parcial.controle === "bot" && est.vista.controle !== "bot") est.sessao.renovarParaRetomar(agora(), est.vista.pedido?.decisaoId ?? `devolvido-${agora()}`);
     est.vista = { ...est.vista, ...descarte, ...parcial };
     // O Chrome novo nasce no tamanho padrão; quando fica ao vivo, ganha o tamanho de quem assiste (se alguém pediu).
     if (est.vista.estado === "ligando" && antes !== "ligando") est.tamanho.aplicado = null;
@@ -1618,8 +1620,14 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   }
 
   /** A sessão espera a pessoa (pedido ainda aberto, ela no controle ou gravando): o lease do dono não vence. */
-  const ocupadaPelaPessoa = async (d: Deps, est: Estado): Promise<boolean> =>
-    est.gravacao !== null || (esperaAPessoa(est) && !(await pedidoResolvido(d, est)));
+  const ocupadaPelaPessoa = async (d: Deps, est: Estado): Promise<boolean> => {
+    if (est.gravacao !== null) return true;
+    if (!esperaAPessoa(est)) return false;
+    if (!(await pedidoResolvido(d, est))) return true;
+    // A pessoa já respondeu e a vista ainda não soube: a retomada do dono ganha o lease inteiro (uma vez por pedido).
+    if (est.vista.pedido) est.sessao.renovarParaRetomar(agora(), est.vista.pedido.decisaoId);
+    return false;
+  };
 
   const SESSAO_DE_OUTRO_CONTEXTO = { erro: "sessao_de_outro_contexto", instrucao: "Este navegador está em uso por outra tarefa ou conversa deste bot. Nada foi executado. Siga com o que dá sem o navegador e tente de novo em alguns minutos; a pessoa pode liberar já em Encerrar, na tela do navegador." };
 

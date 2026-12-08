@@ -32,7 +32,8 @@ O lease evita que uma conversa abandonada prenda o navegador do bot para sempre.
 
 Enquanto a sessão espera a pessoa — pedido ainda aberto (aprovação, login, ajuda), ela no controle ou gravando uma
 tarefa — o lease não vence: nenhum turno renova o lease nesse meio tempo, e outro contexto herdaria o turno que a pessoa
-retomaria. Respondido o pedido (ou devolvido o controle), o lease volta a contar do último uso.
+retomaria. Respondido o pedido (ou devolvido o controle), o dono ganha um lease inteiro para a retomada — uma vez por
+pedido ou devolução, para que tentativas de outro contexto não prendam a sessão para sempre.
 
 A ação aprovada (`executarAprovado`) também passa pela propriedade, e mais estrita: roda só se a sessão é do contexto
 que a pediu (ou está livre). Outro dono recusa mesmo com o lease dele vencido, porque um clique por pixel ou seletor
