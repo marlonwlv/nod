@@ -57,6 +57,19 @@ describe("BrowserSession", () => {
     expect(s.vincular(outra, 2)).toBe("vinculada");
   });
 
+  // QA do PR #518 (2026-12-08): cada parte da identidade conta; nenhum teste separava tarefa de conversa ou workspace.
+  it("tarefa e conversa com o mesmo id, ou outro workspace, são donos diferentes", () => {
+    const conversa = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "x" });
+    const tarefa = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "y", trabalhoId: "x" });
+    const outroWorkspace = donoDaBrowserSession({ tenantId: "workspace-2", agenteId: "browser-1", conversaId: "x" });
+    const s = new BrowserSession();
+    s.vincular(conversa, 0);
+
+    expect(s.vincular(tarefa, 1)).toBe("outro_dono");
+    expect(s.vincular(outroWorkspace, 1)).toBe("outro_dono");
+    expect(s.dono).toEqual(conversa);
+  });
+
   it("assume só com o lease vencido e abre uma geração nova", () => {
     const s = new BrowserSession();
     const conversa = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "conversa-1" });

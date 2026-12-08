@@ -1686,9 +1686,10 @@ describe("XUM-59: propriedade durável da sessão", () => {
     await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-1", turnoId: "turno-antigo" }), "navegador_ler", {});
     chamadas = [];
 
-    const r = corpo(await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-2", turnoId: "turno-novo" }), "navegador_ler", {}));
+    const recusa = await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-2", turnoId: "turno-novo" }), "navegador_ler", {});
 
-    expect(r).toMatchObject({ erro: "sessao_de_outro_contexto", instrucao: expect.stringContaining("Nada foi executado") });
+    expect(recusa).toMatchObject({ ok: true, isError: true });
+    expect(corpo(recusa)).toMatchObject({ erro: "sessao_de_outro_contexto", instrucao: expect.stringContaining("Nada foi executado") });
     expect(chamadas).toEqual([]);
   });
 
@@ -1827,5 +1828,54 @@ describe("XUM-59: propriedade durável da sessão", () => {
     const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-3" }), "navegador_ler", {});
     expect(r).toMatchObject({ ok: true });
     expect((r as { isError?: boolean }).isError).not.toBe(true);
+  });
+
+  // QA do PR #518 (2026-12-08): nenhum teste prendia o critério "a queda do Chrome não libera o dono".
+  it("a queda do Chrome não libera o dono: o outro contexto segue recusado e o dono volta", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    falhaNoClique = new FalhaNavegador("indisponivel", "o Chrome caiu");
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }))).toMatchObject({ erro: expect.anything() });
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "erro" });
+    falhaNoClique = null;
+    chamadas = [];
+
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
+    expect(chamadas).toEqual([]);
+    const r = await n.chamar(MARLON, plano(A, { turnoId: "turno-c" }), "navegador_ler", {});
+    expect((r as { isError?: boolean }).isError).not.toBe(true);
+    expect(ops()).toContain("snapshot");
+  });
+
+  // QA do PR #518 (2026-12-08): a ação aprovada recusava o outro dono só enquanto o lease dele vivia.
+  it("a ação aprovada não toma a sessão de outro dono nem com o lease dele vencido", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "#pagar" })).toEqual({ aguardar: "decisao-1" });
+    const { acaoId, acao } = aprovacoes[0]!.itens[0]!.destino.argumentos as { acaoId: string; acao: string };
+    await n.operar(MARLON, A, "encerrar");
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
+    agora += 16 * 60_000;
+    chamadas = [];
+
+    await expect(n.executarAprovado({ ...MARLON, agenteId: A, turnoId: "turno-a", acaoId, acao })).rejects.toMatchObject({ codigo: "estado_invalido" });
+
+    expect(chamadas).toEqual([]);
+    expect(JSON.parse(n.resultadoDaAcao(MARLON, acaoId)!)).toMatchObject({ erro: "sessao_de_outro_contexto" });
+  });
+
+  // QA do PR #518 (2026-12-08): a gravação desfeita depois de devolver segura o navegador sem a pessoa no controle.
+  it("com uma gravação de tarefa em curso, o lease não vence mesmo com o controle de volta ao bot", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.operar(MARLON, A, "assumir");
+    await n.ensinar(MARLON, A, "comecar");
+    await n.operar(MARLON, A, "devolver");
+    expect((await n.ensinar(MARLON, A, "desfazer_descarte")).vista).toMatchObject({ controle: "bot", gravacao: expect.anything() });
+    agora += 16 * 60_000;
+    chamadas = [];
+
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
+    expect(chamadas).toEqual([]);
   });
 });
