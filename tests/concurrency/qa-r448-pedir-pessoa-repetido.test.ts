@@ -42,7 +42,7 @@ async function conversa() {
   return escopado(async (trx) => {
     const a = await agenteComConversa(trx, PESSOA, { nome: "Vera" });
     const { repos } = depsSobre(trx, PESSOA, { agora: () => AGORA });
-    const novoTurno = () => repos.turnos.enfileirar({ conversaId: a.conversaId, agenteId: a.agenteId, origem: "mensagem", executor: "catcher", prazoEm: AGORA + 60_000, profundidade: 0, entradaTexto: "manda o relatório", entradaConfianca: "confiavel", modelo: "m" });
+    const novoTurno = () => repos.turnos.enfileirar({ conversaId: a.conversaId, agenteId: a.agenteId, origem: "conversa", executor: "catcher", prazoEm: AGORA + 60_000, profundidade: 0, entradaTexto: "manda o relatório", entradaConfianca: "confiavel", modelo: "m" });
     const turno = await novoTurno();
     const outro = await novoTurno();
     return { agenteId: a.agenteId, conversaId: a.conversaId, turnoId: turno!.id, outroTurnoId: outro!.id };
