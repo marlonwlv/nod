@@ -22,7 +22,7 @@ const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
 const T0 = 1_700_000_000_000;
 /** Origem e hora dos turnos que o teste precisa (o controle assumido à mão, 2026-11-22). */
-let turnosInfo: Map<string, { origem: string; criadoEm: number }> = new Map();
+let turnosInfo: Map<string, { origem: string; criadoEm: number; trabalhoId?: string }> = new Map();
 let devolvidos: { turnoId: string; automatico: boolean }[] = [];
 
 let agora: number;
@@ -1728,5 +1728,104 @@ describe("XUM-59: propriedade durável da sessão", () => {
     expect(r).toMatchObject({ ok: true });
     expect((r as { isError?: boolean }).isError).not.toBe(true);
     expect(ops()).toContain("snapshot");
+  });
+
+  // Revisão do PR #518: o lugar era decidido antes da propriedade e podia fechar o Chrome do dono.
+  it("a recusa vem antes do lugar: o outro contexto não fecha o Chrome do dono nem troca o turno dele", async () => {
+    type Decidido = Awaited<ReturnType<NonNullable<OpcoesNavegadores["lugarDe"]>>>;
+    let decidido: Decidido = { tipo: "roda", lugar: { tipo: "nod" }, desvio: null };
+    const n = criar({ lugarDe: async () => decidido, cartaoDaEspera: async () => null });
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_ler", {});
+    decidido = { tipo: "espera", motivo: "aparelho_desligado", causa: "Seu Mac está desligado", instrucao: "padrão" };
+    chamadas = [];
+
+    const r = corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}));
+
+    expect(r).toMatchObject({ erro: "sessao_de_outro_contexto" });
+    expect(chamadas).toEqual([]);
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo", erro: null });
+    // O turno do dono ficou: o fim dele ainda leva a vista a "terminou".
+    n.turnoAcabou(MARLON.pessoaId, "turno-2");
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo" });
+    n.turnoAcabou(MARLON.pessoaId, "turno-a");
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "terminou" });
+  });
+
+  // Revisão do PR #518: o lease vencia com a pessoa no meio e outro contexto herdava o turno que ela devolveria.
+  it("com a pessoa no controle, o lease não vence: o outro contexto não toma a sessão nem o turno que espera", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_ler", {});
+    await n.operar(MARLON, A, "assumir");
+    agora += 16 * 60_000;
+    chamadas = [];
+
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
+    await n.operar(MARLON, A, "devolver");
+
+    expect(devolvidos).toEqual([]);
+    expect(chamadas).toEqual([]);
+  });
+
+  it("com a aprovação pendente, o lease não vence; respondida, o lease vencido volta a valer", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" })).toEqual({ aguardar: "decisao-1" });
+    agora += 16 * 60_000;
+
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
+    expect(n.vista(MARLON, A)).toMatchObject({ controle: "precisa_de_voce", pedido: { decisaoId: "decisao-1" } });
+
+    decisoes.set("decisao-1", { estado: "decidida" });
+    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-3" }), "navegador_ler", {});
+    expect(r).toMatchObject({ ok: true });
+    expect((r as { isError?: boolean }).isError).not.toBe(true);
+  });
+
+  // Revisão do PR #518: a ação aprovada rodava sem conferir o dono, na página de outro contexto.
+  it("a ação aprovada de um contexto não roda na sessão que outro contexto passou a ter", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "#pagar" })).toEqual({ aguardar: "decisao-1" });
+    const { acaoId, acao } = aprovacoes[0]!.itens[0]!.destino.argumentos as { acaoId: string; acao: string };
+    await n.operar(MARLON, A, "encerrar");
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
+    chamadas = [];
+
+    await expect(n.executarAprovado({ ...MARLON, agenteId: A, turnoId: "turno-a", acaoId, acao })).rejects.toMatchObject({ codigo: "estado_invalido" });
+
+    expect(chamadas).toEqual([]);
+    expect(JSON.parse(n.resultadoDaAcao(MARLON, acaoId)!)).toMatchObject({ erro: "sessao_de_outro_contexto" });
+  });
+
+  // Revisão do PR #518: o turno da conversa promovido a tarefa (ADR-187) trancava a própria tarefa por 15 min.
+  it("a conversa promovida a tarefa no meio do turno leva o navegador junto, na mesma geração", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    turnosInfo.set("turno-a", { origem: "conversa", criadoEm: T0, trabalhoId: "tarefa-1" });
+    chamadas = [];
+
+    // O próximo turno da tarefa clica com a ref da leitura do turno promovido: mesma aba, refs vivas.
+    const r = await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-1", turnoId: "turno-c" }), "navegador_clicar", { alvo: "@e5" });
+    expect(corpo(r)).not.toMatchObject({ erro: expect.anything() });
+    expect(ops()).toContain("clicar");
+    // O turno promovido, ainda com o plano antigo, segue; a conversa num turno novo é outro contexto.
+    expect((await n.chamar(MARLON, plano(A), "navegador_ler", {}) as { isError?: boolean }).isError).not.toBe(true);
+    expect(corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-d" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
+  });
+
+  it("pausa e fim do turno não liberam o dono; apagar o perfil libera", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    n.turnoAcabou(MARLON.pessoaId, "turno-a");
+    agora += PAUSA_APOS_MS + 1;
+    await n.pausarOciosos();
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "pausa" });
+
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
+
+    await n.desligar(MARLON, A, { apagarPerfil: true });
+    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-3" }), "navegador_ler", {});
+    expect(r).toMatchObject({ ok: true });
+    expect((r as { isError?: boolean }).isError).not.toBe(true);
   });
 });

@@ -35,6 +35,11 @@ export class BrowserSession {
   dono: DonoBrowserSession | null = null;
   /** Último uso do dono atual (heartbeat do lease); metadado de tempo, nunca parte da identidade. */
   donoRenovadoEm = 0;
+  /**
+   * O turno que renovou o lease por último. Só metadado: reconhece a conversa cujo turno foi promovido a tarefa
+   * (`transferir`); nunca entra em `mesmoDono`.
+   */
+  donoTurnoId: string | null = null;
   geracao = 0;
   abaId: string | null = null;
   targetId: string | null = null;
@@ -44,25 +49,44 @@ export class BrowserSession {
 
   /**
    * O primeiro contexto prende a sessão; turnos seguintes do mesmo contexto só renovam o lease. Outro contexto é recusado
-   * enquanto o lease vive; vencido, ele assume explicitamente: nova geração, refs antigas invalidadas.
+   * enquanto o lease vive; vencido, ele assume explicitamente: nova geração, refs antigas invalidadas. `ocupada` (a sessão
+   * espera a pessoa: pedido aberto, ela no controle ou gravando) segura o dono mesmo com o lease vencido, porque quem está
+   * mexendo é a pessoa, não o bot, e nenhum turno renova o lease nesse meio tempo.
    */
-  vincular(dono: DonoBrowserSession, agora: number, leaseMs = LEASE_DONO_MS): "vinculada" | "mesma" | "assumida" | "outro_dono" {
+  vincular(dono: DonoBrowserSession, agora: number, o: { leaseMs?: number; ocupada?: boolean; turnoId?: string } = {}): "vinculada" | "mesma" | "assumida" | "outro_dono" {
     if (this.dono && mesmoDono(this.dono, dono)) {
-      this.donoRenovadoEm = agora;
+      this.renovar(agora, o.turnoId);
       return "mesma";
     }
-    if (this.dono && agora - this.donoRenovadoEm < leaseMs) return "outro_dono";
+    if (this.dono && (o.ocupada === true || agora - this.donoRenovadoEm < (o.leaseMs ?? LEASE_DONO_MS))) return "outro_dono";
     const assumiu = this.dono !== null;
     this.dono = { ...dono };
-    this.donoRenovadoEm = agora;
+    this.renovar(agora, o.turnoId);
     if (assumiu) this.novaGeracao(false);
     return assumiu ? "assumida" : "vinculada";
+  }
+
+  /**
+   * A conversa cujo turno virou tarefa (promoção na rede, ADR-187) passa o navegador à tarefa sem geração nova: é o mesmo
+   * trabalho na mesma aba. Só vale se o dono ainda for `de` (quem confere a promoção espera o banco no meio).
+   */
+  transferir(de: DonoBrowserSession, para: DonoBrowserSession, agora: number, turnoId?: string): boolean {
+    if (!this.dono || !mesmoDono(this.dono, de)) return false;
+    this.dono = { ...para };
+    this.renovar(agora, turnoId);
+    return true;
   }
 
   /** Só o encerramento explícito (ou o lease vencido) libera o navegador para outro contexto; pausa e fim de turno não. */
   liberarDono(): void {
     this.dono = null;
     this.donoRenovadoEm = 0;
+    this.donoTurnoId = null;
+  }
+
+  private renovar(agora: number, turnoId: string | undefined): void {
+    this.donoRenovadoEm = agora;
+    if (turnoId) this.donoTurnoId = turnoId;
   }
 
   /** Observação da UI/stream: escolhe a aba, mas não presume que o daemon já está preso no target dela. */

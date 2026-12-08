@@ -1599,6 +1599,30 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     return !decisao || (decisao.estado !== "pendente" && decisao.estado !== "reaberta");
   }
 
+  /**
+   * XUM-59 (ADR-204): prende a sessão ao contexto durável do turno. A tarefa vem do turno no banco, não só do plano:
+   * o turno da conversa promovido a tarefa no meio (ADR-187) segue com o plano antigo, mas a propriedade já é da tarefa.
+   * Sem efeito no motor nem no estado do dono quando recusa. Devolve false = outro contexto é o dono.
+   */
+  async function vincularDono(d: Deps, est: Estado, p: { turnoId: string; agenteId: string; conversaId: string; trabalhoId?: string }, ocupada: boolean): Promise<boolean> {
+    const turno = await d.repos.turnos.buscar(p.turnoId);
+    const dono = donoDaBrowserSession({ tenantId: est.escopo.tenantId, agenteId: p.agenteId, conversaId: p.conversaId, trabalhoId: turno?.trabalhoId || p.trabalhoId });
+    const atual = est.sessao.dono;
+    if (est.sessao.vincular(dono, agora(), { ocupada, turnoId: p.turnoId }) !== "outro_dono") return true;
+    // A conversa dona cujo último turno virou esta tarefa passa o navegador a ela (mesma aba, mesma geração).
+    const ultimo = est.sessao.donoTurnoId;
+    if (!atual || atual.recurso !== "conversa" || dono.recurso !== "tarefa" || !ultimo) return false;
+    const anterior = ultimo === p.turnoId ? turno : await d.repos.turnos.buscar(ultimo);
+    if (!anterior || anterior.trabalhoId !== dono.recursoId || anterior.conversaId !== atual.recursoId) return false;
+    return est.sessao.transferir(atual, dono, agora(), p.turnoId);
+  }
+
+  /** A sessão espera a pessoa (pedido ainda aberto, ela no controle ou gravando): o lease do dono não vence. */
+  const ocupadaPelaPessoa = async (d: Deps, est: Estado): Promise<boolean> =>
+    est.gravacao !== null || (esperaAPessoa(est) && !(await pedidoResolvido(d, est)));
+
+  const SESSAO_DE_OUTRO_CONTEXTO = { erro: "sessao_de_outro_contexto", instrucao: "Este navegador está em uso por outra tarefa ou conversa deste bot. Nada foi executado. Siga com o que dá sem o navegador e tente de novo em alguns minutos; a pessoa pode liberar já em Encerrar, na tela do navegador." };
+
   return {
     /** NOD_NAVEGADOR_NO_SERVIDOR=1: o plano oferece as ferramentas (ADR-190, decisão 8). */
     /**
@@ -1639,8 +1663,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         // Os passos levam nomes de botão e de página tirados do site: voltam não confiáveis, como a leitura (ADR-026).
         if (ferramenta === "navegador_tarefa_ensinada") return { ok: true, conteudo: JSON.stringify(tarefasParaOBot(await d.repos.navegadorTarefas.doAgente(plano.agenteId), argsDaFerramenta.nome)), confianca: "nao_confiavel" };
         const est = estadoDe(escopo, plano.agenteId);
-        // XUM-59: um contexto recusado pela propriedade não pode trocar o turno que o dono está usando.
-        const turnoDoDono = est.turnoId;
+        // XUM-59: a propriedade vem antes de qualquer coisa que mexa no estado do dono ou no motor (o turno, o lugar, que
+        // pode fechar o Chrome, e o aviso de fora do ar): o contexto recusado sai sem tocar em nada.
+        if (!(await vincularDono(d, est, plano, await ocupadaPelaPessoa(d, est)))) return { ok: true, isError: true, conteudo: JSON.stringify(SESSAO_DE_OUTRO_CONTEXTO), confianca: "confiavel" };
         est.turnoId = plano.turnoId;
         const lugar = await decidirLugar(d, est);
         if (lugar.tipo === "espera") {
@@ -1655,9 +1680,6 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         }
         const motor = motorDe(est);
         if (!motor) return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "indisponivel", instrucao: `${o.motivoIndisponivel ?? "O navegador do bot não está ligado neste servidor."} Nada foi executado; siga com o que dá sem ele e diga em uma frase o que ficou de fora.` }), confianca: "confiavel" };
-        const vinculo = est.sessao.vincular(donoDaBrowserSession({ tenantId: escopo.tenantId, agenteId: plano.agenteId, conversaId: plano.conversaId, trabalhoId: plano.trabalhoId }), agora());
-        if (vinculo === "outro_dono") est.turnoId = turnoDoDono;
-        if (vinculo === "outro_dono") return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "sessao_de_outro_contexto", instrucao: "Este navegador está em uso por outra tarefa ou conversa deste bot. Nada foi executado. Siga com o que dá sem o navegador e tente de novo em alguns minutos; a pessoa pode liberar já em Encerrar, na tela do navegador." }), confianca: "confiavel" };
         const agente = await d.repos.agentes.buscar(plano.agenteId);
         if (agente?.soLeitura === true && !PERMITIDAS_EM_SO_LEITURA.has(ferramenta)) return negar("capacidade_desligada");
         if (await pedidoResolvido(d, est)) mudar(est, { controle: "bot", pedido: null });
@@ -1752,6 +1774,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       }
       const est = estadoDe(escopo, p.agenteId);
       if (est.vista.controle === "pessoa") throw new ErroDeDominio("nao_permitido");
+      // XUM-59: a ação aprovada só roda na sessão do contexto que a pediu. Outro dono (depois de Encerrar ou de o lease
+      // vencer) recusa mesmo com o lease dele vencido: o clique por pixel ou seletor cairia na página de outra tarefa.
+      if (!(await o.dentro(escopo, (d) => vincularDono(d, est, plano, true)))) {
+        guardarResultado(SESSAO_DE_OUTRO_CONTEXTO);
+        throw new ErroDeDominio("estado_invalido", { cause: "sessao_de_outro_contexto" });
+      }
       mudar(est, { controle: "bot", pedido: null });
       const motor = motorDe(est);
       const guardar = guardarResultado;

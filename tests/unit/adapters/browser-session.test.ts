@@ -61,12 +61,50 @@ describe("BrowserSession", () => {
     const s = new BrowserSession();
     const conversa = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "conversa-1" });
     const tarefa = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "conversa-1", trabalhoId: "tarefa-1" });
-    s.vincular(conversa, 0, 100);
+    s.vincular(conversa, 0, { leaseMs: 100 });
     s.registrarLeitura("https://a.test/", { e1: { role: "button", name: "Ok" } as never });
     const antes = s.geracao;
 
-    expect(s.vincular(tarefa, 99, 100)).toBe("outro_dono");
-    expect(s.vincular(tarefa, 100, 100)).toBe("assumida");
+    expect(s.vincular(tarefa, 99, { leaseMs: 100 })).toBe("outro_dono");
+    expect(s.vincular(tarefa, 100, { leaseMs: 100 })).toBe("assumida");
     expect(s).toMatchObject({ geracao: antes + 1, refs: null, dono: { recurso: "tarefa", recursoId: "tarefa-1" } });
+  });
+
+  it("o mesmo dono num turno novo conserva a geração e as refs da leitura", () => {
+    const s = new BrowserSession();
+    const dono = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "conversa-1", trabalhoId: "tarefa-1" });
+    s.vincular(dono, 0, { turnoId: "turno-1" });
+    s.registrarLeitura("https://a.test/", { e1: { role: "button", name: "Ok" } as never });
+    const antes = s.geracao;
+
+    expect(s.vincular({ ...dono }, 1, { turnoId: "turno-2" })).toBe("mesma");
+    expect(s).toMatchObject({ geracao: antes, refs: { e1: expect.anything() }, donoTurnoId: "turno-2" });
+  });
+
+  it("esperando a pessoa, o dono não perde a sessão nem com o lease vencido", () => {
+    const s = new BrowserSession();
+    const conversa = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "conversa-1" });
+    const outra = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "conversa-2" });
+    s.vincular(conversa, 0, { leaseMs: 100 });
+
+    expect(s.vincular(outra, 1_000, { leaseMs: 100, ocupada: true })).toBe("outro_dono");
+    expect(s.dono).toMatchObject({ recursoId: "conversa-1" });
+    // O dono continua, ocupado ou não; e a sessão livre (Encerrar) vincula mesmo com a pessoa no meio.
+    expect(s.vincular(conversa, 1_001, { ocupada: true })).toBe("mesma");
+    s.liberarDono();
+    expect(s.vincular(outra, 1_002, { ocupada: true })).toBe("vinculada");
+  });
+
+  it("transfere da conversa à tarefa sem geração nova, só se o dono ainda for quem foi conferido", () => {
+    const s = new BrowserSession();
+    const conversa = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "conversa-1" });
+    const outra = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "conversa-2" });
+    const tarefa = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "conversa-1", trabalhoId: "tarefa-1" });
+    s.vincular(conversa, 0, { turnoId: "turno-1" });
+    const antes = s.geracao;
+
+    expect(s.transferir(outra, tarefa, 1)).toBe(false);
+    expect(s.transferir(conversa, tarefa, 1, "turno-1")).toBe(true);
+    expect(s).toMatchObject({ geracao: antes, dono: { recurso: "tarefa", recursoId: "tarefa-1" } });
   });
 });
