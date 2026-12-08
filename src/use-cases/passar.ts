@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { MotivoPasse } from "../contracts/motivos.ts";
 import type { CasoNod } from "../contracts/servicos.ts";
@@ -20,6 +21,11 @@ const MOTIVO_HUMANO: Record<MotivoPasse, string> = {
  */
 export const passar: CasoNod<Deps, "passar"> = async (deps, input) => {
   const agente = await agenteVisivel(deps.repos, input.agenteId);
+  // QA-379 (r451): o mesmo passe repetido no turno (retry depois de timeout, ou chamadas iguais em paralelo) espera o
+  // primeiro commitar (trava do turno + chave) e não grava outro "passou a vez" nem fecha a rodada de novo — sem isto,
+  // 3 repetições em paralelo do último passe escreviam 3 "A rodada assentou" na sala.
+  const chave = chaveDoPasseNoTurno(input.motivo);
+  if (await deps.repos.nativasIdempotencia.travar(input.turnoId, chave)) return { data: { ok: true } };
   const sala = await deps.repos.salas.buscarPorConversa(input.conversaId);
   const antes = sala ? (await rodadaDaSala(deps.repos, input.conversaId)).desfecho : "em_andamento";
   const autoria = autoriaAgente(agente.id, deps.escopo.pessoaId);
@@ -36,5 +42,12 @@ export const passar: CasoNod<Deps, "passar"> = async (deps, input) => {
     ? [evento(deps, "mensagem_criada", autoria, { mensagemId: mensagem.id, kind: "passe", motivo: input.motivo }, { conversaId: input.conversaId, turnoId: input.turnoId })]
     : [];
   if (sala) await fecharRodadaSeAssentou(deps, input.conversaId, antes);
+  await deps.repos.nativasIdempotencia.registrar(input.turnoId, chave, { ok: true });
   return { data: { ok: true }, events };
 };
+
+/** QA-379 (r451): a chave do passe no turno — o motivo. Outro motivo ou o mesmo passe em outro turno passam como sempre. */
+export function chaveDoPasseNoTurno(motivo: MotivoPasse): string {
+  const h = createHash("sha256").update(`passar:${motivo}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
