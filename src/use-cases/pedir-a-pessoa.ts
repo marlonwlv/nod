@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { ligarDecisaoATarefa } from "./tarefa-casa.ts";
 import type { Decisao, TipoDecisao } from "../contracts/decisao.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
@@ -213,6 +213,12 @@ async function criarPedidoAPessoa(deps: Deps, input: Parameters<typeof pedirAPes
   const anterior = await perguntaQueEsteTurnoContinua(deps, input.turnoId);
   const repetida = anterior ? null : await pedidoDaMesmaRotina(deps, input, tipo);
   if (repetida) return { data: { estado: "pendente", decisao_id: repetida.id, instrucao: "encerre o turno; a resposta retoma depois" }, events: [] };
+  // QA-375 (r448): a mesma pergunta repetida no turno (retry depois de timeout, ou chamadas iguais em paralelo) espera a
+  // primeira commitar e devolve a decisão dela. Sem isto, cada chamada criava outra decisão e outro balão: a conversa
+  // mostrava a pergunta N vezes, Sua vez ganhava N cards e, respondida uma, as outras ficavam pendentes até vencer.
+  const chave = chaveDoPedidoNoTurno(args, ajudaDoComputador);
+  const jaFeito = (await deps.repos.nativasIdempotencia.travar(input.turnoId, chave)) as unknown as Awaited<ReturnType<typeof pedirAPessoa>>["data"] | null;
+  if (jaFeito) return { data: jaFeito, events: [] };
   const decisor = await resolverDecisor(deps, args.quem_destrava);
   const frase = fraseDoPedido(args);
   const decisao = await deps.repos.decisoes.criar({
@@ -249,5 +255,16 @@ async function criarPedidoAPessoa(deps: Deps, input: Parameters<typeof pedirAPes
   };
   // ADA-28 (ADR-159): a pergunta feita durante uma tarefa é a espera dela (um único "Precisa de você").
   const daTarefa = await ligarDecisaoATarefa(deps, decisao);
-  return { data: { estado: "pendente", decisao_id: decisao.id, instrucao: "encerre o turno; a resposta retoma depois", ...(decisor.aviso ? { aviso: decisor.aviso } : {}) }, events: [evento, ...daTarefa] };
+  const data = { estado: "pendente" as const, decisao_id: decisao.id, instrucao: "encerre o turno; a resposta retoma depois" as const, ...(decisor.aviso ? { aviso: decisor.aviso } : {}) };
+  await deps.repos.nativasIdempotencia.registrar(input.turnoId, chave, data as unknown as Parameters<Deps["repos"]["nativasIdempotencia"]["registrar"]>[2]);
+  return { data, events: [evento, ...daTarefa] };
+}
+
+/**
+ * QA-375 (r448): a chave da pergunta no turno — os args já normalizados e se é o pedido de ajuda do computador. Outra
+ * pergunta no mesmo turno (duas perguntas são legítimas) ou a mesma em outro turno seguem criando pergunta nova.
+ */
+export function chaveDoPedidoNoTurno(args: ArgsPedirAPessoa, ajudaDoComputador: boolean): string {
+  const h = createHash("sha256").update(`pedir_a_pessoa:${JSON.stringify([args.tipo, args.texto, args.dado ?? null, args.quem_destrava ?? null, args.opcoes ?? null, args.recomendada ?? null, ajudaDoComputador])}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }

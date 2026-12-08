@@ -34,7 +34,8 @@ async function montar(trx: Tx) {
   if (!r.data.ok) throw new Error(r.data.detalhe);
   const q = (await repos.quadros.doAgente(ana.agenteId))!;
   const tarefa = (await repos.quadros.tarefas(q.id)).find((t) => t.titulo === "T")!;
-  const perguntar = (turnoId: string) => pedirAPessoa(deps, { turnoId, conversaId: beto.conversaId, agenteId: beto.agenteId, tipo: "pergunta", texto: "Uso a paleta nova ou a antiga?" });
+  // QA-375 (r448): a mesma pergunta repetida no turno devolve a mesma decisão; duas perguntas abertas pedem textos diferentes.
+  const perguntar = (turnoId: string, texto = "Uso a paleta nova ou a antiga?") => pedirAPessoa(deps, { turnoId, conversaId: beto.conversaId, agenteId: beto.agenteId, tipo: "pergunta", texto });
   const retomadas = async () => (await trx<{ n: number }[]>`select count(*)::int as n from turnos where origem = 'retomada' and conversa_id = ${beto.conversaId}`)[0]!.n;
   const turnosDaResposta = async () => (await trx<{ n: number }[]>`select count(*)::int as n from quadro_execucoes where tarefa_id = ${tarefa.id} and origem = 'resposta'`)[0]!.n;
   const linhas = async () => (await repos.mensagens.listarDaConversa(beto.conversaId)).filter((m) => m.payload?.kind === "tarefa_linha");
@@ -178,16 +179,16 @@ describeIntegracao("ADA-28: um único Precisa de você", () => {
   it("flag desligada com decisão já ligada: o card abre o turno da resposta e a Sua vez não mexe no card", () =>
     withRollback(MARLON, async (trx) => {
       const m = await montar(trx);
-      const ligada = async () => {
+      const ligada = async (texto?: string) => {
         configurarTarefaCasa(true);
-        return m.perguntar(m.tarefa.turnoId!).finally(() => configurarTarefaCasa(false));
+        return m.perguntar(m.tarefa.turnoId!, texto).finally(() => configurarTarefaCasa(false));
       };
       const p1 = await ligada();
       expect((await m.repos.quadros.tarefa(m.tarefa.id))?.status).toBe("voce");
       const fechada = await fecharComResposta(m.deps, { decisaoId: p1.data.decisao_id, texto: "A antiga" });
       await retomarComResposta(m.deps, { decisao: fechada.data.decisao, texto: "A antiga", respondidaPor: { id: PESSOA_MARLON, nome: "Marlon" }, executor: "catcher" });
       expect((await m.repos.quadros.tarefa(m.tarefa.id))?.status).toBe("voce");
-      const p2 = await ligada();
+      const p2 = await ligada("E o ícone, mantenho?");
       const r = await aplicarLoteQuadro(m.deps, { autor: { tipo: "pessoa" }, quadro: m.q.id, executor: "catcher", ops: [{ tipo: "responder", tarefa: m.tarefa.id, resposta: "A nova" }] });
       if (!r.data.ok) throw new Error(r.data.detalhe);
       expect((await m.repos.decisoes.buscar(p2.data.decisao_id))?.estado).toBe("pendente");
@@ -200,7 +201,7 @@ describeIntegracao("ADA-28: um único Precisa de você", () => {
       withRollback(MARLON, async (trx) => {
         const m = await montar(trx);
         const p1 = await m.perguntar(m.tarefa.turnoId!);
-        const p2 = await m.perguntar(m.tarefa.turnoId!);
+        const p2 = await m.perguntar(m.tarefa.turnoId!, "E o ícone, mantenho?");
         const r = await aplicarLoteQuadro(m.deps, { autor: { tipo: "pessoa" }, quadro: m.q.id, executor: "catcher", ops: [{ tipo: "responder", tarefa: m.tarefa.id, resposta: "A nova" }] });
         expect(r.data.ok).toBe(true);
         const estados = [(await m.repos.decisoes.buscar(p1.data.decisao_id))?.estado, (await m.repos.decisoes.buscar(p2.data.decisao_id))?.estado].sort();
