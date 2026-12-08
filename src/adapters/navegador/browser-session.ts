@@ -1,16 +1,69 @@
 import type { AbaMotor, RefLida } from "./motor-agent-browser.ts";
 
 /**
+ * Identidade estável de quem possui o navegador. No Nod, workspace é o tenant (ADR-201); dentro dele, uma tarefa tem
+ * precedência sobre a conversa que a hospeda. O id do turno e a sessão do provedor não entram nesta identidade.
+ */
+export type DonoBrowserSession = {
+  workspaceId: string;
+  recurso: "tarefa" | "conversa";
+  recursoId: string;
+  browserSessionId: string;
+};
+
+export function donoDaBrowserSession(p: { tenantId: string; agenteId: string; conversaId: string; trabalhoId?: string | null }): DonoBrowserSession {
+  return {
+    workspaceId: p.tenantId,
+    recurso: p.trabalhoId ? "tarefa" : "conversa",
+    recursoId: p.trabalhoId ?? p.conversaId,
+    browserSessionId: p.agenteId,
+  };
+}
+
+/** Quanto tempo sem uso o dono segura o navegador contra outro contexto (XUM-59). */
+export const LEASE_DONO_MS = 15 * 60_000;
+
+function mesmoDono(a: DonoBrowserSession, b: DonoBrowserSession): boolean {
+  return a.workspaceId === b.workspaceId && a.recurso === b.recurso && a.recursoId === b.recursoId && a.browserSessionId === b.browserSessionId;
+}
+
+/**
  * A fonte autoritativa da página que o navegador do bot está usando. A aba anunciada, o target em que o daemon opera e
  * as referências da última leitura pertencem à mesma geração; trocar qualquer um invalida as referências antigas.
  */
 export class BrowserSession {
+  dono: DonoBrowserSession | null = null;
+  /** Último uso do dono atual (heartbeat do lease); metadado de tempo, nunca parte da identidade. */
+  donoRenovadoEm = 0;
   geracao = 0;
   abaId: string | null = null;
   targetId: string | null = null;
   url = "";
   refs: Readonly<Record<string, RefLida>> | null = null;
   refsPorTamanho = false;
+
+  /**
+   * O primeiro contexto prende a sessão; turnos seguintes do mesmo contexto só renovam o lease. Outro contexto é recusado
+   * enquanto o lease vive; vencido, ele assume explicitamente: nova geração, refs antigas invalidadas.
+   */
+  vincular(dono: DonoBrowserSession, agora: number, leaseMs = LEASE_DONO_MS): "vinculada" | "mesma" | "assumida" | "outro_dono" {
+    if (this.dono && mesmoDono(this.dono, dono)) {
+      this.donoRenovadoEm = agora;
+      return "mesma";
+    }
+    if (this.dono && agora - this.donoRenovadoEm < leaseMs) return "outro_dono";
+    const assumiu = this.dono !== null;
+    this.dono = { ...dono };
+    this.donoRenovadoEm = agora;
+    if (assumiu) this.novaGeracao(false);
+    return assumiu ? "assumida" : "vinculada";
+  }
+
+  /** Só o encerramento explícito (ou o lease vencido) libera o navegador para outro contexto; pausa e fim de turno não. */
+  liberarDono(): void {
+    this.dono = null;
+    this.donoRenovadoEm = 0;
+  }
 
   /** Observação da UI/stream: escolhe a aba, mas não presume que o daemon já está preso no target dela. */
   observar(aba: Pick<AbaMotor, "id" | "url"> | null): boolean {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BrowserSession } from "../../../src/adapters/navegador/browser-session.ts";
+import { BrowserSession, donoDaBrowserSession } from "../../../src/adapters/navegador/browser-session.ts";
 
 describe("BrowserSession", () => {
   it("mantém aba, target e refs presos à mesma geração", () => {
@@ -34,5 +34,39 @@ describe("BrowserSession", () => {
     s.registrarLeitura("https://a.test/outra", { e2: { papel: "button", nome: "B" } });
     s.invalidar(true);
     expect(s).toMatchObject({ geracao: antes + 2, refs: null, refsPorTamanho: true });
+  });
+
+  it("mantém a propriedade na tarefa entre turnos e execuções do provedor", () => {
+    const s = new BrowserSession();
+    const dono = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "conversa-1", trabalhoId: "tarefa-1" });
+
+    expect(s.vincular(dono, 0)).toBe("vinculada");
+    expect(s.vincular({ ...dono }, 1)).toBe("mesma");
+    expect(s.dono).toEqual({ workspaceId: "workspace-1", recurso: "tarefa", recursoId: "tarefa-1", browserSessionId: "browser-1" });
+  });
+
+  it("recusa outro contexto até o encerramento explícito, sem usar turno como owner", () => {
+    const s = new BrowserSession();
+    const conversa = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "conversa-1" });
+    const outra = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "conversa-2" });
+
+    expect(s.vincular(conversa, 0)).toBe("vinculada");
+    s.desligar();
+    expect(s.vincular(outra, 1)).toBe("outro_dono");
+    s.liberarDono();
+    expect(s.vincular(outra, 2)).toBe("vinculada");
+  });
+
+  it("assume só com o lease vencido e abre uma geração nova", () => {
+    const s = new BrowserSession();
+    const conversa = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "conversa-1" });
+    const tarefa = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "conversa-1", trabalhoId: "tarefa-1" });
+    s.vincular(conversa, 0, 100);
+    s.registrarLeitura("https://a.test/", { e1: { role: "button", name: "Ok" } as never });
+    const antes = s.geracao;
+
+    expect(s.vincular(tarefa, 99, 100)).toBe("outro_dono");
+    expect(s.vincular(tarefa, 100, 100)).toBe("assumida");
+    expect(s).toMatchObject({ geracao: antes + 1, refs: null, dono: { recurso: "tarefa", recursoId: "tarefa-1" } });
   });
 });

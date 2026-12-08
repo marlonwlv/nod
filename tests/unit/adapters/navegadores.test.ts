@@ -147,8 +147,8 @@ function criar(o: Partial<OpcoesNavegadores> = {}) {
   });
 }
 
-const plano = (agenteId = A, o: { expiraEm?: number; ferramentas?: string[] } = {}) => ({
-  tenantId: MARLON.tenantId, turnoId: `turno-${agenteId.slice(-1)}`, agenteId, conversaId: "conversa-1", expiraEm: o.expiraEm ?? Number.MAX_SAFE_INTEGER, confiancaEntrada: "confiavel",
+const plano = (agenteId = A, o: { expiraEm?: number; ferramentas?: string[]; conversaId?: string; trabalhoId?: string; turnoId?: string } = {}) => ({
+  tenantId: MARLON.tenantId, turnoId: o.turnoId ?? `turno-${agenteId.slice(-1)}`, agenteId, conversaId: o.conversaId ?? "conversa-1", ...(o.trabalhoId ? { trabalhoId: o.trabalhoId } : {}), expiraEm: o.expiraEm ?? Number.MAX_SAFE_INTEGER, confiancaEntrada: "confiavel",
   autoria: { conta_de_execucao: MARLON.pessoaId, sob_procuracao_de: null }, pastaDoBot: "Linkedinho/video-matchmaker",
   catalogo: { ferramentas: (o.ferramentas ?? Object.keys(FERRAMENTAS_NAVEGADOR_DIRETAS)).map((nome) => ({ nome, origem: "navegador" })) },
 }) as never;
@@ -1665,5 +1665,68 @@ describe("XUM-52: sessão autoritativa do navegador", () => {
     const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
     expect(r).toMatchObject({ erro: "alvo_invalido" });
     expect(ops()).not.toContain("clicar");
+  });
+});
+
+describe("XUM-59: propriedade durável da sessão", () => {
+  it("a tarefa conserva o navegador em outro turno e até em outra conversa", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-1", conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_ler", {});
+    chamadas = [];
+
+    const r = await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-1", conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
+
+    expect(r).toMatchObject({ ok: true });
+    expect((r as { isError?: boolean }).isError).not.toBe(true);
+    expect(ops()).toContain("snapshot");
+  });
+
+  it("outro contexto não toma a sessão pelo id do turno ou pela execução do provedor", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-1", turnoId: "turno-antigo" }), "navegador_ler", {});
+    chamadas = [];
+
+    const r = corpo(await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-2", turnoId: "turno-novo" }), "navegador_ler", {}));
+
+    expect(r).toMatchObject({ erro: "sessao_de_outro_contexto", instrucao: expect.stringContaining("Nada foi executado") });
+    expect(chamadas).toEqual([]);
+  });
+
+  it("o lease vencido deixa outro contexto assumir, com refs antigas invalidadas", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_ler", {});
+    agora += 14 * 60_000;
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
+    agora += 2 * 60_000;
+    chamadas = [];
+
+    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-3" }), "navegador_ler", {});
+
+    expect(r).toMatchObject({ ok: true });
+    expect((r as { isError?: boolean }).isError).not.toBe(true);
+    expect(ops()).toContain("snapshot");
+  });
+
+  it("cada uso do dono renova o lease", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_ler", {});
+    agora += 10 * 60_000;
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-9" }), "navegador_ler", {});
+    agora += 10 * 60_000;
+
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
+  });
+
+  it("encerrar explicitamente libera a sessão para outra conversa", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_ler", {});
+    await n.operar(MARLON, A, "encerrar");
+    chamadas = [];
+
+    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
+
+    expect(r).toMatchObject({ ok: true });
+    expect((r as { isError?: boolean }).isError).not.toBe(true);
+    expect(ops()).toContain("snapshot");
   });
 });

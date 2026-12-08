@@ -35,7 +35,7 @@ import { inserirCodigo, preencherLogin } from "../navegador/preencher-login.ts";
 import { turnoPermitido } from "./computadores.ts";
 import { retomarAposDevolverNavegador } from "../../use-cases/retomar-apos-devolver.ts";
 import { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
-import { BrowserSession } from "../navegador/browser-session.ts";
+import { BrowserSession, donoDaBrowserSession } from "../navegador/browser-session.ts";
 export { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 
 /**
@@ -207,7 +207,7 @@ type AcaoPendente =
 
 /** O conteúdo de uma ferramenta que rodou, antes de virar JSON. */
 type Saida = { conteudo: Record<string, unknown>; imagem?: string; isError?: boolean };
-type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "pastaDoBot">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador;
+type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "trabalhoId" | "pastaDoBot">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador;
   /** XUM-52: a reconciliação que o portão acabou de fazer; o efeito de leitura a reaproveita em vez de repetir. */
   reconciliada?: { abas: readonly AbaMotor[]; religou: boolean } };
 
@@ -1639,6 +1639,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         // Os passos levam nomes de botão e de página tirados do site: voltam não confiáveis, como a leitura (ADR-026).
         if (ferramenta === "navegador_tarefa_ensinada") return { ok: true, conteudo: JSON.stringify(tarefasParaOBot(await d.repos.navegadorTarefas.doAgente(plano.agenteId), argsDaFerramenta.nome)), confianca: "nao_confiavel" };
         const est = estadoDe(escopo, plano.agenteId);
+        // XUM-59: um contexto recusado pela propriedade não pode trocar o turno que o dono está usando.
+        const turnoDoDono = est.turnoId;
         est.turnoId = plano.turnoId;
         const lugar = await decidirLugar(d, est);
         if (lugar.tipo === "espera") {
@@ -1653,6 +1655,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         }
         const motor = motorDe(est);
         if (!motor) return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "indisponivel", instrucao: `${o.motivoIndisponivel ?? "O navegador do bot não está ligado neste servidor."} Nada foi executado; siga com o que dá sem ele e diga em uma frase o que ficou de fora.` }), confianca: "confiavel" };
+        const vinculo = est.sessao.vincular(donoDaBrowserSession({ tenantId: escopo.tenantId, agenteId: plano.agenteId, conversaId: plano.conversaId, trabalhoId: plano.trabalhoId }), agora());
+        if (vinculo === "outro_dono") est.turnoId = turnoDoDono;
+        if (vinculo === "outro_dono") return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "sessao_de_outro_contexto", instrucao: "Este navegador está em uso por outra tarefa ou conversa deste bot. Nada foi executado. Siga com o que dá sem o navegador e tente de novo em alguns minutos; a pessoa pode liberar já em Encerrar, na tela do navegador." }), confianca: "confiavel" };
         const agente = await d.repos.agentes.buscar(plano.agenteId);
         if (agente?.soLeitura === true && !PERMITIDAS_EM_SO_LEITURA.has(ferramenta)) return negar("capacidade_desligada");
         if (await pedidoResolvido(d, est)) mudar(est, { controle: "bot", pedido: null });
@@ -1719,7 +1724,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const plano = await o.dentro(escopo, async (d) => {
         if (!await turnoPermitido(d, p.turnoId, p.agenteId, true)) throw new ErroDeDominio("nao_permitido");
         const t = await d.repos.turnos.buscar(p.turnoId);
-        return { turnoId: p.turnoId, agenteId: p.agenteId, conversaId: t?.conversaId ?? "" };
+        return { turnoId: p.turnoId, agenteId: p.agenteId, conversaId: t?.conversaId ?? "", ...(t?.trabalhoId ? { trabalhoId: t.trabalhoId } : {}) };
       });
       const devolverAoBot = () => {
         const e = estados.get(p.agenteId);
@@ -1864,7 +1869,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         if (est && est.escopo.pessoaId !== escopo.pessoaId) return;
         const motor = est ? motorDe(est) : o.motor({ tipo: "nod" }, escopo);
         if (est?.vivo) await motor?.fechar(sessao(agenteId)).catch(() => undefined);
-        if (est) { est.vivo = false; mudar(est, { estado: "desligado", passo: null, abas: [] }); estados.delete(agenteId); }
+        if (est) { est.vivo = false; est.sessao.liberarDono(); mudar(est, { estado: "desligado", passo: null, abas: [] }); estados.delete(agenteId); }
         if (motor?.lugar.tipo === "nod") await motor.apagarPerfil?.(sessao(agenteId));
         return;
       }
@@ -1941,6 +1946,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         descartarGravacao(est);
         est.vivo = false;
         est.sessao.desligar();
+        est.sessao.liberarDono();
         est.abasGuardadas = [];
         await motorDe(est)?.fechar(sessao(agenteId));
         est.assumidoEm = null; est.entradaPessoaEm = null; est.turnoEsperando = null;
