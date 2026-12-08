@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PayloadProposta, PayloadPropostaRotinaAtualizacao, PayloadPropostaRotinaExclusao } from "../contracts/conversa.ts";
 import type { PayloadPropostaRotinaExecucao } from "../contracts/rotina-execucao.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
@@ -177,6 +178,30 @@ function chaveDaMudanca(p: PayloadPropostaRotinaAtualizacao): string {
  * validada como em criar_rotina; só entra no payload se muda a declaração. Aplicar concede o que é novo.
  */
 export const atualizarRotinaPeloAgente: CasoNod<Deps, "atualizar_rotina"> = async (deps, input) => {
+  // QA-367 (r439): a mesma chamada repetida no MESMO turno (o modelo chama de novo depois de um timeout, ou manda chamadas
+  // iguais em paralelo) é a mesma chamada. Sem isso, no automático a repetição em série voltava `entrada_invalida` (a rotina
+  // já tinha mudado: o bot contava que falhou) e em paralelo aplicava de novo, com uma linha "Rotina atualizada" por chamada
+  // e uma proposta registrada por chamada. A repetição espera a primeira commitar e recebe a resposta dela; erro não fica
+  // guardado (corrigir a chamada segue valendo) e em outro turno o pedido roda como sempre.
+  if (!input.turnoId) return atualizarRotina(deps, input);
+  const chave = chaveDaChamadaNoTurno("atualizar_rotina", input);
+  type Resposta = Awaited<ReturnType<typeof atualizarRotina>>["data"];
+  const anterior = await deps.repos.nativasIdempotencia.travarChamada<Resposta>(input.turnoId, chave);
+  if (anterior) return { data: anterior };
+  const r = await atualizarRotina(deps, input);
+  if (!("erro" in r.data)) await deps.repos.nativasIdempotencia.registrarChamada(input.turnoId, chave, r.data);
+  return r;
+};
+
+/** QA-367: a chave da chamada no turno — os argumentos como vieram, sem o contexto do turno (uuid, como a tabela pede). */
+function chaveDaChamadaNoTurno(ferramenta: string, input: Record<string, unknown>): string {
+  const { turnoId: _t, agenteId: _a, conversaId: _c, plano: _p, ...args } = input;
+  const ordenado = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined).sort(([a], [b]) => a.localeCompare(b)));
+  const h = createHash("sha256").update(`${ferramenta}:${JSON.stringify(ordenado)}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+const atualizarRotina: CasoNod<Deps, "atualizar_rotina"> = async (deps, input) => {
   try {
     const atual = await rotinaDoAgente(deps, input.agenteId, input.rotina_id);
     const acessos = await acessosDeclarados(deps, input.acessos);
