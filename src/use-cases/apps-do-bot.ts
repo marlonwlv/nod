@@ -272,11 +272,25 @@ const textoOuNull = (v: unknown, max: number): string | null | undefined | false
  * retrato gravado por um turno que leu conteúdo de fora perde as marcas `pede` (cerca 3, ADR-062): a página mostra os
  * itens, mas um texto de fora não acende o laranja sozinho.
  */
-export async function editarApp(deps: Deps, input: Comum & { app: string } & CamposPedidos): Promise<{ data: Resultado<{ paginas: PaginasDto; app: AppDto; erroFonteDescartado?: true }>; events: RuntimeEvent[] }> {
+/** QA-364: o app já está como o pedido de edição deixaria (só nome, ícone, forma e fonte; regra e retrato não contam). */
+function jaTemOPedido(a: AppDoBot, input: CamposPedidos): boolean {
+  if ([input.regra_pede, input.pede_quando, input.dados, input.erro_fonte].some((x) => x !== undefined)) return false;
+  const igual = (v: unknown, atual: unknown) => v === undefined || (typeof v === "string" ? v.trim() : v) === atual;
+  return typeof input.nome === "string" && a.nome === input.nome.trim() && igual(input.icone, a.icone) && igual(input.forma, a.forma) && igual(input.fonte, a.fonte) && igual(input.fonte_ref, a.fonteRef);
+}
+
+export async function editarApp(deps: Deps, input: Comum & { app: string } & CamposPedidos): Promise<{ data: Resultado<{ paginas: PaginasDto; app: AppDto; erroFonteDescartado?: true; jaEstava?: true }>; events: RuntimeEvent[] }> {
   const f = await preparar(deps, input.agenteId);
   if (f) return { data: f, events: [] };
   const app = await acharApp(deps, input.agenteId, input.app);
-  if (!app) return { data: falha("nao_encontrado", `o app ${input.app} não existe neste bot`), events: [] };
+  if (!app) {
+    // QA-364: o renomear repetido (retry do bot, chamada em paralelo) não acha mais o nome antigo. Se o app com o nome
+    // novo já tem tudo o que foi pedido, devolve o mesmo resultado, sem evento, em vez de "não existe" (que fazia o bot
+    // dizer à pessoa que falhou o que já tinha feito). Como o QA-138 no remover/restaurar.
+    const feito = typeof input.nome === "string" ? await acharApp(deps, input.agenteId, input.nome) : null;
+    if (feito && jaTemOPedido(feito, input)) return { data: { ok: true, paginas: await montar(deps, input.agenteId), app: paraDto(feito, deps.agora()), jaEstava: true }, events: [] };
+    return { data: falha("nao_encontrado", `o app ${input.app} não existe neste bot`), events: [] };
+  }
   // ADA-351: o app instalado de um pacote mostra a tela dele; só o nome e o ícone mudam (o resto é do pacote).
   if (app.fonte === "pacote" && [input.forma, input.fonte, input.fonte_ref, input.regra_pede, input.pede_quando, input.dados, input.erro_fonte].some((x) => x !== undefined)) {
     return { data: falha("entrada_invalida", `${app.nome} é um app instalado de ${app.pacote?.repo ?? "um pacote"}: só o nome e o ícone mudam por aqui`), events: [] };

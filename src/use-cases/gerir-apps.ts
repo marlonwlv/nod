@@ -121,6 +121,7 @@ export const gerirApps: CasoNod<Deps, "gerir_apps"> = async (deps, input) => {
       if (agenteId !== turno.agenteId && (input.dados !== undefined || input.erro_fonte !== undefined)) return recusa({ ok: false, erro: "entrada_invalida", detalhe: SO_RETRATO_DO_DONO });
       const r = await editarApp(deps, { ...comum, app: input.app ?? "", nome: input.nome, icone: input.icone, forma: input.forma, fonte: input.fonte, fonte_ref: input.fonte_ref, regra_pede: input.regra_pede, pede_quando: input.pede_quando, dados: input.dados, erro_fonte: input.erro_fonte });
       if (!r.data.ok) return recusa(r.data, r.events);
+      if (r.data.jaEstava) return { data: resumo(r.data.paginas, `Já estava: ${r.data.app.nome} já está assim, nada mudou agora.`, { app_id: r.data.app.id, ja_estava: true }), events: r.events };
       const descartado = r.data.erroFonteDescartado ? " O erro_fonte não foi gravado: este turno leu conteúdo de fora, e a linha de erro só vale de um turno limpo." : "";
       return { data: resumo(r.data.paginas, `Feito: ${r.data.app.nome} atualizado.${r.data.app.pedeVoce ? " O app está pedindo a pessoa." : ""}${descartado}`, { app_id: r.data.app.id }), events: r.events };
     }

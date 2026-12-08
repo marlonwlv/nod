@@ -255,7 +255,7 @@ describeIntegracao("apps do bot (NOD-445)", () => {
     });
   });
 
-  it("QA-364: renomear pelo nome repetido no mesmo turno devolve ja_estava, sem evento; o nome antigo segue nao_encontrado em outro turno", async () => {
+  it("QA-364: renomear repetido pelo nome antigo devolve ja_estava, sem evento; pedido diferente segue nao_encontrado", async () => {
     await withRollback(MARLON, async (trx) => {
       trxAtual = trx;
       const { d, bot } = await montar(trx);
@@ -269,8 +269,10 @@ describeIntegracao("apps do bot (NOD-445)", () => {
       expect(r2.events ?? []).toHaveLength(0);
       // Pedido diferente pelo nome antigo no mesmo turno não é repetição: segue nao_encontrado.
       expect((await executar(d, gerirApps, { ...t, op: "editar", app: "Vagas", nome: "Outro" })).data).toMatchObject({ ok: false, erro: "nao_encontrado" });
-      // Em outro turno, o nome antigo não existe mais.
-      expect((await executar(d, gerirApps, { ...(await turno(d, bot)), op: "editar", app: "Vagas", nome: "Candidatos" })).data).toMatchObject({ ok: false, erro: "nao_encontrado" });
+      // Em outro turno, o mesmo pedido também é verdade pelo estado; com outro ícone, o nome antigo segue nao_encontrado.
+      expect((await executar(d, gerirApps, { ...(await turno(d, bot)), op: "editar", app: "Vagas", nome: "Candidatos" })).data).toMatchObject({ ok: true, ja_estava: true });
+      expect((await executar(d, gerirApps, { ...(await turno(d, bot)), op: "editar", app: "Vagas", nome: "Candidatos", icone: "agenda" })).data).toMatchObject({ ok: false, erro: "nao_encontrado" });
+      expect((await paginas(d, bot.agenteId)).apps.find((a) => a.id === vagas.id)).toMatchObject({ nome: "Candidatos", icone: "estrela" });
     });
   });
 
