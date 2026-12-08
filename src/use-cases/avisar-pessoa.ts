@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { ErroAvisarPessoa, ResultadoAvisarPessoa } from "../contracts/ferramentas-aviso.ts";
 import type { CasoNod, SaidaCasoDeUso } from "../contracts/servicos.ts";
+import { semTextoVisivel } from "../domain/texto-visivel.ts";
 import { autoriaAgente, evento } from "./apoio-l7.ts";
 import type { Deps } from "./tipos.ts";
 
@@ -42,7 +43,7 @@ export const avisarPessoa: CasoNod<Deps, "avisar_pessoa"> = async (deps, input) 
   const modo = input.plano?.modoTurno ?? turno?.origem ?? null;
   if (!turno || turno.agenteId !== input.agenteId || turno.conversaId !== input.conversaId || !modo || !MODOS_COM_AVISO.has(modo)) return recusa("fora_do_turno");
   const texto = input.texto.trim();
-  if (!texto) return recusa("texto_vazio");
+  if (semTextoVisivel(texto)) return recusa("texto_vazio");
   if (turno.entradaConfianca !== "confiavel" || input.plano?.confiancaEntrada === "nao_confiavel") return recusa("entrada_nao_confiavel");
 
   const contaminado = await deps.repos.turnos.contaminado(turno.id);

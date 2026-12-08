@@ -1,3 +1,4 @@
+import { semTextoVisivel } from "../domain/texto-visivel.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import { ACORDAR_MAX_MINUTOS, ACORDAR_MIN_MINUTOS, MOTIVO_MAX_DESPERTAR, VOLTAS_SEGUIDAS_MAX, VOLTAS_SEM_NOVIDADE } from "../contracts/ferramentas-trabalho.ts";
 import { REGRA_VOLTAS_SEM_NOVIDADE } from "../contracts/pedido.ts";
@@ -52,7 +53,7 @@ export const meChameAs: CasoNod<Deps, "me_chame_as"> = async (deps, input) => {
   const porEvento = quandoVolta !== undefined;
   const minutos = porEvento ? VOLTA_CI_MAX_MS / 60_000 : Math.round(input.em_minutos ?? Number.NaN);
   const motivo = input.motivo.trim().slice(0, MOTIVO_MAX_DESPERTAR);
-  if (motivo === "") throw new ErroDeDominio("texto_vazio");
+  if (semTextoVisivel(motivo)) throw new ErroDeDominio("texto_vazio");
   // 2026-11-19 (QA-70): a faixa errada é recuperável pelo próprio bot. O 400 genérico só dizia "algum dado não está
   // certo" e o motivo ficava no log; agora a recusa diz o campo e a faixa, sem marcar volta nenhuma.
   if (!Number.isFinite(minutos) || minutos < ACORDAR_MIN_MINUTOS || minutos > ACORDAR_MAX_MINUTOS) {

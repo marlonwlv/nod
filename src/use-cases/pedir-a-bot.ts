@@ -1,3 +1,4 @@
+import { semTextoVisivel } from "../domain/texto-visivel.ts";
 import { aPedidoDeOutraPessoa } from "../domain/modo-aprovacao.ts";
 import type { Agente } from "../contracts/agente.ts";
 import type { Mensagem } from "../contracts/mensagem.ts";
@@ -179,7 +180,7 @@ async function pedirNaTarefa(
 export const pedirABot: CasoNod<Deps, "pedir_a_bot"> = async (deps, input) => {
   const remetente = await agenteVisivel(deps.repos, input.agenteId);
   const pedido = input.pedido.trim();
-  if (pedido === "") throw new ErroDeDominio("texto_vazio");
+  if (semTextoVisivel(pedido)) throw new ErroDeDominio("texto_vazio");
   const contexto = input.contexto?.trim() || null;
   const turnoRemetente = await turnoDoRemetente(deps, input.turnoId, remetente.id);
   const alvo = await resolverAlvo(deps.repos, remetente, input.agente);
