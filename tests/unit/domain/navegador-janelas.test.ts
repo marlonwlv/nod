@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ehJanelaDoSite, escolherAlvo, JANELA_EM_BRANCO_MS, janelaEmBrancoTransitoria, observarJanelas, registroVazio, voltaFeita, type AbaObservada } from "../../../src/domain/navegador-janelas.ts";
+import { ehJanelaDoSite, escolherAlvo, guardavelNaPausa, JANELA_EM_BRANCO_MS, janelaEmBrancoTransitoria, observarJanelas, registroVazio, voltaFeita, type AbaObservada } from "../../../src/domain/navegador-janelas.ts";
 
 const aba = (id: string, url: string, ativa = false): AbaObservada => ({ id, url, ativa });
 const ORIGEM = "https://loja.com.br/entrar";
@@ -91,6 +91,24 @@ describe("XUM-65: a janela fecha e o alvo volta à aba de origem", () => {
     const r = observarJanelas(base(), [aba("t1", ORIGEM), aba("t2", OAUTH, true)], "t1", 1_000).registro;
     const o = observarJanelas(r, [aba("t5", "https://x.com", true)], "t2", 2_000);
     expect(o.registro.voltarPara).toBeNull();
+  });
+
+  it("revisão: a janela-alvo fecha e o site abre outra na mesma observação (consentimento seguinte, 3DS): a nova vence a volta", () => {
+    const r = observarJanelas(base(), [aba("t1", ORIGEM), aba("t2", OAUTH, true)], "t1", 1_000).registro;
+    const abas = [aba("t1", ORIGEM), aba("t3", "about:blank", true)];
+    const o = observarJanelas(r, abas, "t2", 2_000);
+    expect(o.fechadas.map((j) => j.id)).toEqual(["t2"]);
+    expect(o.abertas.map((j) => j.id)).toEqual(["t3"]);
+    expect(o.registro.voltarPara).toBeNull();
+    expect(escolherAlvo(o.registro, abas, 2_500)?.id).toBe("t3");
+  });
+
+  it("revisão: a URL com credencial do OAuth (code, state, token no fragmento) não volta na retomada; a busca comum volta", () => {
+    expect(guardavelNaPausa("https://accounts.google.com/o/oauth2/auth?client_id=x&state=abc")).toBe(false);
+    expect(guardavelNaPausa("https://loja.com.br/auth/callback?code=xyz")).toBe(false);
+    expect(guardavelNaPausa("https://loja.com.br/#access_token=xyz")).toBe(false);
+    expect(guardavelNaPausa("https://loja.com.br/busca?q=sapato&page=2")).toBe(true);
+    expect(guardavelNaPausa("https://loja.com.br/entrar")).toBe(true);
   });
 
   it("a volta pendente some quando a aba de origem fecha antes de ser usada", () => {

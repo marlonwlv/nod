@@ -346,6 +346,16 @@ export function avisoDoPedido(v: Pick<VistaNavegador, "pedido" | "controle">): A
   return null;
 }
 
+/**
+ * XUM-65 (revisão): a faixa da vista. O aviso do site vale mais que o do pedido, menos a "Janela nova" do popup: com o
+ * pedido de login ou de ajuda aberto (o caso comum do OAuth), a faixa diz o que falta à pessoa.
+ */
+export function avisoDaFaixa(v: Pick<VistaNavegador, "aviso" | "pedido" | "controle"> | null): AvisoNavegador | null {
+  if (!v) return null;
+  const doPedido = avisoDoPedido(v);
+  return v.aviso && !(doPedido && v.aviso.tipo === "janela_nova") ? v.aviso : doPedido;
+}
+
 // ---- o que a tela mostra (D3) --------------------------------------------------------------------------------------------
 
 /**

@@ -430,3 +430,18 @@ origem e a hora (`domain/navegador-janelas.ts`). A primeira observação depois 
 O popup herda o perfil e o controle do Chrome do bot (o controle é do navegador inteiro, não da aba). Popup que o
 Chrome bloqueia não cria target e fica fora desta emenda. Gatilho de reversão: se o agent-browser passar a informar o
 `openerId` do target, a origem sai dele, e não da aba em que o bot estava.
+
+Revisão do mesmo dia (XUM-65):
+
+- A reconciliação que o stream dispara (`seguirJanela`) não corre por dentro de uma ferramenta do bot nem da ação
+  aprovada: a ferramenta espera a que já anda, e a que chega no meio fica para o fim dela. Antes, a troca de aba caía
+  entre a conferência do alvo (pixel, tecla, seletor) e o clique, que acertava o popup.
+- A ação aprovada guarda a aba em que a pessoa viu a pergunta; se o alvo foi para outra (a janela do site abriu ou fechou
+  enquanto ela decidia), nada roda e o bot recebe `aba_mudou`.
+- A volta à aba de origem também vale quando o próprio bot fecha o popup (`navegador_abas fechar`); perde para a janela
+  do site que abriu ativa na mesma observação (o consentimento seguinte, o 3DS) e para a aba que o nod ou a pessoa
+  escolheu (`nova_aba`, `abas nova`, a barra de endereço).
+- A pausa também não guarda a aba que está no OAuth na mesma aba: URL com parâmetro de credencial da política sensível
+  do XUM-55 (`code`, `state`, `#access_token`…) não volta na retomada.
+- Com o pedido de login ou de ajuda aberto, a faixa da vista mostra o pedido, não a "Janela nova". Encerrar, desligar ou
+  perder o Chrome limpa o registro e o aviso.

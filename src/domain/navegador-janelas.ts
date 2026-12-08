@@ -15,6 +15,8 @@
  * - A janela que era o alvo e fechou devolve o alvo à aba que a abriu, se ela ainda existe.
  */
 
+import { redigirUrl } from "./segredos.ts";
+
 /** Quanto um popup pode ficar em about:blank antes de ser tratado como aba perdida (OAuth lento ainda cabe). */
 export const JANELA_EM_BRANCO_MS = 15_000;
 
@@ -54,12 +56,16 @@ export function observarJanelas(r: RegistroJanelas, abas: readonly AbaObservada[
     abertas.push(j);
   }
   let voltarPara = r.voltarPara !== null && ids.has(r.voltarPara) ? r.voltarPara : null;
+  // Revisão: a janela do site que abriu junto e está ativa (o consentimento seguinte, o 3DS) é onde o fluxo continua; a
+  // volta não ganha dela.
+  const ativa = abas.find((a) => a.ativa)?.id;
+  const abriuOutra = abertas.some((j) => j.origem === "pagina" && j.id === ativa);
   for (const [id, j] of janelas) {
     if (ids.has(id)) continue;
     janelas.delete(id);
     fechadas.push(j);
     // Só a janela em que o bot estava devolve o alvo; fechar uma janela de fundo não mexe na aba de agora.
-    if (id === alvoAntes && j.abertaPor !== null && ids.has(j.abertaPor)) voltarPara = j.abertaPor;
+    if (id === alvoAntes && j.abertaPor !== null && ids.has(j.abertaPor) && !abriuOutra) voltarPara = j.abertaPor;
   }
   return { registro: { vistas: ids, janelas, voltarPara }, abertas, fechadas };
 }
@@ -91,3 +97,10 @@ export const voltaFeita = (r: RegistroJanelas): RegistroJanelas => (r.voltarPara
 
 /** As abas que não voltam na retomada da pausa: as janelas do site (URL de OAuth com code/state, popup de pagamento). */
 export const ehJanelaDoSite = (r: RegistroJanelas, id: string): boolean => r.janelas.get(id)?.origem === "pagina";
+
+/**
+ * Revisão (XUM-65): a URL que carrega credencial na query ou no fragmento (o `state` do login do Google, a volta com
+ * `?code=`, o `#access_token=`) não volta na retomada da pausa, mesmo sem popup (OAuth na mesma aba). A lista de nomes é a
+ * da política sensível do XUM-55 (`redigirUrl`): o que ela esconderia do modelo também não é reaberto.
+ */
+export const guardavelNaPausa = (url: string): boolean => redigirUrl(url, "sensivel") === url;

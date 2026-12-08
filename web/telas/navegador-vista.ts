@@ -2,7 +2,7 @@ import type { EntradaNavegador, OperacaoNavegador, QuadroAoVivoNavegador, Respos
 import type { Api } from "../lib/api.ts";
 import { movimentoReduzido } from "../lib/movimento.ts";
 import {
-  aoNome, avisoDoPedido, botaoDoMouse, caixaNaVista, chaveDaBarra, chaveDaImagem, comArtigo, deNome, fraseMaiuscula, duracaoDoCursor, estadoDaPilula, estadoDaTela, htmlAvisoDoSite, htmlBarraDoNavegador, htmlEstadoDaTela,
+  aoNome, avisoDaFaixa, botaoDoMouse, caixaNaVista, chaveDaBarra, chaveDaImagem, comArtigo, deNome, fraseMaiuscula, duracaoDoCursor, estadoDaPilula, estadoDaTela, htmlAvisoDoSite, htmlBarraDoNavegador, htmlEstadoDaTela,
   htmlPilula, legendaDoPasso, MS_ASSUMINDO_VISIVEL, MS_DICA_ASSUMIR, MS_PEDIR_IMAGEM, MS_SEM_IMAGEM, modificadoresDe, pedidoDaImagem, pontoNoViewport, type EstadoDaTela, type EstadoPilula,
 } from "../lib/navegador-vista.ts";
 import { pulsarHalo } from "./tela-cheia.ts";
@@ -259,7 +259,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     legenda.textContent = host === "aba" ? legendaDoPasso(nome, v, "aba") : "";
     legenda.hidden = host !== "aba";
     // Os avisos do site (D2, D): a faixa fina entre o cabeçalho e a vista. Rede fraca também mora aqui (sem selo na imagem).
-    const avisoHtml = e === "rede_fraca" ? '<div class="nv-aviso-site" data-tipo="rede" role="status"><b>Imagem a cada 2 s</b><span class="nv-aviso-txt">A conexão está fraca; volta ao vivo sozinha.</span></div>' : htmlAvisoDoSite(v?.aviso ?? (v ? avisoDoPedido(v) : null));
+    const avisoHtml = e === "rede_fraca" ? '<div class="nv-aviso-site" data-tipo="rede" role="status"><b>Imagem a cada 2 s</b><span class="nv-aviso-txt">A conexão está fraca; volta ao vivo sozinha.</span></div>' : htmlAvisoDoSite(avisoDaFaixa(v));
     if (avisoHtml !== pintadoAviso) { avisoLugar.innerHTML = avisoHtml; pintadoAviso = avisoHtml; }
     // A barra: só com o navegador ligado (no desligado, na pausa e no erro, a vista é o estado).
     const comBarra = !!v && (v.abas.length > 0 || v.estado === "ao_vivo" || v.estado === "terminou" || v.estado === "rede_fraca");

@@ -61,12 +61,15 @@ let alvosNaPagina: unknown;
 let textoDoAlvo: string;
 /** XUM-65: o que o clique faz nas abas (abrir ou fechar o popup do site); null = nada. */
 let aoClicar: (() => void) | null;
+/** XUM-65 (revisão): o que acontece no Chrome falso quando o portão chama uma operação (antes de ela responder). */
+let aoOperar: ((op: string, args: unknown[]) => void) | null;
 
 const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
   get(_t, op: string) {
     if (op === "lugar") return { tipo: "nod" };
     return async (...args: unknown[]) => {
       chamadas.push({ op, args: args.slice(1) });
+      aoOperar?.(op, args.slice(1));
       switch (op) {
         case "abrir": urlAgora = String(args[1]); return { url: urlAgora, titulo: tituloAoAbrir };
         case "ler": return leitura;
@@ -189,6 +192,7 @@ beforeEach(() => {
   caixaNaPagina = null;
   desafio = null;
   aoClicar = null;
+  aoOperar = null;
 });
 
 describe("negações do portão (molde de computadores.chamar)", () => {
@@ -1804,5 +1808,145 @@ describe("XUM-65: popup e OAuth como abas de primeira classe", () => {
     expect(chamadas.filter((c) => c.op === "abaTrocar").map((c) => c.args[0])).toEqual(["t2"]);
     expect(renovados).toEqual([A]);
     expect(ultimaVista().aviso).toMatchObject({ tipo: "janela_nova" });
+  });
+
+  it("revisão: a janela que abre pelo stream no meio de uma ferramenta do bot não troca a aba antes do clique; o stream segue a janela depois", async () => {
+    const n = criar();
+    await lojaComPopup(n);
+    aoClicar = null;
+    alvosNaPagina = { alvos: [{ papel: "button", nome: "Ver mais", editavel: false }], opaco: false };
+    let disparou = false;
+    // O site abre o popup sozinho enquanto o portão confere o que está no ponto do clique (antes do passo na vista). O
+    // clique por pixel não tem referência que caia com a observação: antes, a troca de aba do stream caía entre a
+    // conferência (na loja) e o clique, que acertava o popup.
+    aoOperar = (op, args) => {
+      if (op !== "avaliar" || disparou || !String(args[0]).startsWith(MARCA_ALVOS)) return;
+      disparou = true;
+      for (const a of abasFalsas!) a.ativa = false;
+      abasFalsas!.push({ id: "t2", titulo: "Google", url: OAUTH, ativa: true });
+      n.doStream(MARLON, A, { abas: abasFalsas!.map((a) => ({ ...a })) });
+    };
+    chamadas = [];
+    await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_pixel", argumentos: { acao: "clicar", x: 10, y: 10 } });
+    const iClique = chamadas.findIndex((c) => c.op === "mouse");
+    expect(iClique).toBeGreaterThanOrEqual(0);
+    expect(chamadas.slice(0, iClique).filter((c) => c.op === "abaTrocar")).toEqual([]);
+    for (let i = 0; i < 20 && !chamadas.slice(iClique).some((c) => c.op === "abaTrocar"); i++) await new Promise((ok) => setTimeout(ok, 0));
+    expect(chamadas.slice(iClique).filter((c) => c.op === "abaTrocar").map((c) => c.args[0])).toContain("t2");
+  });
+
+  it("revisão: a tecla aprovada não roda noutra aba: o popup que abriu enquanto a pessoa decidia levou o alvo", async () => {
+    const n = criar();
+    await lojaComPopup(n);
+    modo = "manual";
+    expect(await n.chamar(MARLON, plano(A), "navegador_tecla", { tecla: "Enter" })).toEqual({ aguardar: "decisao-1" });
+    const { acaoId, acao } = aprovacoes[0]!.itens[0]!.destino.argumentos as { acaoId: string; acao: string };
+    // O site abre o popup enquanto a pessoa lê o cartão; o stream o vê e o alvo vai para ele.
+    for (const a of abasFalsas!) a.ativa = false;
+    abasFalsas!.push({ id: "t2", titulo: "Google", url: OAUTH, ativa: true });
+    chamadas = [];
+    n.doStream(MARLON, A, { abas: abasFalsas!.map((a) => ({ ...a })) });
+    for (let i = 0; i < 20 && !chamadas.some((c) => c.op === "abaTrocar"); i++) await new Promise((ok) => setTimeout(ok, 0));
+    chamadas = [];
+    await expect(n.executarAprovado({ ...MARLON, agenteId: A, turnoId: "turno-a", acaoId, acao })).rejects.toMatchObject({ codigo: "estado_invalido" });
+    expect(ops()).not.toContain("tecla");
+    expect(JSON.parse(n.resultadoDaAcao(MARLON, acaoId)!)).toMatchObject({ erro: "aba_mudou" });
+  });
+
+  it("revisão: o stream vê o popup durante o clique: o portão ainda espera ele carregar e o resultado vem do login", async () => {
+    const n = criar();
+    await lojaComPopup(n);
+    const abre = aoClicar!;
+    aoClicar = () => {
+      abre();
+      n.doStream(MARLON, A, { abas: abasFalsas!.map((a) => ({ ...a })) });
+      // O popup sai do branco na segunda vez que o portão olha as abas (durante a espera).
+      let olhadas = 0;
+      aoOperar = (op) => { if (op === "abas" && ++olhadas === 2) popupCarregou(); };
+    };
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(r).toMatchObject({ url: OAUTH_VISTO, janela_nova: { aba: 2, carregando: false, atual: true } });
+  });
+
+  it("revisão: o clique que só navega na mesma aba não faz o próximo passo reselecionar a aba (XUM-52)", async () => {
+    const n = criar();
+    await lojaComPopup(n);
+    const PRODUTO = "https://loja.exemplo.com/produto";
+    aoClicar = () => { abasFalsas![0]!.url = PRODUTO; urlAgora = PRODUTO; leitura = { url: PRODUTO, arvore: '- button "Comprar" [ref=e1]', refs: { e1: { papel: "button", nome: "Comprar" } } }; };
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    chamadas = [];
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(ops()).not.toContain("abaTrocar");
+  });
+
+  it("revisão: o popup fechou sem ninguém ver e o bot abriu uma aba nova: a leitura seguinte é da aba nova, não da de origem", async () => {
+    const n = criar();
+    await lojaComPopup(n, [{ id: "t9", titulo: "Outra", url: "https://outra.exemplo.com/", ativa: false }]);
+    const abre = aoClicar!;
+    aoClicar = () => { abre(); popupCarregou(); };
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    // O popup fecha sozinho, sem stream aberto; o Chrome ativa a outra aba.
+    abasFalsas = abasFalsas!.filter((a) => a.id !== "t2");
+    for (const a of abasFalsas) a.ativa = a.id === "t9";
+    urlAgora = "https://outra.exemplo.com/";
+    const NOVA = "https://nova.exemplo.com/";
+    aoOperar = (op, args) => {
+      if (op !== "abrir" || args[1] !== true) return;
+      for (const a of abasFalsas!) a.ativa = false;
+      abasFalsas!.push({ id: "t5", titulo: "Nova", url: NOVA, ativa: true });
+    };
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: NOVA, nova_aba: true });
+    aoOperar = null;
+    leitura = { url: NOVA, arvore: '- link "Início" [ref=e1]', refs: { e1: { papel: "link", nome: "Início" } } };
+    chamadas = [];
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(chamadas.filter((c) => c.op === "abaTrocar").map((c) => c.args[0])).not.toContain("t1");
+    expect(ultimaVista().abas.find((a) => a.ativa)?.id).toBe("t5");
+  });
+
+  it("revisão: o bot fecha o popup (navegador_abas fechar) e o alvo volta à aba de origem, não à que o Chrome ativou", async () => {
+    const n = criar();
+    await lojaComPopup(n, [{ id: "t9", titulo: "Outra", url: "https://outra.exemplo.com/", ativa: false }]);
+    const abre = aoClicar!;
+    aoClicar = () => { abre(); popupCarregou(); };
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoOperar = (op) => {
+      if (op !== "abaFechar") return;
+      abasFalsas = abasFalsas!.filter((a) => a.id !== "t2");
+      for (const a of abasFalsas) a.ativa = a.id === "t9";
+      urlAgora = "https://outra.exemplo.com/";
+    };
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_abas", argumentos: { acao: "fechar" } }));
+    expect(ultimaVista().abas.find((a) => a.ativa)?.id).toBe("t1");
+    expect(r).toMatchObject({ janela_fechou: { voltou_para: 1 } });
+  });
+
+  it("revisão: encerrar ou desligar o Chrome tira o aviso da janela e esquece o registro", async () => {
+    for (const fechar of ["encerrar", "desligar"] as const) {
+      const n = criar();
+      await lojaComPopup(n);
+      const abre = aoClicar!;
+      aoClicar = () => { abre(); popupCarregou(); };
+      await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+      expect(ultimaVista().aviso).toMatchObject({ tipo: "janela_nova" });
+      if (fechar === "encerrar") await n.operar(MARLON, A, "encerrar");
+      else await n.desligar(MARLON, A);
+      expect(ultimaVista().aviso).toBeNull();
+    }
+  });
+
+  it("revisão: pausar não guarda a aba que está no OAuth na mesma aba (state/code na URL)", async () => {
+    const n = criar();
+    const CALLBACK = "https://loja.exemplo.com/auth/callback?code=segredo1&state=abc";
+    await lojaComPopup(n, [{ id: "t3", titulo: "Google", url: OAUTH, ativa: false }, { id: "t4", titulo: "Volta", url: CALLBACK, ativa: false }]);
+    await n.operar(MARLON, A, "ligar");
+    agora += PAUSA_APOS_MS;
+    expect(await n.pausarOciosos()).toBe(1);
+    chamadas = [];
+    abasFalsas = null;
+    await n.operar(MARLON, A, "retomar");
+    const abertas = chamadas.filter((c) => c.op === "abrir" || c.op === "abaNova").map((c) => c.args[0]);
+    expect(abertas).toEqual([LOJA]);
   });
 });
