@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { CasoNod } from "../contracts/servicos.ts";
 import type { OpQuadro, QuadroDto, ResultadoGerirQuadro } from "../contracts/quadro.ts";
 import { LIMITE_ACIONAMENTOS_HORA } from "../domain/freios-quadro.ts";
@@ -229,9 +230,36 @@ export const gerirQuadro: CasoNod<Deps, "gerir_quadro"> = async (deps, input) =>
  * interrompe o turno, porque não passa pelo registrarNegacao).
  */
 export const REGRA_QUADRO_RECUSOU = "regra:quadro_recusou" as const;
+/**
+ * QA-362 (r434): a chave da chamada no turno — o quadro e as ações, como vieram. A mesma chamada repetida no mesmo turno
+ * (o modelo chama de novo depois de um timeout, ou manda chamadas iguais em paralelo) é a mesma chamada: sem a chave,
+ * cada uma criava outra tarefa igual, outro comentário (que aciona o responsável de novo) etc. A consulta (acoes []) não
+ * entra: ler de novo não muda nada e deve trazer o quadro atual. Só os lotes com criar_tarefa ou comentar passam pela chave.
+ */
+export function chaveDoQuadroNoTurno(quadro: unknown, acoes: unknown): string {
+  const h = createHash("sha256").update(`gerir_quadro:${JSON.stringify([quadro ?? null, acoes ?? null])}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** As ops que, repetidas, gravam de novo (outra tarefa, outro comentário que aciona o responsável). As demais já recusam ou não mudam nada na repetição (ex.: responder cai em "não está esperando"). */
+const DUPLICAM_SE_REPETIDAS = new Set<unknown>(["criar_tarefa", "comentar"]);
+
+const JA_FEITO_NO_TURNO = "Essa mesma chamada já foi feita neste turno e nada foi feito de novo; o resultado abaixo é o dela. Não chame gerir_quadro outra vez com essas ações: conte à pessoa em uma frase o que mudou.";
+
 export async function gerirQuadroEmFases(deps: Deps, input: EntradaGerirQuadro, modo: ModoImportacao): Promise<SaidaGerirQuadro | { buscarLinear: BuscaDaPrevia }> {
+  // QA-362: a repetição espera a primeira commitar (trava do turno + chave) e recebe a resposta dela, sem refazer nada.
+  const muda = Array.isArray(input.acoes) && (input.acoes as { tipo?: unknown }[]).some((a) => DUPLICAM_SE_REPETIDAS.has(a?.tipo));
+  const chave = muda ? chaveDoQuadroNoTurno(input.quadro, input.acoes) : null;
+  if (chave) {
+    const anterior = await deps.repos.nativasIdempotencia.travarChamada<ResultadoGerirQuadro>(input.turnoId, chave);
+    if (anterior && anterior.ok) return { data: { ...anterior, instrucao: JA_FEITO_NO_TURNO } as ResultadoGerirQuadro };
+  }
   const r = await decidirGerirQuadro(deps, input, modo);
-  if ("buscarLinear" in r || r.data.ok) return r;
+  if ("buscarLinear" in r) return r;
+  if (r.data.ok) {
+    if (chave) await deps.repos.nativasIdempotencia.registrarChamada(input.turnoId, chave, r.data);
+    return r;
+  }
   // Revisão do PR #8: a tarefa do passo recusado (não a do primeiro). Só o código entra (ADR-047). NOD-516: a frase nunca
   // manda a pessoa pedir de novo citando o código.
   const codigo = codigoDoPasso(input.acoes, indiceDaRecusa(r.data.instrucao));
