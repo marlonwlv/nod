@@ -1971,4 +1971,32 @@ describe("XUM-65: popup e OAuth como abas de primeira classe", () => {
       expect(ultimaVista().abas.find((a) => a.ativa)?.id, ferramenta).toBe("t1");
     }
   });
+  // QA (mutantes, 2026-12-08): sem estes, tirar a espera do popup em branco ou o filtro da janela do site na pausa passava.
+  it("QA: o clique espera o popup sair do branco antes de responder (o resultado já vem do login)", async () => {
+    const n = criar({ msCarregar: 20 });
+    await lojaComPopup(n);
+    const abre = aoClicar!;
+    aoClicar = () => { abre(); setTimeout(popupCarregou, 30); };
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(r).toMatchObject({ url: OAUTH_VISTO, janela_nova: { aba: 2, carregando: false, atual: true } });
+  });
+
+  it("QA: pausar não guarda a janela do site nem sem credencial na URL (a ajuda do target=_blank); retomar reabre só a loja", async () => {
+    const n = criar();
+    await lojaComPopup(n);
+    aoClicar = () => {
+      for (const a of abasFalsas!) a.ativa = false;
+      abasFalsas!.push({ id: "t2", titulo: "Ajuda", url: "https://loja.exemplo.com/ajuda", ativa: true });
+      urlAgora = "https://loja.exemplo.com/ajuda";
+    };
+    await n.operar(MARLON, A, "ligar");
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(r).toMatchObject({ janela_nova: { aba: 2 } });
+    agora += PAUSA_APOS_MS;
+    expect(await n.pausarOciosos()).toBe(1);
+    chamadas = [];
+    abasFalsas = null;
+    await n.operar(MARLON, A, "retomar");
+    expect(chamadas.filter((c) => c.op === "abrir" || c.op === "abaNova").map((c) => c.args[0])).toEqual([LOJA]);
+  });
 });
