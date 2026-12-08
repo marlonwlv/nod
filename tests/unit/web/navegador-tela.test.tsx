@@ -1019,3 +1019,86 @@ describe("XUM-62: a vista fala o stream binário v1 (resume, ACK, heartbeat, bac
     expect(s.fechado).toBe(false);
   });
 });
+
+describe("XUM-63: a entrada leva o quadro que está na tela", () => {
+  const ID = "0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6";
+  let sockets: SocketFalso[];
+  beforeEach(() => { sockets = []; document.body.innerHTML = ""; });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  function montar(controle: VistaNavegador["controle"] = "pessoa", api = apiFalsa().api) {
+    const v = montarVistaNavegador({ api, agenteId: "a1", nome: () => "Ada", abrirSocket: () => { const s = new SocketFalso(); sockets.push(s); return s; }, menosMovimento: () => true });
+    document.body.append(v.el);
+    v.atualizar(resposta({ controle }));
+    v.ligar(true);
+    sockets[0]!.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
+    return v;
+  }
+  const binario = (seq: number) => serializarQuadroBinario({ streamId: ID, seq, w: 1280, h: 800, jpeg: new Uint8Array([0xff, 0xd8, seq, 0xff, 0xd9]) })!.slice().buffer;
+  const img = (v: { el: HTMLElement }) => v.el.querySelector<HTMLImageElement>(".nv-quadro")!;
+  /** O quadro chega; `carregou` = o <img> terminou de carregar (happy-dom não decodifica: o teste dispara o load). */
+  const chega = (v: { el: HTMLElement }, seq: number, carregou = true) => {
+    sockets[0]!.onmessage?.({ data: binario(seq) });
+    if (carregou) img(v).dispatchEvent(new Event("load"));
+  };
+  const entradas = () => sockets[0]!.enviados.filter((m) => (m as { t: string }).t === "mouse" || (m as { t: string }).t === "tecla") as Record<string, unknown>[];
+
+  it("o clique, a rolagem e a tecla levam o quadro exibido; o que chegou e ainda carrega não conta", () => {
+    const v = montar();
+    const palco = palcoEm(v.el);
+    chega(v, 1);
+    chega(v, 2, false);
+    palco.dispatchEvent(ponteiro("pointerdown", 320, 300));
+    palco.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: 10, clientY: 10, deltaY: 40 }));
+    palco.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "a", code: "KeyA" }));
+    expect(entradas().map((m) => m.quadro)).toEqual([{ streamId: ID, seq: 1 }, { streamId: ID, seq: 1 }, { streamId: ID, seq: 1 }]);
+    // O 2 carregou: daqui em diante é ele.
+    img(v).dispatchEvent(new Event("load"));
+    palco.dispatchEvent(ponteiro("pointerup", 320, 300));
+    expect(entradas().at(-1)).toMatchObject({ evento: "mouseReleased", quadro: { streamId: ID, seq: 2 } });
+  });
+
+  it("sem quadro na tela (soltou com a troca de aba), a entrada vai sem quadro e o servidor recusa", () => {
+    const v = montar();
+    const palco = palcoEm(v.el);
+    chega(v, 1);
+    sockets[0]!.chega({ t: "vista", vista: vista({ controle: "pessoa", abas: [{ id: "t2", titulo: "Outra", url: "https://b.example/", ativa: true, carregando: false, inseguro: false }] }) });
+    palco.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "a", code: "KeyA" }));
+    expect(entradas().at(-1)).not.toHaveProperty("quadro");
+  });
+
+  it("o toque que assume leva o quadro de antes de assumir, mesmo que outro chegue enquanto assume", async () => {
+    let soltar: (x: unknown) => void = () => {};
+    const { api } = apiFalsa();
+    api.operarNavegador = vi.fn(async () => { await new Promise((r) => { soltar = r; }); return { ok: true as const, vista: vista({ controle: "pessoa" }) }; });
+    const v = montar("precisa_de_voce", api);
+    const palco = palcoEm(v.el);
+    chega(v, 1);
+    palco.dispatchEvent(ponteiro("pointerdown", 320, 300));
+    chega(v, 2);
+    soltar(null);
+    await vi.waitFor(() => expect(entradas()).toHaveLength(2));
+    expect(entradas().map((m) => m.quadro)).toEqual([{ streamId: ID, seq: 1 }, { streamId: ID, seq: 1 }]);
+  });
+
+  it("`entrada_recusada`: a dica \"A tela mudou\" aparece perto do toque, o leitor de tela ouve e ela some sozinha", () => {
+    vi.useFakeTimers();
+    const v = montar();
+    const palco = palcoEm(v.el);
+    chega(v, 1);
+    palco.dispatchEvent(ponteiro("pointerdown", 100, 120));
+    const dica = v.el.querySelector<HTMLElement>(".nv-dica-tela")!;
+    expect(dica.hidden).toBe(true);
+    sockets[0]!.chega({ t: "entrada_recusada", v: 1, motivo: "tela_mudou" });
+    expect(dica.hidden).toBe(false);
+    expect(dica.textContent).toBe("A tela mudou. Confira e tente de novo.");
+    expect(dica.style.left).toBe("112px");
+    expect(dica.style.top).toBe("134px");
+    expect(v.el.querySelector(".nv-anuncio")!.textContent).toBe("A tela mudou antes do seu clique. Confira e tente de novo.");
+    vi.advanceTimersByTime(2_499);
+    expect(dica.hidden).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(dica.hidden).toBe(true);
+    v.destruir();
+  });
+});

@@ -81,6 +81,8 @@ export type EstadoPilula = "assistindo" | "assumindo" | "controle" | "precisa" |
 export const MS_ASSUMINDO_VISIVEL = 300;
 /** D4, A: a dica "Assumir para mexer" perto do cursor dura isto. */
 export const MS_DICA_ASSUMIR = 2_000;
+/** XUM-63 (definido em 2026-12-08): a dica "A tela mudou" fica 2,5 s, o bastante para ler a frase inteira. */
+export const MS_DICA_TELA = 2_500;
 
 export function estadoDaPilula(v: Pick<VistaNavegador, "controle" | "pedido">, assumindoDesde: number | null, agora: number): EstadoPilula {
   if (v.pedido?.tipo === "aprovacao") return "aprovacao";
