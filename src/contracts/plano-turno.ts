@@ -68,6 +68,8 @@ export type PlanoTurno = {
   turnoId: string;
   conversaId: string;
   agenteId: string;
+  /** Trabalho/tarefa que originou o turno; a quota do navegador usa este id sem inferir pelo nome da pasta. */
+  trabalhoId?: string;
   localidade: "local";
   machineId: string;
   executor: Executor;

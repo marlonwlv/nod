@@ -28,7 +28,8 @@ export type AbaNavegador = {
 };
 
 /** Os avisos do site (D2, D): uma faixa fina entre o cabeçalho e a vista, um por vez. */
-export const TIPOS_AVISO_NAVEGADOR = ["download", "pergunta", "permissao", "precisa_de_voce", "janela_nova"] as const;
+/** XUM-61: `fila` = o bot está esperando uma vaga (a cota da pessoa, da tarefa ou do host encheu). */
+export const TIPOS_AVISO_NAVEGADOR = ["download", "pergunta", "permissao", "precisa_de_voce", "janela_nova", "fila"] as const;
 export type TipoAvisoNavegador = (typeof TIPOS_AVISO_NAVEGADOR)[number];
 export type AvisoNavegador = { tipo: TipoAvisoNavegador; texto: string; acao: string | null; em: number };
 

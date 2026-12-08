@@ -66,7 +66,7 @@ export const MOTIVOS_DO_NAVEGADOR: Readonly<Record<string, string>> = {
   ja_com_voce: "O navegador já está com você.",
   sem_controle: "O navegador não está com você agora.",
   desligado: "O navegador está desligado. Ligue-o primeiro.",
-  na_fila: "Os navegadores do nod estão todos em uso agora. Tente de novo em instantes.",
+  na_fila: "Este navegador está na fila: o limite de navegadores abertos encheu (o painel diz qual). Tente de novo quando abrir uma vaga.",
   nao_ligou: "O navegador não conseguiu ligar. Tente de novo.",
   acao_falhou: "O navegador não respondeu a tempo. Tente de novo.",
   sem_gravacao: "Não há gravação em curso.",

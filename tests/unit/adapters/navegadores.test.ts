@@ -20,9 +20,11 @@ import { MARLON } from "../use-cases/deps-l5.ts";
  */
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
+/** XUM-61 (QA): um terceiro bot da mesma pessoa, para as cotas e o LRU entre três Chromes. */
+const C = "00000000-0000-4000-8000-00000000000c";
 const T0 = 1_700_000_000_000;
 /** Origem e hora dos turnos que o teste precisa (o controle assumido à mão, 2026-11-22). */
-let turnosInfo: Map<string, { origem: string; criadoEm: number }> = new Map();
+let turnosInfo: Map<string, { origem: string; criadoEm: number; trabalhoId?: string }> = new Map();
 let devolvidos: { turnoId: string; automatico: boolean }[] = [];
 
 let agora: number;
@@ -107,10 +109,10 @@ const deps = () => ({
   repos: {
     trilha: { registrar: async (t: { kind: string; motivo?: string; ferramenta: string }) => { trilha.push(t); } },
     turnos: {
-      buscar: async (id: string) => ({ ...turnosInfo.get(id), id, estado: concluidos.has(id) ? "concluido" : "executando", agenteId: id.endsWith("b") ? B : A, ownerId: MARLON.pessoaId, conversaId: "conversa-1", pararSolicitadoEm: null, motivoInterrupcao: null }),
+      buscar: async (id: string) => ({ ...turnosInfo.get(id), id, estado: concluidos.has(id) ? "concluido" : "executando", agenteId: id.endsWith("b") ? B : id.endsWith("c") ? C : A, ownerId: MARLON.pessoaId, conversaId: "conversa-1", pararSolicitadoEm: null, motivoInterrupcao: null }),
       pedirInterrupcao: async () => {},
     },
-    agentes: { buscar: async (id: string) => (id === A || id === B ? { id, ownerId: MARLON.pessoaId, modoAprovacao: modo, soLeitura } : null), execucaoBloqueada: async () => false },
+    agentes: { buscar: async (id: string) => (id === A || id === B || id === C ? { id, ownerId: MARLON.pessoaId, modoAprovacao: modo, soLeitura } : null), execucaoBloqueada: async () => false },
     navegadorPreferencias: { liberacoes: async () => liberacoes },
     cofreLogins: { listar: async () => [] },
     navegadorTarefas: {
@@ -147,8 +149,9 @@ function criar(o: Partial<OpcoesNavegadores> = {}) {
   });
 }
 
-const plano = (agenteId = A, o: { expiraEm?: number; ferramentas?: string[] } = {}) => ({
+const plano = (agenteId = A, o: { expiraEm?: number; ferramentas?: string[]; trabalhoId?: string } = {}) => ({
   tenantId: MARLON.tenantId, turnoId: `turno-${agenteId.slice(-1)}`, agenteId, conversaId: "conversa-1", expiraEm: o.expiraEm ?? Number.MAX_SAFE_INTEGER, confiancaEntrada: "confiavel",
+  ...(o.trabalhoId ? { trabalhoId: o.trabalhoId } : {}),
   autoria: { conta_de_execucao: MARLON.pessoaId, sob_procuracao_de: null }, pastaDoBot: "Linkedinho/video-matchmaker",
   catalogo: { ferramentas: (o.ferramentas ?? Object.keys(FERRAMENTAS_NAVEGADOR_DIRETAS)).map((nome) => ({ nome, origem: "navegador" })) },
 }) as never;
@@ -851,12 +854,113 @@ describe("segredo na página (L3)", () => {
 });
 
 describe("limite de Chromes vivos (NOD_NAVEGADORES_MAX)", () => {
+  it("a pessoa e a tarefa têm cotas próprias antes do teto do host", async () => {
+    const porPessoa = criar({ max: 4, maxPorPessoa: 1 });
+    await porPessoa.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(corpo(await porPessoa.chamar(MARLON, plano(B), "navegador_ler", {}))).toMatchObject({ estado: "na_fila" });
+
+    const porTarefa = criar({ max: 4, maxPorPessoa: 2, maxPorTarefa: 1 });
+    await porTarefa.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {});
+    expect(corpo(await porTarefa.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).toMatchObject({ estado: "na_fila" });
+    porTarefa.turnoAcabou(MARLON.pessoaId, "turno-a");
+    expect(await porTarefa.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {})).toMatchObject({ ok: true });
+  });
+
+  it("XUM-61: a fila diz qual cota encheu e nada sobe", async () => {
+    const n = criar({ max: 4, maxPorTarefa: 1 });
+    await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {});
+    chamadas = [];
+    const fila = corpo(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}));
+    expect(fila).toMatchObject({ estado: "na_fila", cota: "tarefa" });
+    expect(String(fila.instrucao)).toMatch(/Esta tarefa já tem um navegador/u);
+    expect(chamadas).toEqual([]);
+    expect(n.vista(MARLON, B)?.estado).not.toBe("ligando");
+    expect(n.vivos()).toBe(1);
+    // A pessoa vê no painel por que o navegador do B não abriu; a faixa sai quando ele consegue a vaga.
+    expect(n.vista(MARLON, B)?.aviso).toMatchObject({ tipo: "fila", texto: expect.stringMatching(/Outro bot desta tarefa/u) });
+    n.turnoAcabou(MARLON.pessoaId, "turno-a");
+    expect(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {})).toMatchObject({ ok: true });
+    expect(n.vista(MARLON, B)?.aviso).toBeNull();
+  });
+
+  it("XUM-61: o turno que o varredor vê concluído solta a vaga da tarefa", async () => {
+    const n = criar({ max: 4, maxPorTarefa: 1 });
+    await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {});
+    concluidos.add("turno-a");
+    await n.pausarOciosos();
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "terminou" });
+    expect(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {})).toMatchObject({ ok: true });
+    // A tarefa não pausa o Chrome que terminou: os dois seguem vivos, cada um no seu orçamento.
+    expect(n.vivos()).toBe(2);
+  });
+
+  it("XUM-61: na cota da pessoa, o Chrome dela que terminou há mais tempo cede a vaga (LRU)", async () => {
+    const n = criar({ max: 4, maxPorPessoa: 1 });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    concluidos.add("turno-a");
+    agora += 30_000;
+    expect(await n.chamar(MARLON, plano(B), "navegador_ler", {})).toMatchObject({ ok: true });
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "pausa" });
+    expect(n.vivos()).toBe(1);
+  });
+
+  it("XUM-61 (revisão): o bot que volta a mexer enquanto o Chrome dele pausa para ceder a vaga não perde o Chrome no meio do passo", async () => {
+    let soltarAbas: (() => void) | null = null;
+    let segurando = false;
+    const lento: MotorNavegador = new Proxy({} as MotorNavegador, {
+      get(_t, op: string) {
+        const real: unknown = Reflect.get(motor, op);
+        if (op !== "abas" || typeof real !== "function") return real;
+        return async (...args: unknown[]) => {
+          if (segurando) { segurando = false; await new Promise<void>((ok) => { soltarAbas = ok; }); }
+          return Reflect.apply(real, undefined, args);
+        };
+      },
+    });
+    const n = criar({ max: 4, maxPorPessoa: 1, motor: () => lento });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    concluidos.add("turno-a");
+    agora += 30_000;
+    segurando = true;
+    const doB = n.chamar(MARLON, plano(B), "navegador_ler", {});
+    // B fica preso na pausa do A (o motor guardando as abas)...
+    for (let i = 0; i < 50 && !soltarAbas; i++) await new Promise((ok) => setImmediate(ok));
+    expect(soltarAbas).not.toBeNull();
+    // ...e o bot A volta a mexer num turno novo bem nessa hora.
+    const doA = n.chamar(MARLON, { ...(plano(A) as object), turnoId: "turno-a2" } as never, "navegador_ler", {});
+    for (let i = 0; i < 20; i++) await new Promise((ok) => setImmediate(ok));
+    (soltarAbas as (() => void) | null)?.();
+    const [rB, rA] = await Promise.all([doB, doA]);
+    expect(corpo(rB)).not.toHaveProperty("estado", "na_fila");
+    // O A não pode ter seguido com o Chrome que a pausa fechou: espera na fila da cota da pessoa.
+    expect(corpo(rA)).toMatchObject({ estado: "na_fila", cota: "pessoa" });
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "pausa" });
+    expect(n.vivos()).toBe(1);
+  });
+
+  it("XUM-61 (revisão): o Chrome encerrado não guarda a vaga da tarefa; religar à mão não esbarra no trabalho antigo", async () => {
+    const n = criar({ max: 4, maxPorTarefa: 1 });
+    await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {});
+    await n.operar(MARLON, A, "encerrar");
+    expect(corpo(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).not.toHaveProperty("estado", "na_fila");
+    expect(await n.operar(MARLON, A, "ligar")).toMatchObject({ estado: "ao_vivo" });
+    expect(n.vivos()).toBe(2);
+  });
+
+  it("XUM-61: quem ainda trabalha nunca é tirado para abrir vaga", async () => {
+    const n = criar({ max: 4, maxPorPessoa: 1 });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    agora += 30_000;
+    expect(corpo(await n.chamar(MARLON, plano(B), "navegador_ler", {}))).toMatchObject({ estado: "na_fila", cota: "pessoa" });
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo" });
+  });
+
   it("sem vaga, o segundo bot fica na fila; o primeiro parado há 10 min cede a vaga e pausa", async () => {
-    const n = criar({ max: 1 });
+    const n = criar({ max: 1, maxPorPessoa: 4 });
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     expect(n.vivos()).toBe(1);
     const fila = await n.chamar(MARLON, plano(B), "navegador_ler", {});
-    expect(corpo(fila)).toMatchObject({ estado: "na_fila" });
+    expect(corpo(fila)).toMatchObject({ estado: "na_fila", cota: "host" });
     agora += PAUSA_APOS_MS;
     expect(await n.chamar(MARLON, plano(B), "navegador_ler", {})).toMatchObject({ ok: true, confianca: "nao_confiavel" });
     expect(n.vista(MARLON, A)).toMatchObject({ estado: "pausa" });
@@ -865,7 +969,7 @@ describe("limite de Chromes vivos (NOD_NAVEGADORES_MAX)", () => {
   });
 
   it("com o teto cheio, o Chrome de quem já terminou cede a vaga na hora (cenários 22/11, ponto 03)", async () => {
-    const n = criar({ max: 1 });
+    const n = criar({ max: 1, maxPorPessoa: 4 });
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     concluidos.add("turno-a");
     agora += 30_000;
@@ -888,11 +992,291 @@ describe("limite de Chromes vivos (NOD_NAVEGADORES_MAX)", () => {
   });
 
   it("quem ainda trabalha não cede: o bot novo fica na fila", async () => {
-    const n = criar({ max: 1 });
+    const n = criar({ max: 1, maxPorPessoa: 4 });
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     agora += 30_000;
-    expect(corpo(await n.chamar(MARLON, plano(B), "navegador_ler", {}))).toMatchObject({ estado: "na_fila" });
+    expect(corpo(await n.chamar(MARLON, plano(B), "navegador_ler", {}))).toMatchObject({ estado: "na_fila", cota: "host" });
     expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo" });
+  });
+});
+
+/**
+ * XUM-61 (QA): as bordas das cotas e do ciclo pelo portão real, cada uma presa a um mutante que sobrevivia (a ordem do LRU,
+ * quem ele pode tirar, a vaga da tarefa em cada caminho que fecha o Chrome, a pausa em curso, a faixa da fila).
+ */
+describe("XUM-61 (QA): bordas das cotas e do ciclo do navegador", () => {
+  const OUTRA = { tenantId: MARLON.tenantId, pessoaId: "00000000-0000-4000-8000-0000000000f2" };
+  /** Um bot de outra pessoa (o portão confere a dona pelo escopo de quem chama). */
+  const D = "00000000-0000-4000-8000-00000000000d";
+  const MAC = { tipo: "mac" as const, nome: "seu Mac" };
+  const NOD = { tipo: "nod" as const };
+  const turno = (agenteId: string, turnoId: string, trabalhoId?: string) => ({ ...(plano(agenteId, trabalhoId ? { trabalhoId } : {}) as object), turnoId }) as never;
+  const naFila = async (r: Promise<unknown>) => corpo(await r).estado === "na_fila";
+  const tique = async (n = 20) => { for (let i = 0; i < n; i++) await new Promise((ok) => setImmediate(ok)); };
+  const lugarPorBot = (lugares: Record<string, typeof MAC | typeof NOD>): Partial<OpcoesNavegadores> => ({
+    lugarDe: async (_d, _e, agenteId) => ({ tipo: "roda", lugar: lugares[agenteId] ?? NOD, desvio: null }),
+  });
+  /** O motor que segura a próxima listagem de abas (a pausa guardando as URLs) até o teste soltar. */
+  function motorQueSegura() {
+    const ctl: { segurar: boolean; soltar: (() => void) | null } = { segurar: false, soltar: null };
+    const lento: MotorNavegador = new Proxy({} as MotorNavegador, {
+      get(_t, op: string) {
+        const real: unknown = Reflect.get(motor, op);
+        if (op !== "abas" || typeof real !== "function") return real;
+        return async (...args: unknown[]) => {
+          if (ctl.segurar) { ctl.segurar = false; await new Promise<void>((ok) => { ctl.soltar = ok; }); }
+          return Reflect.apply(real, undefined, args);
+        };
+      },
+    });
+    const segurada = async () => { for (let i = 0; i < 50 && !ctl.soltar; i++) await tique(1); expect(ctl.soltar).not.toBeNull(); };
+    return { lento, ctl, segurada };
+  }
+  /** O banco falso com o bot D (e o turno dele) de OUTRA; os de MARLON seguem como no resto do arquivo. */
+  const comOutraPessoa = (): Partial<OpcoesNavegadores> => ({
+    dentro: (async (e: { pessoaId: string }, fn: (d: never) => Promise<unknown>) => {
+      const d = deps();
+      return fn({ ...d, escopo: e, repos: { ...d.repos,
+        agentes: { ...d.repos.agentes, buscar: async (id: string) => (id === D ? { id, ownerId: OUTRA.pessoaId, modoAprovacao: modo, soLeitura } : await d.repos.agentes.buscar(id)) },
+        turnos: { ...d.repos.turnos, buscar: async (id: string) => (id === "turno-d" ? { ...(await d.repos.turnos.buscar(id)), agenteId: D, ownerId: OUTRA.pessoaId } : await d.repos.turnos.buscar(id)) },
+      } } as never);
+    }) as never,
+  });
+
+  it("os padrões no nod: 1 navegador por tarefa e 2 por pessoa", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {});
+    expect(corpo(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).toMatchObject({ estado: "na_fila", cota: "tarefa" });
+    expect(await naFila(n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-2" }), "navegador_ler", {}))).toBe(false);
+    expect(corpo(await n.chamar(MARLON, plano(C, { trabalhoId: "trabalho-3" }), "navegador_ler", {}))).toMatchObject({ estado: "na_fila", cota: "pessoa" });
+    expect(n.vista(MARLON, C)?.aviso?.texto).toMatch(/2 navegadores abertos/u);
+  });
+
+  it("a tarefa cheia não tira o Chrome de ninguém: pausar quem terminou não abre vaga na tarefa", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    n.turnoAcabou(MARLON.pessoaId, "turno-a");
+    await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {});
+    expect(corpo(await n.chamar(MARLON, plano(C, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).toMatchObject({ estado: "na_fila", cota: "tarefa" });
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "terminou" });
+    expect(n.vivos()).toBe(2);
+  });
+
+  it("LRU: entre dois Chromes que terminaram, cede o parado há mais tempo", async () => {
+    const n = criar({ maxPorPessoa: 2 });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    agora += 1_000;
+    await n.chamar(MARLON, plano(B), "navegador_ler", {});
+    n.turnoAcabou(MARLON.pessoaId, "turno-a");
+    n.turnoAcabou(MARLON.pessoaId, "turno-b");
+    agora += 1_000;
+    expect(await naFila(n.chamar(MARLON, plano(C), "navegador_ler", {}))).toBe(false);
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "pausa" });
+    expect(n.vista(MARLON, B)).toMatchObject({ estado: "terminou" });
+  });
+
+  it("na cota da pessoa, o Chrome dela no Mac não é tirado (não abre vaga no nod); cede o que terminou no nod", async () => {
+    const n = criar({ maxPorPessoa: 1, ...lugarPorBot({ [A]: MAC }) });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    n.turnoAcabou(MARLON.pessoaId, "turno-a");
+    agora += 1_000;
+    await n.chamar(MARLON, plano(B), "navegador_ler", {});
+    n.turnoAcabou(MARLON.pessoaId, "turno-b");
+    agora += 1_000;
+    expect(await naFila(n.chamar(MARLON, plano(C), "navegador_ler", {}))).toBe(false);
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "terminou", lugar: { tipo: "mac" } });
+    expect(n.vista(MARLON, B)).toMatchObject({ estado: "pausa" });
+  });
+
+  it("na cota da pessoa, o LRU só tira um Chrome dela: o de outra pessoa, mesmo mais velho, fica", async () => {
+    const n = criar({ maxPorPessoa: 1, ...comOutraPessoa() });
+    await n.chamar(OUTRA, { ...(plano(D) as object), autoria: { conta_de_execucao: OUTRA.pessoaId, sob_procuracao_de: null } } as never, "navegador_ler", {});
+    expect(n.vivos()).toBe(1);
+    n.turnoAcabou(OUTRA.pessoaId, "turno-d");
+    agora += 1_000;
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    n.turnoAcabou(MARLON.pessoaId, "turno-a");
+    agora += 1_000;
+    expect(await naFila(n.chamar(MARLON, plano(B), "navegador_ler", {}))).toBe(false);
+    expect(n.vista(OUTRA, D)).toMatchObject({ estado: "terminou" });
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "pausa" });
+  });
+
+  it("o Chrome que terminou mas está com a pessoa não cede a vaga", async () => {
+    const n = criar({ maxPorPessoa: 1 });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    n.turnoAcabou(MARLON.pessoaId, "turno-a");
+    n.controlar(MARLON, A, "assumir");
+    agora += 30_000;
+    expect(corpo(await n.chamar(MARLON, plano(B), "navegador_ler", {}))).toMatchObject({ estado: "na_fila", cota: "pessoa" });
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "terminou", controle: "pessoa" });
+  });
+
+  it("o mesmo Chrome que segue noutro turno passa a guardar a vaga do trabalho novo (e larga a do velho)", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {});
+    n.turnoAcabou(MARLON.pessoaId, "turno-a");
+    await n.chamar(MARLON, turno(A, "turno-2a", "trabalho-2"), "navegador_ler", {});
+    expect(n.vivos()).toBe(1);
+    expect(corpo(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-2" }), "navegador_ler", {}))).toMatchObject({ estado: "na_fila", cota: "tarefa" });
+    expect(await naFila(n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).toBe(false);
+  });
+
+  it("a pausa solta a vaga da tarefa: 'Retomar' à mão não esbarra no trabalho que outro bot pegou", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {});
+    agora += PAUSA_APOS_MS;
+    expect(await n.pausarOciosos()).toBe(1);
+    expect(await naFila(n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).toBe(false);
+    expect(await n.operar(MARLON, A, "retomar")).toMatchObject({ estado: "ao_vivo" });
+    expect(n.vivos()).toBe(2);
+  });
+
+  it("a troca de lugar solta a vaga da tarefa: religado no Mac, o Chrome não segura o trabalho", async () => {
+    const lugares: Record<string, typeof MAC | typeof NOD> = {};
+    const n = criar(lugarPorBot(lugares));
+    await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {});
+    lugares[A] = MAC;
+    expect(await n.operar(MARLON, A, "ligar")).toMatchObject({ estado: "ao_vivo", lugar: { tipo: "mac" } });
+    expect(await naFila(n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).toBe(false);
+  });
+
+  it("o Chrome que cai (indisponível) solta a vaga da tarefa: religar à mão não a herda", async () => {
+    let cair = false;
+    const caido: MotorNavegador = new Proxy(motor, { get: (t, op: string) => (cair && (op === "ler" || op === "snapshot") ? async () => { throw new FalhaNavegador("indisponivel", "o Chrome caiu"); } : Reflect.get(t, op)) });
+    const n = criar({ motor: () => caido });
+    await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {});
+    cair = true;
+    await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {});
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "erro" });
+    cair = false;
+    expect(await n.operar(MARLON, A, "ligar")).toMatchObject({ estado: "ao_vivo" });
+    expect(await naFila(n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).toBe(false);
+  });
+
+  it("o pedido dispensado pela mensagem nova termina a vista e solta a vaga da tarefa", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_pedir_ajuda", { motivo: "resolver o CAPTCHA" });
+    n.pedidosDispensados(MARLON, [n.vista(MARLON, A)?.pedido?.decisaoId ?? ""]);
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "terminou" });
+    expect(await naFila(n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).toBe(false);
+  });
+
+  it("desligar e excluir o bot soltam a vaga da pessoa", async () => {
+    const n = criar({ maxPorPessoa: 1 });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.desligar(MARLON, A);
+    expect(await naFila(n.chamar(MARLON, plano(B), "navegador_ler", {}))).toBe(false);
+    await n.desligar(MARLON, B, { apagarPerfil: true });
+    expect(await naFila(n.chamar(MARLON, plano(C), "navegador_ler", {}))).toBe(false);
+    expect(n.vivos()).toBe(1);
+  });
+
+  it("'Ligar' no painel sem vaga: 409 na_fila, nada sobe e a faixa diz qual cota encheu", async () => {
+    const n = criar({ maxPorPessoa: 1 });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = [];
+    await expect(n.operar(MARLON, B, "ligar")).rejects.toMatchObject({ codigo: "estado_invalido", cause: "na_fila" });
+    expect(ops()).not.toContain("abrir");
+    expect(n.vista(MARLON, B)).toMatchObject({ estado: "desligado", aviso: { tipo: "fila", texto: expect.stringMatching(/já tem um navegador aberto/u) } });
+    expect(n.vivos()).toBe(1);
+  });
+
+  it("a faixa 'Na fila' sai quando o turno que esperava acaba (frame ou varredor) e quando a pessoa encerra", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {});
+    expect(await naFila(n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).toBe(true);
+    expect(n.vista(MARLON, B)?.aviso).toMatchObject({ tipo: "fila" });
+    // O B seguiu sem o navegador e o turno dele acabou: ninguém espera mais esta vaga.
+    n.turnoAcabou(MARLON.pessoaId, "turno-b");
+    expect(n.vista(MARLON, B)?.aviso).toBeNull();
+    // O frame se perdeu: o varredor vê o turno concluído.
+    expect(await naFila(n.chamar(MARLON, turno(B, "turno-2b", "trabalho-1"), "navegador_ler", {}))).toBe(true);
+    // Enquanto o turno do B roda, a faixa fica (ele ainda tenta de novo).
+    await n.pausarOciosos();
+    expect(n.vista(MARLON, B)?.aviso).toMatchObject({ tipo: "fila" });
+    concluidos.add("turno-2b");
+    await n.pausarOciosos();
+    expect(n.vista(MARLON, B)?.aviso).toBeNull();
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo" });
+    // A pessoa encerra o navegador que esperava.
+    expect(await naFila(n.chamar(MARLON, turno(B, "turno-3b", "trabalho-1"), "navegador_ler", {}))).toBe(true);
+    expect((await n.operar(MARLON, B, "encerrar")).aviso).toBeNull();
+  });
+
+  it("duas pausas do mesmo Chrome ao mesmo tempo (varredor e admissão) fecham uma vez só", async () => {
+    const { lento, ctl, segurada } = motorQueSegura();
+    const n = criar({ motor: () => lento });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    agora += PAUSA_APOS_MS;
+    chamadas = [];
+    ctl.segurar = true;
+    const primeira = n.pausarOciosos();
+    await segurada();
+    const segunda = n.pausarOciosos();
+    await tique();
+    ctl.soltar?.();
+    await Promise.all([primeira, segunda]);
+    expect(ops().filter((op) => op === "fechar")).toHaveLength(1);
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "pausa" });
+  });
+
+  it("o Chrome retomado pausa de novo depois de outros 10 min parados", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    agora += PAUSA_APOS_MS;
+    expect(await n.pausarOciosos()).toBe(1);
+    await n.operar(MARLON, A, "retomar");
+    agora += PAUSA_APOS_MS;
+    chamadas = [];
+    expect(await n.pausarOciosos()).toBe(1);
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "pausa" });
+    expect(ops()).toContain("fechar");
+  });
+
+  it("'Ligar' no meio da pausa espera ela acabar e liga de novo (não fica com o Chrome que a pausa fechou)", async () => {
+    const { lento, ctl, segurada } = motorQueSegura();
+    const n = criar({ motor: () => lento });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/carrinho" });
+    agora += PAUSA_APOS_MS;
+    ctl.segurar = true;
+    const pausa = n.pausarOciosos();
+    await segurada();
+    const ligou = n.operar(MARLON, A, "ligar");
+    await tique();
+    ctl.soltar?.();
+    await Promise.all([pausa, ligou]);
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo" });
+    expect(n.vivos()).toBe(1);
+  });
+
+  it("a ação aprovada respeita a fila: sem vaga, nada é clicado e o turno ouve que o navegador não estava disponível", async () => {
+    const n = criar({ maxPorPessoa: 1 });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    const { acaoId, acao } = aprovacoes[0]!.itens[0]!.destino.argumentos as { acaoId: string; acao: string };
+    await n.operar(MARLON, A, "encerrar");
+    await n.chamar(MARLON, plano(B), "navegador_ler", {});
+    chamadas = [];
+    await expect(n.executarAprovado({ ...MARLON, agenteId: A, turnoId: "turno-a", acaoId, acao })).rejects.toMatchObject({ codigo: "estado_invalido" });
+    expect(ops()).not.toContain("clicar");
+    expect(JSON.parse(n.resultadoDaAcao(MARLON, acaoId)!)).toMatchObject({ erro: "indisponivel" });
+  });
+
+  it("a ação aprovada de um trabalho conta a vaga do trabalho, não a do turno", async () => {
+    turnosInfo.set("turno-a", { origem: "trabalho", criadoEm: T0, trabalhoId: "trabalho-1" });
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_clicar", { alvo: "@e1" });
+    const { acaoId, acao } = aprovacoes[0]!.itens[0]!.destino.argumentos as { acaoId: string; acao: string };
+    // A pessoa fecha o navegador enquanto pensa; outro bot do mesmo trabalho pega a vaga.
+    await n.operar(MARLON, A, "encerrar");
+    expect(await naFila(n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).toBe(false);
+    chamadas = [];
+    await expect(n.executarAprovado({ ...MARLON, agenteId: A, turnoId: "turno-a", acaoId, acao })).rejects.toMatchObject({ codigo: "estado_invalido" });
+    expect(ops()).not.toContain("clicar");
+    expect(n.vivos()).toBe(1);
   });
 });
 
@@ -1168,6 +1552,27 @@ describe("o lugar decidido a cada chamada (ADR-190, decisão 5)", () => {
     doMac = [];
     cartoes = [];
     instrucaoDoCartao = null;
+  });
+
+  it("XUM-61: o Chrome no Mac da pessoa não gasta a cota dela nem a do host; a da tarefa vale em qualquer lugar", async () => {
+    const n = criar({ max: 1, maxPorPessoa: 1, maxPorTarefa: 1, motor: (l) => (l.tipo === "nod" ? motor : l.tipo === "mac" ? motorMac : null), lugarDe: async () => decidido });
+    decidido = { tipo: "roda", lugar: MAC, desvio: null };
+    expect(await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {})).toMatchObject({ ok: true });
+    decidido = { tipo: "roda", lugar: { tipo: "nod" }, desvio: null };
+    expect(corpo(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).toMatchObject({ estado: "na_fila", cota: "tarefa" });
+    expect(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-2" }), "navegador_ler", {})).toMatchObject({ ok: true });
+    expect(n.vivos()).toBe(2);
+  });
+
+  it("XUM-61 (revisão): a máquina sempre ligada da pessoa também é dela: não gasta a cota dela nem a do servidor", async () => {
+    // Antes do XUM-61 só o lugar "nod" tinha teto; contar a VM da pessoa barrava o terceiro bot dela na própria máquina.
+    const n = criar({ max: 1, maxPorPessoa: 1, maxPorTarefa: 1, motor: () => motor, lugarDe: async () => decidido });
+    decidido = { tipo: "roda", lugar: VM, desvio: null };
+    expect(corpo(await n.chamar(MARLON, plano(A, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).not.toHaveProperty("estado", "na_fila");
+    expect(corpo(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-2" }), "navegador_ler", {}))).not.toHaveProperty("estado", "na_fila");
+    expect(n.vivos()).toBe(2);
+    // A cota da tarefa continua valendo na máquina.
+    expect(corpo(await n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).toMatchObject({ estado: "na_fila", cota: "tarefa" });
   });
 
   it("Mac desligado num pedido: o cartão vai à conversa uma vez por turno e a instrução dele toma o lugar da padrão", async () => {
