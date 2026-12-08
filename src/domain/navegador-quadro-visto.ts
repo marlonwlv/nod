@@ -53,6 +53,12 @@ export type ConferenciaQuadroVisto = {
   /** A chave da vista de agora (a mesma `chaveDaVista` do quadro guardado). */
   chaveAgora: string;
   agora: number;
+  /**
+   * Quando a entrada chegou ao servidor (r414/QA-347). A tolerância conta daqui, não da vez na fila: o que mudou a tela
+   * enquanto a entrada esperava foram as entradas da própria pessoa à frente dela (Backspace segurado, digitação rápida).
+   * A troca de lugar, Chrome ou aba continua conferida na hora de executar (`chaveAgora`).
+   */
+  chegouEm?: number;
   toleranciaMs?: number;
 };
 
@@ -67,6 +73,6 @@ export function conferirQuadroVisto(c: ConferenciaQuadroVisto): MotivoTelaVelha 
   if (i < 0) return "tela_mudou";
   if (c.quadros[i]!.chave !== c.chaveAgora) return "outra_tela";
   const seguinte = c.quadros[i + 1];
-  if (seguinte && c.agora - seguinte.em > (c.toleranciaMs ?? TOLERANCIA_QUADRO_VISTO_MS)) return "tela_mudou";
+  if (seguinte && (c.chegouEm ?? c.agora) - seguinte.em > (c.toleranciaMs ?? TOLERANCIA_QUADRO_VISTO_MS)) return "tela_mudou";
   return null;
 }

@@ -969,6 +969,32 @@ describe("XUM-63: entrada vinculada ao quadro exibido", () => {
     web.ws.close();
   });
 
+  it("QA-347: a tecla esperou na fila atrás das teclas da própria pessoa; o quadro que elas geraram não a recusa", async () => {
+    let t = 1_000_000;
+    let soltar: () => void = () => {};
+    const segura = new Promise<void>((r) => { soltar = r; });
+    let primeira = true;
+    const m = await montar({ agora: () => t, antesDaEntrada: async () => { if (primeira) { primeira = false; await segura; } } });
+    m.mudar({ controle: "pessoa", abas: [ABA_A] });
+    const web = await abrirWebV1(m.host);
+    await ate(() => m.ab.abertas() === 1 && controle(web, "stream").length === 1);
+    const streamId = controle(web, "stream")[0]!.streamId as string;
+    m.ab.mandar(frame(1, jpegCom("q1")));
+    await ate(() => web.bin.some((q) => q.seq === 1));
+    web.json({ t: "ack", v: 1, streamId, seq: 1 });
+    // Backspace segurado: as duas teclas foram feitas no quadro 1; a 1ª demora (relay lento) e a página muda por ela.
+    web.json({ t: "tecla", evento: "keyDown", tecla: "Backspace", quadro: { streamId, seq: 1 } });
+    web.json({ t: "tecla", evento: "keyDown", tecla: "Backspace", quadro: { streamId, seq: 1 } });
+    await ate(() => m.antes.length === 1);
+    m.ab.mandar(frame(2, jpegCom("q2")));
+    await ate(() => web.bin.some((q) => q.seq === 2));
+    t += 2_000;
+    soltar();
+    await ate(() => m.ab.relay.filter((c) => c.action === "press").length === 2);
+    expect(controle(web, "entrada_recusada")).toHaveLength(0);
+    web.ws.close();
+  });
+
   it("sem quadro, de outro stream ou de um quadro que o servidor nunca mandou: recusado", async () => {
     const { ab, web, streamId, quadroNaWeb, passar } = await preparar();
     await quadroNaWeb(1);

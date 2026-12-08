@@ -350,12 +350,12 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
    * XUM-63: a tela em que a entrada foi feita já mudou? null = vale (e o aperto aceito fica lembrado); "calado" = cai
    * sem aviso (o movimento do mouse numa tela velha). Soltar o que já foi apertado e arrastar com o botão apertado passam.
    */
-  function telaVelha(bot: Bot, e: Espectador, ent: EntradaNavegador, visto: QuadroVisto | null): MotivoTelaVelha | "calado" | null {
+  function telaVelha(bot: Bot, e: Espectador, ent: EntradaNavegador, visto: QuadroVisto | null, chegouEm: number): MotivoTelaVelha | "calado" | null {
     if (ent.t === "tecla" && ent.evento === "keyUp") return null;
     const botao = ent.t === "mouse" ? (ent.botao ?? "left") : "";
     if (ent.t === "mouse" && ent.evento === "mouseReleased" && e.apertados.delete(botao)) return null;
     if (ent.t === "mouse" && ent.evento === "mouseMoved" && e.apertados.size > 0) return null;
-    const motivo = conferirQuadroVisto({ visto, streamId: bot.stream.streamId, enviadoSeq: e.enviadoSeq, quadros: bot.stream.quadros, chaveAgora: chaveDaVista(o.portao.vistaDe(bot.escopo, bot.agenteId)), agora: agora() });
+    const motivo = conferirQuadroVisto({ visto, streamId: bot.stream.streamId, enviadoSeq: e.enviadoSeq, quadros: bot.stream.quadros, chaveAgora: chaveDaVista(o.portao.vistaDe(bot.escopo, bot.agenteId)), agora: agora(), chegouEm });
     if (!motivo) {
       if (ent.t === "mouse" && ent.evento === "mousePressed") e.apertados.add(botao);
       return null;
@@ -422,11 +422,12 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     }
     if (e.naFila >= FILA_ENTRADAS_MAX && ent.t === "mouse" && ent.evento === "mouseMoved") return;
     e.naFila++;
+    const chegouEm = agora();
     e.fila = e.fila.then(async () => {
       try {
         if (o.portao.vistaDe(bot.escopo, bot.agenteId).controle !== "pessoa") return;
         if (e.v1) {
-          const velha = telaVelha(bot, e, ent, visto);
+          const velha = telaVelha(bot, e, ent, visto, chegouEm);
           if (velha) { if (velha !== "calado") recusarTelaVelha(bot, e, velha); return; }
         }
         await o.portao.antesDaEntrada(bot.escopo, bot.agenteId, ent).catch((erro: unknown) => log("aviso", "navegador_gravacao_falhou", { agente_id: bot.agenteId, erro: erro instanceof Error ? erro.name : "desconhecido" }));
