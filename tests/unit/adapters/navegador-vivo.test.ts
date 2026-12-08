@@ -613,7 +613,7 @@ describe("XUM-62: stream binário versionado com ACK, heartbeat e retomada", () 
     web.ws.close();
   });
 
-  it("heartbeat: o servidor pinga, a web devolve; ping da web volta com o mesmo `em`; calada além do prazo, fecha 1011", async () => {
+  it("heartbeat: o servidor pinga no ritmo dele e a web devolve, sem pingue-pongue; calada além do prazo, fecha 1011", async () => {
     const { ab, host, vivo } = await montar({ heartbeatMs: 40, prazoHeartbeatMs: 150 });
     const viva = await abrirWebV1(host);
     viva.ws.on("message", (d, binario) => {
@@ -622,8 +622,12 @@ describe("XUM-62: stream binário versionado com ACK, heartbeat e retomada", () 
       if (m.t === "heartbeat") viva.json({ t: "heartbeat", v: 1, em: m.em });
     });
     await ate(() => controle(viva, "heartbeat").length >= 3);
+    // A resposta da web só prova vida: o servidor não devolve (prova real no app: 147 heartbeats em 20 s, ida e volta sem fim).
+    const antes = controle(viva, "heartbeat").length;
     viva.json({ t: "heartbeat", v: 1, em: 12345 });
-    await ate(() => controle(viva, "heartbeat").some((m) => m.em === 12345));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(controle(viva, "heartbeat").some((m) => m.em === 12345)).toBe(false);
+    expect(controle(viva, "heartbeat").length - antes).toBeLessThanOrEqual(Math.ceil(200 / 40) + 1);
     const calada = await abrirWebV1(host);
     expect(await calada.fechou).toMatchObject({ codigo: 1011, motivo: "heartbeat" });
     // A que responde continua assistindo.

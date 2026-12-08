@@ -340,8 +340,9 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
   function entrada(bot: Bot, e: Espectador, texto: string): void {
     const controle = lerJson(texto) as Partial<ControleStreamNavegador> | null;
     if (controle?.v === 1 && controle.t === "heartbeat" && typeof controle.em === "number") {
+      // Só prova vida: quem puxa o ritmo é o servidor. Devolver aqui fazia ida e volta sem fim com a web, que responde a
+      // todo heartbeat (prova real no app: 147 em 20 s).
       e.vistoEm = agora();
-      enviar(e, { t: "heartbeat", v: 1, em: controle.em });
       return;
     }
     if (controle?.v === 1 && controle.t === "ack" && controle.streamId === bot.stream.streamId && inteiro(controle.seq, 0, bot.stream.seq)) {

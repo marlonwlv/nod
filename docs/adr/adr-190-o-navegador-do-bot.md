@@ -414,7 +414,7 @@ velha e servidor novo (e o contrário) seguem funcionando na transição.
 Um quadro em voo por espectador: o próximo só sai com o `ack` do anterior, e o que chega nesse meio substitui o
 guardado (latest-frame-wins, sem fila); o que chega antes do intervalo de 100 ms ou com o socket cheio sai adiado, não
 se perde numa página que parou. Vivo mas sem ACK por um ciclo de heartbeat, o mais novo sai assim mesmo. O
-servidor manda `heartbeat` a cada 10 s e a web devolve o mesmo `em`; 25 s sem ACK, heartbeat nem resume e o canal fecha
+servidor manda `heartbeat` a cada 10 s e a web devolve o mesmo `em` (o servidor não devolve o da web: a ida e volta não tem fim); 25 s sem ACK, heartbeat nem resume e o canal fecha
 com 1011. Do lado da web, o canal v1 calado por 25 s (nenhuma mensagem) também fecha e religa com o backoff, mostrando
 rede fraca em vez do quadro parado. O id e o seq do stream ficam 60 s depois do último espectador: quem volta com o mesmo id e um seq que o
 servidor já passou recebe `resumed:true` e não ganha o quadro repetido. O quadro guardado nunca atravessa a saída de
