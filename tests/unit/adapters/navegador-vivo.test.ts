@@ -4,6 +4,8 @@ import WebSocket, { WebSocketServer } from "ws";
 import { criarVivoNavegador, type PortaoDoVivo } from "../../../src/adapters/navegador/vivo.ts";
 import { anexarCanaisVoz } from "../../../src/adapters/voz/ws.ts";
 import { FECHAMENTOS_NAVEGADOR_VIVO, type EntradaNavegador, type VistaNavegador } from "../../../src/contracts/navegador-do-bot.ts";
+import type { QuadroBinarioNavegador } from "../../../src/contracts/navegador-stream.ts";
+import { lerQuadroBinario } from "../../../web/lib/navegador-stream.ts";
 
 /**
  * O canal ao vivo do navegador (ADR-190) com `ws` de verdade dos dois lados: a web abre o caminho de tenant e o servidor
@@ -53,7 +55,7 @@ async function agentBrowserFalso() {
   };
 }
 
-async function montar(o: { intervaloQuadroMs?: number; semVivo?: boolean } = {}) {
+async function montar(o: { intervaloQuadroMs?: number; semVivo?: boolean; heartbeatMs?: number; prazoHeartbeatMs?: number } = {}) {
   const ab = await agentBrowserFalso();
   let vista = vistaBase();
   const doStream: unknown[] = [];
@@ -67,7 +69,7 @@ async function montar(o: { intervaloQuadroMs?: number; semVivo?: boolean } = {})
     antesDaEntrada: async (_e, _a, e) => { antes.push(e); },
     tamanho: (_e, _a, area) => { tamanhos.push(area); },
   };
-  const vivo = criarVivoNavegador({ portao, intervaloQuadroMs: o.intervaloQuadroMs ?? 0, reabrirMs: 50 });
+  const vivo = criarVivoNavegador({ portao, intervaloQuadroMs: o.intervaloQuadroMs ?? 0, reabrirMs: 50, ...(o.heartbeatMs ? { heartbeatMs: o.heartbeatMs } : {}), ...(o.prazoHeartbeatMs ? { prazoHeartbeatMs: o.prazoHeartbeatMs } : {}) });
   const srv: Server = createServer();
   const canais = anexarCanaisVoz(srv, {
     resolverEscopo: async () => ESCOPO, autorizarTokenTurno: () => null, ligacaoDoTurno: () => null, anexarMidia: () => null, anexarCerebro: () => null, anexarDitado: () => {},
@@ -538,5 +540,173 @@ describe("XUM-15: o QR aparece direto (o print não espera o stream)", () => {
     v2.adiantar(ESCOPO, BOT);
     expect(nod).toHaveLength(0);
     v2.fechar();
+  });
+});
+
+/** XUM-62: a web v1 (binário + controle JSON). Não confirma sozinha: o teste decide quando manda o ACK. */
+type WebV1 = Web & { bin: QuadroBinarioNavegador[]; json: (m: object) => void };
+async function abrirWebV1(host: string, resume: { streamId: string | null; seq: number } = { streamId: null, seq: 0 }): Promise<WebV1> {
+  const ws = new WebSocket(`ws://${host}/api/t/${ESCOPO.tenantId}/agentes/${BOT}/navegador/vivo`, { headers: { origin: `http://${host}` } });
+  const msgs: Record<string, unknown>[] = [];
+  const bin: QuadroBinarioNavegador[] = [];
+  ws.on("message", (d, binario) => {
+    if (binario) { const q = lerQuadroBinario(new Uint8Array(d as Buffer)); if (q) bin.push(q); return; }
+    msgs.push(JSON.parse(d.toString()) as Record<string, unknown>);
+  });
+  const fechou = new Promise<{ codigo: number; motivo: string }>((r) => ws.once("close", (codigo, motivo) => r({ codigo, motivo: motivo.toString() })));
+  await new Promise<void>((r, e) => { ws.once("open", () => r()); ws.once("error", e); });
+  const json = (m: object) => ws.send(JSON.stringify(m));
+  json({ t: "resume", v: 1, ...resume });
+  return { ws, msgs, fechou, bin, json };
+}
+const frame = (seq: number, data = JPEG) => ({ type: "frame", seq, data, metadata: { deviceWidth: 1280, deviceHeight: 720 } });
+/** Um JPEG (pelo cabeçalho) diferente por quadro, para saber qual chegou. */
+const jpegCom = (marca: string) => Buffer.concat([Buffer.from(JPEG, "base64"), Buffer.from(marca)]).toString("base64");
+const controle = (w: Web, t: string) => w.msgs.filter((m) => m.t === t);
+
+describe("XUM-62: stream binário versionado com ACK, heartbeat e retomada", () => {
+  it("resume v1: vem o `stream` com id e seq e o quadro chega binário (o JPEG sem base64), não em JSON", async () => {
+    const { ab, host } = await montar();
+    const web = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    expect(controle(web, "stream")[0]).toMatchObject({ v: 1, seq: 0, resumed: false });
+    ab.mandar(frame(1));
+    await ate(() => web.bin.length === 1);
+    expect(web.bin[0]).toMatchObject({ versao: 1, seq: 1, w: 1280, h: 720, streamId: controle(web, "stream")[0]!.streamId });
+    expect(Buffer.from(web.bin[0]!.jpeg).toString("base64")).toBe(JPEG);
+    expect(quadros(web)).toHaveLength(0);
+    web.ws.close();
+  });
+
+  it("latest-frame-wins: sem ACK nada mais sai; com o ACK vai só o mais novo (os do meio caem)", async () => {
+    const { ab, host } = await montar();
+    const web = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    const streamId = controle(web, "stream")[0]!.streamId as string;
+    ab.mandar(frame(1));
+    await ate(() => web.bin.length === 1);
+    for (let i = 2; i <= 5; i++) ab.mandar(frame(i, jpegCom(`quadro-${i}`)));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(web.bin).toHaveLength(1);
+    web.json({ t: "ack", v: 1, streamId, seq: 1 });
+    await ate(() => web.bin.length === 2);
+    expect(web.bin[1]!.seq).toBe(5);
+    expect(Buffer.from(web.bin[1]!.jpeg).toString("base64")).toBe(jpegCom("quadro-5"));
+    // ACK de outro stream ou de seq que não saiu: ignorado.
+    ab.mandar(frame(6));
+    web.json({ t: "ack", v: 1, streamId: "00000000-0000-4000-8000-000000000000", seq: 5 });
+    web.json({ t: "ack", v: 1, streamId, seq: 99 });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(web.bin).toHaveLength(2);
+    web.ws.close();
+  });
+
+  it("o cliente de hoje (sem resume) segue no JSON com base64", async () => {
+    const { ab, host } = await montar();
+    const web = await abrirWeb(host);
+    await ate(() => ab.abertas() === 1);
+    ab.mandar(frame(1));
+    ab.mandar(frame(2));
+    await ate(() => quadros(web).length === 2);
+    expect(quadros(web)[1]).toMatchObject({ t: "quadro", seq: 2, jpeg: JPEG });
+    web.ws.close();
+  });
+
+  it("heartbeat: o servidor pinga, a web devolve; ping da web volta com o mesmo `em`; calada além do prazo, fecha 1011", async () => {
+    const { ab, host, vivo } = await montar({ heartbeatMs: 40, prazoHeartbeatMs: 150 });
+    const viva = await abrirWebV1(host);
+    viva.ws.on("message", (d, binario) => {
+      if (binario) return;
+      const m = JSON.parse(d.toString()) as { t: string; em: number };
+      if (m.t === "heartbeat") viva.json({ t: "heartbeat", v: 1, em: m.em });
+    });
+    await ate(() => controle(viva, "heartbeat").length >= 3);
+    viva.json({ t: "heartbeat", v: 1, em: 12345 });
+    await ate(() => controle(viva, "heartbeat").some((m) => m.em === 12345));
+    const calada = await abrirWebV1(host);
+    expect(await calada.fechou).toMatchObject({ codigo: 1011, motivo: "heartbeat" });
+    // A que responde continua assistindo.
+    expect(viva.ws.readyState).toBe(WebSocket.OPEN);
+    await ate(() => vivo.abertos()[0]?.espectadores === 1);
+    expect(ab.abertas()).toBe(1);
+    viva.ws.close();
+  });
+
+  it("vivo mas sem ACK por um ciclo de heartbeat: o mais novo sai assim mesmo (a vista não trava)", async () => {
+    const { ab, host } = await montar({ heartbeatMs: 60, prazoHeartbeatMs: 5_000 });
+    const web = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    ab.mandar(frame(1));
+    await ate(() => web.bin.length === 1);
+    ab.mandar(frame(2));
+    await ate(() => web.bin.length === 2, 2_000);
+    expect(web.bin[1]!.seq).toBe(2);
+    web.ws.close();
+  });
+
+  it("retomada: reconectando com o id e o seq que tem, o stream é o mesmo (resumed) e não repete o quadro; id velho ou de outro stream começa do zero", async () => {
+    const { ab, host } = await montar();
+    const a = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1 && controle(a, "stream").length === 1);
+    const streamId = controle(a, "stream")[0]!.streamId as string;
+    ab.mandar(frame(1));
+    ab.mandar(frame(2));
+    await ate(() => a.bin.length === 1);
+    a.json({ t: "ack", v: 1, streamId, seq: a.bin[0]!.seq });
+    await ate(() => a.bin.at(-1)!.seq === 2);
+    a.ws.terminate();
+    await ate(() => ab.abertas() === 0);
+    // Volta dentro da janela de retenção: mesmo stream, seq contínuo, nada repetido.
+    const b = await abrirWebV1(host, { streamId, seq: 2 });
+    await ate(() => controle(b, "stream").length === 1 && ab.abertas() === 1);
+    expect(controle(b, "stream")[0]).toMatchObject({ streamId, seq: 2, resumed: true });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(b.bin).toHaveLength(0);
+    ab.mandar(frame(3));
+    await ate(() => b.bin.length === 1);
+    expect(b.bin[0]).toMatchObject({ streamId, seq: 3 });
+    b.ws.close();
+    await ate(() => ab.abertas() === 0);
+    // Id que o servidor não conhece (ou seq adiante do dele): não é retomada.
+    const c = await abrirWebV1(host, { streamId: "00000000-0000-4000-8000-000000000000", seq: 3 });
+    await ate(() => controle(c, "stream").length === 1);
+    expect(controle(c, "stream")[0]).toMatchObject({ streamId, resumed: false });
+    c.ws.close();
+  });
+
+  it("o quadro guardado não atravessa a saída de todos, a troca de aba nem o segredo (NOD-507: nunca o de outra aba)", async () => {
+    const { ab, host, vivo, mudar } = await montar();
+    const a = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1 && controle(a, "stream").length === 1);
+    ab.mandar(frame(1));
+    await ate(() => a.bin.length === 1);
+    a.ws.close();
+    await ate(() => ab.abertas() === 0);
+    // Quem volta do zero não ganha o quadro velho guardado: espera o da página de agora.
+    const b = await abrirWebV1(host);
+    await ate(() => controle(b, "stream").length === 1 && ab.abertas() === 1);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(b.bin).toHaveLength(0);
+    ab.mandar(frame(2));
+    await ate(() => b.bin.length === 1);
+    vivo.renovar(ESCOPO, BOT);
+    mudar({ segredoNaPagina: true });
+    const c = await abrirWebV1(host);
+    await ate(() => controle(c, "stream").length === 1);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(c.bin).toHaveLength(0);
+    b.ws.close();
+    c.ws.close();
+  });
+
+  it("controle fora da forma (versão, tipos, seq negativo) não vira nada nem entrada", async () => {
+    const { ab, host, antes } = await montar();
+    const web = await abrirWeb(host);
+    await ate(() => ab.abertas() === 1);
+    for (const m of [{ t: "resume", v: 2, streamId: null, seq: 0 }, { t: "resume", v: 1, streamId: 7, seq: 0 }, { t: "resume", v: 1, streamId: null, seq: -1 }, { t: "heartbeat", v: 1, em: "x" }, { t: "ack", v: 1, seq: 1 }]) web.ws.send(JSON.stringify(m));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(web.msgs.filter((m) => m.t === "stream" || m.t === "heartbeat")).toHaveLength(0);
+    expect(antes).toHaveLength(0);
+    web.ws.close();
   });
 });

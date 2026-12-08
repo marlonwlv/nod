@@ -1,4 +1,5 @@
 import type { EntradaNavegador, OperacaoNavegador, QuadroAoVivoNavegador, RespostaNavegador, VistaNavegador } from "../../src/contracts/navegador-do-bot.ts";
+import { lerQuadroBinario } from "../lib/navegador-stream.ts";
 import type { Api } from "../lib/api.ts";
 import { movimentoReduzido } from "../lib/movimento.ts";
 import {
@@ -28,6 +29,7 @@ export type SocketDaVista = {
   send(dados: string): void;
   close(codigo?: number): void;
   readyState: number;
+  binaryType?: BinaryType;
 };
 
 export type OpcoesDaVista = {
@@ -50,6 +52,8 @@ export type OpcoesDaVista = {
 
 /** O canal caiu: tenta de novo em 1, 2, 4 e 8 s (o último se repete), como a tela do computador. */
 export const ESPERAS_DO_CANAL_MS = [1_000, 2_000, 4_000, 8_000] as const;
+/** XUM-62: a fração máxima que o acaso tira de cada espera de reconexão (nunca passa da espera da tabela). */
+export const JITTER_DO_CANAL = 0.2;
 /** D3, 4: sem o canal, a imagem a cada 2 s (a vista relê o REST e o canal tenta de novo). */
 export const MS_IMAGEM_REDE_FRACA = 2_000;
 /** D8: a ondinha do clique e o anel (entrada). */
@@ -171,6 +175,9 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
   /** XUM-15: o pedido calado da imagem (uma vez por aba/pedido), antes de qualquer aviso. */
   let timerPedirImagem = 0;
   let pediuImagem = false;
+  let streamId: string | null = null;
+  let streamSeq = 0;
+  let urlDoQuadro: string | null = null;
 
   const vista = (): VistaNavegador | null => r?.vista ?? null;
   const controla = (): boolean => vista()?.controle === "pessoa";
@@ -197,6 +204,9 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     temQuadro = false;
     tamQuadro = { w: 0, h: 0 };
     img.removeAttribute("src");
+    if (urlDoQuadro) { URL.revokeObjectURL(urlDoQuadro); urlDoQuadro = null; }
+    // Sem imagem na tela, o `resume` pede o quadro mais novo de novo (o mesmo stream, a partir do zero).
+    streamSeq = 0;
   }
   function pararSemImagem(): void {
     if (timerSemImagem) { window.clearTimeout(timerSemImagem); timerSemImagem = 0; }
@@ -404,12 +414,44 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
       s = (o.abrirSocket ?? ((url: string) => new WebSocket(url) as unknown as SocketDaVista))(o.api.urlVivoNavegador(o.agenteId));
     } catch { agendarCanal(); return; }
     sock = s;
-    s.onopen = () => { if (minha !== geracao) return; tentativas = 0; tamanhoMandado = ""; mandarTamanho(); };
+    try { s.binaryType = "arraybuffer"; } catch { /* dublê ou implementação antiga */ }
+    s.onopen = () => {
+      if (minha !== geracao) return;
+      tentativas = 0;
+      tamanhoMandado = "";
+      try { s.send(JSON.stringify({ t: "resume", v: 1, streamId, seq: streamSeq })); } catch { /* a reconexão cuida */ }
+      mandarTamanho();
+    };
     s.onmessage = (ev) => {
-      if (minha !== geracao || typeof ev.data !== "string") return;
+      if (minha !== geracao) return;
+      if (ev.data instanceof ArrayBuffer) {
+        const q = lerQuadroBinario(ev.data);
+        if (!q || (streamId !== null && q.streamId !== streamId)) return;
+        // Repetido ou fora de ordem: não pinta, mas confirma o mais novo que tem (sem ACK o servidor não manda o próximo).
+        if (q.seq <= streamSeq) { try { s.send(JSON.stringify({ t: "ack", v: 1, streamId: q.streamId, seq: streamSeq })); } catch { /* a reconexão cuida */ } return; }
+        streamId = q.streamId;
+        streamSeq = q.seq;
+        if (urlDoQuadro) URL.revokeObjectURL(urlDoQuadro);
+        urlDoQuadro = URL.createObjectURL(new Blob([q.jpeg.slice().buffer], { type: "image/jpeg" }));
+        img.src = urlDoQuadro;
+        tamQuadro = { w: q.w, h: q.h };
+        const primeiro = !temQuadro;
+        temQuadro = true;
+        try { s.send(JSON.stringify({ t: "ack", v: 1, streamId, seq: streamSeq })); } catch { /* a reconexão cuida */ }
+        if (primeiro) { semImagem = false; pararSemImagem(); }
+        if (canalCaiu || primeiro) { canalCaiu = false; pararImagem(); pintar(); }
+        return;
+      }
+      if (typeof ev.data !== "string") return;
       let m: QuadroAoVivoNavegador;
       try { m = JSON.parse(ev.data) as QuadroAoVivoNavegador; } catch { return; }
-      if (m.t === "quadro") {
+      if (m.t === "stream") {
+        if (m.v !== 1) return;
+        if (!m.resumed) streamSeq = 0;
+        streamId = m.streamId;
+      } else if (m.t === "heartbeat") {
+        try { s.send(JSON.stringify({ t: "heartbeat", v: 1, em: m.em })); } catch { /* a reconexão cuida */ }
+      } else if (m.t === "quadro") {
         if (typeof m.jpeg !== "string") return;
         img.src = `data:image/jpeg;base64,${m.jpeg}`;
         tamQuadro = { w: m.w, h: m.h };
@@ -440,7 +482,9 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
 
   function agendarCanal(): void {
     if (timerCanal || destruida || !visivel) return;
-    const ms = ESPERAS_DO_CANAL_MS[Math.min(tentativas++, ESPERAS_DO_CANAL_MS.length - 1)]!;
+    const base = ESPERAS_DO_CANAL_MS[Math.min(tentativas++, ESPERAS_DO_CANAL_MS.length - 1)]!;
+    // XUM-62: até 20% a menos, ao acaso, para as abas que caíram juntas não voltarem no mesmo instante.
+    const ms = Math.round(base * (1 - Math.random() * JITTER_DO_CANAL));
     timerCanal = window.setTimeout(() => { timerCanal = 0; ligarCanal(); }, ms);
   }
 

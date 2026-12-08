@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OperacaoNavegador, RespostaNavegador, VistaNavegador } from "../../../src/contracts/navegador-do-bot.ts";
 import { SELETOR_MODAL } from "../../../web/lib/atalhos.ts";
 import { criarNavegadorNaTela, lerAbasDeLugar, MS_RELOGIO_GRAVACAO } from "../../../web/telas/navegador.ts";
-import { ESPERAS_DO_CANAL_MS, montarVistaNavegador, MS_CRUZAR_PILULA, type SocketDaVista } from "../../../web/telas/navegador-vista.ts";
+import { ESPERAS_DO_CANAL_MS, JITTER_DO_CANAL, montarVistaNavegador, MS_CRUZAR_PILULA, type SocketDaVista } from "../../../web/telas/navegador-vista.ts";
+import { serializarQuadroBinario } from "../../../src/contracts/navegador-stream.ts";
 
 /**
  * ADR-190 (Paper D1–D8) em happy-dom: a vista do navegador (o canal ao vivo falso, a pílula, o assumir e devolver, o mouse e
@@ -840,5 +841,101 @@ describe("NOD-507: a imagem é da aba em que o bot está (o QR do WhatsApp que n
     vi.advanceTimersByTime(60_000);
     expect(v.el.dataset.estado).toBe("terminou");
     expect(ops).toEqual([]);
+  });
+});
+
+describe("XUM-62: a vista fala o stream binário v1 (resume, ACK, heartbeat, backoff com acaso)", () => {
+  const ID = "0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6";
+  let sockets: SocketFalso[];
+  beforeEach(() => { sockets = []; document.body.innerHTML = ""; });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  function montar() {
+    const { api } = apiFalsa();
+    const v = montarVistaNavegador({ api, agenteId: "a1", nome: () => "Ada", abrirSocket: () => { const s = new SocketFalso(); sockets.push(s); return s; }, menosMovimento: () => true });
+    document.body.append(v.el);
+    v.atualizar(resposta());
+    v.ligar(true);
+    return v;
+  }
+  const binario = (seq: number, streamId = ID) => serializarQuadroBinario({ streamId, seq, w: 1280, h: 800, jpeg: new Uint8Array([0xff, 0xd8, seq, 0xff, 0xd9]) })!.slice().buffer;
+  const chegaBinario = (s: SocketFalso, seq: number, streamId = ID) => s.onmessage?.({ data: binario(seq, streamId) });
+
+  it("abre pedindo `resume` sem stream e em arraybuffer; o quadro binário pinta e é confirmado com ACK", () => {
+    const v = montar();
+    const s = sockets[0]!;
+    expect((s as SocketFalso & { binaryType?: string }).binaryType).toBe("arraybuffer");
+    s.onopen?.({});
+    expect(s.enviados[0]).toEqual({ t: "resume", v: 1, streamId: null, seq: 0 });
+    s.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
+    chegaBinario(s, 1);
+    expect(v.el.dataset.estado).toBe("ao_vivo");
+    expect(v.el.querySelector<HTMLImageElement>(".nv-quadro")!.getAttribute("src")).toMatch(/^blob:/);
+    expect(s.enviados.at(-1)).toEqual({ t: "ack", v: 1, streamId: ID, seq: 1 });
+  });
+
+  it("repetido ou fora de ordem não pinta de novo, mas reconfirma o mais novo; de outro stream, nada", () => {
+    const v = montar();
+    const s = sockets[0]!;
+    s.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
+    chegaBinario(s, 3);
+    const src = v.el.querySelector<HTMLImageElement>(".nv-quadro")!.getAttribute("src");
+    const antes = s.enviados.length;
+    chegaBinario(s, 2);
+    expect(v.el.querySelector<HTMLImageElement>(".nv-quadro")!.getAttribute("src")).toBe(src);
+    expect(s.enviados.at(-1)).toEqual({ t: "ack", v: 1, streamId: ID, seq: 3 });
+    chegaBinario(s, 9, "00000000-0000-4000-8000-000000000000");
+    expect(s.enviados).toHaveLength(antes + 1);
+    s.onmessage?.({ data: new Uint8Array([1, 2, 3]).buffer });
+    expect(s.enviados).toHaveLength(antes + 1);
+  });
+
+  it("heartbeat do servidor volta com o mesmo `em`", () => {
+    montar();
+    sockets[0]!.chega({ t: "heartbeat", v: 1, em: 777 });
+    expect(sockets[0]!.enviados.at(-1)).toEqual({ t: "heartbeat", v: 1, em: 777 });
+  });
+
+  it("caiu e voltou: o `resume` leva o id e o seq que tem (o servidor não repete o quadro); fechou e abriu a vista, pede de novo do zero", () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const v = montar();
+    sockets[0]!.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
+    chegaBinario(sockets[0]!, 4);
+    sockets[0]!.onclose?.({ code: 1006 });
+    vi.advanceTimersByTime(ESPERAS_DO_CANAL_MS[0]);
+    sockets[1]!.onopen?.({});
+    expect(sockets[1]!.enviados[0]).toEqual({ t: "resume", v: 1, streamId: ID, seq: 4 });
+    // Retomado: o quadro que ficou na tela continua e o próximo seq vale.
+    sockets[1]!.chega({ t: "stream", v: 1, streamId: ID, seq: 4, resumed: true });
+    chegaBinario(sockets[1]!, 5);
+    expect(sockets[1]!.enviados.at(-1)).toEqual({ t: "ack", v: 1, streamId: ID, seq: 5 });
+    v.ligar(false);
+    v.ligar(true);
+    sockets[2]!.onopen?.({});
+    expect(sockets[2]!.enviados[0]).toEqual({ t: "resume", v: 1, streamId: ID, seq: 0 });
+  });
+
+  it("stream novo (não retomado): o seq zera e o quadro 1 do stream novo pinta", () => {
+    const v = montar();
+    const s = sockets[0]!;
+    s.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
+    chegaBinario(s, 50);
+    const NOVO = "11111111-2222-4333-8444-555555555555";
+    s.chega({ t: "stream", v: 1, streamId: NOVO, seq: 0, resumed: false });
+    chegaBinario(s, 1, NOVO);
+    expect(s.enviados.at(-1)).toEqual({ t: "ack", v: 1, streamId: NOVO, seq: 1 });
+    expect(v.el.dataset.estado).toBe("ao_vivo");
+  });
+
+  it("backoff com acaso: a espera nunca passa da tabela e tira no máximo 20%", () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.999);
+    montar();
+    sockets[0]!.onclose?.({ code: 1006 });
+    vi.advanceTimersByTime(Math.round(ESPERAS_DO_CANAL_MS[0] * (1 - 0.999 * JITTER_DO_CANAL)) - 1);
+    expect(sockets).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(sockets).toHaveLength(2);
   });
 });

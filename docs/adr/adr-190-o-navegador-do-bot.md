@@ -402,3 +402,19 @@ O timeout de uma leitura segue `tempo_esgotado`. O de uma ação (a lista é das
 `efeito_desconhecido`, motivo novo do contrato, com a instrução de não repetir e ler a página de novo. No servidor,
 só vira `efeito_desconhecido` o comando que a máquina levou; o que ninguém puxou não rodou. Máquina com o app novo e
 servidor antigo: a rota recusa o motivo novo e o servidor responde `tempo_esgotado` no prazo, como antes.
+
+### Emenda de 2026-12-08 — stream binário versionado com ACK, heartbeat e retomada (XUM-62)
+
+A imagem ao vivo da web passa a sair em binário (`src/contracts/navegador-stream.ts`): cabeçalho v1 de 32 bytes
+(`NDBR`, versão, tipo, flags, tamanho do cabeçalho, seq de 32 bits, largura, altura e o id de 16 bytes do stream) e o
+JPEG cru, sem os 33% do base64. O controle segue em JSON (`vista`, `fim`, `stream`, `heartbeat`). Só entra no v1 quem
+abre o canal com `{t:"resume",v:1,streamId,seq}`; o cliente que não manda isso continua no `quadro` em JSON, então web
+velha e servidor novo (e o contrário) seguem funcionando na transição.
+
+Um quadro em voo por espectador: o próximo só sai com o `ack` do anterior, e o que chega nesse meio substitui o
+guardado (latest-frame-wins, sem fila). Vivo mas sem ACK por um ciclo de heartbeat, o mais novo sai assim mesmo. O
+servidor manda `heartbeat` a cada 10 s e a web devolve o mesmo `em`; 25 s sem ACK, heartbeat nem resume e o canal fecha
+com 1011. O id e o seq do stream ficam 60 s depois do último espectador: quem volta com o mesmo id e um seq que o
+servidor já passou recebe `resumed:true` e não ganha o quadro repetido. O quadro guardado nunca atravessa a saída de
+todos, o `renovar` (troca de aba) nem o segredo na página (NOD-507). A reconexão da web segue 1, 2, 4 e 8 s, agora com
+até 20% a menos ao acaso para as abas que caíram juntas não voltarem no mesmo instante.
