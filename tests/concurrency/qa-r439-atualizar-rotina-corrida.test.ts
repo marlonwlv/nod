@@ -59,3 +59,23 @@ describeIntegracao("QA r439: atualizar_rotina repetida em paralelo (conexões re
     expect(novas.filter((m) => m.kind === "sistema")).toHaveLength(1);
   });
 });
+
+describeIntegracao("QA r439: atualizar_rotina repetida em paralelo no supervisionado (conexões reais)", () => {
+  it("manual: 3 chamadas iguais no mesmo turno abrem um card só", async () => {
+    const fx = await escopado(async (trx) => {
+      const { agenteId, conversaId, repos } = await agenteComConversa(trx, PESSOA, { nome: "Vera" });
+      agentes.push(agenteId);
+      const { deps } = depsSobre(trx, PESSOA, { agora: () => AGORA });
+      const a = rotinaValida();
+      const { data } = await criarRotinaPelaPessoa(deps, { agenteId, cron: a.cron, fusoIana: a.fuso_iana, instrucao: a.instrucao, fonte: a.fonte, entregavel: a.entregavel, limitesAprovacao: a.limites_aprovacao, politicaSemDado: a.politica_sem_dado });
+      const turno = await repos.turnos.enfileirar({ executor: "catcher", conversaId, agenteId, origem: "conversa", prazoEm: AGORA + 1, profundidade: 0, entradaTexto: "mude para as 9h", entradaConfianca: "confiavel", modelo: "m" });
+      if (!turno) throw new Error("turno");
+      return { agenteId, conversaId, turnoId: turno.id, rotinaId: data.rotina.id };
+    });
+    const ctx = { ...contexto(fx.agenteId, fx.conversaId, fx.turnoId), rotina_id: fx.rotinaId, cron: "0 9 * * 1-5" };
+    const rs = await Promise.all([1, 2, 3].map(() => escopado((trx) => atualizarRotinaPeloAgente(depsSobre(trx, PESSOA, { agora: () => AGORA }).deps, ctx))));
+    const pend = await escopado(async (trx) => (await depsSobre(trx, PESSOA).repos.decisoes.pendentesDaConversa(fx.conversaId)).filter((d) => d.tipo === "rotina_atualizacao"));
+    for (const r of rs) expect(r.data).toEqual(rs[0]!.data);
+    expect(pend).toHaveLength(1);
+  });
+});

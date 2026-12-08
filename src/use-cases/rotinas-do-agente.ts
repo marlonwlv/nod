@@ -189,7 +189,9 @@ export const atualizarRotinaPeloAgente: CasoNod<Deps, "atualizar_rotina"> = asyn
   const anterior = await deps.repos.nativasIdempotencia.travarChamada<Resposta>(input.turnoId, chave);
   if (anterior) return { data: anterior };
   const r = await atualizarRotina(deps, input);
-  if (!("erro" in r.data)) await deps.repos.nativasIdempotencia.registrarChamada(input.turnoId, chave, r.data);
+  // Só a mudança já aplicada (automático) fica guardada. No supervisionado a trava basta: a repetição espera a primeira e
+  // acha o card dela aberto (QA r141); e se a pessoa já decidiu o card, a chamada nova é lida contra a rotina de agora.
+  if (!("erro" in r.data) && "aplicada" in r.data && r.data.aplicada) await deps.repos.nativasIdempotencia.registrarChamada(input.turnoId, chave, r.data);
   return r;
 };
 
