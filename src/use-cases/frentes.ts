@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { FrentePedida } from "../contracts/ferramentas-frente.ts";
 import type { CasoNod, ContextoFerramenta } from "../contracts/servicos.ts";
@@ -161,14 +162,30 @@ const lista = (ts: readonly Trabalho[]): string => ts.map((t) => `"${t.titulo}"`
 
 /** Ferramenta `abrir_frentes` (I2): um lote para o pedido, N frentes. */
 export const abrirFrentes: CasoNod<Deps, "abrir_frentes"> = async (deps, input) => {
+  // QA-370 (r442): o mesmo lote repetido no mesmo turno (retry depois de timeout, ou chamadas iguais em paralelo) espera
+  // a primeira commitar e devolve a resposta dela, sem outro lote, outras frentes (outro gasto) nem outra linha no chat.
+  const chave = chaveDoLoteNoTurno(input);
+  type Resposta = { ok: true; lote_id: string; frentes: { trabalho_id: string; titulo: string }[]; instrucao: string };
+  const anterior = (await deps.repos.nativasIdempotencia.travar(input.turnoId, chave)) as unknown as Resposta | null;
+  if (anterior) return { data: { ...anterior, instrucao: `${anterior.instrucao} (Esse mesmo pedido já tinha aberto estas frentes neste turno; não chame abrir_frentes de novo com ele.)` } };
   const r = await abrirLote(deps, input, input.frentes ?? [], { avisarACadaUma: input.avisar_a_cada_uma === true, tituloDoLote: input.titulo_do_lote });
   if (!r.ok) return { data: { ok: false, erro: r.erro === "nao_abre" ? "nao_abre_frente" : r.erro === "teto_de_tasks" ? "teto_de_tasks" : "sem_frentes", instrucao: r.instrucao } };
   const quais = r.trabalhos.length === 1 ? `Começou a frente ${lista(r.trabalhos)}` : `Começou ${r.trabalhos.length} frentes para este pedido: ${lista(r.trabalhos)}`;
-  return {
-    data: { ok: true, lote_id: r.loteId, frentes: r.trabalhos.map((t) => ({ trabalho_id: t.id, titulo: t.titulo })), instrucao: `${quais}. Diga em uma frase o que começou e siga; o resultado e as perguntas das frentes chegam aqui.` },
-    events: r.events,
-  };
+  const data: Resposta = { ok: true, lote_id: r.loteId, frentes: r.trabalhos.map((t) => ({ trabalho_id: t.id, titulo: t.titulo })), instrucao: `${quais}. Diga em uma frase o que começou e siga; o resultado e as perguntas das frentes chegam aqui.` };
+  await deps.repos.nativasIdempotencia.registrar(input.turnoId, chave, data as unknown as Parameters<Deps["repos"]["nativasIdempotencia"]["registrar"]>[2]);
+  return { data, events: r.events };
 };
+
+/**
+ * QA-370 (r442): a chave do lote no turno — as frentes pedidas (com repo, base e dependência), o título do lote e o aviso.
+ * Sem ela, o mesmo abrir_frentes repetido no turno abria outro lote com as mesmas frentes: cada uma é outro turno, outro
+ * gasto e, num repo, outro branch/PR. Lote diferente, ou o mesmo lote em outro turno, abre como sempre.
+ */
+export function chaveDoLoteNoTurno(input: { frentes?: readonly unknown[]; titulo_do_lote?: string; avisar_a_cada_uma?: boolean }): string {
+  const corpo = JSON.stringify({ f: input.frentes ?? [], t: input.titulo_do_lote?.trim() ?? null, a: input.avisar_a_cada_uma === true });
+  const h = createHash("sha256").update(`abrir_frentes:${corpo}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
 
 /** `abrir_task`, sinônimo mantido (I2) para os turnos e prompts de antes: um lote de uma frente, com o `depois_de` de antes. */
 export const abrirTask: CasoNod<Deps, "abrir_task"> = async (deps, input) => {
