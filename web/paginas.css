@@ -44,9 +44,10 @@
 .pg-tip-tec { display: block; margin-top: 1px; color: var(--ink-3); font-size: var(--fs-legenda); letter-spacing: .01em; }
 .pg-ic:hover .pg-tip, .pg-ic:focus-visible .pg-tip { opacity: 1; transform: translateX(-50%); }
 
-/* Os pontinhos, logo abaixo da cápsula; somem com a doca aberta (os ícones dizem o mesmo). ADA-8: no toque, tocar
+/* Os pontinhos, 6 px abaixo da cápsula (Paper 17 e K6-a; o 100% conta de dentro da borda de 1 px, daí o 7); somem com a
+   doca aberta (os ícones dizem o mesmo). ADA-8: no toque, tocar
    neles abre e fecha a doca (a alternativa visível ao gesto; o alvo mora no bloco do toque logo abaixo). */
-.pg-pontos { position: absolute; top: calc(100% + 6px); left: 50%; display: flex; align-items: center; gap: 4px; height: 6px; transform: translateX(-50%);
+.pg-pontos { position: absolute; top: calc(100% + 7px); left: 50%; display: flex; align-items: center; gap: 4px; height: 5px; transform: translateX(-50%);
   pointer-events: none; transition: opacity var(--dur-lento); }
 .qd-pil.pg-aberta .pg-pontos { opacity: 0; }
 @media (any-pointer: coarse) {
@@ -55,14 +56,17 @@
      conversa rola por baixo do topo e a faixa tomava o começo da rolagem). Com a doca aberta os pontinhos somem e o
      alvo também (tocar fora ou no nome fecha). */
   .pg-pontos { pointer-events: auto; cursor: pointer; }
-  .pg-pontos::before { content: ""; position: absolute; left: 50%; top: -14px; width: max(44px, calc(100% + 16px)); height: 24px; transform: translateX(-50%); }
+  .pg-pontos::before { content: ""; position: absolute; left: 50%; top: -15px; width: max(44px, calc(100% + 16px)); height: 24px; transform: translateX(-50%); }
   .qd-pil.pg-aberta .pg-pontos { pointer-events: none; }
 }
-.pg-pt { width: 5px; height: 5px; border-radius: var(--raio-4); background: var(--ink-3); opacity: .35;
+/* Paper K6-a e 17 (medidos): 5 × 5 em --borda-forte (o cinza dos pontinhos do Paper nos dois temas), o atual com 12 de
+   largura em --ink. */
+.pg-pt { width: 5px; height: 5px; border-radius: var(--raio-4); background: var(--borda-forte);
   transition: width .35s cubic-bezier(.34, 1.56, .64, 1), opacity var(--dur-lento), background-color var(--dur-lento); }
-/* O "pede você" é laranja (--warning), como no protótipo aprovado; o azul (--signal) é do foco e da seleção. */
+/* O "pede você" é laranja (--warning), como no protótipo aprovado; o azul (--signal) é do foco e da seleção. O âmbar
+   exato do Paper (--aguardando-ponto) vem por cima em casca.css. */
 .pg-pt.pg-pt-pede { background: var(--warning); opacity: 1; }
-.pg-pt.pg-pt-atual { width: 14px; background: var(--ink); opacity: 1; }
+.pg-pt.pg-pt-atual { width: 12px; background: var(--ink); }
 .pg-mais { color: var(--ink-3); font-size: 10px; line-height: 6px; }
 /* A presença sob o nome (hover) cederia o lugar aos pontinhos: desce um pouco. */
 .qd-pil.pg-pil + .pilula-sub { margin-top: 8px; }
@@ -185,3 +189,27 @@
 
 /* O ícone do app no título do card Criar / Ajustar (web/telas/card-app.ts): o mesmo traço da doca, no quadrado do logo. */
 .card-app .cp-app-ic { display: grid; place-items: center; color: var(--ink-2); }
+
+/* ADA-351: a página de um app instalado de um pacote. O host ocupa a vista (como o do Canvas); o topo e a faixa de
+   permissões são UI do núcleo, fora do iframe do app. A faixa parece continuação da mensagem: sem fundo chapado e sem
+   botão cheio (o Permitir é a pílula com borda). */
+.qd-vista > .ai-host { display: flex; flex-direction: column; width: 100%; min-height: 100%; }
+.ai-pagina { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; padding-top: 4px; }
+.ai-origem { margin: 0; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-faixa { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--raio-16); background: var(--surface); }
+.ai-faixa-tit { margin: 0; font-size: var(--fs-corpo); line-height: var(--lh-corpo); font-weight: var(--peso-medio); color: var(--ink); }
+.ai-lista { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.ai-lista li { display: flex; flex-direction: column; gap: 2px; padding-left: 14px; position: relative; }
+.ai-lista li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 5px; height: 5px; border-radius: var(--raio-full); background: var(--ink-3); }
+.ai-perm { font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink); }
+.ai-motivo { font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-3); }
+.ai-faixa-pe, .ai-dadas { margin: 0; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-3); }
+.ai-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.ai-bt { min-height: 32px; padding: 0 14px; border-radius: var(--raio-full); }
+.ai-bt-sim { border: 1px solid var(--line-strong); color: var(--ink); background: transparent; }
+.ai-tela { flex: 1; display: flex; min-height: 420px; }
+.ai-quadro { flex: 1; width: 100%; min-height: 420px; border: 0; border-radius: var(--raio-12); background: transparent; color-scheme: normal; }
+@media (max-width: 600px) {
+  .qd-vista .ai-pagina { padding: 0 12px; }
+  .ai-bt { min-height: 44px; }
+}

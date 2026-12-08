@@ -32,6 +32,10 @@ export type ComentarioDto = ComentarioTarefa & {
   recibo?: ReciboDoComentario | null;
   /** XUM-40: os arquivos que o bot entregou com este comentário (na ordem em que entraram). */
   anexos?: AnexoDaTarefa[];
+  /** Regra 7 do REA do Multica (2026-12-04): a thread (só na raiz) foi dada como resolvida; a linha do tempo a recolhe. */
+  resolvidaEm?: number | null;
+  /** 2026-12-04: o comentário do sistema que acordou o responsável (despertador, etapa concluída): "nod" com o relógio. */
+  despertou?: boolean;
 };
 
 /**

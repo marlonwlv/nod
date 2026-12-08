@@ -23,7 +23,7 @@ import { CORPO_MAX_RESULTADO_COMPUTADOR } from "../util.ts";
 import { cabecalhoCookieSessao } from "../sessao-cookie.ts";
 import type { CanalComputador } from "../../computador/canal.ts";
 import type { CanalNavegador } from "../../navegador/canal-maquina.ts";
-import { MOTIVOS_FALHA_NAVEGADOR, type MotivoFalhaNavegador, type ResultadoComandoNavegador } from "../../../contracts/navegador-maquina.ts";
+import { MOTIVOS_FALHA_NAVEGADOR, RECURSOS_MAQUINA_NAVEGADOR, type MotivoFalhaNavegador, type ResultadoComandoNavegador } from "../../../contracts/navegador-maquina.ts";
 import type { EstadoComputadorRelatado } from "../../../contracts/computador-motor.ts";
 import type { MaquinaDaPessoa } from "../../computador/motor.ts";
 import { anuncioComputador, anuncioVmLocal, estadoComputadorRelatado, resultadoComandoComputador, capacidadesAnunciadas, contasAnunciadas, entrega, impressoes, progressoDoLogin, progressoDeInstalacao, exigir, falas, idsDeMensagens, inventario, memoria, objeto, relatoDesfazer, relatoEspera, sessaoDaRenovacao, sinais, texto, trechos, turnosEmAndamento, uuid } from "./ponte-validacao.ts";
@@ -95,6 +95,11 @@ function resultadoNavegador(b: Record<string, unknown>): ResultadoComandoNavegad
   if (b.ok === true) return { id, ok: true, ...(b.valor === undefined ? {} : { valor: b.valor }) };
   exigir(b.ok === false && typeof b.motivo === "string" && (MOTIVOS_FALHA_NAVEGADOR as readonly string[]).includes(b.motivo) && texto(b.detalhe, 2000));
   return { id, ok: false, motivo: b.motivo as MotivoFalhaNavegador, detalhe: b.detalhe as string };
+}
+/** ADR-197 + XUM-53: os recursos que a máquina anuncia na puxada, só os conhecidos e sem repetir. */
+export function recursosDaPuxada(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.filter((x): x is string => (RECURSOS_MAQUINA_NAVEGADOR as readonly unknown[]).includes(x)))];
 }
 const RECEBIDAS_GUARDADAS = 64;
 export function criarPonteHttpServidor(d: {
@@ -598,8 +603,8 @@ export function criarPonteHttpServidor(d: {
      */
     rota("navegador/puxar", async (ctx, b) => {
       const c = conexao(ctx);
-      // ADR-197: a máquina diz o que atende além do navegador (o app novo e o motor novo mandam `seu_computador`).
-      const recursos = Array.isArray(b.recursos) ? b.recursos.filter((x): x is string => x === "seu_computador") : [];
+      // ADR-197: a máquina diz o que atende além do navegador (`seu_computador`; `snapshot` desde a XUM-53).
+      const recursos = recursosDaPuxada(b.recursos);
       if (!d.navegador) { ctx.json(404, { codigo: "sem_navegador" }); return; }
       const id = ctx.params.chaveId!;
       if (puxandoNavegador.has(id)) throw new ErroDeDominio("estado_invalido");

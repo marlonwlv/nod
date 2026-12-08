@@ -43,7 +43,7 @@ describe("NOD-429 · vocabulário (web/lib/quadro.ts)", () => {
     expect(c.map((x) => x.status)).toEqual(STATUS.filter((s) => s !== "voce"));
     expect(c.filter((x) => x.recolhida).map((x) => x.status)).toEqual(["backlog", "feito", "cancelado"]);
     expect(trilhaDaColuna({ recolhida: true })).toBe("var(--qd-tira)");
-    expect(trilhaDaColuna({ status: "voce" })).toBe("minmax(var(--qd-col-min), 1fr)");
+    expect(trilhaDaColuna({ status: "voce" })).toBe("minmax(var(--qd-col-min), var(--qd-col-max, 1fr))");
   });
 
   it("a direção segue o gesto: Quadro é ida, Conversa é volta, a mesma não troca", () => {
@@ -192,7 +192,7 @@ describe("NOD-429 · componentes (web/telas/quadro.ts)", () => {
     expect(barra({ filtro: "comigo", comigo: 2 })).toContain('data-filtro="comigo" aria-pressed="true"');
     // Revisão 2 do PR #645: com 0 o Comigo continua à vista, com o número.
     expect(barra({ filtro: "todos", comigo: 0 })).toContain('aria-label="Comigo, 0"');
-    expect(quadro({ colunas: [{ status: "fazendo", nome: "x" }] })).toContain("grid-template-columns: minmax(var(--qd-col-min), 1fr)");
+    expect(quadro({ colunas: [{ status: "fazendo", nome: "x" }] })).toContain("grid-template-columns: minmax(var(--qd-col-min), var(--qd-col-max, 1fr))");
   });
 
   it("revisão 3 do PR 606: as decisões do main (quadro só no bot da pessoa com a chave; no Quadro a conversa não está sendo lida)", () => {

@@ -38,7 +38,8 @@ export function colunasPadrao(): ColunaPadrao[] {
 /** Como a coluna se encaixa na grade: tira estreita, as outras iguais. */
 export function trilhaDaColuna(c: { status?: string; recolhida?: boolean }): string {
   if (c.recolhida) return "var(--qd-tira)";
-  return "minmax(var(--qd-col-min), 1fr)";
+  // O teto da coluna é 1fr (as colunas dividem a sobra); a página Tarefas do bot o fixa em 214 (Paper K6-a).
+  return "minmax(var(--qd-col-min), var(--qd-col-max, 1fr))";
 }
 
 /* ---------- A troca Conversa ↔ Quadro na pílula ---------- */

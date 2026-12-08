@@ -42,7 +42,8 @@ export function iconeDaPrioridade(p: Prioridade, comRotulo = true): Html {
     return confiar(`<span class="qm-pri qm-pri-sem"${rot}><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7h1.6M6.2 7h1.6M9.9 7h1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>`);
   }
   const cheias = p === "alta" ? 3 : p === "media" ? 2 : 1;
-  const barra = (i: number): string => `<rect x="${1.5 + i * 4}" y="${9 - i * 3}" width="2.6" height="${3.5 + i * 3}" rx=".9" fill="currentColor"${i < cheias ? "" : ' opacity=".25"'}/>`;
+  // Paper K6-a: barras de 3 × 4/7/10 com 1,5 de vão, apoiadas a 1 px do pé; a vazia na cor da borda (não a cheia apagada).
+  const barra = (i: number): string => `<rect x="${i * 4.5}" y="${9 - i * 3}" width="3" height="${4 + i * 3}" rx="1" fill="${i < cheias ? "currentColor" : "var(--borda)"}"/>`;
   return confiar(`<span class="qm-pri qm-pri-${p}"${rot}><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">${barra(0)}${barra(1)}${barra(2)}</svg></span>`);
 }
 
@@ -88,8 +89,11 @@ export function popoverDosFiltros(o: { filtros: readonly CondicaoDoFiltro[]; val
     }).join("");
     corpo = `<div class="qm-lista">${itens}</div>`;
   }
-  const limpar = o.filtros.length ? `<div class="qm-rodape"><button type="button" class="qd-link" data-act="fil-limpar">Limpar filtros</button></div>` : "";
-  return confiar(`<div class="qm-pop qm-pop-fil" id="qm-pop-fil" role="dialog" aria-label="Filtros">${busca}${corpo}${limpar}</div>`);
+  // Paper C (04/12): as opções de exibição (agrupar, ordenar, colunas, propriedades) saíram do menu do quadro para o pé do
+  // funil: filtrar e arrumar a tela no mesmo botão.
+  const limpar = o.filtros.length ? `<button type="button" class="qd-link" data-act="fil-limpar">Limpar filtros</button>` : "";
+  const pe = `<div class="qm-rodape qm-fil-pe">${limpar}<button type="button" class="qd-link qm-fil-op" data-act="op-abrir" aria-haspopup="dialog">Opções de exibição…</button></div>`;
+  return confiar(`<div class="qm-pop qm-pop-fil" id="qm-pop-fil" role="dialog" aria-label="Filtros">${busca}${corpo}${pe}</div>`);
 }
 
 /** Os filtros ligados, um chip discreto por campo, cada um com o × que tira aquele campo inteiro. */
@@ -175,21 +179,10 @@ export function barraMinima(o: { nFiltros: number; filtroAberto: boolean; popFil
   return confiar(`<div class="qd-barra-q qm-barra"><span class="qm-esq">${o.cab ?? ""}${o.ativos}</span><span class="qd-barra-dir">${busca}${funil}${vista}${op}${nova}</span></div>${o.chips}`);
 }
 
-/**
- * Tela 18 do Paper: o filtro por pessoa em segmentado ("Todas as tarefas 14", Você e cada bot com o mascote; quem trabalha
- * agora ganha o ponto). Um clique filtra (o filtro rápido `agente:`/`comigo` da NOD-460); de novo, volta a Todas.
- */
-export function segmentoDasPessoas(o: { quem: readonly QuemNoQuadro[]; total: number }): Html {
-  const ativo = o.quem.some((q) => q.ativo);
-  const todos = `<button type="button" class="qm-pes-bt qm-pes-todas" data-act="filtro-do-quadro" data-filtro="todos" aria-pressed="${!ativo}"><span>Todos os cards</span><span class="qm-pes-n">${o.total}</span></button>`;
-  const item = (q: QuemNoQuadro): string => `<button type="button" class="qm-pes-bt" data-act="filtro-do-quadro" data-filtro="${esc(q.ativo ? "todos" : q.filtro)}" aria-pressed="${q.ativo}" aria-label="${esc(`${q.nome}, ${q.n} ${q.n === 1 ? "card" : "cards"}${q.rodando ? ", trabalhando agora" : ""}`)}">` +
-    `<span class="qm-pes-av" aria-hidden="true">${q.avatar}${q.rodando ? '<i class="qm-pes-rodando"></i>' : ""}</span><span class="qm-pes-nome">${esc(q.nome)}</span></button>`;
-  return confiar(`<span class="qm-pes" role="group" aria-label="Filtrar por pessoa">${todos}${o.quem.map(item).join("")}</span>`);
-}
-
 /* ---------- Nova tarefa ---------- */
 
-export type PopoverDaBarra = "filtros" | "opcoes" | "ativos" | "quadro" | null;
+/** "config": o modal "Configurar quadro" (Paper C2), aberto pelo menu do nome. */
+export type PopoverDaBarra = "filtros" | "opcoes" | "ativos" | "quadro" | "config" | null;
 /** O que o desenho da barra precisa (o estado mora em web/lib/barra-do-quadro.ts). */
 export interface UiDaBarra {
   aberto: PopoverDaBarra;

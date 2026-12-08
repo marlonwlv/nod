@@ -5,6 +5,7 @@ import type { Workspaces } from "../../fundo/workspaces.ts";
 import type { ClasseNegacao } from "../../../contracts/negacao.ts";
 import { MOTIVOS_NEGACAO, type MotivoNegacao } from "../../../contracts/motivos.ts";
 import { ErroDeDominio } from "../../../domain/erro.ts";
+import { redigirConteudoSerializado } from "../../../domain/segredos.ts";
 import { esperaEmLaco, motivoDaEsperaNegada } from "../../../domain/espera-em-laco.ts";
 import { REGRA_MODO_AUTOMATICO, REGRA_MODO_TOTAL, REGRA_REVISOR, VERSAO_MODO_AUTOMATICO, VERSAO_MODO_AUTOMATICO_COM_REVISOR, VERSAO_MODO_TOTAL, VERSAO_REGRA_REVISOR } from "../../../domain/modo-aprovacao.ts";
 import { NATIVA_MCP_DA_PESSOA, NATIVAS_QUE_CONTAMINAM } from "../../../domain/nativas.ts";
@@ -31,6 +32,16 @@ import { receberMidiaDoBot, registrarRecusasDeMidia } from "../../../use-cases/m
 import { REGRA_APROVACAO_SUBSTITUIDA } from "../../../use-cases/substituir-aprovacoes.ts";
 import { bytes, lerBruto } from "../util.ts";
 import { executar, type DentroDeTx } from "./dentro-de-tx.ts";
+
+/**
+ * XUM-55: a borda única por onde toda saída de ferramenta volta ao harness (conector, navegador, computador, workspace e
+ * o computador da pessoa). O corpo passa pelo redator central com a política `sensivel`: credencial sai, o link de
+ * trabalho (`?q=…&page=2`) fica. Erro (`ok: false`) já é texto nosso e segue igual.
+ */
+function redigirSaidaDaFerramenta<T>(resultado: T): T {
+  if (typeof resultado !== "object" || resultado === null || !("ok" in resultado) || resultado.ok !== true || !("conteudo" in resultado) || typeof resultado.conteudo !== "string") return resultado;
+  return { ...resultado, conteudo: redigirConteudoSerializado(resultado.conteudo, "sensivel") };
+}
 
 export type DepsRotasInternas = {
   workspaces?: Workspaces;
@@ -189,21 +200,21 @@ export function rotasInternas(deps: DepsRotasInternas): Rota[] {
           await deps.dentro(ctx.escopo, (d) => d.repos.trilha.registrar({ agenteId: plano.agenteId, turnoId, ferramenta: nomeParaTrilha(ctx.params.nome ?? ""), kind: "tool_call", regra: REGRA_CHAMADA, regraVersao: VERSAO_REGRA_CHAMADA }));
         }
         if (ctx.params.nome?.startsWith("workspace_") && plano && deps.workspaces) {
-          ctx.json(200, await deps.workspaces.chamar(ctx.escopo, plano, ctx.params.nome, corpo?.argumentos ?? {}));
+          ctx.json(200, redigirSaidaDaFerramenta(await deps.workspaces.chamar(ctx.escopo, plano, ctx.params.nome, corpo?.argumentos ?? {})));
           return;
         }
         if (ctx.params.nome?.startsWith("computador_") && plano && deps.computadores) {
-          ctx.json(200, await deps.computadores.chamar(ctx.escopo, plano, ctx.params.nome, corpo?.argumentos ?? {}));
+          ctx.json(200, redigirSaidaDaFerramenta(await deps.computadores.chamar(ctx.escopo, plano, ctx.params.nome, corpo?.argumentos ?? {})));
           return;
         }
         if (ctx.params.nome?.startsWith("navegador_") && plano && deps.navegadores) {
-          ctx.json(200, await deps.navegadores.chamar(ctx.escopo, plano, ctx.params.nome, corpo?.argumentos ?? {}));
+          ctx.json(200, redigirSaidaDaFerramenta(await deps.navegadores.chamar(ctx.escopo, plano, ctx.params.nome, corpo?.argumentos ?? {})));
           return;
         }
         // ADR-197: o computador da pessoa tem portão próprio (liberação por app, fila da máquina dela).
         if (ctx.params.nome?.startsWith("seu_computador_") && plano && deps.seuComputador) {
           await deps.dentro(ctx.escopo, (d) => d.repos.trilha.registrar({ agenteId: plano.agenteId, turnoId, ferramenta: nomeParaTrilha(ctx.params.nome ?? ""), kind: "tool_call", regra: REGRA_CHAMADA, regraVersao: VERSAO_REGRA_CHAMADA }));
-          ctx.json(200, await deps.seuComputador.chamar(ctx.escopo, plano, ctx.params.nome, corpo?.argumentos ?? {}));
+          ctx.json(200, redigirSaidaDaFerramenta(await deps.seuComputador.chamar(ctx.escopo, plano, ctx.params.nome, corpo?.argumentos ?? {})));
           return;
         }
         // NOD-263 (emenda ao ADR-001): três tempos. FASE 1 numa tx curta (portões, trilha, decisão do lote); o EFEITO fora de
@@ -228,7 +239,7 @@ export function rotasInternas(deps: DepsRotasInternas): Rota[] {
           return;
         }
         if (!("efeito" in fase1)) {
-          ctx.json(200, fase1);
+          ctx.json(200, redigirSaidaDaFerramenta(fase1));
           return;
         }
         const { efeito } = fase1;
@@ -240,7 +251,7 @@ export function rotasInternas(deps: DepsRotasInternas): Rota[] {
         const desfecho = await executarComContexto(contextoDoLog, () => executarEfeito(servicos, efeito));
         const direto = respostaSemFase2(efeito, desfecho);
         if (direto) {
-          ctx.json(200, direto);
+          ctx.json(200, redigirSaidaDaFerramenta(direto));
           // NOD-374: o app que tinha falha respondeu — limpa numa tx curta depois da resposta. Se falhar, a próxima chamada
           // que der certo tenta de novo (a fase 1 ainda vê a falha); a chamada já foi respondida e não depende disso.
           if (precisaLimparAposSucesso(efeito, desfecho)) {
@@ -258,7 +269,7 @@ export function rotasInternas(deps: DepsRotasInternas): Rota[] {
           () => deps.dentro(ctx.escopo, (d) => executar(d, concluirChamada, { efeito, desfecho })),
           { correlationId, efeito, dormir: deps.dormir ?? dormirPadrao },
         ));
-        ctx.json(200, resultado);
+        ctx.json(200, redigirSaidaDaFerramenta(resultado));
         // NOD-374: timeout ou queda → a sonda de confirmação decide se a falha abre (401/403 já apareceu na fase 2).
         if (efeito.tipo === "conector" && desfecho.tipo === "conector" && !desfecho.ok && classificarFalhaDaChamada(desfecho.erro).tipo !== "acesso_recusado") {
           deps.disjuntor?.confirmar(ctx.escopo, efeito.conectorId);
@@ -320,7 +331,7 @@ export function rotasInternas(deps: DepsRotasInternas): Rota[] {
             // ADR-190: o da ação aprovada no navegador também (em memória, cifrado, entregue uma vez).
             const itens = await Promise.all(olhada.itens.map(async ({ acaoId, de, ...i }) => {
               const resultado = !acaoId ? null : de === "navegador" ? deps.navegadores?.resultadoDaAcao(ctx.escopo, acaoId) ?? null : de === "seu_computador" ? deps.seuComputador?.resultadoDaAcao(ctx.escopo, acaoId) ?? null : deps.computadores ? await deps.computadores.resultadoDaAcao(ctx.escopo, acaoId) : null;
-              return resultado ? { ...i, resultado, ...(de === "navegador" ? { origem: "navegador" as const } : {}) } : i;
+              return resultado ? { ...i, resultado: redigirConteudoSerializado(resultado, "sensivel"), ...(de === "navegador" ? { origem: "navegador" as const } : {}) } : i;
             }));
             ctx.json(200, { estado: "decidida", ...(olhada.substituida ? { substituida: true } : {}), itens });
             return;

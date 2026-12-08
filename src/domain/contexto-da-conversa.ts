@@ -37,6 +37,19 @@ const citadasEm = (texto: string, tarefas: readonly TarefaCitavel[]): string[] =
   tarefas.filter((t) => citaTarefa(texto, { codigo: t.codigo, linearId: t.linearId })).map((t) => t.id);
 
 const normalizar = (texto: string) => ` ${texto.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")} `;
+const CTA_RECOMENDACOES = "pode seguir com as recomendacoes";
+const RECOMENDACAO_EXPLICITA = /[^a-z](recomendo|recomendamos|recomendacao|recomendacoes)[^a-z]/;
+
+/**
+ * XUM-47: a resposta curta que o próprio bot pediu confirma o lote descrito na fala imediatamente anterior. Ela não é
+ * um apontador gramatical ("essas", "todas"), mas tem o mesmo efeito estritamente para aquela fala — nunca para uma
+ * recomendação mais antiga da janela. A igualdade, em vez de um `includes`, impede texto adicional de ampliar o aceite.
+ */
+const confirmaRecomendacoes = (texto: string): boolean => normalizar(texto).trim() === CTA_RECOMENDACOES;
+const ofereceLoteRecomendado = (texto: string): boolean => {
+  const normalizado = normalizar(texto);
+  return normalizado.includes(CTA_RECOMENDACOES) && RECOMENDACAO_EXPLICITA.test(normalizado);
+};
 // Com as contrações ("dessa", "nessa", "daquela", "delas"): "para o trabalho dessa" é singular.
 const PLURAL = /[^a-z]([dn]?essas|[dn]?estas|[dn]?aquelas|[dn]?elas|as duas|as tres|os dois|ambas|todas|todos|[dn]?as tarefas|[dn]?os cards|as \d+|dois|duas|tres)[^a-z]/;
 const SINGULAR = /[^a-z]([dn]?essa|[dn]?esta|[dn]?aquela|[dn]?ela|[dn]?esse|[dn]?este|[dn]?aquele|[dn]?isso|[dn]?isto|[dn]?a tarefa|[dn]?o card|[dn]?a ultima|[dn]?a primeira|[dn]?a segunda)[^a-z]/;
@@ -74,14 +87,20 @@ export function contextoDaConversa(falas: readonly FalaDaConversa[], tarefas: re
   const ordem: string[] = [];
   let foco: string[] = [];
   const ultimaDaPessoa = [...janela].reverse().find((f) => f.autor === "pessoa");
+  const pediuConfirmacao = ultimaDaPessoa ? confirmaRecomendacoes(ultimaDaPessoa.texto) : false;
+  const indiceDaPessoa = ultimaDaPessoa ? janela.lastIndexOf(ultimaDaPessoa) : -1;
+  const falaImediatamenteAnterior = indiceDaPessoa > 0 ? janela[indiceDaPessoa - 1] : null;
+  const confirmaLote = pediuConfirmacao && falaImediatamenteAnterior?.autor === "bot"
+    && ofereceLoteRecomendado(falaImediatamenteAnterior.texto);
   for (const f of [...janela].reverse()) {
     const ids = citadasEm(f.texto, tarefas);
     // O foco vem de antes da fala do turno: "junta a ADA-12 com essa" aponta a citada antes (a ADA-12 vale pela citação).
-    if (ids.length && !foco.length && f !== ultimaDaPessoa) foco = ids;
+    if (ids.length && !foco.length && f !== ultimaDaPessoa && !pediuConfirmacao) foco = ids;
     for (const id of ids) if (!ordem.includes(id)) ordem.push(id);
   }
+  if (confirmaLote) foco = citadasEm(falaImediatamenteAnterior.texto, tarefas);
   const singular = ultimaDaPessoa ? falaNoSingular(ultimaDaPessoa.texto) && citadasEm(ultimaDaPessoa.texto, tarefas).length === 0 : false;
-  const aponta = ultimaDaPessoa ? falaApontaTarefas(ultimaDaPessoa.texto) : false;
+  const aponta = ultimaDaPessoa ? falaApontaTarefas(ultimaDaPessoa.texto) || confirmaLote : false;
   return { tarefas: ordem, foco, singular, aponta };
 }
 

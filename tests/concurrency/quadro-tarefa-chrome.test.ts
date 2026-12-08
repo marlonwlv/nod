@@ -14,8 +14,8 @@ import { abrirChrome, avaliar, type Cdp } from "../../scripts/carga-tela/cdp.ts"
  *  - Status e Responsável mudam na tarefa aberta; o histórico mostra quem e quando. Pelo teclado (revisão do PR #623,
  *    WCAG 3.2.2), a seta só escolhe: vale no Enter ou ao sair do campo; com o mouse, na hora. Quando a mudança faz o bot
  *    começar, o recibo diz "Ada começou", com Desfazer;
- *  - "Mover para": escolher não move; o botão Mover confirma, chama a API, volta ao quadro e diz o código novo; a URL
- *    perde o código.
+ *  - o seletor da linha Quadro (P3 do Paper, 04/12): o clique num quadro move, chama a API, volta ao quadro e diz o
+ *    código novo; a URL perde o código.
  * Sem Chrome na máquina, o teste é pulado; no CI (NOD_QA_EXIGE_CHROME=1) a falta é erro.
  */
 
@@ -161,7 +161,7 @@ descrever("NOD-416 no Chrome real: criar, abrir pelo link, mudar status e respon
     ({ cdp } = await abrirChrome(9000 + (process.pid % 400), join(dir, "perfil")));
     await cdp.enviar("Page.enable");
   }, 120_000);
-  afterAll(() => { cdp?.fechar(); rmSync(dir, { recursive: true, force: true }); });
+  afterAll(() => { cdp?.fechar(); rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 }); });
 
   const ate = async (expr: string, ms = 5000): Promise<void> => {
     for (let i = 0; i < ms / 50; i++) { if (await avaliar<boolean>(cdp, `!!(${expr})`)) return; await esperar(50); }
@@ -172,8 +172,25 @@ descrever("NOD-416 no Chrome real: criar, abrir pelo link, mudar status e respon
   const tecla = async (key: string, code: string, keyCode: number): Promise<void> => {
     for (const type of ["rawKeyDown", "keyUp"]) await cdp.enviar("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
   };
+  /** P5 do Paper (07/12): abre o seletor da propriedade (o foco vai à busca, ou ao item atual na Prioridade). */
+  const abrirSeletor = async (qual: string): Promise<void> => {
+    await avaliar(cdp, `document.querySelector("#ta-sel-${qual}").click()`);
+    await ate(`document.querySelector('.ta-sel-pop[data-sel="${qual}"]')?.contains(document.activeElement)`);
+  };
+  /** Com o mouse: abre o seletor e clica no item (vale na hora). */
+  const escolherNoSeletor = async (qual: string, valor: string): Promise<void> => {
+    await abrirSeletor(qual);
+    await avaliar(cdp, `document.querySelector('.ta-sel-op[data-sel="${qual}"][data-valor="${valor}"]').click()`);
+  };
+  /** O valor que o botão da propriedade mostra (o aria-label: "Status: A fazer"). */
+  const noBotao = (qual: string) => avaliar<string>(cdp, `document.querySelector("#ta-sel-${qual}")?.getAttribute("aria-label") ?? ""`);
   const mudancas = async () => (await chamadas()).filter((c) => c[0] === "mudar").map((c) => c[2]);
-  const escolher = (sel: string, valor: string) => avaliar(cdp, `(() => { const s = document.querySelector(${JSON.stringify(sel)}); s.value = ${JSON.stringify(valor)}; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  /** Paper K6-a: o Backlog começa recolhido mesmo com tarefa; a tarefa criada sem status cai nele e a pessoa o abre. */
+  const abrirBacklog = async (): Promise<void> => {
+    const tira = `#quadro .qd-so-largo .qd-col-tira[data-act="abrir-coluna"][data-status="backlog"]`;
+    await ate(`document.querySelector('${tira}') || document.querySelector('#quadro [data-act="abrir-tarefa"][data-id="t1"]')`);
+    if (await avaliar<boolean>(cdp, `!!document.querySelector('${tira}')`)) await avaliar(cdp, `document.querySelector('${tira}').click()`);
+  };
 
   it("a jornada da tarefa pela tela", async () => {
     await cdp.enviar("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -220,10 +237,12 @@ descrever("NOD-416 no Chrome real: criar, abrir pelo link, mudar status e respon
     await ate(`/criou em Backlog/.test(document.querySelector("#quadro .qd-hist")?.textContent ?? "")`);
     expect(await texto("#quadro .qd-branch")).toBe("ada-1-revisar-a-copy");
 
-    // Status pelo teclado (WCAG 3.2.2): a seta troca o valor no select fechado, mas nada sai até o Enter.
-    await avaliar(cdp, `document.querySelector("#qd-t-status").focus()`);
-    await tecla("ArrowDown", "ArrowDown", 40);
-    expect(await avaliar<string>(cdp, `document.querySelector("#qd-t-status").value`)).toBe("afazer");
+    // Status pelo teclado (WCAG 3.2.2; P5 do Paper, 07/12): o seletor abre com a busca; digitar filtra e o destaque vai ao
+    // que bate, mas nada sai até o Enter.
+    await abrirSeletor("status");
+    expect(await avaliar<string>(cdp, `document.activeElement?.id ?? ""`)).toBe("ta-sel-busca");
+    await avaliar(cdp, `(() => { const i = document.querySelector("#ta-sel-busca"); i.value = "a faz"; i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await ate(`document.querySelector(".ta-sel-destaque")?.dataset.valor === "afazer"`);
     await esperar(300);
     expect(await mudancas()).toEqual([]);
     await tecla("Enter", "Enter", 13);
@@ -234,47 +253,56 @@ descrever("NOD-416 no Chrome real: criar, abrir pelo link, mudar status e respon
     expect(await texto("#qc-faixa")).toContain("Ada começou");
     expect(await avaliar<boolean>(cdp, `!!document.querySelector('#qc-faixa [data-act="qc-desfazer"]')`)).toBe(true);
 
-    // Responsável pelo teclado: a seta só escolhe; sair do campo aplica. Na tarefa em A fazer, Caio começa.
-    await avaliar(cdp, `document.querySelector("#qd-t-resp").focus()`);
+    // Responsável pelo teclado: a seta só anda o destaque (do atual, Ada, para Caio); o Enter aplica. Na tarefa em A fazer,
+    // Caio começa. O foco volta ao botão.
+    await abrirSeletor("agente");
+    await ate(`document.querySelector(".ta-sel-destaque")?.dataset.valor === "a"`);
     await tecla("ArrowDown", "ArrowDown", 40);
-    expect(await avaliar<string>(cdp, `document.querySelector("#qd-t-resp").value`)).toBe("c");
+    await ate(`document.querySelector(".ta-sel-destaque")?.dataset.valor === "c"`);
     await esperar(300);
     expect(await mudancas()).toEqual([{ status: "afazer" }]);
-    await avaliar(cdp, `document.querySelector("#qd-t-tit").focus()`);
+    await tecla("Enter", "Enter", 13);
     await ate(`/Responsável: Ada → Caio/.test(document.querySelector("#quadro .qd-hist")?.textContent ?? "")`);
     expect(await mudancas()).toEqual([{ status: "afazer" }, { agente: "c" }]);
     expect(await texto("#qc-faixa")).toContain("Caio começou");
+    await ate(`document.activeElement?.id === "ta-sel-agente"`);
 
-    // Com o mouse (a escolha no popup): vale na hora. Backlog não começa ninguém: o recibo de sempre.
-    await escolher("#qd-t-status", "backlog");
+    // Com o mouse (o clique no item): vale na hora. Backlog não começa ninguém: o recibo de sempre.
+    await escolherNoSeletor("status", "backlog");
     await ate(`window.__chamadas.filter((c) => c[0] === "mudar").length === 3`);
     // 2026-11-10 (#725, reciboDeMover em web/lib/colunas.ts): o recibo do mover é "<título> foi para <coluna>", com
     // "; <bot> começa" só quando aciona. Backlog não aciona nem passa: só o destino.
     await ate(`/Revisar a copy foi para Backlog/.test(document.querySelector("#qc-faixa")?.textContent ?? "")`);
     expect(await texto("#qc-faixa")).not.toContain("começou");
-    // ADR-162: "Precisa de você" não é coluna (não está no Status).
-    expect(await avaliar<boolean>(cdp, `!document.querySelector('#qd-t-status option[value="voce"]')`)).toBe(true);
+    // ADR-162: "Precisa de você" não é coluna (não está no Status). Esc fecha o seletor e devolve o foco ao botão.
+    await abrirSeletor("status");
+    expect(await avaliar<boolean>(cdp, `!!document.querySelector('.ta-sel-op[data-valor="backlog"]') && !document.querySelector('.ta-sel-op[data-valor="voce"]')`)).toBe(true);
+    await tecla("Escape", "Escape", 27);
+    await ate(`!document.querySelector(".ta-sel-pop") && document.activeElement?.id === "ta-sel-status"`);
 
     // Revisão 6 do PR #623: a região viva já está no rodapé, vazia, antes de qualquer anúncio (criada junto com o texto,
     // nem todo leitor de tela a lê).
     expect(await avaliar<string | null>(cdp, `document.querySelector("#quadro > .qc-wrap > .qd-anuncio[role=status][aria-live=polite]")?.textContent ?? null`)).toBe("");
-    // Mover para: escolher não move; o botão Mover (desligado até a escolha) confirma.
-    await ate(`document.querySelector('#qd-t-mover option[value="q2"]')`);
-    expect(await avaliar<boolean>(cdp, `!document.querySelector('#qd-t-mover option[value="q1"]')`)).toBe(true);
-    expect(await avaliar<boolean>(cdp, `document.querySelector('[data-act="mover-quadro"]').disabled`)).toBe(true);
-    await escolher("#qd-t-mover", "q2");
-    await esperar(300);
+    // P3 do Paper (04/12): a linha Quadro abre o seletor (a busca focada); o atual vem marcado e não move; o clique num
+    // outro quadro é o mover.
+    const destino = `document.querySelector('[data-act="mover-quadro"][data-destino="q2"]')`;
+    await avaliar(cdp, `document.querySelector('[data-act="quadro-mover"]').click()`);
+    await ate(destino);
+    expect(await avaliar<boolean>(cdp, `!document.querySelector('[data-act="mover-quadro"][data-destino="q1"]') && !!document.querySelector('.ta-mover-atual[aria-current="true"]')`)).toBe(true);
+    expect(await avaliar<boolean>(cdp, `document.activeElement?.matches('.ta-mover-in') ?? false`)).toBe(true);
+    // A busca filtra ali mesmo (o foco fica no campo); um termo que nada bate diz isso.
+    await avaliar(cdp, `(() => { const i = document.querySelector('.ta-mover-in'); i.value = 'zzz'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    expect(await avaliar<boolean>(cdp, `${destino}.hidden && !document.querySelector('.ta-mover-nada').hidden`)).toBe(true);
+    await avaliar(cdp, `(() => { const i = document.querySelector('.ta-mover-in'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     expect((await chamadas()).some((c) => c[0] === "mover")).toBe(false);
-    expect(await avaliar<boolean>(cdp, `document.querySelector('[data-act="mover-quadro"]').disabled`)).toBe(false);
     // O primeiro perde a corrida: a faixa diz o porquê do servidor (não "Não deu" genérico) e a tarefa segue aberta.
-    await avaliar(cdp, `document.querySelector('[data-act="mover-quadro"]').click()`);
+    await avaliar(cdp, `${destino}.click()`);
     await ate(`/outra mudança levou o card/.test(document.querySelector("#qc-faixa")?.textContent ?? "")`);
     expect(await texto("#qc-faixa")).toContain("Não deu para mudar o card de quadro: outra mudança levou o card para outro quadro antes. Relendo.");
     expect(await avaliar<boolean>(cdp, `!!document.querySelector("#quadro .qd-tarefa")`)).toBe(true);
-    await ate(`document.querySelector('#qd-t-mover option[value="q2"]')`);
-    await escolher("#qd-t-mover", "q2");
-    await ate(`!document.querySelector('[data-act="mover-quadro"]').disabled`);
-    await avaliar(cdp, `document.querySelector('[data-act="mover-quadro"]').click()`);
+    await avaliar(cdp, `document.querySelector('[data-act="quadro-mover"]').click()`);
+    await ate(destino);
+    await avaliar(cdp, `${destino}.click()`);
     await ate(`!document.querySelector("#quadro .qd-tarefa") && window.__chamadas.filter((c) => c[0] === "mover").length === 2`);
     const ch = await chamadas();
     expect(ch.filter((c) => c[0] === "mover")).toEqual([["mover", "t1", "q2"], ["mover", "t1", "q2"]]);
@@ -296,11 +324,12 @@ descrever("NOD-416 no Chrome real: criar, abrir pelo link, mudar status e respon
     await avaliar(cdp, "window.__comPassagem()");
     await avaliar(cdp, `window.__api.criarTarefa("a", { titulo: "Passa" })`);
     await avaliar(cdp, "window.__montar()");
+    await abrirBacklog();
     await ate(`document.querySelector('#quadro [data-act="abrir-tarefa"][data-id="t1"]')`);
     await avaliar(cdp, `window.__q.abrirTarefa("a", "t1")`);
-    await ate(`document.querySelector("#qd-t-status")`);
+    await ate(`document.querySelector("#ta-sel-status")`);
     // Escolher Em revisão manda a mudança na hora (sem sem_iniciar) e o recibo diz quem começa; o Desfazer é a rede.
-    await escolher("#qd-t-status", "revisao");
+    await escolherNoSeletor("status", "revisao");
     await ate(`document.querySelector("dialog#qd-handoff[open]")`);
     await avaliar(cdp, `document.querySelector("#qd-handoff [data-ho='mover']").click()`);
     await ate(`window.__chamadas.some((c) => c[0] === "mudar")`);
@@ -309,24 +338,26 @@ descrever("NOD-416 no Chrome real: criar, abrir pelo link, mudar status e respon
     await ate(`/Caio começa/.test(document.querySelector("#qc-faixa")?.textContent ?? "")`);
   }, 30_000);
 
-  it("revisão 5 do PR #623: com uma mudança no ar, a outra é descartada e o select volta ao valor de verdade", async () => {
+  it("revisão 5 do PR #623: com uma mudança no ar, a outra é descartada e o seletor mostra o valor de verdade", async () => {
     await cdp.enviar("Page.navigate", { url });
     await ate("window.__montar");
     await avaliar(cdp, `window.__api.criarTarefa("a", { titulo: "Trava" })`);
     await avaliar(cdp, "window.__montar()");
+    await abrirBacklog();
     await ate(`document.querySelector('#quadro [data-act="abrir-tarefa"][data-id="t1"]')`);
     await avaliar(cdp, `window.__q.abrirTarefa("a", "t1")`);
-    await ate(`document.querySelector("#qd-t-status")`);
+    await ate(`document.querySelector("#ta-sel-status")`);
     await avaliar(cdp, "window.__segurarMudancas()");
-    await escolher("#qd-t-status", "afazer");
+    await escolherNoSeletor("status", "afazer");
     await ate(`window.__chamadas.some((c) => c[0] === "mudar")`);
-    // A segunda escolha chega com a primeira no ar: não sai, e o campo não pode mentir (volta ao Backlog de agora).
-    await escolher("#qd-t-resp", "c");
-    await ate(`document.querySelector("#qd-t-resp").value === "a"`, 2000);
+    // A segunda escolha chega com a primeira no ar: não sai, e o botão não pode mentir (segue com Ada).
+    await escolherNoSeletor("agente", "c");
+    await ate(`!document.querySelector(".ta-sel-pop")`, 2000);
+    expect(await noBotao("agente")).toBe("Responsável: Ada");
     expect(await mudancas()).toEqual([{ status: "afazer" }]);
     await avaliar(cdp, "window.__soltar()");
-    await ate(`document.querySelector("#qd-t-status").value === "afazer"`);
-    expect(await avaliar<string>(cdp, `document.querySelector("#qd-t-resp").value`)).toBe("a");
+    await ate(`document.querySelector("#ta-sel-status")?.getAttribute("aria-label") === "Status: A fazer"`);
+    expect(await noBotao("agente")).toBe("Responsável: Ada");
   }, 30_000);
 
   it("NOD-460: o Exibir guardado no servidor vale ao abrir, e mudar grava só o deste quadro (a falha avisa e a tela fica com o novo)", async () => {
@@ -339,10 +370,10 @@ descrever("NOD-416 no Chrome real: criar, abrir pelo link, mudar status e respon
     // Compacto e sem as colunas recolhidas (o Backlog vazio nasce recolhido: some).
     await ate(`document.querySelector("#quadro .qd-compacto")`);
     expect(await avaliar<boolean>(cdp, `!document.querySelector('#quadro .qd-so-largo [data-act="abrir-coluna"][data-status="backlog"]')`)).toBe(true);
-    // Quadro minimalista (PR #723): o Exibir mora no popover das Opções; tela 18 do Paper: as Opções abrem pelo menu do quadro.
-    await avaliar(cdp, `document.querySelector('#quadro .qm-cab-bt').click()`);
-    await ate(`document.querySelector('#qm-pop-quadro [data-act="op-abrir"]')`);
-    await avaliar(cdp, `document.querySelector('#qm-pop-quadro [data-act="op-abrir"]').click()`);
+    // Quadro minimalista (PR #723): o Exibir mora no popover das Opções; Paper C (04/12): as Opções abrem pelo pé do funil.
+    await avaliar(cdp, `document.querySelector('#quadro [data-act="fil-abrir"]').click()`);
+    await ate(`document.querySelector('#qm-pop-fil [data-act="op-abrir"]')`);
+    await avaliar(cdp, `document.querySelector('#qm-pop-fil [data-act="op-abrir"]').click()`);
     await ate(`document.querySelector('#qm-pop-op [data-act="exibir-alternar"][data-chave="compacto"]')`);
     await avaliar(cdp, `document.querySelector('#qm-pop-op [data-act="exibir-alternar"][data-chave="compacto"]').click()`);
     await ate(`!document.querySelector("#quadro .qd-compacto")`);
@@ -393,22 +424,13 @@ descrever("NOD-416 no Chrome real: criar, abrir pelo link, mudar status e respon
     await avaliar(cdp, `document.querySelector('#quadro .qd-vazio-1 [data-act="busca-limpar"]').click()`);
     await ate(`!document.querySelector("#quadro .qd-vazio-1")`);
 
-    // Com as Opções abertas (pelo menu do quadro), o clique na Ada do filtro por pessoa (tela 18 do Paper) não se perde:
-    // filtra e as Opções fecham.
-    await avaliar(cdp, `document.querySelector('#quadro .qm-cab-bt').click()`);
-    await ate(`document.querySelector('#qm-pop-quadro [data-act="op-abrir"]')`);
-    await avaliar(cdp, `document.querySelector('#qm-pop-quadro [data-act="op-abrir"]').click()`);
-    await ate(`document.querySelector("#qm-pop-op")`);
-    await avaliar(cdp, `document.querySelector('#quadro .qm-pes [data-act="filtro-do-quadro"][data-filtro="agente:a"]').click()`);
-    await ate(`document.querySelector('#quadro .qm-pes [aria-pressed="true"]')?.textContent.includes("Ada") && !document.querySelector("#qm-pop-op")`);
-    expect(await texto("#quadro")).toContain("Responsável: Ada");
-    await avaliar(cdp, `document.querySelector('#quadro [data-act="filtro-do-quadro"][data-filtro="todos"]').click()`);
-    await ate(`document.querySelector('#quadro .qm-pes [aria-pressed="true"]')?.textContent.includes("Todos os cards")`);
+    // Paper K6-a: o filtro por pessoa saiu da barra (ele mora no funil, campo Responsável).
+    expect(await avaliar<boolean>(cdp, `!document.querySelector('#quadro .qm-pes')`)).toBe(true);
 
     // Setas, Home e End andam entre os itens do menu do quadro.
     await avaliar(cdp, `document.querySelector('#quadro [data-act="qmenu-abrir"]').click()`);
-    await ate(`document.querySelector('#qm-pop-quadro [role="menuitem"]')`);
-    const itens = `[...document.querySelectorAll('#qm-pop-quadro [role="menuitem"]')]`;
+    await ate(`document.querySelector('#qm-pop-quadro [role^="menuitem"]')`);
+    const itens = `[...document.querySelectorAll('#qm-pop-quadro [role^="menuitem"]')]`;
     await avaliar(cdp, `${itens}[0].focus()`);
     await tecla("ArrowDown", "ArrowDown", 40);
     expect(await avaliar<boolean>(cdp, `document.activeElement === ${itens}[1]`)).toBe(true);
@@ -463,24 +485,24 @@ descrever("NOD-416 no Chrome real: criar, abrir pelo link, mudar status e respon
     expect(await avaliar<unknown[]>(cdp, "window.__urls")).toEqual([]);
   }, 30_000);
 
-  it("QA do PR #623 (D4): mover leva a pessoa até a tarefa, aberta no quadro destino com o código novo; o select de destino não corta o nome", async () => {
+  it("QA do PR #623 (D4): mover leva a pessoa até a tarefa, aberta no quadro destino com o código novo; o seletor não corta o nome", async () => {
     await cdp.enviar("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await cdp.enviar("Page.navigate", { url });
     await ate("window.__montarComIda");
     await avaliar(cdp, "window.__moverDeCara = true");
     await avaliar(cdp, `window.__api.criarTarefa("a", { titulo: "Revisar a copy" })`);
     await avaliar(cdp, "window.__montarComIda()");
+    await abrirBacklog();
     await ate(`document.querySelector('#quadro [data-act="abrir-tarefa"][data-id="t1"]')`);
     await avaliar(cdp, `window.__q.abrirTarefa("a", "t1")`);
-    await ate(`document.querySelector('#qd-t-mover option[value="q2"]')`);
-    // Item 4: o select tem largura para o nome (não encolhe atrás do botão) e o title diz o nome inteiro.
-    const largura = await avaliar<number>(cdp, `document.querySelector("#qd-t-mover").getBoundingClientRect().width`);
-    expect(largura).toBeGreaterThanOrEqual(120);
-    expect(await avaliar<string>(cdp, `document.querySelector('#qd-t-mover option[value="q2"]').title`)).toBe("Caio (CA)");
-    await escolher("#qd-t-mover", "q2");
-    expect(await avaliar<string>(cdp, `document.querySelector("#qd-t-mover").title`)).toBe("Caio (CA)");
-    await ate(`!document.querySelector('[data-act="mover-quadro"]').disabled`);
-    await avaliar(cdp, `document.querySelector('[data-act="mover-quadro"]').click()`);
+    // Item 4 (P3 do Paper, 04/12): o seletor da linha Quadro mostra o quadro e o bot inteiros (nada cortado).
+    const destino = `document.querySelector('[data-act="mover-quadro"][data-destino="q2"]')`;
+    await ate(`document.querySelector('[data-act="quadro-mover"]')`);
+    await avaliar(cdp, `document.querySelector('[data-act="quadro-mover"]').click()`);
+    await ate(destino);
+    expect(await avaliar<string>(cdp, `${destino}.querySelector('.ta-mover-bot').textContent`)).toBe("Caio");
+    expect(await avaliar<boolean>(cdp, `(() => { const q = ${destino}.querySelector('.ta-mover-q'); return q.scrollWidth <= q.clientWidth; })()`)).toBe(true);
+    await avaliar(cdp, `${destino}.click()`);
     // Item 2: a tela vai para o quadro do Caio com a tarefa aberta, o código novo na URL e o aviso de onde ela está.
     await ate(`document.querySelector("#quadro .qd-tarefa .qd-id")?.textContent === "CA-1"`);
     expect(await avaliar<unknown[]>(cdp, "window.__idas")).toEqual([["c", "t1"]]);
@@ -496,12 +518,13 @@ descrever("NOD-416 no Chrome real: criar, abrir pelo link, mudar status e respon
     await avaliar(cdp, "window.__moverDeCara = true; window.__sumirNoDestino = true");
     await avaliar(cdp, `window.__api.criarTarefa("a", { titulo: "Revisar a copy" })`);
     await avaliar(cdp, "window.__montarComIda()");
+    await abrirBacklog();
     await ate(`document.querySelector('#quadro [data-act="abrir-tarefa"][data-id="t1"]')`);
     await avaliar(cdp, `window.__q.abrirTarefa("a", "t1")`);
-    await ate(`document.querySelector('#qd-t-mover option[value="q2"]')`);
-    await escolher("#qd-t-mover", "q2");
-    await ate(`!document.querySelector('[data-act="mover-quadro"]').disabled`);
-    await avaliar(cdp, `document.querySelector('[data-act="mover-quadro"]').click()`);
+    await ate(`document.querySelector('[data-act="quadro-mover"]')`);
+    await avaliar(cdp, `document.querySelector('[data-act="quadro-mover"]').click()`);
+    await ate(`document.querySelector('[data-act="mover-quadro"][data-destino="q2"]')`);
+    await avaliar(cdp, `document.querySelector('[data-act="mover-quadro"][data-destino="q2"]').click()`);
     const anuncio = `document.querySelector("#quadro > .qc-wrap > .qd-anuncio[role=status]")?.textContent ?? ""`;
     await ate(`/foi para o quadro de Caio como CA-1.*Card não encontrado neste quadro\\./.test(${anuncio})`);
     await ate(`/foi para o quadro de Caio como CA-1/.test(document.querySelector("#qc-faixa")?.textContent ?? "")`);

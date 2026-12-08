@@ -1,6 +1,7 @@
 import { TETO_ITENS_ATIVIDADE, type AtividadeDto, type ContagemDaAtividade, type ItemDeAtividade } from "../contracts/atividade.ts";
 import { ASSUNTOS_DA_ATIVIDADE } from "../domain/destino-no-chat.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
+import { redigirDadosSensiveis } from "../domain/segredos.ts";
 import { diaAnterior, diaNoFuso, diaValido, itemDaAcaoDoModo, itemDaAcaoMcp, itemDaMensagem, itemDaNegacaoDeConector, itemDaRecuperacaoDeConector, itemDaRecusaDoQuadro, itensDoTrabalho, ordenarAtividade } from "../domain/item-de-atividade.ts";
 import type { CasoDeUso, Deps } from "./tipos.ts";
 
@@ -83,7 +84,7 @@ export const lerAtividade: CasoDeUso<EntradaAtividade, AtividadeDto> = async (de
     ...peloMcp.map((x) => itemDaAcaoMcp({ id: x.id, em: x.criado_em.getTime(), resumo: x.resumo, cliente: x.cliente })),
     ...semAprovacao.map((a) => itemDaAcaoDoModo({ id: a.id, modo: a.modo, tipo: a.tipo, gatilho: a.gatilho, resumo: a.resumo, risco: a.risco, veredito: a.veredito, motivo: a.motivo, contestadaEm: a.contestada_em?.getTime() ?? null, em: a.criado_em.getTime() })),
   ];
-  const pagina = ordenarAtividade(itens).slice(0, TETO_ITENS_ATIVIDADE);
+  const pagina = ordenarAtividade(itens).slice(0, TETO_ITENS_ATIVIDADE).map((item) => redigirDadosSensiveis(item) as ItemDeAtividade);
   return {
     data: {
       dia: input.dia,

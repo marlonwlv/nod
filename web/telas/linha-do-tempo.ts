@@ -17,6 +17,7 @@ import { eventosDeCampos, juntarAtividades, pedidoNaLinha } from "./eventos-da-l
 import type { AgenteDoQuadro } from "./quadro-real.ts";
 import { anel } from "./quadro.ts";
 import { arquivosDaEntrega } from "./entregas-da-tarefa.ts";
+import { barraDaConversaResolvida, ESCOLHA_DO_MODO, EFEITO_DO_MODO, ICONE_EXTRA, linhaDaPergunta, linhaDosTurnosQuietos, perguntaNoPe, perguntaPresa, turnosSemNovidade } from "./tarefa-aberta-extras.ts";
 
 export const LIMITE_COMENTARIO = 4000;
 /** A leitura dos comentários da tarefa aberta (era de web/telas/comentarios-tarefa.ts, removido em 2026-11-10). */
@@ -135,7 +136,8 @@ export function autorDoComentario(c: ComentarioDto, agente: AgenteDoQuadro, voce
   // Rodada 4 (tela 18b do Paper): "Você" é o anel neutro com as iniciais de quem lê (sem elas, "V").
   if (c.autor.tipo === "pessoa") return { avatar: anel(voce || "V", "Você", false), nome: "Você", meu: true, agenteId: null };
   // ADR-162: a espera que o próprio quadro deixou (o bot parou sem saída, o freio) é do quadro, não de um bot.
-  if (c.autor.tipo === "sistema") return { avatar: anel("Q", "Quadro", false), nome: "Quadro", meu: false, agenteId: null };
+  // 2026-12-04 (T1 do Paper): o círculo cinza com o ícone do quadro, como os eventos; o que acordou alguém é o "nod" com o relógio.
+  if (c.autor.tipo === "sistema") return c.despertou ? { avatar: `<span class="ta-ev-ponto">${ICONE_EXTRA.relogio}</span>`, nome: "nod", meu: false, agenteId: null } : { avatar: `<span class="ta-ev-ponto">${ICONE_QUADRO}</span>`, nome: "Quadro", meu: false, agenteId: null };
   const a = agente(c.autor.agenteId) ?? { avatar: anel((c.autorNome ?? "?").slice(0, 1), c.autorNome ?? "Bot", false), nome: c.autorNome ?? "Bot" };
   // NOD-430: o bot que comentou a pedido da pessoa assina "Você, via Ada" (e é dela: edita e apaga).
   return c.pedidoPor ? { avatar: a.avatar, nome: `Você, via ${a.nome}`, meu: true, agenteId: c.autor.agenteId } : { avatar: a.avatar, nome: a.nome, meu: false, agenteId: c.autor.agenteId };
@@ -146,20 +148,8 @@ const avatarDoRun = (r: RunDaTarefa, agente: AgenteDoQuadro): { avatar: string; 
 
 /* ---------- Os chips do campo ---------- */
 
-export const ROTULO_DO_MODO: Readonly<Record<ModoAcionar, string>> = {
-  acionar: "vai começar",
-  agora: "manda agora",
-  depois: "depois que terminar",
-  no_lugar: "no lugar do atual",
-  nao: "não aciona",
-};
-const DESCRICAO_DO_MODO: Readonly<Record<ModoAcionar, string>> = {
-  acionar: "Começa um run com este comentário.",
-  agora: "Entra no turno em andamento, no próximo passo.",
-  depois: "Espera o run atual terminar (ou junta ao que está na fila desta thread).",
-  no_lugar: "Cancela o run atual e começa com isto.",
-  nao: "Fica só registrado para este agente.",
-};
+/** 2026-12-04 (T1/T2 do Paper): o efeito da mensagem em quem recebe ("entra no turno atual") e as escolhas do menu. */
+export const ROTULO_DO_MODO: Readonly<Record<ModoAcionar, string>> = EFEITO_DO_MODO;
 const ESTADO_DO_CHIP: Readonly<Record<ChipDoComentario["estado"], string>> = { parado: "parado", fila: "na fila", rodando: "trabalhando" };
 const CHEVRON = '<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -172,14 +162,14 @@ export function chipsDoCampo(o: { chave: string; previa: PreviaComentarioDto | n
   if (!p) return "";
   const chips = p.chips.map((c) => {
     const a = o.agente(c.agenteId) ?? { avatar: anel(c.nome.slice(0, 1), c.nome, false), nome: c.nome };
-    if (c.aviso) return `<span class="ta-chip ta-chip-aviso" title="${esc(c.aviso)}"><span class="ta-chip-av" aria-hidden="true">${a.avatar}</span><span>${esc(c.nome)} · ${esc(c.aviso)}</span></span>`;
+    if (c.aviso) return `<span class="ta-chip ta-chip-aviso" title="${esc(c.aviso)}"><span class="ta-chip-av" aria-hidden="true">${a.avatar}</span><span class="ta-chip-nome">${esc(c.nome)}</span><span class="ta-chip-modo">· ${esc(c.aviso)}</span></span>`;
     const modo = o.escolhas[c.agenteId] && c.opcoes.includes(o.escolhas[c.agenteId]!) ? o.escolhas[c.agenteId]! : c.padrao;
     const aberto = o.aberto === c.agenteId;
-    const menu = aberto ? `<div class="ta-chip-menu" role="menu" aria-label="${esc(`Como acionar ${c.nome}`)}"><p class="ta-chip-menu-cab">${esc(c.nome)} · ${esc(ESTADO_DO_CHIP[c.estado])}</p>` +
+    const menu = aberto ? `<div class="ta-chip-menu" role="menu" aria-label="${esc(`Como a mensagem chega a ${c.nome}`)}"><p class="ta-chip-menu-cab">${esc(c.nome)} está ${esc(ESTADO_DO_CHIP[c.estado])} · como a mensagem chega</p>` +
       c.opcoes.map((m) => `<button type="button" role="menuitemradio" aria-checked="${m === modo}" class="ta-chip-op" data-act="chip-modo" data-chave="${esc(o.chave)}" data-agente="${esc(c.agenteId)}" data-modo="${m}">` +
-        `<span class="ta-chip-op-rot">${esc(ROTULO_DO_MODO[m])}</span><span class="ta-chip-op-desc">${esc(DESCRICAO_DO_MODO[m])}</span></button>`).join("") + `</div>` : "";
+        `<span class="ta-chip-op-rot">${esc(ESCOLHA_DO_MODO[m].rotulo)}</span><span class="ta-chip-op-desc">${esc(ESCOLHA_DO_MODO[m].desc)}</span></button>`).join("") + `</div>` : "";
     return `<span class="ta-chip-g"><button type="button" class="ta-chip" data-modo="${modo}" data-act="chip-menu" data-chave="${esc(o.chave)}" data-agente="${esc(c.agenteId)}" aria-haspopup="menu" aria-expanded="${aberto}" aria-label="${esc(`${c.nome}: ${ROTULO_DO_MODO[modo]}`)}">` +
-      `<span class="ta-chip-av" aria-hidden="true">${a.avatar}</span><span class="ta-chip-nome">${esc(c.nome)}</span><span class="ta-chip-modo">${esc(ROTULO_DO_MODO[modo])}</span>${CHEVRON}</button>${menu}</span>`;
+      `<span class="ta-chip-av" aria-hidden="true">${a.avatar}</span><span class="ta-chip-nome">${esc(c.nome)}</span><span class="ta-chip-modo">· ${esc(c.nota && modo === c.padrao ? c.nota : ROTULO_DO_MODO[modo])}</span>${CHEVRON}</button>${menu}</span>`;
   }).join("");
   const pessoas = p.pessoas.length ? `<span class="ta-chip-nota">avisa ${esc(p.pessoas.join(", "))}</span>` : "";
   const nada = p.nada && !p.chips.some((c) => !c.aviso) ? `<span class="ta-chip-nota">${esc(p.nada)}</span>` : "";
@@ -187,15 +177,18 @@ export function chipsDoCampo(o: { chave: string; previa: PreviaComentarioDto | n
 }
 
 /** O campo de comentário (o do fim e o da resposta na thread). O Enter e o ⌘↵ enviam; a linha dos chips fica embaixo. */
-export function campoDeComentario(o: { tarefaId: string; raiz: string | null; chips: string; ocupado?: boolean }): string {
+export function campoDeComentario(o: { tarefaId: string; raiz: string | null; chips: string; ocupado?: boolean; /** 2026-12-04: o campo do fim escondido (o composer escreve nele); os chips moram no "Vai para". */ escondido?: boolean }): string {
   const id = o.raiz ? `qd-com-${esc(o.tarefaId)}-${esc(o.raiz)}` : `qd-com-${esc(o.tarefaId)}`;
   const chave = o.raiz ?? "nova";
+  if (o.escondido) return `<form class="qd-com-form ta-campo" data-form="comentar-tarefa" data-id="${esc(o.tarefaId)}" hidden><textarea id="${id}" class="qd-com-in" name="texto" maxlength="${LIMITE_COMENTARIO}" data-chave="nova" tabindex="-1" aria-hidden="true"></textarea></form>`;
   return `<form class="qd-com-form ta-campo${o.raiz ? " ta-campo-resp" : ""}" data-form="comentar-tarefa" data-id="${esc(o.tarefaId)}"${o.raiz ? ` data-responder="${esc(o.raiz)}"` : ""}>` +
     `<label class="qd-sr" for="${id}">${o.raiz ? "Responder na thread" : "Comentar"}</label>` +
     `<textarea id="${id}" class="qd-com-in" name="texto" rows="1" maxlength="${LIMITE_COMENTARIO}" required data-chave="${esc(chave)}" placeholder="${o.raiz ? "Responder…" : "Comentar… @nome chama outro bot"}"></textarea>` +
     `<div class="ta-campo-pe"><div class="ta-chips" data-chips="${esc(chave)}" data-previa="${esc(o.tarefaId)}" aria-live="polite">${o.chips}</div>` +
-    (o.raiz ? `<button type="button" class="qd-link ta-campo-fechar" data-act="com-responder-fechar" data-raiz="${esc(o.raiz)}">Cancelar</button>` : "") +
-    `<button type="submit" class="qd-com-bt ta-enviar"${o.ocupado ? " disabled" : ""}>Enviar <kbd>⌘↵</kbd></button></div></form>`;
+    // P4 (04/12): na resposta do card, a dica do atalho e o enviar redondo (como o Multica); o campo do fim fica como era.
+    (o.raiz ? `<button type="button" class="qd-link ta-campo-fechar" data-act="com-responder-fechar" data-raiz="${esc(o.raiz)}">Cancelar</button><span class="ta-campo-tecla" aria-hidden="true">⌘ Enter</span>` +
+      `<button type="submit" class="qd-com-bt ta-enviar ta-enviar-resp" aria-label="Enviar (⌘ Enter)"${o.ocupado ? " disabled" : ""}>${SETA_ENVIAR}</button>`
+      : `<button type="submit" class="qd-com-bt ta-enviar"${o.ocupado ? " disabled" : ""}>Enviar <kbd>⌘↵</kbd></button>`) + `</div></form>`;
 }
 
 /* ---------- Os itens da linha ---------- */
@@ -204,17 +197,21 @@ export function campoDeComentario(o: { tarefaId: string; raiz: string | null; ch
 export type EventoDaLinha = { id: string; em: number; html: string; chave?: string };
 
 /** O ícone do quadro (o do Paper) no círculo cinza de 24 dos eventos. */
+const SETA_ENVIAR = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>';
+/** O clipe do "Responder a…" em repouso (P4): só sinaliza que o campo aceita anexo quando abre. */
+const CLIPE = '<svg class="ta-th-resp-clipe" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 7.5l-4 4a2 2 0 01-2.8-2.8l5-5a1.3 1.3 0 011.9 1.9l-5 5"/></svg>';
 const ICONE_QUADRO = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M6 2.5v11M10 2.5v7"/></svg>';
 const frase = (s: string): string => { const t = s.trim(); return t ? `${t[0]!.toUpperCase()}${t.slice(1)}${/[.!?…]$/.test(t) ? "" : "."}` : ""; };
 
 /**
- * Rodada 4 (tela 18b do Paper): um evento é um item como o comentário — o círculo do quadro, "Quadro" e a hora, a frase
- * ("Moveu de A fazer para Fazendo.") e, embaixo, quem ele acionou. O Desfazer fica na linha do nome e aparece no hover e
- * no foco (o Paper desenha a tela parada). `html` já escapado.
+ * P4 do Paper (04/12, como o Multica): um evento é uma linha só — o ícone pequeno, quem fez em negrito e o que fez, o
+ * Desfazer (no hover e no foco) e a hora à direita; quem ele acionou vai depois, discreto. Sem `quem`, a frase é do
+ * quadro. `texto` já escapado.
  */
-export function itemDoQuadro(o: { id?: string; em: number; agora: number; texto: string; sub?: string; acao?: string; extra?: string; classe?: string; titulo?: string }): string {
-  return `<li class="ta-ev${o.classe ? ` ${o.classe}` : ""}"${o.titulo ? ` title="${esc(o.titulo)}"` : ""}><span class="ta-ev-ponto" aria-hidden="true">${ICONE_QUADRO}</span><div class="ta-ev-corpo">` +
-    `<p class="ta-ev-cab"><b>Quadro</b>${horaEv(o.em, o.agora)}${o.acao ?? ""}</p><p class="ta-ev-txt">${o.texto}${o.extra ?? ""}</p>${o.sub ? `<p class="ta-ev-sub">${o.sub}</p>` : ""}</div></li>`;
+export function itemDoQuadro(o: { id?: string; em: number; agora: number; texto: string; quem?: string | null; sub?: string; acao?: string; extra?: string; classe?: string; titulo?: string; icone?: string }): string {
+  const txt = o.quem ? `<b>${esc(o.quem)}</b> ${o.texto}` : o.texto;
+  return `<li class="ta-ev ta-ev-linha${o.classe ? ` ${o.classe}` : ""}"${o.id ? ` id="${esc(o.id)}"` : ""}${o.titulo ? ` title="${esc(o.titulo)}"` : ""}><span class="ta-ev-ic" aria-hidden="true">${o.icone ?? ICONE_QUADRO}</span>` +
+    `<p class="ta-ev-txt">${txt}${o.extra ?? ""}${o.sub ? `<span class="ta-ev-sub"> · ${o.sub}</span>` : ""}</p>${o.acao ?? ""}${horaEv(o.em, o.agora)}</li>`;
 }
 
 /**
@@ -238,7 +235,9 @@ export function eventosDaTarefa(t: TarefaDto, cs: readonly ColunaDto[], agora: n
     const bt = !porque ? `<button type="button" class="qd-link ta-ev-acao" data-act="tarefa-desfazer-movimento" data-id="${esc(m.id)}">Desfazer</button>` : "";
     const motivo = m.motivo ? `<span class="ta-ev-motivo"> ${esc(trecho(m.motivo, 160))}</span>` : "";
     const acionou = m.acionou && m.agenteDepoisNome ? `acionou ${esc(m.agenteDepoisNome)}` : "";
-    evs.push({ id: m.id, em: m.criadoEm, chave: `${quem}|${m.tipo}|${m.de !== m.para ? "coluna" : m.agenteAntes !== m.agenteDepois ? "responsavel" : "outro"}`, html: itemDoQuadro({ em: m.criadoEm, agora, texto: esc(frase(`${quem ? `${quem} ` : ""}${oque}${sufixo}`)), extra: `${motivo}${desfeito ? `<span class="qd-sr"> (desfeito)</span>` : ""}`, acao: bt, ...(acionou ? { sub: acionou } : {}), ...(desfeito ? { classe: "ta-ev-desfeito" } : {}), ...(m.autor.tipo === "pessoa" ? { titulo: "Por você" } : {}) }) });
+    // P4 (04/12): "Dante moveu de A para B" — quem em negrito (você, o bot; o próprio quadro sem nome).
+    const assina = quem ?? (m.autor.tipo === "pessoa" ? "Você" : null);
+    evs.push({ id: m.id, em: m.criadoEm, chave: `${quem}|${m.tipo}|${m.de !== m.para ? "coluna" : m.agenteAntes !== m.agenteDepois ? "responsavel" : "outro"}`, html: itemDoQuadro({ em: m.criadoEm, agora, quem: assina, texto: esc(assina ? `${oque}${sufixo}` : frase(`${oque}${sufixo}`)), extra: `${motivo}${desfeito ? `<span class="qd-sr"> (desfeito)</span>` : ""}`, acao: bt, ...(acionou ? { sub: acionou } : {}), ...(desfeito ? { classe: "ta-ev-desfeito" } : {}), ...(m.autor.tipo === "pessoa" ? { titulo: "Por você" } : {}) }) });
   }
   for (const l of t.linhas ?? []) evs.push({ id: `l-${l.criadoEm}-${l.texto.slice(0, 12)}`, em: l.criadoEm, chave: `sistema|${l.texto}`, html: itemDoQuadro({ em: l.criadoEm, agora, texto: esc(frase(l.texto)) }) });
   evs.push(...eventosDeCampos(extra?.atividade ?? [], extra?.labels ?? [], (em) => horaEv(em, agora)));
@@ -296,6 +295,15 @@ export type DadosDaLinha = {
   atividadesAbertas?: ReadonlySet<string>;
   /** XUM-40: a URL dos bytes de um arquivo entregue no card (sem ela, o comentário mostra só o texto). */
   urlEntrega?: (anexoId: string) => string;
+  /**
+   * 2026-12-04 (T1 do Paper): o comentário novo sai pelo composer de baixo ("Mensagem para Dante sobre a NOD-510"); no
+   * fim da linha do tempo fica só a linha "Vai para" com os chips (e o campo escondido que o composer preenche).
+   */
+  campoNoComposer?: boolean;
+  /** P3 do Paper (04/12): as ações rápidas na linha "Vai para" (só com o composer). */
+  acoesNoPe?: string;
+  /** ADR-203 (regra 7): a API resolve e reabre a thread (o "Resolver" da raiz e o "Reabrir" da resolvida aberta). */
+  podeResolver?: boolean;
 };
 
 /**
@@ -419,14 +427,16 @@ function cardDoComentario(c: ComentarioDto, d: DadosDaLinha, run: RunDaTarefa | 
   const acoes = `<span class="ta-com-acoes">` +
     `<button type="button" class="ta-com-ac" data-act="com-responder" data-raiz="${esc(raiz)}">Responder</button>` +
     `<button type="button" class="ta-com-ac" data-act="com-link" data-id="${esc(c.id)}">Copiar link</button>` +
-    (a.meu ? `<button type="button" class="ta-com-ac" data-act="com-editar" data-id="${esc(c.id)}">Editar</button><button type="button" class="ta-com-ac" data-act="com-apagar" data-id="${esc(c.id)}">Apagar</button>` : "") + `</span>`;
+    (a.meu ? `<button type="button" class="ta-com-ac" data-act="com-editar" data-id="${esc(c.id)}">Editar</button><button type="button" class="ta-com-ac" data-act="com-apagar" data-id="${esc(c.id)}">Apagar</button>` : "") +
+    // ADR-203 (regra 7): a raiz da thread (com resposta) se dá como resolvida; a tarefa aberta a recolhe.
+    (d.podeResolver && !c.paiId && raiz === c.id && !c.resolvidaEm && d.comentarios.some((x) => x.paiId === c.id) ? `<button type="button" class="ta-com-ac" data-act="com-resolver" data-id="${esc(c.id)}">Resolver</button>` : "") + `</span>`;
   const corpo = d.editando === c.id
     ? `<form class="ta-editar" data-form="editar-comentario" data-id="${esc(c.id)}" data-tarefa="${esc(c.tarefaId)}"><label class="qd-sr" for="ta-ed-${esc(c.id)}">Editar comentário</label><textarea id="ta-ed-${esc(c.id)}" class="qd-com-in ta-editar-in" name="texto" maxlength="${LIMITE_COMENTARIO}" required>${esc(c.texto)}</textarea>` +
       `<span class="ta-editar-pe"><button type="button" class="qd-link" data-act="com-editar-cancelar">Cancelar</button>${temRunVivo(c, d.runs) ? `<button type="submit" class="qd-link" name="refazer" value="1" title="Cancela o run que este comentário abriu e começa de novo com o texto novo">Salvar e refazer</button>` : ""}<button type="submit" class="qd-com-bt">Salvar</button></span></form>`
     : `<p class="ta-com-txt">${comMencoes(esc(c.texto), d.nomes)}</p>`;
   // XUM-40: os arquivos que o bot entregou com este comentário (guardados pelo nod), logo abaixo do texto.
   const arquivos = c.anexos?.length && d.urlEntrega && d.editando !== c.id ? arquivosDaEntrega(c.anexos, { url: d.urlEntrega, casa: `com-${c.id}` }) : "";
-  const acionou = c.acionados.length ? `<p class="ta-com-acao">acionou ${esc(c.acionados.map((id) => d.agente(id)?.nome ?? id).join(", "))}</p>` : reciboDoComentario(c);
+  const acionou = c.acionados.length ? `<p class="ta-com-acao">${c.despertou ? "acordou" : "acionou"} ${esc(c.acionados.map((id) => d.agente(id)?.nome ?? id).join(", "))}</p>` : reciboDoComentario(c);
   return `<article class="ta-com" id="com-${esc(c.id)}"><span class="ta-com-av" aria-hidden="true">${a.avatar}</span><div class="ta-com-corpo">` +
     `<p class="ta-com-cab"><span class="ta-com-nome">${esc(a.nome)}</span>${run ? runNoCabecalho(run, d) : ""}${quando}${editado}${aguardando ? `<span class="qd-sr"> · aguardando sua resposta</span>` : ""}${acoes}</p>` +
     (run ? detalheDoRun(run, d) : "") + corpo + arquivos + acionou + `</div></article>`;
@@ -452,6 +462,8 @@ export function linhaDoTempo(d: DadosDaLinha): string {
   // A pergunta do bot: o reply dela já vem aberto (até a pessoa fechar) e o cabeçalho diz "aguardando sua resposta".
   const pergunta = comentarioDaPergunta(d.t, d.comentarios);
   const respondendo = d.respondendo ?? (pergunta && !d.fechouPergunta ? pergunta : null);
+  // P2b (04/12): com o composer, a pergunta que espera quem lê sobe para o painel acima do campo.
+  const noPe = !!d.campoNoComposer && perguntaNoPe(d.t);
   type Item = { em: number; html: string; ev?: { id: string; chave: string } };
   const topo: Item[] = eventosDaTarefa(d.t, d.colunas, d.agora, d).map((e) => ({ em: e.em, html: e.html, ev: { id: e.id, chave: e.chave ?? e.id } }));
   // Rodada 4 (tela 18b do Paper): "Quadro · ontem 9:14 / Ada criou a tarefa a partir das notas da call de ontem." Quem
@@ -460,7 +472,7 @@ export function linhaDoTempo(d: DadosDaLinha): string {
     const quem = /, (?:via|pela) (.+)$/.exec(d.criadaPor)?.[1] ?? d.criadaPor;
     const resumo = (d.criadaResumo ?? "").trim();
     const oque = /^criou o card\b/i.test(resumo) ? resumo.replace(/^criou/i, "criou") : /^criou a tarefa\b/i.test(resumo) ? resumo.replace(/^criou a tarefa/i, "criou o card") : "criou o card";
-    topo.push({ em: d.criadaEm - 1, ev: { id: "criada", chave: "criada" }, html: itemDoQuadro({ em: d.criadaEm, agora: d.agora, texto: esc(frase(`${quem} ${oque}`)) }) });
+    topo.push({ em: d.criadaEm - 1, ev: { id: "criada", chave: "criada" }, html: itemDoQuadro({ em: d.criadaEm, agora: d.agora, quem, texto: esc(oque) }) });
   }
   const threads = new Map<string, Item[]>();
   for (const c of d.comentarios) {
@@ -485,19 +497,49 @@ export function linhaDoTempo(d: DadosDaLinha): string {
   }
   for (const c of d.comentarios) {
     if (raizDe(c) !== c.id) continue;
+    // Regra 7 (2026-12-04): a thread resolvida vira uma barra; o clique abre (e "Recolher" volta).
+    const resolvida = !!c.resolvidaEm && c.id !== pergunta;
+    if (resolvida && !(d.atividadesAbertas?.has(`res-${c.id}`) ?? false)) {
+      const daThread = d.comentarios.filter((x) => x.id !== c.id && raizDe(x) === c.id);
+      const avs = [...new Map([c, ...daThread].map((x) => { const a = autorDoComentario(x, d.agente, d.voceIniciais); return [a.agenteId ?? a.nome, a.avatar] as const; })).values()];
+      topo.push({ em: c.criadoEm, html: barraDaConversaResolvida(c, daThread, avs) });
+      continue;
+    }
     const resps = (threads.get(c.id) ?? []).sort((a, b) => a.em - b.em).map((i) => i.html).join("");
+    const horaC = `<time class="ta-ev-hora" datetime="${new Date(c.criadoEm).toISOString()}" title="${esc(new Date(c.criadoEm).toLocaleString("pt-BR"))}">${esc(quandoNaLinha(c.criadoEm, d.agora))}</time>`;
+    // P2b (04/12): a pergunta aberta, sem resposta na thread, é uma linha só; o painel dela mora acima do campo.
+    if (c.id === pergunta && noPe && !resps && !c.apagado) { topo.push({ em: c.criadoEm, html: linhaDaPergunta(c, autorDoComentario(c, d.agente, d.voceIniciais), horaC) }); continue; }
+    // P4 (04/12, como o Multica): o aviso do quadro sem conversa ("Etapa 1 concluída… acordou Dante") é uma atividade.
+    if (c.autor.tipo === "sistema" && !resps && c.id !== pergunta && !c.apagado) {
+      const acordou = c.acionados.length ? `${c.despertou ? "acordou" : "acionou"} ${esc(c.acionados.map((id) => d.agente(id)?.nome ?? id).join(", "))}` : "";
+      topo.push({ em: c.criadoEm, ev: { id: `s-${c.id}`, chave: `s-${c.id}` }, html: itemDoQuadro({ id: `com-${c.id}`, em: c.criadoEm, agora: d.agora, quem: "nod", texto: comMencoes(esc(c.texto), d.nomes), ...(acordou ? { sub: acordou } : {}), ...(c.despertou ? { icone: ICONE_EXTRA.relogio } : {}) }) });
+      continue;
+    }
     const aberta = respondendo === c.id;
+    // P4: todo card tem o "Responder a <quem escreveu>…" no pé; o clique abre o campo ali (Esc vazio fecha).
+    const autorRaiz = autorDoComentario(c, d.agente, d.voceIniciais);
+    // O celular segue com o "Responder" de antes (o campo da thread abre do mesmo jeito; a P4 é do computador).
     const pe = aberta ? campoDeComentario({ tarefaId: d.t.id, raiz: c.id, chips: d.chips(c.id) })
-      : resps ? `<button type="button" class="qd-link ta-th-responder" data-act="com-responder" data-raiz="${esc(c.id)}">Responder</button>` : "";
-    topo.push({ em: c.criadoEm, html: `<li class="ta-th${c.id === pergunta ? " ta-th-pergunta" : ""}">${cardDoComentario(c, d, casados.get(c.id), c.id, c.id === pergunta)}${resps || pe ? `<ol class="ta-resps">${resps}</ol>${pe}` : ""}</li>` });
+      : !d.campoNoComposer ? (resps ? `<button type="button" class="qd-link ta-th-responder" data-act="com-responder" data-raiz="${esc(c.id)}">Responder</button>` : "")
+      : c.apagado ? "" : `<button type="button" class="ta-th-resp-idle" data-act="com-responder" data-raiz="${esc(c.id)}"><span class="ta-th-resp-av" aria-hidden="true">${anel(d.voceIniciais || "V", "Você", false)}</span>` +
+        `<span class="ta-th-resp-ph">${esc(autorRaiz.meu ? "Responder…" : `Responder a ${autorRaiz.nome}…`)}</span>${CLIPE}</button>`;
+    const recolher = resolvida ? `<span class="ta-th-resolvida"><button type="button" class="qd-link ta-th-responder" data-act="ativ-abrir" data-bloco="res-${esc(c.id)}" aria-expanded="true">Recolher a conversa resolvida</button>${d.podeResolver ? `<button type="button" class="qd-link ta-th-responder" data-act="com-reabrir" data-id="${esc(c.id)}">Reabrir</button>` : ""}</span>` : "";
+    topo.push({ em: c.criadoEm, html: `<li class="ta-th${c.id === pergunta ? " ta-th-pergunta" : ""}">${cardDoComentario(c, d, casados.get(c.id), c.id, c.id === pergunta)}${resps ? `<ol class="ta-resps">${resps}</ol>` : ""}${pe ? `<div class="ta-th-pe">${pe}</div>` : ""}${recolher}</li>` });
   }
   if (d.pendente && !(d.pendente.paiId && porId.has(d.pendente.paiId))) topo.push({ em: Infinity, html: `<li class="ta-th">${pendenteDe(d.pendente, d.voceIniciais)}</li>` });
   for (const p of d.pedidos ?? []) topo.push({ em: p.criadoEm, html: pedidoNaLinha(p, (em) => horaEv(em, d.agora)) });
+  // Regra 6 (2026-12-04): os turnos que terminaram sem comentário, dois ou mais seguidos, numa linha só (o resto mora no Registro).
+  // P4 (04/12): é uma atividade (entra no bloco "N atividades").
+  if (!d.runsNaLinha) for (const g of turnosSemNovidade(d.runs, d.comentarios)) topo.push({ em: g[0]!.criadoEm, ev: { id: `q-${g[0]!.turnoId}`, chave: `q-${g[0]!.turnoId}` }, html: linhaDosTurnosQuietos(g, d.agente) });
   const itens = juntarAtividades(topo.sort((a, b) => a.em - b.em), d.atividadesAbertas ?? new Set());
   const estado = d.carga === "carregando" && !itens ? `<p class="qd-com-vazio">Carregando…</p>` : d.carga === "erro" ? `<p class="qd-com-vazio">Não consegui ler os comentários.</p>` : "";
   // Rodada 4 (tela 18b do Paper): "Atividade 4" — quantos itens a linha tem (eventos e threads; o que está enviando não conta).
   const n = topo.filter((i) => i.em !== Infinity).length;
   return `<section class="ta-tempo qd-coms" aria-labelledby="ta-tempo-tit"><h2 class="ta-sec" id="ta-tempo-tit">Atividade${n ? ` <span class="ta-sec-n">${n}</span>` : ""}</h2>${estado}` +
     (itens ? `<ol class="ta-lista">${itens}</ol>` : "") +
-    `<div class="ta-pe">${campoDeComentario({ tarefaId: d.t.id, raiz: null, chips: d.chips("nova"), ocupado: !!d.pendente && !d.pendente.falhou })}</div></section>`;
+    (d.campoNoComposer && noPe
+      ? `${campoDeComentario({ tarefaId: d.t.id, raiz: null, chips: "", escondido: true })}${perguntaPresa({ t: d.t, agente: d.agente, agora: d.agora, comentarioId: pergunta })}`
+      : d.campoNoComposer
+      ? `<div class="ta-pe ta-vai">${campoDeComentario({ tarefaId: d.t.id, raiz: null, chips: "", escondido: true })}<span class="ta-vai-rot">Vai para</span><div class="ta-chips" data-chips="nova" data-previa="${esc(d.t.id)}" aria-live="polite">${d.chips("nova")}</div>${d.acoesNoPe ?? ""}</div>`
+      : `<div class="ta-pe">${campoDeComentario({ tarefaId: d.t.id, raiz: null, chips: d.chips("nova"), ocupado: !!d.pendente && !d.pendente.falhou })}</div>`) + `</section>`;
 }

@@ -56,6 +56,7 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
       switch (op) {
         case "abrir": urlAgora = String(args[1]); return { url: urlAgora, titulo: "Itaú" };
         case "ler": return { ...leitura, url: urlAgora };
+        case "snapshot": return { ...leitura, url: urlAgora, snapshotId: "snap-1", navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: [], jpeg: "" };
         case "url": return urlAgora;
         case "abas": return [{ id: "t1", titulo: "Itaú", url: urlAgora, ativa: true }];
         case "camposDeLogin": return campos;
@@ -518,7 +519,7 @@ describe("L4: o código por SMS", () => {
     const n = criar();
     await chamar(n, "navegador_abrir", { url: "https://www.itau.com.br/token" });
     await chamar(n, "navegador_pedir_ajuda", { motivo: "o banco mandou um SMS", codigo: true });
-    expect(n.vista(MARLON, A)!.pedido).toEqual({ tipo: "ajuda", decisaoId: "pedido-1", motivo: "o banco mandou um SMS", codigo: true });
+    expect(n.vista(MARLON, A)!.pedido).toEqual({ tipo: "ajuda", decisaoId: "pedido-1", motivo: "o banco mandou um SMS", desafio: { tipo: "dois_fatores" }, codigo: true });
     await expect(n.enviarCodigo(MARLON, A, "pedido-1", "12\n3")).rejects.toThrow("entrada_invalida");
     const v = await n.enviarCodigo(MARLON, A, "pedido-1", CODIGO);
     expect(chamadas.filter((c) => c.op === "inserirTexto")).toEqual([{ op: "inserirTexto", args: [SELETOR_CAMPO.codigo, CODIGO] }]);
@@ -527,6 +528,16 @@ describe("L4: o código por SMS", () => {
     respostas.push(v);
     expect(tudoQueSaiu()).not.toContain(CODIGO);
     await expect(n.enviarCodigo(MARLON, A, "pedido-1", CODIGO)).rejects.toThrow("estado_invalido");
+  });
+
+  it("XUM-60: um CAPTCHA aberto não aceita código; só o desafio dois_fatores digita na página", async () => {
+    campos = { usuario: false, senha: false, codigo: true };
+    const n = criar();
+    await chamar(n, "navegador_abrir", { url: "https://www.itau.com.br/token" });
+    await chamar(n, "navegador_pedir_ajuda", { motivo: "resolva o CAPTCHA", tipo: "captcha" });
+    await expect(n.enviarCodigo(MARLON, A, "pedido-1", CODIGO)).rejects.toThrow("estado_invalido");
+    expect(chamadas.filter((c) => c.op === "inserirTexto")).toEqual([]);
+    expect(n.vista(MARLON, A)!.pedido).toMatchObject({ tipo: "ajuda", desafio: { tipo: "captcha" } });
   });
 
   it("sem campo de código claro, vai para o campo focado", async () => {

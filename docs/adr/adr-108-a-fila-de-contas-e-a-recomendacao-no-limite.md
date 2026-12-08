@@ -241,3 +241,39 @@ mesmo. Antes, nesse caso, ela esperava ("esperar compensa").
 
 **Gatilho de reversão.** Se tasks que recomeçam pela passagem de bastão errarem ou repetirem trabalho com frequência, a
 espera curta (≤ 30 min) volta a valer só para a task com sessão.
+
+## Emenda XUM-78 (07/12/2026, pedido do Marlon): a troca de conta segue sempre a fila
+
+**Contexto.** O item 1 dizia que, no limite, o Nod passa para a próxima conta **da mesma IA** na fila e só depois para
+outra IA. Era uma regra escondida: com a fila ChatGPT A, Claude B, ChatGPT C, a conta A no limite ia para C, não para B.
+A fila que a pessoa monta em Provedores não era o que acontecia.
+
+**Decisão.**
+
+- **A fila é a única ordem.** `decidirLimiteDaConta` pega a conta em uso de cada IA na máquina (a regra de sempre:
+  a primeira dela na fila livre, a escolhida, ou a E4) e, entre elas, a de **menor posição**. Da mesma IA é `trocou`, de
+  outra é `outra_ia` (só no Automático). A fila já agrupada se comporta como antes.
+- **"Uma IA só" (R2) não muda:** só as contas da IA fixa contam, na ordem da fila; as das outras IAs são puladas.
+- **A ordem própria do bot (2B) não reordena as IAs por cima da fila.** Com conta anunciada na máquina, `contaDoTurno`
+  ordena as IAs só pela posição da conta em uso; a ordem do bot continua valendo onde não há conta anunciada (o motor e o
+  app antigo, pelo `escolherHarness`). `outraIaParaAsTasks` e a troca por conta sem acesso também seguem a fila.
+- **Quem não pode trocar de IA segue na mesma IA.** `outra_ia` traz `mesmaIa`, a próxima conta livre da mesma IA. O fundo
+  sem task (rotina, pedido de colega; NOD-224, a cadeia fica presa à IA que esperava) segue nela como `trocou`. A task no
+  Automático cuja outra IA não está pronta na máquina do bot também segue nela, em vez de esperar.
+- **A linha da conversa diz que foi a fila:** "Pessoal (ChatGPT) acabou às 14:02 → seguindo no Claude · Marlon, próxima da
+  fila". Na mesma IA, a linha leve de R7 não muda.
+- **Provedores avisa a fila que alterna IAs.** Só as contas na fila contam. O aviso explica por que a mesma IA em sequência
+  é melhor (a sessão e o contexto em cache continuam, o modelo não muda no meio da tarefa, menos tokens relendo a
+  conversa) e oferece "Agrupar por provedor" (estável: o provedor da 1ª conta primeiro e, dentro de cada um, a ordem
+  relativa; com Desfazer, pela mesma rota `PUT contas-ia/ordem`) ou "Manter assim" (vira a linha "Sua fila alterna IAs:
+  cada troca recomeça a sessão", guardada em `preferencias.avisosFechados` com a chave `fila-alterna`). Sem fila
+  alternada, nada. "Como o nod troca de conta" ganha a regra "A fila manda".
+
+**Suposições registradas.** (1) A ordem do bot deixou de ser filtro de verdade: ela é sempre completa
+(`ordemCompleta`), então não havia o que filtrar; quem quer limitar as IAs de um bot usa "Uma IA só". (2) O desenho do
+aviso foi pedido ao Gil no Paper e não voltou a tempo; a tela usa o padrão `cl-aviso` em tom neutro (recomendação, não
+problema) e se ajusta ao desenho quando chegar.
+
+**Gatilho de reversão.** Se a fila alternada levar tasks a trocar de IA demais e a pessoa não agrupar, o "Agrupar por
+provedor" vira o padrão ao montar a fila (a 2ª conta de uma IA entra logo depois da 1ª), em vez de voltar à regra
+escondida.

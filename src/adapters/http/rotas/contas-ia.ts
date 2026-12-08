@@ -8,7 +8,7 @@ import { cifradoValido, PRAZO_DESCONEXAO_MS, type LoginsNaMaquina } from "../../
 import type { PareamentoDispositivo } from "../../../services/pareamento-dispositivo.ts";
 import type { Escopo } from "../../../shared/types.ts";
 import { assertUuid } from "../../../use-cases/apoio-l7.ts";
-import { responderComOutraIa, reinstalarETentar, contasDaPessoa, removerConta, reordenarContas, seguirComConta, tentarDeNovoComConta } from "../../../use-cases/contas-ia.ts";
+import { responderComOutraIa, reinstalarETentar, seguirTrabalhoComOutraIa, contasDaPessoa, removerConta, reordenarContas, seguirComConta, tentarDeNovoComConta } from "../../../use-cases/contas-ia.ts";
 import type { Deps } from "../../../use-cases/tipos.ts";
 import type { Rota } from "../roteador.ts";
 import { revogarChaveMaquina } from "../../../use-cases/chaves-maquina.ts";
@@ -178,6 +178,24 @@ export function rotasContasIa(deps: DepsRotasContas): Rota[] {
         const prontos = deps.prontosDaPessoa?.(ctx.escopo) ?? [];
         const r = await deps.dentro(ctx.escopo, (d) => executar(d, (dd, i) => responderComOutraIa(dd, i), { conversaId, turnoId, ia, prontos }));
         ctx.json(200, r);
+      },
+    },
+    {
+      // XUM-79 (07/12): "Seguir com <IA> desta vez" na linha da task que espera um provedor fixo no limite. Leva só os
+      // turnos pendentes desta task à outra IA, uma vez; o bot não muda (o mesmo "desta vez" da fala, por isso o mesmo id).
+      // IA fora das prontas da pessoa: 409 conta_fora_da_maquina; sem nada pendente: 409 nada_na_fila.
+      metodo: "POST", acao: "contas_ia.responder_com_outra_ia",
+      padrao: /^\/trabalhos\/(?<id>[^/]+)\/seguir-com-outra-ia$/,
+      async handler(ctx) {
+        const trabalhoId = assertUuid(ctx.params.id, "trabalho");
+        const corpo = (await ctx.corpo()) as { ia?: unknown };
+        const ia = HARNESSES.find((h) => h.id === corpo.ia)?.id;
+        if (!ia) throw new ErroDeDominio("entrada_invalida", { cause: "ia" });
+        const prontos = deps.prontosDaPessoa?.(ctx.escopo) ?? [];
+        const r = await deps.dentro(ctx.escopo, (d) => executar(d, (dd, i) => seguirTrabalhoComOutraIa(dd, i), { trabalhoId, ia, prontos }));
+        if (r.motivo === "conta_fora_da_maquina") { ctx.json(409, { codigo: r.motivo, mensagem: "Essa IA não está pronta em nenhuma máquina sua agora." }); return; }
+        if (r.motivo === "nada_na_fila") { ctx.json(409, { codigo: r.motivo, mensagem: "Esta tarefa não tem nada esperando na fila agora." }); return; }
+        ctx.json(200, { turnos: r.turnos });
       },
     },
     {

@@ -85,7 +85,7 @@ function grade(q: QuadroDto, v: VistaDoCompartilhado, agente: AgenteDoQuadro, m:
   const cs = comColunas(q).colunas;
   const cols = cs.map((c) => {
     const ts = por[c.id] ?? [];
-    const padrao = recolhidaPorPadrao(c, ts.length, false);
+    const padrao = recolhidaPorPadrao(c, ts.length, false, true);
     return { c, ts, recolhida: padrao !== v.alternadas.has(c.id) };
   });
   const colunas: Coluna[] = cols.map(({ c, ts, recolhida }) => ({

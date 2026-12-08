@@ -24,13 +24,14 @@ describeIntegracao("quadro pela mensagem respondida (XUM-24)", () => {
     await d.repos.preferencias.gravar({ experimentos: { quadro: true } });
     const sufixo = Math.random().toString(36).slice(2, 7);
     const nomeXum = `XumResp ${sufixo}`;
+    const nomeOutro = `OutroResp ${sufixo}`;
     const xum = await agenteComConversa(trx, MARLON, { nome: nomeXum });
-    const outro = await agenteComConversa(trx, MARLON, { nome: `OutroResp ${sufixo}` });
+    const outro = await agenteComConversa(trx, MARLON, { nome: nomeOutro });
     const pessoa = (ops: OpQuadro[]) => executar(d, aplicarLoteQuadro, { autor: { tipo: "pessoa" }, anfitriaoId: xum.agenteId, executor: "catcher", ops });
     expect((await pessoa([{ tipo: "criar_quadro" }])).data.ok).toBe(true);
     const quadro = (await d.repos.quadros.doAgente(xum.agenteId))!;
-    const criar = async (titulo: string, status = "revisao") => {
-      const r = await pessoa([{ tipo: "criar_tarefa", titulo, agente: nomeXum, status } as OpQuadro]);
+    const criar = async (titulo: string, status = "revisao", agente: string | null = nomeXum) => {
+      const r = await pessoa([{ tipo: "criar_tarefa", titulo, ...(agente ? { agente } : {}), status } as OpQuadro]);
       expect(r.data, JSON.stringify(r.data)).toMatchObject({ ok: true });
       const t = (await d.repos.quadros.tarefas(quadro.id)).find((x) => x.titulo === titulo)!;
       return { id: t.id, codigo: codigoDaTarefa(quadro.prefixo, t) };
@@ -54,7 +55,7 @@ describeIntegracao("quadro pela mensagem respondida (XUM-24)", () => {
       expect((await gerir(turnoId, [])).data).toMatchObject({ ok: true });
       await d.repos.turnos.contaminar(turnoId, Date.now(), "quadro");
     };
-    return { d, trx, xum, outro, quadro, criar, tarefa, link, doBot, fala, turno, gerir, lerQuadro };
+    return { d, trx, xum, outro, nomeOutro, quadro, criar, tarefa, link, doBot, fala, turno, gerir, lerQuadro };
   }
 
   it("(a) reply \"Aprovado\" à mensagem da XUM-16, com a XUM-23 citada depois → move a XUM-16, de primeira", async () => {
@@ -145,6 +146,45 @@ describeIntegracao("quadro pela mensagem respondida (XUM-24)", () => {
       }
       // O enviarMensagem recusa citar a fala de outra conversa (ADR-113), como antes.
       await expect(executar(m.d, enviarMensagem, { conversaId: m.xum.conversaId, texto: "Aprovado", respondeA: deOutraConversa.id } as never)).rejects.toThrow();
+    });
+  });
+
+  it("XUM-47: CTA curto aplica atomicamente o lote com donos diferentes e sem dono; não amplia e o retry é idempotente", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const antiga = await m.criar("Recomendação antiga");
+      const propria = await m.criar("Recomendação do próprio bot");
+      const alheia = await m.criar("Recomendação de outro bot", "revisao", m.nomeOutro);
+      const semDono = await m.criar("Recomendação sem responsável", "revisao", null);
+      await m.doBot(`Antes recomendei mover ${m.link(antiga)}.`);
+      await m.doBot(`Agora recomendo mover ${m.link(propria)}, ${m.link(alheia)} e ${m.link(semDono)} para Feito. Responda "pode seguir com as recomendações" e eu aplico tudo.`);
+      const f = await m.fala("pode seguir com as recomendações");
+      const t = await m.turno(f.id);
+      await m.lerQuadro(t.id);
+      const passo = (tarefa: string) => ({ tipo: "mudar_tarefa", tarefa, status: "feito", pela_fala: true });
+
+      // Um item fora da mensagem anterior invalida o lote inteiro: nenhuma mudança parcial.
+      const ampliado = await m.gerir(t.id, [passo(propria.codigo), passo(alheia.codigo), passo(semDono.codigo), passo(antiga.codigo)]);
+      expect(ampliado.data).toMatchObject({ ok: false });
+      expect(JSON.stringify(ampliado.data)).toContain(`ação 4`);
+      expect(JSON.stringify(ampliado.data)).toContain(antiga.codigo);
+      for (const item of [propria, alheia, semDono, antiga]) expect((await m.tarefa(item.id))!.status).toBe("revisao");
+
+      const r = await m.gerir(t.id, [passo(propria.codigo), passo(alheia.codigo), passo(semDono.codigo)]);
+      expect(r.data, JSON.stringify(r.data)).toMatchObject({ ok: true });
+      for (const item of [propria, alheia, semDono]) expect((await m.tarefa(item.id))!.status).toBe("feito");
+      expect((await m.tarefa(antiga.id))!.status).toBe("revisao");
+      const trilha = await m.trx<{ tarefa_id: string; mensagem_id: string }[]>`
+        select distinct tarefa_id, mensagem_id from quadro_tarefa_historico
+        where tarefa_id = any(${m.trx.array([propria.id, alheia.id, semDono.id])}::uuid[]) and mensagem_id is not null`;
+      expect(trilha).toHaveLength(3);
+      expect(trilha.map((x) => x.tarefa_id).sort()).toEqual([propria.id, alheia.id, semDono.id].sort());
+      expect(new Set(trilha.map((x) => x.mensagem_id))).toEqual(new Set([f.id]));
+
+      // Repetir a mesma fala não aplica de novo nem cria outro lote.
+      const retry = await m.gerir(t.id, [passo(propria.codigo), passo(alheia.codigo), passo(semDono.codigo)]);
+      expect(retry.data).toMatchObject({ ok: false });
+      expect(JSON.stringify(retry.data)).toContain("já foi usada");
     });
   });
 });

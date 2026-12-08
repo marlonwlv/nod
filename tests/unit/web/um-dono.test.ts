@@ -184,7 +184,9 @@ describe("Tarefas com uma linha por bot (quadro 05, Paper 5a)", () => {
     const e = reduzir({ ...comCota, trabalhos: { ...comCota.trabalhos!, cota: { situacao: "reserva", ias: ["claude-cli"], voltaEm }, pedidosNaFila } }, { tipo: "bot-trabalhos", agenteId: "ze2" });
     const html = porBot(e);
     expect(html).toContain('<div class="tf-tarefa-bot estatica" data-cota="1"><span class="tf-ic tf-ordem" aria-hidden="true">1</span><span class="tf-t-titulo">Na fila: pedido de Leonardo</span><span class="tf-t-passo">na fila (cota) · volta às 20:30</span>');
-    expect(html).toContain("1 espera · trabalho de fundo volta às 20:30");
+    // XUM-79: a pílula neutra diz a volta; a contagem (o pedido na fila conta) vai no title.
+    expect(html).toContain("Todas as IAs estão no fim da cota");
+    expect(html).toContain("voltam às 20:30 · 1 tarefa espera");
     // Sem a cota segurando, a fila de sempre.
     expect(porBot(reduzir(base(), { tipo: "bot-trabalhos", agenteId: "ze2" }))).not.toContain("na fila (cota)");
   });

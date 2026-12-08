@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Agente } from "../../../src/contracts/agente.ts";
 import type { ConversaDto } from "../../../src/contracts/api.ts";
 import type { ContaIa } from "../../../src/contracts/contas-ia.ts";
-import { HARNESSES, type IdHarness } from "../../../src/contracts/harness.ts";
+import { HARNESSES } from "../../../src/contracts/harness.ts";
 import { RACIOCINIOS, type IaDaPessoa } from "../../../src/contracts/inteligencia.ts";
 import type { Inventario } from "../../../src/contracts/inventario.ts";
 import { estadoInicial, invalidacoesDaTela, reduzir, type Estado, type TurnoVivo } from "../../../web/estado/reducer.ts";
@@ -280,9 +280,9 @@ describe("T6: o seletor de IA no campo", () => {
   const naM1 = (contas: readonly ContaIa[]) => new Set(contas.filter((c) => c.maquinas.some((m) => m.maquinaId === "m1" && m.estado === "pronta")).map((c) => c.id));
   const naM2 = (contas: readonly ContaIa[]) => new Map(contas.filter((c) => c.maquinas.some((m) => m.maquinaId === "m2" && m.estado === "pronta")).map((c) => [c.id, { id: "m2", nome: "m2" }]));
   /** A decisão do servidor como assentar-turno.ts a pede (com a IA fixa, só as contas dela: contasDaIaDoTurno). */
-  function doServidor(contas: readonly ContaIa[], p: { atualId: string; iaFixa: (typeof IAS_C)[number] | null; ordemDoBot: IdHarness[] | null }) {
+  function doServidor(contas: readonly ContaIa[], p: { atualId: string; iaFixa: (typeof IAS_C)[number] | null }) {
     const vistas = p.iaFixa ? contas.filter((c) => c.ia === p.iaFixa) : contas;
-    return decidirLimiteDaConta({ contas: doDominio(vistas), naMaquina: naM1(vistas), noutraMaquina: naM2(vistas), escolhidas: {}, ordemDoBot: p.ordemDoBot, iaFixa: p.iaFixa, contaId: p.atualId, ate: null, agora: AGORA }).decisao;
+    return decidirLimiteDaConta({ contas: doDominio(vistas), naMaquina: naM1(vistas), noutraMaquina: naM2(vistas), escolhidas: {}, iaFixa: p.iaFixa, contaId: p.atualId, ate: null, agora: AGORA }).decisao;
   }
 
   it("NOD-390 (CA5): a web e o servidor (decidirLimiteDaConta) decidem igual para o mesmo estado de contas", () => {
@@ -292,14 +292,12 @@ describe("T6: o seletor de IA no campo", () => {
     for (let k = 0; k < 4000; k++) {
       const contas = contasGeradas(rnd);
       const iaFixa = ([null, null, "claude-cli", "codex-cli"] as const)[Math.floor(rnd() * 4)]!;
-      const ordemDoBot = iaFixa ? null : ([null, ["codex-cli", "claude-cli"], ["claude-cli", "codex-cli"]] as const)[Math.floor(rnd() * 3)]!;
       const candidatas = contas.filter((c) => !iaFixa || c.ia === iaFixa);
       const atual = candidatas[Math.floor(rnd() * candidatas.length)];
       if (!atual) continue;
-      const ordem = ordemDoBot ? [...ordemDoBot] : null;
-      const web = decidirSeAcabar(contas, { atualId: atual.id, maquina: "m1", iaFixa, ordemDoBot: ordem, agora: AGORA });
-      const decisao = doServidor(contas, { atualId: atual.id, iaFixa, ordemDoBot: ordem });
-      const caso = JSON.stringify({ contas: contas.map((c) => [c.id, c.ia, c.posicao, c.entraNaTrocaAutomatica, c.noLimiteAte, c.maquinas.map((m) => `${m.maquinaId}:${m.estado}`)]), atual: atual.id, iaFixa, ordemDoBot });
+      const web = decidirSeAcabar(contas, { atualId: atual.id, maquina: "m1", iaFixa, agora: AGORA });
+      const decisao = doServidor(contas, { atualId: atual.id, iaFixa });
+      const caso = JSON.stringify({ contas: contas.map((c) => [c.id, c.ia, c.posicao, c.entraNaTrocaAutomatica, c.noLimiteAte, c.maquinas.map((m) => `${m.maquinaId}:${m.estado}`)]), atual: atual.id, iaFixa });
       expect(web.tipo, caso).toBe(decisao.tipo);
       if ((web.tipo === "trocou" || web.tipo === "outra_ia") && (decisao.tipo === "trocou" || decisao.tipo === "outra_ia")) expect(web.para.id, caso).toBe(decisao.para.id);
       vistos++;
@@ -321,12 +319,12 @@ describe("T6: o seletor de IA no campo", () => {
       const ia = d.ia as (typeof IAS_C)[number];
       const caso = JSON.stringify({ contas: contas.map((c) => [c.id, c.ia, c.posicao, c.entraNaTrocaAutomatica, c.noLimiteAte, c.maquinas.map((m) => `${m.maquinaId}:${m.estado}`)]), iaFixa, ia });
       // A conta em uso da IA do seletor é a que o servidor escolheria na máquina do bot (contaEmUsoDaIa, E4).
-      const doTurno = contaDoTurno({ contas: doDominio(contas), naMaquina: naM1(contas), escolhidas: {}, ordemDoBot: null, agora: AGORA });
+      const doTurno = contaDoTurno({ contas: doDominio(contas), naMaquina: naM1(contas), escolhidas: {}, agora: AGORA });
       const esperada = doTurno?.porIa[ia] ?? null;
       expect(d.conta, caso).toBe(esperada?.apelido ?? null);
       if (!esperada) continue;
       comConta++;
-      const decisao = doServidor(contas, { atualId: esperada.id, iaFixa, ordemDoBot: null });
+      const decisao = doServidor(contas, { atualId: esperada.id, iaFixa });
       tipos.add(decisao.tipo);
       const frase = fraseDoLimite({ ...d, uso: null, renovaEm: null });
       if (decisao.tipo === "trocou" || decisao.tipo === "outra_ia") {

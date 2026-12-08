@@ -55,7 +55,15 @@ export type AppDoBot = {
   erroFonte: string | null;
   criadoEm: number;
   atualizadoEm: number;
+  /** ADA-351 (0194): o app instalado de um pacote (fonte "pacote"); null nos apps de retrato. */
+  pacote?: InstalacaoDoApp | null;
 };
+
+/**
+ * O pacote instalado como a página o lê: o manifesto validado SEM as telas (que saem só pela rota da tela), de onde veio,
+ * o hash e o que a pessoa já permitiu.
+ */
+export type InstalacaoDoApp = { repo: string; hash: string; manifesto: Record<string, unknown>; dadas: string[] };
 
 /** A chave do nome para o duplicado: sem acento, sem caixa e com os espaços colapsados ("Vagás " = "vagas"). */
 export function chaveDoNome(nome: string): string {
@@ -296,6 +304,8 @@ export function appPedeVoce(a: Pick<AppDoBot, "regraPede" | "pedeQuando" | "dado
  */
 export function estadoDoApp(a: Pick<AppDoBot, "dados" | "erroFonte" | "forma">): EstadoDoApp {
   if (a.erroFonte) return "erro";
+  // ADA-351: o app instalado não tem retrato; a tela dele é o conteúdo.
+  if (a.forma === "html") return "pronto";
   const d = a.dados;
   if (!d) return "vazio";
   if (d.itens.length > 0) return "pronto";

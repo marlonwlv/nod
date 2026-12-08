@@ -145,6 +145,9 @@ export const gerirApps: CasoNod<Deps, "gerir_apps"> = async (deps, input) => {
       if (r.data.jaEstava) return { data: resumo(r.data.paginas, `Já estava: ${r.data.app.nome} já tinha saído da pílula, nada mudou agora. Para desfazer: {op: "restaurar", app: "${r.data.app.id}"}.`, { app_id: r.data.app.id, ja_estava: true }), events: r.events };
       return { data: resumo(r.data.paginas, `Removido: ${r.data.app.nome} saiu da pílula (o dado de origem ficou). Diga isso em uma frase; para desfazer: {op: "restaurar", app: "${r.data.app.id}"}.`, { app_id: r.data.app.id }), events: r.events };
     }
+    case "instalar":
+      // ADA-351: a busca do pacote roda fora da tx, pelas fases da ferramenta (chamar-ferramenta.ts, instalar-app.ts).
+      return recusa({ ok: false, erro: "entrada_invalida", detalhe: "instalar roda pelas fases da ferramenta, não por aqui" });
     case "restaurar": {
       if (!conversa) return recusa({ ok: false, erro: "entrada_invalida", detalhe: SO_NA_CONVERSA });
       const r = await restaurarApp(deps, { ...comum, app: input.app ?? "" });

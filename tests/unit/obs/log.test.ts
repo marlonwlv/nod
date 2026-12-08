@@ -30,6 +30,16 @@ describe("log JSON único", () => {
     expect(JSON.parse(linha).turno_id).toBe("t");
   });
 
+  it("redige URL, headers e cookies aninhados antes de serializar", () => {
+    const linha = log("info", "pedido", {
+      url: "https://u:p@exemplo.test/cb?code=abc123#estado",
+      rede: { headers: { authorization: "Bearer abcdefghijklmnop", cookie: "sid=curto" } },
+    });
+    expect(linha).not.toContain("abc123");
+    expect(linha).not.toContain("sid=curto");
+    expect(JSON.parse(linha).rede.headers.cookie).toContain("redigido");
+  });
+
   it("nunca ecoa o campo texto (canal de vazamento, ADR-002/004)", () => {
     const linha = log("erro", "mensagem_falhou", { texto: "cpf do cliente 123", conversa_id: "c" });
     expect(linha).not.toContain("cpf");

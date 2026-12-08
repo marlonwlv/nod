@@ -199,6 +199,7 @@ export function criarNavegadorNaTela(o: OpcoesNavegadorNaTela) {
     irParaNoNavegador: (id, url) => exigir().irParaNoNavegador(id, url),
     trocarAbaDoNavegador: (id, aba) => exigir().trocarAbaDoNavegador(id, aba),
     urlVivoNavegador: (id) => exigir().urlVivoNavegador(id),
+    urlArquivoDoNavegador: (id, arquivoId) => exigir().urlArquivoDoNavegador(id, arquivoId),
     navegador: (id) => exigir().navegador(id),
   };
 

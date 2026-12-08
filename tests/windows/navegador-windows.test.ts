@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { agentBrowserNoWindows, chromeDoWindows } from "../../src/adapters/executor/navegador.ts";
+import { criarContencaoRede } from "../../src/adapters/navegador/contencao-rede.ts";
 import { binarioAgentBrowser, criarMotorAgentBrowser } from "../../src/adapters/navegador/motor-agent-browser.ts";
 import { relayPadrao } from "../../src/adapters/navegador/stream-local.ts";
 import { executarDoCofre } from "../../desktop/cofres-do-mac.ts";
@@ -61,7 +62,9 @@ describe.skipIf(!noWindows)("o navegador do bot no Windows de verdade", () => {
     const chrome = chromeDoWindows(process.env);
     expect(chrome).toMatch(/(chrome|msedge)\.exe$/u);
     const dados = mkdtempSync(join(tmpdir(), "nod-nav-"));
-    const motor = criarMotorAgentBrowser({ dados, segredo: randomBytes(32), binario: bin, chrome });
+    // XUM-56: o Chrome do bot sai pela contenção de rede de verdade; só o 127.0.0.1 da página de teste é liberado.
+    const rede = await criarContencaoRede({ permitir: (ip) => ip === "127.0.0.1" });
+    const motor = criarMotorAgentBrowser({ dados, segredo: randomBytes(32), binario: bin, chrome, rede: async () => rede });
     const s = { agenteId: "11111111-1111-4111-8111-111111111111" };
     try {
       const aberta = await motor.abrir(s, `${base}/`);
@@ -81,8 +84,12 @@ describe.skipIf(!noWindows)("o navegador do bot no Windows de verdade", () => {
       expect(await relayPadrao(porta!, { action: "focus", selector: "#nome" })).toBe(true);
       expect(await relayPadrao(porta!, { action: "keyboard", subaction: "insertText", text: " Souza" })).toBe(true);
       expect(await motor.avaliar(s, "document.getElementById('nome').value")).toBe("Ana Souza");
+      // E o metadata da nuvem não passa: o Chrome do Windows sai mesmo pelo proxy.
+      await motor.abrir(s, "http://169.254.169.254/").catch(() => undefined);
+      expect(rede.bloqueios).toBeGreaterThan(0);
     } finally {
       await motor.fechar(s).catch(() => undefined);
+      await rede.fechar();
       rmSync(dados, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
     }
   });

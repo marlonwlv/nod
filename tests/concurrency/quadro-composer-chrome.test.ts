@@ -154,7 +154,7 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
     ({ cdp } = await abrirChrome(9400 + (process.pid % 400), join(dir, "perfil")));
     await cdp.enviar("Page.enable");
   }, 120_000);
-  afterAll(() => { cdp?.fechar(); rmSync(dir, { recursive: true, force: true }); });
+  afterAll(() => { cdp?.fechar(); rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 }); });
 
   const ate = async (expr: string, ms = 5000): Promise<void> => {
     for (let i = 0; i < ms / 50; i++) { if (await avaliar<boolean>(cdp, `!!(${expr})`)) return; await esperar(50); }
@@ -169,13 +169,17 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
   const focar = (sel: string) => avaliar(cdp, `document.querySelector(${JSON.stringify(sel)}).focus()`);
   const valor = (sel: string) => avaliar<string>(cdp, `document.querySelector(${JSON.stringify(sel)})?.value ?? null`);
 
-  async function abrir(largura = 1280, limpar = true): Promise<void> {
+  /**
+   * `campoNaLinha` (2026-12-04): no computador o comentário da tarefa aberta é o composer (T1 do Paper); o campo da linha do
+   * tempo segue no celular. Os testes da robustez desse campo (o voo, os rascunhos, o Esc) rodam com ele à vista.
+   */
+  async function abrir(largura = 1280, limpar = true, campoNaLinha = false): Promise<void> {
     const celular = largura < 700;
     await cdp.enviar("Emulation.setDeviceMetricsOverride", { width: largura, height: celular ? 844 : 900, deviceScaleFactor: 1, mobile: celular });
     await cdp.enviar("Page.navigate", { url });
     await ate("window.__montar");
     if (limpar) await avaliar(cdp, "sessionStorage.clear()");
-    await avaliar(cdp, `window.__celular = ${celular}; window.__montar()`);
+    await avaliar(cdp, `window.__celular = ${celular || campoNaLinha}; window.__montar()`);
     await ate(`document.querySelector("#quadro .qd-card") && document.getElementById("qc-txt")`);
   }
 
@@ -312,29 +316,38 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
     expect(await avaliar(cdp, `window.__chamadas.find((c) => c[0] === "responder")[2]`)).toBe("um\ndois");
   });
 
-  it("Esc com texto só sai do campo (não fecha a tarefa); vazio, fecha como antes; / fora de campo foca a pílula", async () => {
+  // 2026-12-04 (T1 do Paper): no computador, o composer é o campo da tarefa aberta (o comentário dela, com o "Vai para").
+  it("Esc com texto só sai do composer (não fecha a tarefa); vazio, fecha como o campo de antes; / fora de campo foca o composer", async () => {
     await abrir();
     await avaliar(cdp, `[...document.querySelectorAll('#quadro [data-act="abrir-tarefa"][data-id="t1"]')].find((b) => b.offsetParent).click()`);
-    await ate(`document.querySelector("#quadro .qd-tarefa") && document.querySelector("#quadro [data-form=comentar-tarefa] textarea")`);
-    await focar("#quadro [data-form=comentar-tarefa] textarea");
+    await ate(`document.querySelector("#quadro .qd-tarefa .ta-vai")`);
+    expect(await avaliar(cdp, `document.getElementById("qc-txt").placeholder`)).toMatch(/sobre a |Comentar na /);
+    await focar("#qc-txt");
     await digitar("um comentário");
     await tecla("Escape");
     expect(await avaliar(cdp, `!!document.querySelector("#quadro .qd-tarefa")`)).toBe(true);
-    expect(await valor("#quadro [data-form=comentar-tarefa] textarea")).toBe("um comentário");
-    // Na pílula, com texto, também só sai do campo.
-    await focar("#qc-txt");
-    await digitar("pedido");
-    await tecla("Escape");
-    expect(await avaliar(cdp, `!!document.querySelector("#quadro .qd-tarefa")`)).toBe(true);
+    expect(await valor("#qc-txt")).toBe("um comentário");
     expect(await avaliar(cdp, `document.activeElement === document.getElementById("qc-txt")`)).toBe(false);
     await avaliar(cdp, `document.querySelector("#quadro .qd-conteudo").focus?.(); document.activeElement.blur()`);
     await tecla("/");
     expect(await avaliar(cdp, `document.activeElement.id`)).toBe("qc-txt");
-    expect(await valor("#qc-txt")).toBe("pedido");
-    // Campo do comentário vazio: o Esc fecha a tarefa (o de sempre).
-    await avaliar(cdp, `(() => { const c = document.querySelector("#quadro [data-form=comentar-tarefa] textarea"); c.value = ""; c.focus(); })()`);
+    // Composer vazio: o Esc fecha a tarefa (o de sempre).
+    await avaliar(cdp, `(() => { const c = document.getElementById("qc-txt"); c.value = ""; c.focus(); })()`);
     await tecla("Escape");
     await ate(`!document.querySelector("#quadro .qd-tarefa")`);
+  });
+
+  it("2026-12-04: o Enter do composer com a tarefa aberta comenta nela (não vai à conversa do bot dono)", async () => {
+    await abrir();
+    await avaliar(cdp, `window.__q.abrirTarefa("a", "t2")`);
+    await ate(`document.querySelector("#quadro .qd-tarefa .ta-vai")`);
+    await focar("#qc-txt");
+    await digitar("pode incluir a coluna Prazo");
+    await tecla("Enter");
+    await ate(`window.__chamadas.some((c) => c[0] === "comentar")`);
+    expect(await avaliar(cdp, `window.__chamadas.find((c) => c[0] === "comentar").includes("pode incluir a coluna Prazo")`)).toBe(true);
+    expect(await avaliar(cdp, `window.__chamadas.some((c) => c[0] === "enviar")`)).toBe(false);
+    expect(await valor("#qc-txt")).toBe("");
   });
 
   it("revisão 4: sem tarefa aberta, o / é da busca do Quadro (NOD-460), não da pílula", async () => {
@@ -346,16 +359,15 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
     expect(await valor("#qc-txt")).toBe("");
   });
 
-  it("os rascunhos da pílula, da resposta e do comentário voltam depois de trocar de bot e de recarregar", async () => {
+  // 2026-12-04 (T1 do Paper): no computador o comentário da tarefa é o composer: o rascunho dele é o da pílula.
+  it("os rascunhos da pílula e da resposta voltam depois de trocar de bot e de recarregar; comentar pelo composer limpa o da pílula", async () => {
     await abrir();
     await focar("#qc-txt");
     await digitar("rascunho da pílula");
     await avaliar(cdp, `[...document.querySelectorAll('#quadro [data-act="abrir-tarefa"][data-id="t2"]')].find((b) => b.offsetParent).click()`);
-    await ate(`document.querySelector("#quadro .qd-tarefa textarea.qd-resp-in") && document.querySelector("#quadro [data-form=comentar-tarefa] textarea")`);
+    await ate(`document.querySelector("#quadro .qd-tarefa textarea.qd-resp-in") && document.querySelector("#quadro .qd-tarefa .ta-vai")`);
     await focar("#quadro .qd-tarefa textarea.qd-resp-in");
     await digitar("a resposta");
-    await focar("#quadro [data-form=comentar-tarefa] textarea");
-    await digitar("o comentário");
     // Outro bot e de volta.
     await avaliar(cdp, `window.__chave = "c2"; window.__q.sincronizar({ chave: "c2", nome: "Gil", agenteId: "g" }); window.__q.trocar("quadro")`);
     await ate(`document.getElementById("qc-txt") && document.getElementById("qc-txt").value === ""`);
@@ -363,17 +375,15 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
     await ate(`document.getElementById("qc-txt")?.value === "rascunho da pílula"`);
     await avaliar(cdp, `window.__q.abrirTarefa("a", "t2")`);
     await ate(`document.querySelector("#quadro .qd-tarefa textarea.qd-resp-in")?.value === "a resposta"`);
-    await ate(`document.querySelector("#quadro [data-form=comentar-tarefa] textarea")?.value === "o comentário"`);
     // Recarregar a página.
     await abrir(1280, false);
     expect(await valor("#qc-txt")).toBe("rascunho da pílula");
     await avaliar(cdp, `window.__q.abrirTarefa("a", "t2")`);
-    await ate(`document.querySelector("#quadro .qd-tarefa textarea.qd-resp-in")?.value === "a resposta"`);
-    await ate(`document.querySelector("#quadro [data-form=comentar-tarefa] textarea")?.value === "o comentário"`);
-    // Comentou: o rascunho dele sai.
-    await avaliar(cdp, `document.querySelector("#quadro [data-form=comentar-tarefa] textarea").form.requestSubmit()`);
+    await ate(`document.querySelector("#quadro .qd-tarefa textarea.qd-resp-in")?.value === "a resposta" && document.querySelector("#quadro .qd-tarefa .ta-vai")`);
+    // Comentou pelo composer: o rascunho da pílula sai.
+    await avaliar(cdp, `document.querySelector('#quadro [data-composer="enviar"]').click()`);
     await ate(`window.__chamadas.some((c) => c[0] === "comentar")`);
-    await ate(`sessionStorage.getItem("r:quadro:c1:t2:" + document.querySelector("#quadro [data-form=comentar-tarefa] textarea").id) === null`);
+    await ate(`!sessionStorage.getItem("r:quadro:c1")`);
   });
 
   it("o ditado na pílula: o 🎤 grava, o texto entra no campo (com rascunho) e o Enviar gravando para e envia", async () => {
@@ -461,11 +471,12 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
     await avaliar(cdp, `document.querySelector('#quadro [data-composer="enviar"]').click()`);
     await ate(`window.__chamadas.some((c) => c[0] === "enviar")`);
     expect(await avaliar(cdp, `window.__chamadas.find((c) => c[0] === "enviar")[2]`)).toBe("/qa agora");
-    // Texto comum com a tarefa aberta segue com o prefixo de sempre.
+    // 2026-12-04 (T1 do Paper): texto comum com a tarefa aberta é o comentário dela (não vai à conversa com prefixo).
     await digitar("e isto");
     await avaliar(cdp, `document.querySelector('#quadro [data-composer="enviar"]').click()`);
-    await ate(`window.__chamadas.filter((c) => c[0] === "enviar").length === 2`);
-    expect(await avaliar(cdp, `window.__chamadas.filter((c) => c[0] === "enviar")[1][2]`)).toBe("Sobre a tarefa t1 do quadro: e isto");
+    await ate(`window.__chamadas.some((c) => c[0] === "comentar")`);
+    expect(await avaliar(cdp, `window.__chamadas.find((c) => c[0] === "comentar")[2]`)).toBe("e isto");
+    expect(await avaliar(cdp, `window.__chamadas.filter((c) => c[0] === "enviar").length`)).toBe(1);
   });
 
   it("revisão 1: trocar de bot no meio do envio limpa a fila da conversa enviada (os anexos não vão duas vezes)", async () => {
@@ -532,7 +543,7 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
   });
 
   it("revisão 8: o que a pessoa digita no comentário durante o envio fica no campo e no rascunho", async () => {
-    await abrir();
+    await abrir(1280, true, true);
     await avaliar(cdp, `window.__q.abrirTarefa("a", "t2")`);
     const sel = "#quadro [data-form=comentar-tarefa] textarea";
     await ate(`document.querySelector(${JSON.stringify(sel)})`);
@@ -569,9 +580,10 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
     expect(await valor(sel)).toBe("outra coisa");
   });
 
-  it("revisão 6: a resposta começada no card e mandada pela tarefa aberta não deixa o rascunho do card", async () => {
-    await abrir();
-    const card = "#quadro #qd-cresp-card-t2";
+  it("revisão 6: a resposta começada na linha e mandada pela tarefa aberta não deixa o rascunho da linha", async () => {
+    // Paper ADA-24 (04/12): o card da grade não tem mais o Responder; ele segue na linha da lista (celular).
+    await abrir(390);
+    const card = "#quadro #qd-cresp-linha-t2";
     await ate(`document.querySelector(${JSON.stringify(card)})`);
     await focar(card);
     await digitar("comecei no card");
@@ -776,7 +788,7 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
   });
 
   it("QA (M09): um frame que regrava a tarefa no meio do comentário não deixa o rascunho do enviado", async () => {
-    await abrir();
+    await abrir(1280, true, true);
     await avaliar(cdp, `window.__q.abrirTarefa("a", "t2")`);
     const sel = "#quadro [data-form=comentar-tarefa] textarea";
     await ate(`document.querySelector(${JSON.stringify(sel)})`);
@@ -808,7 +820,7 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
   // 2026-11-10 (#725, a linha do tempo do Multica): o bloco "Execuções" e o campo do recado saíram da tarefa aberta; o
   // que a pessoa diz ao agente é o comentário da linha do tempo. M11 e M12 valem agora para ele.
   it("QA (M11, M12): o comentário aceito com a troca de tarefa no meio sai do rascunho; o digitado durante o voo fica", async () => {
-    await abrir();
+    await abrir(1280, true, true);
     await avaliar(cdp, `window.__q.abrirTarefa("a", "t1")`);
     const sel = "#quadro [data-form=comentar-tarefa] textarea";
     const deT1 = '#quadro [data-form=comentar-tarefa][data-id="t1"] textarea';
@@ -848,7 +860,7 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
   });
 
   it("QA: o Esc da composição do IME (keyCode 229) não tira o foco do campo nem fecha a tarefa", async () => {
-    await abrir();
+    await abrir(1280, true, true);
     await avaliar(cdp, `window.__q.abrirTarefa("a", "t1")`);
     const sel = "#quadro [data-form=comentar-tarefa] textarea";
     await ate(`document.querySelector(${JSON.stringify(sel)})`);
@@ -865,7 +877,7 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
   });
 
   it("QA (M22, M23): o / digitado num campo da tarefa fica no campo; com um diálogo aberto, o / não foca a pílula", async () => {
-    await abrir();
+    await abrir(1280, true, true);
     await avaliar(cdp, `window.__q.abrirTarefa("a", "t1")`);
     const sel = "#quadro [data-form=comentar-tarefa] textarea";
     await ate(`document.querySelector(${JSON.stringify(sel)})`);
@@ -926,7 +938,7 @@ descrever("ADA-5: a pílula é o composer (Chrome real)", () => {
   });
 
   it("QA: Esc com texto e depois Esc de novo fecha a tarefa aberta (da pílula e do comentário)", async () => {
-    await abrir();
+    await abrir(1280, true, true);
     const abrirT1 = async () => {
       await avaliar(cdp, `[...document.querySelectorAll('#quadro [data-act="abrir-tarefa"][data-id="t1"]')].find((b) => b.offsetParent).click()`);
       await ate(`document.querySelector("#quadro .qd-tarefa") && document.querySelector("#quadro [data-form=comentar-tarefa] textarea")`);

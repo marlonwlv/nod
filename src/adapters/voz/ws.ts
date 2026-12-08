@@ -5,6 +5,7 @@ import { FECHAMENTOS_VIVO } from "../../contracts/computador-vivo.ts";
 import { FECHAMENTOS_NAVEGADOR_MAQUINA } from "../../contracts/navegador-maquina.ts";
 import { FECHAMENTOS_VOZ, MENSAGEM_MAX_BYTES } from "../../contracts/voz.ts";
 import { log } from "../../obs/log.ts";
+import { redigirDadosSensiveis } from "../../domain/segredos.ts";
 import type { Escopo } from "../../shared/types.ts";
 
 /**
@@ -103,6 +104,15 @@ function decodificar(s: string): string | null {
 export const RECONFERIR_SESSAO_MS = 15_000;
 /** definido em 2026-10-04: o `ola` da mídia tem de chegar em 5 s, senão a conexão fecha. */
 export const PRAZO_OLA_MS = 5_000;
+
+/**
+ * XUM-55: a vista ao vivo do navegador vai para a tela da pessoa com a mesma política das ferramentas (`sensivel`):
+ * userinfo, parâmetros de credencial, headers, cookies e JWT saem; o quadro JPEG passa intacto. Só este canal: voz,
+ * ditado, cérebro e a máquina do navegador levam o dado de trabalho e não podem ser reescritos no caminho.
+ */
+export function canalRedigido(canal: CanalVoz): CanalVoz {
+  return { ...canal, enviarJson: (msg) => canal.enviarJson(redigirDadosSensiveis(msg, "sensivel") as object) };
+}
 
 export function canalDeSocket(ws: WebSocket): CanalVoz {
   return {
@@ -246,7 +256,7 @@ export function anexarCanaisVoz(server: Server, deps: DepsCanaisVoz): CanaisVoz 
         wss.handleUpgrade(req, socket, head, (ws) => {
           vigiarSessao(ws, req, escopo);
           ws.on("error", (e) => log("aviso", "navegador_vivo_erro_socket", { erro: e.name }));
-          vivo.web(escopo, agenteId, canalDeSocket(ws));
+          vivo.web(escopo, agenteId, canalRedigido(canalDeSocket(ws)));
         });
       });
       return;

@@ -1,7 +1,9 @@
 export const FORMAS_DO_APP = ["lista", "quadro", "painel", "doc"] as const;
-export type FormaDoApp = (typeof FORMAS_DO_APP)[number];
+/** ADA-351 (0194): "html" é só do app instalado de um pacote (a tela dele no iframe sem rede); o bot não a propõe. */
+export type FormaDoApp = (typeof FORMAS_DO_APP)[number] | "html";
 export const FONTES_DO_APP = ["tarefas", "conector", "arquivo", "bot"] as const;
-export type FonteDoApp = (typeof FONTES_DO_APP)[number];
+/** ADA-351 (0194): "pacote" é o app instalado de um repositório (gerir_apps instalar), nunca proposto à mão. */
+export type FonteDoApp = (typeof FONTES_DO_APP)[number] | "pacote";
 export const ICONES_DO_APP = ["app", "lista", "quadro", "painel", "doc", "pessoas", "dinheiro", "agenda", "mala", "estrela"] as const;
 export type IconeDoApp = (typeof ICONES_DO_APP)[number];
 /** "Quem vê": só "só eu" no MVP; "todos que falam com o bot" entra com a NOD-443. */
@@ -62,6 +64,43 @@ export type AppDto = {
   estado: EstadoDoApp;
   criadoEm: number;
   atualizadoEm: number;
+  /** ADA-351: o app instalado de um pacote (fonte "pacote", forma "html"); null nos apps de retrato. A tela vem à parte. */
+  pacote?: PacoteDoAppDto | null;
+};
+
+/** Uma permissão que o pacote pede, com o motivo dele e a frase do nod (a tela mostra as duas). */
+export type PermissaoDoAppDto = { id: string; motivo: string; frase: string };
+
+/** O que a página sabe do pacote instalado (sem a tela, que sai por GET apps/:id/tela). */
+export type PacoteDoAppDto = {
+  slug: string;
+  versao: string;
+  repo: string;
+  autor: string;
+  descricao: string;
+  permissoes: PermissaoDoAppDto[];
+  /** O que a pessoa já permitiu (a faixa da página pede o resto). */
+  dadas: string[];
+};
+
+/** GET apps/:id/tela: a tela principal do pacote (HTML do terceiro, NÃO confiável: só vai para o iframe sandbox). */
+export type TelaDoAppDto = { appId: string; titulo: string; html: string; pacote: PacoteDoAppDto };
+
+/**
+ * ADA-351: o pacote que o card Instalar leva (o que lerPacote validou e o hash dele). Na confirmação o app nasce disto: o
+ * servidor não busca de novo, então o que a pessoa viu no card é o que ela instala.
+ */
+export type ValorJson = string | number | boolean | null | ValorJson[] | { [k: string]: ValorJson };
+export type PacoteProposto = {
+  repo: string;
+  slug: string;
+  versao: string;
+  hash: string;
+  autor: string;
+  descricao: string;
+  permissoes: PermissaoDoAppDto[];
+  /** O pacote inteiro como lerPacote o devolveu (até TETO_INSTALAR_BYTES); vazio depois de decidido. */
+  conteudo: { [k: string]: ValorJson };
 };
 
 export type PaginasDto = {
@@ -97,11 +136,15 @@ export type PayloadPropostaApp = {
   turnoId?: string;
   /** Preenchido ao confirmar: o app criado. */
   appId?: string | null;
+  /** ADA-351: o card Instalar (app de terceiro de um repositório); ausente no Criar de sempre. */
+  pacote?: PacoteProposto;
 };
 
 /** gerir_apps: os argumentos chegam validados pelo schema (src/contracts/ferramentas-apps.ts); o caso revalida. */
 export type ArgsGerirApps = {
-  op: "listar" | "propor" | "editar" | "ordenar" | "remover" | "restaurar";
+  op: "listar" | "propor" | "editar" | "ordenar" | "remover" | "restaurar" | "instalar";
+  /** ADA-351: instalar {repo}: dono/repo, dono/repo/pasta ou a URL do GitHub. */
+  repo?: string;
   bot?: string; app?: string; nome?: string; icone?: string; fonte?: string; fonte_ref?: string | null; forma?: string; regra_pede?: string | null; pede_quando?: PedeQuando | null;
   dados?: { itens: ItemDoRetrato[]; texto?: string } | null; erro_fonte?: string | null;
   ordem?: string[]; pagina?: string; posicao?: number; antes_de?: string; depois_de?: string;

@@ -90,7 +90,7 @@ descrever("NOD-415 no Chrome real: criar, meta, prazo e remover pela tela", () =
     ({ cdp } = await abrirChrome(9400 + (process.pid % 400), join(dir, "perfil")));
     await cdp.enviar("Page.enable");
   }, 120_000);
-  afterAll(() => { cdp?.fechar(); rmSync(dir, { recursive: true, force: true }); });
+  afterAll(() => { cdp?.fechar(); rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 }); });
 
   const ate = async (expr: string, ms = 5000): Promise<void> => {
     for (let i = 0; i < ms / 50; i++) { if (await avaliar<boolean>(cdp, `!!(${expr})`)) return; await esperar(50); }
@@ -122,71 +122,75 @@ descrever("NOD-415 no Chrome real: criar, meta, prazo e remover pela tela", () =
       if (!(await avaliar<boolean>(cdp, `!!document.querySelector("#qm-pop-quadro")`))) await avaliar(cdp, `document.querySelector("#quadro .qm-cab-bt").click()`);
       await ate(`document.querySelector("#qm-pop-quadro")`);
     };
+    // Paper C2 (04/12): "Configurar quadro…" no menu abre o modal com o foco no nome.
+    const abrirConfig = async () => {
+      await abrirMenu();
+      await avaliar(cdp, `document.querySelector('#qm-pop-quadro [data-act="qcfg-abrir"]').click()`);
+      await ate(`document.querySelector("#qm-cfg") && document.activeElement?.id === "qm-cfg-nome"`);
+    };
 
-    // O menu com teclado: abre no 1º item, a seta para cima dá a volta, Esc fecha e o foco volta ao nome.
+    // Paper C: o menu com teclado abre no quadro aberto (✓); a seta para cima dá a volta até "Configurar quadro…"; Esc
+    // fecha e o foco volta ao nome. O selo "Em teste" saiu.
     await abrirMenu();
-    await ate(`document.activeElement?.dataset.act === "editar-meta"`);
-    expect(await texto("#qm-pop-quadro")).toContain("Em teste · só você vê");
-    await tecla("#qm-pop-quadro [data-act='editar-meta']", "ArrowUp");
-    await ate(`document.activeElement?.dataset.act === "remover-quadro"`);
-    await tecla("#qm-pop-quadro [data-act='remover-quadro']", "ArrowDown");
-    await ate(`document.activeElement?.dataset.act === "editar-meta"`);
-    await tecla("#qm-pop-quadro [data-act='editar-meta']", "Escape");
+    await ate(`document.activeElement?.dataset.act === "quadro-escolher" && document.activeElement.getAttribute("aria-checked") === "true"`);
+    expect(await texto("#qm-pop-quadro")).not.toContain("Em teste");
+    await tecla("#qm-pop-quadro [data-act='quadro-escolher']", "ArrowUp");
+    await ate(`document.activeElement?.dataset.act === "qcfg-abrir"`);
+    await tecla("#qm-pop-quadro [data-act='qcfg-abrir']", "ArrowDown");
+    await ate(`document.activeElement?.dataset.act === "quadro-escolher"`);
+    await tecla("#qm-pop-quadro [data-act='quadro-escolher']", "Escape");
     await ate(`!document.querySelector("#qm-pop-quadro") && document.activeElement?.classList.contains("qm-cab-bt")`);
 
-    // Meta… → campo no próprio menu; Esc desiste sem chamar a API e o foco volta ao item.
-    await abrirMenu();
-    await avaliar(cdp, `document.querySelector('#quadro [data-act="editar-meta"]').click()`);
-    await ate(`document.activeElement?.id === "qd-meta-in"`);
-    await tecla("#qd-meta-in", "Escape");
-    await ate(`!document.querySelector("#qd-meta-in") && document.activeElement?.dataset.act === "editar-meta"`);
+    // O modal: Esc desiste sem chamar a API e o foco volta ao nome do quadro.
+    await abrirConfig();
+    await tecla("#qm-cfg-nome", "Escape");
+    await ate(`!document.querySelector("#qm-cfg") && document.activeElement?.classList.contains("qm-cab-bt")`);
     expect((await chamadas()).filter((c) => c[0] === "editar")).toHaveLength(0);
-    // Sair do campo sem Enter nem Esc também desiste (QA do PR #617).
-    await avaliar(cdp, `document.querySelector('#quadro [data-act="editar-meta"]').click()`);
-    await ate(`document.activeElement?.id === "qd-meta-in"`);
-    await avaliar(cdp, `document.activeElement.blur()`);
-    await ate(`!document.querySelector("#qd-meta-in")`);
+    // Salvar sem mudar nada só fecha (o nome "Quadro de Ada" do quadro sem nome não vira nome).
+    await abrirConfig();
+    await enviarForm('#quadro [data-form="configurar-quadro"]');
+    await ate(`!document.querySelector("#qm-cfg")`);
     expect((await chamadas()).filter((c) => c[0] === "editar")).toHaveLength(0);
 
-    // Enter grava a meta: ela aparece em cinza ao lado do nome; o progresso fica no topo do menu.
-    await abrirMenu();
-    await avaliar(cdp, `document.querySelector('#quadro [data-act="editar-meta"]').click()`);
-    await ate(`document.querySelector("#qd-meta-in")`);
-    await avaliar(cdp, `document.querySelector("#qd-meta-in").value = "Lançar o quadro"`);
-    await enviarForm('#quadro [data-form="editar-meta"]');
+    // Salvar com a meta: ela aparece em cinza ao lado do nome.
+    await abrirConfig();
+    await avaliar(cdp, `document.querySelector("#qm-cfg-meta").value = "Lançar o quadro"`);
+    await enviarForm('#quadro [data-form="configurar-quadro"]');
     await ate(`document.querySelector("#quadro .qm-cab-meta")`);
+    expect((await chamadas()).at(-1)).toEqual(["editar", { meta: "Lançar o quadro" }]);
     expect(await texto("#quadro .qm-cab-meta")).toBe("Lançar o quadro");
-    await abrirMenu();
-    expect(await texto("#qm-pop-quadro")).toContain("nenhum card ainda");
     expect(await texto("#qc-faixa")).toContain("Meta trocada.");
+    await ate(`!document.querySelector("#qm-cfg") && document.activeElement?.classList.contains("qm-cab-bt")`);
 
-    // Prazo… abre o select no menu; a troca grava na hora e o prazo aparece ao lado da meta.
-    await avaliar(cdp, `document.querySelector('#quadro [data-act="qmenu-prazo"]').click()`);
-    await ate(`document.activeElement?.id === "qd-prazo"`);
-    const amanha = await avaliar<string>(cdp, `document.querySelector("#qd-prazo").options[2].value`);
-    await avaliar(cdp, `(() => { const s = document.querySelector("#qd-prazo"); s.value = ${JSON.stringify(amanha)}; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
-    await ate(`document.querySelector("#qd-prazo")?.value === ${JSON.stringify(amanha)} && window.__chamadas.some((c) => c[0] === "editar" && c[1].prazo)`);
+    // O prazo no modal não grava na troca: só no Salvar, e aparece ao lado da meta. A meta em cinza abre o modal na meta.
+    await avaliar(cdp, `document.querySelector("#quadro .qm-cab-meta").click()`);
+    await ate(`document.querySelector("#qm-cfg") && document.activeElement?.id === "qm-cfg-meta"`);
+    const amanha = await avaliar<string>(cdp, `document.querySelector("#qm-cfg-prazo").options[2].value`);
+    const antes = (await chamadas()).length;
+    await avaliar(cdp, `(() => { const s = document.querySelector("#qm-cfg-prazo"); s.value = ${JSON.stringify(amanha)}; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await esperar(150);
+    expect((await chamadas()).length).toBe(antes);
+    await enviarForm('#quadro [data-form="configurar-quadro"]');
+    await ate(`window.__chamadas.some((c) => c[0] === "editar" && c[1].prazo)`);
     expect((await chamadas()).at(-1)).toEqual(["editar", { prazo: amanha }]);
     await ate(`/Lançar o quadro · até/.test(document.querySelector("#quadro .qm-cab-meta")?.textContent ?? "")`);
 
     // Vazio tira a meta: volta ao fluxo contínuo (só o prazo fica ao lado do nome).
-    await abrirMenu();
-    await avaliar(cdp, `document.querySelector('#quadro [data-act="editar-meta"]').click()`);
-    await ate(`document.querySelector("#qd-meta-in")`);
-    await avaliar(cdp, `document.querySelector("#qd-meta-in").value = ""`);
-    await enviarForm('#quadro [data-form="editar-meta"]');
+    await abrirConfig();
+    await avaliar(cdp, `document.querySelector("#qm-cfg-meta").value = ""`);
+    await enviarForm('#quadro [data-form="configurar-quadro"]');
     await ate(`/^até/.test(document.querySelector("#quadro .qm-cab-meta")?.textContent ?? "")`);
     expect(await texto("#qc-faixa")).toContain("Meta tirada");
 
-    // Remover (no menu): recusar a confirmação não chama a API; aceitar volta ao "criar quadro".
+    // Remover (no pé do modal): recusar a confirmação não chama a API; aceitar volta ao "criar quadro".
     await avaliar(cdp, "window.__confirma = false");
-    await abrirMenu();
+    await abrirConfig();
     await avaliar(cdp, `document.querySelector('#quadro [data-act="remover-quadro"]').click()`);
     await esperar(100);
     expect((await chamadas()).some((c) => c[0] === "remover")).toBe(false);
     expect(String((await chamadas()).at(-1)?.[1])).toContain("não dá para desfazer");
     await avaliar(cdp, "window.__confirma = true");
-    await abrirMenu();
+    await abrirConfig();
     await avaliar(cdp, `document.querySelector('#quadro [data-act="remover-quadro"]').click()`);
     await ate(`document.querySelector('#quadro [data-form="criar-quadro"]')`);
     expect((await chamadas()).at(-1)).toEqual(["remover"]);

@@ -1890,6 +1890,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       async levarTasksDoBot(p) {
         const ids: string[] = [];
         for (const t of tasksNaIa(p.agenteId, p.iaDe)) {
+          if (p.trabalhoId && t.trabalhoId !== p.trabalhoId) continue;
           const daCota = t.entradaTexto.startsWith(ENTRADA_DA_VOLTA_DA_COTA);
           Object.assign(t, { harness: p.harness, modelo: p.modelo, ...(daCota ? { acordarEm: null, entradaTexto: entradaLevadaComPedido(t.entradaTexto, p.entradaDaVolta) } : {}) });
           ids.push(t.id);
@@ -4322,6 +4323,8 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       apagarRemovidosAntigos: soNoPostgres,
       ordem: async () => null,
       gravarOrdem: soNoPostgres,
+      telaDoApp: async () => null,
+      gravarPermissoes: soNoPostgres,
     },
     // ADA-241 (0156): padrão por app e lotes são do Postgres (tests/integration/acessos-lote.test.ts); aqui, sem padrão.
     acessos: {
@@ -4376,6 +4379,9 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
     },
     quadros: {
       buscar: async () => null,
+      // ADR-203 (0197): seguir a tarefa é do Postgres; sem nível gravado, vale o padrão.
+      seguidores: async () => ({}),
+      seguir: soNoPostgres,
       buscarTravado: async () => null,
       doAgente: async () => null,
       vinculadosAo: async () => [],
@@ -4478,11 +4484,14 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       avisoGithub: async () => null,
       definirAvisoGithub: soNoPostgres,
     },
+    // ADR-203 (0199): os despertadores são do Postgres (tests/integration/tarefa-aberta-extras.test.ts).
+    quadroDespertadores: { criar: soNoPostgres, daTarefa: async () => [], buscar: async () => null, vencidos: async () => [], disparou: soNoPostgres, conferiu: soNoPostgres, pausar: soNoPostgres, apagar: soNoPostgres },
     // NOD-417 (0138): os comentários das tarefas são do Postgres (tests/integration/quadro-comentarios.test.ts).
     quadroComentarios: {
       inserir: soNoPostgres, // a recusa (nao_e_comigo) grava o motivo aqui: só no Postgres
       registrarTurnos: async () => {},
       daTarefa: async () => [],
+      resolver: soNoPostgres, // ADR-203: resolver a thread é do Postgres
       temDeOutroNoQuadro: async () => false,
       pedidoAbertoNaTarefa: async () => false,
       turnoNaFila: async () => null,

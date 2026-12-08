@@ -141,7 +141,11 @@ describeIntegracao("paridade tela × chat do quadro.* (NOD-442, ADR-135)", () =>
       // ADA-232: a volta que dorme na cadeia (o "Acordar agora" a traz para já).
       const dormindo = await Promise.all(execs.map(async (e) => (await trxAtual!<{ n: number }[]>`select count(*)::int as n from turnos where retoma_turno_id = ${e.turnoId} and estado = 'pendente' and acordar_em > clock_timestamp()`)[0]!.n));
       // 2026-11-10: os comentários da tarefa (texto, apagado, se é resposta): editar e apagar chegam ao mesmo estado.
-      const coms = (await m.d.repos.quadroComentarios.daTarefa(t.id)).map((c) => [c.texto, c.apagado ?? false, (c.paiId ?? null) !== null]);
+      // ADR-203: e se a thread foi dada como resolvida (resolver_conversa).
+      const coms = (await m.d.repos.quadroComentarios.daTarefa(t.id)).map((c) => [c.texto, c.apagado ?? false, (c.paiId ?? null) !== null, !!c.resolvidaEm]);
+      // ADR-203 (regra 10): e os níveis de seguir.
+      coms.push(Object.values(await m.d.repos.quadros.seguidores(t.id)) as never);
+      coms.push((await m.d.repos.quadroDespertadores.daTarefa(t.id)).map((d) => [d.pedido, d.tipo, d.aCadaMin, d.teto, d.pausado]) as never);
       trabalhos.push([t.titulo, coms]);
       trabalhos.push([t.titulo, execs.map((e, i) => [e.numero, e.origem, e.canceladaEm !== null, turnos[i]?.estado, turnos[i]?.pararSolicitadoEm != null, turnos[i]?.entradaTexto?.includes("use a branch y"), dormindo[i]]), recados.map((x) => [x.texto, x.entregueEm !== null, x.canceladoEm !== null])]);
     }
@@ -153,6 +157,12 @@ describeIntegracao("paridade tela × chat do quadro.* (NOD-442, ADR-135)", () =>
     const q = (await m.d.repos.quadros.doAgente(anfitriaoId))!;
     const t = (await m.d.repos.quadros.tarefas(q.id)).find((x) => x.titulo === titulo)!;
     return (await m.d.repos.quadroComentarios.daTarefa(t.id)).at(-1)!.id;
+  };
+  /** ADR-203: o despertador da tarefa no quadro do anfitrião (o bot o recebe na saída do despertar). */
+  const despertadorDe = async (m: M, anfitriaoId: string, titulo: string) => {
+    const q = (await m.d.repos.quadros.doAgente(anfitriaoId))!;
+    const t = (await m.d.repos.quadros.tarefas(q.id)).find((x) => x.titulo === titulo)!;
+    return (await m.d.repos.quadroDespertadores.daTarefa(t.id))[0]!.id;
   };
   const ultimoMovimento = async (m: M, anfitriaoId: string, titulo: string) => {
     const q = (await m.d.repos.quadros.doAgente(anfitriaoId))!;
@@ -255,6 +265,39 @@ describeIntegracao("paridade tela × chat do quadro.* (NOD-442, ADR-135)", () =>
       preparar: (m) => [...BASE(m), [{ tipo: "comentar", tarefa: "T2", texto: "não era aqui" }]],
       tela: async (m, q) => ({ metodo: "DELETE", caminho: `/agentes/${q.anfitriao}/quadro/tarefas/${await q.tarefa("T2")}/comentarios/${await comentarioDe(m, m.tela.agenteId, "T2")}`, status: 200 }),
       chat: async (m) => ({ tipo: "apagar_comentario", tarefa: "T2", comentario: await comentarioDe(m, m.chat.agenteId, "T2") }),
+    },
+    {
+      // ADR-203 (regra 7): a thread dada como resolvida pela tela e pelo bot chega ao mesmo estado (a raiz com resolvida_em).
+      id: "quadro.resolver_conversa",
+      preparar: (m) => [...BASE(m), [{ tipo: "comentar", tarefa: "T2", texto: "as colunas ficam iguais?" }]],
+      tela: async (m, q) => ({ metodo: "POST", caminho: `/agentes/${q.anfitriao}/quadro/tarefas/${await q.tarefa("T2")}/comentarios/${await comentarioDe(m, m.tela.agenteId, "T2")}/resolvida`, corpo: { resolvida: true }, status: 200 }),
+      chat: async (m) => ({ tipo: "resolver_conversa", tarefa: "T2", comentario: await comentarioDe(m, m.chat.agenteId, "T2"), resolvida: true }),
+    },
+    {
+      // ADR-203 (regra 10): o nível de seguir pela tela e pelo bot a pedido da pessoa (o mesmo quadro no fim).
+      id: "quadro.seguir_tarefa",
+      preparar: BASE,
+      tela: async (_m, q) => ({ metodo: "POST", caminho: `/agentes/${q.anfitriao}/quadro/tarefas/${await q.tarefa("T2")}/seguir`, corpo: { nivel: "tudo" }, status: 200 }),
+      chat: () => ({ tipo: "seguir_tarefa", tarefa: "T2", nivel: "tudo" }),
+    },
+    {
+      // ADR-203 (regra 1, fase 2): o despertador criado pela tela e pelo bot a pedido da pessoa (o mesmo no fim).
+      id: "quadro.despertar",
+      preparar: BASE,
+      tela: async (_m, q) => ({ metodo: "POST", caminho: `/agentes/${q.anfitriao}/quadro/tarefas/${await q.tarefa("T2")}/despertadores`, corpo: { pedido: "confere o CI", a_cada_min: 60, teto: 8 }, status: 201 }),
+      chat: () => ({ tipo: "despertar", tarefa: "T2", pedido: "confere o CI", a_cada_min: 60, teto: 8 }),
+    },
+    {
+      id: "quadro.parar_despertador",
+      preparar: (m) => [...BASE(m), [{ tipo: "despertar", tarefa: "T2", pedido: "confere o CI", a_cada_min: 60 }]],
+      tela: async (m, q) => ({ metodo: "DELETE", caminho: `/agentes/${q.anfitriao}/quadro/tarefas/${await q.tarefa("T2")}/despertadores/${await despertadorDe(m, m.tela.agenteId, "T2")}`, status: 200 }),
+      chat: async (m) => ({ tipo: "parar_despertador", tarefa: "T2", despertador: await despertadorDe(m, m.chat.agenteId, "T2") }),
+    },
+    {
+      id: "quadro.retomar_despertador",
+      preparar: (m) => [...BASE(m), [{ tipo: "despertar", tarefa: "T2", pedido: "confere o CI", a_cada_min: 60 }]],
+      tela: async (m, q) => ({ metodo: "POST", caminho: `/agentes/${q.anfitriao}/quadro/tarefas/${await q.tarefa("T2")}/despertadores/${await despertadorDe(m, m.tela.agenteId, "T2")}/retomar`, status: 200 }),
+      chat: async (m) => ({ tipo: "retomar_despertador", tarefa: "T2", despertador: await despertadorDe(m, m.chat.agenteId, "T2") }),
     },
     {
       id: "quadro.desfazer",

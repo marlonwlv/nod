@@ -4,10 +4,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer, type WebSocket as WsSocket } from "ws";
 import { iniciarNavegadorDaMaquina, lerComandoNavegador, chromeDoLinux, chromeDoMac, agentBrowserDoLinux, type CanalNavegadorDaMaquina, type NavegadorDaMaquina } from "../../../src/adapters/executor/navegador.ts";
 import { criarPonteHttp } from "../../../src/adapters/executor/ponte-http.ts";
+import { recursosDaPuxada } from "../../../src/adapters/http/rotas/ponte.ts";
 import { criarCanalNavegador, PRESENCA_MS } from "../../../src/adapters/navegador/canal-maquina.ts";
 import { ehFalhaNavegador, type MotorNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
-import { criarMotorRemoto } from "../../../src/adapters/navegador/motor-remoto.ts";
-import { lerValor } from "../../../src/adapters/navegador/operacoes-remotas.ts";
+import { criarMotorRemoto, prazoDaOperacao } from "../../../src/adapters/navegador/motor-remoto.ts";
+import { lerValor, operacaoPodeTerEfeito } from "../../../src/adapters/navegador/operacoes-remotas.ts";
 import { criarVivoDaMaquina } from "../../../src/adapters/navegador/vivo-maquina.ts";
 import { anexarCanaisVoz } from "../../../src/adapters/voz/ws.ts";
 import type { ResultadoComandoNavegador } from "../../../src/contracts/navegador-maquina.ts";
@@ -72,12 +73,29 @@ describe("a fila do navegador por máquina (canal-maquina)", () => {
     expect(await r).toMatchObject({ ok: false, motivo: "indisponivel", detalhe: "a máquina saiu" });
     expect(canal.pendentes()).toEqual([]);
   });
+
+  it("timeout remoto distingue leitura segura de ação com efeito desconhecido; ação que a máquina nem levou não rodou", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now, folgaMs: 0 });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    const leitura = canal.enviar(ESCOPO, MAQ, { tipo: "motor", agenteId: BOT, operacao: "url", args: [] }, 5);
+    const clique = canal.enviar(ESCOPO, MAQ, { tipo: "motor", agenteId: BOT, operacao: "clicar", args: ["@e1", false] }, 5);
+    expect(canal.puxar(ESCOPO, MAQ)).toHaveLength(2);
+    const naoLevado = canal.enviar(ESCOPO, MAQ, { tipo: "motor", agenteId: BOT, operacao: "clicar", args: ["@e2", false] }, 5);
+    expect(await leitura).toMatchObject({ ok: false, motivo: "tempo_esgotado" });
+    expect(await clique).toMatchObject({ ok: false, motivo: "efeito_desconhecido", detalhe: expect.stringContaining("não repita") });
+    expect(await naoLevado).toMatchObject({ ok: false, motivo: "tempo_esgotado", detalhe: expect.stringContaining("nada foi executado") });
+  });
+
+  it("as operações que só leem (inclusive o snapshot atômico) seguem tempo_esgotado; as ações, efeito_desconhecido", () => {
+    for (const op of ["ler", "snapshot", "esperar", "print", "texto", "abas", "url", "camposDeLogin", "lerRecurso"] as const) expect(operacaoPodeTerEfeito(op)).toBe(false);
+    for (const op of ["abrir", "clicar", "digitar", "inserirTexto", "abaNova", "avaliar", "enviarArquivo"] as const) expect(operacaoPodeTerEfeito(op)).toBe(true);
+  });
 });
 
 describe("o motor remoto (motor-remoto)", () => {
   it("cada chamada vira um comando na fila e a resposta volta com a forma do motor local; a falha vira FalhaNavegador", async () => {
     const canal = criarCanalNavegador({ agora: Date.now });
-    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac", recursos: ["snapshot"] });
     const m = criarMotorRemoto({ canal, escopo: ESCOPO, maquinaId: MAQ, lugar: { tipo: "mac", nome: "seu Mac" } });
     expect(m.lugar).toEqual({ tipo: "mac", nome: "seu Mac" });
     const lendo = m.ler({ agenteId: BOT }, { soInterativos: true });
@@ -86,6 +104,14 @@ describe("o motor remoto (motor-remoto)", () => {
     expect(c).toMatchObject({ tipo: "motor", operacao: "ler", agenteId: BOT, args: [{ soInterativos: true }] });
     canal.resultado(ESCOPO, MAQ, { id: c!.id, ok: true, valor: { url: "https://a.com/", arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" }, lixo: { papel: "x" } } } });
     expect(await lendo).toEqual({ url: "https://a.com/", arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" } } });
+
+    const valorSnapshot = { snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 3, url: "https://a.com/", viewport: { w: 1280, h: 720 }, dialogos: [], arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" } }, jpeg: "/9j/AAAA" };
+    const capturando = m.snapshot({ agenteId: BOT }, { soInterativos: false });
+    await ate(() => canal.temPara(ESCOPO, MAQ));
+    const [cs] = canal.puxar(ESCOPO, MAQ);
+    expect(cs).toMatchObject({ tipo: "motor", operacao: "snapshot", agenteId: BOT, args: [{ soInterativos: false }] });
+    canal.resultado(ESCOPO, MAQ, { id: cs!.id, ok: true, valor: valorSnapshot });
+    expect(await capturando).toEqual(valorSnapshot);
 
     const clicando = m.clicar({ agenteId: BOT }, "@e9");
     await ate(() => canal.temPara(ESCOPO, MAQ));
@@ -96,18 +122,150 @@ describe("o motor remoto (motor-remoto)", () => {
     expect(await m.portaDoStream({ agenteId: BOT })).toBeNull();
   });
 
+  it("o app antigo (sem anunciar snapshot) não recebe a operação que descartaria: a captura sai cercada com avaliar, ler e print", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac", recursos: ["seu_computador"] });
+    const m = criarMotorRemoto({ canal, escopo: ESCOPO, maquinaId: MAQ, lugar: { tipo: "mac", nome: "seu Mac" } });
+    const ops: string[] = [];
+    let parar = false;
+    // O app antigo: conhece avaliar, ler e print; a operação que não conhece some sem resposta (lerComandoNavegador → null).
+    const app = (async () => {
+      while (!parar) {
+        for (const c of canal.puxar(ESCOPO, MAQ)) {
+          if (c.tipo !== "motor") continue;
+          ops.push(c.operacao);
+          const valor = c.operacao === "avaliar" ? { url: "https://a.com/", documento: "1", viewport: { w: 1280, h: 720 } }
+            : c.operacao === "ler" ? { url: "https://a.com/", arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" } } }
+              : c.operacao === "print" ? { jpeg: "/9j/AAAA" } : undefined;
+          if (valor !== undefined) canal.resultado(ESCOPO, MAQ, { id: c.id, ok: true, valor });
+        }
+        await esperar(2);
+      }
+    })();
+    try {
+      const r = await m.snapshot({ agenteId: BOT }, { soInterativos: false });
+      expect(r).toMatchObject({ url: "https://a.com/", arvore: "- button [ref=e1]", navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: [], jpeg: "/9j/AAAA" });
+      expect(r.snapshotId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(ops).toEqual(["avaliar", "ler", "print", "avaliar"]);
+    } finally { parar = true; await app; }
+  });
+
+  it("a máquina nova anuncia snapshot ao puxar e o servidor guarda só os recursos que conhece", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    let anunciados: readonly string[] | undefined;
+    const canalDaMaquina: CanalNavegadorDaMaquina = { puxar: async (recursos) => { anunciados = recursos; await esperar(5); return []; }, resultado: async () => true, vivo: async () => null };
+    const maquina = iniciarNavegadorDaMaquina({ canal: canalDaMaquina, motor: async () => ({}) as MotorNavegador });
+    try {
+      await ate(() => anunciados !== undefined);
+      expect(anunciados).toContain("snapshot");
+    } finally { maquina.parar(); }
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac", recursos: recursosDaPuxada(["snapshot", "seu_computador", "rm_rf", 7, "snapshot"]) });
+    expect(canal.ligadas(ESCOPO)[0]?.recursos).toEqual(["snapshot", "seu_computador"]);
+    expect(recursosDaPuxada("snapshot")).toEqual([]);
+  });
+
+  it("XUM-53 (mutantes do QA): a resposta de snapshot da máquina é recusada em cada campo fora do contrato", () => {
+    const valido = { url: "https://a.com/", arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" } }, snapshotId: "0f8fad5b-d9cb-469f-a165-70867728950e", navigationGeneration: 3, viewport: { w: 1280, h: 720 }, dialogos: [], jpeg: "/9j/AAAA" };
+    expect(lerValor("snapshot", valido)).toMatchObject({ snapshotId: valido.snapshotId, navigationGeneration: 3, viewport: { w: 1280, h: 720 } });
+    const ruins: Record<string, unknown>[] = [
+      { snapshotId: "nao-e-uuid" },
+      { viewport: { w: 0, h: 720 } }, { viewport: { w: 1280, h: 9000 } }, { viewport: { w: "1280", h: 720 } }, { viewport: undefined },
+      { dialogos: {} }, { dialogos: [{}, {}, {}, {}, {}] },
+      { jpeg: `/9j/${"A".repeat(8 * 1024 * 1024)}` },
+    ];
+    for (const r of ruins) expect(() => lerValor("snapshot", { ...valido, ...r }), JSON.stringify(r).slice(0, 80)).toThrow("navegador_acao_falhou");
+  });
+
+  it("XUM-53: o recurso snapshot é o da máquina escolhida; outra máquina da pessoa anunciar não muda o caminho desta", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ2, { plataforma: "linux", nome: "Nova", recursos: ["snapshot"] });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac", recursos: [] });
+    const m = criarMotorRemoto({ canal, escopo: ESCOPO, maquinaId: MAQ, lugar: { tipo: "mac", nome: "seu Mac" } });
+    const ops: string[] = [];
+    let parar = false;
+    const app = (async () => {
+      while (!parar) {
+        for (const c of canal.puxar(ESCOPO, MAQ)) {
+          if (c.tipo !== "motor") continue;
+          ops.push(c.operacao);
+          const valor = c.operacao === "avaliar" ? { url: "https://a.com/", documento: "1", viewport: { w: 800, h: 600 } }
+            : c.operacao === "ler" ? { url: "https://a.com/", arvore: "", refs: {} }
+              : c.operacao === "print" ? { jpeg: "/9j/AAAA" } : undefined;
+          if (valor !== undefined) canal.resultado(ESCOPO, MAQ, { id: c.id, ok: true, valor });
+        }
+        await esperar(2);
+      }
+    })();
+    try {
+      await m.snapshot({ agenteId: BOT }, {});
+      expect(ops[0]).toBe("avaliar");
+      expect(ops).not.toContain("snapshot");
+    } finally { parar = true; await app; }
+  });
+
   it("o que volta da máquina é conferido: print sem JPEG é falha; abas e caixa ganham a forma do motor", () => {
     expect(() => lerValor("print", { jpeg: "não é imagem" })).toThrow("navegador_acao_falhou");
     expect(lerValor("print", { jpeg: "/9j/AAAA" })).toEqual({ jpeg: "/9j/AAAA" });
     expect(lerValor("abas", [{ id: "t1", titulo: "A", url: "https://a.com/", ativa: true }, { titulo: "sem id" }])).toEqual([{ id: "t1", titulo: "A", url: "https://a.com/", ativa: true }]);
     expect(lerValor("clicar", { qualquer: 1 })).toBeUndefined();
     expect(lerValor("focado", null)).toBeNull();
+    const snap = { snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 7, url: "https://a.com/", viewport: { w: 1280, h: 720 }, dialogos: [{ tipo: "alert", mensagem: "Oi", textoPadrao: null }], arvore: "- button [ref=e1]", refs: { e1: { papel: "button", nome: "Ok" } }, jpeg: "/9j/AAAA" };
+    expect(lerValor("snapshot", snap)).toEqual(snap);
+    expect(() => lerValor("snapshot", { ...snap, navigationGeneration: 0 })).toThrow("navegador_acao_falhou");
+    expect(() => lerValor("snapshot", { ...snap, jpeg: "png" })).toThrow("navegador_acao_falhou");
+  });
+
+  it("o motor remoto não entrega uma segunda ação da mesma aba enquanto a primeira está em voo", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    const m = criarMotorRemoto({ canal, escopo: ESCOPO, maquinaId: MAQ, lugar: { tipo: "mac", nome: "seu Mac" } });
+    const um = m.clicar({ agenteId: BOT }, "@e1");
+    const dois = m.clicar({ agenteId: BOT }, "@e2");
+    await ate(() => canal.temPara(ESCOPO, MAQ));
+    const [primeiro] = canal.puxar(ESCOPO, MAQ);
+    expect(primeiro).toMatchObject({ tipo: "motor", operacao: "clicar", args: ["@e1", false] });
+    expect(canal.puxar(ESCOPO, MAQ)).toEqual([]);
+    canal.resultado(ESCOPO, MAQ, { id: primeiro!.id, ok: true });
+    await um;
+    await ate(() => canal.temPara(ESCOPO, MAQ));
+    const [segundo] = canal.puxar(ESCOPO, MAQ);
+    expect(segundo).toMatchObject({ tipo: "motor", operacao: "clicar", args: ["@e2", false] });
+    canal.resultado(ESCOPO, MAQ, { id: segundo!.id, ok: true });
+    await dois;
+  });
+
+  it("bots diferentes na mesma máquina não se esperam: as duas chamadas saem juntas para a máquina", async () => {
+    const BOT2 = "00000000-0000-4000-8000-0000000000d2";
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    const m = criarMotorRemoto({ canal, escopo: ESCOPO, maquinaId: MAQ, lugar: { tipo: "mac", nome: "seu Mac" } });
+    const um = m.clicar({ agenteId: BOT }, "@e1");
+    const dois = m.clicar({ agenteId: BOT2 }, "@e2");
+    const puxados: ReturnType<typeof canal.puxar> = [];
+    await ate(() => { puxados.push(...canal.puxar(ESCOPO, MAQ)); return puxados.length >= 2; }, 500).catch(() => undefined);
+    expect(puxados.map((c) => c.tipo === "motor" ? c.agenteId : null)).toEqual([BOT, BOT2]);
+    for (const c of puxados) canal.resultado(ESCOPO, MAQ, { id: c.id, ok: true });
+    await Promise.all([um, dois]);
+  });
+
+  it("o snapshot é um comando só com árvore, diálogo, print e as duas identidades: ganha o prazo longo da fila", () => {
+    expect(prazoDaOperacao("snapshot")).toBe(prazoDaOperacao("abrir"));
+    expect(prazoDaOperacao("snapshot")).toBeGreaterThan(prazoDaOperacao("ler"));
+  });
+
+  it("o snapshot remoto aceita a URL que o Chrome da máquina mostra (página de erro, blob), como o motor local", () => {
+    const snap = { snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: [], arvore: "- heading \"Não é possível acessar esse site\"", refs: {}, jpeg: "/9j/AAAA" };
+    expect(lerValor("snapshot", { ...snap, url: "chrome-error://chromewebdata/" })).toMatchObject({ url: "chrome-error://chromewebdata/" });
+    expect(lerValor("snapshot", { ...snap, url: "blob:https://a.com/0b6c1f0e-0000-4000-8000-000000000001" })).toMatchObject({ url: "blob:https://a.com/0b6c1f0e-0000-4000-8000-000000000001" });
+    expect(() => lerValor("snapshot", { ...snap, url: "não é url" })).toThrow("navegador_acao_falhou");
+    expect(() => lerValor("snapshot", { ...snap, url: `https://a.com/${"x".repeat(8192)}` })).toThrow("navegador_acao_falhou");
   });
 });
 
 /** Um motor falso: registra as operações e devolve o mínimo de cada uma. */
-function motorFalso(o: { porta?: number | null } = {}): { motor: MotorNavegador; ops: { op: string; args: unknown[] }[] } {
+function motorFalso(o: { porta?: number | null } = {}): { motor: MotorNavegador; ops: { op: string; args: unknown[] }[]; sessoes: unknown[] } {
   const ops: { op: string; args: unknown[] }[] = [];
+  const sessoes: unknown[] = [];
   const motor = new Proxy({} as MotorNavegador, {
     get(_t, op: string) {
       if (op === "lugar") return { tipo: "nod" };
@@ -115,6 +273,7 @@ function motorFalso(o: { porta?: number | null } = {}): { motor: MotorNavegador;
       if (op === "then") return undefined;
       return async (...args: unknown[]) => {
         ops.push({ op, args: args.slice(1) });
+        sessoes.push(args[0]);
         if (op === "abrir") return { url: String(args[1]), titulo: "Página" };
         if (op === "portaDoStream") return o.porta ?? null;
         if (op === "url") return "https://exemplo.com/";
@@ -122,7 +281,7 @@ function motorFalso(o: { porta?: number | null } = {}): { motor: MotorNavegador;
       };
     },
   });
-  return { motor, ops };
+  return { motor, ops, sessoes };
 }
 
 let paraParar: NavegadorDaMaquina[] = [];
@@ -130,7 +289,7 @@ afterEach(() => { for (const n of paraParar) n.parar(); paraParar = []; });
 
 describe("a máquina puxa e executa (iniciarNavegadorDaMaquina)", () => {
   it("roda os comandos conferidos no motor local, em ordem por bot, e responde; o resto é ignorado ou recusado", async () => {
-    const { motor, ops } = motorFalso();
+    const { motor, ops, sessoes } = motorFalso();
     const respostas: ResultadoComandoNavegador[] = [];
     const futuro = Date.now() + 60_000;
     const lote = [
@@ -148,13 +307,17 @@ describe("a máquina puxa e executa (iniciarNavegadorDaMaquina)", () => {
       vivo: async () => null,
     };
     paraParar.push(iniciarNavegadorDaMaquina({ canal, motor: async () => motor }));
-    await ate(() => respostas.length >= 3);
+    await ate(() => respostas.length >= 4);
     await esperar(30);
     expect(ops.map((o) => o.op)).toEqual(["abrir", "rolar"]);
     expect(ops[1]!.args).toEqual([{ direcao: "baixo", pixels: 300 }]);
+    // XUM-54: o motor local recebe o prazo da fila e mata o processo nele.
+    expect(sessoes).toEqual([{ agenteId: BOT, prazoEm: futuro }, { agenteId: BOT, prazoEm: futuro }]);
+    // O vencido não roda e responde na hora que nada foi executado (calado, o servidor diria efeito desconhecido no prazo).
     expect(respostas).toEqual([
       { id: "00000000-0000-4000-8000-000000000001", ok: true, valor: { url: "https://exemplo.com/", titulo: "Página" } },
       { id: "00000000-0000-4000-8000-000000000002", ok: false, motivo: "alvo_invalido", detalhe: "argumentos inválidos para abrir" },
+      { id: "00000000-0000-4000-8000-000000000004", ok: false, motivo: "tempo_esgotado", detalhe: "o prazo venceu antes de o comando começar nesta máquina; nada foi executado" },
       { id: "00000000-0000-4000-8000-000000000005", ok: true },
     ]);
   });
