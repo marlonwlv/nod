@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { EfeitoAposCommit } from "../contracts/acoes.ts";
 import type { AcaoNoLote, MotivoCardDoLote, PayloadPropostaAcesso, PayloadPropostaLoteBots } from "../contracts/conversa.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
@@ -296,9 +297,28 @@ function porRegraDoModo(modo: Parameters<typeof decidirPeloModo>[0], risco: Moti
   return d?.automatico ? { regra: d.regra, regraVersao: d.versao } : null;
 }
 
+/**
+ * QA-358 (r430): a chave da chamada no turno — o resumo e as ações, como vieram. A mesma chamada repetida no mesmo turno (o modelo
+ * chama de novo depois de um timeout, ou manda chamadas iguais em paralelo) é a mesma chamada: sem a chave, cada uma
+ * abria o seu card (manual) ou duplicava de novo, criava outra rotina igual etc. (automático).
+ */
+export function chaveDoLoteNoTurno(resumo: unknown, acoes: unknown): string {
+  const h = createHash("sha256").update(`gerir_bots:${JSON.stringify([resumo ?? null, acoes ?? null])}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+const JA_FEITO_NO_TURNO = "Essa mesma chamada já foi feita neste turno e nada foi feito de novo; o resultado abaixo é o dela. Não chame gerir_bots outra vez com essas ações: conte à pessoa em poucas linhas o que mudou e o que espera o card.";
+
 export async function gerirBots(deps: Deps, input: ContextoFerramenta & { resumo: string; acoes: AcaoLote[] }): Promise<SaidaCasoDeUso<ResultadoGerirBots>> {
   const ctx = await turnoDoNodComAPessoa(deps, input);
   if (!ctx) return { data: { ok: false, erro: "fora_da_conversa", problemas: [], instrucao: "Só o Nod, na conversa com a pessoa, muda os bots dela." } };
+  // QA-358: a repetição espera a primeira commitar (trava do turno + chave) e recebe a resposta dela.
+  const chave = chaveDoLoteNoTurno(input.resumo, input.acoes);
+  const anterior = await deps.repos.nativasIdempotencia.travarChamada<ResultadoGerirBots>(input.turnoId, chave);
+  if (anterior && anterior.ok) {
+    log("info", "nod_gerir_bots_repetido", { feitas: anterior.feitas.length, esperando: anterior.esperando.length });
+    return { data: { ...anterior, instrucao: JA_FEITO_NO_TURNO } };
+  }
   const pessoaId = deps.escopo.pessoaId;
   // QA-118: com criar ou renomear no lote, a trava dos nomes (a do criar_bots) vem antes de ler: dois pedidos juntos não
   // saem com o mesmo nome. QA-119: o restaurar_versao confere o nome da versão contra os outros bots, sob a mesma trava.
@@ -346,7 +366,9 @@ export async function gerirBots(deps: Deps, input: ContextoFerramenta & { resumo
     ? `${feitas.length ? `Feito agora: ${feitas.length}. ` : ""}${esperando.length} ${esperando.length === 1 ? "mudança espera" : "mudanças esperam"} a pessoa no card desta conversa. Diga isso em uma frase (o que fez e o que espera) e encerre o turno; o card executa sozinho quando ela aprovar.`
     : `Tudo feito (${feitas.length}${falhas.length ? `, ${falhas.length} com falha` : ""}). Conte em poucas linhas o que mudou${falhas.length ? " e o que não deu certo" : ""}.`;
   const comAviso = feitas.some((f) => f.aviso) ? `${instrucao} Repita os avisos de feitas.` : instrucao;
-  return { data: { ok: true, feitas, esperando, falhas, decisao_id: decisaoId, instrucao: comAviso }, events };
+  const resultado: ResultadoGerirBots = { ok: true, feitas, esperando, falhas, decisao_id: decisaoId, instrucao: comAviso };
+  await deps.repos.nativasIdempotencia.registrarChamada(input.turnoId, chave, resultado);
+  return { data: resultado, events };
 }
 
 /**
