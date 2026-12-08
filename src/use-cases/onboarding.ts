@@ -154,6 +154,24 @@ export const definirEtapaOnboarding: CasoDeUso<{ etapa: unknown }, LinhaOnboardi
  * (apelido e objetivo, sem o tamanho do time) e manda as respostas junto com a etapa 'configurando'. Grava como a
  * entrevista por voz gravaria (o objetivo vira memória da guia); valor vazio ou ausente fica de fora (o "Pular").
  */
+/**
+ * QA-354: o objetivo vira UMA memória do Nod. A voz repete `anotar_entrevista` (recibo perdido, "uma vez por campo"
+ * não é garantia) e o texto reenvia as respostas no duplo clique; a pessoa também corrige ("na verdade quero…"). Antes
+ * cada chamada somava outra memória, e o Nod (bot fixo) guardava para sempre objetivos repetidos e contraditórios.
+ * Agora a mesma resposta não grava de novo, e a correção reescreve a memória do objetivo anterior.
+ */
+async function lembrarObjetivo(deps: Deps, guiaId: string, apelido: string | null, anterior: string | null, valor: string): Promise<void> {
+  const texto = `${apelido ?? "A pessoa"} quer que os bots: ${valor}`;
+  if (anterior !== null && anterior !== valor) {
+    const velha = (await deps.repos.memorias.listarDoAgente(guiaId)).filter((m) => m.tipo === "fato" && m.origem === "agente" && m.texto.endsWith(` quer que os bots: ${anterior}`)).at(-1);
+    if (velha && !(await deps.repos.memorias.existeIgual(guiaId, "fato", texto))) {
+      await deps.repos.memorias.atualizar(velha.id, { texto }, { autor: "agente" });
+      return;
+    }
+  }
+  await deps.repos.memorias.criarSeAusente({ agenteId: guiaId, tipo: "fato", texto, origem: "agente" });
+}
+
 export const anotarRespostasDeTexto: CasoDeUso<{ apelido?: unknown; objetivo?: unknown }, LinhaOnboarding> = async (deps, input) => {
   let linha = await deps.repos.onboarding.buscar();
   if (linha.etapa === "concluido") throw new ErroDeDominio("estado_invalido", { cause: "onboarding concluído" });
@@ -161,8 +179,9 @@ export const anotarRespostasDeTexto: CasoDeUso<{ apelido?: unknown; objetivo?: u
     const bruto = input[campo];
     const valor = typeof bruto === "string" ? normalizarCampo(campo, bruto) : null;
     if (valor === null) continue;
+    const anterior = linha.campos.objetivo;
     linha = await deps.repos.onboarding.anotar(campo, valor);
-    if (campo === "objetivo" && linha.guiaId) await deps.repos.memorias.criar({ agenteId: linha.guiaId, tipo: "fato", texto: `${linha.campos.apelido ?? "A pessoa"} quer que os bots: ${valor}`, origem: "agente" });
+    if (campo === "objetivo" && linha.guiaId) await lembrarObjetivo(deps, linha.guiaId, linha.campos.apelido, anterior, valor);
     log("info", "onboarding_campo", { campo, canal: "texto" });
   }
   return { data: linha };
@@ -264,7 +283,7 @@ export async function anotarEntrevista(deps: Deps, input: ContextoFerramenta & A
   if (ctx.linha.etapa === "chamando") await deps.repos.onboarding.definirEtapa("entrevista");
   const linha = await deps.repos.onboarding.anotar(input.campo, valor);
   // O objetivo vira memória da guia; origem e tamanho viram log sem texto (o valor dito nunca vai para log).
-  if (input.campo === "objetivo") await deps.repos.memorias.criar({ agenteId: ctx.turno.agenteId, tipo: "fato", texto: `${linha.campos.apelido ?? "A pessoa"} quer que os bots: ${valor}`, origem: "agente" });
+  if (input.campo === "objetivo") await lembrarObjetivo(deps, ctx.turno.agenteId, linha.campos.apelido, ctx.linha.campos.objetivo, valor);
   log("info", "onboarding_campo", { campo: input.campo, ...(input.campo === "tamanho_time" ? { tamanho_time: valor } : {}) });
   const falta = camposQueFaltam(linha.campos);
   const proxima = falta[0];

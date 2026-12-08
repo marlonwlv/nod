@@ -9,6 +9,7 @@ import type { Escopo, Tx } from "../../src/shared/types.ts";
 import type { ContextoLigacao, SaidaLigar } from "../../src/use-cases/ligacoes.ts";
 import { criarAgente } from "../../src/use-cases/criar-agente.ts";
 import { gerirAgente } from "../../src/use-cases/gerir-agente.ts";
+import { anotarEntrevista } from "../../src/use-cases/onboarding.ts";
 import { depsSobreTrx, executar, MARLON, servicosDeTeste, useCasesDeTeste } from "../helpers/deps-l6.ts";
 import { describeIntegracao } from "../helpers/integracao.ts";
 import { servidorDeTeste, type ServidorDeTeste } from "../helpers/servidor-de-teste.ts";
@@ -95,6 +96,43 @@ describeIntegracao("rotas do onboarding com servidor-de-teste", () => {
       // Pular as perguntas: sem respostas (ou vazias), nada é gravado e a etapa segue.
       const vazio = (await (await servidorTexto.chamar(ligada, "POST", "onboarding/etapa", { etapa: "configurando", semVoz: true, respostas: { apelido: " ", objetivo: 7 } })).json()) as EstadoOnboarding;
       expect(vazio.campos).toMatchObject({ apelido: "Ana", objetivo: "Atender clientes por e-mail" });
+      trxAtual = null;
+    });
+  });
+
+  it("QA-354: o objetivo repetido não soma memória do Nod, e o objetivo corrigido substitui o anterior (texto e voz)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      trxAtual = trx;
+      const memorias = async (guiaId: string) => (await trx`select texto from agente_memorias where agente_id = ${guiaId} order by criado_em, id`).map((m) => m.texto as string);
+      const ligada = await servidorTexto.entrar("marlon");
+      await servidorTexto.chamar(ligada, "GET", "onboarding");
+      const respostas = { apelido: "Ana", objetivo: "Atender clientes por e-mail" };
+      const r1 = (await (await servidorTexto.chamar(ligada, "POST", "onboarding/etapa", { etapa: "configurando", semVoz: true, respostas })).json()) as EstadoOnboarding;
+      await servidorTexto.chamar(ligada, "POST", "onboarding/etapa", { etapa: "configurando", semVoz: true, respostas });
+      expect(await memorias(r1.guia?.id ?? "")).toEqual(["Ana quer que os bots: Atender clientes por e-mail"]);
+      await servidorTexto.chamar(ligada, "POST", "onboarding/etapa", { etapa: "configurando", semVoz: true, respostas: { objetivo: "Acompanhar o trabalho do time" } });
+      expect(await memorias(r1.guia?.id ?? "")).toEqual(["Ana quer que os bots: Acompanhar o trabalho do time"]);
+
+      // Voz: a ligação do produto, o turno-cérebro da guia e as chamadas repetidas de anotar_entrevista.
+      await servidorTexto.chamar(ligada, "POST", "onboarding/etapa", { etapa: "ola" });
+      contexto = CONTEXTO_LIBERADO;
+      const marlon = await servidor.entrar("marlon");
+      const chamando = (await (await servidor.chamar(marlon, "POST", "onboarding/etapa", { etapa: "chamando" })).json()) as EstadoOnboarding;
+      const d = depsSobreTrx(trx, MARLON);
+      const guia = chamando.guia;
+      if (!guia || !chamando.ligacao) throw new Error("sem ligação do onboarding");
+      const turno = await d.repos.turnos.enfileirar({ conversaId: guia.conversaId, agenteId: guia.id, origem: "ligacao", prazoEm: Date.now() + 60_000, profundidade: 0, entradaTexto: "oi", entradaConfianca: "confiavel", modelo: "m", executor: "local", ligacaoId: chamando.ligacao.id });
+      const ctx = { turnoId: turno?.id ?? "", agenteId: guia.id, conversaId: guia.conversaId } as Parameters<typeof anotarEntrevista>[1];
+      const anota = async (valor: string) => (await anotarEntrevista(d, { ...ctx, campo: "objetivo", valor })).data;
+      const antes = await memorias(guia.id);
+      expect(await anota("Organizar minha agenda")).toMatchObject({ ok: true });
+      await anota("Organizar minha agenda");
+      await anota("Organizar minha agenda");
+      expect(await anota("Cuidar do financeiro")).toMatchObject({ ok: true, campos: { objetivo: "Cuidar do financeiro" } });
+      const novas = (await memorias(guia.id)).filter((m) => !antes.includes(m));
+      expect(novas).toEqual(["A pessoa quer que os bots: Cuidar do financeiro"]);
+      expect((await memorias(guia.id)).filter((m) => m.endsWith("Organizar minha agenda"))).toEqual([]);
+      registradas.length = 0;
       trxAtual = null;
     });
   });
