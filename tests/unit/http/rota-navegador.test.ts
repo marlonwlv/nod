@@ -59,6 +59,17 @@ describe("rotas do navegador do bot", () => {
       .toMatchObject({ status: 409, body: { motivo: "indisponivel" } });
     expect(await montar(new ErroDeDominio("nao_encontrado")).chamar("POST", `/agentes/${BOT}/navegador/aba`, { aba: "t1" })).toEqual({ status: 0, body: "nao_encontrado" });
   });
+
+  it("XUM-61 (QA): o 409 na_fila do 'Ligar' e do 'Retomar' fala da fila e aponta para a faixa do painel", async () => {
+    for (const operacao of ["ligar", "retomar"]) {
+      expect(await montar(new ErroDeDominio("estado_invalido", { cause: "na_fila" })).chamar("POST", `/agentes/${BOT}/navegador`, { operacao }))
+        .toEqual({ status: 409, body: { codigo: "estado_invalido", mensagem: MOTIVOS_DO_NAVEGADOR.na_fila, motivo: "na_fila" } });
+    }
+    expect(MOTIVOS_DO_NAVEGADOR.na_fila).toMatch(/na fila/u);
+    expect(MOTIVOS_DO_NAVEGADOR.na_fila).toMatch(/painel/u);
+    // Não culpa "todos em uso": a cota pode ser só da pessoa ou da tarefa.
+    expect(MOTIVOS_DO_NAVEGADOR.na_fila).not.toMatch(/todos em uso/u);
+  });
 });
 
 describe("Habilidades: as tarefas ensinadas (T3)", () => {

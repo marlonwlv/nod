@@ -145,7 +145,8 @@ As telas estão no Paper, arquivo "nod · Chat e conversa":
      espera a pausa acabar e passa pela admissão de novo. Sem vaga, antes de recusar, o nod pausa
      os parados há 10 min e depois o Chrome que terminou há mais tempo na mesma pessoa ou no mesmo host (LRU); quem
      trabalha, espera a pessoa, está com ela ou grava nunca é tirado. Se ainda faltar, nada sobe e a chamada responde
-     `na_fila` com a `cota` que encheu (o log `navegador_na_fila` também).
+     `na_fila` com a `cota` que encheu (o log `navegador_na_fila` também). O painel mostra a faixa "Na fila" com o
+     motivo; ela sai quando a vaga sai, quando o turno que esperava acaba ou quando a pessoa encerra (QA, 2026-12-08).
    - O ciclo é único e previsível: ao fim do turno a vista fica `terminou`; após 10 min sem uso ela guarda até dez URLs,
      fecha o Chrome e limpa só o cache; "Retomar" (ou "Ligar") reabre as URLs no perfil persistente, e a próxima ação do
      bot religa o Chrome no mesmo perfil (logins guardados) sem reabrir as abas. Pedido aberto, gravação e a

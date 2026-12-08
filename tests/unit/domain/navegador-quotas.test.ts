@@ -45,4 +45,11 @@ describe("quotas do navegador", () => {
     expect(avisoDaFila("host", limites)).toMatch(/4 navegadores do nod/u);
     expect(avisoDaFila("tarefa", limites)).toMatch(/desta tarefa/u);
   });
+
+  it("XUM-61 (QA): com o limite em 1 (NOD_NAVEGADORES_MAX*=1), o aviso fala no singular", () => {
+    const um = { porPessoa: 1, porTarefa: 1, porHost: 1 };
+    expect(avisoDaFila("pessoa", um)).toBe("Você já tem um navegador aberto no nod. Este espera ele terminar ou pausar.");
+    expect(avisoDaFila("host", um)).toBe("O navegador do nod está em uso agora. Este espera a vaga.");
+    expect(avisoDaFila("pessoa", um) + avisoDaFila("host", um)).not.toMatch(/\b1 navegadores/u);
+  });
 });

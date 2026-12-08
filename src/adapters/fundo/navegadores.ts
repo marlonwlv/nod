@@ -614,9 +614,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   async function marcarTerminados(): Promise<void> {
     for (const est of estados.values()) {
       const turnoId = est.turnoId;
-      if (!turnoId || !est.vivo || est.vista.estado !== "ao_vivo" || est.vista.controle !== "bot" || est.vista.pedido || est.gravacao) continue;
+      const emUso = est.vivo && est.vista.estado === "ao_vivo" && est.vista.controle === "bot" && !est.vista.pedido && !est.gravacao;
+      if (!turnoId || (!emUso && !naFila(est))) continue;
       const t = await o.dentro(est.escopo, (d) => d.repos.turnos.buscar(turnoId)).catch(() => null);
       if (!t || (t.estado !== "concluido" && t.estado !== "interrompido") || est.turnoId !== turnoId) continue;
+      sairDaFila(est);
+      if (!emUso) continue;
       est.turnoId = null;
       est.quota.tarefaId = null;
       mudar(est, { estado: "terminou", passo: est.ultimoPasso });
@@ -686,6 +689,15 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   function soltarVaga(est: Estado): void {
     est.vivo = false;
     est.quota.tarefaId = null;
+  }
+
+  /**
+   * XUM-61 (QA): a faixa "Na fila" só vale enquanto alguém espera a vaga. O turno que esperava acabou (o bot seguiu sem
+   * o navegador) ou a pessoa encerrou: a faixa sai, em vez de prometer para sempre que "segue sozinho".
+   */
+  const naFila = (est: Estado): boolean => est.vista.aviso?.tipo === "fila";
+  function sairDaFila(est: Estado): void {
+    if (naFila(est)) mudar(est, { aviso: null });
   }
 
   /**
@@ -762,7 +774,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       mudar(est, { aviso: { tipo: "fila", texto: avisoDaFila(excedida, { porPessoa: maxPorPessoa, porTarefa: maxPorTarefa, porHost: max }), acao: null, em: agora() } });
       return excedida;
     }
-    if (est.vista.aviso?.tipo === "fila") mudar(est, { aviso: null });
+    sairDaFila(est);
     est.quota.tarefaId = tarefaId;
     if (est.vivo) return null;
     est.vivo = true;
@@ -1781,7 +1793,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const plano = await o.dentro(escopo, async (d) => {
         if (!await turnoPermitido(d, p.turnoId, p.agenteId, true)) throw new ErroDeDominio("nao_permitido");
         const t = await d.repos.turnos.buscar(p.turnoId);
-        return { turnoId: p.turnoId, agenteId: p.agenteId, conversaId: t?.conversaId ?? "" };
+        return { turnoId: p.turnoId, agenteId: p.agenteId, conversaId: t?.conversaId ?? "", ...(t?.trabalhoId ? { trabalhoId: t.trabalhoId } : {}) };
       });
       const devolverAoBot = () => {
         const e = estados.get(p.agenteId);
@@ -1812,7 +1824,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       mudar(est, { controle: "bot", pedido: null });
       const motor = motorDe(est);
       const guardar = guardarResultado;
-      if (!motor || (await vaga(est, est.quota.tarefaId ?? p.turnoId))) {
+      // XUM-61 (QA): o Chrome fechado enquanto a pessoa decidia volta pela vaga do trabalho do turno, como na chamada.
+      if (!motor || (await vaga(est, est.quota.tarefaId ?? plano.trabalhoId ?? p.turnoId))) {
         guardar({ erro: "indisponivel", instrucao: "O navegador não estava disponível quando a pessoa aprovou. Nada foi executado; peça de novo." });
         throw new ErroDeDominio("estado_invalido", { cause: "navegador indisponível" });
       }
@@ -1875,7 +1888,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
      */
     turnoAcabou(pessoaId: string, turnoId: string): void {
       for (const est of estados.values()) {
-        if (est.escopo.pessoaId !== pessoaId || est.turnoId !== turnoId || !est.vivo || est.vista.estado !== "ao_vivo" || est.vista.controle !== "bot" || est.vista.pedido || est.gravacao) continue;
+        if (est.escopo.pessoaId !== pessoaId || est.turnoId !== turnoId) continue;
+        sairDaFila(est);
+        if (!est.vivo || est.vista.estado !== "ao_vivo" || est.vista.controle !== "bot" || est.vista.pedido || est.gravacao) continue;
         est.turnoId = null;
         est.quota.tarefaId = null;
         mudar(est, { estado: "terminou", passo: est.ultimoPasso });
@@ -1933,6 +1948,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       }
       if (!est || est.escopo.pessoaId !== escopo.pessoaId) return;
       soltarVaga(est);
+      sairDaFila(est);
       est.sessao.desligar();
       await motorDe(est)?.fechar(sessao(agenteId));
       mudar(est, { estado: "desligado", passo: null, abas: [] });
@@ -2003,6 +2019,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (op === "encerrar") {
         descartarGravacao(est);
         soltarVaga(est);
+        sairDaFila(est);
         est.sessao.desligar();
         est.abasGuardadas = [];
         await motorDe(est)?.fechar(sessao(agenteId));
