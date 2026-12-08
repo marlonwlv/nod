@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { PayloadDecisoesResumo, PayloadPropostaDecisoesExportacao, ResultadoDecisoes } from "../contracts/ferramentas-decisoes.ts";
 import type { CasoNod, SaidaCasoDeUso } from "../contracts/servicos.ts";
@@ -28,6 +29,18 @@ function periodosMensais(de: string, ate: string): { de: string; ate: string }[]
   return partes;
 }
 
+/**
+ * QA-359 (r431): a mesma chamada de decisoes repetida no mesmo turno (o modelo chama de novo depois de um timeout ou manda
+ * chamadas iguais em paralelo) abria outro card "Gerar CSV / Agora não" (exportar) ou punha outro resumo no chat (consultar)
+ * a cada vez. A chave é a chamada já resolvida (ação, bot, período, fuso e filtro); a repetição espera a primeira commitar
+ * e recebe a resposta dela, sem criar nada.
+ */
+function chaveDaChamada(partes: unknown[]): string {
+  const h = createHash("sha256").update(`decisoes:${JSON.stringify(partes)}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+const JA_FEITO_NO_TURNO = "Essa mesma chamada já foi feita neste turno e nada foi criado de novo; o resultado abaixo é o dela. Não chame decisoes outra vez com esses argumentos.";
+
 async function alvo(deps: Deps, agenteId: string, bot?: string) {
   const eu = await deps.repos.agentes.buscar(agenteId);
   if (!eu || eu.ownerId !== deps.escopo.pessoaId) return null;
@@ -52,6 +65,17 @@ export const decisoesNoChat: CasoNod<Deps, "decisoes"> = async (deps, input) => 
   if (dias < 1) return recusa("entrada_invalida", "Período inválido. Nada mudou.");
   const autoria = autoriaAgente(input.agenteId, deps.escopo.pessoaId);
   const events: RuntimeEvent[] = [];
+  // Card já decidido (Gerar CSV ou Agora não) não é repetição: um pedido novo abre outro card, com a chave seguinte.
+  const partes: unknown[] = [input.acao, agente.id, input.de, input.ate, input.fuso, desfecho];
+  let chave = chaveDaChamada(partes);
+  let anterior = await deps.repos.nativasIdempotencia.travarChamada<ResultadoDecisoes>(input.turnoId, chave);
+  while (anterior && anterior.ok && "decisao_id" in anterior) {
+    const decisaoId = anterior.decisao_id;
+    if ((await deps.repos.propostas.pendentesDaConversa(input.conversaId)).some((p) => p.id === decisaoId)) break;
+    chave = chaveDaChamada([...partes, decisaoId]);
+    anterior = await deps.repos.nativasIdempotencia.travarChamada<ResultadoDecisoes>(input.turnoId, chave);
+  }
+  if (anterior && anterior.ok) return { data: { ...anterior, instrucao: `${JA_FEITO_NO_TURNO} ${anterior.instrucao}` } };
 
   if (input.acao === "consultar") {
     if (dias > 31) return recusa("periodo_longo", "A consulta no chat aceita até 31 dias; reduza o período ou peça o CSV mensal.");
@@ -62,7 +86,9 @@ export const decisoesNoChat: CasoNod<Deps, "decisoes"> = async (deps, input) => 
       const payload: PayloadDecisoesResumo = { kind: "decisoes_resumo", agenteId: agente.id, agenteNome: agente.nome, de: input.de, ate: input.ate, desfecho, linhas: r.data.linhas, total };
       const m = await deps.repos.mensagens.criar({ conversaId: input.conversaId, turnoId: input.turnoId, autoria, kind: "sistema", texto: `${total} ${total === 1 ? "decisão" : "decisões"} de ${agente.nome}`, payload, confianca: "confiavel" });
       if (m) events.push(evento(deps, "mensagem_criada", autoria, { mensagem_id: m.id, kind: "sistema" }, { conversaId: input.conversaId, turnoId: input.turnoId }));
-      return { data: { ok: true, total, linhas: r.data.linhas, instrucao: "O resumo e o card com até 4 linhas já estão no chat. Responda numa frase curta e não repita a lista." }, events };
+      const resultado: ResultadoDecisoes = { ok: true, total, linhas: r.data.linhas, instrucao: "O resumo e o card com até 4 linhas já estão no chat. Responda numa frase curta e não repita a lista." };
+      await deps.repos.nativasIdempotencia.registrarChamada(input.turnoId, chave, resultado);
+      return { data: resultado, events };
     } catch (e) {
       if (ehErroDeDominio(e)) return recusa("entrada_invalida", `Não consultei: ${e.codigo}. Confira datas, fuso e filtro.`);
       throw e;
@@ -89,7 +115,9 @@ export const decisoesNoChat: CasoNod<Deps, "decisoes"> = async (deps, input) => 
   if (!decisao) throw new ErroDeDominio("estado_invalido", { cause: "decisão não criada" });
   events.push(evento(deps, "proposta_criada", autoria, { propostaId: proposta.id, kind: payload.kind }, { conversaId: input.conversaId, turnoId: input.turnoId }));
   events.push(evento(deps, "decisao_criada", autoria, { decisaoId: decisao.id, tipo: decisao.tipo }, { conversaId: input.conversaId, turnoId: input.turnoId }));
-  return { data: { ok: true, estado: "pendente", decisao_id: decisao.id, arquivos: periodos.length, instrucao: "O card Gerar CSV / Agora não está no chat. O arquivo só será criado após o clique; encerre sem dizer que já exportou." }, events };
+  const resultado: ResultadoDecisoes = { ok: true, estado: "pendente", decisao_id: decisao.id, arquivos: periodos.length, instrucao: "O card Gerar CSV / Agora não está no chat. O arquivo só será criado após o clique; encerre sem dizer que já exportou." };
+  await deps.repos.nativasIdempotencia.registrarChamada(input.turnoId, chave, resultado);
+  return { data: resultado, events };
 };
 
 export const aplicarExportacaoDecisoes: CasoDeUso<{ propostaId: string; recusar: boolean }, { arquivos: string[] }> = async (deps, input) => {
