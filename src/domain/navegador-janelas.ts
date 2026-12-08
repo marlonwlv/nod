@@ -95,6 +95,12 @@ export function escolherAlvo<A extends AbaObservada>(r: RegistroJanelas, abas: r
 /** A volta à aba de origem foi feita: o registro esquece o pedido. */
 export const voltaFeita = (r: RegistroJanelas): RegistroJanelas => (r.voltarPara === null ? r : { ...r, voltarPara: null });
 
+/**
+ * QA (XUM-65): há janela do site aberta. O site pode fechá-la (ou abrir outra) entre duas ferramentas do bot, sem stream
+ * nem clique dele; enquanto houver uma, o portão confere as abas antes de cada passo.
+ */
+export const temJanelaDoSite = (r: RegistroJanelas): boolean => [...r.janelas.values()].some((j) => j.origem === "pagina");
+
 /** As abas que não voltam na retomada da pausa: as janelas do site (URL de OAuth com code/state, popup de pagamento). */
 export const ehJanelaDoSite = (r: RegistroJanelas, id: string): boolean => r.janelas.get(id)?.origem === "pagina";
 

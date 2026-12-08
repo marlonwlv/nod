@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ehJanelaDoSite, escolherAlvo, guardavelNaPausa, JANELA_EM_BRANCO_MS, janelaEmBrancoTransitoria, observarJanelas, registroVazio, voltaFeita, type AbaObservada } from "../../../src/domain/navegador-janelas.ts";
+import { ehJanelaDoSite, escolherAlvo, guardavelNaPausa, JANELA_EM_BRANCO_MS, janelaEmBrancoTransitoria, observarJanelas, registroVazio, temJanelaDoSite, voltaFeita, type AbaObservada } from "../../../src/domain/navegador-janelas.ts";
 
 const aba = (id: string, url: string, ativa = false): AbaObservada => ({ id, url, ativa });
 const ORIGEM = "https://loja.com.br/entrar";
@@ -25,6 +25,11 @@ describe("XUM-65: janelas novas do site", () => {
     const o = observarJanelas(base(), [aba("t1", ORIGEM), aba("t2", "https://b.com", true)], "t1", 1_000, "nod");
     expect(o.abertas[0]?.origem).toBe("nod");
     expect(ehJanelaDoSite(o.registro, "t2")).toBe(false);
+    // Regression: QA-XUM65-1 — só a janela do site faz o portão conferir as abas antes de cada passo.
+    expect(temJanelaDoSite(o.registro)).toBe(false);
+    const doSite = observarJanelas(o.registro, [aba("t1", ORIGEM), aba("t2", "https://b.com"), aba("t3", "about:blank", true)], "t2", 2_000).registro;
+    expect(temJanelaDoSite(doSite)).toBe(true);
+    expect(temJanelaDoSite(observarJanelas(doSite, [aba("t1", ORIGEM), aba("t2", "https://b.com", true)], "t3", 3_000).registro)).toBe(false);
   });
 
   it("a mesma janela não é aberta duas vezes", () => {

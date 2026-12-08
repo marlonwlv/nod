@@ -445,3 +445,9 @@ Revisão do mesmo dia (XUM-65):
   do XUM-55 (`code`, `state`, `#access_token`…) não volta na retomada.
 - Com o pedido de login ou de ajuda aberto, a faixa da vista mostra o pedido, não a "Janela nova". Encerrar, desligar ou
   perder o Chrome limpa o registro e o aviso.
+
+QA do mesmo dia (XUM-65, Chromium real): o site fechou o popup depois de o bot ler, sem stream nem clique dele, e o
+clique seguinte do bot foi para o agent-browser com o target velho; ele achou a referência por papel e nome na aba que
+sobrou e o "Continuar" do popup apertou o "Continuar" da loja. Com janela do site aberta, cada passo confere as abas
+antes; se a janela do site mudou o alvo de aba, só a leitura segue. A ação não roda (`aba_mudou`) e o bot recebe
+`janela_fechou` (ou `janela_nova`) no mesmo resultado. Custa uma ida a `abas` (e `url`) por passo enquanto a janela existir.

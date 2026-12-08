@@ -36,7 +36,7 @@ import { turnoPermitido } from "./computadores.ts";
 import { retomarAposDevolverNavegador } from "../../use-cases/retomar-apos-devolver.ts";
 import { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 import { BrowserSession } from "../navegador/browser-session.ts";
-import { ehJanelaDoSite, escolherAlvo, guardavelNaPausa, janelaEmBrancoTransitoria, observarJanelas, registroVazio, voltaFeita, type OrigemJanela, type RegistroJanelas } from "../../domain/navegador-janelas.ts";
+import { ehJanelaDoSite, escolherAlvo, guardavelNaPausa, janelaEmBrancoTransitoria, observarJanelas, registroVazio, temJanelaDoSite, voltaFeita, type OrigemJanela, type RegistroJanelas } from "../../domain/navegador-janelas.ts";
 export { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 
 /**
@@ -281,6 +281,8 @@ const LEEM_A_PAGINA: ReadonlySet<string> = new Set(["navegador_ler", "navegador_
 const NAVEGAM: ReadonlySet<string> = new Set(["navegador_abrir", "navegador_historico", "navegador_abas", "navegador_quadro"]);
 /** XUM-65: o que pode abrir (ou fechar) uma janela do site: depois delas o portão confere as abas uma vez. */
 const PODEM_ABRIR_JANELA: ReadonlySet<string> = new Set(["navegador_clicar", "navegador_tecla", "navegador_pixel", "navegador_procurar"]);
+/** QA XUM-65: o que só lê a página continua depois de a janela do site mudar a aba; o resto não roda na aba nova. */
+const SO_LEITURA: ReadonlySet<string> = new Set(NAVEGADOR_SO_LEITURA);
 
 
 /**
@@ -1568,7 +1570,16 @@ export function criarNavegadores(o: OpcoesNavegadores) {
 
   /** O portão de UMA ação: alvo resolvido → classe → modo → efeito, pedido de aprovação ou "a pessoa faz". */
   async function passo(c: Contexto, ferramenta: NomeFerramentaNavegador, args: Record<string, unknown>): Promise<Desfecho> {
-    if (ferramenta !== "navegador_abrir" && ferramenta !== "navegador_abas" && c.est.sessao.targetId === null) c.reconciliada = await reconciliarAbaAtiva(c.est, c.motor, c.plano.pastaDoBot);
+    // QA XUM-65 (2026-12-08, Chromium real): o site fechou o popup depois de o bot ler, sem stream nem clique dele. O target
+    // ainda era o do popup e a ação ia para o agent-browser, que achou a referência velha por papel e nome na aba que sobrou:
+    // o "Continuar" do popup apertou o "Continuar" da loja. Com janela do site aberta, o passo confere as abas antes; se o
+    // alvo mudou de aba por causa dela, a ação não roda (como `aba_mudou` na ação aprovada) e o bot fica sabendo.
+    const comJanela = temJanelaDoSite(c.est.janelas);
+    const abaAntes = c.est.sessao.abaId;
+    if (ferramenta !== "navegador_abrir" && ferramenta !== "navegador_abas" && (c.est.sessao.targetId === null || comJanela)) c.reconciliada = await reconciliarAbaAtiva(c.est, c.motor, c.plano.pastaDoBot);
+    if (comJanela && abaAntes !== null && c.est.sessao.abaId !== abaAntes && !SO_LEITURA.has(ferramenta) && ferramenta !== "navegador_abrir" && ferramenta !== "navegador_abas") {
+      return { recusa: contarJanela(c.est, { erro: "aba_mudou", instrucao: "Esta ação não foi executada: a aba mudou antes dela. Se ainda fizer sentido, faça de novo depois de ler a página." }) };
+    }
     for (const chave of ["alvo", "de", "para"]) conferirRef(c.est, args[chave]);
     const alvo = await resolverAlvo(c, ferramenta, args);
     const classe = classificarAcao({ ferramenta, alvo, ...(typeof args.tecla === "string" ? { tecla: args.tecla } : {}) });

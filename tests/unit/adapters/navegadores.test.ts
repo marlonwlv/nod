@@ -1949,4 +1949,26 @@ describe("XUM-65: popup e OAuth como abas de primeira classe", () => {
     const abertas = chamadas.filter((c) => c.op === "abrir" || c.op === "abaNova").map((c) => c.args[0]);
     expect(abertas).toEqual([LOJA]);
   });
+  // Regression: QA-XUM65-1 — o popup que o site fecha depois de o bot ler deixava a ação seguinte cair na aba de origem
+  // (o agent-browser acha a referência velha por papel e nome: o "Continuar" do popup apertava o "Continuar" da loja).
+  // Found by /qa on 2026-12-08 (Chromium real, qa/qa-xum65.mts, cenário refVelhaMesmoNome).
+  it("QA: o site fecha o popup depois de o bot ler; a ação seguinte não roda na aba de origem e o bot fica sabendo", async () => {
+    for (const [ferramenta, args] of [["navegador_clicar", { alvo: "@e1" }], ["navegador_tecla", { tecla: "Enter" }]] as const) {
+      const n = criar();
+      await lojaComPopup(n, [{ id: "t9", titulo: "Outra", url: "https://outra.exemplo.com/", ativa: false }]);
+      const abre = aoClicar!;
+      aoClicar = () => { abre(); popupCarregou(); };
+      await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+      await n.chamar(MARLON, plano(A), "navegador_ler", {});
+      // O site fecha o popup sozinho (window.close), sem stream nem clique do bot; o Chrome ativa a outra aba.
+      abasFalsas = abasFalsas!.filter((a) => a.id !== "t2");
+      for (const a of abasFalsas) a.ativa = a.id === "t9";
+      urlAgora = "https://outra.exemplo.com/";
+      chamadas = [];
+      const r = corpo(await n.chamar(MARLON, plano(A), ferramenta, args));
+      expect(chamadas.map((c) => c.op), ferramenta).not.toContain(ferramenta === "navegador_clicar" ? "clicar" : "tecla");
+      expect(r, ferramenta).toMatchObject({ erro: "aba_mudou", janela_fechou: { voltou_para: 1 } });
+      expect(ultimaVista().abas.find((a) => a.ativa)?.id, ferramenta).toBe("t1");
+    }
+  });
 });
