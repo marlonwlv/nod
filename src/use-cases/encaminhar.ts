@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { CasoNod } from "../contracts/servicos.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
@@ -26,6 +27,11 @@ export const encaminhar: CasoNod<Deps, "encaminhar"> = async (deps, input) => {
   }
   if (!para) throw new ErroDeDominio("nao_encontrado", { cause: "destinatário não é membro da sala" });
   if (para.id === de.id) throw new ErroDeDominio("entrada_invalida", { cause: "encaminhar para si mesmo" });
+  // QA-372 (r445): o mesmo encaminhar repetido no turno (retry depois de timeout, ou chamadas iguais em paralelo) espera
+  // o primeiro commitar (trava do turno + chave) e não cria outro handoff, outro turno do destinatário nem gasta o
+  // orçamento da rodada de novo — sem isto, 3 repetições esgotavam os 3 handoffs e o próximo legítimo virava teto_canal.
+  const chave = chaveDoEncaminharNoTurno(para.id, input.motivo.trim());
+  if (await deps.repos.nativasIdempotencia.travar(input.turnoId, chave)) return { data: { ok: true } };
   const agora = deps.agora();
   const autoria = autoriaAgente(de.id, deps.escopo.pessoaId);
   const events: RuntimeEvent[] = [];
@@ -82,6 +88,16 @@ export const encaminhar: CasoNod<Deps, "encaminhar"> = async (deps, input) => {
   });
   if (!turno) throw new ErroDeDominio("estado_invalido", { cause: "turno do destinatário não criado" });
   events.push(evento(deps, "sala_handoff", autoria, { de: de.id, para: para.id, salaId: sala.id, mensagemId: handoff?.id ?? null, turnoId: turno.id }, { conversaId: input.conversaId, turnoId: input.turnoId }));
+  await deps.repos.nativasIdempotencia.registrar(input.turnoId, chave, { ok: true });
   events.push(evento(deps, "turno_criado", autoria, { turnoId: turno.id, agenteId: para.id, origem: "sala", salaId: sala.id }, { conversaId: input.conversaId, turnoId: turno.id }));
   return { data: { ok: true }, events };
 };
+
+/**
+ * QA-372 (r445): a chave do encaminhar no turno — o destinatário e o motivo (sem espaços nas pontas). Outro destinatário,
+ * outro motivo ou o mesmo pedido em outro turno encaminham como sempre.
+ */
+export function chaveDoEncaminharNoTurno(paraAgenteId: string, motivo: string): string {
+  const h = createHash("sha256").update(`encaminhar:${paraAgenteId}:${motivo}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
