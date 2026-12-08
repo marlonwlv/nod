@@ -412,7 +412,12 @@ Chrome; e um CAPTCHA que aparecia no meio do lote não parava o lote. E o handof
 
 Decisão: o controle e a trava de segredo moram em `bloqueioDoNucleo`, a última catraca antes do motor. Todos os
 caminhos passam por ela imediatamente antes do efeito: chamada direta, passo de lote e ação aprovada. O lote confere o
-CAPTCHA depois de cada passo e para quando o controle deixa de ser do bot. O pedido de ajuda leva
+CAPTCHA depois de cada passo que pode mostrar um e para quando o controle deixa de ser do bot. A parada diz o mesmo que
+a catraca (`pessoa_no_controle` ou `aguardando_pessoa`) e, com a pessoa no controle sem pedido, deixa o turno esperando
+por ela, como a entrada da chamada: devolver o retoma. Se ela assume e devolve durante um único passo, o controle volta
+"bot", mas o resto do lote foi pensado para a página de antes: um contador de saídas do controle para o lote com
+`controle_mudou` e o pedido de ler de novo. Com o controle fora do bot, a conferência do CAPTCHA também não avalia
+nada na página. O pedido de ajuda leva
 `desafio: { tipo: "captcha" | "dois_fatores" | "dialogo" | "permissao" | "outro" }`; o tipo decide o fluxo, nunca a
 frase. `navegador_pedir_ajuda` aceita `tipo`, e `codigo: true` continua valendo como `dois_fatores`. Só o
 `dois_fatores` aceita o código do campo privado; um CAPTCHA aberto recusa. A janela do site aberta na leitura vem como

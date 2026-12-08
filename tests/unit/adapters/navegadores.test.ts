@@ -63,12 +63,15 @@ let textoDoAlvo: string;
 let aoClicar: (() => void) | null;
 /** XUM-60: as janelas do site abertas na leitura. */
 let dialogosNaPagina: { tipo: string; mensagem: string; textoPadrao: string | null }[];
+/** XUM-60 (revisão): o que acontece fora do bot quando o motor recebe uma operação qualquer (antes de ela responder). */
+let aoOperar: ((op: string, args: unknown[]) => void) | null;
 
 const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
   get(_t, op: string) {
     if (op === "lugar") return { tipo: "nod" };
     return async (...args: unknown[]) => {
       chamadas.push({ op, args: args.slice(1) });
+      aoOperar?.(op, args.slice(1));
       switch (op) {
         case "abrir": urlAgora = String(args[1]); return { url: urlAgora, titulo: tituloAoAbrir };
         case "ler": return leitura;
@@ -192,6 +195,7 @@ beforeEach(() => {
   desafio = null;
   aoClicar = null;
   dialogosNaPagina = [];
+  aoOperar = null;
 });
 
 describe("negações do portão (molde de computadores.chamar)", () => {
@@ -1687,13 +1691,84 @@ describe("XUM-60: controle humano no núcleo e desafios tipados", () => {
       { ferramenta: "navegador_clicar", argumentos: { alvo: "@e5" } },
       { ferramenta: "navegador_ler", argumentos: {} },
     ]);
-    expect(corpo(r)).toMatchObject({ parou_em: 1, estado: "aguardando_pessoa" });
+    expect(corpo(r)).toMatchObject({ parou_em: 1, estado: "pessoa_no_controle" });
     expect(ops()).not.toContain("snapshot");
   });
 
-  it("a trava do núcleo responde pessoa_no_controle mesmo quando a entrada da chamada já tinha passado", async () => {
+  // Revisão do PR #519: o lote parado porque a pessoa assumiu dizia "aguardando_pessoa" (o pedido que o bot fez) e não
+  // deixava o turno esperando: devolver não retomava ninguém, e o bot ficava parado para sempre.
+  it("o lote parado pela pessoa diz pessoa_no_controle e o turno volta quando ela devolve", async () => {
     const n = criar();
-    // O controle muda enquanto o primeiro passo roda; o segundo chega ao portão de um passo, não à entrada da tool.
+    aoClicar = () => { n.controlar(MARLON, A, "assumir"); };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const r = await usarScript(n, [
+      { ferramenta: "navegador_clicar", argumentos: { alvo: "@e5" } },
+      { ferramenta: "navegador_ler", argumentos: {} },
+    ]);
+    expect(corpo(r)).toMatchObject({ parou_em: 1, estado: "pessoa_no_controle", instrucao: expect.stringContaining("retomada automaticamente") });
+    await n.operar(MARLON, A, "devolver");
+    expect(devolvidos).toEqual([{ turnoId: "turno-a", automatico: false }]);
+  });
+
+  // Revisão do PR #519: a trava do núcleo (passo e efeito) não tinha teste; tirá-la deixava todos os testes verdes.
+  it("a pessoa assume enquanto o bot mira o alvo: a trava do núcleo segura o clique e o turno espera por ela", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    // A caixa do alvo é lida depois da entrada da chamada e antes do efeito: a pessoa assume nesse intervalo.
+    aoOperar = (op, args) => { if (op === "obter" && args[0] === "caixa") n.controlar(MARLON, A, "assumir"); };
+    chamadas = [];
+    const r = await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" });
+    expect(ops()).toContain("obter");
+    expect(ops()).not.toContain("clicar");
+    expect(corpo(r)).toMatchObject({ estado: "pessoa_no_controle" });
+    await n.operar(MARLON, A, "devolver");
+    expect(devolvidos).toEqual([{ turnoId: "turno-a", automatico: false }]);
+  });
+
+  it("no lote, a pessoa assume enquanto o passo 2 resolve o alvo: o passo 2 não clica", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    let caixas = 0;
+    aoOperar = (op, args) => { if (op === "obter" && args[0] === "caixa" && ++caixas === 2) n.controlar(MARLON, A, "assumir"); };
+    chamadas = [];
+    const r = await usarScript(n, [
+      { ferramenta: "navegador_clicar", argumentos: { alvo: "@e5" } },
+      { ferramenta: "navegador_clicar", argumentos: { alvo: "@e5" } },
+    ]);
+    expect(ops().filter((o) => o === "clicar")).toHaveLength(1);
+    expect(corpo(r)).toMatchObject({ parou_em: 2, passos: [expect.anything(), expect.objectContaining({ estado: "pessoa_no_controle" })] });
+  });
+
+  // Revisão do PR #519: assumir e devolver durante o mesmo passo deixava o controle "bot" no fim dele, e o resto do lote
+  // rodava sobre a página que a pessoa mexeu.
+  it("a pessoa assume e devolve durante um passo: o lote para e pede leitura nova", async () => {
+    const n = criar();
+    aoClicar = () => { n.controlar(MARLON, A, "assumir"); n.controlar(MARLON, A, "devolver"); };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = [];
+    const r = await usarScript(n, [
+      { ferramenta: "navegador_clicar", argumentos: { alvo: "@e5" } },
+      { ferramenta: "navegador_ler", argumentos: {} },
+    ]);
+    expect(ops()).not.toContain("snapshot");
+    expect(corpo(r)).toMatchObject({ parou_em: 1, estado: "controle_mudou", instrucao: expect.stringContaining("leia a página") });
+  });
+
+  // Revisão do PR #519: a conferência do CAPTCHA avaliava JS na página que já estava com a pessoa.
+  it("depois que a pessoa assume, a conferência do CAPTCHA não avalia nada na página dela", async () => {
+    const n = criar();
+    aoClicar = () => { n.controlar(MARLON, A, "assumir"); };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = [];
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" });
+    // O fim do próprio clique (o seletor de arquivo, a URL) ainda é do efeito que começou com o bot; a conferência, não.
+    const depoisDoClique = chamadas.slice(chamadas.findIndex((c) => c.op === "clicar") + 1);
+    expect(depoisDoClique.filter((c) => c.op === "avaliar" && c.args[0] === DETECTAR_DESAFIO)).toEqual([]);
+  });
+
+  it("a pessoa assume durante o primeiro clique do lote: o segundo clique não roda", async () => {
+    const n = criar();
+    // O controle muda enquanto o primeiro passo roda; o lote para antes do segundo (a trava do núcleo tem teste próprio abaixo).
     aoClicar = () => { n.controlar(MARLON, A, "assumir"); aoClicar = null; };
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     chamadas = [];
