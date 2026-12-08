@@ -402,3 +402,19 @@ O timeout de uma leitura segue `tempo_esgotado`. O de uma ação (a lista é das
 `efeito_desconhecido`, motivo novo do contrato, com a instrução de não repetir e ler a página de novo. No servidor,
 só vira `efeito_desconhecido` o comando que a máquina levou; o que ninguém puxou não rodou. Máquina com o app novo e
 servidor antigo: a rota recusa o motivo novo e o servidor responde `tempo_esgotado` no prazo, como antes.
+
+### Emenda de 2026-12-08 — controle humano no ponto comum e desafios tipados (XUM-60)
+
+O benchmark XUM-51 (OpenBot #22291, #22856; recomendação 6) mostrou dois furos. O controle da pessoa só era conferido
+na entrada da chamada: num lote (`navegador_rodar_script`), se ela assumia durante o passo 1, o passo 2 ainda tocava o
+Chrome; e um CAPTCHA que aparecia no meio do lote não parava o lote. E o handoff era genérico: `ajuda` com um booleano
+`codigo`, sem dizer se era CAPTCHA, segundo fator, diálogo ou permissão, e qualquer ajuda aberta aceitava código.
+
+Decisão: o controle e a trava de segredo moram em `bloqueioDoNucleo`, a última catraca antes do motor. Todos os
+caminhos passam por ela imediatamente antes do efeito: chamada direta, passo de lote e ação aprovada. O lote confere o
+CAPTCHA depois de cada passo e para quando o controle deixa de ser do bot. O pedido de ajuda leva
+`desafio: { tipo: "captcha" | "dois_fatores" | "dialogo" | "permissao" | "outro" }`; o tipo decide o fluxo, nunca a
+frase. `navegador_pedir_ajuda` aceita `tipo`, e `codigo: true` continua valendo como `dois_fatores`. Só o
+`dois_fatores` aceita o código do campo privado; um CAPTCHA aberto recusa. A janela do site aberta na leitura vem como
+`desafio: { tipo: "dialogo" }`. O booleano `codigo` da vista fica como derivado, para o cartão atual. Gatilho de
+reversão: quando a web desenhar o cartão pelo tipo, o `codigo` da vista sai.

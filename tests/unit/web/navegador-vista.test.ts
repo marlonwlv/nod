@@ -43,7 +43,7 @@ describe("a pílula (D1b A, D4, A1)", () => {
     expect(htmlPilula("Nina", "assumindo")).toContain("disabled");
     expect(htmlPilula("Nina", "precisa")).toMatch(/Precisa de você.*Já resolvi.*Assumir o controle/s);
     // Ajuda entregue explicita o controle; ajuda ainda pendente oferece Assumir.
-    const ajuda = { tipo: "ajuda" as const, decisaoId: "d", motivo: "Resolver o CAPTCHA", codigo: false };
+    const ajuda = { tipo: "ajuda" as const, decisaoId: "d", motivo: "Resolver o CAPTCHA", desafio: { tipo: "captcha" as const }, codigo: false };
     expect(estadoDaPilula(vista({ controle: "pessoa", pedido: ajuda }), null, 0)).toBe("controle");
     expect(htmlPilula("Nina", "precisa", ajuda)).toMatch(/Precisa de você.*Já resolvi/s);
     expect(htmlPilula("Nina", "precisa", ajuda)).toContain("Assumir o controle");

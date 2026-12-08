@@ -59,6 +59,10 @@ let chooserAberto: boolean;
 let alvosNaPagina: unknown;
 /** O texto que o motor devolve para um alvo (`get text`). */
 let textoDoAlvo: string;
+/** XUM-60: o que acontece fora do bot enquanto o clique roda (a pessoa assume, a página vira CAPTCHA). */
+let aoClicar: (() => void) | null;
+/** XUM-60: as janelas do site abertas na leitura. */
+let dialogosNaPagina: { tipo: string; mensagem: string; textoPadrao: string | null }[];
 
 const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
   get(_t, op: string) {
@@ -68,7 +72,7 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
       switch (op) {
         case "abrir": urlAgora = String(args[1]); return { url: urlAgora, titulo: tituloAoAbrir };
         case "ler": return leitura;
-        case "snapshot": return { ...leitura, snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: [], jpeg: "/9j/AAAA" };
+        case "snapshot": return { ...leitura, snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: dialogosNaPagina, jpeg: "/9j/AAAA" };
         case "url": return urlAgora;
         case "abas": return abasFalsas ?? [{ id: "t1", titulo: "Loja", url: urlAgora, ativa: true }];
         case "abaNova": {
@@ -86,7 +90,7 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
         case "print": return { jpeg: "/9j/AAAA" };
         case "texto": return textoDoAlvo;
         case "focado": return { papel: "button", nome: "Enviar mensagem" };
-        case "clicar": if (falhaNoClique) throw falhaNoClique; return undefined;
+        case "clicar": if (falhaNoClique) throw falhaNoClique; aoClicar?.(); return undefined;
         case "obter": return args[1] === "caixa" && caixaNaPagina ? caixaNaPagina : "valor";
         case "descreverElemento": return elemento;
         case "baixar": return { nome: String(args[2]), bytes: 10 };
@@ -186,6 +190,8 @@ beforeEach(() => {
   elemento = null;
   caixaNaPagina = null;
   desafio = null;
+  aoClicar = null;
+  dialogosNaPagina = [];
 });
 
 describe("negações do portão (molde de computadores.chamar)", () => {
@@ -1281,7 +1287,7 @@ describe("CAPTCHA na página (prova real de 2026-11-20: o modelo pediu no chat, 
     desafio = "texto";
     const n = criar();
     const r = await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://duckduckgo.com/?q=dune" });
-    expect(corpo(r)).toMatchObject({ ok: true, desafio_humano: true, instrucao: expect.stringContaining("Encerre o turno") });
+    expect(corpo(r)).toMatchObject({ ok: true, desafio_humano: { tipo: "captcha" }, instrucao: expect.stringContaining("Encerre o turno") });
     expect(pedidosAPessoa).toHaveLength(1);
     expect(pedidosAPessoa[0]!.texto).toContain("duckduckgo.com");
     expect(pedidosAPessoa[0]!.texto).toContain("CAPTCHA");
@@ -1665,5 +1671,81 @@ describe("XUM-52: sessão autoritativa do navegador", () => {
     const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
     expect(r).toMatchObject({ erro: "alvo_invalido" });
     expect(ops()).not.toContain("clicar");
+  });
+});
+
+describe("XUM-60: controle humano no núcleo e desafios tipados", () => {
+  const usarScript = (n: ReturnType<typeof criar>, passos: { ferramenta: string; argumentos: Record<string, unknown> }[]) =>
+    n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_rodar_script", argumentos: { passos } });
+
+  it("a pessoa assume no meio do lote: o passo seguinte não toca o Chrome", async () => {
+    const n = criar();
+    aoClicar = () => { n.controlar(MARLON, A, "assumir"); };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = [];
+    const r = await usarScript(n, [
+      { ferramenta: "navegador_clicar", argumentos: { alvo: "@e5" } },
+      { ferramenta: "navegador_ler", argumentos: {} },
+    ]);
+    expect(corpo(r)).toMatchObject({ parou_em: 1, estado: "aguardando_pessoa" });
+    expect(ops()).not.toContain("snapshot");
+  });
+
+  it("a trava do núcleo responde pessoa_no_controle mesmo quando a entrada da chamada já tinha passado", async () => {
+    const n = criar();
+    // O controle muda enquanto o primeiro passo roda; o segundo chega ao portão de um passo, não à entrada da tool.
+    aoClicar = () => { n.controlar(MARLON, A, "assumir"); aoClicar = null; };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = [];
+    const r = await usarScript(n, [
+      { ferramenta: "navegador_clicar", argumentos: { alvo: "@e5" } },
+      { ferramenta: "navegador_clicar", argumentos: { alvo: "@e5" } },
+    ]);
+    expect(ops().filter((o) => o === "clicar")).toHaveLength(1);
+    expect(n.vista(MARLON, A)).toMatchObject({ controle: "pessoa" });
+    expect(corpo(r)).toMatchObject({ parou_em: 1 });
+  });
+
+  it("um CAPTCHA que aparece no meio do lote entrega à pessoa com o tipo e para o lote", async () => {
+    const n = criar();
+    aoClicar = () => { desafio = "recaptcha"; };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = [];
+    const r = await usarScript(n, [
+      { ferramenta: "navegador_clicar", argumentos: { alvo: "@e5" } },
+      { ferramenta: "navegador_ler", argumentos: {} },
+    ]);
+    expect(corpo(r)).toMatchObject({ parou_em: 1, estado: "aguardando_pessoa", passos: [expect.objectContaining({ desafio_humano: { tipo: "captcha" } })] });
+    expect(ops()).not.toContain("snapshot");
+    expect(n.vista(MARLON, A)).toMatchObject({ controle: "pessoa", pedido: { tipo: "ajuda", desafio: { tipo: "captcha" }, codigo: false } });
+  });
+
+  it.each([
+    [{ tipo: "permissao" }, { tipo: "permissao" }, false],
+    [{ tipo: "dialogo" }, { tipo: "dialogo" }, false],
+    [{ tipo: "captcha" }, { tipo: "captcha" }, false],
+    [{ tipo: "dois_fatores" }, { tipo: "dois_fatores" }, true],
+    [{ codigo: true }, { tipo: "dois_fatores" }, true],
+    [{}, { tipo: "outro" }, false],
+  ])("navegador_pedir_ajuda %j vira o desafio %j", async (args, desafioEsperado, codigo) => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_pedir_ajuda", { motivo: "passo humano", ...args });
+    expect(n.vista(MARLON, A)?.pedido).toMatchObject({ tipo: "ajuda", desafio: desafioEsperado, codigo });
+  });
+
+  it("um tipo fora da lista é recusado pelo esquema e não entrega o navegador", async () => {
+    const n = criar();
+    const r = await n.chamar(MARLON, plano(A), "navegador_pedir_ajuda", { motivo: "x", tipo: "senha" });
+    expect(r).toMatchObject({ ok: false });
+    expect(pedidosAPessoa).toEqual([]);
+    expect(n.vista(MARLON, A)?.pedido ?? null).toBeNull();
+  });
+
+  it("a janela do site aberta vem na leitura como desafio tipado dialogo", async () => {
+    const n = criar();
+    dialogosNaPagina = [{ tipo: "confirm", mensagem: "Sair da página?", textoPadrao: null }];
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ desafio: { tipo: "dialogo" } });
+    dialogosNaPagina = [];
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).not.toHaveProperty("desafio");
   });
 });
