@@ -402,3 +402,27 @@ O timeout de uma leitura segue `tempo_esgotado`. O de uma ação (a lista é das
 `efeito_desconhecido`, motivo novo do contrato, com a instrução de não repetir e ler a página de novo. No servidor,
 só vira `efeito_desconhecido` o comando que a máquina levou; o que ninguém puxou não rodou. Máquina com o app novo e
 servidor antigo: a rota recusa o motivo novo e o servidor responde `tempo_esgotado` no prazo, como antes.
+
+### Emenda de 2026-12-08 — a ação volta com a página assentada (XUM-64)
+
+Antes, a ação voltava assim que o comando do agent-browser respondia; quem esperava era o modelo, com
+`navegador_esperar` de tempo fixo (1 s por padrão) ou "espere uns segundos e leia de novo", e o `abrir` dormia até
+5 × 1 s atrás do título. Agora toda ação que pode mudar a página (clicar, preencher, digitar, tecla, rolar, selecionar,
+marcar, passar o mouse, arrastar, pixel, histórico, procurar, diálogo e abrir) roda entre uma linha de base e uma
+espera de quietude, dentro do motor, na mesma operação da fila (XUM-54). Assim a espera corre na máquina onde o
+Chrome está, sem ida e volta pela ponte.
+
+Estável é DOM sem mutação há 150 ms (fora `style`, que animação mexe a cada quadro), `readyState` fora de `loading` e
+nenhuma requisição de documento, fetch ou XHR que a ação abriu ainda aberta, em duas leituras seguidas. A rede vem do
+CDP (`network requests`). Não seguram a página as requisições que já estavam no ar antes da ação, o polling (o mesmo
+caminho repetido antes dela) e os recursos de imagem, fonte, CSS, script e beacon. Fetch abortado ou recusado fica sem
+status no CDP para sempre, então quem diz que ele terminou é a página: o `PerformanceObserver` de recursos registra
+os dois (medido em 2026-12-08, Chrome 159). O observador fica num `Symbol` só enquanto a espera dura e é desligado no
+fim. A página não ganha wrapper em `fetch` nem em XHR.
+
+A espera tem teto de 5 s na ação e de 10 s no `navegador_esperar` sem argumentos, que passa a significar "espere a
+página assentar". Nos dois casos o teto respeita o `prazoEm` da fila. Passado o teto, a ação não falha: volta com
+`pagina: "carregando"` (ou `dialogo_aberto`) e a frase do que segura a página. Quando assenta, volta com
+`pagina: "estavel"`. O app da máquina de antes desta emenda não manda assentamento, e o portão responde como antes.
+Gatilho de reversão: se o teto de 5 s pesar no ritmo de sites que nunca param (SSE disfarçado de fetch, analytics
+com URL única), a saída é baixar o teto ou ignorar por tipo/host, nunca voltar ao sono fixo.

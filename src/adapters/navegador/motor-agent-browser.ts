@@ -13,6 +13,8 @@ import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
 import { buscarContido, criarContencaoRede, type ContencaoRede } from "./contencao-rede.ts";
 import { enderecoPermitido } from "./endereco.ts";
 import { criarFilaPorAba } from "./fila-por-aba.ts";
+import { aguardarQuietude, baseDaPagina, type PortaQuietude } from "./quietude.ts";
+import { type Assentamento, TETO_ACAO_MS, TETO_ESPERA_MS } from "../../domain/navegador-quietude.ts";
 
 /**
  * O motor do navegador do bot (ADR-190): o agent-browser 0.43.0 (binário nativo do pacote npm, versão fixa), um daemon
@@ -92,40 +94,40 @@ export function comandoPodeTerEfeito(args: readonly string[]): boolean {
  */
 export interface MotorNavegador {
   readonly lugar: LugarNavegador;
-  abrir(s: SessaoNavegador, url: string, novaAba?: boolean): Promise<{ url: string; titulo: string; targetId?: string }>;
+  abrir(s: SessaoNavegador, url: string, novaAba?: boolean): Promise<{ url: string; titulo: string; targetId?: string; assentamento?: Assentamento }>;
   ler(s: SessaoNavegador, o?: { soInterativos?: boolean; dentro?: string }): Promise<LeituraNavegador>;
   snapshot(s: SessaoNavegador, o?: { soInterativos?: boolean; dentro?: string }): Promise<SnapshotNavegador>;
-  clicar(s: SessaoNavegador, alvo: string, duplo?: boolean): Promise<void>;
-  preencher(s: SessaoNavegador, alvo: string, texto: string): Promise<void>;
-  digitar(s: SessaoNavegador, alvo: string, texto: string): Promise<void>;
-  tecla(s: SessaoNavegador, tecla: string): Promise<void>;
-  rolar(s: SessaoNavegador, o: { direcao?: "cima" | "baixo" | "esquerda" | "direita"; pixels?: number; alvo?: string }): Promise<void>;
-  esperar(s: SessaoNavegador, o: { alvo?: string; texto?: string; ms?: number }): Promise<void>;
+  clicar(s: SessaoNavegador, alvo: string, duplo?: boolean): Promise<Assentamento | void>;
+  preencher(s: SessaoNavegador, alvo: string, texto: string): Promise<Assentamento | void>;
+  digitar(s: SessaoNavegador, alvo: string, texto: string): Promise<Assentamento | void>;
+  tecla(s: SessaoNavegador, tecla: string): Promise<Assentamento | void>;
+  rolar(s: SessaoNavegador, o: { direcao?: "cima" | "baixo" | "esquerda" | "direita"; pixels?: number; alvo?: string }): Promise<Assentamento | void>;
+  esperar(s: SessaoNavegador, o: { alvo?: string; texto?: string; ms?: number }): Promise<Assentamento | void>;
   /** O print da página em JPEG (base64). */
   print(s: SessaoNavegador, o?: { paginaInteira?: boolean }): Promise<{ jpeg: string }>;
   texto(s: SessaoNavegador, alvo?: string): Promise<string>;
   obter(s: SessaoNavegador, oQue: "url" | "titulo" | "valor" | "atributo" | "html" | "quantos" | "caixa", alvo?: string, nome?: string): Promise<unknown>;
   estilos(s: SessaoNavegador, alvo: string): Promise<Record<string, string>>;
-  selecionar(s: SessaoNavegador, alvo: string, opcoes: readonly string[]): Promise<void>;
-  marcar(s: SessaoNavegador, alvo: string, marcado: boolean): Promise<void>;
-  passarMouse(s: SessaoNavegador, alvo: string): Promise<void>;
-  arrastar(s: SessaoNavegador, de: string, para: string): Promise<void>;
+  selecionar(s: SessaoNavegador, alvo: string, opcoes: readonly string[]): Promise<Assentamento | void>;
+  marcar(s: SessaoNavegador, alvo: string, marcado: boolean): Promise<Assentamento | void>;
+  passarMouse(s: SessaoNavegador, alvo: string): Promise<Assentamento | void>;
+  arrastar(s: SessaoNavegador, de: string, para: string): Promise<Assentamento | void>;
   /** Clique, movimento ou roda por coordenada da página (o `pixel` do catálogo). */
-  mouse(s: SessaoNavegador, o: { acao: "mover" | "clicar" | "rolar"; x: number; y: number; delta?: number }): Promise<void>;
-  historico(s: SessaoNavegador, acao: "voltar" | "avancar" | "recarregar"): Promise<void>;
+  mouse(s: SessaoNavegador, o: { acao: "mover" | "clicar" | "rolar"; x: number; y: number; delta?: number }): Promise<Assentamento | void>;
+  historico(s: SessaoNavegador, acao: "voltar" | "avancar" | "recarregar"): Promise<Assentamento | void>;
   abas(s: SessaoNavegador): Promise<AbaMotor[]>;
   abaNova(s: SessaoNavegador, url?: string): Promise<void>;
   abaTrocar(s: SessaoNavegador, id: string): Promise<void>;
   abaFechar(s: SessaoNavegador, id?: string): Promise<void>;
   /** Entra num iframe (seletor ou ref); `null` volta à página principal. */
   quadro(s: SessaoNavegador, alvo: string | null): Promise<void>;
-  dialogo(s: SessaoNavegador, aceitar: boolean, texto?: string): Promise<void>;
+  dialogo(s: SessaoNavegador, aceitar: boolean, texto?: string): Promise<Assentamento | void>;
   /** Baixa clicando no alvo; o arquivo fica na pasta do bot, com o nome dado (sem caminho). */
   baixar(s: SessaoNavegador, alvo: string, nome: string): Promise<{ nome: string; bytes: number }>;
   /** Envia arquivos da pasta do bot (só nomes, nunca caminho). */
   enviarArquivo(s: SessaoNavegador, alvo: string, nomes: readonly string[]): Promise<void>;
   pdf(s: SessaoNavegador, nome: string): Promise<{ nome: string; bytes: number }>;
-  procurar(s: SessaoNavegador, o: AlvoProcurar): Promise<void>;
+  procurar(s: SessaoNavegador, o: AlvoProcurar): Promise<Assentamento | void>;
   avaliar(s: SessaoNavegador, expressao: string): Promise<unknown>;
   /** O elemento com o foco (para classificar o Enter): papel e nome, como a leitura daria. */
   focado(s: SessaoNavegador): Promise<RefLida | null>;
@@ -212,6 +214,11 @@ export type OpcoesMotorAgentBrowser = {
    * Sem ela de pé o motor não sobe o Chrome (falha fechada).
    */
   rede?: () => Promise<Pick<ContencaoRede, "argsChrome">>;
+  /**
+   * XUM-64: depois de cada ação, esperar a página assentar (DOM e requisições da ação quietos; `quietude.ts`). Padrão:
+   * ligado. Os testes de argv desligam para conferir só os comandos da ação.
+   */
+  quietude?: boolean;
 };
 
 /** Onde `camposDeLogin` marcou cada campo (o atributo é do nod; o site pode vê-lo, e só diz "este é o campo"). */
@@ -385,6 +392,10 @@ export function cookieVale(c: Record<string, unknown>, u: URL): boolean {
   return c.secure !== true || u.protocol === "https:";
 }
 
+/** definido em 2026-12-08: cada leitura da quietude (eval, rede, diálogo) é curta; um diálogo aberto trava o eval. */
+const PRAZO_LEITURA_QUIETUDE_MS = 3_000;
+/** definido em 2026-12-08: o que sobra do prazo da fila remota para a ação responder depois de assentar. */
+const MARGEM_QUIETUDE_MS = 2_000;
 /** medido em 2026-11-20: `wait --text` sem casar só volta aos 25 s ("Wait timed out after 25000ms"); o contrato é 10 s. */
 const PRAZO_ESPERAR_MS = 12_000;
 /** definido em 2026-11-20: a árvore de uma página grande cabe folgada; o proxy corta para o modelo (ler_mais). */
@@ -803,6 +814,33 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     });
   }
   const geracoes = contadorDeGeracoes();
+  const quietudeLigada = o.quietude !== false;
+  function portaQuietude(s: SessaoNavegador): PortaQuietude {
+    const ler = (args: readonly string[]) => rodar(s, args, PRAZO_LEITURA_QUIETUDE_MS, { leitura: true });
+    return {
+      avaliar: async (js) => (await ler(["eval", "-b", Buffer.from(js, "utf8").toString("base64")])).result,
+      requisicoes: () => ler(["network", "requests"]),
+      limpar: () => ler(["network", "requests", "--clear"]),
+      dialogoAberto: async () => (await ler(["dialog", "status"])).hasDialog === true,
+      agora,
+      dormir: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+    };
+  }
+  /** O teto da espera: o pedido, menos o que a fila remota precisa para a resposta voltar a tempo. */
+  const tetoQuietude = (s: SessaoNavegador, teto: number) => (s.prazoEm === undefined ? teto : Math.min(teto, s.prazoEm - agora() - MARGEM_QUIETUDE_MS));
+  /**
+   * XUM-64: a ação entre a linha de base e a espera da página. Sem base (a página não respondeu ao eval), a ação roda
+   * igual e volta sem assentamento: a medição nunca impede nem atrasa além do teto uma ação.
+   */
+  async function assentada<T>(s: SessaoNavegador, acao: () => Promise<T>): Promise<{ valor: T; assentamento?: Assentamento }> {
+    if (!quietudeLigada) return { valor: await acao() };
+    const porta = portaQuietude(s);
+    const base = await baseDaPagina(porta, true);
+    const valor = await acao();
+    if (!base) return { valor };
+    return { valor, assentamento: await aguardarQuietude(porta, base, tetoQuietude(s, TETO_ACAO_MS)) };
+  }
+  const soAssentamento = async (s: SessaoNavegador, acao: () => Promise<unknown>): Promise<Assentamento | void> => (await assentada(s, acao)).assentamento;
   async function dialogosSnapshot(s: SessaoNavegador): Promise<DialogoNavegador[]> {
     const d = await rodar(s, ["dialog", "status"], PRAZO_COMANDO_MS, { leitura: true });
     if (d.hasDialog !== true) return [];
@@ -984,10 +1022,16 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   return {
     lugar: { tipo: "nod" },
     abrir: serial(async (s, url, novaAba) => {
-      const d = await rodar(s, novaAba ? ["tab", "new", url] : ["open", url], PRAZO_ABRIR_MS);
-      // NOD-507: como no abaNova (o stream preso na aba anterior depois de `tab new`, QA do Windows de 25/11).
-      if (novaAba) await reselecionarAtiva(s);
-      return { url: str(d.url) || url, titulo: str(d.title), ...(typeof d.targetId === "string" && d.targetId ? { targetId: d.targetId } : {}) };
+      const { valor: d, assentamento } = await assentada(s, async () => {
+        const d = await rodar(s, novaAba ? ["tab", "new", url] : ["open", url], PRAZO_ABRIR_MS);
+        // NOD-507: como no abaNova (o stream preso na aba anterior depois de `tab new`, QA do Windows de 25/11).
+        if (novaAba) await reselecionarAtiva(s);
+        return d;
+      });
+      // O título lido depois de assentar: a página de conferência que se recarrega sozinha (IMDb) já trocou de documento.
+      let titulo = str(d.title);
+      if (assentamento && !titulo) titulo = str(await rodar(s, ["get", "title"], PRAZO_LEITURA_QUIETUDE_MS, { leitura: true }).then((t) => t.title).catch(() => ""));
+      return { url: str(d.url) || url, titulo, ...(typeof d.targetId === "string" && d.targetId ? { targetId: d.targetId } : {}), ...(assentamento ? { assentamento } : {}) };
     }),
     ler: serial(async (s, l) => {
       const args = ["snapshot", ...(l?.soInterativos === false ? [] : ["-i"]), ...(l?.dentro ? ["-s", l.dentro] : [])];
@@ -1003,19 +1047,24 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
         geracao: (chave) => geracoes.proxima(s.agenteId, chave),
       });
     }),
-    clicar: serial(async (s, alvo, duplo) => { await rodar(s, [duplo ? "dblclick" : "click", alvoOuFalha(alvo)]); }),
-    preencher: serial(async (s, alvo, texto) => { await rodar(s, ["fill", alvoOuFalha(alvo), texto]); }),
-    digitar: serial(async (s, alvo, texto) => { await rodar(s, ["type", alvoOuFalha(alvo), texto]); }),
-    tecla: serial(async (s, tecla) => { await rodar(s, ["press", tecla]); }),
-    rolar: serial(async (s, r) => {
+    clicar: serial((s, alvo, duplo) => soAssentamento(s, () => rodar(s, [duplo ? "dblclick" : "click", alvoOuFalha(alvo)]))),
+    preencher: serial((s, alvo, texto) => soAssentamento(s, () => rodar(s, ["fill", alvoOuFalha(alvo), texto]))),
+    digitar: serial((s, alvo, texto) => soAssentamento(s, () => rodar(s, ["type", alvoOuFalha(alvo), texto]))),
+    tecla: serial((s, tecla) => soAssentamento(s, () => rodar(s, ["press", tecla]))),
+    rolar: serial((s, r) => soAssentamento(s, async () => {
       if (r.alvo) { await rodar(s, ["scrollintoview", alvoOuFalha(r.alvo)]); return; }
       await rodar(s, ["scroll", DIRECAO[r.direcao ?? "baixo"] ?? "down", String(Math.max(1, Math.min(20_000, Math.round(r.pixels ?? 600))))]);
-    }),
+    })),
     esperar: serial(async (s, e) => {
       // O `wait` do agent-browser espera até 25 s por um alvo ou texto; o contrato é até 10 s, então o prazo do processo corta.
-      if (e.alvo) await rodar(s, ["wait", alvoOuFalha(e.alvo)], PRAZO_ESPERAR_MS);
-      else if (e.texto) await rodar(s, ["wait", "--text", e.texto], PRAZO_ESPERAR_MS);
-      else await rodar(s, ["wait", String(Math.max(0, Math.min(10_000, Math.round(e.ms ?? 1000))))], PRAZO_ESPERAR_MS);
+      if (e.alvo) { await rodar(s, ["wait", alvoOuFalha(e.alvo)], PRAZO_ESPERAR_MS); return; }
+      if (e.texto) { await rodar(s, ["wait", "--text", e.texto], PRAZO_ESPERAR_MS); return; }
+      if (e.ms !== undefined || !quietudeLigada) { await rodar(s, ["wait", String(Math.max(0, Math.min(10_000, Math.round(e.ms ?? 1000))))], PRAZO_ESPERAR_MS); return; }
+      // XUM-64: sem alvo, texto nem tempo, espera a página assentar, contando o que já estava no ar (não só o de uma ação).
+      const porta = portaQuietude(s);
+      const base = await baseDaPagina(porta, false);
+      if (!base) return { estavel: false, ms: 0, motivo: "sem_sinal" };
+      return aguardarQuietude(porta, base, tetoQuietude(s, TETO_ESPERA_MS));
     }),
     print: serial(async (s, p) => capturarPrint(s, p?.paginaInteira === true)),
     texto: serial(async (s, alvo) => { return str((await rodar(s, ["get", "text", alvo ? alvoOuFalha(alvo) : "body"])).text); }),
@@ -1031,18 +1080,23 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       const st = obj((await rodar(s, ["get", "styles", alvoOuFalha(alvo)])).styles);
       return Object.fromEntries(Object.entries(st).filter(([, v]) => typeof v === "string")) as Record<string, string>;
     }),
-    selecionar: serial(async (s, alvo, opcoes) => { await rodar(s, ["select", alvoOuFalha(alvo), ...opcoes]); }),
-    marcar: serial(async (s, alvo, marcado) => { await rodar(s, [marcado ? "check" : "uncheck", alvoOuFalha(alvo)]); }),
-    passarMouse: serial(async (s, alvo) => { await rodar(s, ["hover", alvoOuFalha(alvo)]); }),
-    arrastar: serial(async (s, de, para) => { await rodar(s, ["drag", alvoOuFalha(de), alvoOuFalha(para)]); }),
+    selecionar: serial((s, alvo, opcoes) => soAssentamento(s, () => rodar(s, ["select", alvoOuFalha(alvo), ...opcoes]))),
+    marcar: serial((s, alvo, marcado) => soAssentamento(s, () => rodar(s, [marcado ? "check" : "uncheck", alvoOuFalha(alvo)]))),
+    passarMouse: serial((s, alvo) => soAssentamento(s, () => rodar(s, ["hover", alvoOuFalha(alvo)]))),
+    arrastar: serial((s, de, para) => soAssentamento(s, () => rodar(s, ["drag", alvoOuFalha(de), alvoOuFalha(para)]))),
     mouse: serial(async (s, m) => {
       const x = String(Math.round(m.x));
       const y = String(Math.round(m.y));
-      await rodar(s, ["mouse", "move", x, y]);
-      if (m.acao === "clicar") { await rodar(s, ["mouse", "down", "left"]); await rodar(s, ["mouse", "up", "left"]); }
-      if (m.acao === "rolar") await rodar(s, ["mouse", "wheel", String(Math.round(m.delta ?? 300))]);
+      const passos = async () => {
+        await rodar(s, ["mouse", "move", x, y]);
+        if (m.acao === "clicar") { await rodar(s, ["mouse", "down", "left"]); await rodar(s, ["mouse", "up", "left"]); }
+        if (m.acao === "rolar") await rodar(s, ["mouse", "wheel", String(Math.round(m.delta ?? 300))]);
+      };
+      // Mover o ponteiro não muda a página de propósito: só o clique e a roda esperam assentar.
+      if (m.acao === "mover") { await passos(); return; }
+      return soAssentamento(s, passos);
     }),
-    historico: serial(async (s, acao) => { await rodar(s, [acao === "voltar" ? "back" : acao === "avancar" ? "forward" : "reload"], PRAZO_ABRIR_MS); }),
+    historico: serial((s, acao) => soAssentamento(s, () => rodar(s, [acao === "voltar" ? "back" : acao === "avancar" ? "forward" : "reload"], PRAZO_ABRIR_MS))),
     abas: serial(async (s) => { return lerAbas(await rodar(s, ["tab"])); }),
     // observado em 2026-11-25 (QA do navegador no Windows): depois de `tab new` (e de fechar a aba ativa), o stream do
     // agent-browser seguia com os quadros da aba anterior — a barra dizia Wikipedia e a imagem era o Climatempo, até no
@@ -1051,7 +1105,15 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     abaTrocar: serial(async (s, id) => { await rodar(s, ["tab", id]); }),
     abaFechar: serial(async (s, id) => { await rodar(s, ["tab", "close", ...(id ? [id] : [])]); await reselecionarAtiva(s); }),
     quadro: serial(async (s, alvo) => { await rodar(s, ["frame", alvo === null ? "main" : alvoOuFalha(alvo)]); }),
-    dialogo: serial(async (s, aceitar, texto) => { await rodar(s, aceitar ? ["dialog", "accept", ...(texto ? [texto] : [])] : ["dialog", "dismiss"]); }),
+    // Sem linha de base: com o diálogo aberto o eval da página trava. Respondido, a página volta a andar (o confirm de
+    // "sair da página" navega): a espera é a do `esperar` sem argumentos, que conta o que já estava no ar.
+    dialogo: serial(async (s, aceitar, texto) => {
+      await rodar(s, aceitar ? ["dialog", "accept", ...(texto ? [texto] : [])] : ["dialog", "dismiss"]);
+      if (!quietudeLigada) return;
+      const porta = portaQuietude(s);
+      const base = await baseDaPagina(porta, false);
+      return base ? aguardarQuietude(porta, base, tetoQuietude(s, TETO_ACAO_MS)) : undefined;
+    }),
     baixar: serial(async (s, alvo, nome) => {
       const a = await arquivoNovoNaPasta(s, nome);
       try {
@@ -1100,7 +1162,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     }),
     procurar: serial(async (s, p) => {
       const args = ["find", POR[p.por] ?? "text", p.valor, ACAO_PROCURAR[p.acao] ?? "click", ...(p.acao === "preencher" ? [p.texto ?? ""] : []), ...(p.nome ? ["--name", p.nome] : [])];
-      await rodar(s, args);
+      return soAssentamento(s, () => rodar(s, args));
     }),
     avaliar: serial(async (s, expressao) => { return (await rodar(s, ["eval", "-b", Buffer.from(expressao, "utf8").toString("base64")])).result ?? null; }),
     focado: serial(async (s) => {
