@@ -165,7 +165,7 @@ async function entregar(deps: Deps, v: PrVigiado, mudancas: readonly MudancaVigi
   const ultimo = ultimoId ? await deps.repos.turnos.buscar(ultimoId) : null;
   if (!ultimo) return true; // a conversa sumiu: nada a acordar (a vigia segue o fim dela)
   const texto = entradaDaVigia({ url: v.url, motivo: v.motivo, mudancas, fim });
-  const deFora = mudancas.some((m) => m.tipo === "comentarios");
+  const deFora = mudancas.some((m) => m.tipo === "comentarios" || (m.tipo === "ci_falhou" && m.deFora === true));
   if (ultimo.estado === "despachando") return false;
   if (ultimo.estado === "pendente") {
     // A volta que dorme leva o que mudou; a que já vai rodar (ou o turno na fila) recebe na próxima volta do laço.

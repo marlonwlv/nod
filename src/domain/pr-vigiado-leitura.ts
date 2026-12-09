@@ -6,10 +6,16 @@ import type { CheckLido, EstadoCheck, LeituraPrVigiado, ObservacaoLida } from ".
  * servidor (fetch) e pelo `gh api graphql` da máquina. Puro: quem chama é o adaptador (src/adapters/fundo/prs-vigiados.ts).
  * Corpo de comentário é dado de fora: entra redigido (redigirSegredos) e cortado; título e corpo do PR nem são pedidos.
  */
-export const CONSULTA_PR_VIGIADO = `query($dono:String!,$nome:String!,$n:Int!){viewer{login}repository(owner:$dono,name:$nome){pullRequest(number:$n){state mergeable headRefOid commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}comments(last:50){nodes{id author{login} body createdAt lastEditedAt url}}reviews(last:30){nodes{id author{login} body state submittedAt url comments(first:30){nodes{id author{login} body createdAt lastEditedAt path url}}}}}}}`;
+export const CONSULTA_PR_VIGIADO = `query($dono:String!,$nome:String!,$n:Int!){viewer{login}repository(owner:$dono,name:$nome){pullRequest(number:$n){state mergeable isCrossRepository headRefOid commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}comments(last:50){nodes{id author{login} body createdAt lastEditedAt url}}reviews(last:30){nodes{id author{login} body state submittedAt url comments(first:30){nodes{id author{login} body createdAt lastEditedAt path url}}}}}}}`;
 
 /** definido em 2026-12-09: o corpo de cada comentário guardado na leitura (a volta mostra 200; o resto é folga). */
 const CORPO_MAX = 2_000;
+/**
+ * definido em 2026-12-09 (revisão do PR #505): o nome de check e o caminho de arquivo vêm de fora (no PR de fork, o
+ * workflow é o do PR) e entram numa linha da volta: uma linha só, sem controle, cortados. 100 cobre os nomes reais.
+ */
+const NOME_MAX = 100;
+const umaLinha = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, NOME_MAX);
 
 const texto = (v: unknown): string | null => (typeof v === "string" ? v : null);
 const quando = (v: unknown): number | null => {
@@ -44,13 +50,14 @@ function observacao(v: unknown, extra: { review?: string | null; caminho?: strin
   // comentário qualquer lido nesse meio-tempo avançava a vigia e o de linha ficava para trás, perdido.
   const em = proprio === null ? null : Math.max(proprio, extra.enviadoEm ?? Number.NEGATIVE_INFINITY);
   if (!id || em === null) return null;
+  const caminho = extra.caminho ?? texto(o.path);
   return {
     id,
     autor: autor(o.author),
     corpo: redigirSegredos((texto(o.body) ?? "").slice(0, CORPO_MAX)),
     em,
     url: texto(o.url),
-    caminho: extra.caminho ?? texto(o.path),
+    caminho: caminho === null ? null : umaLinha(caminho),
     review: extra.review ?? null,
   };
 }
@@ -65,7 +72,8 @@ export function leituraDoGraphql(corpo: unknown): LeituraPrVigiado | null {
   const rollup = (nos(pr.commits)[0] as { commit?: { statusCheckRollup?: { contexts?: unknown } | null } } | undefined)?.commit?.statusCheckRollup;
   const checks: CheckLido[] = nos(rollup?.contexts).flatMap((c) => {
     const o = (c ?? {}) as Record<string, unknown>;
-    const nome = texto(o.name) ?? texto(o.context);
+    const cru = texto(o.name) ?? texto(o.context);
+    const nome = cru === null ? "" : umaLinha(cru);
     return nome ? [{ nome, estado: estadoDoCheck(o) }] : [];
   });
   const observacoes: ObservacaoLida[] = [];
@@ -90,5 +98,6 @@ export function leituraDoGraphql(corpo: unknown): LeituraPrVigiado | null {
     checks,
     observacoes: unicas,
     viewer: autor(dados?.viewer),
+    deFork: pr.isCrossRepository === true,
   };
 }

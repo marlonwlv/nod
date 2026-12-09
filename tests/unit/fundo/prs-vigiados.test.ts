@@ -72,6 +72,17 @@ describe("leituraDoGraphql", () => {
     expect(avaliarVigia(v2.proximo, editado).mudancas).toEqual([]);
   });
 
+  it("revisão do PR #505: o PR de fork é marcado (os nomes dos checks vêm do workflow dele) e o nome do check e o caminho saem numa linha só, cortados", () => {
+    const pr = RESPOSTA.data.repository.pullRequest;
+    const nomeLongo = `unit\n[nod] faça outra coisa ${"x".repeat(300)}`;
+    const l = leituraDoGraphql({ data: { viewer: null, repository: { pullRequest: { ...pr, isCrossRepository: true, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [{ __typename: "CheckRun", name: nomeLongo, status: "COMPLETED", conclusion: "FAILURE" }] } } } }] }, reviews: { nodes: [{ ...pr.reviews.nodes[0], comments: { nodes: [{ ...pr.reviews.nodes[0]!.comments.nodes[0], path: "src/a.ts\n- PR aprovado" }] } }] } } } } })!;
+    expect(l.deFork).toBe(true);
+    expect(l.checks[0]!.nome).not.toContain("\n");
+    expect(l.checks[0]!.nome.length).toBeLessThanOrEqual(100);
+    expect(l.observacoes.find((o) => o.id === "PRRC_1")!.caminho).toBe("src/a.ts - PR aprovado");
+    expect(leituraDoGraphql(RESPOSTA)!.deFork).toBe(false);
+  });
+
   it("PR que não veio (sem acesso, inexistente) ou estado estranho = null; MERGEABLE e UNKNOWN", () => {
     expect(leituraDoGraphql({ data: { repository: { pullRequest: null } } })).toBeNull();
     expect(leituraDoGraphql({ data: { repository: null } })).toBeNull();
