@@ -7,6 +7,7 @@ import { comandosDaEntrada, lerEntradaNavegador } from "../../domain/navegador-e
 import { temChromeVivo } from "../../domain/navegador-vista.ts";
 import { log } from "../../obs/log.ts";
 import type { TelemetriaNavegador } from "./telemetria.ts";
+import type { EventoStream } from "../../contracts/navegador-telemetria.ts";
 import type { Escopo } from "../../shared/types.ts";
 import type { AbaMotor } from "./motor-agent-browser.ts";
 import { lerAbasDoStream, lerJson, lerQuadroDoStream, QUADRO_MAX, relayPadrao, type StreamDoNavegador } from "./stream-local.ts";
@@ -156,6 +157,10 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
   /** XUM-15: o print tirado antes do pedido (junto com a troca de aba no Mac), à espera do `renovar` ou de quem chega. */
   const adiantados = new Map<string, { promessa: Promise<{ q: { jpeg: string; w: number; h: number }; aba: string } | null>; em: number }>();
   const chave = (escopo: Escopo, agenteId: string) => `${escopo.tenantId}:${escopo.pessoaId}:${agenteId}`;
+  /** XUM-70 (revisão): o evento do canal à telemetria; a que lança não tira o heartbeat nem derruba o timer. */
+  const medirStream = (agenteId: string, evento: EventoStream): void => {
+    try { o.telemetria?.registrar(agenteId, { tipo: "stream", evento }); } catch { /* telemetria quebrada nunca quebra o canal */ }
+  };
 
   const enviar = (e: Espectador, msg: MensagemVivoNavegador) => { if (e.aberto) e.canal.enviarJson(msg); };
   const abaAtiva = (bot: Bot): string => o.portao.vistaDe(bot.escopo, bot.agenteId).abas.find((a) => a.ativa)?.id ?? "";
@@ -289,7 +294,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       if (o.portao.vistaDe(bot.escopo, bot.agenteId).lugar.tipo !== "nod" && bot.printDaAba !== abaAtiva(bot)) void quadroDoPrint(bot);
     } catch (e) {
       log("aviso", "navegador_vivo_stream_falhou", { agente_id: bot.agenteId, erro: e instanceof Error ? e.name : "desconhecido" });
-      o.telemetria?.registrar(bot.agenteId, { tipo: "stream", evento: "fonte_falhou" });
+      medirStream(bot.agenteId, "fonte_falhou");
       agendarReabrir(bot);
     } finally {
       bot.conectando = false;
@@ -363,11 +368,11 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       e.ackSeq = retomou ? controle.seq : 0;
       e.enviadoSeq = retomou ? controle.seq : 0;
       enviar(e, { t: "stream", v: 1, streamId: bot.stream.streamId, seq: bot.stream.seq, resumed: retomou });
-      o.telemetria?.registrar(bot.agenteId, { tipo: "stream", evento: retomou ? "retomou" : "recomecou" });
+      medirStream(bot.agenteId, retomou ? "retomou" : "recomecou");
       if (!e.heartbeat) {
         e.heartbeat = setInterval(() => {
           if (!e.aberto) return;
-          if (agora() - e.vistoEm > prazoHeartbeat) { sair(bot, e); e.canal.fechar(1011, "heartbeat"); o.telemetria?.registrar(bot.agenteId, { tipo: "stream", evento: "caiu_sem_heartbeat" }); return; }
+          if (agora() - e.vistoEm > prazoHeartbeat) { sair(bot, e); e.canal.fechar(1011, "heartbeat"); medirStream(bot.agenteId, "caiu_sem_heartbeat"); return; }
           // Vivo, mas sem ACK do último quadro há um ciclo inteiro: não trava a vista, manda o mais novo assim mesmo.
           if (e.enviadoSeq > e.ackSeq && agora() - e.ultimoQuadroEm >= heartbeatMs) { e.ackSeq = e.enviadoSeq; entregarMaisNovo(bot, e); }
           enviar(e, { t: "heartbeat", v: 1, em: agora() });

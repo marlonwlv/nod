@@ -1379,6 +1379,17 @@ describe("o lugar decidido a cada chamada (ADR-190, decisão 5)", () => {
     expect(n2.diagnostico(MARLON, B).eventos.map((e) => (e.tipo === "operacao" ? `${e.desfecho}:${e.codigo}` : e.tipo === "reconexao" ? `reconexao:${e.voltou}` : e.tipo))).toEqual(["espera:espera", "reconexao:false"]);
   });
 
+  it("revisão XUM-70: a espera do aparelho no ligar da pessoa também vira evento de reconexão", async () => {
+    decidido = RECONECTANDO;
+    const telemetria = criarTelemetriaNavegador({ agora: () => agora, logar: () => {} });
+    const n = criar({
+      telemetria, motor: (l) => (l.tipo === "mac" ? motorMac : motor), lugarDe: async () => decidido,
+      aguardarAparelho: async () => { agora += 3_000; decidido = { tipo: "roda", lugar: MAC, desvio: null }; return true; },
+    });
+    expect(await n.operar(MARLON, A, "ligar")).toMatchObject({ lugar: MAC });
+    expect(n.diagnostico(MARLON, A).eventos.filter((e) => e.tipo === "reconexao")).toEqual([expect.objectContaining({ voltou: true, espera_ms: 3_000 })]);
+  });
+
   it("ligar com o aparelho reconectando espera ele voltar e liga; sem voltar, o 409 diz reconectando (não 'atualize o app')", async () => {
     decidido = RECONECTANDO;
     const n = criar({ motor: (l) => (l.tipo === "mac" ? motorMac : motor), lugarDe: async () => decidido, aguardarAparelho: async () => { decidido = { tipo: "roda", lugar: MAC, desvio: null }; return true; } });
@@ -2296,6 +2307,57 @@ describe("telemetria da sessão (XUM-70)", () => {
     expect(doTipo(d.eventos, "operacao").map((e) => e.desfecho)).toEqual(["negada", "ok", "erro", "ok", "ok"]);
     expect(doTipo(d.eventos, "recuperacao").map((e) => e.acao)).toEqual(["chrome_caiu", "religou", "pausou_ocioso", "religou"]);
     expect(d.resumo.recuperacoes).toEqual({ chrome_caiu: 1, religou: 2, pausou_ocioso: 1 });
+  });
+
+  it("revisão XUM-70: telemetria que lança não muda o resultado da chamada nem da pausa", async () => {
+    const quebrada = { registrar: () => { throw new Error("telemetria quebrada"); }, diagnostico: () => { throw new Error("x"); }, bots: () => 0 };
+    const n = criar({ telemetria: quebrada });
+    const com = await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    falhaNoClique = new FalhaNavegador("indisponivel", "o Chrome fechou");
+    const caiu = await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" });
+    falhaNoClique = null;
+    agora += PAUSA_APOS_MS;
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    agora += PAUSA_APOS_MS;
+    expect(await n.pausarOciosos()).toBe(1);
+    chamadas = [];
+    const n2 = criar();
+    expect(com).toEqual(await n2.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(caiu).toMatchObject({ ok: true, isError: true });
+  });
+
+  it("revisão XUM-70: religar pela pessoa só conta `religou` quando o Chrome abriu; a falha conta só `nao_religou`", async () => {
+    let falhar = false;
+    const { n } = comTelemetria({ motor: () => new Proxy(motor, {
+      get(alvo, op, receptor) {
+        if (op === "abrir") return async (...args: Parameters<MotorNavegador["abrir"]>) => { if (falhar) throw new FalhaNavegador("acao_falhou", "não abriu"); return alvo.abrir(...args); };
+        return Reflect.get(alvo, op, receptor);
+      },
+    }) });
+    await n.operar(MARLON, A, "ligar");
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/carrinho" });
+    agora += PAUSA_APOS_MS;
+    expect(await n.pausarOciosos()).toBe(1);
+    falhar = true;
+    await expect(n.operar(MARLON, A, "retomar")).rejects.toMatchObject({ codigo: "estado_invalido" });
+    expect(doTipo(n.diagnostico(MARLON, A).eventos, "recuperacao").map((e) => e.acao)).toEqual(["pausou_ocioso", "nao_religou"]);
+    falhar = false;
+    expect(await n.operar(MARLON, A, "retomar")).toMatchObject({ estado: "ao_vivo" });
+    expect(doTipo(n.diagnostico(MARLON, A).eventos, "recuperacao").map((e) => e.acao)).toEqual(["pausou_ocioso", "nao_religou", "religou"]);
+  });
+
+  it("revisão XUM-70: a ação aprovada que roda depois também vira operação (com o prazo estourado no código)", async () => {
+    const { n } = comTelemetria();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    const { acaoId, acao } = aprovacoes[0]!.itens[0]!.destino.argumentos as { acaoId: string; acao: string };
+    falhaNoClique = new FalhaNavegador("efeito_desconhecido", "perdeu a confirmação em https://loja.exemplo.com");
+    await expect(n.executarAprovado({ ...MARLON, agenteId: A, turnoId: "turno-a", acaoId, acao })).rejects.toMatchObject({ codigo: "estado_invalido" });
+    falhaNoClique = null;
+    const d = n.diagnostico(MARLON, A);
+    expect(doTipo(d.eventos, "operacao").map((e) => [e.ferramenta, e.desfecho, e.codigo])).toEqual([["navegador_ler", "ok", null], ["navegador_clicar", "aguardando_aprovacao", null], ["navegador_clicar", "erro", "efeito_desconhecido"]]);
+    expect(d.resumo.prazos).toEqual({ tempo_esgotado: 0, efeito_desconhecido: 1 });
+    expect(JSON.stringify(d)).not.toContain("loja.exemplo");
   });
 
   it("o diagnóstico é da dona: outra pessoa vê a sessão nula; sem telemetria, o resultado da chamada é o mesmo", async () => {

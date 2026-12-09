@@ -40,7 +40,7 @@ import { retomarAposDevolverNavegador } from "../../use-cases/retomar-apos-devol
 import { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 import { BrowserSession, donoDaBrowserSession } from "../navegador/browser-session.ts";
 import type { EventoCru, TelemetriaNavegador } from "../navegador/telemetria.ts";
-import type { DiagnosticoNavegador } from "../../contracts/navegador-telemetria.ts";
+import type { CodigoOperacao, DesfechoOperacao, DiagnosticoNavegador } from "../../contracts/navegador-telemetria.ts";
 import { abaSegura, desfechoDoResultado, divergenciaDaAba, resumirTelemetria, targetCurto } from "../../domain/navegador-telemetria.ts";
 export { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 
@@ -510,14 +510,37 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    */
   const reconexoesEsperadas = new Set<string>();
   const esperaReconexaoMs = o.esperaReconexaoMs ?? ESPERA_RECONEXAO_MS;
-  /** NOD-502: espera o aparelho voltar (fora de transação); devolve se voltou. Sem `aguardarAparelho`, false na hora. */
-  async function aguardarReconexao(escopo: Escopo): Promise<boolean> {
+  /**
+   * NOD-502: espera o aparelho voltar (fora de transação); devolve se voltou. Sem `aguardarAparelho`, false na hora. XUM-70:
+   * toda espera (a do bot e a do ligar da pessoa) vira evento de reconexão do bot.
+   */
+  async function aguardarReconexao(escopo: Escopo, agenteId: string): Promise<boolean> {
     if (!o.aguardarAparelho) return false;
-    return o.aguardarAparelho(escopo, esperaReconexaoMs).catch(() => false);
+    const esperou = agora();
+    const voltou = await o.aguardarAparelho(escopo, esperaReconexaoMs).catch(() => false);
+    medir(agenteId, { tipo: "reconexao", voltou, espera_ms: agora() - esperou });
+    return voltou;
   }
   const resultados = new Map<string, { pessoaId: string; cifrado: string }>();
-  /** XUM-70: um evento da telemetria do bot; sem telemetria, nada. */
-  const medir = (agenteId: string, e: EventoCru): void => o.telemetria?.registrar(agenteId, e);
+  /**
+   * XUM-70: um evento da telemetria do bot; sem telemetria, nada. Revisão do XUM-70: a telemetria que lança (outra
+   * implementação, um defeito) é engolida aqui, para nunca sair de um `finally` por cima do resultado da ferramenta nem
+   * interromper a pausa ou o religar no meio.
+   */
+  function medir(agenteId: string, e: EventoCru): void {
+    try { o.telemetria?.registrar(agenteId, e); } catch { /* telemetria quebrada nunca quebra o navegador */ }
+  }
+  /** O estado do bot se for desta pessoa (sem criar nem lançar: a telemetria só olha). */
+  const estadoDaPessoa = (escopo: Escopo, agenteId: string): Estado | null => {
+    const e = estados.get(agenteId);
+    return e && e.escopo.pessoaId === escopo.pessoaId && e.escopo.tenantId === escopo.tenantId ? e : null;
+  };
+  /** XUM-70: o evento `operacao` de uma chamada do bot, com a geração e a aba de antes e as de agora. */
+  function medirOperacao(escopo: Escopo, agenteId: string, turnoId: string, ferramenta: unknown, antes: { geracao: number; aba: string | null }, comecou: number, d: { desfecho: DesfechoOperacao; codigo: CodigoOperacao | null }): void {
+    const depois = estadoDaPessoa(escopo, agenteId);
+    medir(agenteId, { tipo: "operacao", ferramenta, lugar: depois?.vista.lugar.tipo ?? "nod", ...d, duracao_ms: agora() - comecou,
+      geracao_antes: antes.geracao, geracao: depois?.sessao.geracao ?? 0, aba_antes: antes.aba, aba: depois?.sessao.abaId ?? null, target: depois?.sessao.targetId ?? null, turno_id: turnoId });
+  }
 
   const motorDe = (est: Estado): MotorNavegador | null => o.motor(est.vista.lugar, est.escopo);
   const sessao = (agenteId: string, pastaDoBot?: string): SessaoNavegador => ({ agenteId, ...(pastaDoBot ? { pastaDoBot } : {}) });
@@ -741,8 +764,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     return livres.sort((a, b) => a.vista.atividadeEm - b.vista.atividadeEm)[0] ?? null;
   }
 
-  /** O Chrome do bot conta no limite; sem vaga, o bot espera na fila (ADR-190, decisão 8). Só o lugar "nod" tem limite. */
-  async function vaga(est: Estado): Promise<boolean> {
+  /**
+   * O Chrome do bot conta no limite; sem vaga, o bot espera na fila (ADR-190, decisão 8). Só o lugar "nod" tem limite.
+   * `medirReligar`: o bot (e a ação aprovada) não abre o Chrome aqui, o daemon abre no primeiro comando, então o religar
+   * conta já na vaga. Revisão do XUM-70: o `ligar` da pessoa abre e confere, e conta o religar só quando o Chrome abriu.
+   */
+  async function vaga(est: Estado, medirReligar = true): Promise<boolean> {
     if (est.vivo) return true;
     if (est.vista.lugar.tipo === "nod") {
       const vivos = () => [...estados.values()].filter((e) => e.vivo && e.vista.lugar.tipo === "nod").length;
@@ -751,7 +778,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (vivos() >= max) return false;
     }
     // XUM-70: o Chrome volta depois de uma pausa ou de cair (o primeiro de todos não é recuperação).
-    if (est.vista.estado === "pausa" || est.vista.estado === "erro") medir(est.vista.agenteId, { tipo: "recuperacao", acao: "religou", abas: est.abasGuardadas.length });
+    if (medirReligar && (est.vista.estado === "pausa" || est.vista.estado === "erro")) medir(est.vista.agenteId, { tipo: "recuperacao", acao: "religou", abas: est.abasGuardadas.length });
     est.vivo = true;
     mudar(est, { estado: "ligando", erro: null });
     return true;
@@ -1221,22 +1248,26 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const motor = motorDe(est);
     if (!motor) throw new ErroDeDominio("estado_invalido", { cause: "indisponivel" });
     if (est.vivo && est.vista.estado !== "erro") return;
-    if (!(await vaga(est))) throw new ErroDeDominio("estado_invalido", { cause: "na_fila" });
+    // XUM-70: o Chrome volta depois de uma pausa ou de cair (o primeiro de todos não é recuperação).
+    const recuperando = est.vista.estado === "pausa" || est.vista.estado === "erro";
+    if (!(await vaga(est, false))) throw new ErroDeDominio("estado_invalido", { cause: "na_fila" });
     const s = sessao(est.vista.agenteId);
     const [primeira, ...outras] = est.abasGuardadas;
+    const guardadas = est.abasGuardadas.length;
     try {
       await motor.abrir(s, primeira ?? "about:blank");
       for (const url of outras) await motor.abaNova(s, url);
     } catch (e) {
       est.vivo = false;
       mudar(est, { estado: "erro", erro: { causa: ehFalhaNavegador(e) ? e.detalhe : "o navegador não abriu", em: agora() } });
-      medir(est.vista.agenteId, { tipo: "recuperacao", acao: "nao_religou", abas: outras.length + (primeira ? 1 : 0) });
+      medir(est.vista.agenteId, { tipo: "recuperacao", acao: "nao_religou", abas: guardadas });
       throw new ErroDeDominio("estado_invalido", { cause: "nao_ligou" });
     }
     est.abasGuardadas = [];
     est.sessao.desligar();
     await reconciliarAbaAtiva(est, motor);
     mudar(est, { estado: "ao_vivo", erro: null, passo: null, atividadeEm: agora() });
+    if (recuperando) medir(est.vista.agenteId, { tipo: "recuperacao", acao: "religou", abas: guardadas });
   }
 
   /** Devolver/resolver fecham o pedido aberto (login, ajuda) com a frase e retomam o turno que esperava (molde do computador). */
@@ -1838,10 +1869,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if ("reconectando" in r) {
       reconexoesEsperadas.add(plano.turnoId);
       if (reconexoesEsperadas.size > 500) { const velho = reconexoesEsperadas.values().next().value; if (velho) reconexoesEsperadas.delete(velho); }
-      const esperou = agora();
-      const voltou = await aguardarReconexao(escopo);
+      const voltou = await aguardarReconexao(escopo, plano.agenteId);
       log("info", "navegador_reconexao_esperada", { agente_id: plano.agenteId, turno_id: plano.turnoId, voltou });
-      medir(plano.agenteId, { tipo: "reconexao", voltou, espera_ms: agora() - esperou });
       r = await dentroDaChamada(false);
       if ("reconectando" in r) return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "espera" }), confianca: "confiavel" };
     }
@@ -1878,26 +1907,22 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     async chamar(escopo: Escopo, plano: PlanoTurno, nome: string, argumentos: unknown): Promise<ResultadoChamada> {
       if (!o.telemetria) return chamarNoPortao(escopo, plano, nome, argumentos);
       const comecou = agora();
-      const daPessoa = (): Estado | null => { const e = estados.get(plano.agenteId); return e && e.escopo.pessoaId === escopo.pessoaId && e.escopo.tenantId === escopo.tenantId ? e : null; };
-      const antes = daPessoa();
-      const geracaoAntes = antes?.sessao.geracao ?? 0;
-      const abaAntes = antes?.sessao.abaId ?? null;
+      const antes = estadoDaPessoa(escopo, plano.agenteId);
+      const sessaoAntes = { geracao: antes?.sessao.geracao ?? 0, aba: antes?.sessao.abaId ?? null };
       let r: ResultadoChamada | null = null;
       try {
         r = await chamarNoPortao(escopo, plano, nome, argumentos);
         return r;
       } finally {
-        const depois = daPessoa();
-        const ferramenta = nome === "navegador_usar" ? obj(argumentos).ferramenta : nome;
-        const d = r ? desfechoDoResultado(r) : { desfecho: "erro" as const, codigo: "outro" as const };
-        medir(plano.agenteId, { tipo: "operacao", ferramenta, lugar: depois?.vista.lugar.tipo ?? "nod", ...d, duracao_ms: agora() - comecou,
-          geracao_antes: geracaoAntes, geracao: depois?.sessao.geracao ?? 0, aba_antes: abaAntes, aba: depois?.sessao.abaId ?? null, target: depois?.sessao.targetId ?? null, turno_id: plano.turnoId });
+        try {
+          const ferramenta = nome === "navegador_usar" ? obj(argumentos).ferramenta : nome;
+          medirOperacao(escopo, plano.agenteId, plano.turnoId, ferramenta, sessaoAntes, comecou, r ? desfechoDoResultado(r) : { desfecho: "erro", codigo: "outro" });
+        } catch { /* nada da telemetria sai do finally por cima do resultado */ }
       }
     },
     /** A visão de diagnóstico da sessão do navegador do bot (XUM-70): o estado de agora e os últimos eventos, sem dado do site. */
     diagnostico(escopo: Escopo, agenteId: string): DiagnosticoNavegador {
-      const e = estados.get(agenteId);
-      const est = e && e.escopo.pessoaId === escopo.pessoaId && e.escopo.tenantId === escopo.tenantId ? e : null;
+      const est = estadoDaPessoa(escopo, agenteId);
       const guardado = o.telemetria?.diagnostico(agenteId) ?? { resumo: resumirTelemetria([]), eventos: [] };
       return {
         sessao: est ? { estado: est.vista.estado, controle: est.vista.controle, lugar: est.vista.lugar.tipo, vivo: est.vivo, geracao: est.sessao.geracao, aba: abaSegura(est.sessao.abaId), target: targetCurto(est.sessao.targetId), abas: est.vista.abas.length, refs: est.sessao.refs !== null } : null,
@@ -1912,9 +1937,21 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const acao = JSON.parse(o.decifrar(p.acao)) as AcaoPendente;
       if (acao.agenteId !== p.agenteId || acao.turnoId !== p.turnoId || (acao.tipo !== "combinar" && !Object.hasOwn(FERRAMENTAS_NAVEGADOR, acao.ferramenta))) throw new ErroDeDominio("nao_permitido");
       const escopo = { tenantId: p.tenantId, pessoaId: p.pessoaId };
+      // Revisão do XUM-70: a ação aprovada é a mesma chamada do bot rodando depois (o clique, o envio, o pagamento); o
+      // desfecho dela (o prazo estourado, o efeito desconhecido) também vira `operacao`, a partir do resultado guardado.
+      const comecou = agora();
+      const antes = estadoDaPessoa(escopo, p.agenteId);
+      const sessaoAntes = { geracao: antes?.sessao.geracao ?? 0, aba: antes?.sessao.abaId ?? null };
       const guardarResultado = (conteudo: unknown) => {
+        const json = JSON.stringify(conteudo);
         if (resultados.size >= RESULTADOS_MAX) resultados.delete(resultados.keys().next().value!);
-        resultados.set(p.acaoId, { pessoaId: p.pessoaId, cifrado: o.cifrar(JSON.stringify(conteudo)) });
+        resultados.set(p.acaoId, { pessoaId: p.pessoaId, cifrado: o.cifrar(json) });
+        if (o.telemetria) {
+          try {
+            const ferramenta = acao.tipo === "combinar" ? "navegador_combinar" : acao.ferramenta;
+            medirOperacao(escopo, p.agenteId, p.turnoId, ferramenta, sessaoAntes, comecou, desfechoDoResultado({ ok: true, conteudo: json, ...(typeof obj(conteudo).erro === "string" ? { isError: true } : {}) }));
+          } catch { /* telemetria quebrada nunca quebra o navegador */ }
+        }
       };
       const plano = await o.dentro(escopo, async (d) => {
         if (!await turnoPermitido(d, p.turnoId, p.agenteId, true)) throw new ErroDeDominio("nao_permitido");
@@ -2143,7 +2180,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         let lugar = await o.dentro(escopo, (d) => decidirLugar(d, est));
         // NOD-502: o aparelho só reconectando: espera ele voltar (fora de transação) antes de dizer "não deu" à pessoa.
         if (lugar.tipo === "espera" && lugar.motivo === "aparelho_reconectando" && o.aguardarAparelho) {
-          await aguardarReconexao(escopo);
+          await aguardarReconexao(escopo, agenteId);
           lugar = await o.dentro(escopo, (d) => decidirLugar(d, est));
         }
         if (lugar.tipo === "espera") throw new ErroDeDominio("estado_invalido", { cause: lugar.motivo });

@@ -916,6 +916,14 @@ describe("telemetria do canal ao vivo (XUM-70)", () => {
     b.ws.close();
   });
 
+  it("revisão XUM-70: telemetria que lança não tira o heartbeat nem o quadro do canal que acabou de abrir", async () => {
+    const { ab, host } = await montar({ heartbeatMs: 40, prazoHeartbeatMs: 5_000, telemetria: { registrar: () => { throw new Error("telemetria quebrada"); } } });
+    const a = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1 && controle(a, "stream").length === 1);
+    await ate(() => controle(a, "heartbeat").length >= 2);
+    a.ws.close();
+  });
+
   it("a web calada além do prazo fecha 1011 e registra caiu_sem_heartbeat", async () => {
     const eventos: Record<string, unknown>[] = [];
     const { host } = await montar({ heartbeatMs: 40, prazoHeartbeatMs: 120, telemetria: { registrar: (_a, e) => { eventos.push(e); } } });
