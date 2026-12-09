@@ -8,6 +8,10 @@ import type { Escopo } from "../../../shared/types.ts";
 import { painelDoLugar, type MaquinaLigada } from "../../../use-cases/navegador-lugar.ts";
 import { lugarDoNavegador, macDesligadoDoNavegador } from "../../../use-cases/acoes/navegador.ts";
 import { executar } from "./dentro-de-tx.ts";
+import { createHash } from "node:crypto";
+import type { ServerResponse } from "node:http";
+import { mimeServido } from "../../../domain/navegador-recursos.ts";
+import { ehFalhaNavegador } from "../../navegador/motor-agent-browser.ts";
 import type { Deps } from "../../../use-cases/tipos.ts";
 
 /** O que as rotas do lugar precisam além do portão: a transação da pessoa e quem está com o navegador ligado agora. */
@@ -144,6 +148,51 @@ export function rotasTarefasEnsinadas(d: { dentro<T>(escopo: Escopo, fn: (d: Dep
   ];
 }
 
+/** Escreve e espera o `drain` quando o buffer do socket enche (o arquivo de 200 MB não vai inteiro para a memória). */
+function escrever(res: ServerResponse, b: Buffer): Promise<void> {
+  return new Promise((ok, falha) => {
+    if (res.destroyed) { falha(new Error("fechou")); return; }
+    if (res.write(b)) { ok(); return; }
+    const fim = () => { res.off("drain", fim); res.off("close", fim); if (res.destroyed) falha(new Error("fechou")); else ok(); };
+    res.once("drain", fim);
+    res.once("close", fim);
+  });
+}
+
+/**
+ * XUM-58: os bytes de um recurso do navegador, em fatias pelo motor do lugar. Sempre `attachment` (nunca abre na origem
+ * do nod), `nosniff`, CSP sandbox e sem cache compartilhado. O sha256 é conferido ANTES da última fatia sair: o arquivo
+ * que mudou na máquina derruba a conexão e o navegador da pessoa vê o download incompleto, não um arquivo trocado.
+ */
+async function servirRecurso(res: ServerResponse, a: Awaited<ReturnType<Navegadores["abrirArquivo"]>>): Promise<void> {
+  const { recurso } = a;
+  const primeira = await a.lerFatia(0);
+  if (primeira.total !== recurso.bytes || primeira.sha256 !== recurso.sha256) throw new ErroDeDominio("nao_encontrado");
+  res.writeHead(200, {
+    "content-type": mimeServido(recurso.mime),
+    "content-length": String(recurso.bytes),
+    "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(recurso.nome)}`,
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "sandbox; default-src 'none'",
+    "cache-control": "private, no-store",
+    etag: `"${recurso.sha256}"`,
+  });
+  const hash = createHash("sha256");
+  let enviados = 0;
+  let fatia = primeira;
+  for (;;) {
+    const b = Buffer.from(fatia.base64, "base64");
+    if (b.byteLength === 0 && recurso.bytes > 0) { res.destroy(); return; }
+    hash.update(b);
+    const ultima = enviados + b.byteLength >= recurso.bytes;
+    if (ultima && (enviados + b.byteLength !== recurso.bytes || hash.digest("hex") !== recurso.sha256)) { res.destroy(); return; }
+    await escrever(res, b);
+    enviados += b.byteLength;
+    if (ultima) { res.end(); return; }
+    fatia = await a.lerFatia(enviados);
+  }
+}
+
 /** As rotas da dona do bot (ADR-190). O canal ao vivo é um WebSocket à parte (src/adapters/voz/ws.ts). */
 export function rotasNavegador(navegadores: Navegadores, lugar?: DepsLugarNavegador): Rota[] {
   const comDisponivel = (r: RespostaLugarNavegador): RespostaLugarNavegador => ({ ...r, disponivel: navegadores.disponivel() });
@@ -178,6 +227,23 @@ export function rotasNavegador(navegadores: Navegadores, lugar?: DepsLugarNavega
   ] : [];
   return [
     ...rotasDoLugar,
+    /**
+     * XUM-58: o download que o bot fez, pelo id (o botão Baixar do aviso). Só leitura: sem `acao`. A dona do bot, o recurso
+     * deste bot e dentro da validade; senão 404. A máquina fora do ar (ou com o app antigo) responde 409 com a causa.
+     */
+    { metodo: "GET", padrao: /^\/agentes\/(?<id>[^/]+)\/navegador\/arquivos\/(?<aid>[^/]+)$/, async handler(ctx) {
+      try {
+        const a = await navegadores.abrirArquivo(ctx.escopo, ctx.params.id!, ctx.params.aid!.toLowerCase());
+        await servirRecurso(ctx.res, a);
+      } catch (e) {
+        if (ctx.res.headersSent) { ctx.res.destroy(); return; }
+        const erro = !ehFalhaNavegador(e) ? e
+          // `recusado` = o arquivo mudou no disco depois do download: como o vencido, não existe mais (404), não "agora não".
+          : e.motivo === "alvo_invalido" || e.motivo === "recusado" ? new ErroDeDominio("nao_encontrado")
+          : new ErroDeDominio("estado_invalido", { cause: e.motivo === "indisponivel" ? "indisponivel" : "acao_falhou" });
+        if (!responderCausa(ctx, erro)) throw erro;
+      }
+    } },
     { metodo: "GET", padrao: /^\/agentes\/(?<id>[^/]+)\/navegador$/, async handler(ctx) {
       await navegadores.conferirDona(ctx.escopo, ctx.params.id!);
       const vista = navegadores.vistaDe(ctx.escopo, ctx.params.id!);

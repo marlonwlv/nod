@@ -37,6 +37,7 @@ function apiFalsa(controleDepois: Partial<Record<OperacaoNavegador, VistaNavegad
     irParaNoNavegador: vi.fn(async () => ({ ok: true as const, vista: vista({ controle: "pessoa" }) })),
     trocarAbaDoNavegador: vi.fn(async () => ({ ok: true as const, vista: vista({ controle: "pessoa" }) })),
     urlVivoNavegador: (id: string) => `ws://teste/agentes/${id}/navegador/vivo`,
+    urlArquivoDoNavegador: (id: string, aid: string) => `/api/t/x/agentes/${id}/navegador/arquivos/${aid}`,
     navegador: vi.fn(async () => resposta()),
   };
   return { api, ops };
@@ -161,7 +162,7 @@ describe("a vista do navegador (D1–D4)", () => {
   });
 
   it("precisa de você: borda azul, 'Já resolvi' resolve; o pedido de login vira a faixa fina fora da imagem", async () => {
-    const { v, ops } = montar(resposta({ controle: "precisa_de_voce", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "O site quer provar que é uma pessoa (CAPTCHA)", codigo: false } }));
+    const { v, ops } = montar(resposta({ controle: "precisa_de_voce", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "O site quer provar que é uma pessoa (CAPTCHA)", desafio: { tipo: "captcha" }, codigo: false } }));
     expect(v.el.querySelector<HTMLElement>(".nv-moldura")!.dataset.controle).toBe("precisa");
     expect(v.el.querySelector(".nv-aviso-lugar")?.textContent).toContain("CAPTCHA");
     v.el.querySelector<HTMLButtonElement>('[data-nv="resolver"]')!.click();
@@ -169,7 +170,7 @@ describe("a vista do navegador (D1–D4)", () => {
   });
 
   it("ajuda ainda sem controle: oferece assumir e o toque renova o QR na página", async () => {
-    const { v, ops } = montar(resposta({ controle: "precisa_de_voce", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "Escaneie o QR", codigo: false } }));
+    const { v, ops } = montar(resposta({ controle: "precisa_de_voce", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "Escaneie o QR", desafio: { tipo: "outro" }, codigo: false } }));
     expect(v.el.querySelector('[data-nv="assumir"]')).not.toBeNull();
     sockets[0]!.chega({ t: "quadro", seq: 1, jpeg: "QUJD", w: 800, h: 1000 });
     palcoEm(v.el, 400, 500).dispatchEvent(ponteiro("pointerdown", 200, 175));
@@ -268,7 +269,7 @@ describe("a vista do navegador (D1–D4)", () => {
   it("achado 10: o pedido de ajuda vira a faixa só com o motivo; a ação é a da pílula", () => {
     // O pedido de ajuda já entrega o navegador (2026-11-21): controle "pessoa", a faixa com o motivo e a pílula
     // "Você está no controle · Já resolvi", sem "Assumir".
-    const { v } = montar(resposta({ controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "O site quer provar que é uma pessoa (CAPTCHA)", codigo: false } }));
+    const { v } = montar(resposta({ controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "O site quer provar que é uma pessoa (CAPTCHA)", desafio: { tipo: "captcha" }, codigo: false } }));
     const faixa = v.el.querySelector(".nv-aviso-site")!;
     expect(faixa.textContent).toContain("O site quer provar que é uma pessoa (CAPTCHA)");
     expect(faixa.querySelector("button")).toBeNull();
@@ -319,6 +320,15 @@ describe("o painel, a aba e a tela cheia (D1, D1c, D4 E, D5, D7)", () => {
   afterEach(() => navegador.destruir());
   const painel = () => document.getElementById("navegador-painel")!;
   const app = () => document.querySelector<HTMLElement>(".app")!;
+
+  it("XUM-58: o aviso do download no painel tem o link Baixar para a rota autenticada", () => {
+    const arquivo = { id: "3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", nome: "fatura.pdf", mime: "application/pdf", bytes: 2048, expiraEm: 9_999_999 };
+    navegador.sincronizar({ agenteId: "a1", navegadores: { a1: resposta({ aviso: { tipo: "download", texto: "fatura.pdf · 2 KB", acao: "Baixar", em: 1, arquivo } }) } });
+    navegador.abrirPainel("a1");
+    const link = painel().querySelector<HTMLAnchorElement>('a[data-nv="baixar"]');
+    expect(link?.getAttribute("href")).toBe(`/api/t/x/agentes/a1/navegador/arquivos/${arquivo.id}`);
+    expect(link?.getAttribute("download")).toBe("fatura.pdf");
+  });
 
   it("XUM-32: oferece o ícone antes da primeira leitura e com o motor indisponível", () => {
     expect(navegador.htmlBotaoDoCanto("novo")).toContain('data-agente="novo"');
@@ -692,7 +702,7 @@ describe("NOD-507: a imagem é da aba em que o bot está (o QR do WhatsApp que n
 
   it("o pedido de ajuda abre: o quadro de antes sai e a imagem nova é a que vale (a)", () => {
     const { v } = montar(resposta({ abas: [WHATSAPP] }));
-    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d1", motivo: "Escaneie o QR code", codigo: false } }) });
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d1", motivo: "Escaneie o QR code", desafio: { tipo: "outro" }, codigo: false } }) });
     expect(mostra(v.el)).toBeNull();
     sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
     expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
@@ -708,7 +718,7 @@ describe("NOD-507: a imagem é da aba em que o bot está (o QR do WhatsApp que n
 
   it("o pedido fecha (a pessoa devolve) na página parada: o quadro fica; só um pedido que abre tira o quadro", () => {
     const { v } = montar(resposta({ abas: [WHATSAPP] }));
-    const ajuda = (decisaoId: string) => vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId, motivo: "Escaneie o QR code", codigo: false } });
+    const ajuda = (decisaoId: string) => vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId, motivo: "Escaneie o QR code", desafio: { tipo: "outro" }, codigo: false } });
     sockets[0]!.chega({ t: "vista", vista: ajuda("d1") });
     sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
     sockets[0]!.chega({ t: "vista", vista: vista({ abas: [WHATSAPP] }) });
@@ -720,7 +730,7 @@ describe("NOD-507: a imagem é da aba em que o bot está (o QR do WhatsApp que n
 
   it("a releitura por REST que chega atrasada (o SSE, a resposta de uma operação) não tira o quadro novo do pedido (a)", () => {
     const { v } = montar(resposta({ abas: [WHATSAPP] }));
-    const comPedido = vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d1", motivo: "Escaneie o QR code", codigo: false } });
+    const comPedido = vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d1", motivo: "Escaneie o QR code", desafio: { tipo: "outro" }, codigo: false } });
     sockets[0]!.chega({ t: "vista", vista: comPedido });
     sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
     // A resposta do GET lido antes do pedido chega depois dele e do quadro novo.
@@ -753,7 +763,7 @@ describe("NOD-507: a imagem é da aba em que o bot está (o QR do WhatsApp que n
   // Found by /qa on 2026-12-01
   it("a releitura atrasada com o pedido de antes não tira o quadro do pedido de agora (a)", () => {
     const { v } = montar(resposta({ abas: [WHATSAPP] }));
-    const ajuda = (decisaoId: string) => vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId, motivo: "Escaneie o QR code", codigo: false } });
+    const ajuda = (decisaoId: string) => vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId, motivo: "Escaneie o QR code", desafio: { tipo: "outro" }, codigo: false } });
     sockets[0]!.chega({ t: "vista", vista: ajuda("d1") });
     sockets[0]!.chega({ t: "vista", vista: vista({ abas: [WHATSAPP] }) });
     sockets[0]!.chega({ t: "vista", vista: ajuda("d2") });
