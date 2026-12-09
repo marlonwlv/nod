@@ -1,7 +1,7 @@
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { CasoNod } from "../contracts/servicos.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
-import { avaliarVigia, entradaDaVigia, juntarMudancas, LIMITE_SO_COMENTARIO, prDaUrl, VIGIA_PRAZO_MS, type FimDaVigia, type LeituraPrVigiado, type MudancaVigia } from "../domain/pr-vigiado.ts";
+import { avaliarVigia, entradaDaVigia, juntarMudancas, LIMITE_SO_COMENTARIO, prDaUrl, VIGIA_PRAZO_MS, type FimDaEntrega, type FimDaVigia, type LeituraPrVigiado, type MudancaVigia } from "../domain/pr-vigiado.ts";
 import { log } from "../obs/log.ts";
 import type { AlvoVigia, PrVigiado } from "../repositories/prs-vigiados.repo.ts";
 import { enfileirarVolta, origemDaVolta } from "./me-chame-as.ts";
@@ -17,6 +17,12 @@ import { sincronizarTrabalho } from "./trabalhos.ts";
  */
 
 const alvoDe = (t: { agenteId: string; trabalhoId?: string | null; conversaId: string }): AlvoVigia => ({ agenteId: t.agenteId, trabalhoId: t.trabalhoId ?? null, conversaId: t.conversaId });
+/**
+ * definido em 2026-12-09 (revisão do PR #505): por quanto tempo o PR que a credencial não leu (`sem_acesso`) fica recusado
+ * na mesma task ou conversa. Sem isso, vigiar de novo dava outra volta "não consigo ler" a cada 30 s, fora do alarme de
+ * três voltas (a volta da vigia é pelo fato). Um dia cobre a sessão de trabalho; depois a credencial pode ter mudado.
+ */
+const SEM_ACESSO_RECUSA_MS = 24 * 60 * 60_000;
 
 export const vigiarPr: CasoNod<Deps, "vigiar_pr"> = async (deps, input) => {
   const turno = await deps.repos.turnos.buscarTravado(input.turnoId);
@@ -29,6 +35,9 @@ export const vigiarPr: CasoNod<Deps, "vigiar_pr"> = async (deps, input) => {
   if (turno.estado !== "despachando" || turno.pararSolicitadoEm !== null) return { data: { ok: false, erro: "turno_parado", instrucao: "A pessoa parou este trabalho. Não vigie o PR: encerre o turno." } };
   const trabalho = turno.trabalhoId ? await deps.repos.trabalhos.buscar(turno.trabalhoId) : null;
   if (trabalho?.estado === "parado") return { data: { ok: false, erro: "task_fechada", instrucao: "Esta task foi parada pela pessoa. Não vigie o PR: encerre o turno." } };
+  if (await deps.repos.prsVigiados.semAcessoDesde(alvoDe(turno), pr, deps.agora() - SEM_ACESSO_RECUSA_MS)) {
+    return { data: { ok: false, erro: "sem_acesso", instrucao: `O Nod não consegue ler ${pr.url} com a credencial do servidor. Confira a URL; para esperar a CI, use esperar_comando com gh pr checks ${pr.numero} --watch -R ${pr.repo} e encerre o turno.` } };
+  }
   const motivo = input.motivo.trim().replace(/\s+/g, " ").slice(0, 300);
   const { vigia, nova } = await deps.repos.prsVigiados.vigiar({ ...alvoDe(turno), turnoRaizId: origemDaVolta(turno), url: pr.url, repo: pr.repo, numero: pr.numero, ate: input.ate ?? "checks", motivo: motivo || "o PR", }, deps.agora());
   log("info", "pr_vigiado", { vigia_id: vigia.id, turno_id: turno.id, trabalho_id: turno.trabalhoId ?? null, nova });
@@ -82,6 +91,17 @@ export const processarPrsVigiados: CasoDeUso<{ leituras: ReadonlyMap<string, Lei
       continue;
     }
     const leitura = input.leituras.get(v.url);
+    // Revisão do PR #505: a primeira leitura não trouxe o PR (null = NOT_FOUND: não existe, número errado, repo fora da
+    // credencial). Sem isso a vigia ficava calada 7 dias e a task, presa como esperando. Acaba avisando o bot, que pode
+    // esperar pelo gh da máquina (esperar_comando). Depois de uma leitura boa, o null espera a próxima, como a falha.
+    if (leitura === null && v.vigia.linhaBase) {
+      if (!(await entregar(deps, v, [], "sem_acesso", events))) continue;
+      await deps.repos.prsVigiados.encerrar(v.id, "sem_acesso", agora);
+      r.encerradas++;
+      log("aviso", "pr_vigiado_sem_acesso", { vigia_id: v.id });
+      if (v.trabalhoId) events.push(...(await sincronizarTrabalho(deps, v.trabalhoId)));
+      continue;
+    }
     if (leitura === undefined || leitura === null) {
       // Sem leitura nova, só o prazo e o que ficou guardado andam.
       const guardado = v.novidades ?? [];
@@ -101,7 +121,7 @@ export const processarPrsVigiados: CasoDeUso<{ leituras: ReadonlyMap<string, Lei
     const a = avaliarVigia(v.vigia, leitura);
     const mudancas = juntarMudancas(v.novidades ?? [], a.mudancas);
     const fimPrazo = mudancas.length === 0 && a.mudancas.length === 0 && agora - v.mudouEm >= VIGIA_PRAZO_MS;
-    const fim: FimDaVigia | "prazo" | null = a.fim ?? fimDasMudancas(mudancas, a.proximo.soComentario) ?? (fimPrazo ? "prazo" : null);
+    const fim: FimDaEntrega | null = a.fim ?? fimDasMudancas(mudancas, a.proximo.soComentario) ?? (fimPrazo ? "prazo" : null);
     const entregue = mudancas.length > 0 || fim !== null ? await entregar(deps, v, mudancas, fim, events) : true;
     await deps.repos.prsVigiados.gravarLeitura(v.id, { vigia: a.proximo, segura: a.segura, novidades: entregue ? null : mudancas, agora, mudou: a.mudancas.length > 0 });
     if (!entregue) {
@@ -125,7 +145,7 @@ export const processarPrsVigiados: CasoDeUso<{ leituras: ReadonlyMap<string, Lei
  * nasce uma volta nova, que reabre a task terminada. As duas contam como fato (fora do alarme de três voltas) e, com
  * comentário de fora no texto, nascem contaminadas (ADR-062).
  */
-async function entregar(deps: Deps, v: PrVigiado, mudancas: readonly MudancaVigia[], fim: FimDaVigia | "prazo" | null, events: RuntimeEvent[]): Promise<boolean> {
+async function entregar(deps: Deps, v: PrVigiado, mudancas: readonly MudancaVigia[], fim: FimDaEntrega | null, events: RuntimeEvent[]): Promise<boolean> {
   const agora = deps.agora();
   const ultimoId = await deps.repos.prsVigiados.ultimoTurno(alvoDe(v));
   const ultimo = ultimoId ? await deps.repos.turnos.buscar(ultimoId) : null;

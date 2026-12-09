@@ -116,7 +116,7 @@ export type ArgsPararDeVigiarPr = { pr_url?: string };
 /** XUM-45: `vigia_id` para a tela e o Raio-X; `nova` = começou agora (false = já vigiava e atualizou o motivo). */
 export type ResultadoVigiarPr =
   | { ok: true; vigia_id: string; nova: boolean; instrucao: string }
-  | { ok: false; erro: "sem_vigia" | "pr_invalido" | "turno_parado" | "task_fechada"; instrucao: string };
+  | { ok: false; erro: "sem_vigia" | "pr_invalido" | "turno_parado" | "task_fechada" | "sem_acesso"; instrucao: string };
 export type ResultadoPararDeVigiarPr = { ok: true; paradas: number; instrucao: string } | { ok: false; erro: "pr_invalido"; instrucao: string };
 
 export type ResultadoAbrirTask =

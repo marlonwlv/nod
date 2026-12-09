@@ -27,7 +27,7 @@ export type PrVigiado = {
 /** De quem é a vigia: a task ou, sem task, a conversa do bot. */
 export type AlvoVigia = { agenteId: string; trabalhoId: string | null; conversaId: string };
 
-export type MotivoFimVigia = "parada" | "mergeado" | "fechado" | "esgotou" | "prazo" | "task_parada";
+export type MotivoFimVigia = "parada" | "mergeado" | "fechado" | "esgotou" | "prazo" | "task_parada" | "sem_acesso";
 export type NovaVigia = { agenteId: string; conversaId: string; trabalhoId: string | null; turnoRaizId: string; url: string; repo: string; numero: number; ate: VigiaAte; motivo: string };
 
 interface Linha {
@@ -114,6 +114,13 @@ export function prsVigiadosRepo(conn: Conn, escopo: Escopo) {
       const linhas = await conn<Linha[]>`select ${conn.unsafe(COLUNAS)} from prs_vigiados where ${dona()} and ${doAlvo(a)} and encerrado_em is null
         ${pr ? conn`and lower(repo) = lower(${pr.repo}) and numero = ${pr.numero}` : conn``} order by criado_em`;
       return linhas.map(paraVigia);
+    },
+
+    /** Revisão do PR #505: a vigia deste PR, nesta task (ou conversa), acabou `sem_acesso` desde `desde`. */
+    async semAcessoDesde(a: AlvoVigia, pr: { repo: string; numero: number }, desde: number): Promise<boolean> {
+      const [l] = await conn<{ id: string }[]>`select id from prs_vigiados where ${dona()} and ${doAlvo(a)} and motivo_fim = 'sem_acesso'
+        and lower(repo) = lower(${pr.repo}) and numero = ${pr.numero} and encerrado_em >= ${data(desde)} limit 1`;
+      return l !== undefined;
     },
 
     /** As vigias ativas da pessoa (o laço). */

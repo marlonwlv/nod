@@ -230,6 +230,25 @@ describeIntegracao("vigiar_pr (XUM-45, o modelo do T3 Code)", () => {
     });
   });
 
+  it("revisão do PR #505: o PR que o Nod não lê (não existe, sem acesso) acaba a vigia e avisa o bot; vigiar de novo recusa e o esperar_comando roda na máquina", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx, { comTrabalho: true });
+      await m.vigiarEConcluir();
+      // A primeira leitura não veio (NOT_FOUND: número errado, repo de fora da credencial): não fica 7 dias calado.
+      await m.ler(null);
+      expect(await m.repos.prsVigiados.ativas()).toEqual([]);
+      const [fim] = await trx<{ motivo_fim: string; segura: boolean }[]>`select motivo_fim, segura from prs_vigiados where trabalho_id = ${m.trabalho!.id}`;
+      expect(fim).toEqual({ motivo_fim: "sem_acesso", segura: false });
+      const volta = await m.pegar();
+      expect(volta.entradaTexto).toContain("não consegue ler");
+      expect(volta.entradaTexto).toContain("esperar_comando");
+      // Vigiar o mesmo PR de novo não entra num laço de voltas: recusa, e o gh pr checks --watch roda na máquina.
+      expect((await vigiarPr(m.deps, { ...m.ctx(volta.id), pr_url: PR, motivo: "de novo" })).data).toMatchObject({ ok: false, erro: "sem_acesso" });
+      const e = await esperarComando(m.deps, { ...m.ctx(volta.id), comando: "gh pr checks 845 --watch -R gamefik/app", motivo: "a CI do PR #845" });
+      expect(e.data.ok && e.data.espera_id !== null).toBe(true);
+    });
+  });
+
   it("revisão do PR #505: o Parar do chat encerra a vigia da conversa (a da task segue); o Parar global encerra todas", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);

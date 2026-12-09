@@ -1414,6 +1414,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
     prsVigiados: {
       vigiar: soNoPostgres,
       ativasDoAlvo: async () => [],
+      semAcessoDesde: async () => false,
       ultimoTurno: async () => null,
       acordarVoltaComTexto: soNoPostgres,
       ativas: async () => [],
