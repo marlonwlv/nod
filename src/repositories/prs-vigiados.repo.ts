@@ -146,9 +146,9 @@ export function prsVigiadosRepo(conn: Conn, escopo: Escopo) {
         where ${dona()} and id = ${id} and encerrado_em is null`;
     },
 
-    /** Guarda o que mudou e ainda não foi entregue (havia turno vivo na cadeia), ou limpa (null). */
-    async definirNovidades(id: string, novidades: MudancaVigia[] | null): Promise<void> {
-      await conn`update prs_vigiados set novidades = ${novidades === null ? null : conn.json(novidades as never)} where ${dona()} and id = ${id}`;
+    /** Guarda o que mudou e ainda não foi entregue (havia turno vivo na cadeia), ou limpa (null); `soComentario`: a conta do freio depois da entrega. */
+    async definirNovidades(id: string, novidades: MudancaVigia[] | null, soComentario?: number): Promise<void> {
+      await conn`update prs_vigiados set novidades = ${novidades === null ? null : conn.json(novidades as never)} ${soComentario === undefined ? conn`` : conn`, so_comentario = ${soComentario}`} where ${dona()} and id = ${id}`;
     },
 
     async encerrar(id: string, motivo: MotivoFimVigia, agora: number): Promise<boolean> {

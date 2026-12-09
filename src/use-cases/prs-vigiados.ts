@@ -112,10 +112,11 @@ export const processarPrsVigiados: CasoDeUso<{ leituras: ReadonlyMap<string, Lei
     if (leitura === undefined || leitura === null) {
       // Sem leitura nova, só o prazo e o que ficou guardado andam.
       const guardado = v.novidades ?? [];
-      const fimGuardado = fimDasMudancas(guardado, v.vigia.soComentario) ?? (guardado.length === 0 && agora - v.mudouEm >= VIGIA_PRAZO_MS ? "prazo" : null);
+      const soNaEntrega = v.vigia.soComentario + (soComentarios(guardado) ? 1 : 0);
+      const fimGuardado = fimDasMudancas(guardado, soNaEntrega) ?? (guardado.length === 0 && agora - v.mudouEm >= VIGIA_PRAZO_MS ? "prazo" : null);
       if (guardado.length === 0 && fimGuardado === null) continue;
       if (!(await entregar(deps, v, guardado, fimGuardado, events))) continue;
-      await deps.repos.prsVigiados.definirNovidades(v.id, null);
+      await deps.repos.prsVigiados.definirNovidades(v.id, null, soNaEntrega);
       if (guardado.length > 0) r.acordadas++;
       if (fimGuardado !== null) {
         await deps.repos.prsVigiados.encerrar(v.id, fimGuardado, agora);
@@ -127,10 +128,16 @@ export const processarPrsVigiados: CasoDeUso<{ leituras: ReadonlyMap<string, Lei
     r.lidas++;
     const a = avaliarVigia(v.vigia, leitura);
     const mudancas = juntarMudancas(v.novidades ?? [], a.mudancas);
+    // Revisão do PR #505: o freio do T3 conta ACORDADAS. avaliarVigia soma esta leitura; guardada (turno vivo), ela não
+    // conta, e a entrega do que juntou conta uma vez (senão 10 comentários lidos durante um turno longo esgotavam a vigia
+    // numa acordada só). A conta zerada por progresso (CI, push, conflito) fica zerada.
+    const semEsta = a.proximo.soComentario - (soComentarios(a.mudancas) ? 1 : 0);
+    const soNaEntrega = semEsta + (soComentarios(mudancas) ? 1 : 0);
     const fimPrazo = mudancas.length === 0 && a.mudancas.length === 0 && agora - v.mudouEm >= VIGIA_PRAZO_MS;
-    const fim: FimDaEntrega | null = a.fim ?? fimDasMudancas(mudancas, a.proximo.soComentario) ?? (fimPrazo ? "prazo" : null);
+    const fim: FimDaEntrega | null = (a.fim === "esgotou" ? null : a.fim) ?? fimDasMudancas(mudancas, soNaEntrega) ?? (fimPrazo ? "prazo" : null);
     const entregue = mudancas.length > 0 || fim !== null ? await entregar(deps, v, mudancas, fim, events) : true;
-    await deps.repos.prsVigiados.gravarLeitura(v.id, { vigia: a.proximo, segura: a.segura, novidades: entregue ? null : mudancas, agora, mudou: a.mudancas.length > 0 });
+    const proximo = { ...a.proximo, soComentario: entregue ? soNaEntrega : semEsta };
+    await deps.repos.prsVigiados.gravarLeitura(v.id, { vigia: proximo, segura: a.segura, novidades: entregue ? null : mudancas, agora, mudou: a.mudancas.length > 0 });
     if (!entregue) {
       r.guardadas++;
       continue;
@@ -185,9 +192,11 @@ async function entregar(deps: Deps, v: PrVigiado, mudancas: readonly MudancaVigi
   return true;
 }
 
+const soComentarios = (ms: readonly MudancaVigia[]): boolean => ms.length > 0 && ms.every((m) => m.tipo === "comentarios");
+
 /** O fim que ficou guardado com as mudanças (a entrega esperou um turno vivo): o merge, o fechamento ou o freio. */
 function fimDasMudancas(mudancas: readonly MudancaVigia[], soComentario: number): FimDaVigia | null {
   if (mudancas.some((m) => m.tipo === "mergeado")) return "mergeado";
   if (mudancas.some((m) => m.tipo === "fechado")) return "fechado";
-  return mudancas.length > 0 && mudancas.every((m) => m.tipo === "comentarios") && soComentario >= LIMITE_SO_COMENTARIO ? "esgotou" : null;
+  return soComentarios(mudancas) && soComentario >= LIMITE_SO_COMENTARIO ? "esgotou" : null;
 }

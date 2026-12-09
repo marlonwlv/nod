@@ -230,6 +230,29 @@ describeIntegracao("vigiar_pr (XUM-45, o modelo do T3 Code)", () => {
     });
   });
 
+  it(`revisão do PR #505: o freio conta acordadas, não leituras — ${LIMITE_SO_COMENTARIO} comentários guardados durante um turno longo são uma acordada só`, async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      await m.vigiarEConcluir();
+      const checks = [{ nome: "unit", estado: "ok" as const }];
+      await m.ler(lendo({ checks }));
+      await m.novoTurno("e aí?");
+      const vivo = await m.pegar();
+      const obs: ObservacaoLida[] = [];
+      for (let i = 1; i <= LIMITE_SO_COMENTARIO; i++) {
+        obs.push(comentario(`g${i}`, i * 10, { autor: "outro-bot" }));
+        expect((await m.ler(lendo({ checks, observacoes: [...obs] }))).data, `leitura ${i}`).toMatchObject({ guardadas: 1 });
+      }
+      await m.concluir(vivo.id);
+      expect((await m.ler(lendo({ checks, observacoes: [...obs] }))).data).toMatchObject({ acordadas: 1, encerradas: 0 });
+      const [volta] = await m.voltas();
+      expect(volta!.entradaTexto).toContain(`${LIMITE_SO_COMENTARIO} comentários ou reviews novos`);
+      expect(volta!.entradaTexto).not.toContain("acordadas seguidas");
+      const [ativa] = await m.repos.prsVigiados.ativas();
+      expect(ativa!.vigia.soComentario).toBe(1);
+    });
+  });
+
   it("revisão do PR #505: a fala da pessoa adiada pela cota (pendente, com acordar_em) não é volta que dorme: não leva o texto nem fura a espera", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);
