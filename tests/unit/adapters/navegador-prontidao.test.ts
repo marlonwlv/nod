@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { FalhaNavegador, type MotorNavegador, type SessaoNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
-import { botaoDaSonda, comProntidao, FALHA_VALE_MS, jpegValido, paginaDaSonda, PRAZO_SONDA_MS, SESSAO_PRONTIDAO, sondarProntidao, tituloDaSonda, type ResultadoProntidao } from "../../../src/adapters/navegador/prontidao.ts";
+import { botaoDaSonda, comProntidao, detalheDe, FALHA_VALE_MS, jpegValido, paginaDaSonda, PRAZO_SONDA_MS, SESSAO_PRONTIDAO, sondarProntidao, tituloDaSonda, type ResultadoProntidao } from "../../../src/adapters/navegador/prontidao.ts";
 
 /** Um JPEG mínimo de verdade na estrutura: SOI, um comentário de enchimento, o SOF0 (w×h) e o EOI. */
 function jpeg(w = 1280, h = 720, enchimento = 600): string {
@@ -103,7 +103,17 @@ describe("XUM-68: sondarProntidao", () => {
     expect(r.pronto).toBe(false);
     if (r.pronto) return;
     expect(r.detalhe.includes("\n") || r.detalhe.includes("\u0007")).toBe(false);
-    expect(r.detalhe.length).toBeLessThanOrEqual(240);
+    expect(r.detalhe.length).toBeLessThanOrEqual(201);
+  });
+
+  it("detalhe: a última linha do erro (o stderr do Chrome, onde está a causa), cortada numa palavra", () => {
+    const erro = new FalhaNavegador("acao_falhou", "Auto-launch failed: Chrome exited early (exit code: 127) without writing DevToolsActivePort\n(also tried parsing stderr) Chrome exited before providing DevTools URL\nChrome stderr:\n  chrome: error while loading shared libraries: libnss3.so: cannot open shared object file: No such file or directory");
+    expect(detalheDe(erro)).toBe("chrome: error while loading shared libraries: libnss3.so: cannot open shared object file: No such file or directory");
+    const longo = detalheDe(new Error(`palavra ${"abcdefghij ".repeat(40)}`));
+    expect(longo.endsWith("…")).toBe(true);
+    expect(longo.endsWith(" …")).toBe(false);
+    expect(longo.length).toBeLessThanOrEqual(201);
+    expect(detalheDe(new Error("\n \n"))).toBe("sem detalhe");
   });
 
   it("a marca só aceita [a-z0-9]: nada entra no HTML da página", () => {

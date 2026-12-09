@@ -66,10 +66,21 @@ export function jpegValido(base64: string): { w: number; h: number } | null {
   return null;
 }
 
-const detalheDe = (e: unknown): string => {
+const LIMITE_DETALHE = 200;
+/**
+ * O detalhe que a pessoa e o bot leem: a última linha do erro (o agent-browser põe o stderr do Chrome por último, e é
+ * ali que está a causa: "libnss3.so: cannot open…"), sem controle, cortada numa palavra.
+ */
+export function detalheDe(e: unknown): string {
   const bruto = ehFalhaNavegador(e) ? e.detalhe : e instanceof Error ? e.message : String(e);
-  return bruto.replace(/[\p{Cc}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 240) || "sem detalhe";
-};
+  const linhas = bruto.split(/\r?\n/).map((l) => l.replace(/[\p{Cc}]/gu, " ").replace(/\s+/g, " ").trim()).filter(Boolean);
+  const t = linhas[linhas.length - 1] ?? "";
+  if (!t) return "sem detalhe";
+  if (t.length <= LIMITE_DETALHE) return t;
+  const corte = t.slice(0, LIMITE_DETALHE);
+  const espaco = corte.lastIndexOf(" ");
+  return `${espaco > LIMITE_DETALHE / 2 ? corte.slice(0, espaco) : corte}…`;
+}
 
 class FalhaDaEtapa extends Error {
   readonly etapa: EtapaProntidao;
