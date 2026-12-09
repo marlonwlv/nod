@@ -321,6 +321,26 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     expect(prazos[0]).toBeLessThanOrEqual(100);
   });
 
+  // QA XUM-70 (mutante): o motor do servidor é quem liga o observador da fila; sem ele, a espera de uma operação atrás da
+  // outra nunca chegava à telemetria (o app real mostra os eventos `fila`).
+  it("QA: com aoFila, cada operação conta a espera na fila da sessão com o id do bot e quantas estavam na frente", async () => {
+    const vistas: [string, number][] = [];
+    let soltar!: () => void;
+    const segura = new Promise<void>((r) => { soltar = r; });
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", dirSocket: null, aoFila: (rotulo, _ms, aFrente) => { vistas.push([rotulo, aFrente]); },
+      executor: async (p) => {
+        if (!p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE)) && p.args[0] === "click") await segura;
+        return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+      },
+    });
+    const primeiro = m.clicar(s, "e1");
+    const segundo = m.clicar(s, "e2");
+    await chegouOuPrazo(() => vistas.length >= 1);
+    soltar();
+    await Promise.allSettled([primeiro, segundo]);
+    expect(vistas).toEqual([[A, 0], [A, 1]]);
+  });
+
   it("a fila é por operação inteira: um clique não entra entre o foco e o insertText do cofre; outra sessão não espera", async () => {
     const B = "00000000-0000-4000-8000-00000000000b";
     const eventos: string[] = [];
