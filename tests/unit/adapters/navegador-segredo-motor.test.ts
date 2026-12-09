@@ -30,7 +30,7 @@ const executor: ExecutorProcesso = async (p) => {
   if (cmd === "eval") return { codigo: 0, saida: ok({ result: campos }), erro: "", estourou: false };
   return { codigo: 0, saida: ok({}), erro: "", estourou: false };
 };
-const motor = () => criarMotorAgentBrowser({ dados, segredo: Buffer.alloc(32, 1), binario: "/bin/agent-browser-falso", executor, relay: async (porta, comando) => { relays.push({ porta, comando: { ...comando } }); return relayResponde; } });
+const motor = () => criarMotorAgentBrowser({ quietude: false, dados, segredo: Buffer.alloc(32, 1), binario: "/bin/agent-browser-falso", executor, relay: async (porta, comando) => { relays.push({ porta, comando: { ...comando } }); return relayResponde; } });
 const s = { agenteId: A };
 
 beforeEach(async () => {
@@ -105,7 +105,7 @@ describe("QA-209: o stream só fica ligado enquanto alguém precisa dele", () =>
     if (cmd === "eval") return resp({ result: campos });
     return resp({ url: "https://banco.example/login", title: "Login" });
   };
-  const m = () => criarMotorAgentBrowser({ dados, segredo: Buffer.alloc(32, 1), binario: "/bin/agent-browser-falso", executor: exec, relay: async (porta, comando) => { relays.push({ porta, comando: { ...comando } }); expect(ligado).toBe(true); return relayResponde; } });
+  const m = () => criarMotorAgentBrowser({ quietude: false, dados, segredo: Buffer.alloc(32, 1), binario: "/bin/agent-browser-falso", executor: exec, relay: async (porta, comando) => { relays.push({ porta, comando: { ...comando } }); expect(ligado).toBe(true); return relayResponde; } });
   beforeEach(() => { ligado = true; novo = true; });
 
   it("o daemon que acabou de subir tem o stream desligado logo no primeiro comando", async () => {
