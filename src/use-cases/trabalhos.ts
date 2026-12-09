@@ -532,6 +532,8 @@ export async function marcarParado(deps: DepsTrabalho, t: Trabalho): Promise<Run
   const events = await fecharDecisoesDoTrabalho(deps, t.id);
   // ADR-099 (parte 2): o comando que a task deixou esperando para junto (o motor mata o grupo no próximo puxar).
   await deps.repos.esperas.cancelarRodando({ trabalhoId: t.id }, "parada pela pessoa", deps.agora());
+  // XUM-45 (revisão do PR #505): e as vigias de PR dela, na hora (não só na próxima volta do laço).
+  await deps.repos.prsVigiados.encerrarDoTrabalho(t.id, deps.agora());
   const parado = await deps.repos.trabalhos.mudarEstado(t.id, "parado", deps.agora());
   if (parado) {
     await resumoSeFaltar(deps, parado);

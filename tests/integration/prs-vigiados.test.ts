@@ -7,6 +7,7 @@ import type { Tx } from "../../src/shared/types.ts";
 import { assentarTurno } from "../../src/use-cases/assentar-turno.ts";
 import { esperarComando } from "../../src/use-cases/esperar-comando.ts";
 import { meChameAs } from "../../src/use-cases/me-chame-as.ts";
+import { parar } from "../../src/use-cases/parar.ts";
 import { pararDeVigiarPr, processarPrsVigiados, vigiarPr, listarPrsVigiados } from "../../src/use-cases/prs-vigiados.ts";
 import { criarTrabalho, listarTrabalhos, pararTrabalho } from "../../src/use-cases/trabalhos.ts";
 import { depsSobre } from "../helpers/deps-l7.ts";
@@ -226,6 +227,28 @@ describeIntegracao("vigiar_pr (XUM-45, o modelo do T3 Code)", () => {
       const [v] = await p.voltas();
       expect(v!.entradaTexto).toContain("7 dias sem mudança");
       expect(await p.repos.prsVigiados.ativas()).toEqual([]);
+    });
+  });
+
+  it("revisão do PR #505: o Parar do chat encerra a vigia da conversa (a da task segue); o Parar global encerra todas", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      await m.vigiarEConcluir();
+      const t = await montar(trx, { comTrabalho: true });
+      await t.vigiarEConcluir({ pr_url: "https://github.com/gamefik/app/pull/902" });
+      await m.ler(lendo());
+      await parar(m.deps, { conversaId: m.conversaId });
+      // A CI termina depois do Parar: o bot do chat não volta.
+      await m.ler(lendo({ checks: [{ nome: "unit", estado: "ok" }] }));
+      expect(await m.voltas()).toEqual([]);
+      expect((await m.repos.prsVigiados.ativas()).map((v) => v.url)).toEqual(["https://github.com/gamefik/app/pull/902"]);
+      const [fim] = await trx<{ motivo_fim: string }[]>`select motivo_fim from prs_vigiados where conversa_id = ${m.conversaId}`;
+      expect(fim!.motivo_fim).toBe("parada");
+
+      await parar(t.deps, { conversaId: null });
+      expect(await t.repos.prsVigiados.ativas()).toEqual([]);
+      await t.ler(lendo({ checks: [{ nome: "unit", estado: "ok" }] }), "https://github.com/gamefik/app/pull/902");
+      expect(await t.voltas()).toEqual([]);
     });
   });
 

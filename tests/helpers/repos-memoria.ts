@@ -1423,6 +1423,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       encerrar: soNoPostgres,
       pararDoAlvo: async () => [],
       encerrarDoTrabalho: async () => 0,
+      encerrarPeloParar: async () => 0,
     },
 
     // definido em 2026-10-15 (NOD-277): a espera da cota é leitura SQL (esperas-da-cota.repo.ts); em memória, nenhuma.

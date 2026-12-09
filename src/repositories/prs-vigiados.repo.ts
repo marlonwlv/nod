@@ -177,6 +177,16 @@ export function prsVigiadosRepo(conn: Conn, escopo: Escopo) {
       return r.length > 0;
     },
 
+    /**
+     * Revisão do PR #505: o Parar encerra as vigias como cancela as esperas (ADR-099, parte 2): sem conversa, todas da
+     * pessoa; na conversa, só as do chat (sem task; NOD-311: as tasks seguem, cada uma se para por dentro).
+     */
+    async encerrarPeloParar(alvo: { todas: true } | { conversaId: string }, agora: number): Promise<number> {
+      const r = await conn`update prs_vigiados set encerrado_em = ${data(agora)}, motivo_fim = 'parada', segura = false
+        where ${dona()} and encerrado_em is null ${"conversaId" in alvo ? conn`and conversa_id = ${alvo.conversaId} and trabalho_id is null` : conn``} returning id`;
+      return r.length;
+    },
+
     /** A task parada pela pessoa leva as vigias dela junto. */
     async encerrarDoTrabalho(trabalhoId: string, agora: number): Promise<number> {
       const r = await conn`update prs_vigiados set encerrado_em = ${data(agora)}, motivo_fim = 'task_parada', segura = false where ${dona()} and trabalho_id = ${trabalhoId} and encerrado_em is null returning id`;
