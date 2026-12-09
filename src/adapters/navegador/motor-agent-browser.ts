@@ -1,17 +1,18 @@
 import { spawn } from "node:child_process";
 import { createHash, hkdfSync, randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
-import { constants, createWriteStream, existsSync } from "node:fs";
+import { constants, existsSync, type Stats } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
-import { pipeline } from "node:stream/promises";
 import type { LugarNavegador } from "../../contracts/navegador-do-bot.ts";
+import type { RecursoArquivoNavegador } from "../../contracts/navegador-arquivos.ts";
 import type { CookieNavegador, MotivoFalhaNavegador } from "../../contracts/navegador-maquina.ts";
 import { relayPadrao } from "./stream-local.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
 import { buscarContido, criarContencaoRede, type ContencaoRede } from "./contencao-rede.ts";
 import { enderecoPermitido } from "./endereco.ts";
+import { cabecaTemChavePrivada, SOBRA_MARCADOR_CHAVE, ehIdDeRecurso, trocarCaminhos, lerManifesto, mimeDoRecurso, podarRecursos, RECURSO_FATIA_BYTES, RECURSO_TTL_MS, recursoPeloNome, RECURSOS_POR_BOT as RECURSOS_MAX, recursoVale, STAGING_TTL_MS } from "../../domain/navegador-recursos.ts";
 import { criarFilaPorAba } from "./fila-por-aba.ts";
 import { aguardarQuietude, baseDaPagina, type PortaQuietude } from "./quietude.ts";
 import { type Assentamento, TETO_ACAO_MS, TETO_ESPERA_MS } from "../../domain/navegador-quietude.ts";
@@ -39,6 +40,15 @@ export type SessaoNavegador = {
   /** Prazo absoluto vindo da fila remota; o processo local é morto neste limite, inclusive depois de esperar outra ação. */
   prazoEm?: number;
 };
+/**
+ * XUM-58: o que baixar e PDF devolvem. `recurso` = o arquivo guardado no cofre privado do bot, com id, mime, hash e
+ * validade (o app antigo da máquina não manda; o portão cai na frase de antes). Nunca um caminho.
+ */
+export type ArquivoSalvo = { nome: string; bytes: number; recurso?: RecursoArquivoNavegador };
+/** XUM-58: cada arquivo que o envio pôs no input do site (o nome que o site vê, o tamanho e o hash da cópia). */
+export type ArquivoEnviado = { nome: string; bytes: number; sha256: string };
+/** XUM-58: uma fatia de um recurso (a rota autenticada lê assim, inclusive pela ponte). */
+export type FatiaRecurso = { total: number; sha256: string; base64: string };
 
 export type RefLida = { papel: string; nome: string };
 export type LeituraNavegador = { url: string; arvore: string; refs: Readonly<Record<string, RefLida>> };
@@ -122,11 +132,16 @@ export interface MotorNavegador {
   /** Entra num iframe (seletor ou ref); `null` volta à página principal. */
   quadro(s: SessaoNavegador, alvo: string | null): Promise<void>;
   dialogo(s: SessaoNavegador, aceitar: boolean, texto?: string): Promise<Assentamento | void>;
-  /** Baixa clicando no alvo; o arquivo fica na pasta do bot, com o nome dado (sem caminho). */
-  baixar(s: SessaoNavegador, alvo: string, nome: string): Promise<{ nome: string; bytes: number }>;
-  /** Envia arquivos da pasta do bot (só nomes, nunca caminho). */
-  enviarArquivo(s: SessaoNavegador, alvo: string, nomes: readonly string[]): Promise<void>;
-  pdf(s: SessaoNavegador, nome: string): Promise<{ nome: string; bytes: number }>;
+  /** Baixa clicando no alvo; o arquivo vira um recurso do bot (XUM-58), com o nome dado (sem caminho). */
+  baixar(s: SessaoNavegador, alvo: string, nome: string): Promise<ArquivoSalvo>;
+  /**
+   * Põe arquivos no input do site. Cada item é um handle: o id de um recurso do bot, o nome de um download, ou um caminho
+   * dentro da pasta do bot. Tudo passa por uma cópia privada (XUM-58). O app antigo da máquina não devolve a lista.
+   */
+  enviarArquivo(s: SessaoNavegador, alvo: string, nomes: readonly string[]): Promise<ArquivoEnviado[] | void>;
+  pdf(s: SessaoNavegador, nome: string): Promise<ArquivoSalvo>;
+  /** XUM-58: uma fatia (até RECURSO_FATIA_BYTES) de um recurso válido do bot, a partir de `inicio`. Ausente = lugar que não lê. */
+  lerRecurso?(s: SessaoNavegador, id: string, inicio: number): Promise<FatiaRecurso>;
   procurar(s: SessaoNavegador, o: AlvoProcurar): Promise<Assentamento | void>;
   avaliar(s: SessaoNavegador, expressao: string): Promise<unknown>;
   /** O elemento com o foco (para classificar o Enter): papel e nome, como a leitura daria. */
@@ -207,8 +222,10 @@ export type OpcoesMotorAgentBrowser = {
   relay?: (porta: number, comando: Readonly<Record<string, unknown>>) => Promise<boolean>;
   /** O fetch do download direto (padrão: `buscarContido`, que confere o IP resolvido); o teste troca por um falso. */
   buscar?: typeof fetch;
-  /** Relógio para aplicar o prazo absoluto recebido da fila remota. */
+  /** O relógio do prazo absoluto da fila remota (XUM-54) e da validade dos recursos e do staging (XUM-58); o teste troca. */
   agora?: () => number;
+  /** O teto de recursos por bot (padrão RECURSOS_POR_BOT); o teste usa um menor. */
+  maxRecursos?: number;
   /**
    * A contenção de rede do Chrome do bot (XUM-56; padrão: `criarContencaoRede` na primeira vez que um Chrome sobe).
    * Sem ela de pé o motor não sobe o Chrome (falha fechada).
@@ -546,6 +563,18 @@ export function nomeComNumero(nome: string, n: number): string {
 }
 
 /**
+ * XUM-58: um arquivo aberto para o envio (o descritor já conferido, o nome que o site verá e o stat de quando abriu).
+ * `sha256`: o hash do manifesto, quando a origem é um recurso (a cópia tem de bater com ele).
+ */
+type Origem = { fd: Awaited<ReturnType<typeof open>>; nome: string; info: Stats; sha256?: string };
+
+/** XUM-58: o nome que ainda não está entre `usados` (dois arquivos com o mesmo nome no mesmo envio viram "nome-2.ext"). */
+export function nomeLivre(nome: string, usados: readonly string[]): string {
+  for (let n = 1; n <= 999; n++) { const c = nomeComNumero(nome, n); if (!usados.includes(c)) return c; }
+  throw new FalhaNavegador("alvo_invalido", "arquivos demais com o mesmo nome no envio");
+}
+
+/**
  * revisto em 2026-11-25 (QA-216): o agent-browser grava no caminho pedido e não devolve o nome que o site sugeriu; sem
  * nome do bot o arquivo saía "download-<ms>", sem extensão, e o `navegador_enviar_arquivo` seguinte era recusado pelos
  * sites que olham a extensão. A extensão sai da assinatura do conteúdo, só nos formatos que ela identifica sem dúvida.
@@ -573,13 +602,14 @@ export function daemonNovo(data: Record<string, unknown>): boolean {
   return l.launched === true || l.restartedBackground === true;
 }
 
-export function lerResposta(saida: string, codigo: number | null): Record<string, unknown> {
+export function lerResposta(saida: string, codigo: number | null, redigir: (erro: string) => string = (e) => e): Record<string, unknown> {
   const linha = saida.trim().split("\n").filter(Boolean).at(-1) ?? "";
   let r: unknown;
   try { r = JSON.parse(linha); } catch { throw new FalhaNavegador("acao_falhou", codigo === 0 ? "resposta sem JSON" : `o navegador saiu com ${codigo ?? "sinal"}`); }
   const o = obj(r);
   if (o.success === true) return obj(o.data);
-  const erro = str(o.error) || "falhou";
+  // XUM-58: o erro inteiro passa por `redigir` (o caminho do host sai) antes do corte de 500 caracteres da falha.
+  const erro = redigir(str(o.error) || "falhou");
   if (/unknown ref|no element|not found|no node|did not match|not visible|not attached|is not an? (input|select|checkbox)/i.test(erro)) throw new FalhaNavegador("alvo_invalido", erro);
   if (/timed? ?out|timeout/i.test(erro)) throw new FalhaNavegador("tempo_esgotado", erro);
   throw new FalhaNavegador("acao_falhou", erro);
@@ -780,7 +810,9 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     const r = await executor({ bin, args: [...args, "--session", nomeDaSessao(s.agenteId), "--json", "--no-webmcp"], env: ambiente(s, await identificacaoDoChrome(), await socketPronto(), await argsDaRede()), prazoMs, limiteSaida: LIMITE_SAIDA });
     if (r.estourou) throw efeito ? new FalhaNavegador("efeito_desconhecido", "o prazo terminou depois de a ação começar; confira a página e não repita a ação") : new FalhaNavegador("tempo_esgotado", "o navegador não respondeu a tempo");
     let d: Record<string, unknown>;
-    try { d = lerResposta(r.saida, r.codigo); } catch (e) {
+    try {
+      d = lerResposta(r.saida, r.codigo, (erro) => trocarCaminhos(erro, [[pasta(s), "a pasta do navegador"], [o.dados, "a pasta do navegador"], [o.raizBots ?? join(homedir(), "nod"), "a pasta dos bots"], [homedir(), "~"]]));
+    } catch (e) {
       if (e instanceof FalhaNavegador && e.motivo === "tempo_esgotado" && efeito) throw new FalhaNavegador("efeito_desconhecido", "o navegador perdeu a confirmação depois de a ação começar; confira a página e não repita a ação");
       throw e;
     }
@@ -947,48 +979,208 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       await rodar(s, ["stream", "disable"], PRAZO_COMANDO_MS, { limpeza: true }).catch(() => undefined);
     }
   }
-  async function arquivoNaPasta(s: SessaoNavegador, nome: string): Promise<{ nome: string; caminho: string }> {
-    const n = nomeDeArquivo(nome);
-    return { nome: n, caminho: join(pasta(s), "arquivos", n) };
+
+  /** O nome da pasta do bot para as mensagens: relativo ("Chico/"), nunca o caminho do host (XUM-58). */
+  function rotuloDaPasta(s: SessaoNavegador): string {
+    const primeiro = s.pastaDoBot?.split(/[\\/]/u).filter(Boolean)[0];
+    return primeiro && primeiro !== "." && primeiro !== ".." ? `a pasta do bot (${primeiro}/)` : "a pasta do bot";
   }
-  async function arquivoDoBot(s: SessaoNavegador, pedido: string): Promise<{ caminho: string; limpar: () => Promise<void> }> {
+  /**
+   * Abre (sem copiar) um arquivo da pasta do próprio bot: raiz conhecida, sem `..`, sem link simbólico em nenhum trecho,
+   * sem arquivo oculto ou de credencial pelo nome, regular e não vazio, até 200 MB, aberto com O_NOFOLLOW e conferido
+   * (dev/ino) depois de aberto. As mensagens dizem a pasta relativa, nunca o caminho do host (XUM-58).
+   */
+  async function abrirDoBot(s: SessaoNavegador, pedido: string): Promise<Origem> {
     const primeiro = s.pastaDoBot?.split(/[\\/]/u).filter(Boolean)[0];
     if (!primeiro || primeiro === "." || primeiro === "..") throw new FalhaNavegador("recusado", "a pasta deste bot não foi informada");
+    const legivel = rotuloDaPasta(s);
     const raizPedida = resolve(o.raizBots ?? join(homedir(), "nod"), primeiro);
-    if ((await lstat(raizPedida).catch(() => null))?.isSymbolicLink()) throw new FalhaNavegador("recusado", `a raiz permitida não pode ser um link simbólico: ${raizPedida}`);
+    if ((await lstat(raizPedida).catch(() => null))?.isSymbolicLink()) throw new FalhaNavegador("recusado", `${legivel} não pode ser um link simbólico`);
     const raiz = await realpath(raizPedida).catch(() => raizPedida);
     const bruto = pedido.trim();
     const partes = bruto.split(/[\\/]/u);
     const candidato = resolve(isAbsolute(bruto) ? bruto : join(raiz, bruto));
     const fora = relative(raiz, candidato);
-    const raizLegivel = raizPedida;
     if (!bruto || partes.includes("..") || fora === ".." || fora.startsWith(`..${sep}`) || isAbsolute(fora)) {
-      throw new FalhaNavegador("recusado", `arquivo fora da raiz permitida: ${raizLegivel}`);
+      throw new FalhaNavegador("recusado", `arquivo fora da raiz permitida: só ${legivel}`);
     }
     if (partes.some((p) => p.startsWith(".") || /^(?:credentials?|secrets?|id_[a-z0-9_-]+)(?:\..*)?$/iu.test(p))) {
-      throw new FalhaNavegador("recusado", `arquivo protegido; a raiz permitida é ${raizLegivel}`);
+      throw new FalhaNavegador("recusado", `arquivo protegido; a raiz permitida é ${legivel}`);
     }
     let atual = raiz;
     for (const parte of fora.split(sep).filter(Boolean)) {
       atual = join(atual, parte);
       const info = await lstat(atual).catch(() => null);
-      if (!info) throw new FalhaNavegador("alvo_invalido", `arquivo não encontrado; a raiz permitida é ${raizLegivel}`);
-      if (info.isSymbolicLink()) throw new FalhaNavegador("recusado", `links simbólicos não são aceitos; a raiz permitida é ${raizLegivel}`);
+      if (!info) throw new FalhaNavegador("alvo_invalido", `arquivo não encontrado em ${legivel}`);
+      if (info.isSymbolicLink()) throw new FalhaNavegador("recusado", `links simbólicos não são aceitos em ${legivel}`);
     }
     const antes = await stat(candidato);
-    if (!antes.isFile() || antes.size <= 0) throw new FalhaNavegador("alvo_invalido", `é preciso um arquivo regular e não vazio; a raiz permitida é ${raizLegivel}`);
+    if (!antes.isFile() || antes.size <= 0) throw new FalhaNavegador("alvo_invalido", `é preciso um arquivo regular e não vazio em ${legivel}`);
     if (antes.size > LIMITE_DOWNLOAD_BYTES) throw new FalhaNavegador("acao_falhou", "o arquivo passa de 200 MB");
     const fd = await open(candidato, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const depois = await fd.stat();
-    if (antes.dev !== depois.dev || antes.ino !== depois.ino || !depois.isFile()) { await fd.close(); throw new FalhaNavegador("recusado", `o arquivo mudou durante a validação; a raiz permitida é ${raizLegivel}`); }
-    const temporario = await arquivoNovoNaPasta(s, `envio-${randomUUID()}-${basename(candidato)}`);
+    if (antes.dev !== depois.dev || antes.ino !== depois.ino || !depois.isFile()) { await fd.close(); throw new FalhaNavegador("recusado", `o arquivo mudou durante a validação em ${legivel}`); }
+    return { fd, nome: basename(candidato), info: depois };
+  }
+
+  // ---- XUM-58: os recursos (downloads e PDFs com id) e o staging privado dos envios ---------------------------------------
+
+  const dirRecursos = (s: SessaoNavegador) => join(pasta(s), "recursos");
+  const dirEnvios = (s: SessaoNavegador) => join(pasta(s), "envios");
+  /** Uma pasta só do processo (0700), nunca um link: o recurso e o staging não ficam legíveis por outro usuário da máquina. */
+  async function pastaPrivada(dir: string): Promise<string> {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    const info = await lstat(dir);
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new FalhaNavegador("recusado", "a pasta privada do navegador não é uma pasta");
+    if ((info.mode & 0o077) !== 0) await chmod(dir, 0o700);
+    return dir;
+  }
+  async function manifestos(s: SessaoNavegador): Promise<{ validos: RecursoArquivoNavegador[]; lixo: string[] }> {
+    const dir = dirRecursos(s);
+    const nomes = await readdir(dir).catch(() => [] as string[]);
+    const validos: RecursoArquivoNavegador[] = [];
+    const lixo: string[] = [];
+    for (const n of nomes.filter((x) => x.endsWith(".json"))) {
+      const id = n.slice(0, -5);
+      const m = ehIdDeRecurso(id) ? lerManifesto(await readFile(join(dir, n), "utf8").then(JSON.parse).catch(() => null)) : null;
+      if (m && m.id === id) validos.push(m); else lixo.push(id);
+    }
+    return { validos, lixo };
+  }
+  async function apagarRecurso(s: SessaoNavegador, id: string): Promise<void> {
+    const dir = dirRecursos(s);
+    await rm(join(dir, `${id}.json`), { force: true }).catch(() => undefined);
+    if (ehIdDeRecurso(id)) await rm(join(dir, id), { force: true }).catch(() => undefined);
+  }
+  /** Tira do disco o recurso vencido, o que passou do teto por bot, o manifesto torto e o staging de mais de 1 h. */
+  async function varrer(s: SessaoNavegador, folga = 0): Promise<RecursoArquivoNavegador[]> {
+    const { validos, lixo } = await manifestos(s);
+    const { ficam, saem } = podarRecursos(validos, agora(), Math.max(0, (o.maxRecursos ?? RECURSOS_MAX) - folga));
+    await Promise.all([...lixo, ...saem.map((r) => r.id)].map((id) => apagarRecurso(s, id)));
+    const envios = await readdir(dirEnvios(s)).catch(() => [] as string[]);
+    await Promise.all(envios.map(async (n) => {
+      const c = join(dirEnvios(s), n);
+      const info = await lstat(c).catch(() => null);
+      if (info && agora() - info.mtimeMs > STAGING_TTL_MS) await rm(c, { recursive: true, force: true }).catch(() => undefined);
+    }));
+    return ficam;
+  }
+  /**
+   * O arquivo que o Chrome (ou o download direto) gravou na pasta de downloads vira recurso: vai para `recursos/<id>` (0600,
+   * na pasta 0700), com o mime pelos bytes, o sha256 e a validade num manifesto ao lado. A pasta de downloads não guarda mais
+   * nada: o bot e a pessoa chegam ao arquivo só pelo id.
+   */
+  async function guardarComoRecurso(s: SessaoNavegador, a: { nome: string; caminho: string }, origem: RecursoArquivoNavegador["origem"]): Promise<RecursoArquivoNavegador> {
+    await varrer(s, 1);
+    const dir = await pastaPrivada(dirRecursos(s));
+    const id = randomUUID();
+    const destino = join(dir, id);
+    await rename(a.caminho, destino);
     try {
-      await pipeline(fd.createReadStream({ autoClose: false }), createWriteStream(temporario.caminho, { flags: "w" }));
+      await chmod(destino, 0o600);
+      const hash = createHash("sha256");
+      let bytes = 0;
+      const cabeca: Buffer[] = [];
+      let lidosCabeca = 0;
+      const fd = await open(destino, constants.O_RDONLY | constants.O_NOFOLLOW);
+      try {
+        for await (const pedaco of fd.createReadStream({ autoClose: false }) as AsyncIterable<Buffer>) {
+          hash.update(pedaco);
+          bytes += pedaco.byteLength;
+          if (lidosCabeca < 65_536) { cabeca.push(pedaco.subarray(0, 65_536 - lidosCabeca)); lidosCabeca += Math.min(pedaco.byteLength, 65_536 - lidosCabeca); }
+        }
+      } finally { await fd.close(); }
+      const recurso: RecursoArquivoNavegador = { id, nome: a.nome, mime: mimeDoRecurso(Buffer.concat(cabeca), a.nome, bytes), bytes, sha256: hash.digest("hex"), expiraEm: agora() + RECURSO_TTL_MS, origem };
+      const manifesto = await open(join(dir, `${id}.json`), "wx", 0o600);
+      try { await manifesto.writeFile(JSON.stringify(recurso)); } finally { await manifesto.close(); }
+      return recurso;
     } catch (e) {
-      await rm(temporario.caminho, { force: true });
+      await apagarRecurso(s, id);
       throw e;
-    } finally { await fd.close(); }
-    return { caminho: temporario.caminho, limpar: () => rm(temporario.caminho, { force: true }) };
+    }
+  }
+  /** O recurso válido pelo id (o manifesto e o arquivo conferidos: tamanho, não é link). Vencido ou de outro bot: não existe. */
+  async function abrirRecurso(s: SessaoNavegador, id: string): Promise<{ recurso: RecursoArquivoNavegador; fd: Awaited<ReturnType<typeof open>>; info: Stats }> {
+    if (!ehIdDeRecurso(id)) throw new FalhaNavegador("alvo_invalido", "id de arquivo inválido");
+    const dir = dirRecursos(s);
+    const recurso = lerManifesto(await readFile(join(dir, `${id}.json`), "utf8").then(JSON.parse).catch(() => null));
+    if (!recurso || recurso.id !== id || !recursoVale(recurso, agora())) throw new FalhaNavegador("alvo_invalido", "o arquivo não existe mais (os downloads valem 24 h); baixe de novo");
+    const fd = await open(join(dir, id), constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+    if (!fd) throw new FalhaNavegador("alvo_invalido", "o arquivo não existe mais; baixe de novo");
+    const info = await fd.stat();
+    if (!info.isFile() || info.size !== recurso.bytes) { await fd.close(); throw new FalhaNavegador("recusado", "o arquivo mudou depois do download; baixe de novo"); }
+    return { recurso, fd, info };
+  }
+  /**
+   * A origem de um item do envio, pelo handle: o id de um recurso; o nome de um download (o recurso mais novo com ele, ou o
+   * arquivo antigo que ficou na pasta de downloads); ou um caminho na pasta do bot (`abrirDoBot`).
+   */
+  async function origemDoEnvio(s: SessaoNavegador, item: string): Promise<Origem> {
+    const t = item.trim();
+    if (ehIdDeRecurso(t)) { const r = await abrirRecurso(s, t); return { fd: r.fd, nome: r.recurso.nome, info: r.info, sha256: r.recurso.sha256 }; }
+    if (!t.includes("/") && !t.includes("\\") && !isAbsolute(t)) {
+      const porNome = recursoPeloNome((await manifestos(s)).validos, t, agora());
+      if (porNome) { const r = await abrirRecurso(s, porNome.id); return { fd: r.fd, nome: r.recurso.nome, info: r.info, sha256: r.recurso.sha256 }; }
+      const antigo = join(pasta(s), "arquivos", nomeDeArquivo(t));
+      const info = await lstat(antigo).catch(() => null);
+      if (info?.isFile() && !info.isSymbolicLink() && info.size > 0 && info.size <= LIMITE_DOWNLOAD_BYTES) {
+        const fd = await open(antigo, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        return { fd, nome: basename(antigo), info: await fd.stat() };
+      }
+    }
+    return abrirDoBot(s, t);
+  }
+  /**
+   * O staging de um envio: uma pasta nova (0700) por chamada, uma cópia 0600 por arquivo com o NOME ORIGINAL (é o nome que o
+   * site vê), feita do descritor já aberto. A cópia confere que a origem não mudou durante a cópia (tamanho, mtime, inode) e
+   * que não é uma chave privada pelo conteúdo; o total do envio cabe em 200 MB. A pasta fica até STAGING_TTL_MS (o Chrome
+   * lê o arquivo quando o site envia o formulário); falhou, sai na hora.
+   */
+  async function prepararEnvio(s: SessaoNavegador, itens: readonly string[]): Promise<{ dir: string; arquivos: (ArquivoEnviado & { caminho: string })[] }> {
+    await varrer(s);
+    const raiz = await pastaPrivada(dirEnvios(s));
+    const dir = join(raiz, randomUUID());
+    await mkdir(dir, { mode: 0o700 });
+    const arquivos: (ArquivoEnviado & { caminho: string })[] = [];
+    let total = 0;
+    try {
+      for (const item of itens) {
+        const origem = await origemDoEnvio(s, item);
+        try {
+          total += origem.info.size;
+          if (total > LIMITE_DOWNLOAD_BYTES) throw new FalhaNavegador("acao_falhou", "os arquivos do envio passam de 200 MB juntos");
+          const nome = nomeLivre(nomeDeArquivo(origem.nome), arquivos.map((a) => a.nome));
+          const caminho = join(dir, nome);
+          const hash = createHash("sha256");
+          let bytes = 0;
+          let cabeca = "";
+          const saida = await open(caminho, "wx", 0o600);
+          try {
+            for await (const pedaco of origem.fd.createReadStream({ autoClose: false, start: 0 }) as AsyncIterable<Buffer>) {
+              // QA-336: o arquivo inteiro, com a sobra do pedaço anterior (o marcador partido entre dois pedaços também é visto).
+              cabeca = cabeca.slice(-SOBRA_MARCADOR_CHAVE) + pedaco.toString("latin1");
+              if (cabecaTemChavePrivada(cabeca)) throw new FalhaNavegador("recusado", "o arquivo parece uma chave privada; o navegador do bot não envia credenciais");
+              hash.update(pedaco);
+              bytes += pedaco.byteLength;
+              if (bytes > origem.info.size) throw new FalhaNavegador("recusado", "o arquivo cresceu durante a cópia; tente de novo");
+              await saida.write(pedaco);
+            }
+          } finally { await saida.close(); }
+          const depois = await origem.fd.stat();
+          if (bytes !== origem.info.size || depois.size !== origem.info.size || depois.mtimeMs !== origem.info.mtimeMs || depois.ino !== origem.info.ino) {
+            throw new FalhaNavegador("recusado", "o arquivo mudou durante a cópia; tente de novo");
+          }
+          const sha256 = hash.digest("hex");
+          // O recurso trocado no disco com o mesmo tamanho não vai ao site: a cópia tem de ser o arquivo do manifesto.
+          if (origem.sha256 !== undefined && sha256 !== origem.sha256) throw new FalhaNavegador("recusado", "o arquivo mudou depois do download; baixe de novo");
+          arquivos.push({ nome, bytes, sha256, caminho });
+        } finally { await origem.fd.close().catch(() => undefined); }
+      }
+      return { dir, arquivos };
+    } catch (e) {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      throw e;
+    }
   }
   /** Reserva um nome livre na pasta (cria o arquivo vazio com `wx`, sem corrida entre dois downloads do mesmo bot). */
   async function arquivoNovoNaPasta(s: SessaoNavegador, nome: string): Promise<{ nome: string; caminho: string }> {
@@ -1139,27 +1331,42 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
         try { await baixarDireto(s, url, a.caminho); } catch (e2) { await rm(a.caminho, { force: true }); throw e2; }
       }
       const final = await comExtensao(s, a);
-      return { nome: final.nome, bytes: (await stat(final.caminho)).size };
+      const recurso = await guardarComoRecurso(s, final, "download");
+      return { nome: recurso.nome, bytes: recurso.bytes, recurso };
     }),
     enviarArquivo: serial(async (s, alvo, nomes) => {
-      const preparados: { caminho: string; limpar?: () => Promise<void> }[] = [];
+      if (!nomes.length) throw new FalhaNavegador("alvo_invalido", "nenhum arquivo para enviar");
+      const envio = await prepararEnvio(s, nomes);
       try {
-        for (const n of nomes) {
-          if (n.includes("/") || n.includes("\\") || isAbsolute(n)) preparados.push(await arquivoDoBot(s, n));
-          else {
-            const a = await arquivoNaPasta(s, n);
-            const existe = await stat(a.caminho).catch(() => null);
-            if (existe?.isFile() && existe.size > 0) preparados.push({ caminho: a.caminho });
-            else preparados.push(await arquivoDoBot(s, n));
-          }
-        }
-        await rodar(s, ["upload", alvoOuFalha(alvo), ...preparados.map((a) => a.caminho)]);
-      } finally { await Promise.all(preparados.map((a) => a.limpar?.().catch(() => undefined))); }
+        await rodar(s, ["upload", alvoOuFalha(alvo), ...envio.arquivos.map((a) => a.caminho)]);
+      } catch (e) {
+        await rm(envio.dir, { recursive: true, force: true }).catch(() => undefined);
+        throw e;
+      }
+      return envio.arquivos.map((a) => ({ nome: a.nome, bytes: a.bytes, sha256: a.sha256 }));
     }),
     pdf: serial(async (s, nome) => {
       const a = await arquivoNovoNaPasta(s, nome.toLowerCase().endsWith(".pdf") ? nome : `${nome}.pdf`);
       try { await rodar(s, ["pdf", a.caminho], PRAZO_ABRIR_MS); } catch (e) { await rm(a.caminho, { force: true }); throw e; }
-      return { nome: a.nome, bytes: (await stat(a.caminho)).size };
+      const recurso = await guardarComoRecurso(s, a, "pdf");
+      return { nome: recurso.nome, bytes: recurso.bytes, recurso };
+    }),
+    // XUM-54: entra na fila da sessão como as outras operações públicas; só lê o arquivo (não roda comando no Chrome).
+    lerRecurso: serial(async (s, id, inicio) => {
+      const { recurso, fd } = await abrirRecurso(s, id);
+      try {
+        if (!Number.isSafeInteger(inicio) || inicio < 0 || (inicio >= recurso.bytes && !(inicio === 0 && recurso.bytes === 0))) throw new FalhaNavegador("alvo_invalido", "fatia fora do arquivo");
+        const tamanho = Math.min(RECURSO_FATIA_BYTES, recurso.bytes - inicio);
+        const buf = Buffer.alloc(tamanho);
+        let lidos = 0;
+        while (lidos < tamanho) {
+          const { bytesRead } = await fd.read(buf, lidos, tamanho - lidos, inicio + lidos);
+          if (bytesRead === 0) break;
+          lidos += bytesRead;
+        }
+        if (lidos !== tamanho) throw new FalhaNavegador("recusado", "o arquivo mudou depois do download; baixe de novo");
+        return { total: recurso.bytes, sha256: recurso.sha256, base64: buf.toString("base64") };
+      } finally { await fd.close(); }
     }),
     procurar: serial(async (s, p) => {
       const args = ["find", POR[p.por] ?? "text", p.valor, ACAO_PROCURAR[p.acao] ?? "click", ...(p.acao === "preencher" ? [p.texto ?? ""] : []), ...(p.nome ? ["--name", p.nome] : [])];
@@ -1200,7 +1407,11 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     }),
     portaDoStream,
     tamanho: serial(async (s, w, h) => { await rodar(s, ["set", "viewport", String(Math.round(w)), String(Math.round(h))]); }),
-    fechar: serial(async (s) => { await rodar(s, ["close"]).catch((e: unknown) => { if (!ehFalhaNavegador(e) || e.motivo === "indisponivel") throw e; }); }),
+    fechar: serial(async (s) => {
+      await rodar(s, ["close"]).catch((e: unknown) => { if (!ehFalhaNavegador(e) || e.motivo === "indisponivel") throw e; });
+      // XUM-58: com o Chrome fechado, nenhum input aponta para as cópias do envio; os recursos ficam (valem 24 h).
+      await rm(dirEnvios(s), { recursive: true, force: true }).catch(() => undefined);
+    }),
     limparCache: serial(async (s) => {
       const perfil = join(pasta(s), "perfil");
       for (const c of CACHES_DO_PERFIL) await rm(join(perfil, c), { recursive: true, force: true }).catch(() => undefined);
