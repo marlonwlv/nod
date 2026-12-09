@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import type { RespostaRelayNavegador } from "../../contracts/navegador-maquina.ts";
+import type { MensagemAMaquinaNavegador, RespostaRelayNavegador } from "../../contracts/navegador-maquina.ts";
 import { log } from "../../obs/log.ts";
 import type { Escopo } from "../../shared/types.ts";
 import type { CanalNavegador } from "./canal-maquina.ts";
@@ -66,6 +66,8 @@ export function criarVivoDaMaquina(o: { canal: CanalNavegador; maquinaDoBot(esco
         relays.set(id, (ok) => { clearTimeout(relogio); resolver(ok); });
         canal.enviarJson({ t: "relay", id, comando });
       }),
+      // XUM-71: a máquina aplica no daemon dela (o app antigo ignora; o servidor segue cortando o fps de quem assiste).
+      qualidade: (_anterior, novo) => { canal.enviarJson({ t: "qualidade", perfil: novo } satisfies MensagemAMaquinaNavegador); return Promise.resolve(true); },
     };
   }
 
