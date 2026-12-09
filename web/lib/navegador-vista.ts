@@ -309,9 +309,11 @@ const TITULO_DO_AVISO: Readonly<Record<AvisoNavegador["tipo"], string>> = {
  * quebra em até 2 linhas (achado 2 do crítico: o motivo não some) e vai inteiro no `title`. "Precisa de você" fica só
  * com o motivo (achado 10): a ação é a da pílula, logo embaixo.
  */
-export function htmlAvisoDoSite(a: AvisoNavegador | null): string {
+export function htmlAvisoDoSite(a: AvisoNavegador | null, urlArquivo?: (id: string) => string): string {
   if (!a) return "";
-  const botao = a.acao && a.tipo !== "precisa_de_voce" ? `<button type="button" class="nv-aviso-acao" data-nv="aviso" data-tipo="${a.tipo}">${esc(aspasCurvas(a.acao))}</button>` : "";
+  // XUM-58: o download vira um link para a rota autenticada (o cookie da sessão vai junto; a resposta é sempre anexo).
+  const link = a.arquivo && urlArquivo ? `<a class="nv-aviso-acao" data-nv="baixar" href="${esc(urlArquivo(a.arquivo.id))}" download="${esc(a.arquivo.nome)}">${esc(aspasCurvas(a.acao ?? "Baixar"))}</a>` : "";
+  const botao = link ? link : a.arquivo ? "" : a.acao && a.tipo !== "precisa_de_voce" ? `<button type="button" class="nv-aviso-acao" data-nv="aviso" data-tipo="${a.tipo}">${esc(aspasCurvas(a.acao))}</button>` : "";
   const texto = aspasCurvas(a.texto);
   // O título vai na mesma linha do texto (não numa coluna à parte): no painel estreito as 2 linhas cabem o motivo inteiro.
   return `<div class="nv-aviso-site" data-tipo="${a.tipo}" role="status"><span class="nv-aviso-txt" title="${esc(texto)}"><b>${TITULO_DO_AVISO[a.tipo]}</b> ${esc(texto)}</span>${botao}</div>`;

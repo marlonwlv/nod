@@ -403,6 +403,75 @@ O timeout de uma leitura segue `tempo_esgotado`. O de uma ação (a lista é das
 só vira `efeito_desconhecido` o comando que a máquina levou; o que ninguém puxou não rodou. Máquina com o app novo e
 servidor antigo: a rota recusa o motivo novo e o servidor responde `tempo_esgotado` no prazo, como antes.
 
+### Emenda de 2026-12-08 — controle humano no ponto comum e desafios tipados (XUM-60)
+
+O benchmark XUM-51 (OpenBot #22291, #22856; recomendação 6) mostrou dois furos. O controle da pessoa só era conferido
+na entrada da chamada: num lote (`navegador_rodar_script`), se ela assumia durante o passo 1, o passo 2 ainda tocava o
+Chrome; e um CAPTCHA que aparecia no meio do lote não parava o lote. E o handoff era genérico: `ajuda` com um booleano
+`codigo`, sem dizer se era CAPTCHA, segundo fator, diálogo ou permissão, e qualquer ajuda aberta aceitava código.
+
+Decisão: o controle e a trava de segredo moram em `bloqueioDoNucleo`, a última catraca antes do motor. Todos os
+caminhos passam por ela imediatamente antes do efeito: chamada direta, passo de lote e ação aprovada. O lote confere o
+CAPTCHA depois de cada passo que pode mostrar um e para quando o controle deixa de ser do bot. A parada diz o mesmo que
+a catraca (`pessoa_no_controle` ou `aguardando_pessoa`) e, com a pessoa no controle sem pedido, deixa o turno esperando
+por ela, como a entrada da chamada: devolver o retoma. Se ela assume e devolve durante um único passo, o controle volta
+"bot", mas o resto do lote foi pensado para a página de antes: um contador de saídas do controle para o lote com
+`controle_mudou` e o pedido de ler de novo. Com o controle fora do bot, a conferência do CAPTCHA também não avalia
+nada na página. O pedido de ajuda leva
+`desafio: { tipo: "captcha" | "dois_fatores" | "dialogo" | "permissao" | "outro" }`; o tipo decide o fluxo, nunca a
+frase. `navegador_pedir_ajuda` aceita `tipo`, e `codigo: true` continua valendo como `dois_fatores`. Só o
+`dois_fatores` aceita o código do campo privado; um CAPTCHA aberto recusa. A janela do site aberta na leitura vem como
+`desafio: { tipo: "dialogo" }`. O booleano `codigo` da vista fica como derivado, para o cartão atual. Gatilho de
+reversão: quando a web desenhar o cartão pelo tipo, o `codigo` da vista sai.
+
+### Emenda de 2026-12-07 — arquivos como recursos (XUM-58, benchmark XUM-51)
+
+O download e o PDF viram um **recurso** do bot: `{id, nome, mime, bytes, sha256, expiraEm}`, sem caminho do host. O
+motor guarda o arquivo em `recursos/<id>` (pasta 0700, arquivo 0600, manifesto ao lado) e acha o mime pelos bytes. HTML,
+SVG e o que não reconhece saem como bytes crus. O recurso vale 24 h, com teto de 50 por bot, e a varredura apaga o
+vencido. O portão guarda o recurso no estado do bot (a ACL: a pessoa, o tenant e o bot) e mostra o aviso "Download" com
+**Baixar**. O botão abre `GET /agentes/:id/navegador/arquivos/:aid`, que confere a dona, a validade e o lugar. A rota lê em
+fatias de 4 MiB pelo motor do lugar (operação `lerRecurso` na ponte) e responde sempre `attachment`, com `nosniff`, CSP
+sandbox e `no-store`. O sha256 é conferido antes da última fatia sair. O arquivo que mudou derruba a conexão. A rota é só
+leitura, sem ação nova. O recurso não vira anexo da conversa nem vai aos Arquivos do bot; isso pede uma ação explícita,
+fora deste escopo.
+
+O upload entra por **handle**: o id de um recurso deste bot (o portão recusa id de outro bot, vencido ou de outro lugar),
+o nome de um download, ou um caminho na pasta do bot (as regras de antes: raiz, link simbólico, oculto, credencial pelo
+nome, 200 MB). Cada envio copia para um staging privado (`envios/<uuid>/`, 0700/0600) com o nome original. A cópia
+confere se a origem mudou (tamanho, mtime, inode; do recurso, também o sha256 do manifesto) e recusa chave privada pelo
+conteúdo. O staging fica 1 h, ou até o
+Chrome fechar: o Chrome lê o arquivo do input só no submit, e a cópia apagada logo depois do `upload` quebrava o envio.
+O seletor interceptado no clique vale na mesma URL e na mesma geração da sessão (ADR-202: outra aba,
+navegação ou viewport o invalidam, como as refs), por 2 min e uma vez. As mensagens de recusa dizem a pasta relativa
+("Chico/"), nunca o caminho do host; o erro do agent-browser que repete um caminho (do envio, do download, do PDF) sai
+com a raiz trocada por "a pasta do navegador".
+
+Limites conhecidos: o registro dos recursos é em memória, então um reinício do servidor invalida os links (o arquivo
+segue no disco até vencer). O app antigo do Mac não conhece `lerRecurso` (a rota responde 409 indisponível) nem devolve
+o recurso (o bot recebe a frase de antes). Gatilho de reversão: um site real que lê o arquivo do input depois de 1 h
+(o envio falha com arquivo ausente) leva o staging a durar enquanto a aba existir.
+
+### Emenda de 2026-12-08 — stream binário versionado com ACK, heartbeat e retomada (XUM-62)
+
+A imagem ao vivo da web passa a sair em binário (formato em `src/contracts/navegador-stream.ts`, escrito por `src/adapters/navegador/quadro-binario.ts` e lido por `web/lib/navegador-stream.ts`): cabeçalho v1 de 32 bytes
+(`NDBR`, versão, tipo, flags, tamanho do cabeçalho, seq de 32 bits, largura, altura e o id de 16 bytes do stream) e o
+JPEG cru, sem os 33% do base64. O controle segue em JSON (`vista`, `fim`, `stream`, `heartbeat`). Só entra no v1 quem
+abre o canal com `{t:"resume",v:1,streamId,seq}`; o cliente que não manda isso continua no `quadro` em JSON, então web
+velha e servidor novo (e o contrário) seguem funcionando na transição.
+
+Um quadro em voo por espectador: o próximo só sai com o `ack` do anterior, e o que chega nesse meio substitui o
+guardado (latest-frame-wins, sem fila); o que chega antes do intervalo de 100 ms ou com o socket cheio sai adiado, não
+se perde numa página que parou. Vivo mas sem ACK por um ciclo de heartbeat, o mais novo sai assim mesmo. O
+servidor manda `heartbeat` a cada 10 s e a web devolve o mesmo `em` (o servidor não devolve o da web: a ida e volta não tem fim); 25 s sem ACK, heartbeat nem resume e o canal fecha
+com 1011. Do lado da web, o canal v1 calado por 25 s (nenhuma mensagem) também fecha e religa com o backoff, mostrando
+rede fraca em vez do quadro parado. O id e o seq do stream ficam 60 s depois do último espectador: quem volta com o mesmo id e um seq que o
+servidor já passou recebe `resumed:true` e não ganha o quadro repetido. O quadro guardado nunca atravessa a saída de
+todos, o `renovar` (troca de aba) nem o segredo na página (NOD-507), e leva a chave da vista de quando chegou (lugar,
+Chrome ligado, aba ativa, a mesma `chaveDaImagem` da web): mudou, inclusive pela troca de aba que vem do próprio stream
+sem `renovar`, ele cai em vez de sair depois do ACK. A reconexão da web segue 1, 2, 4 e 8 s, agora com
+até 20% a menos ao acaso para as abas que caíram juntas não voltarem no mesmo instante.
+
 ### Emenda de 2026-12-08 — a janela que o site abre é aba de primeira classe (XUM-65)
 
 Medido em 2026-12-08 (agent-browser 0.43.0): `window.open('about:blank')` vira uma aba nova ativa em about:blank, que

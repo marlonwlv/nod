@@ -3,7 +3,9 @@ import { FERRAMENTAS_NAVEGADOR, FERRAMENTAS_NAVEGADOR_DIRETAS, NAVEGADOR_SO_LEIT
 import type { JsonSchema } from "../../contracts/json-schema.ts";
 import type { Executor } from "../../contracts/evento.ts";
 import type { AbaNavegador, CaixaNavegador, EntradaNavegador, EscolhaLoginNavegador, FonteCofre, GravacaoNavegador, LugarNavegador, OpcaoLogin, OperacaoEnsinar, OperacaoNavegador, PassoNavegador, PedidoDaVistaNavegador, TarefaEnsinada, VistaNavegador } from "../../contracts/navegador-do-bot.ts";
+import type { RecursoArquivoNavegador } from "../../contracts/navegador-arquivos.ts";
 import type { PlanoTurno } from "../../contracts/plano-turno.ts";
+import { TIPOS_DESAFIO_NAVEGADOR, type DesafioNavegador, type TipoDesafioNavegador } from "../../contracts/navegador-desafio.ts";
 import { ErroDeDominio } from "../../domain/erro.ts";
 import { modoNoTurno } from "../../domain/modo-aprovacao.ts";
 import { motorLe, tipoDoAnexo } from "../../domain/anexo.ts";
@@ -12,6 +14,7 @@ import { scriptSoLeitura } from "../../domain/navegador-script-leitura.ts";
 import { jsAlvoNoPonto, jsAlvosDaBusca, jsAlvosDoSeletor, lerAlvos, type AlvoLido } from "../navegador/alvo-na-pagina.ts";
 import { aplicarDigitacao, codigoValido, destinoNaPagina, DIGITADO_DURA_MS, dominioRegistravel, ehLoginDoGoogle, googleRecusouOLogin, hostDoSite, itemCasaComHost, textosDoAparelho, type AparelhoDaPessoa, OPCOES_MAX, ordenarOpcoes, rotuloDoItem, textoDoCombinar, textoDoLembrar, type Digitado } from "../../domain/navegador-cofre.ts";
 import { entradaDigita } from "../../domain/navegador-entrada.ts";
+import { ehIdDeRecurso, recursoVale, seletorVale, tamanhoLegivel, type SeletorArquivo } from "../../domain/navegador-recursos.ts";
 import { arquivoDosPassos, campoDoElemento, mensagemDoEnsinado, nomeDoArquivoDosPassos, eventoDoClique, gravar, nomeSugerido, novaGravacao, passosDaGravacao, type ElementoNaPagina, type EventoGravado, type Gravacao } from "../../domain/navegador-ensinar.ts";
 import { buscarNoCatalogo, ehDoCatalogo } from "../../domain/navegador-catalogo.ts";
 import { campoEhSecreto, JS_CAMPO_PREENCHIDO, JS_SEGREDO_MARCADO, paginaSemFragmento, redigirArvore, segredoAindaNaPagina, segredoEmAlgumaAba } from "../../domain/navegador-sensivel.ts";
@@ -29,13 +32,13 @@ import { avisarForaDoAr, type LugarDecidido } from "../../use-cases/navegador-lu
 import { cartaoDaEspera } from "../../use-cases/navegador-mac-desligado.ts";
 import { registrarNegacao } from "../../use-cases/registrar-negacao.ts";
 import type { Deps } from "../../use-cases/tipos.ts";
-import { ehFalhaNavegador, FalhaNavegador, type AbaMotor, type MotorNavegador, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
+import { ehFalhaNavegador, FalhaNavegador, type AbaMotor, type FatiaRecurso, type MotorNavegador, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
 import type { MacDaPessoa } from "../navegador/mac-da-pessoa.ts";
 import { inserirCodigo, preencherLogin } from "../navegador/preencher-login.ts";
 import { turnoPermitido } from "./computadores.ts";
 import { retomarAposDevolverNavegador } from "../../use-cases/retomar-apos-devolver.ts";
 import { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
-import { BrowserSession } from "../navegador/browser-session.ts";
+import { BrowserSession, donoDaBrowserSession } from "../navegador/browser-session.ts";
 import { ehJanelaDoSite, escolherAlvo, guardavelNaPausa, janelaEmBrancoTransitoria, observarJanelas, registroVazio, temJanelaDoSite, voltaFeita, type OrigemJanela, type RegistroJanelas } from "../../domain/navegador-janelas.ts";
 export { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 
@@ -138,8 +141,13 @@ type Estado = {
   vista: VistaNavegador;
   /** Fonte única da aba, target, URL, geração e referências em que o bot opera. */
   sessao: BrowserSession;
-  /** Um input de arquivo interceptado no último clique, válido somente nesta URL. */
-  seletorArquivo: { url: string; alvo: string } | null;
+  /** Um input de arquivo interceptado no último clique: vale nesta URL e geração da sessão, por SELETOR_ARQUIVO_TTL_MS e uma vez só (XUM-58). */
+  seletorArquivo: SeletorArquivo | null;
+  /**
+   * XUM-58: os downloads e PDFs deste bot (o id é o handle). A ACL é o próprio estado: ele é de uma pessoa num tenant
+   * (`estadoDe` recusa outra), e a rota ainda confere a dona do bot. `lugar` = onde o arquivo está (o motor que o lê).
+   */
+  recursos: Map<string, { recurso: RecursoArquivoNavegador; lugar: string; onde: LugarNavegador }>;
   /** L3: a URL em que o nod pôs um segredo; enquanto a página não muda, leitura, print e eval travam. */
   urlDoSegredo: string | null;
   /** As páginas (URL sem fragmento) em que o nod já pôs um segredo: voltar a uma delas com o campo cheio religa a trava (QA-210). */
@@ -204,6 +212,9 @@ type Estado = {
   ferramentasEmCurso: number;
   seguindo: Promise<void> | null;
   seguirDepois: boolean;
+  /** XUM-60: quantas vezes o controle saiu do bot. O lote compara antes e depois de cada passo: assumir e devolver no meio
+   * de um passo deixa o controle "bot" de novo, mas a página que os passos seguintes supunham já não é a mesma. */
+  saidasDoBot: number;
 };
 
 /** L5: o usuário e a senha que a pessoa digitou (cada um cifrado), o campo em que ela está e a URL de quando começou. */
@@ -225,7 +236,7 @@ type AcaoPendente =
 
 /** O conteúdo de uma ferramenta que rodou, antes de virar JSON. */
 type Saida = { conteudo: Record<string, unknown>; imagem?: string; isError?: boolean };
-type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "pastaDoBot">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador;
+type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "trabalhoId" | "pastaDoBot">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador;
   /** XUM-52: a reconciliação que o portão acabou de fazer; o efeito de leitura a reaproveita em vez de repetir. */
   reconciliada?: { abas: readonly AbaMotor[]; religou: boolean } };
 
@@ -349,6 +360,17 @@ export const INSTRUCAO_DO_DESAFIO = "A página mostra uma verificação de human
  * O que baixar e PDF devolvem ao bot (QA-205): o arquivo fica na pasta do navegador, fora dos Arquivos do bot e da
  * conversa, até o TODO de levar o arquivo aos Arquivos sair. Sem isso o bot conta à pessoa que guardou onde ela não vê.
  */
+/**
+ * XUM-58: o que baixar e PDF devolvem quando o arquivo virou recurso. A pessoa baixa pelo botão do painel; o bot envia a um
+ * site pelo id. Não vai aos Arquivos do bot nem à conversa (anexo público só por ação explícita).
+ */
+export const ARQUIVO_COMO_RECURSO = "O arquivo ficou guardado no navegador do bot por 24 h, com o id acima. A pessoa já pode baixá-lo pelo botão Baixar no painel do navegador. Para enviá-lo a um site, use navegador_enviar_arquivo com arquivos: [id]. Ele não está nos Arquivos do bot nem na conversa: não diga que está.";
+/** definido em 2026-12-07 (XUM-58): o estado lembra até 50 recursos por bot (o mesmo teto do disco, RECURSOS_POR_BOT). */
+const RECURSOS_NA_MEMORIA = 50;
+/** O lugar de um recurso: o motor que o lê (o servidor, o aparelho da pessoa ou uma máquina dela). */
+export function chaveDoLugar(l: LugarNavegador): string {
+  return l.tipo === "maquina" ? `maquina:${l.maquinaId}` : l.tipo;
+}
 export const ARQUIVO_SO_NO_NAVEGADOR = "O arquivo ficou na pasta do navegador do bot: dá para enviá-lo a um site com navegador_enviar_arquivo, mas ele ainda não aparece nos Arquivos do bot nem dá para anexá-lo na conversa. Não diga à pessoa que ele está nos Arquivos.";
 
 const FERRAMENTAS_COM_ALVO_NA_TELA: ReadonlySet<string> = new Set(["navegador_clicar", "navegador_preencher", "navegador_digitar", "navegador_selecionar", "navegador_marcar", "navegador_passar_mouse", "navegador_baixar", "navegador_enviar_arquivo", "navegador_rolar"]);
@@ -365,6 +387,8 @@ function tipoDoPasso(ferramenta: string): PassoNavegador["tipo"] {
 const abaDaVista = (a: { id: string; titulo: string; url: string; ativa: boolean }): AbaNavegador => ({ ...a, carregando: false, inseguro: a.url.startsWith("http:") });
 
 /** As instruções fixas que o bot lê. */
+/** XUM-60: a pessoa assumiu e devolveu enquanto um passo do lote rodava; os passos seguintes não rodam. */
+const CONTROLE_MUDOU = { estado: "controle_mudou", instrucao: "A pessoa mexeu no navegador durante o script e já o devolveu. Os passos seguintes não rodaram; leia a página de novo antes de seguir." };
 const AGUARDANDO_PESSOA = { estado: "aguardando_pessoa", instrucao: "O navegador espera a pessoa resolver o pedido que você fez a ela (login, ajuda ou aprovação). Nada foi executado. Encerre o turno e aguarde; quando ela resolver, você continua." };
 /**
  * A pessoa assumiu o navegador à mão (revisto em 2026-11-22, teste do dono): a frase dupla de antes ("está com o navegador
@@ -378,6 +402,7 @@ export const DEVOLVE_SOZINHO_MS = 5 * 60_000;
 export const AVISO_DEVOLVE_MS = 60_000;
 const NA_FILA = { estado: "na_fila", instrucao: "Os navegadores do nod estão todos em uso agora. Nada foi executado. Siga com o que dá sem o navegador e tente de novo em 30 s; não diga que o navegador quebrou." };
 const SEGREDO_NA_PAGINA = { erro: "segredo_na_pagina", instrucao: "A página tem uma senha ou código que o nod preencheu; a leitura e o print ficam travados até a página mudar. Clique no botão de entrar (ou espere a página seguinte) e leia de novo." };
+const desafioTipado = (tipo: TipoDesafioNavegador): DesafioNavegador => ({ tipo });
 /**
  * As frases que fecham o pedido de login e retomam o bot (nunca com valor nenhum). Exportadas para o teste da web, que
  * reconhece a resposta e a desenha como linha discreta (web/lib/navegador-cartoes.ts, `linhaDaRespostaDoNavegador`).
@@ -516,9 +541,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       return e;
     }
     const novo: Estado = {
-      escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, sessao: new BrowserSession(), seletorArquivo: null, urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
+      escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, sessao: new BrowserSession(), seletorArquivo: null, recursos: new Map(), urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
       abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, loginUrl: null, cutucadoEm: agora(), siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null,
-      tamanho: { pedido: null, aplicado: null, mudando: false }, turnoId: null, ultimoPasso: null, desafioEm: null, assumidoEm: null, entradaPessoaEm: null, turnoEsperando: null,
+      tamanho: { pedido: null, aplicado: null, mudando: false }, turnoId: null, ultimoPasso: null, desafioEm: null, assumidoEm: null, entradaPessoaEm: null, turnoEsperando: null, saidasDoBot: 0,
       janelas: registroVazio(), origemProxima: "pagina", janelaPendente: null, avisoJanela: null, ferramentasEmCurso: 0, seguindo: null, seguirDepois: false,
       vista: { agenteId, estado: "desligado", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: agora(), erro: null, viewport: { w: 1280, h: 720 } },
     };
@@ -545,8 +570,13 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     // O aviso de Desfazer some sozinho na próxima mudança depois do prazo.
     const descarte = est.descartada && est.descartada.ate < agora() ? { descarte: null } : {};
     if ("descarte" in descarte) est.descartada = null;
+    // XUM-58: o aviso do download sai quando o arquivo vence (o Baixar daria 404).
+    const vencido = est.vista.aviso?.arquivo && !("aviso" in parcial) && est.vista.aviso.arquivo.expiraEm <= agora() ? { aviso: null } : {};
     const antes = est.vista.estado;
-    est.vista = { ...est.vista, ...descarte, ...parcial };
+    if (parcial.controle !== undefined && botPodeAgir(est.vista.controle) && !botPodeAgir(parcial.controle)) est.saidasDoBot++;
+    // XUM-59: a sessão volta ao bot depois de esperar a pessoa; a retomada do dono começa com o lease inteiro.
+    if (parcial.controle === "bot" && est.vista.controle !== "bot") est.sessao.renovarParaRetomar(agora(), est.vista.pedido?.decisaoId ?? `devolvido-${agora()}`);
+    est.vista = { ...est.vista, ...descarte, ...vencido, ...parcial };
     // O Chrome novo nasce no tamanho padrão; quando fica ao vivo, ganha o tamanho de quem assiste (se alguém pediu).
     if (est.vista.estado === "ligando" && antes !== "ligando") est.tamanho.aplicado = null;
     if (est.vista.estado === "ao_vivo" && antes !== "ao_vivo" && est.tamanho.pedido) void aplicarTamanho(est);
@@ -825,6 +855,23 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if (preenchido === false) return false;
     if (preenchido === true || lembrada) travarSegredo(c.est, url);
     return true;
+  }
+
+  /**
+   * XUM-60: a última catraca antes de qualquer operação no motor. A entrada da tool também confere o controle, mas ele
+   * pode mudar enquanto um script resolve o alvo ou enquanto uma aprovação volta. Todos os caminhos — chamada direta,
+   * passo de lote e ação aprovada — chegam aqui imediatamente antes do efeito. A proteção de segredo mora no mesmo
+   * ponto: qualquer leitura, imagem ou avaliação falha fechada; ações explícitas para concluir o formulário continuam.
+   */
+  async function bloqueioDoNucleo(c: Contexto, ferramenta: NomeFerramentaNavegador, conferirSegredo = false): Promise<Saida | null> {
+    if (!botPodeAgir(c.est.vista.controle)) {
+      if (c.est.vista.controle !== "pessoa" || c.est.vista.pedido) return { conteudo: AGUARDANDO_PESSOA, isError: true };
+      // Como na entrada da chamada: o turno que esbarrou nela espera, e devolver (ou o prazo parado) o retoma.
+      c.est.turnoEsperando = c.plano.turnoId;
+      return { conteudo: PESSOA_NO_CONTROLE, isError: true };
+    }
+    if (conferirSegredo && LEEM_A_PAGINA.has(ferramenta) && await segredoTrava(c)) return { conteudo: SEGREDO_NA_PAGINA, isError: true };
+    return null;
   }
 
   async function atualizarAbasDe(est: Estado, motor: MotorNavegador): Promise<void> {
@@ -1359,9 +1406,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     for (const chave of ["alvo", "de", "para"]) conferirRef(c.est, args[chave]);
     // O target precisa estar na aba real antes da trava: reconciliar só dentro de `ver` permitiria que a checagem lesse
     // about:blank e, logo depois, o print mudasse para a aba que ainda contém senha/cookie visível.
+    const bloqueio = await bloqueioDoNucleo(c, ferramenta);
+    if (bloqueio) return bloqueio;
     const reconciliada = LEEM_A_PAGINA.has(ferramenta) ? (c.reconciliada ?? await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot)) : null;
     c.reconciliada = undefined;
-    if (LEEM_A_PAGINA.has(ferramenta) && (await segredoTrava(c))) return { conteudo: SEGREDO_NA_PAGINA, isError: true };
+    const segredo = await bloqueioDoNucleo(c, ferramenta, true);
+    if (segredo) return segredo;
     switch (ferramenta) {
       case "navegador_abrir": {
         const url = String(args.url);
@@ -1411,14 +1461,16 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         const referencias = Object.keys(l.refs).length;
         const vazia = referencias === 0 ? { instrucao: "Nenhum elemento lido: a página pode estar carregando. Espere uns segundos e leia de novo; para o texto da página, leia com so_interativos=false." } : {};
         const recusa = c.est.vista.googleRecusou ? { instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } : {};
-        return { conteudo: { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url || c.est.sessao.url, viewport: l.viewport, dialogos: l.dialogos, referencias, arvore: redigirArvore(l.arvore), ...vazia, ...recusa }, imagem: l.jpeg };
+        // XUM-60: a janela do site (alert, confirm, prompt, Basic Auth) é estado tipado da aba, não só texto da árvore.
+        const dialogo = l.dialogos.length > 0 ? { desafio: desafioTipado("dialogo") } : {};
+        return { conteudo: { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url || c.est.sessao.url, viewport: l.viewport, dialogos: l.dialogos, ...dialogo, referencias, arvore: redigirArvore(l.arvore), ...vazia, ...recusa }, imagem: l.jpeg };
       }
       case "navegador_clicar": {
         await m.avaliar(s, JS_INTERCEPTAR_FILE_CHOOSER).catch(() => null);
         await m.clicar(s, alvo, args.duplo === true);
         const chooser = await m.avaliar(s, JS_LER_FILE_CHOOSER).catch(() => null) as { alvo?: unknown } | null;
         if (chooser && typeof chooser.alvo === "string") {
-          c.est.seletorArquivo = { url: c.est.sessao.url, alvo: chooser.alvo };
+          c.est.seletorArquivo = { url: c.est.sessao.url, geracao: c.est.sessao.geracao, alvo: chooser.alvo, em: agora() };
           return { conteudo: { ok: true, seletor_arquivo: { estado: "interceptado", alvo: chooser.alvo }, instrucao: "O seletor de arquivo abriu e foi interceptado. Chame navegador_enviar_arquivo; o alvo pode ser omitido." } };
         }
         // Um clique novo invalida o chooser anterior na mesma página. Sem isto, o envio seguinte poderia usar um input
@@ -1485,20 +1537,31 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       case "navegador_dialogo": await m.dialogo(s, args.aceitar === true, typeof args.texto === "string" ? args.texto : undefined); break;
       case "navegador_baixar": {
         const r = await m.baixar(s, alvo, typeof args.nome === "string" && args.nome ? args.nome : `download-${agora()}`);
-        // TODO(2026-11-20): levar o arquivo aos Arquivos do bot (hoje fica na pasta do navegador no servidor).
-        return { conteudo: { ok: true, arquivo: r.nome, bytes: r.bytes, instrucao: ARQUIVO_SO_NO_NAVEGADOR } };
+        return { conteudo: arquivoGuardado(c, r) };
       }
       case "navegador_enviar_arquivo": {
-        const alvoDoChooser = c.est.seletorArquivo?.url === c.est.sessao.url ? c.est.seletorArquivo.alvo : null;
-        const destino = alvo || alvoDoChooser;
-        if (!destino) return { conteudo: { erro: "seletor_ausente", instrucao: "Clique no botão de upload primeiro ou informe o alvo do campo de arquivo." }, isError: true };
-        await m.enviarArquivo(s, destino, (args.arquivos as string[]) ?? []);
+        // XUM-58: o seletor interceptado vale uma vez, nesta URL e geração da sessão (ADR-202) e dentro do prazo; o alvo
+        // explícito dispensa o seletor.
+        const seletor = c.est.seletorArquivo;
         c.est.seletorArquivo = null;
+        const destino = alvo || (seletorVale(seletor, c.est.sessao, agora()) ? seletor.alvo : null);
+        if (!destino) return { conteudo: { erro: "seletor_ausente", instrucao: "O seletor de arquivo não está aberto (ou venceu: vale 2 min e um envio). Clique no botão de upload de novo ou informe o alvo do campo input[type=file]." }, isError: true };
+        const itens = ((args.arquivos as string[]) ?? []).map((x) => x.trim());
+        // XUM-58: um id só vale se é um recurso deste bot, dentro da validade. O que não é id segue como nome ou caminho
+        // na pasta do bot, conferido pelo motor.
+        for (const item of itens) {
+          if (!ehIdDeRecurso(item)) continue;
+          const reg = c.est.recursos.get(item);
+          if (!reg || !recursoVale(reg.recurso, agora())) return { conteudo: { erro: "arquivo_desconhecido", instrucao: "Esse id não é de um arquivo deste navegador (ou já venceu: os downloads valem 24 h). Baixe de novo ou use um arquivo da sua pasta." }, isError: true };
+          if (reg.lugar !== chaveDoLugar(m.lugar)) return { conteudo: { erro: "arquivo_noutro_lugar", instrucao: "Esse arquivo foi baixado quando o navegador rodava em outro lugar. Baixe de novo aqui." }, isError: true };
+        }
+        const enviados = await m.enviarArquivo(s, destino, itens);
+        if (Array.isArray(enviados)) return { conteudo: { ok: true, enviados: enviados.map((e) => ({ nome: e.nome, bytes: e.bytes, sha256: e.sha256 })), instrucao: "Os arquivos estão no campo do site. Confira na página (navegador_ler) e conclua o envio do formulário." } };
         break;
       }
       case "navegador_pdf": {
         const r = await m.pdf(s, typeof args.nome === "string" && args.nome ? args.nome : `pagina-${agora()}`);
-        return { conteudo: { ok: true, arquivo: r.nome, bytes: r.bytes, instrucao: ARQUIVO_SO_NO_NAVEGADOR } };
+        return { conteudo: arquivoGuardado(c, r) };
       }
       case "navegador_procurar": await m.procurar(s, { por: args.por as "texto", valor: String(args.valor), acao: args.acao as "clicar", ...(typeof args.texto === "string" ? { texto: args.texto } : {}), ...(typeof args.nome === "string" ? { nome: args.nome } : {}) }); break;
       case "navegador_avaliar": {
@@ -1526,6 +1589,21 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if (c.est.vista.googleRecusou) return { conteudo: { ok: true, url: c.est.sessao.url, instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } };
     if (seletorArquivoNaoInterceptado) return { conteudo: { ok: true, url: c.est.sessao.url, seletor_arquivo: { estado: "nao_interceptado" }, instrucao: `${c.est.sessao.refs ? "" : "A página mudou: leia de novo antes do próximo passo. "}Se este era um botão de upload, o seletor não foi interceptado. Leia a página e informe o alvo do campo input[type=file] ao chamar navegador_enviar_arquivo.` } };
     return { conteudo: { ok: true, url: c.est.sessao.url, ...(c.est.sessao.refs ? {} : { instrucao: "A página mudou: leia de novo (navegador_ler) antes do próximo passo." }) } };
+  }
+
+  /**
+   * XUM-58: o download (ou PDF) vira um recurso do bot: entra no estado (a ACL), o aviso "Download" da vista ganha o botão
+   * Baixar (a rota autenticada pelo id) e o bot recebe o id, nunca um caminho. O app antigo da máquina não manda o recurso:
+   * fica a frase de antes.
+   */
+  function arquivoGuardado(c: Contexto, r: { nome: string; bytes: number; recurso?: RecursoArquivoNavegador }): Record<string, unknown> {
+    if (!r.recurso) return { ok: true, arquivo: r.nome, bytes: r.bytes, instrucao: ARQUIVO_SO_NO_NAVEGADOR };
+    const rec = r.recurso;
+    c.est.recursos.set(rec.id, { recurso: rec, lugar: chaveDoLugar(c.motor.lugar), onde: c.motor.lugar });
+    for (const [id, reg] of c.est.recursos) if (!recursoVale(reg.recurso, agora())) c.est.recursos.delete(id);
+    while (c.est.recursos.size > RECURSOS_NA_MEMORIA) c.est.recursos.delete(c.est.recursos.keys().next().value as string);
+    mudar(c.est, { aviso: { tipo: "download", texto: `${rec.nome} · ${tamanhoLegivel(rec.bytes)}`, acao: "Baixar", em: agora(), arquivo: { id: rec.id, nome: rec.nome, mime: rec.mime, bytes: rec.bytes, expiraEm: rec.expiraEm } } });
+    return { ok: true, arquivo: { id: rec.id, nome: rec.nome, mime: rec.mime, bytes: rec.bytes, sha256: rec.sha256, expira_em: new Date(rec.expiraEm).toISOString() }, instrucao: ARQUIVO_COMO_RECURSO };
   }
 
   /** A3: o destino que o bot disse aparece na página (texto do corpo ou título da aba)? */
@@ -1570,6 +1648,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
 
   /** O portão de UMA ação: alvo resolvido → classe → modo → efeito, pedido de aprovação ou "a pessoa faz". */
   async function passo(c: Contexto, ferramenta: NomeFerramentaNavegador, args: Record<string, unknown>): Promise<Desfecho> {
+    const bloqueio = await bloqueioDoNucleo(c, ferramenta);
+    if (bloqueio) return { saida: bloqueio };
     // QA XUM-65 (2026-12-08, Chromium real): o site fechou o popup depois de o bot ler, sem stream nem clique dele. O target
     // ainda era o do popup e a ação ia para o agent-browser, que achou a referência velha por papel e nome na aba que sobrou:
     // o "Continuar" do popup apertou o "Continuar" da loja. Com janela do site aberta, o passo confere as abas antes; se o
@@ -1639,6 +1719,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   /** Um script: cada passo pelo mesmo portão; para no primeiro erro ou no primeiro que pede a pessoa. */
   async function script(c: Contexto, passos: readonly unknown[]): Promise<ResultadoChamada> {
     const feitos: Record<string, unknown>[] = [];
+    const saidas = c.est.saidasDoBot;
     for (const [i, cru] of passos.slice(0, PASSOS_MAX).entries()) {
       const p = obj(cru);
       const nome = typeof p.ferramenta === "string" ? p.ferramenta : "";
@@ -1653,8 +1734,16 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       }
       if ("aguardar" in d) return { aguardar: d.aguardar };
       if ("recusa" in d) return resposta({ passos: feitos, parou_em: i + 1, ...d.recusa }, true);
+      // A conferência do CAPTCHA escreve o desafio tipado na saída do passo; ela vem antes de o passo entrar no resumo.
+      if (!d.saida.isError && CONFEREM_DESAFIO.has(nome)) await conferirDesafio(c, d.saida);
       feitos.push({ passo: i + 1, ferramenta: nome, ...d.saida.conteudo });
       if (d.saida.isError) return resposta({ passos: feitos, parou_em: i + 1 }, true);
+      // Um CAPTCHA descoberto no meio do lote (ou a pessoa que assumiu) já tirou o controle do bot. Nenhum passo seguinte
+      // toca o Chrome; a parada diz o mesmo que a trava do núcleo (e deixa o turno esperando por ela).
+      const comAPessoa = await bloqueioDoNucleo(c, nome as NomeFerramentaNavegador);
+      if (comAPessoa) return resposta({ passos: feitos, parou_em: i + 1, ...comAPessoa.conteudo });
+      // Assumiu e devolveu durante o passo: o controle voltou, mas o resto do lote foi pensado para a página de antes.
+      if (c.est.saidasDoBot !== saidas) return resposta({ passos: feitos, parou_em: i + 1, ...CONTROLE_MUDOU });
     }
     return resposta({ ok: true, passos: feitos });
   }
@@ -1664,13 +1753,14 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    * que o bot disse quando a aba ainda não abriu nada; o preenchimento confere de novo que a aba não mudou de site.
    */
   /** O pedido de ajuda (captcha, código, app do banco): a fala na conversa e o navegador com a pessoa (borda azul). */
-  async function pedirAjuda(d: Deps, plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId">, est: Estado, motivo: string, codigo: boolean) {
+  async function pedirAjuda(d: Deps, plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId">, est: Estado, motivo: string, tipo: TipoDesafioNavegador) {
+    const codigo = tipo === "dois_fatores";
     // L4: o código de uso único entra pelo campo privado do cartão, nunca pelo chat (o pedido não aceita texto).
     const p = await (codigo ? perguntarSemTexto : perguntar)(d, { turnoId: plano.turnoId, agenteId: plano.agenteId, conversaId: plano.conversaId, tipo: "pergunta", texto: codigo ? FALA_DO_CODIGO(motivo) : FALA_DA_AJUDA(motivo) });
     if (p.events?.length) await d.repos.events.gravarComOutbox(p.events);
     // definido em 2026-11-20 (teste do dono): quem pede ajuda já entrega o navegador. A pessoa clica, rola e digita na hora,
     // sem um passo de "assumir"; a borda segue azul porque há pedido aberto, e devolver retoma o turno.
-    mudar(est, { controle: "pessoa", passo: null, pedido: { tipo: "ajuda", decisaoId: p.data.decisao_id, motivo, codigo }, atividadeEm: agora() });
+    mudar(est, { controle: "pessoa", passo: null, pedido: { tipo: "ajuda", decisaoId: p.data.decisao_id, motivo, desafio: desafioTipado(tipo), codigo }, atividadeEm: agora() });
     return p.data;
   }
 
@@ -1679,7 +1769,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    * URL (devolvido na mesma página, o bot segue). Visto, confere de novo depois de `msDesafio`: o que passa sozinho some.
    */
   async function conferirDesafio(c: Contexto, saida: Saida): Promise<void> {
-    if (c.est.urlDoSegredo) return;
+    // XUM-60: com o controle fora do bot, nem a leitura do CAPTCHA toca a página da pessoa.
+    if (c.est.urlDoSegredo || !botPodeAgir(c.est.vista.controle)) return;
     const s = sessao(c.plano.agenteId);
     const ver = async () => { const r = await c.motor.avaliar(s, DETECTAR_DESAFIO).catch(() => null); return typeof r === "string" && r ? r : null; };
     if (!(await ver())) return;
@@ -1693,11 +1784,11 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     await focarAbaAtiva(c.est, c.motor);
     // NOD-507 (revisão): a aba veio do Mac (uma ida e volta); a pessoa pode ter parado o bot ou assumido no meio.
     const p = await o.dentro(c.escopo, async (d) => (botPodeAgir(c.est.vista.controle) && await turnoPermitido(d, c.plano.turnoId, c.plano.agenteId)
-      ? pedirAjuda(d, c.plano, c.est, `${host} pede para provar que é gente (CAPTCHA). Resolva na tela e devolva para mim.`, false)
+      ? pedirAjuda(d, c.plano, c.est, `${host} pede para provar que é gente (CAPTCHA). Resolva na tela e devolva para mim.`, "captcha")
       : null));
     if (!p) return;
     renovarVista(c.est);
-    saida.conteudo = { ...saida.conteudo, desafio_humano: true, pedido: p, instrucao: INSTRUCAO_DO_DESAFIO };
+    saida.conteudo = { ...saida.conteudo, desafio_humano: desafioTipado("captcha"), pedido: p, instrucao: INSTRUCAO_DO_DESAFIO };
   }
 
   async function pedirLogin(escopo: Escopo, plano: PlanoTurno, est: Estado, site: string, motivo: string, nome: string): Promise<ResultadoChamada> {
@@ -1759,13 +1850,13 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    * NOD-507: o `navegador_pedir_ajuda` traz a aba do bot para frente antes do pedido (fora da transação: no Mac é uma ida
    * e volta pela fila) e, com o pedido já na vista, pede o quadro novo.
    */
-  async function pedirAjudaNaAba(escopo: Escopo, plano: PlanoTurno, nome: string, a: { est: Estado; motor: MotorNavegador; motivo: string; codigo: boolean }): Promise<ResultadoChamada> {
+  async function pedirAjudaNaAba(escopo: Escopo, plano: PlanoTurno, nome: string, a: { est: Estado; motor: MotorNavegador; motivo: string; tipo: TipoDesafioNavegador }): Promise<ResultadoChamada> {
     adiantarImagem(a.est);
     await focarAbaAtiva(a.est, a.motor);
     const r = await o.dentro(escopo, async (d): Promise<ResultadoChamada> => {
       const mudou = await conferirDeNovo(d, plano, a.est, nome);
       if (mudou) return mudou;
-      return { ok: true, conteudo: JSON.stringify(await pedirAjuda(d, plano, a.est, a.motivo, a.codigo)), confianca: "confiavel" };
+      return { ok: true, conteudo: JSON.stringify(await pedirAjuda(d, plano, a.est, a.motivo, a.tipo)), confianca: "confiavel" };
     });
     if (a.est.vista.pedido?.tipo === "ajuda") renovarVista(a.est);
     return r;
@@ -1798,6 +1889,36 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     return !decisao || (decisao.estado !== "pendente" && decisao.estado !== "reaberta");
   }
 
+  /**
+   * XUM-59 (ADR-204): prende a sessão ao contexto durável do turno. A tarefa vem do turno no banco, não só do plano:
+   * o turno da conversa promovido a tarefa no meio (ADR-187) segue com o plano antigo, mas a propriedade já é da tarefa.
+   * Sem efeito no motor nem no estado do dono quando recusa. Devolve false = outro contexto é o dono.
+   */
+  async function vincularDono(d: Deps, est: Estado, p: { turnoId: string; agenteId: string; conversaId: string; trabalhoId?: string }, ocupada: boolean): Promise<boolean> {
+    const turno = await d.repos.turnos.buscar(p.turnoId);
+    const dono = donoDaBrowserSession({ tenantId: est.escopo.tenantId, agenteId: p.agenteId, conversaId: p.conversaId, trabalhoId: turno?.trabalhoId || p.trabalhoId });
+    const atual = est.sessao.dono;
+    if (est.sessao.vincular(dono, agora(), { ocupada, turnoId: p.turnoId }) !== "outro_dono") return true;
+    // A conversa dona cujo último turno virou esta tarefa passa o navegador a ela (mesma aba, mesma geração).
+    const ultimo = est.sessao.donoTurnoId;
+    if (!atual || atual.recurso !== "conversa" || dono.recurso !== "tarefa" || !ultimo) return false;
+    const anterior = ultimo === p.turnoId ? turno : await d.repos.turnos.buscar(ultimo);
+    if (!anterior || anterior.trabalhoId !== dono.recursoId || anterior.conversaId !== atual.recursoId) return false;
+    return est.sessao.transferir(atual, dono, agora(), p.turnoId);
+  }
+
+  /** A sessão espera a pessoa (pedido ainda aberto, ela no controle ou gravando): o lease do dono não vence. */
+  const ocupadaPelaPessoa = async (d: Deps, est: Estado): Promise<boolean> => {
+    if (est.gravacao !== null) return true;
+    if (!esperaAPessoa(est)) return false;
+    if (!(await pedidoResolvido(d, est))) return true;
+    // A pessoa já respondeu e a vista ainda não soube: a retomada do dono ganha o lease inteiro (uma vez por pedido).
+    if (est.vista.pedido) est.sessao.renovarParaRetomar(agora(), est.vista.pedido.decisaoId);
+    return false;
+  };
+
+  const SESSAO_DE_OUTRO_CONTEXTO = { erro: "sessao_de_outro_contexto", instrucao: "Este navegador está em uso por outra tarefa ou conversa deste bot. Nada foi executado. Siga com o que dá sem o navegador e tente de novo em alguns minutos; a pessoa pode liberar já em Encerrar, na tela do navegador." };
+
   return {
     /** NOD_NAVEGADOR_NO_SERVIDOR=1: o plano oferece as ferramentas (ADR-190, decisão 8). */
     /**
@@ -1810,7 +1931,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       type Entrar = { entrar: { est: Estado; site: string; motivo: string } };
       /** NOD-502: o aparelho só está reconectando; a chamada sai da transação para esperar por ele e volta uma vez. */
       type Reconectando = { reconectando: true };
-      type Ajuda = { ajuda: { est: Estado; motor: MotorNavegador; motivo: string; codigo: boolean } };
+      type Ajuda = { ajuda: { est: Estado; motor: MotorNavegador; motivo: string; tipo: TipoDesafioNavegador } };
       const podeEsperar = o.aguardarAparelho !== undefined && !reconexoesEsperadas.has(plano.turnoId);
       const dentroDaChamada = (esperar: boolean) => o.dentro(escopo, async (d): Promise<ResultadoChamada | Entrar | Reconectando | Ajuda | Contexto & { ferramenta: NomeFerramentaNavegador; args: Record<string, unknown> }> => {
         const negar = async (motivo: "parada_ativa" | "fora_do_catalogo" | "args_invalidos" | "capacidade_desligada" | "plano_expirado") => {
@@ -1838,6 +1959,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         // Os passos levam nomes de botão e de página tirados do site: voltam não confiáveis, como a leitura (ADR-026).
         if (ferramenta === "navegador_tarefa_ensinada") return { ok: true, conteudo: JSON.stringify(tarefasParaOBot(await d.repos.navegadorTarefas.doAgente(plano.agenteId), argsDaFerramenta.nome)), confianca: "nao_confiavel" };
         const est = estadoDe(escopo, plano.agenteId);
+        // XUM-59: a propriedade vem antes de qualquer coisa que mexa no estado do dono ou no motor (o turno, o lugar, que
+        // pode fechar o Chrome, e o aviso de fora do ar): o contexto recusado sai sem tocar em nada.
+        if (!(await vincularDono(d, est, plano, await ocupadaPelaPessoa(d, est)))) return { ok: true, isError: true, conteudo: JSON.stringify(SESSAO_DE_OUTRO_CONTEXTO), confianca: "confiavel" };
         est.turnoId = plano.turnoId;
         const lugar = await decidirLugar(d, est);
         if (lugar.tipo === "espera") {
@@ -1871,7 +1995,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         }
         // L1: o cartão de login monta as opções fora da transação (o Mac pode levar uns segundos para listar o cofre).
         if (ferramenta === "navegador_entrar") return { entrar: { est, site: String(args.site).slice(0, 300), motivo: String(args.motivo).slice(0, 300) } };
-        if (ferramenta === "navegador_pedir_ajuda") return { ajuda: { est, motor, motivo: String(args.motivo).slice(0, 300), codigo: args.codigo === true } };
+        if (ferramenta === "navegador_pedir_ajuda") {
+          // XUM-60: o tipo declarado decide o fluxo; `codigo: true` (o contrato antigo) vira dois_fatores.
+          const declarado = (TIPOS_DESAFIO_NAVEGADOR as readonly unknown[]).includes(argsDaFerramenta.tipo) ? argsDaFerramenta.tipo as TipoDesafioNavegador : null;
+          const tipo = declarado ?? (argsDaFerramenta.codigo === true ? "dois_fatores" : "outro");
+          return { ajuda: { est, motor, motivo: String(argsDaFerramenta.motivo).slice(0, 300), tipo } };
+        }
         if (ferramenta === "navegador_combinar") return combinar(d, escopo, plano, est, argsDaFerramenta);
         const modo = modoNoTurno(agente?.modoAprovacao, plano.autoria) ?? "manual";
         const liberacoes = await d.repos.navegadorPreferencias.liberacoes(plano.agenteId);
@@ -1921,7 +2050,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const plano = await o.dentro(escopo, async (d) => {
         if (!await turnoPermitido(d, p.turnoId, p.agenteId, true)) throw new ErroDeDominio("nao_permitido");
         const t = await d.repos.turnos.buscar(p.turnoId);
-        return { turnoId: p.turnoId, agenteId: p.agenteId, conversaId: t?.conversaId ?? "" };
+        return { turnoId: p.turnoId, agenteId: p.agenteId, conversaId: t?.conversaId ?? "", ...(t?.trabalhoId ? { trabalhoId: t.trabalhoId } : {}) };
       });
       const devolverAoBot = () => {
         const e = estados.get(p.agenteId);
@@ -1949,6 +2078,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       }
       const est = estadoDe(escopo, p.agenteId);
       if (est.vista.controle === "pessoa") throw new ErroDeDominio("nao_permitido");
+      // XUM-59: a ação aprovada só roda na sessão do contexto que a pediu. Outro dono (depois de Encerrar ou de o lease
+      // vencer) recusa mesmo com o lease dele vencido: o clique por pixel ou seletor cairia na página de outra tarefa.
+      if (!(await o.dentro(escopo, (d) => vincularDono(d, est, plano, true)))) {
+        guardarResultado(SESSAO_DE_OUTRO_CONTEXTO);
+        throw new ErroDeDominio("estado_invalido", { cause: "sessao_de_outro_contexto" });
+      }
       mudar(est, { controle: "bot", pedido: null });
       const motor = motorDe(est);
       const guardar = guardarResultado;
@@ -2073,7 +2208,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         if (est && est.escopo.pessoaId !== escopo.pessoaId) return;
         const motor = est ? motorDe(est) : o.motor({ tipo: "nod" }, escopo);
         if (est?.vivo) await motor?.fechar(sessao(agenteId)).catch(() => undefined);
-        if (est) { est.vivo = false; mudar(est, { estado: "desligado", passo: null, abas: [] }); estados.delete(agenteId); }
+        if (est) { est.vivo = false; est.sessao.liberarDono(); mudar(est, { estado: "desligado", passo: null, abas: [] }); estados.delete(agenteId); }
         if (motor?.lugar.tipo === "nod") await motor.apagarPerfil?.(sessao(agenteId));
         return;
       }
@@ -2092,6 +2227,21 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     },
     pausarOciosos,
     conferirDona,
+    /**
+     * XUM-58: GET /agentes/:id/navegador/arquivos/:aid. O recurso só abre para a dona do bot (a rota e o estado conferem),
+     * dentro da validade, e é lido pelo motor do lugar onde foi baixado, em fatias. Fora disso: não existe (404).
+     */
+    async abrirArquivo(escopo: Escopo, agenteId: string, id: string): Promise<{ recurso: RecursoArquivoNavegador; lerFatia(inicio: number): Promise<FatiaRecurso> }> {
+      await conferirDona(escopo, agenteId);
+      const est = estados.get(agenteId);
+      if (!est || est.escopo.pessoaId !== escopo.pessoaId || est.escopo.tenantId !== escopo.tenantId || !ehIdDeRecurso(id)) throw new ErroDeDominio("nao_encontrado");
+      const reg = est.recursos.get(id);
+      if (!reg || !recursoVale(reg.recurso, agora())) { est.recursos.delete(id); throw new ErroDeDominio("nao_encontrado"); }
+      const motor = o.motor(reg.onde, escopo);
+      const ler = motor?.lerRecurso?.bind(motor);
+      if (!ler) throw new ErroDeDominio("estado_invalido", { cause: "indisponivel" });
+      return { recurso: reg.recurso, lerFatia: (inicio: number) => ler(sessao(agenteId), id, inicio) };
+    },
     /** A vista de um bot, criada se ainda não existe (o canal ao vivo, depois de conferir a dona). */
     vistaDe: (escopo: Escopo, agenteId: string): VistaNavegador => estadoDe(escopo, agenteId).vista,
     /**
@@ -2152,6 +2302,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         est.vivo = false;
         est.sessao.desligar();
         esquecerJanelas(est);
+        est.sessao.liberarDono();
         est.abasGuardadas = [];
         await motorDe(est)?.fechar(sessao(agenteId));
         est.assumidoEm = null; est.entradaPessoaEm = null; est.turnoEsperando = null;
@@ -2404,7 +2555,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       await conferirDona(escopo, agenteId);
       if (!codigoValido(codigo)) throw new ErroDeDominio("entrada_invalida", { cause: "codigo" });
       const est = estadoDe(escopo, agenteId);
-      await pedidoAberto(escopo, est, decisaoId, ["ajuda", "login"] as const);
+      const pedido = await pedidoAberto(escopo, est, decisaoId, ["ajuda", "login"] as const);
+      // XUM-60: só o segundo fator aceita código. Um CAPTCHA, diálogo ou permissão aberto não vira digitação na página.
+      if (pedido.tipo === "ajuda" && pedido.desafio.tipo !== "dois_fatores") throw new ErroDeDominio("estado_invalido", { cause: "nao_e_codigo" });
       const { motor, url } = await motorAberto(est);
       try {
         await inserirCodigo(motor, sessao(agenteId), codigo);
