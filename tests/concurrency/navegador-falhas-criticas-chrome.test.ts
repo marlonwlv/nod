@@ -174,6 +174,9 @@ async function abrirVista(n: NavegadorRemotoReal) {
     expect(lidaReiniciada.estado).toBe("navegador_reiniciou");
     expect(lidaReiniciada.url_anterior).toBe(n.sites.url(LOJA, "/crash"));
     expect(String(lidaReiniciada.instrucao)).toMatch(/navegador_abrir/);
+    // A aba em branco do Chrome que voltou não é contada como janela nova do site (XUM-65).
+    expect(lidaReiniciada).not.toHaveProperty("janela_nova");
+    expect(String(lidaReiniciada.instrucao)).not.toMatch(/janela nova/);
     expect(n.corpo(await n.ferramenta(t, "navegador_abrir", { url: n.sites.url(LOJA, "/crash") }))).toMatchObject({ ok: true });
     ref(n.corpo(await n.ferramenta(t, "navegador_ler", {})), "Marcar");
     // Em nenhum momento o clique foi repetido por conta própria.

@@ -159,6 +159,9 @@ button.nv-seta:focus-visible { outline: 2px solid var(--focus-ring); }
 /* A dica "Assumir para mexer" perto do cursor, 2 s (D4, A). Fica no palco, não na imagem: some sozinha. */
 .nv-dica-assumir { position: absolute; z-index: 3; padding: 4px 10px; border-radius: var(--raio-full); background: var(--action); color: var(--on-action); font-size: var(--fs-rotulo); line-height: 16px; white-space: nowrap; pointer-events: none; animation: nv-sobe 150ms var(--curva) both; }
 .nv-dica-assumir[hidden] { display: none; }
+/* XUM-63: a entrada caiu numa tela que já mudou. Neutra (não é ação nem novidade): tinta sobre a superfície. */
+.nv-dica-tela { position: absolute; z-index: 3; padding: 4px 10px; border-radius: var(--raio-full); background: var(--ink); color: var(--surface); font-size: var(--fs-rotulo); line-height: 16px; white-space: nowrap; pointer-events: none; animation: nv-sobe 150ms var(--curva) both; }
+.nv-dica-tela[hidden] { display: none; }
 
 /* Os estados (D3): nunca tela preta; nunca rodinha sem texto; todo parado tem botão. */
 .nv-estado-lugar:empty { display: none; }
@@ -673,7 +676,7 @@ html.nv-solta-painel body::after { content: ""; position: fixed; top: 0; right: 
   .nv-carregando[data-fase="completo"] i { transition: transform 120ms ease-out, opacity 200ms ease-in 80ms !important; }
   .nv-pilula-sai { display: none; }
   .nv-pilula-entra, .nv-pilula-entra > * { animation: none; }
-  .nv-anel, .nv-aviso-site, .nv-menu, .nv-dica-assumir, .nvl-pop { animation-duration: 1ms; }
+  .nv-anel, .nv-aviso-site, .nv-menu, .nv-dica-assumir, .nv-dica-tela, .nvl-pop { animation-duration: 1ms; }
   /* D8 (Paper XKZ-0): a linha de atividade nasce em fade de 100 ms, sem subir. */
   .nv-linha { animation: nv-aparece 100ms linear both !important; }
   .nvl-chave, .nvl-chave span { transition: none; }

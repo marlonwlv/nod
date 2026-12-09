@@ -876,7 +876,7 @@ describe("XUM-62: a vista fala o stream binário v1 (resume, ACK, heartbeat, bac
     const s = sockets[0]!;
     expect((s as SocketFalso & { binaryType?: string }).binaryType).toBe("arraybuffer");
     s.onopen?.({});
-    expect(s.enviados[0]).toEqual({ t: "resume", v: 1, streamId: null, seq: 0 });
+    expect(s.enviados[0]).toEqual({ t: "resume", v: 1, streamId: null, seq: 0, entradaComQuadro: true });
     s.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
     chegaBinario(s, 1);
     expect(v.el.dataset.estado).toBe("ao_vivo");
@@ -915,7 +915,7 @@ describe("XUM-62: a vista fala o stream binário v1 (resume, ACK, heartbeat, bac
     sockets[0]!.onclose?.({ code: 1006 });
     vi.advanceTimersByTime(ESPERAS_DO_CANAL_MS[0]);
     sockets[1]!.onopen?.({});
-    expect(sockets[1]!.enviados[0]).toEqual({ t: "resume", v: 1, streamId: ID, seq: 4 });
+    expect(sockets[1]!.enviados[0]).toEqual({ t: "resume", v: 1, streamId: ID, seq: 4, entradaComQuadro: true });
     // Retomado: o quadro que ficou na tela continua e o próximo seq vale.
     sockets[1]!.chega({ t: "stream", v: 1, streamId: ID, seq: 4, resumed: true });
     chegaBinario(sockets[1]!, 5);
@@ -923,7 +923,7 @@ describe("XUM-62: a vista fala o stream binário v1 (resume, ACK, heartbeat, bac
     v.ligar(false);
     v.ligar(true);
     sockets[2]!.onopen?.({});
-    expect(sockets[2]!.enviados[0]).toEqual({ t: "resume", v: 1, streamId: ID, seq: 0 });
+    expect(sockets[2]!.enviados[0]).toEqual({ t: "resume", v: 1, streamId: ID, seq: 0, entradaComQuadro: true });
   });
 
   it("stream novo (não retomado): o seq zera e o quadro 1 do stream novo pinta", () => {
@@ -1027,5 +1027,131 @@ describe("XUM-62: a vista fala o stream binário v1 (resume, ACK, heartbeat, bac
     s.chega({ t: "stream", v: 2, streamId: ID, seq: 0, resumed: false });
     vi.advanceTimersByTime(MS_CANAL_CALADO * 3);
     expect(s.fechado).toBe(false);
+  });
+});
+
+describe("XUM-63: a entrada leva o quadro que está na tela", () => {
+  const ID = "0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6";
+  let sockets: SocketFalso[];
+  beforeEach(() => { sockets = []; document.body.innerHTML = ""; });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  function montar(controle: VistaNavegador["controle"] = "pessoa", api = apiFalsa().api) {
+    const v = montarVistaNavegador({ api, agenteId: "a1", nome: () => "Ada", abrirSocket: () => { const s = new SocketFalso(); sockets.push(s); return s; }, menosMovimento: () => true });
+    document.body.append(v.el);
+    v.atualizar(resposta({ controle }));
+    v.ligar(true);
+    sockets[0]!.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
+    return v;
+  }
+  const binario = (seq: number) => serializarQuadroBinario({ streamId: ID, seq, w: 1280, h: 800, jpeg: new Uint8Array([0xff, 0xd8, seq, 0xff, 0xd9]) })!.slice().buffer;
+  const img = (v: { el: HTMLElement }) => v.el.querySelector<HTMLImageElement>(".nv-quadro")!;
+  /** O quadro chega; `carregou` = o <img> terminou de carregar (happy-dom não decodifica: o teste dispara o load). */
+  const chega = (v: { el: HTMLElement }, seq: number, carregou = true) => {
+    sockets[0]!.onmessage?.({ data: binario(seq) });
+    if (carregou) img(v).dispatchEvent(new Event("load"));
+  };
+  const entradas = () => sockets[0]!.enviados.filter((m) => (m as { t: string }).t === "mouse" || (m as { t: string }).t === "tecla") as Record<string, unknown>[];
+
+  it("o `resume` avisa que a entrada leva o quadro (só assim o servidor confere; a web do XUM-62 não manda quadro)", () => {
+    montar();
+    sockets[0]!.onopen?.({});
+    expect(sockets[0]!.enviados[0]).toMatchObject({ t: "resume", v: 1, entradaComQuadro: true });
+  });
+
+  it("o clique, a rolagem e a tecla levam o quadro exibido; o que chegou e ainda carrega não conta", () => {
+    const v = montar();
+    const palco = palcoEm(v.el);
+    chega(v, 1);
+    chega(v, 2, false);
+    palco.dispatchEvent(ponteiro("pointerdown", 320, 300));
+    palco.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: 10, clientY: 10, deltaY: 40 }));
+    palco.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "a", code: "KeyA" }));
+    expect(entradas().map((m) => m.quadro)).toEqual([{ streamId: ID, seq: 1 }, { streamId: ID, seq: 1 }, { streamId: ID, seq: 1 }]);
+    // O 2 carregou: daqui em diante é ele.
+    img(v).dispatchEvent(new Event("load"));
+    palco.dispatchEvent(ponteiro("pointerup", 320, 300));
+    expect(entradas().at(-1)).toMatchObject({ evento: "mouseReleased", quadro: { streamId: ID, seq: 2 } });
+  });
+
+  it("sem quadro na tela (soltou com a troca de aba), a entrada vai sem quadro e o servidor recusa", () => {
+    const v = montar();
+    const palco = palcoEm(v.el);
+    chega(v, 1);
+    sockets[0]!.chega({ t: "vista", vista: vista({ controle: "pessoa", abas: [{ id: "t2", titulo: "Outra", url: "https://b.example/", ativa: true, carregando: false, inseguro: false }] }) });
+    palco.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "a", code: "KeyA" }));
+    expect(entradas().at(-1)).not.toHaveProperty("quadro");
+  });
+
+  it("o toque que assume leva o quadro de antes de assumir, mesmo que outro chegue enquanto assume", async () => {
+    let soltar: (x: unknown) => void = () => {};
+    const { api } = apiFalsa();
+    api.operarNavegador = vi.fn(async () => { await new Promise((r) => { soltar = r; }); return { ok: true as const, vista: vista({ controle: "pessoa" }) }; });
+    const v = montar("precisa_de_voce", api);
+    const palco = palcoEm(v.el);
+    chega(v, 1);
+    palco.dispatchEvent(ponteiro("pointerdown", 320, 300));
+    chega(v, 2);
+    soltar(null);
+    await vi.waitFor(() => expect(entradas()).toHaveLength(2));
+    expect(entradas().map((m) => m.quadro)).toEqual([{ streamId: ID, seq: 1 }, { streamId: ID, seq: 1 }]);
+  });
+
+  it("`entrada_recusada`: a dica \"A tela mudou\" aparece perto do toque, o leitor de tela ouve e ela some sozinha", () => {
+    vi.useFakeTimers();
+    const v = montar();
+    const palco = palcoEm(v.el);
+    chega(v, 1);
+    palco.dispatchEvent(ponteiro("pointerdown", 100, 120));
+    const dica = v.el.querySelector<HTMLElement>(".nv-dica-tela")!;
+    expect(dica.hidden).toBe(true);
+    sockets[0]!.chega({ t: "entrada_recusada", v: 1, motivo: "tela_mudou" });
+    expect(dica.hidden).toBe(false);
+    expect(dica.textContent).toBe("A tela mudou. Confira e tente de novo.");
+    expect(dica.style.left).toBe("112px");
+    expect(dica.style.top).toBe("134px");
+    expect(v.el.querySelector(".nv-anuncio")!.textContent).toBe("A tela mudou antes do seu clique. Confira e tente de novo.");
+    vi.advanceTimersByTime(2_499);
+    expect(dica.hidden).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(dica.hidden).toBe(true);
+    v.destruir();
+  });
+
+  it("QA: a segunda recusa renova o prazo da dica (não some 1,5 s depois dela) e destruir não deixa o timer vivo", () => {
+    vi.useFakeTimers();
+    const v = montar();
+    chega(v, 1);
+    const dica = v.el.querySelector<HTMLElement>(".nv-dica-tela")!;
+    sockets[0]!.chega({ t: "entrada_recusada", v: 1, motivo: "tela_mudou" });
+    vi.advanceTimersByTime(1_000);
+    sockets[0]!.chega({ t: "entrada_recusada", v: 1, motivo: "tela_mudou" });
+    vi.advanceTimersByTime(2_000);
+    expect(dica.hidden).toBe(false);
+    vi.advanceTimersByTime(500);
+    expect(dica.hidden).toBe(true);
+    sockets[0]!.chega({ t: "entrada_recusada", v: 1, motivo: "tela_mudou" });
+    const antes = vi.getTimerCount();
+    v.destruir();
+    // O timer da dica sai junto com os outros (antes dele, a contagem incluía o da dica).
+    expect(antes).toBeGreaterThan(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("QA: a web que reconecta num servidor antigo (quadro em JSON) não manda mais o quadro do stream de antes", () => {
+    vi.useFakeTimers();
+    const v = montar();
+    const palco = palcoEm(v.el);
+    chega(v, 1);
+    sockets[0]!.onclose?.({ code: 1006 });
+    vi.advanceTimersByTime(ESPERAS_DO_CANAL_MS[0]);
+    expect(sockets).toHaveLength(2);
+    sockets[1]!.onopen?.({});
+    sockets[1]!.chega({ t: "quadro", seq: 7, jpeg: "REVG", w: 1280, h: 800 });
+    palco.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "a", code: "KeyA" }));
+    const tecla = sockets[1]!.enviados.filter((m) => (m as { t: string }).t === "tecla").at(-1);
+    expect(tecla).toMatchObject({ evento: "keyDown", tecla: "a" });
+    expect(tecla).not.toHaveProperty("quadro");
+    v.destruir();
   });
 });

@@ -1,5 +1,6 @@
 import { OPERACOES_MOTOR_NAVEGADOR, type OperacaoMotorNavegador } from "../../contracts/navegador-maquina.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
+import { lerAssentamento } from "../../domain/navegador-quietude.ts";
 import type { CookieNavegador } from "../../contracts/navegador-maquina.ts";
 import { ehIdDeRecurso, lerManifesto, RECURSO_FATIA_BYTES } from "../../domain/navegador-recursos.ts";
 import { FalhaNavegador, type AbaMotor, type ArquivoEnviado, type ArquivoSalvo, type FatiaRecurso, type AlvoProcurar, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador, type SnapshotNavegador } from "./motor-agent-browser.ts";
@@ -184,7 +185,10 @@ function refLida(v: unknown): RefLida | null {
   return typeof r.papel === "string" ? { papel: r.papel.slice(0, 200), nome: str(r.nome).slice(0, 500) } : null;
 }
 const LEITORES: { [K in OperacaoMotorNavegador]: (v: unknown) => unknown } = {
-  abrir: (v) => ({ url: str(obj(v).url), titulo: str(obj(v).titulo), ...(typeof obj(v).targetId === "string" && obj(v).targetId ? { targetId: str(obj(v).targetId) } : {}) }),
+  abrir: (v) => {
+    const assentamento = lerAssentamento(obj(v).assentamento);
+    return { url: str(obj(v).url), titulo: str(obj(v).titulo), ...(typeof obj(v).targetId === "string" && obj(v).targetId ? { targetId: str(obj(v).targetId) } : {}), ...(assentamento ? { assentamento } : {}) };
+  },
   ler: (v): LeituraNavegador => {
     const l = obj(v);
     const refs: Record<string, RefLida> = {};
@@ -211,9 +215,11 @@ const LEITORES: { [K in OperacaoMotorNavegador]: (v: unknown) => unknown } = {
     const dialogos = s.dialogos.map(obj).map((d) => ({ tipo: str(d.tipo).slice(0, 40), mensagem: str(d.mensagem).slice(0, 2_000), textoPadrao: typeof d.textoPadrao === "string" ? d.textoPadrao.slice(0, 2_000) : null }));
     return { ...leitura, snapshotId: s.snapshotId, navigationGeneration: Number(s.navigationGeneration), viewport: { w: Number(viewport.w), h: Number(viewport.h) }, dialogos, jpeg };
   },
-  clicar: vazio, preencher: vazio, digitar: vazio, tecla: vazio, rolar: vazio, esperar: vazio, selecionar: vazio, marcar: vazio, passarMouse: vazio,
-  arrastar: vazio, mouse: vazio, historico: vazio, abaNova: vazio, abaTrocar: vazio, abaFechar: vazio, quadro: vazio, dialogo: vazio, enviarArquivo: arquivosEnviados, lerRecurso: fatiaRecurso,
-  procurar: vazio, fechar: vazio, inserirTexto: vazio, definirCookies: vazio, tamanho: vazio,
+  // XUM-64: as ações voltam com o assentamento da página; o app de antes não manda nada (undefined).
+  clicar: lerAssentamento, preencher: lerAssentamento, digitar: lerAssentamento, tecla: lerAssentamento, rolar: lerAssentamento, esperar: lerAssentamento,
+  selecionar: lerAssentamento, marcar: lerAssentamento, passarMouse: lerAssentamento, arrastar: lerAssentamento, mouse: lerAssentamento,
+  historico: lerAssentamento, dialogo: lerAssentamento, procurar: lerAssentamento,
+  abaNova: vazio, abaTrocar: vazio, abaFechar: vazio, quadro: vazio, enviarArquivo: arquivosEnviados, lerRecurso: fatiaRecurso, fechar: vazio, inserirTexto: vazio, definirCookies: vazio, tamanho: vazio,
   camposDeLogin: (v) => ({ usuario: obj(v).usuario === true, senha: obj(v).senha === true, codigo: obj(v).codigo === true }),
   print: (v) => {
     const jpeg = str(obj(v).jpeg);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AbaNavegador, VistaNavegador } from "../../../src/contracts/navegador-do-bot.ts";
 import {
   ariaTecla, definirTecladoDoMac, tecla, textosDoAparelhoNaWeb, avisoDaAbaFechada, barraSoComAvatares, conversaEstreita,
-  abasVisiveis, alturaDaFolha, avisoDoPedido, botNoMeio, caixaNaVista, dicaDaAbaDeLugar, duracaoDoCursor, estadoDaAbaDeLugar, estadoDaPilula, estadoDaTela, gravarLargura, htmlAbaDeLugar,
+  abasVisiveis, alturaDaFolha, avisoDaFaixa, avisoDoPedido, botNoMeio, caixaNaVista, dicaDaAbaDeLugar, duracaoDoCursor, estadoDaAbaDeLugar, estadoDaPilula, estadoDaTela, gravarLargura, htmlAbaDeLugar,
   htmlAvisoDoSite, htmlBarraDoNavegador, htmlBotaoDoCanto, htmlEstadoDaTela, htmlLinhaDoNavegador, htmlLugares, htmlLugaresFechados, lugarFechadoAMao, htmlMenuDoNavegador, htmlPilula, imantar, larguraMaxima, larguraPadrao,
   legendaDoPasso, lerLargura, limitarLargura, linhaDoNavegadorVisivel, modoDoPainel, MS_ASSUMINDO_VISIVEL, partesDoEndereco, pontoDoLugar, pontoNoViewport, proximoEncaixe,
   retanguloDaImagem, rotuloDaAprovacao, soltarFecha, soltarFolha, textoDoLugar,
@@ -134,6 +134,16 @@ describe("os avisos do site (D2 D, D1d)", () => {
     const tap = avisoDoPedido(vista({ controle: "precisa_de_voce", pedido: { tipo: "login", decisaoId: "d", site: "TAP", motivo: "", opcoes: [], podeTrazerDoChrome: false, etapa: "escolher", erro: null } }));
     expect(tap?.texto).toBe("Entrar na TAP");
     expect(avisoDoPedido(vista({ controle: "pessoa" }))).toBeNull();
+  });
+
+  it("XUM-65 (revisão): com o pedido de login ou ajuda aberto, a faixa diz o que falta, não a 'Janela nova' do popup", () => {
+    const janela = { tipo: "janela_nova" as const, texto: "accounts.google.com abriu numa janela nova.", acao: null, em: 0 };
+    const login = { tipo: "login" as const, decisaoId: "d", site: "google.com", motivo: "", opcoes: [], podeTrazerDoChrome: false, etapa: "escolher" as const, erro: null };
+    expect(avisoDaFaixa(vista({ controle: "pessoa", aviso: janela, pedido: login }))).toMatchObject({ tipo: "precisa_de_voce" });
+    expect(avisoDaFaixa(vista({ controle: "bot", aviso: janela }))).toMatchObject({ tipo: "janela_nova" });
+    const download = { tipo: "download" as const, texto: "fatura.pdf baixado", acao: "Abrir em Arquivos", em: 0 };
+    expect(avisoDaFaixa(vista({ controle: "pessoa", aviso: download, pedido: login }))).toMatchObject({ tipo: "download" });
+    expect(avisoDaFaixa(null)).toBeNull();
   });
 
   it("XUM-58: o download com arquivo vira o link Baixar para a rota autenticada (nunca um caminho); sem a URL, nada de botão", () => {
