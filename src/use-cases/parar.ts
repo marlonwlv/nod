@@ -36,6 +36,10 @@ export const parar: CasoDeUso<EntradaParar, FaixaParada> = async (deps, input) =
 
   const parada = await deps.repos.paradas.ativar({ conversaId, agora });
   if (!parada) throw new ErroDeDominio("estado_invalido", { cause: "parada não gravada" });
+  // XUM-45 (revisão do PR #505): encerra os PRs vigiados (vigiar_pr), senão o bot parado voltava na próxima mudança do PR.
+  // Antes de listar os turnos, na ordem do laço (vigia → turnos → trabalho): a volta que o laço acabou de criar espera o
+  // commit dele e entra na lista dos pendentes interrompidos abaixo.
+  await deps.repos.prsVigiados.encerrarPeloParar(conversaId === null ? { todas: true } : { conversaId }, agora);
   // definido em 2026-10-07 (ADR-083): sem conversa, o Parar para as tasks de todos os bots; a lista volta para a tela.
   // revisto em 2026-10-22 (NOD-311): com conversa, nenhuma task para (só o turno do chat).
   const conversa = conversaId !== null ? await deps.repos.conversas.buscar(conversaId) : null;
@@ -108,8 +112,6 @@ export const parar: CasoDeUso<EntradaParar, FaixaParada> = async (deps, input) =
   // ADR-099 (parte 2): o Parar cancela os comandos que o bot deixou esperando, como cancela a volta marcada (o pendente
   // acima). Sem conversa, todos da pessoa. revisto em 2026-10-22 (NOD-311): na conversa, só os do turno do chat.
   const canceladas = await cancelarEsperas(deps, conversaId === null ? { todas: true } : { conversaId, soDoChat: true });
-  // XUM-45 (revisão do PR #505): e encerra os PRs vigiados (vigiar_pr), senão o bot parado voltava na próxima mudança do PR.
-  await deps.repos.prsVigiados.encerrarPeloParar(conversaId === null ? { todas: true } : { conversaId }, agora);
   // definido em 2026-10-15 (NOD-257, H4; decisão NOD-225): a espera cancelada de um pedido de colega avisa quem pediu —
   // nada é enfileirado no bot parado. avisarFalhaDelegacao ignora o turno fora de delegação e sai uma vez por pedido.
   for (const turnoId of new Set(canceladas.map((c) => c.turnoId))) {
