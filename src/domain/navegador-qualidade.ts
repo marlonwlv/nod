@@ -41,8 +41,8 @@ export const LARGURA_LEGIVEL = 768;
 export const FPS_COM_CONTROLE = 6;
 /** definido em 2026-12-09: um quadro não pode levar mais que isto para atravessar o link (fora o RTT). */
 export const TT_MAX_MS = 250;
-/** definido em 2026-12-09: a fração do tempo que o link pode passar levando quadros (sobra para o resto da página). */
-export const USO_MAX = 0.7;
+/** definido em 2026-12-09: a fração do tempo que o link pode passar levando quadros (sobra para o resto do app; com ACK um quadro por vez, o RTT já deixa folga). */
+export const USO_MAX = 0.85;
 /** definido em 2026-12-09: piorar espera isto desde a última troca (os quadros já a caminho ainda são do nível velho). */
 export const DESCER_MS = 1_000;
 /** definido em 2026-12-09: melhorar um degrau exige isto tudo com folga (60% dos limites). */

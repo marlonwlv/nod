@@ -440,7 +440,22 @@ describe("a vista ao vivo vinda da máquina (WebSocket de verdade, agent-browser
     expect(noStream).toEqual([{ type: "input_mouse", eventType: "mousePressed", x: 10, y: 20, button: "left", clickCount: 1 }]);
     expect(await fonte!.relay({ action: "keyboard", subaction: "insertText", text: "olá" })).toBe(true);
     expect(await fonte!.relay({ action: "eval", script: "x" })).toBe(false);
-    expect(relays).toEqual([{ action: "keyboard", subaction: "insertText", text: "olá" }]);
+    // XUM-71: o screencast explícito sai antes de o stream conectar (é o que deixa o servidor trocar o perfil depois).
+    expect(relays).toEqual([{ action: "screencast_start", format: "jpeg", quality: 95, maxWidth: 1440, maxHeight: 2400 }, { action: "keyboard", subaction: "insertText", text: "olá" }]);
+
+    // XUM-71: o perfil da imagem desce como `{t:"qualidade"}`; a máquina confere os números e monta ela mesma o
+    // stop/start do screencast e o `config` do fps no stream local.
+    const ambiente = { jpeg: 95, maxWidth: 1440, maxHeight: 2400, fps: 10 };
+    expect(await fonte!.qualidade!(ambiente, { jpeg: 45, maxWidth: 768, maxHeight: 432, fps: 3 })).toBe(true);
+    await ate(() => relays.length === 4 && noStream.length === 2);
+    expect(relays.slice(2)).toEqual([{ action: "screencast_stop" }, { action: "screencast_start", format: "jpeg", quality: 45, maxWidth: 768, maxHeight: 432 }]);
+    expect(noStream[1]).toEqual({ type: "config", maxFps: 3 });
+    // Fora da forma (JPEG 5, fps 0): nada chega ao daemon nem ao stream.
+    await fonte!.qualidade!(ambiente, { jpeg: 5, maxWidth: 768, maxHeight: 432, fps: 3 });
+    await fonte!.qualidade!(ambiente, { jpeg: 45, maxWidth: 768, maxHeight: 432, fps: 0 });
+    await esperar(50);
+    expect(relays).toHaveLength(4);
+    expect(noStream).toHaveLength(2);
 
     // O token não serve duas vezes nem para outro bot.
     expect(vivo.anexar(BOT, "token-que-nao-existe", { enviarJson: () => {}, fechar: () => {}, aoMensagem: () => {}, aoFechar: () => {}, pendente: () => 0 })).toBe(false);
@@ -450,6 +465,8 @@ describe("a vista ao vivo vinda da máquina (WebSocket de verdade, agent-browser
     fonte!.stream.fechar();
     await fechouLocal;
     await ate(() => paraParar[0]!.vivos() === 0);
+    // XUM-71: fechada a vista, o screencast explícito para (o Chrome não fica capturando para ninguém).
+    await ate(() => relays.some((c) => (c as { action?: string }).action === "screencast_stop"));
   });
 
   it("NOD-507: o que o agent-browser manda ao conectar (status, abas, o quadro da página parada) chega ao servidor, mesmo antes de o WebSocket dele abrir", async () => {

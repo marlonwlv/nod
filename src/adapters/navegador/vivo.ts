@@ -10,7 +10,7 @@ import { log } from "../../obs/log.ts";
 import type { Escopo } from "../../shared/types.ts";
 import type { AbaMotor } from "./motor-agent-browser.ts";
 import { aplicarNoDaemon, dimensoesDoQuadro, PERFIL_DO_AMBIENTE, pararDaemon, prepararDaemon } from "./qualidade-stream.ts";
-import { lerAbasDoStream, lerJson, lerQuadroDoStream, QUADRO_MAX, relayPadrao, type StreamDoNavegador } from "./stream-local.ts";
+import { lerAbasDoStream, lerJson, lerQuadroDoStream, MENSAGENS_ANTES_DO_OUVINTE, QUADRO_MAX, relayPadrao, type StreamDoNavegador } from "./stream-local.ts";
 
 export { lerAbasDoStream, lerQuadroDoStream, relayPadrao, type StreamDoNavegador };
 
@@ -167,16 +167,25 @@ const chaveDaVista = (v: VistaNavegador): string => `${JSON.stringify(v.lugar)}|
 
 const inteiro = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
 
+/** XUM-71: o que o agent-browser manda junto com o `open` espera o primeiro ouvinte (MENSAGENS_ANTES_DO_OUVINTE). */
 export const conectarPadrao = (porta: number): Promise<StreamDoNavegador> => new Promise((resolve, reject) => {
   const ws = new WebSocket(`ws://127.0.0.1:${porta}/?maxFps=10`, { maxPayload: QUADRO_MAX * 2, perMessageDeflate: false });
   const prazo = setTimeout(() => { ws.terminate(); reject(new Error("stream_sem_resposta")); }, 10_000);
+  const ouvintes: ((texto: string) => void)[] = [];
+  const antes: string[] = [];
+  ws.on("message", (d: RawData, binario: boolean) => {
+    if (binario) return;
+    const texto = (Array.isArray(d) ? Buffer.concat(d) : Buffer.from(d as ArrayBuffer)).toString("utf8");
+    if (!ouvintes.length) { antes.push(texto); if (antes.length > MENSAGENS_ANTES_DO_OUVINTE) antes.shift(); return; }
+    for (const fn of ouvintes) fn(texto);
+  });
   ws.once("error", (e) => { clearTimeout(prazo); reject(e); });
   ws.once("open", () => {
     clearTimeout(prazo);
     resolve({
       enviar: (msg) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg)); },
       fechar: () => { if (ws.readyState === ws.OPEN || ws.readyState === ws.CONNECTING) ws.close(1000); },
-      aoMensagem: (fn) => ws.on("message", (d: RawData, binario: boolean) => { if (!binario) fn((Array.isArray(d) ? Buffer.concat(d) : Buffer.from(d as ArrayBuffer)).toString("utf8")); }),
+      aoMensagem: (fn) => { ouvintes.push(fn); for (const t of antes.splice(0)) fn(t); },
       aoFechar: (fn) => ws.on("close", () => fn()),
     });
   });
