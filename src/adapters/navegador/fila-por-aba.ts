@@ -11,8 +11,10 @@ export type FilaPorAba = (<T>(chave: string, fn: () => Promise<T>, rotulo?: stri
 };
 
 /**
- * XUM-70: quem observa a fila recebe, quando a operação começa, o rótulo dela (o id do bot; sem rótulo, a chave), quanto
- * ela esperou e quantas estavam na frente quando entrou. Erro do observador nunca atrasa nem derruba a operação.
+ * XUM-70: quem observa a fila recebe, quando a operação começa, o rótulo dela (o id do bot), quanto ela esperou e quantas
+ * estavam na frente quando entrou. Só a operação com rótulo é observada (revisão do XUM-70: sem rótulo a chave ia como
+ * se fosse o id do bot, e o `cmd:` de dentro de cada operação virava um bot a mais na telemetria); a sem rótulo ainda
+ * conta na frente das outras. Erro do observador nunca atrasa nem derruba a operação.
  */
 export type ObservadorFila = (rotulo: string, esperaMs: number, aFrente: number) => void;
 
@@ -29,10 +31,12 @@ export function criarFilaPorAba(o: { observar?: ObservadorFila; agora?: () => nu
       const aFrente = pendentes.get(chave) ?? 0;
       pendentes.set(chave, aFrente + 1);
       const entrou = agora();
-      comecou = () => {
-        try { observar(rotulo ?? chave, Math.max(0, agora() - entrou), aFrente); } catch { /* a telemetria nunca segura a fila */ }
-        return fn();
-      };
+      if (rotulo !== undefined) {
+        comecou = () => {
+          try { observar(rotulo, Math.max(0, agora() - entrou), aFrente); } catch { /* a telemetria nunca segura a fila */ }
+          return fn();
+        };
+      }
     }
     const atual = anterior.then(comecou);
     if (observar) {

@@ -74,8 +74,11 @@ export function criarTelemetriaNavegador(o: { agora?: () => number; logar?: Loga
         while (porBot.size > botsMax) porBot.delete(porBot.keys().next().value!);
         const nivel = linhaDoLog(e);
         if (nivel) {
+          // Revisão do XUM-70: o `evento` do stream iria por cima do nome da linha (o `log` espalha os campos depois de
+          // `evento`), e a linha sairia como "retomou" em vez de navegador_telemetria. No log ele vira `evento_stream`.
           const { em: _em, ...campos } = e;
-          logar(nivel, "navegador_telemetria", { agente_id: agenteId, ...campos });
+          const semColisao = campos.tipo === "stream" ? { tipo: campos.tipo, evento_stream: campos.evento } : campos;
+          logar(nivel, "navegador_telemetria", { agente_id: agenteId, ...semColisao });
         }
       } catch {
         // Nunca derruba o navegador; também não loga (o log é o que pode ter falhado).

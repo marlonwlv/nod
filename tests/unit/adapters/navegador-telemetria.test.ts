@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { criarTelemetriaNavegador, FILA_GUARDA_MS, FILA_LOGA_MS } from "../../../src/adapters/navegador/telemetria.ts";
 
 /** XUM-70: o anel de eventos por bot e a política do log. */
@@ -84,6 +84,20 @@ describe("telemetria do navegador (anel por bot)", () => {
     const tudo = JSON.stringify([linhas, t.diagnostico(BOT)]);
     for (const s of ["banco.exemplo", "abc123", "senha", "Extrato"]) expect(tudo).not.toContain(s);
     expect(t.diagnostico(BOT).eventos).toHaveLength(1);
+  });
+
+  it("revisão XUM-70: no log de verdade, o evento do stream não troca o nome da linha (navegador_telemetria)", () => {
+    const saidas: string[] = [];
+    const espiao = vi.spyOn(console, "log").mockImplementation((linha: unknown) => { saidas.push(String(linha)); });
+    try {
+      const t = criarTelemetriaNavegador();
+      t.registrar(BOT, { tipo: "stream", evento: "caiu_sem_heartbeat" });
+    } finally {
+      espiao.mockRestore();
+    }
+    const linhas = saidas.map((s) => JSON.parse(s) as Record<string, unknown>);
+    expect(linhas).toHaveLength(1);
+    expect(linhas[0]).toMatchObject({ nivel: "aviso", evento: "navegador_telemetria", agente_id: BOT, tipo: "stream", evento_stream: "caiu_sem_heartbeat" });
   });
 
   it("log quebrado não derruba quem registrou", () => {
