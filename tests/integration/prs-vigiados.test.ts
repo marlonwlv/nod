@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
 import type { PlanoTurno } from "../../src/contracts/plano-turno.ts";
+import { VOLTAS_SEGUIDAS_MAX } from "../../src/contracts/ferramentas-trabalho.ts";
 import { LIMITE_SO_COMENTARIO, VIGIA_PRAZO_MS, type LeituraPrVigiado, type ObservacaoLida } from "../../src/domain/pr-vigiado.ts";
 import { NATIVAS_DO_TERMINAL } from "../../src/domain/nativas.ts";
 import type { Tx } from "../../src/shared/types.ts";
@@ -227,6 +228,22 @@ describeIntegracao("vigiar_pr (XUM-45, o modelo do T3 Code)", () => {
       const [v] = await p.voltas();
       expect(v!.entradaTexto).toContain("7 dias sem mudança");
       expect(await p.repos.prsVigiados.ativas()).toEqual([]);
+    });
+  });
+
+  it(`revisão do PR #505: as voltas da vigia não gastam o teto de ${VOLTAS_SEGUIDAS_MAX} voltas marcadas (me_chame_as e esperar_comando seguem livres)`, async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      await m.vigiarEConcluir();
+      await m.ler(lendo());
+      let ultima = "";
+      for (let i = 1; i <= VOLTAS_SEGUIDAS_MAX; i++) {
+        await m.ler(lendo({ headSha: `h${i}`, checks: [{ nome: "unit", estado: "falhou" }] }));
+        const volta = await m.pegar();
+        ultima = volta.id;
+        if (i < VOLTAS_SEGUIDAS_MAX) await m.concluir(volta.id);
+      }
+      expect((await meChameAs(m.deps, { ...m.ctx(ultima), em_minutos: 60, motivo: "o deploy" })).data).toMatchObject({ ok: true });
     });
   });
 

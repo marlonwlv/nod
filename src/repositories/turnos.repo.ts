@@ -1,4 +1,5 @@
 import type { MotivoRenovacaoNegada } from "../contracts/ponte.ts";
+import { PREFIXOS_DA_VOLTA_DA_VIGIA } from "../domain/pr-vigiado.ts";
 import { HARNESS_LEGADO, type IdHarness, type PreferenciaHarness } from "../contracts/harness.ts";
 import type { TurnoPendenteDto } from "../contracts/api.ts";
 import type { RecusasMidia } from "../contracts/anexo.ts";
@@ -826,11 +827,12 @@ export function turnosRepo(conn: Conn, escopo: Escopo) {
     /**
      * ADR-086: quantas voltas marcadas já retomaram este turno (o teto de voltas seguidas). NOD-279 D8 (definido em
      * 2026-10-15): a volta que a cota marcou (o marcador da cota, como `por_cota` em `ultimasVoltas`) não é do bot e não conta.
+     * XUM-45 (revisão do PR #505): nem a que a vigia de PR acordou (o bot chamou vigiar_pr uma vez; o freio dela é outro).
      */
     async voltasMarcadas(retomaTurnoId: string): Promise<number> {
       const [l] = await conn<{ n: number }[]>`
         select count(*)::int as n from turnos where tenant_id = ${escopo.tenantId} and retoma_turno_id = ${retomaTurnoId} and acordar_em is not null
-          and not exists (select 1 from unnest(${[...PREFIXOS_DA_VOLTA_DO_FUNDO]}::text[]) p where starts_with(entrada_texto, p))`;
+          and not exists (select 1 from unnest(${[...PREFIXOS_DA_VOLTA_DO_FUNDO, ...PREFIXOS_DA_VOLTA_DA_VIGIA]}::text[]) p where starts_with(entrada_texto, p))`;
       return l?.n ?? 0;
     },
 
