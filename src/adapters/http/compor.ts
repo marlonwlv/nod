@@ -331,7 +331,8 @@ export type OpcoesCompor = {
   /** NOD-214: quando o processo começou (boot.ts), para a carência do lease na adoção. Ausente = a hora da composição. */
   inicioDoProcesso?: number;
   /** ADR-121: só em teste — a conta falsa e o fetch da troca do OAuth da nuvem. Default: Google de verdade. */
-  nuvem?: { conta?: ContaNuvem; fetchImpl?: typeof fetch; provedor?: ProvedorNuvem };
+  /** `intervaloMs`: só em teste — a volta do reconciliador da nuvem (o fuzz a tira da janela, como os outros laços). */
+  nuvem?: { conta?: ContaNuvem; fetchImpl?: typeof fetch; provedor?: ProvedorNuvem; intervaloMs?: number };
   /** NOD-345: só em teste — o enviador de e-mail da conta. Default: Resend (google) ou a caixa local (stub). */
   enviadorEmail?: EnviadorEmail;
   /** ADR-115 (revisor no servidor): só em teste — a API falsa (url ou fetch) e quantas chamadas em voo. Default: a da Anthropic. */
@@ -1631,6 +1632,7 @@ export function comporApp(o: OpcoesCompor): App {
         agora: relogio,
         provedorDa: async (escopo, tx, credencialId) => provedorDaChave(await tx((trx) => criarRepos(trx, escopo).credenciaisNuvem.chaveCifrada(credencialId))),
         ...(criacaoNuvem ? { criacao: criacaoNuvem } : {}),
+        ...(o.nuvem?.intervaloMs ? { intervaloMs: o.nuvem.intervaloMs } : {}),
       })
     : null;
 
