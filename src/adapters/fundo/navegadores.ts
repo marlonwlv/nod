@@ -920,7 +920,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       return medirReconciliacao({ abas, religou: false }, anunciada, null, url);
     }
     const urlDoTarget = await motor.url(s).catch(() => "");
-    if (est.sessao.targetId !== null && est.sessao.abaId === ativa.id && urlDoTarget !== "" && urlDoTarget === ativa.url) {
+    // XUM-70: o mesmo id de aba com outro target do Chrome (o Chrome reabriu por baixo) não é a mesma página: a geração
+    // muda e a sessão confirma o target novo, em vez de seguir presa ao velho a cada chamada.
+    const mesmoTarget = ativa.targetId === undefined || ativa.targetId === est.sessao.targetId;
+    if (est.sessao.targetId !== null && est.sessao.abaId === ativa.id && mesmoTarget && urlDoTarget !== "" && urlDoTarget === ativa.url) {
       if (est.sessao.confirmarUrl(urlDoTarget)) notarUrl(est, urlDoTarget);
       aplicarAbas(est, abas, true);
       return medirReconciliacao({ abas, religou: false }, anunciada, ativa, urlDoTarget);

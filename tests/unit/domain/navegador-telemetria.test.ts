@@ -80,6 +80,8 @@ describe("divergenciaDaAba", () => {
     expect(divergenciaDaAba({ sessao: { abaId: null, targetId: null }, anunciada: null, escolhida: t1, urlDoTarget: "https://a.test/" })).toBe("ativa_em_branco");
     expect(divergenciaDaAba({ sessao: { abaId: null, targetId: null }, anunciada: t1, escolhida: t1, urlDoTarget: "https://a.test/" })).toBe("target_desconhecido");
     expect(divergenciaDaAba({ sessao: { abaId: "t1", targetId: "t1" }, anunciada: t2, escolhida: t2, urlDoTarget: "https://b.test/" })).toBe("aba_diferente");
+    expect(divergenciaDaAba({ sessao: { abaId: "t1", targetId: "AAA" }, anunciada: t1, escolhida: { ...t1, targetId: "BBB" }, urlDoTarget: "https://a.test/" })).toBe("target_trocado");
+    expect(divergenciaDaAba({ sessao: { abaId: "t1", targetId: "AAA" }, anunciada: t1, escolhida: { ...t1, targetId: "AAA" }, urlDoTarget: "https://a.test/" })).toBe("nenhuma");
     expect(divergenciaDaAba({ sessao: { abaId: "t1", targetId: "t1" }, anunciada: t1, escolhida: t1, urlDoTarget: "" })).toBe("target_sem_url");
     expect(divergenciaDaAba({ sessao: { abaId: "t1", targetId: "t1" }, anunciada: t1, escolhida: t1, urlDoTarget: "about:blank" })).toBe("url_diferente");
     expect(divergenciaDaAba({ sessao: { abaId: "t1", targetId: "t1" }, anunciada: t1, escolhida: t1, urlDoTarget: "https://a.test/" })).toBe("nenhuma");

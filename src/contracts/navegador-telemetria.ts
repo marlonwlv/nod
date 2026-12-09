@@ -38,11 +38,12 @@ export type CausaGeracao = (typeof CAUSAS_GERACAO)[number];
 /**
  * O que a reconciliação da aba (XUM-52) encontrou antes de ler ou agir: `nenhuma` = gate, daemon e target concordavam.
  * `target_desconhecido`: a sessão ainda não tinha target confirmado (Chrome novo, depois de ligar ou de mudar a aba pela
- * vista). `aba_diferente`: o daemon anunciava outra aba ativa. `url_diferente`: a mesma aba, mas o target respondia outra
- * página. `target_sem_url`: o target não respondeu a URL. `ativa_em_branco`: a ativa era about:blank e havia uma página
- * de verdade. `sem_aba`: nenhuma aba aberta.
+ * vista). `aba_diferente`: o daemon anunciava outra aba ativa. `target_trocado`: a mesma aba, mas outro target do Chrome
+ * (o Chrome reabriu por baixo, ou a aba foi trocada por outra com o mesmo id). `url_diferente`: a mesma aba, mas o target
+ * respondia outra página. `target_sem_url`: o target não respondeu a URL. `ativa_em_branco`: a ativa era about:blank e
+ * havia uma página de verdade. `sem_aba`: nenhuma aba aberta.
  */
-export const DIVERGENCIAS_ABA = ["nenhuma", "target_desconhecido", "aba_diferente", "url_diferente", "target_sem_url", "ativa_em_branco", "sem_aba"] as const;
+export const DIVERGENCIAS_ABA = ["nenhuma", "target_desconhecido", "aba_diferente", "target_trocado", "url_diferente", "target_sem_url", "ativa_em_branco", "sem_aba"] as const;
 export type DivergenciaAba = (typeof DIVERGENCIAS_ABA)[number];
 
 /**

@@ -51,7 +51,7 @@ let desafio: string | null;
 let tituloAoAbrir: string;
 let tituloDepois: string;
 /** As abas do Chrome falso (null = uma aba só, na URL de agora). */
-let abasFalsas: { id: string; titulo: string; url: string; ativa: boolean }[] | null;
+let abasFalsas: { id: string; targetId?: string; titulo: string; url: string; ativa: boolean }[] | null;
 /** O que JS_CAMPO_PREENCHIDO responde: algum campo da página ainda tem valor (QA-210). */
 let campoPreenchido: unknown;
 /** O que JS_SEGREDO_MARCADO responde: o campo que o nod marcou ainda tem valor (QA-214). */
@@ -2245,6 +2245,21 @@ describe("telemetria da sessão (XUM-70)", () => {
     expect(n.diagnostico(MARLON, A).resumo.reconciliacoes.inconsistentes).toBeGreaterThanOrEqual(1);
     expect(linhas.some((l) => l.tipo === "reconciliacao" && l.divergencia === "aba_diferente")).toBe(true);
     expect(JSON.stringify(linhas)).not.toContain("banco.exemplo");
+  });
+
+  it("o Chrome que reabriu por baixo (mesma aba, outro target) é target_trocado: o portão religa e confirma o target novo", async () => {
+    abasFalsas = [{ id: "t1", targetId: "AAAA1111", titulo: "Loja", url: "https://loja.exemplo.com/carrinho", ativa: true }];
+    const { n } = comTelemetria();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const antes = n.diagnostico(MARLON, A).sessao!.geracao;
+    abasFalsas[0]!.targetId = "BBBB2222";
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const rec = doTipo(n.diagnostico(MARLON, A).eventos, "reconciliacao").map((e) => [e.divergencia, e.religou, e.target]);
+    expect(rec).toEqual([["target_desconhecido", true, "aaaa1111"], ["nenhuma", false, "aaaa1111"], ["target_trocado", true, "bbbb2222"], ["nenhuma", false, "bbbb2222"]]);
+    expect(n.diagnostico(MARLON, A).sessao).toMatchObject({ target: "bbbb2222" });
+    expect(n.diagnostico(MARLON, A).sessao!.geracao).toBeGreaterThan(antes);
   });
 
   it("prazos estourados, alvo inválido, aprovação pendente e fila cheia viram desfecho e código", async () => {

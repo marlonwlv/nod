@@ -133,19 +133,20 @@ export function desfechoDoResultado(r: ResultadoParaTelemetria): { desfecho: Des
 export function divergenciaDaAba(p: {
   sessao: { abaId: string | null; targetId: string | null };
   anunciada: { id: string; url: string } | null;
-  escolhida: { id: string; url: string } | null;
+  escolhida: { id: string; url: string; targetId?: string } | null;
   urlDoTarget: string;
 }): DivergenciaAba {
   if (!p.escolhida) return "sem_aba";
   if (p.anunciada?.id !== p.escolhida.id && (!p.anunciada || p.anunciada.url === "about:blank")) return "ativa_em_branco";
   if (p.sessao.targetId === null) return "target_desconhecido";
   if (p.sessao.abaId !== p.escolhida.id) return "aba_diferente";
+  if (p.escolhida.targetId !== undefined && p.escolhida.targetId !== p.sessao.targetId) return "target_trocado";
   if (p.urlDoTarget === "") return "target_sem_url";
   return p.urlDoTarget === p.escolhida.url ? "nenhuma" : "url_diferente";
 }
 
 /** As divergências que mostram estado inconsistente de verdade (a sessão sem target ainda não é inconsistência). */
-export const DIVERGENCIAS_INCONSISTENTES: ReadonlySet<DivergenciaAba> = new Set(["aba_diferente", "url_diferente", "target_sem_url", "ativa_em_branco"]);
+export const DIVERGENCIAS_INCONSISTENTES: ReadonlySet<DivergenciaAba> = new Set(["aba_diferente", "target_trocado", "url_diferente", "target_sem_url", "ativa_em_branco"]);
 
 /** p50/p95/máximo pelo posto mais próximo (sem interpolar: o número é sempre uma duração que aconteceu). */
 export function duracaoDe(valores: readonly number[]): DuracaoTelemetria {
