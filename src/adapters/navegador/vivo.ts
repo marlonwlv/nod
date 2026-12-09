@@ -74,9 +74,10 @@ export type OpcoesVivoNavegador = {
   /** Testes: encurtam o heartbeat do protocolo v1 e o prazo sem sinal de vida. */
   heartbeatMs?: number;
   prazoHeartbeatMs?: number;
-  /** Testes: encurtam a espera da página parada (XUM-71) e o intervalo mínimo entre trocas de perfil. */
+  /** Testes: encurtam a espera da página parada (XUM-71), o intervalo mínimo entre trocas de perfil e o prazo da deriva. */
   quietoMs?: number;
   trocaMinMs?: number;
+  gracaDerivaMs?: number;
 };
 
 /**
@@ -115,6 +116,12 @@ const FILA_ENTRADAS_MAX = 64;
 export const TROCA_MIN_MS = 1_500;
 /** definido em 2026-12-09 (XUM-71): o daemon voltou sozinho ao perfil do ambiente mais que isto e o perfil fica fixo. */
 const DERIVAS_MAX = 3;
+/**
+ * definido em 2026-12-09 (XUM-71, revisão): depois de pedir um tamanho menor, o JPEG largo só conta como deriva quando um
+ * quadro do tamanho pedido já chegou ou passou isto. Antes, são quadros do perfil velho ainda a caminho: na máquina o
+ * servidor marca o perfil como aplicado ao mandar a mensagem, e o daemon de lá troca um RTT e um stop/start depois.
+ */
+export const GRACA_DERIVA_MS = 3_000;
 /** XUM-71: `medidor` e `nivel` só valem para o v1 (o ACK e o eco da sonda são a medida). */
 type Espectador = { canal: CanalVivoNavegador; ultimoQuadroEm: number; ultimaRecusaEm: number; fila: Promise<void>; naFila: number; aberto: boolean; v1: boolean; ackSeq: number; enviadoSeq: number; vistoEm: number; heartbeat: ReturnType<typeof setInterval> | null; adiado: ReturnType<typeof setTimeout> | null; medidor: MedidorLink; nivel: EstadoNivel };
 /** O quadro guardado leva a chave da vista de quando chegou (lugar, Chrome ligado, aba ativa): só sai enquanto ela vale. */
@@ -132,6 +139,8 @@ type QualidadeDoBot = {
   aplicadoEm: number;
   adiado: ReturnType<typeof setTimeout> | null;
   derivas: number;
+  /** Um quadro do tamanho de `aplicado` já chegou desde a última troca (o daemon trocou de verdade). */
+  conferido: boolean;
   viewport: string;
   /** A página parou: a fonte foi ao nível 0 (quadro nítido) até a página voltar a mexer. */
   still: boolean;
@@ -140,7 +149,7 @@ type QualidadeDoBot = {
   /** O JPEG do último quadro da fonte: o mesmo de novo (o daemon reenvia, por exemplo depois de um `config`) não é a página mexendo. */
   ultimoJpeg: string;
 };
-const novaQualidade = (): QualidadeDoBot => ({ aplicado: PERFIL_DO_AMBIENTE, nivelAplicado: 0, soFps: false, aplicando: false, deNovo: false, aplicadoEm: Number.NEGATIVE_INFINITY, adiado: null, derivas: 0, viewport: "", still: false, quadrosNoStill: 0, quieto: null, ultimoJpeg: "" });
+const novaQualidade = (): QualidadeDoBot => ({ aplicado: PERFIL_DO_AMBIENTE, nivelAplicado: 0, soFps: false, aplicando: false, deNovo: false, aplicadoEm: Number.NEGATIVE_INFINITY, adiado: null, derivas: 0, conferido: true, viewport: "", still: false, quadrosNoStill: 0, quieto: null, ultimoJpeg: "" });
 const mesmoPerfil = (a: PerfilDaFonte, b: PerfilDaFonte): boolean => a.fps === b.fps && a.jpeg === b.jpeg && a.maxWidth === b.maxWidth && a.maxHeight === b.maxHeight;
 type Bot = {
   escopo: Escopo;
@@ -159,9 +168,8 @@ type Bot = {
   printDeNovo: boolean;
   /** XUM-15: a aba cujo print já chegou à web depois do último renovar (a fonte que abre depois não tira outro). */
   printDaAba: string | null;
-  /** XUM-71: o perfil da fonte e a fila dos comandos ao daemon (o stop da fonte velha antes do preparo da nova). */
+  /** XUM-71: o perfil da fonte. */
   q: QualidadeDoBot;
-  ordemDaemon: Promise<void>;
 };
 
 /** NOD-507 (XUM-62): a mesma chave da imagem da web (`chaveDaImagem`): mudou, o quadro guardado não é mais desta tela. */
@@ -202,8 +210,10 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
   const prazoHeartbeat = o.prazoHeartbeatMs ?? PRAZO_HEARTBEAT_STREAM_MS;
   const quietoMs = o.quietoMs ?? QUIETO_MS;
   const trocaMinMs = o.trocaMinMs ?? TROCA_MIN_MS;
+  const gracaDerivaMs = o.gracaDerivaMs ?? GRACA_DERIVA_MS;
   const bots = new Map<string, Bot>();
   const streams = new Map<string, EstadoStream>();
+  const filasDoDaemon = new Map<string, Promise<void>>();
   /** XUM-15: o print tirado antes do pedido (junto com a troca de aba no Mac), à espera do `renovar` ou de quem chega. */
   const adiantados = new Map<string, { promessa: Promise<{ q: { jpeg: string; w: number; h: number }; aba: string } | null>; em: number }>();
   const chave = (escopo: Escopo, agenteId: string) => `${escopo.tenantId}:${escopo.pessoaId}:${agenteId}`;
@@ -237,7 +247,19 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     const q = bot.q;
     if (q.quieto) { clearTimeout(q.quieto); q.quieto = null; }
     if (q.adiado) { clearTimeout(q.adiado); q.adiado = null; }
-    if (f.parar) bot.ordemDaemon = bot.ordemDaemon.then(() => f.parar!()).catch(() => undefined);
+    if (f.parar) void noDaemon(bot, () => f.parar!());
+  }
+
+  /**
+   * XUM-71 (revisão): os comandos ao daemon de um bot (preparo, troca de perfil, stop) em fila. A fila é da chave, não do
+   * `Bot`: quem sai e volta (recarregar a página) cria outro `Bot`, e o stop da fonte velha ainda vai antes do preparo novo.
+   */
+  function noDaemon(bot: Bot, fn: () => Promise<unknown>): Promise<void> {
+    const k = chave(bot.escopo, bot.agenteId);
+    const p = (filasDoDaemon.get(k) ?? Promise.resolve()).then(fn).then(() => undefined, () => undefined);
+    filasDoDaemon.set(k, p);
+    void p.then(() => { if (filasDoDaemon.get(k) === p) filasDoDaemon.delete(k); });
+    return p;
   }
 
   function sair(bot: Bot, e: Espectador): void {
@@ -348,23 +370,21 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     }
     q.aplicando = true;
     const anterior = q.aplicado;
-    bot.ordemDaemon = bot.ordemDaemon
-      .then(async () => {
-        const ok = await f.qualidade!(anterior, alvo).catch(() => false);
-        if (bot.fonte !== f || bot.q !== q) return;
-        if (!soFpsMuda) q.aplicadoEm = agora();
-        if (ok) {
-          q.aplicado = alvo;
-          q.nivelAplicado = nivel;
-          if (q.still) q.quadrosNoStill = 0;
-          return;
-        }
-        q.soFps = true;
-        q.aplicado = { ...PERFIL_DO_AMBIENTE, fps: alvo.fps };
-        q.nivelAplicado = 0;
-        log("aviso", "navegador_vivo_qualidade_fixa", { agente_id: bot.agenteId });
-      })
-      .catch(() => undefined)
+    void noDaemon(bot, async () => {
+      const ok = await f.qualidade!(anterior, alvo).catch(() => false);
+      if (bot.fonte !== f || bot.q !== q) return;
+      if (!soFpsMuda) { q.aplicadoEm = agora(); q.conferido = false; }
+      if (ok) {
+        q.aplicado = alvo;
+        q.nivelAplicado = nivel;
+        if (q.still) q.quadrosNoStill = 0;
+        return;
+      }
+      q.soFps = true;
+      q.aplicado = { ...PERFIL_DO_AMBIENTE, fps: alvo.fps };
+      q.nivelAplicado = 0;
+      log("aviso", "navegador_vivo_qualidade_fixa", { agente_id: bot.agenteId });
+    })
       .finally(() => {
         q.aplicando = false;
         if (q.deNovo && bot.q === q) { q.deNovo = false; reconciliar(bot); }
@@ -380,7 +400,10 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     const a = q.aplicado;
     if (q.soFps || q.aplicando || a.maxWidth >= PERFIL_DO_AMBIENTE.maxWidth) return;
     const d = dimensoesDoQuadro(jpeg);
-    if (!d || (d.w <= a.maxWidth + 2 && d.h <= a.maxHeight + 2)) return;
+    if (!d) return;
+    if (d.w <= a.maxWidth + 2 && d.h <= a.maxHeight + 2) { q.conferido = true; return; }
+    // Revisão: o quadro largo antes do primeiro do tamanho pedido ainda é do perfil velho (a caminho).
+    if (!q.conferido && agora() - q.aplicadoEm < gracaDerivaMs) return;
     q.derivas++;
     q.aplicado = { ...PERFIL_DO_AMBIENTE, fps: a.fps };
     q.nivelAplicado = 0;
@@ -470,8 +493,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     if (porta === null) return null;
     const doDaemon = (c: Readonly<Record<string, unknown>>) => relay(porta, c);
     // XUM-71: o stop da fonte anterior antes; o screencast explícito antes de conectar (é o que deixa trocar o perfil).
-    await bot.ordemDaemon;
-    await prepararDaemon(doDaemon);
+    await noDaemon(bot, () => prepararDaemon(doDaemon));
     const stream = await conectar(porta);
     return { stream, relay: doDaemon, qualidade: (anterior, novo) => aplicarNoDaemon(doDaemon, stream, anterior, novo), parar: () => pararDaemon(doDaemon) };
   }
@@ -642,7 +664,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
         let estado = streams.get(k);
         if (!estado) { estado = { streamId: randomUUID(), seq: 0, ultimo: null, expira: null }; streams.set(k, estado); }
         if (estado.expira) { clearTimeout(estado.expira); estado.expira = null; }
-        const b = bots.get(k) ?? { escopo, agenteId, espectadores: [], fonte: null, lugarDaFonte: "", conectando: false, reabrir: null, stream: estado, segredo: o.portao.vistaDe(escopo, agenteId).segredoNaPagina, printando: false, printDeNovo: false, printDaAba: null, q: novaQualidade(), ordemDaemon: Promise.resolve() };
+        const b = bots.get(k) ?? { escopo, agenteId, espectadores: [], fonte: null, lugarDaFonte: "", conectando: false, reabrir: null, stream: estado, segredo: o.portao.vistaDe(escopo, agenteId).segredoNaPagina, printando: false, printDeNovo: false, printDaAba: null, q: novaQualidade() };
         bots.set(k, b);
         bot = b;
         for (const velho of b.espectadores.slice(0, Math.max(0, b.espectadores.length - POR_BOT + 1))) {

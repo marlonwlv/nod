@@ -502,6 +502,84 @@ describe("a vista ao vivo vinda da máquina (WebSocket de verdade, agent-browser
     await ate(() => paraParar[0]!.vivos() === 0);
   });
 
+  /**
+   * XUM-71 (revisão): a máquina com o stream local falso e um relay que registra chegada (`>ação`) e resposta (`<ação`);
+   * o `screencast_stop` responde `atrasoStopMs` depois (o daemon ocupado).
+   */
+  async function maquinaComDaemon(atrasoStopMs: number) {
+    stream = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    await new Promise<void>((r) => stream!.once("listening", () => r()));
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    const vivo = criarVivoDaMaquina({ canal, maquinaDoBot: () => MAQ, prazoParMs: 5_000 });
+    servidor = createServer();
+    anexarCanaisVoz(servidor, {
+      resolverEscopo: () => null, autorizarTokenTurno: () => null, ligacaoDoTurno: () => null, anexarMidia: () => null, anexarCerebro: () => null, anexarDitado: () => {},
+      navegadorVivo: { web: () => {}, maquina: (agenteId, token, c) => vivo.anexar(agenteId, token, c) },
+    });
+    await new Promise<void>((r) => servidor!.listen(0, "127.0.0.1", () => r()));
+    const ponte = criarPonteHttp({ url: `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`, chave: "chave", versao: "9.9.9" });
+    const { motor } = motorFalso({ porta: (stream.address() as AddressInfo).port });
+    const eventos: string[] = [];
+    const comandos: Record<string, unknown>[] = [];
+    paraParar.push(iniciarNavegadorDaMaquina({
+      canal: { puxar: async () => { await esperar(5); return canal.puxar(ESCOPO, MAQ); }, resultado: async (r) => canal.resultado(ESCOPO, MAQ, r), vivo: ponte.navegador.vivo },
+      motor: async () => motor,
+      relay: async (_porta, c) => {
+        const acao = String(c.action);
+        comandos.push(c);
+        eventos.push(`>${acao}`);
+        await esperar(acao === "screencast_stop" ? atrasoStopMs : 1);
+        eventos.push(`<${acao}`);
+        return true;
+      },
+    }));
+    return { vivo, eventos, comandos };
+  }
+
+  it("XUM-71 (revisão): a vista fechada no meio de uma troca de perfil para o daemon antes de a vista nova prepará-lo", async () => {
+    const { vivo, eventos } = await maquinaComDaemon(300);
+    const ambiente = { jpeg: 95, maxWidth: 1440, maxHeight: 2400, fps: 10 };
+    const fonte = await vivo.abrir(ESCOPO, BOT);
+    await ate(() => paraParar[0]!.vivos() === 1);
+    await fonte!.qualidade!(ambiente, { jpeg: 45, maxWidth: 768, maxHeight: 432, fps: 3 });
+    await ate(() => eventos.includes(">screencast_stop"));
+    // O servidor trocou a fonte (renovar): fecha a vista velha e pede outra, com o stop/start ainda a caminho.
+    fonte!.stream.fechar();
+    await ate(() => paraParar[0]!.vivos() === 0);
+    const nova = await vivo.abrir(ESCOPO, BOT);
+    expect(nova).not.toBeNull();
+    await ate(() => eventos.filter((e) => e === "<screencast_start").length === 3);
+    // O preparo novo (start 95) só depois do stop da vista velha: senão o stop dela desligaria o screencast da nova.
+    expect(eventos).toEqual([
+      ">screencast_start", "<screencast_start",
+      ">screencast_stop", "<screencast_stop", ">screencast_start", "<screencast_start",
+      ">screencast_stop", "<screencast_stop",
+      ">screencast_start", "<screencast_start",
+    ]);
+    nova!.stream.fechar();
+    await ate(() => eventos.filter((e) => e === "<screencast_stop").length === 3);
+  });
+
+  it("XUM-71 (revisão): a vista nova que troca a velha (sem stop) devolve o daemon ao perfil do ambiente, que é o que o servidor supõe", async () => {
+    const { vivo, comandos } = await maquinaComDaemon(1);
+    const ambiente = { jpeg: 95, maxWidth: 1440, maxHeight: 2400, fps: 10 };
+    const fonte = await vivo.abrir(ESCOPO, BOT);
+    await ate(() => paraParar[0]!.vivos() === 1);
+    await fonte!.qualidade!(ambiente, { jpeg: 45, maxWidth: 768, maxHeight: 432, fps: 3 });
+    await ate(() => comandos.length === 3);
+    // Outro `assistir` do mesmo bot com a vista velha ainda aberta: ela sai sem stop (o screencast explícito segue).
+    const nova = await vivo.abrir(ESCOPO, BOT);
+    expect(nova).not.toBeNull();
+    await ate(() => comandos.length >= 6);
+    expect(comandos.slice(3)).toEqual([
+      { action: "screencast_start", format: "jpeg", quality: 95, maxWidth: 1440, maxHeight: 2400 },
+      { action: "screencast_stop" },
+      { action: "screencast_start", format: "jpeg", quality: 95, maxWidth: 1440, maxHeight: 2400 },
+    ]);
+    nova!.stream.fechar();
+  });
+
   it("sem Chrome vivo na máquina, ela recusa e a espera solta na hora (null)", async () => {
     const canal = criarCanalNavegador({ agora: Date.now });
     canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });

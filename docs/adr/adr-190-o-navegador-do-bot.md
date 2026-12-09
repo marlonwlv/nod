@@ -494,9 +494,14 @@ No daemon, o `maxFps` muda por cliente (`{"type":"config","maxFps":N}` no WebSoc
 `screencast_start` explícito feito antes de o stream conectar faz `screencast_stop` + `screencast_start` trocarem o
 perfil no meio. Por isso a fonte prepara o daemon antes de conectar, troca com stop/start (no máximo a cada 1,5 s; só o
 fps não precisa de stop/start) e manda `screencast_stop` ao fechar, já que o screencast explícito seguiria capturando
-para ninguém. Os comandos ao daemon de um bot andam em fila: o stop da fonte velha vai antes do preparo da nova. O `set
-viewport` reinicia o screencast no perfil do ambiente. O `status` com outro viewport e o JPEG mais largo que o pedido (o
-SOF lido dos primeiros bytes) fazem reaplicar, e depois de três desvios o perfil fica fixo e só o fps se ajusta. Na
+para ninguém. Os comandos ao daemon de um bot andam em fila: o stop da fonte velha vai antes do preparo da nova. A fila é
+do bot, não da vista: vale também para quem sai e volta (recarregar a página) e, na máquina, para a vista fechada no meio
+de uma troca. A vista nova da máquina que troca a velha sem stop devolve o daemon ao perfil do ambiente, que é o que o
+servidor supõe ao abrir a fonte. O `set viewport` reinicia o screencast no perfil do ambiente. O `status` com outro
+viewport e o JPEG mais largo que o pedido (o SOF lido dos primeiros bytes) fazem reaplicar, e depois de três desvios o
+perfil fica fixo e só o fps se ajusta. O JPEG largo só conta como desvio depois de um quadro do tamanho pedido ou de 3 s
+da troca: antes disso são quadros do perfil velho a caminho (na máquina o servidor dá a troca por feita ao mandar a
+mensagem, e o daemon de lá troca um RTT e um stop/start depois). Na
 máquina da pessoa o servidor manda `{t:"qualidade", perfil}`. O app confere os quatro números e monta ele mesmo os
 comandos (`src/adapters/navegador/qualidade-stream.ts`). O app antigo ignora a mensagem e fica só com o fps cortado no
 servidor. O que o agent-browser manda junto com o `open` (status, abas e o quadro da página parada) espera o primeiro

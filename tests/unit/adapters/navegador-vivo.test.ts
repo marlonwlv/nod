@@ -1,10 +1,11 @@
 import { createServer, type Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
-import { criarVivoNavegador, type PortaoDoVivo } from "../../../src/adapters/navegador/vivo.ts";
+import { criarVivoNavegador, type FonteDoVivo, type OpcoesVivoNavegador, type PortaoDoVivo } from "../../../src/adapters/navegador/vivo.ts";
 import { anexarCanaisVoz } from "../../../src/adapters/voz/ws.ts";
 import { FECHAMENTOS_NAVEGADOR_VIVO, type EntradaNavegador, type VistaNavegador } from "../../../src/contracts/navegador-do-bot.ts";
 import type { QuadroBinarioNavegador } from "../../../src/contracts/navegador-stream.ts";
+import type { PerfilDaFonte } from "../../../src/domain/navegador-qualidade.ts";
 import { lerQuadroBinario } from "../../../web/lib/navegador-stream.ts";
 
 /**
@@ -25,19 +26,24 @@ function vistaBase(o: Partial<VistaNavegador> = {}): VistaNavegador {
 }
 
 /** O agent-browser falso: guarda o que chegou pelo stream e pelo relay e manda o que o teste pedir. */
-async function agentBrowserFalso() {
+async function agentBrowserFalso(o: { atrasoStopMs?: number } = {}) {
   const recebidas: Record<string, unknown>[] = [];
   const relay: Record<string, unknown>[] = [];
   /** XUM-71: quantos WebSockets do stream já tinham conectado quando cada comando do relay chegou. */
   const relayComConexoes: number[] = [];
+  /** XUM-71 (revisão): chegada (`>ação`) e resposta (`<ação`) de cada comando, na ordem em que o daemon viu. */
+  const eventos: string[] = [];
   const urls: string[] = [];
   const http = createServer((req, res) => {
     let corpo = "";
     req.on("data", (c: Buffer) => { corpo += c.toString(); });
     req.on("end", () => {
       const ok = req.url === "/api/command" && req.headers.origin === `http://127.0.0.1:${porta}`;
-      if (ok) { relay.push(JSON.parse(corpo) as Record<string, unknown>); relayComConexoes.push(urls.length); }
-      res.writeHead(ok ? 200 : 403, { "Content-Type": "application/json" }).end(JSON.stringify({ success: ok, data: {} }));
+      const comando = ok ? JSON.parse(corpo) as Record<string, unknown> : {};
+      if (ok) { relay.push(comando); relayComConexoes.push(urls.length); eventos.push(`>${String(comando.action)}`); }
+      const responder = () => { if (ok) eventos.push(`<${String(comando.action)}`); res.writeHead(ok ? 200 : 403, { "Content-Type": "application/json" }).end(JSON.stringify({ success: ok, data: {} })); };
+      if (comando.action === "screencast_stop" && o.atrasoStopMs) setTimeout(responder, o.atrasoStopMs);
+      else responder();
     });
   });
   const wss = new WebSocketServer({ server: http });
@@ -51,15 +57,15 @@ async function agentBrowserFalso() {
   const porta = (http.address() as { port: number }).port;
   servidores.push({ close: (cb) => { for (const c of wss.clients) c.terminate(); wss.close(); http.close(() => cb()); } });
   return {
-    porta, recebidas, relay, relayComConexoes, urls,
+    porta, recebidas, relay, relayComConexoes, eventos, urls,
     abertas: () => conexoes.filter((c) => c.readyState === c.OPEN).length,
     mandar: (msg: object) => { for (const c of conexoes) if (c.readyState === c.OPEN) c.send(JSON.stringify(msg)); },
   };
 }
 
-async function montar(o: { intervaloQuadroMs?: number; semVivo?: boolean; heartbeatMs?: number; prazoHeartbeatMs?: number; quietoMs?: number; trocaMinMs?: number } = {}) {
-  const ab = await agentBrowserFalso();
-  let vista = vistaBase();
+async function montar(o: { intervaloQuadroMs?: number; semVivo?: boolean; heartbeatMs?: number; prazoHeartbeatMs?: number; quietoMs?: number; trocaMinMs?: number; gracaDerivaMs?: number; atrasoStopMs?: number; vista?: Partial<VistaNavegador>; maquina?: OpcoesVivoNavegador["maquina"] } = {}) {
+  const ab = await agentBrowserFalso({ ...(o.atrasoStopMs ? { atrasoStopMs: o.atrasoStopMs } : {}) });
+  let vista = vistaBase(o.vista);
   const doStream: unknown[] = [];
   const antes: EntradaNavegador[] = [];
   const tamanhos: { w: number; h: number }[] = [];
@@ -71,7 +77,7 @@ async function montar(o: { intervaloQuadroMs?: number; semVivo?: boolean; heartb
     antesDaEntrada: async (_e, _a, e) => { antes.push(e); },
     tamanho: (_e, _a, area) => { tamanhos.push(area); },
   };
-  const vivo = criarVivoNavegador({ portao, intervaloQuadroMs: o.intervaloQuadroMs ?? 0, reabrirMs: 50, ...(o.heartbeatMs ? { heartbeatMs: o.heartbeatMs } : {}), ...(o.prazoHeartbeatMs ? { prazoHeartbeatMs: o.prazoHeartbeatMs } : {}), ...(o.quietoMs ? { quietoMs: o.quietoMs } : {}), ...(o.trocaMinMs ? { trocaMinMs: o.trocaMinMs } : {}) });
+  const vivo = criarVivoNavegador({ portao, intervaloQuadroMs: o.intervaloQuadroMs ?? 0, reabrirMs: 50, ...(o.heartbeatMs ? { heartbeatMs: o.heartbeatMs } : {}), ...(o.prazoHeartbeatMs ? { prazoHeartbeatMs: o.prazoHeartbeatMs } : {}), ...(o.quietoMs ? { quietoMs: o.quietoMs } : {}), ...(o.trocaMinMs ? { trocaMinMs: o.trocaMinMs } : {}), ...(o.gracaDerivaMs ? { gracaDerivaMs: o.gracaDerivaMs } : {}), ...(o.maquina ? { maquina: o.maquina } : {}) });
   const srv: Server = createServer();
   const canais = anexarCanaisVoz(srv, {
     // QA (XUM-62): o header `x-escopo` dá outra pessoa ou outro tenant ao mesmo bot (isolamento da chave do stream).
@@ -1034,6 +1040,64 @@ describe("XUM-71: qualidade adaptativa (fps, JPEG e DPR por RTT e vazão)", () =
     await ate(() => quadros(web).length >= 1);
     expect(comandos(ab, "screencast_start")).toHaveLength(1);
     expect(comandos(ab, "screencast_stop")).toHaveLength(0);
+    web.ws.close();
+  });
+
+  it("revisão: quem sai e volta (recarregar a página) espera o stop da fonte velha antes do preparo da nova", async () => {
+    const { ab, host } = await montar({ atrasoStopMs: 300 });
+    const a = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1);
+    a.ws.close();
+    await ate(() => ab.eventos.includes(">screencast_stop"));
+    // A página recarregou: o espectador novo cria outro estado do bot, mas o daemon é o mesmo.
+    const b = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1 && comandos(ab, "screencast_start").length === 2, 5_000);
+    expect(ab.eventos).toEqual([">screencast_start", "<screencast_start", ">screencast_stop", "<screencast_stop", ">screencast_start", "<screencast_start"]);
+    b.ws.close();
+    await ate(() => ab.eventos.filter((e) => e === "<screencast_stop").length === 2);
+  });
+
+  /** A fonte da máquina como o servidor a vê: `qualidade` só manda a mensagem; o daemon de lá troca o tamanho depois (ou nunca, no app antigo). */
+  function fonteDaMaquina(o: { aplicaEmMs: number | null }) {
+    const leitores: ((t: string) => void)[] = [];
+    const pedidos: PerfilDaFonte[] = [];
+    let largura = 1280;
+    const fonte: FonteDoVivo = {
+      stream: { enviar: () => {}, fechar: () => {}, aoMensagem: (fn) => { leitores.push(fn); }, aoFechar: () => {} },
+      relay: async () => true,
+      qualidade: async (_anterior, novo) => {
+        pedidos.push(novo);
+        if (o.aplicaEmMs !== null) setTimeout(() => { largura = Math.min(1280, novo.maxWidth); }, o.aplicaEmMs);
+        return true;
+      },
+    };
+    let n = 0;
+    const mandar = () => { const w = largura; for (const f of leitores) f(JSON.stringify(frame(0, jpegDeTamanho(w, Math.round((w * 9) / 16) + (n++ % 3))))); };
+    return { fonte, leitores, pedidos, mandar };
+  }
+
+  it("revisão: na máquina, os quadros do perfil velho ainda a caminho não contam como deriva (nada de reenviar nem fixar o perfil)", async () => {
+    const m = fonteDaMaquina({ aplicaEmMs: 400 });
+    const { host } = await montar({ trocaMinMs: 10, gracaDerivaMs: 1_000, vista: { lugar: { tipo: "mac", nome: "seu Mac" } }, maquina: { abrir: async () => m.fonte } });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => m.leitores.length === 1 && controle(web, "stream").length === 1);
+    const pulso = setInterval(m.mandar, 100);
+    try {
+      await ate(() => m.pedidos.some((p) => p.maxWidth === 768), 8_000);
+      // 400 ms de quadros a 1280 (o perfil velho) e depois a 768: o servidor não reenvia o mesmo perfil.
+      await new Promise((r) => setTimeout(r, 1_500));
+    } finally { clearInterval(pulso); }
+    expect(m.pedidos.filter((p) => p.maxWidth === 768)).toHaveLength(1);
+    web.ws.close();
+  });
+
+  it("revisão: o app antigo da máquina ignora o perfil; passado o prazo, o JPEG largo ainda conta como deriva e o servidor reaplica", async () => {
+    const m = fonteDaMaquina({ aplicaEmMs: null });
+    const { host } = await montar({ trocaMinMs: 10, gracaDerivaMs: 300, vista: { lugar: { tipo: "mac", nome: "seu Mac" } }, maquina: { abrir: async () => m.fonte } });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => m.leitores.length === 1 && controle(web, "stream").length === 1);
+    const pulso = setInterval(m.mandar, 100);
+    try { await ate(() => m.pedidos.filter((p) => p.maxWidth === 768).length >= 2, 8_000); } finally { clearInterval(pulso); }
     web.ws.close();
   });
 });

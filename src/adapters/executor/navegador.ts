@@ -10,6 +10,7 @@ import { log } from "../../obs/log.ts";
 import { ambienteDoSistema, criarMotorAgentBrowser, ehFalhaNavegador, executorPadrao, FalhaNavegador, type ExecutorProcesso, type MotorNavegador } from "../navegador/motor-agent-browser.ts";
 import { ehOperacao, executarOperacao } from "../navegador/operacoes-remotas.ts";
 import { aplicarNoDaemon, lerPerfilDaFonte, PERFIL_DO_AMBIENTE, pararDaemon, prepararDaemon, type RelayDoDaemon } from "../navegador/qualidade-stream.ts";
+import type { PerfilDaFonte } from "../../domain/navegador-qualidade.ts";
 import { conectarStreamGlobal, lerJson, relayPadrao, relayPermitido, tipoDaMensagem, TIPOS_DE_ENTRADA_DO_STREAM, TIPOS_DO_STREAM_QUE_SAEM, type StreamDoNavegador } from "../navegador/stream-local.ts";
 
 /**
@@ -188,8 +189,22 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
   const vistos = new Set<string>();
   /** Os comandos de um bot em ordem (o agent-browser serializa a sessão; bots diferentes andam juntos). */
   const filas = new Map<string, Promise<void>>();
-  /** XUM-71: `fechar(false)` = trocado por um `assistir` novo do mesmo bot, que já preparou o daemon (não para o screencast). */
-  const vivos = new Map<string, { fechar(parar?: boolean): void }>();
+  /**
+   * XUM-71: `fechar(false)` = trocado por um `assistir` novo do mesmo bot, que já preparou o daemon (não para o screencast).
+   * `perfil` é o que esta vista deixou no daemon (a nova o herda).
+   */
+  const vivos = new Map<string, { fechar(parar?: boolean): void; perfil(): PerfilDaFonte }>();
+  /**
+   * XUM-71 (revisão): os comandos ao daemon de um bot (preparo, troca de perfil, stop) em fila, entre vistas: o stop da
+   * vista velha (fechada no meio de uma troca) vai antes do preparo da nova, senão desligaria o screencast dela.
+   */
+  const daemons = new Map<string, Promise<void>>();
+  function noDaemon(agenteId: string, fn: () => Promise<unknown>): Promise<void> {
+    const p = (daemons.get(agenteId) ?? Promise.resolve()).then(fn).then(() => undefined, () => undefined);
+    daemons.set(agenteId, p);
+    void p.then(() => { if (daemons.get(agenteId) === p) daemons.delete(agenteId); });
+    return p;
+  }
 
   async function responder(r: ResultadoComandoNavegador): Promise<void> {
     if (await o.canal.resultado(r).catch(() => false)) return;
@@ -206,7 +221,7 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
     if (porta === null) throw new FalhaNavegador("indisponivel", "o navegador do bot não está aberto nesta máquina");
     // XUM-71: o screencast explícito antes de conectar deixa o servidor trocar JPEG e tamanho no meio (qualidade-stream.ts).
     const doDaemon: RelayDoDaemon = (comando) => relay(porta, comando);
-    await prepararDaemon(doDaemon);
+    await noDaemon(c.agenteId, () => prepararDaemon(doDaemon));
     const local = await conectarStream(porta);
     // NOD-507 (revisão): o agent-browser manda status, abas e o quadro da página de agora assim que o stream conecta, e
     // numa página parada (o QR do WhatsApp) não manda outro. O WebSocket com o servidor ainda está abrindo: o último de
@@ -225,22 +240,30 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
     if (!ws) {
       local.fechar();
       // XUM-71: o preparo não fica capturando para ninguém (a não ser que outra vista deste bot siga aberta).
-      if (!vivos.has(c.agenteId)) void pararDaemon(doDaemon);
+      if (!vivos.has(c.agenteId)) void noDaemon(c.agenteId, () => pararDaemon(doDaemon));
       throw new FalhaNavegador("indisponivel", "não consegui abrir a vista com o servidor");
     }
     const doServidor = ws;
-    vivos.get(c.agenteId)?.fechar(false);
-    let perfil = PERFIL_DO_AMBIENTE;
-    let ordem: Promise<void> = Promise.resolve();
+    const velha = vivos.get(c.agenteId);
+    velha?.fechar(false);
+    // Revisão: a vista velha pode ter deixado o daemon num perfil leve; o servidor abre a fonte nova supondo o do
+    // ambiente. O stream local é novo (fps do ambiente); JPEG e tamanho voltam ao do ambiente na fila.
+    let perfil: PerfilDaFonte = velha ? { ...velha.perfil(), fps: PERFIL_DO_AMBIENTE.fps } : PERFIL_DO_AMBIENTE;
     const fechar = (parar = true) => {
       if (!aberto) return;
       aberto = false;
       if (vivos.get(c.agenteId)?.fechar === fechar) vivos.delete(c.agenteId);
       local.fechar();
       doServidor.fechar();
-      if (parar) ordem = ordem.then(() => pararDaemon(doDaemon));
+      if (parar) void noDaemon(c.agenteId, () => pararDaemon(doDaemon));
     };
-    vivos.set(c.agenteId, { fechar });
+    const aplicar = (novo: PerfilDaFonte) => noDaemon(c.agenteId, async () => {
+      if (!aberto) return;
+      const anterior = perfil;
+      perfil = await aplicarNoDaemon(doDaemon, local, anterior, novo) ? novo : { ...PERFIL_DO_AMBIENTE, fps: novo.fps };
+    });
+    vivos.set(c.agenteId, { fechar, perfil: () => perfil });
+    if (velha) void aplicar(PERFIL_DO_AMBIENTE);
     for (const texto of antesDoServidor.values()) doServidor.enviar(texto);
     antesDoServidor.clear();
     doServidor.aoMensagem((texto) => {
@@ -255,11 +278,7 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
         // XUM-71: só números conferidos; o comando ao daemon é montado aqui, nunca vem do servidor.
         const novo = lerPerfilDaFonte(m.perfil);
         if (!novo) return;
-        ordem = ordem.then(async () => {
-          if (!aberto) return;
-          const anterior = perfil;
-          perfil = await aplicarNoDaemon(doDaemon, local, anterior, novo) ? novo : { ...PERFIL_DO_AMBIENTE, fps: novo.fps };
-        }).catch(() => undefined);
+        void aplicar(novo);
         return;
       }
       if (m.t === "relay" && typeof m.id === "number" && Number.isSafeInteger(m.id)) {
