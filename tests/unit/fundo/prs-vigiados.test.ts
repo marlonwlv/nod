@@ -6,6 +6,7 @@ import { fonteVigiaApi, fonteVigiaGh, planoPrsVigiados, tenantsDaVigia, voltaPrs
 import { leituraDoGraphql } from "../../../src/domain/pr-vigiado-leitura.ts";
 import { avaliarVigia, vigiaNova } from "../../../src/domain/pr-vigiado.ts";
 import type { Db, Escopo } from "../../../src/shared/types.ts";
+import { ErroGithub, type CodigoErroGithub } from "../../../src/adapters/conectores-locais/github/erros.ts";
 
 /** XUM-45 (2026-12-09): a leitura do PR vigiado no GitHub e o laço que entrega às pessoas. */
 const T = "11111111-1111-4111-8111-111111111111";
@@ -158,6 +159,20 @@ describe("voltaPrsVigiados", () => {
     expect(lidos).toEqual(["o/r#1", "o/r#2"]);
     expect(entregue).toEqual([{ quem: "p-a", urls: ["u1"], lidasEm: 1_000 }, { quem: "p-b", urls: ["u1"], lidasEm: 1_000 }]);
     expect(ultimaFalha.get("u2")).toBe("falha");
+  });
+
+  it("revisão do PR #505: a recusa que não passa sozinha (sem permissão, sem login, não encontrado) vai como null (o PR não veio); limite e falha ficam fora do mapa", async () => {
+    const recusas: Record<number, CodigoErroGithub> = { 1: "sem_permissao", 2: "sem_login", 3: "nao_encontrado", 4: "movido", 5: "gh_ausente", 6: "limite", 7: "falha" };
+    let recebido = new Map<string, unknown>();
+    await voltaPrsVigiados({
+      db: DB,
+      tenants: new Set([T]),
+      fonte: { ler: async (_repo, n) => { throw new ErroGithub(recusas[n]!, "token"); } },
+      listar: async (e: Escopo) => (e.pessoaId === "p-a" ? Object.keys(recusas).map((n) => ({ url: `u${n}`, repo: "o/r", numero: Number(n) })) : []),
+      processar: async (_e, l) => { recebido = new Map(l); },
+      opcoes: { listarPessoas: async () => PESSOAS, sortearInicio: () => 0 },
+    });
+    expect([...recebido.entries()]).toEqual([["u1", null], ["u2", null], ["u3", null], ["u4", null], ["u5", null]]);
   });
 
   it("ninguém vigia nada: não lê o GitHub nem entrega", async () => {

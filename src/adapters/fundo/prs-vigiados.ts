@@ -139,6 +139,14 @@ export function tenantsDaVigia(env: Readonly<Record<string, string | undefined>>
 export type AlvoLido = { url: string; repo: string; numero: number };
 
 /**
+ * Revisão do PR #505: as recusas que não passam sozinhas (o PR não existe ou foi movido, a credencial não vê o repo — SAML,
+ * token sem o repo —, o gh sem login ou ausente) dizem o mesmo que o NOT_FOUND: o PR não veio (null). Na linha de base isso
+ * acaba a vigia avisando o bot (`sem_acesso`), em vez de ela ficar 7 dias segurando a task sem ler nada. Limite e falha
+ * seguem fora do mapa: a vigia espera a próxima volta.
+ */
+const RECUSA_QUE_NAO_PASSA: ReadonlySet<string> = new Set(["sem_permissao", "sem_login", "nao_encontrado", "movido", "gh_ausente"]);
+
+/**
  * Uma volta: as vigias de cada pessoa permitida, a leitura de cada PR uma vez (um que falha não impede os outros; o
  * código vai ao log quando muda) e a entrega às pessoas que vigiam algo. O PR que falhou fica fora do mapa: a vigia
  * espera a próxima volta.
@@ -173,6 +181,7 @@ export async function voltaPrsVigiados(p: {
     } catch (e) {
       falhas++;
       const codigo = e instanceof ErroGithub ? e.codigo : "falha";
+      if (RECUSA_QUE_NAO_PASSA.has(codigo)) leituras.set(a.url, null);
       if (p.ultimaFalha?.get(a.url) !== codigo) log("aviso", "prs_vigiados_leitura_falhou", { repo: a.repo, numero: a.numero, codigo });
       p.ultimaFalha?.set(a.url, codigo);
     }
