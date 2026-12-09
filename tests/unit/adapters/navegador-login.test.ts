@@ -294,6 +294,27 @@ describe("L3: preencher sem o bot ver", () => {
     expect(retomadas).toEqual([]);
   });
 
+  // Regression: QA XUM-69 — a trava antes de preencher entrava antes da confirmação no Mac; recusada, a página ficava
+  // travada (vista apagada para a pessoa, leitura recusada para o bot) sem segredo nenhum nela.
+  // Found by /qa on 2026-12-09
+  it.each([["servidor", false], ["Mac", true]] as const)("QA: recusou no Mac com o navegador no %s: nada foi digitado, a página não fica travada", async (_lugar, noMac) => {
+    mac.falhaLer = new FalhaNavegador("recusado", "cancelou");
+    lugarMac = noMac;
+    const n = noMac ? criar({ lugarDe: async () => ({ tipo: "roda", lugar: { tipo: "mac", nome: "Mac" }, desvio: null }) }) : criar();
+    if (noMac) macFalso.preencher = async (...a) => { mac.chamadas.push({ op: "preencher", args: a.slice(1) }); throw mac.falhaLer!; };
+    try {
+      const decisao = await noLoginDoItau(n);
+      const r = await n.escolherLogin(MARLON, A, decisao, { fonte: "1password", ref: "op://v1/i1/password" });
+      // Esperando a confirmação no Mac, nada secreto tocou a página ainda.
+      if (!noMac) expect(r.vista.segredoNaPagina).toBe(false);
+      await n.esperarLogin(A);
+      expect(chamadas.some((c) => c.op === "inserirTexto")).toBe(false);
+      expect(n.vista(MARLON, A)).toMatchObject({ segredoNaPagina: false, pedido: { etapa: "escolher" } });
+    } finally {
+      macFalso.preencher = async (...a) => { mac.chamadas.push({ op: "preencher", args: a.slice(1) }); return { usuario: true, senha: true }; };
+    }
+  });
+
   it("a página mudou de site depois do cartão: nada é preenchido; item de outro site nunca é usado", async () => {
     const n = criar();
     const decisao = await noLoginDoItau(n);

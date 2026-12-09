@@ -2634,6 +2634,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const noMac = est.vista.lugar.tipo === "mac" && o.maquinaDoLugar?.(est.vista.lugar, escopo) === macId;
       mudar(est, { pedido: { ...pedido, etapa: "confirme_no_mac", erro: null } });
       const tentativa = (async () => {
+        let desfazer: (() => void) | undefined;
         try {
           if (escolha === "chrome") {
             let n = 0;
@@ -2656,12 +2657,21 @@ export function criarNavegadores(o: OpcoesNavegadores) {
             return;
           }
           const fonte = escolha.fonte === "1password" ? "1password" : "bitwarden";
-          const desfazer = travarAntesDePreencher(est, url);
-          const r = noMac
-            ? await mac.preencher(escopo, agenteId, fonte, escolha.ref, host)
-            : await preencherLogin(motor, s, await mac.ler(escopo, agenteId, fonte, escolha.ref, host), conferir);
+          // QA do XUM-69: a trava entra quando o segredo está para tocar a página, não durante a confirmação no Mac (a vista
+          // da pessoa apagava enquanto ela confirmava). No navegador do servidor, depois de o Mac entregar; no do Mac, ele lê
+          // e digita de uma vez, então antes. A recusa no cofre vem antes de qualquer digitação: aí a trava sai.
+          let r: { usuario: boolean; senha: boolean };
+          if (noMac) {
+            desfazer = travarAntesDePreencher(est, url);
+            r = await mac.preencher(escopo, agenteId, fonte, escolha.ref, host);
+          } else {
+            const cred = await mac.ler(escopo, agenteId, fonte, escolha.ref, host);
+            desfazer = travarAntesDePreencher(est, url);
+            r = await preencherLogin(motor, s, cred, conferir);
+          }
           await depoisDePreencher(est, decisaoId, url, r, desfazer);
         } catch (e) {
+          if (ehFalhaNavegador(e) && e.motivo === "recusado") desfazer?.();
           // A máquina ligada diz o que fazer com o Chrome (instalar a extensão, fechar o Chrome): a frase vai ao cartão.
           const daMaquina = escolha === "chrome" && ehFalhaNavegador(e) && e.motivo === "indisponivel" && mac.maquina(escopo) ? fraseDaMaquina(e.detalhe) : undefined;
           erroNoLogin(est, decisaoId, ehFalhaNavegador(e) ? e.motivo : "acao_falhou", daMaquina);

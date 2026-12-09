@@ -590,7 +590,10 @@ Chromium real e virou regra:
 - O Chrome que caiu e voltou sozinho em about:blank, sem abas: a leitura diz `navegador_reiniciou` com a página de antes
   (uma vez), não "a página pode estar carregando".
 - O segredo (código do segundo fator, senha do cofre) trava a página ANTES de ser digitado: os quadros do meio da
-  digitação mostravam o código.
+  digitação mostravam o código. Antes de digitar, não antes de pedir: a senha do 1Password/Bitwarden trava depois de o
+  Mac entregá-la (no navegador do próprio Mac, que lê e digita de uma vez, antes), e a recusa no cofre solta a trava.
+- O Chrome que o nod fecha de propósito (a pessoa encerra ou desliga, pausa por ociosidade, troca de lugar) leva junto
+  a marca da aba travada e a página de antes: o Chrome religado não é anunciado como queda nem como aba travada.
 - Limite medido do agent-browser 0.43 no iframe de outra origem: `eval` roda no documento de cima e seletor CSS não acha
   nada; só a referência da leitura alcança. O upload ali vai pela referência do campo; o botão do site que abre um input
   escondido responde `nao_interceptado` (gatilho de reversão: o agent-browser passar a avaliar no frame selecionado).
