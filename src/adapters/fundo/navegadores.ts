@@ -32,7 +32,7 @@ import { avisarForaDoAr, type LugarDecidido } from "../../use-cases/navegador-lu
 import { cartaoDaEspera } from "../../use-cases/navegador-mac-desligado.ts";
 import { registrarNegacao } from "../../use-cases/registrar-negacao.ts";
 import type { Deps } from "../../use-cases/tipos.ts";
-import { ehFalhaNavegador, FalhaNavegador, type AbaMotor, type FatiaRecurso, type MotorNavegador, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
+import { abaTravou, ehFalhaNavegador, FalhaNavegador, janelaDaFalha, type AbaMotor, type DialogoNavegador, type FatiaRecurso, type MotorNavegador, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
 import type { MacDaPessoa } from "../navegador/mac-da-pessoa.ts";
 import { inserirCodigo, preencherLogin } from "../navegador/preencher-login.ts";
 import { turnoPermitido } from "./computadores.ts";
@@ -143,6 +143,16 @@ type Estado = {
   /** Um input de arquivo interceptado no último clique: vale nesta URL e geração da sessão, por SELETOR_ARQUIVO_TTL_MS e uma vez só (XUM-58). */
   seletorArquivo: SeletorArquivo | null;
   /**
+   * XUM-69: a última página http(s) em que o bot esteve (abriu ou leu). O Chrome que cai e volta sozinho reabre em
+   * about:blank sem as abas; com esta URL a leitura diz `navegador_reiniciou` em vez de "a página pode estar carregando".
+   */
+  ultimaPagina?: string | null;
+  /**
+   * XUM-69: a aba ativa cujo processo caiu (a URL dela). Enquanto marcada, ler, ver e agir respondem `aba_travou` na hora,
+   * sem esperar o prazo de 30 s de cada comando; reabrir (abrir, trocar de aba, recarregar) tira a marca.
+   */
+  abaTravada?: string | null;
+  /**
    * XUM-58: os downloads e PDFs deste bot (o id é o handle). A ACL é o próprio estado: ele é de uma pessoa num tenant
    * (`estadoDe` recusa outra), e a rota ainda confere a dona do bot. `lugar` = onde o arquivo está (o motor que o lê).
    */
@@ -220,7 +230,9 @@ type AcaoPendente =
 type Saida = { conteudo: Record<string, unknown>; imagem?: string; isError?: boolean };
 type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "trabalhoId" | "pastaDoBot">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador;
   /** XUM-52: a reconciliação que o portão acabou de fazer; o efeito de leitura a reaproveita em vez de repetir. */
-  reconciliada?: { abas: readonly AbaMotor[]; religou: boolean } };
+  reconciliada?: { abas: readonly AbaMotor[]; religou: boolean };
+  /** XUM-69: a sonda do clique já rodou neste passo (antes da caixa do destaque); o efeito não repete. */
+  sondado?: boolean };
 
 export const JS_INTERCEPTAR_FILE_CHOOSER = `(() => { if (window.__nodFileChooserArmado) return true; window.__nodFileChooserArmado = true; window.__nodFileChooser = null; document.addEventListener('click', (e) => { const a = e.target instanceof Element ? e.target.closest('input[type="file"]') : null; if (!a) return; e.preventDefault(); e.stopImmediatePropagation(); document.querySelectorAll('[data-nod-filechooser]').forEach((x) => x.removeAttribute('data-nod-filechooser')); a.setAttribute('data-nod-filechooser', 'pronto'); window.__nodFileChooser = { alvo: '[data-nod-filechooser="pronto"]' }; }, true); return true; })()`;
 export const JS_LER_FILE_CHOOSER = `(() => { const r = window.__nodFileChooser || null; window.__nodFileChooser = null; return r; })()`;
@@ -433,7 +445,26 @@ export function fraseDaMaquina(detalhe: string): string | undefined {
 export const TROUXE_DO_CHROME = (site: string) => `Pronto: o navegador entrou em ${site} com a sessão do seu Chrome.`;
 export const CHROME_SEM_SESSAO = (site: string) => `O seu Chrome não tem uma sessão de ${site}. Entre nele no seu Chrome e tente de novo.`;
 
-function instrucaoDaFalha(e: FalhaNavegador): { erro: string; detalhe: string; instrucao: string } {
+/**
+ * XUM-69: a aba cujo processo caiu (medido no Chromium real: cada comando esperava 30 s e voltava em inglês). O bot lê o
+ * estado e reabre; nada é repetido por ele sem conferir.
+ */
+export const ABA_TRAVOU_INSTRUCAO = "A aba do navegador travou (o processo da página caiu) e nada mais roda nela. Nada foi repetido por conta própria. Abra o endereço de novo com navegador_abrir e confira na página se a última ação aconteceu antes de repeti-la.";
+/** A sonda curta antes do clique (o interceptador do seletor de arquivo): a página que não responde nisto não é clicada. */
+export const PRAZO_SONDA_CLIQUE_MS = 8_000;
+/** A caixa do alvo (o destaque da vista) antes da ação: cosmética, desiste cedo. */
+export const PRAZO_CAIXA_MS = 3_000;
+/** O que tira a marca de aba travada: a ação que põe uma página viva na frente do bot. */
+const REABREM_A_ABA: ReadonlySet<string> = new Set(["navegador_abrir", "navegador_abas", "navegador_historico"]);
+/** XUM-69: a janela do site aberta é estado da aba (desafio tipado), não falha. */
+export function respostaDaJanela(d: DialogoNavegador, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  const qual = d.tipo === "alert" ? "um aviso" : d.tipo === "prompt" ? "uma pergunta com campo" : d.tipo === "beforeunload" ? "a pergunta de sair da página" : "uma confirmação";
+  // Cópias: a redação central (XUM-55) recusa o mesmo objeto em dois lugares da resposta.
+  return { ...extra, dialogo: { ...d }, dialogos: [{ ...d }], desafio: desafioTipado("dialogo"), instrucao: `A página abriu ${qual}${d.mensagem ? ` ("${d.mensagem.slice(0, 200)}")` : ""} e nada mais roda nela até a resposta. Responda com navegador_dialogo (aceitar ou recusar) se a resposta estiver clara pelo pedido; senão, pergunte à pessoa. Ela não foi respondida por você.` };
+}
+
+function instrucaoDaFalha(e: FalhaNavegador): Record<string, unknown> & { erro: string; detalhe: string; instrucao: string } {
+  if (abaTravou(e)) return { erro: "aba_travou", estado: "aba_travou", detalhe: e.detalhe, instrucao: ABA_TRAVOU_INSTRUCAO };
   const instrucao = {
     alvo_invalido: "O alvo não existe, sumiu ou não aceita esta ação. Leia a página de novo (navegador_ler) e use uma referência da leitura nova.",
     tempo_esgotado: "O site não respondeu a tempo. Leia a página de novo antes de repetir; não afirme que a ação aconteceu.",
@@ -804,6 +835,21 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   }
 
   /**
+   * XUM-69 (medido no Chromium real, e2e das falhas críticas): a trava entrava só DEPOIS de digitar, e a vista ao vivo
+   * mandava os quadros do meio da digitação, com o código (ou a senha) no campo. Agora trava ANTES de o segredo tocar a
+   * página. Devolve como desfazer, para quando nada secreto chegou a ela (só o usuário preenchido): volta ao que era.
+   */
+  function travarAntesDePreencher(est: Estado, url: string): () => void {
+    const antes = { url: est.urlDoSegredo, pagina: est.paginasComSegredo.has(paginaSemFragmento(url)), naVista: est.vista.segredoNaPagina };
+    travarSegredo(est, url);
+    return () => {
+      est.urlDoSegredo = antes.url;
+      if (!antes.pagina) est.paginasComSegredo.delete(paginaSemFragmento(url));
+      mudar(est, { segredoNaPagina: antes.naVista });
+    };
+  }
+
+  /**
    * Confere o segredo na página contra a URL de agora: trava na aba que está nela. Revisto em 2026-11-23 (QA-204): abrir
    * outra aba e voltar soltava a trava e o `navegador_avaliar` lia a senha que o cofre preencheu; agora ela só sai quando
    * nenhuma aba está mais na página do segredo (sem a lista das abas, fica). Revisto em 2026-11-25 (QA-210): abrir outra
@@ -1108,9 +1154,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   }
 
   /** Depois de preencher: a trava do segredo (L3) e o pedido fechado com a frase para o bot (sem valor nenhum). */
-  async function depoisDePreencher(est: Estado, decisaoId: string, url: string, r: { usuario: boolean; senha: boolean }): Promise<void> {
+  async function depoisDePreencher(est: Estado, decisaoId: string, url: string, r: { usuario: boolean; senha: boolean }, desfazer?: () => void): Promise<void> {
     const site = siteLegivel(hostDe(url));
     if (r.senha) travarSegredo(est, url);
+    else desfazer?.();
     await fecharPedido(est, decisaoId, r.senha ? LOGIN_PREENCHIDO(site) : SO_USUARIO(site));
   }
 
@@ -1233,6 +1280,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     // about:blank e, logo depois, o print mudasse para a aba que ainda contém senha/cookie visível.
     const bloqueio = await bloqueioDoNucleo(c, ferramenta);
     if (bloqueio) return bloqueio;
+    if (c.est.abaTravada && !REABREM_A_ABA.has(ferramenta)) return { conteudo: { erro: "aba_travou", estado: "aba_travou", url_anterior: c.est.abaTravada, instrucao: `${ABA_TRAVOU_INSTRUCAO} Nada foi executado agora.` }, isError: true };
     const reconciliada = LEEM_A_PAGINA.has(ferramenta) ? (c.reconciliada ?? await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot)) : null;
     c.reconciliada = undefined;
     const segredo = await bloqueioDoNucleo(c, ferramenta, true);
@@ -1243,8 +1291,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         // QA do Windows (2026-11-25): "htps//g1 globo com" levava a mesma recusa do localhost e o bot explicava rede interna.
         if (enderecoMalformado(url)) return { conteudo: { erro: "endereco_malformado", instrucao: "Isto não é um endereço válido. Corrija para a forma https://site.com.br (com https:// e pontos, sem espaços) se a intenção for clara; senão, pergunte à pessoa." }, isError: true };
         if (!enderecoPermitido(url)) return { conteudo: { erro: "endereco_recusado", instrucao: "Só endereços http(s) da internet abrem no navegador do bot (nada de localhost, rede interna ou file:)." }, isError: true };
-        const novaAba = args.nova_aba === true;
+        // XUM-69 (medido no Chromium real): navegar na aba cujo processo caiu falha no daemon ("no response came back"); a
+        // aba nova sobe na hora. Com a aba marcada como travada, o endereço abre numa aba nova e a travada é fechada.
+        const travada = c.est.abaTravada ? c.est.sessao.abaId : null;
+        const novaAba = args.nova_aba === true || travada !== null;
         const r = await m.abrir(s, url, novaAba);
+        if (travada) await m.abaFechar({ ...s, prazoEm: agora() + PRAZO_CAIXA_MS }, travada).catch(() => undefined);
         // NOD-507: na aba nova, o stream vai junto (o `abaNova` do motor já fazia isto; o abrir com nova_aba, não).
         if (novaAba) await focarAbaAtiva(c.est, m);
         c.est.sessao.confirmarUrl(r.url);
@@ -1262,6 +1314,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         const ativa = ativaEncontrada && r.targetId ? { ...ativaEncontrada, targetId: r.targetId } : ativaEncontrada;
         c.est.sessao.confirmar(ativa, r.url);
         aplicarAbas(c.est, abas, true);
+        if (/^https?:/iu.test(r.url)) c.est.ultimaPagina = r.url;
         if (novaAba) renovarVista(c.est);
         return { conteudo: { ok: true, url: r.url, titulo, instrucao: c.est.vista.googleRecusou ? GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) : "Leia a página (navegador_ler) antes de agir." } };
       }
@@ -1277,8 +1330,15 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           if (await segredoTrava(c)) return { conteudo: SEGREDO_NA_PAGINA, isError: true };
           l = await m.snapshot(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
         }
+        if (l.url === "about:blank" && !ativaReal && c.est.ultimaPagina) {
+          const anterior = c.est.ultimaPagina;
+          c.est.ultimaPagina = null;
+          c.est.seletorArquivo = null;
+          return { conteudo: { estado: "navegador_reiniciou", url: l.url, url_anterior: anterior, referencias: 0, dialogos: [], instrucao: `O navegador do bot fechou sozinho (travou ou reiniciou) e voltou sem as abas: a página em que você estava (${anterior}) não está mais aberta. Nada foi repetido por conta própria. Abra o endereço de novo com navegador_abrir e confira se a última ação aconteceu antes de repeti-la; um login que só valia na aba pode ter de ser refeito.` }, isError: true };
+        }
         c.est.sessao.registrarLeitura(l.url, l.refs);
         if (l.url) notarUrl(c.est, l.url);
+        if (/^https?:/iu.test(l.url)) c.est.ultimaPagina = l.url;
         const referencias = Object.keys(l.refs).length;
         const vazia = referencias === 0 ? { instrucao: "Nenhum elemento lido: a página pode estar carregando. Espere uns segundos e leia de novo; para o texto da página, leia com so_interativos=false." } : {};
         const recusa = c.est.vista.googleRecusou ? { instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } : {};
@@ -1287,9 +1347,14 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         return { conteudo: { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url || c.est.sessao.url, viewport: l.viewport, dialogos: l.dialogos, ...dialogo, referencias, arvore: redigirArvore(l.arvore), ...vazia, ...recusa }, imagem: l.jpeg };
       }
       case "navegador_clicar": {
-        await m.avaliar(s, JS_INTERCEPTAR_FILE_CHOOSER).catch(() => null);
+        const travou = c.sondado ? null : await sondarClique(c);
+        c.sondado = undefined;
+        if (travou) return travou;
         await m.clicar(s, alvo, args.duplo === true);
-        const chooser = await m.avaliar(s, JS_LER_FILE_CHOOSER).catch(() => null) as { alvo?: unknown } | null;
+        let janela: DialogoNavegador | null = null;
+        const chooser = await m.avaliar(s, JS_LER_FILE_CHOOSER).catch((e: unknown) => { janela = janelaDaFalha(e); return null; }) as { alvo?: unknown } | null;
+        // O clique abriu um confirm/prompt: o bot sabe na hora qual, e a fila não fica presa esperando o prazo.
+        if (janela) { c.est.seletorArquivo = null; return { conteudo: respostaDaJanela(janela, { ok: true, url: c.est.sessao.url }) }; }
         if (chooser && typeof chooser.alvo === "string") {
           c.est.seletorArquivo = { url: c.est.sessao.url, geracao: c.est.sessao.geracao, alvo: chooser.alvo, em: agora() };
           return { conteudo: { ok: true, seletor_arquivo: { estado: "interceptado", alvo: chooser.alvo }, instrucao: "O seletor de arquivo abriu e foi interceptado. Chame navegador_enviar_arquivo; o alvo pode ser omitido." } };
@@ -1425,9 +1490,26 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   }
 
   /** A1: a caixa do botão na página, para a web desenhar o realce azul fora da imagem (só com ref da leitura). */
+  /**
+   * XUM-69: antes do clique, o interceptador do seletor de arquivo roda com prazo curto, e é a sonda de que a página vive.
+   * Página que não roda nem isto (o processo dela caiu) não recebe o clique nem mais nada: cada comando a mais numa aba
+   * morta prende o daemon do agent-browser ~30 s (medido), e reabrir depois esperaria todos. Antes o clique esperava 30 s,
+   * voltava como efeito desconhecido e a leitura seguinte esperava mais 30 s. null = segue o clique.
+   */
+  async function sondarClique(c: Contexto): Promise<Saida | null> {
+    const s = sessao(c.plano.agenteId, c.plano.pastaDoBot);
+    const sonda = await c.motor.avaliar({ ...s, prazoEm: agora() + PRAZO_SONDA_CLIQUE_MS }, JS_INTERCEPTAR_FILE_CHOOSER).then(() => null, (e: unknown) => e);
+    if (janelaDaFalha(sonda)) throw sonda;
+    if (!ehFalhaNavegador(sonda) || !(abaTravou(sonda) || sonda.motivo === "tempo_esgotado" || sonda.motivo === "efeito_desconhecido")) return null;
+    c.est.abaTravada = c.est.sessao.url || "about:blank";
+    return { conteudo: { erro: "aba_travou", estado: "aba_travou", clicou: false, instrucao: `${ABA_TRAVOU_INSTRUCAO} O clique não foi feito.` }, isError: true };
+  }
+
   async function caixaDoAlvo(c: Contexto, alvo: unknown): Promise<CaixaNavegador | null> {
     if (typeof alvo !== "string" || !ehRef(alvo)) return null;
-    const b = obj(await c.motor.obter(sessao(c.plano.agenteId), "caixa", alvo).catch(() => null));
+    // XUM-69: a caixa só desenha o destaque na vista; numa página que não responde (o processo dela caiu) ela não segura
+    // a ação 30 s (medido no Chromium real), desiste em PRAZO_CAIXA_MS e o efeito diz o estado.
+    const b = obj(await c.motor.obter({ ...sessao(c.plano.agenteId), prazoEm: agora() + PRAZO_CAIXA_MS }, "caixa", alvo).catch(() => null));
     const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
     const [x, y, w, h] = [n(b.x), n(b.y), n(b.w), n(b.h)];
     return x !== null && y !== null && w !== null && h !== null && w > 0 && h > 0 ? { x, y, w, h } : null;
@@ -1497,6 +1579,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         citacao: citacaoDoEnvio(c.est, d.classe),
       } });
       return { aguardar: r.decisao_id };
+    }
+    // XUM-69: a sonda antes da caixa: numa aba morta, nem a caixa vai ao daemon.
+    if (ferramenta === "navegador_clicar" && !c.est.abaTravada) {
+      const travou = await sondarClique(c);
+      if (travou) return { saida: travou };
+      c.sondado = true;
     }
     // O campo protegido (senha, código, cartão) não leva caixa: o efeito recusa sem tocar nele.
     const caixa = FERRAMENTAS_COM_ALVO_NA_TELA.has(ferramenta) && typeof args.alvo === "string" && !alvoSecreto(c.est, args.alvo) ? await caixaDoAlvo(c, args.alvo) : null;
@@ -1824,10 +1912,16 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (r.est.vista.estado === "terminou") mudar(r.est, { estado: "ao_vivo", atividadeEm: agora() });
       try {
         if (r.ferramenta === "navegador_rodar_script") return await script(r, Array.isArray(r.args.passos) ? r.args.passos : []);
+        const travadaAntes = r.est.abaTravada;
         const desfecho = await passo(r, r.ferramenta, r.args);
+        // Reabriu com sucesso (abrir, trocar de aba, recarregar): a página na frente do bot está viva de novo.
+        if (travadaAntes && REABREM_A_ABA.has(r.ferramenta) && "saida" in desfecho && desfecho.saida.isError !== true) r.est.abaTravada = null;
         if ("saida" in desfecho && desfecho.saida.isError !== true && CONFEREM_DESAFIO.has(r.ferramenta)) await conferirDesafio(r, desfecho.saida);
         return comoResultado(desfecho);
       } catch (e) {
+        const janela = janelaDaFalha(e);
+        if (janela) return resposta(respostaDaJanela(janela), false);
+        if (abaTravou(e)) r.est.abaTravada = r.est.sessao.url || "about:blank";
         if (ehFalhaNavegador(e)) return resposta(instrucaoDaFalha(e), true);
         log("erro", "navegador_erro_inesperado", { ferramenta: r.ferramenta, erro: e instanceof Error ? e.name : "desconhecido" });
         return resposta({ erro: "acao_falhou", instrucao: "A ação falhou no navegador. Nada foi confirmado; leia a página de novo antes de repetir." }, true);
@@ -2228,6 +2322,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         }
         if (!item || !itemCasaComHost(item.site, host)) throw new ErroDeDominio("nao_encontrado", { cause: "login" });
         let r: { usuario: boolean; senha: boolean };
+        const desfazer = travarAntesDePreencher(est, url);
         try {
           r = await preencherLogin(motor, s, { usuario: item.usuario, senha: o.decifrar(item.senhaCifrada) }, conferir);
         } catch (e) {
@@ -2235,7 +2330,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           erroNoLogin(est, decisaoId, e.motivo);
           throw new ErroDeDominio("estado_invalido", { cause: "nao_preencheu" });
         }
-        await depoisDePreencher(est, decisaoId, url, r);
+        await depoisDePreencher(est, decisaoId, url, r, desfazer);
         return { vista: est.vista, aviso: null };
       }
       const mac = o.mac;
@@ -2267,10 +2362,11 @@ export function criarNavegadores(o: OpcoesNavegadores) {
             return;
           }
           const fonte = escolha.fonte === "1password" ? "1password" : "bitwarden";
+          const desfazer = travarAntesDePreencher(est, url);
           const r = noMac
             ? await mac.preencher(escopo, agenteId, fonte, escolha.ref, host)
             : await preencherLogin(motor, s, await mac.ler(escopo, agenteId, fonte, escolha.ref, host), conferir);
-          await depoisDePreencher(est, decisaoId, url, r);
+          await depoisDePreencher(est, decisaoId, url, r, desfazer);
         } catch (e) {
           // A máquina ligada diz o que fazer com o Chrome (instalar a extensão, fechar o Chrome): a frase vai ao cartão.
           const daMaquina = escolha === "chrome" && ehFalhaNavegador(e) && e.motivo === "indisponivel" && mac.maquina(escopo) ? fraseDaMaquina(e.detalhe) : undefined;
@@ -2344,13 +2440,15 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       // XUM-60: só o segundo fator aceita código. Um CAPTCHA, diálogo ou permissão aberto não vira digitação na página.
       if (pedido.tipo === "ajuda" && pedido.desafio.tipo !== "dois_fatores") throw new ErroDeDominio("estado_invalido", { cause: "nao_e_codigo" });
       const { motor, url } = await motorAberto(est);
+      // XUM-69: trava antes de digitar (os quadros do meio da digitação mostravam o código). Se a digitação falhar, a trava
+      // fica: parte do código pode estar no campo, e ela sai sozinha quando a página muda.
+      travarSegredo(est, url);
       try {
         await inserirCodigo(motor, sessao(agenteId), codigo);
       } catch (e) {
         if (!ehFalhaNavegador(e)) throw e;
         throw new ErroDeDominio("estado_invalido", { cause: "nao_preencheu" });
       }
-      travarSegredo(est, url);
       await fecharPedido(est, decisaoId, CODIGO_ENVIADO);
       return est.vista;
     },

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { criarNavegadores, DESFAZER_DESCARTE_MS, DETECTAR_DESAFIO, enderecoMalformado, enderecoPermitido, JS_INTERCEPTAR_FILE_CHOOSER, JS_LER_FILE_CHOOSER, tarefasParaOBot, type MensagemDaPessoa, type OpcoesNavegadores } from "../../../src/adapters/fundo/navegadores.ts";
 import { JS_CAMPO_PREENCHIDO, JS_SEGREDO_MARCADO } from "../../../src/domain/navegador-sensivel.ts";
 import type { MotorNavegador, RefLida } from "../../../src/adapters/navegador/motor-agent-browser.ts";
-import { FalhaNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
+import { FalhaNavegador, falhaJanelaAberta } from "../../../src/adapters/navegador/motor-agent-browser.ts";
 import { FERRAMENTAS_NAVEGADOR, FERRAMENTAS_NAVEGADOR_DIRETAS } from "../../../src/contracts/ferramentas-navegador.ts";
 import type { VistaNavegador } from "../../../src/contracts/navegador-do-bot.ts";
 import type { TarefaEnsinada } from "../../../src/contracts/navegador-do-bot.ts";
@@ -1949,6 +1949,72 @@ describe("XUM-60: controle humano no núcleo e desafios tipados", () => {
     expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ desafio: { tipo: "dialogo" } });
     dialogosNaPagina = [];
     expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).not.toHaveProperty("desafio");
+  });
+});
+
+describe("XUM-69: falhas críticas que o e2e no Chromium real achou", () => {
+  it("o clique que abre um confirm responde na hora com a janela tipada (não 'ok' depois de 30 s)", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoOperar = (op, args) => { if (op === "avaliar" && args[0] === JS_LER_FILE_CHOOSER) throw falhaJanelaAberta({ tipo: "confirm", mensagem: "Continuar mesmo?", textoPadrao: null }); };
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }));
+    expect(r).toMatchObject({ ok: true, dialogo: { tipo: "confirm", mensagem: "Continuar mesmo?" }, dialogos: [{ tipo: "confirm", mensagem: "Continuar mesmo?" }], desafio: { tipo: "dialogo" } });
+    expect(String(r.instrucao)).toMatch(/navegador_dialogo/);
+  });
+
+  it("qualquer ferramenta com a janela aberta devolve o desafio tipado, não um erro em inglês", async () => {
+    const n = criar();
+    aoOperar = (op) => { if (op === "abas" || op === "snapshot") throw falhaJanelaAberta({ tipo: "prompt", mensagem: "Seu nome?", textoPadrao: null }); };
+    const r = await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect((r as { isError?: boolean }).isError).not.toBe(true);
+    expect(corpo(r)).toMatchObject({ dialogos: [{ tipo: "prompt", mensagem: "Seu nome?" }], desafio: { tipo: "dialogo" } });
+  });
+
+  it("a aba cujo processo caiu: o clique não é feito, ler responde aba_travou sem esperar o motor, e abrir reabre numa aba nova", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoOperar = (op, args) => { if (op === "avaliar" && args[0] === JS_INTERCEPTAR_FILE_CHOOSER) throw new FalhaNavegador("tempo_esgotado", "o navegador não respondeu a tempo"); };
+    const clique = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }));
+    expect(clique).toMatchObject({ erro: "aba_travou", estado: "aba_travou", clicou: false });
+    expect(ops()).not.toContain("clicar");
+    // A sonda tem prazo curto (8 s), não os 30 s de cada comando.
+    const sonda = chamadas.find((c) => c.op === "avaliar" && c.args[0] === JS_INTERCEPTAR_FILE_CHOOSER);
+    expect(sonda).toBeTruthy();
+    aoOperar = null;
+    chamadas = [];
+    const lida = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(lida).toMatchObject({ estado: "aba_travou", url_anterior: "https://loja.exemplo.com/carrinho" });
+    expect(String(lida.instrucao)).toMatch(/navegador_abrir/);
+    expect(ops()).not.toContain("snapshot");
+    // Reabrir: o endereço vai para uma aba nova e a travada é fechada; daí em diante a leitura volta.
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/carrinho" }))).toMatchObject({ ok: true });
+    expect(chamadas.find((c) => c.op === "abrir")?.args).toEqual(["https://loja.exemplo.com/carrinho", true]);
+    expect(ops()).toContain("abaFechar");
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).not.toHaveProperty("estado");
+  });
+
+  it("a falha 'tab is not responding' do agent-browser vira aba_travou e marca a aba", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoOperar = (op) => { if (op === "snapshot") throw new FalhaNavegador("acao_falhou", "Cannot switch to tab t1: tab is not responding and did not recover after activation"); };
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ erro: "aba_travou", estado: "aba_travou" });
+    aoOperar = null;
+    chamadas = [];
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ver", {}))).toMatchObject({ estado: "aba_travou" });
+    expect(ops()).not.toContain("print");
+  });
+
+  it("o Chrome que caiu e voltou sozinho em about:blank sem abas: a leitura diz navegador_reiniciou uma vez, com a página de antes", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/carrinho" });
+    urlAgora = "about:blank";
+    abasFalsas = [{ id: "t1", titulo: "", url: "about:blank", ativa: true }];
+    leitura = { url: "about:blank", arvore: "(no interactive elements)", refs: {} };
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(r).toMatchObject({ estado: "navegador_reiniciou", url_anterior: "https://loja.exemplo.com/carrinho" });
+    expect(String(r.instrucao)).toMatch(/navegador_abrir/);
+    // Avisado uma vez: a leitura seguinte é a de uma página vazia comum.
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).not.toHaveProperty("estado");
   });
 });
 
