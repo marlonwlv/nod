@@ -34,11 +34,15 @@ function estadoDoCheck(c: Record<string, unknown>): EstadoCheck {
   return "falhou";
 }
 
-function observacao(v: unknown, extra: { review?: string | null; caminho?: string | null } = {}): ObservacaoLida | null {
+function observacao(v: unknown, extra: { review?: string | null; caminho?: string | null; enviadoEm?: number | null } = {}): ObservacaoLida | null {
   const o = (v ?? {}) as Record<string, unknown>;
   const id = texto(o.id);
   // O comentário editado conta de novo pela edição (o T3 usa editedAt ?? createdAt).
-  const em = quando(o.lastEditedAt) ?? quando(o.submittedAt) ?? quando(o.createdAt);
+  const proprio = quando(o.lastEditedAt) ?? quando(o.submittedAt) ?? quando(o.createdAt);
+  // Revisão do PR #505: o comentário de linha nasce no review pendente (createdAt de quando foi escrito, invisível aos
+  // outros) e só aparece quando o review é enviado. Conta pelo envio (submittedAt do review, não a edição dele): senão um
+  // comentário qualquer lido nesse meio-tempo avançava a vigia e o de linha ficava para trás, perdido.
+  const em = proprio === null ? null : Math.max(proprio, extra.enviadoEm ?? Number.NEGATIVE_INFINITY);
   if (!id || em === null) return null;
   return {
     id,
@@ -74,7 +78,7 @@ export function leituraDoGraphql(corpo: unknown): LeituraPrVigiado | null {
     const o = observacao(rv, { review: texto(rv.state) ?? "COMMENTED" });
     if (o) observacoes.push(o);
     for (const c of nos(rv.comments)) {
-      const l = observacao(c);
+      const l = observacao(c, { enviadoEm: quando(rv.submittedAt) });
       if (l) observacoes.push(l);
     }
   }

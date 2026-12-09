@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fonteVigiaApi, fonteVigiaGh, planoPrsVigiados, tenantsDaVigia, voltaPrsVigiados } from "../../../src/adapters/fundo/prs-vigiados.ts";
 import { leituraDoGraphql } from "../../../src/domain/pr-vigiado-leitura.ts";
+import { avaliarVigia, vigiaNova } from "../../../src/domain/pr-vigiado.ts";
 import type { Db, Escopo } from "../../../src/shared/types.ts";
 
 /** XUM-45 (2026-12-09): a leitura do PR vigiado no GitHub e o laço que entrega às pessoas. */
@@ -40,6 +41,34 @@ describe("leituraDoGraphql", () => {
       ["PRRC_1", null, "src/a.ts", Date.parse("2026-12-09T10:06:00Z")],
     ]);
     expect(l.observacoes[0]!.corpo).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123456789");
+  });
+
+  it("revisão do PR #505: o comentário de linha escrito antes de o review ser enviado conta pelo envio (não se perde atrás de outro comentário)", () => {
+    // A revisora começa o review às 10:00 (comentário de linha pendente, invisível aos outros); às 10:02 alguém comenta e a
+    // vigia avança até lá; às 10:05 ela envia o review COMMENTED sem texto. O comentário de linha tem createdAt 10:00.
+    const pr = RESPOSTA.data.repository.pullRequest;
+    const doBot = { nodes: [{ id: "IC_2", author: { login: "bot" }, body: "empurrei a correção", createdAt: "2026-12-09T10:02:00Z", lastEditedAt: null, url: "u" }] };
+    const antes = leituraDoGraphql({ data: { viewer: { login: "bot" }, repository: { pullRequest: { ...pr, mergeable: "MERGEABLE", reviews: { nodes: [] }, comments: doBot } } } })!;
+    const depois = leituraDoGraphql({
+      data: {
+        viewer: { login: "bot" },
+        repository: {
+          pullRequest: {
+            ...pr,
+            mergeable: "MERGEABLE",
+            comments: doBot,
+            reviews: { nodes: [{ id: "PRR_2", author: { login: "ada" }, body: "", state: "COMMENTED", submittedAt: "2026-12-09T10:05:00Z", url: "u", comments: { nodes: [{ id: "PRRC_2", author: { login: "ada" }, body: "falta teste aqui", createdAt: "2026-12-09T10:00:00Z", lastEditedAt: null, path: "src/b.ts", url: "u3" }] } }] },
+          },
+        },
+      },
+    })!;
+    const base = avaliarVigia(vigiaNova("checks"), { ...antes, observacoes: [] });
+    const v1 = avaliarVigia(base.proximo, antes);
+    const v2 = avaliarVigia(v1.proximo, depois);
+    expect(v2.mudancas).toEqual([expect.objectContaining({ tipo: "comentarios", lista: [expect.objectContaining({ id: "PRRC_2", caminho: "src/b.ts" })] })]);
+    // E o review editado depois não traz o comentário de linha de novo.
+    const editado = { ...depois, observacoes: depois.observacoes.map((o) => (o.id === "PRR_2" ? { ...o, em: o.em + 60_000 } : o)) };
+    expect(avaliarVigia(v2.proximo, editado).mudancas).toEqual([]);
   });
 
   it("PR que não veio (sem acesso, inexistente) ou estado estranho = null; MERGEABLE e UNKNOWN", () => {
