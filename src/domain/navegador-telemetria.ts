@@ -58,7 +58,8 @@ export function normalizarEventoNavegador(cru: unknown, em: number): EventoTelem
       const desfecho: DesfechoOperacao = de(DESFECHOS_OPERACAO, e.desfecho) ?? "erro";
       return {
         em: quando, tipo: "operacao", ferramenta: ferramentaSegura(e.ferramenta), lugar: lugar(e.lugar), desfecho,
-        codigo: desfecho === "ok" ? null : de(CODIGOS_OPERACAO, e.codigo) ?? "outro",
+        // Sem código (aprovação pendente, negação) fica null; código que não é do conjunto vira `outro`, nunca o texto.
+        codigo: desfecho === "ok" || e.codigo === null || e.codigo === undefined ? null : de(CODIGOS_OPERACAO, e.codigo) ?? "outro",
         duracao_ms: ms(e.duracao_ms), geracao_antes: contagem(e.geracao_antes), geracao: contagem(e.geracao),
         aba_antes: abaSegura(e.aba_antes), aba: abaSegura(e.aba), target: targetCurto(e.target), turno_id: turnoSeguro(e.turno_id),
       };

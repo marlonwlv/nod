@@ -55,7 +55,7 @@ async function agentBrowserFalso() {
   };
 }
 
-async function montar(o: { intervaloQuadroMs?: number; semVivo?: boolean; heartbeatMs?: number; prazoHeartbeatMs?: number } = {}) {
+async function montar(o: { intervaloQuadroMs?: number; semVivo?: boolean; heartbeatMs?: number; prazoHeartbeatMs?: number; telemetria?: { registrar(agenteId: string, e: { tipo: string } & Record<string, unknown>): void } } = {}) {
   const ab = await agentBrowserFalso();
   let vista = vistaBase();
   const doStream: unknown[] = [];
@@ -69,7 +69,7 @@ async function montar(o: { intervaloQuadroMs?: number; semVivo?: boolean; heartb
     antesDaEntrada: async (_e, _a, e) => { antes.push(e); },
     tamanho: (_e, _a, area) => { tamanhos.push(area); },
   };
-  const vivo = criarVivoNavegador({ portao, intervaloQuadroMs: o.intervaloQuadroMs ?? 0, reabrirMs: 50, ...(o.heartbeatMs ? { heartbeatMs: o.heartbeatMs } : {}), ...(o.prazoHeartbeatMs ? { prazoHeartbeatMs: o.prazoHeartbeatMs } : {}) });
+  const vivo = criarVivoNavegador({ portao, intervaloQuadroMs: o.intervaloQuadroMs ?? 0, reabrirMs: 50, ...(o.heartbeatMs ? { heartbeatMs: o.heartbeatMs } : {}), ...(o.prazoHeartbeatMs ? { prazoHeartbeatMs: o.prazoHeartbeatMs } : {}), ...(o.telemetria ? { telemetria: o.telemetria as never } : {}) });
   const srv: Server = createServer();
   const canais = anexarCanaisVoz(srv, {
     // QA (XUM-62): o header `x-escopo` dá outra pessoa ou outro tenant ao mesmo bot (isolamento da chave do stream).
@@ -896,5 +896,31 @@ describe("XUM-62 (QA): retomada, guardado, prova de vida, fila e isolamento", ()
     await espera(150);
     expect(bin).toHaveLength(1);
     vivo.fechar();
+  });
+});
+
+/** XUM-70: a retomada, o recomeço e a queda por falta de heartbeat vão à telemetria da sessão (sem seq nem id do stream). */
+describe("telemetria do canal ao vivo (XUM-70)", () => {
+  it("resume com o mesmo stream conta como retomou; sem id, recomecou", async () => {
+    const eventos: { agenteId: string; e: Record<string, unknown> }[] = [];
+    const { ab, host } = await montar({ heartbeatMs: 60, prazoHeartbeatMs: 5_000, telemetria: { registrar: (agenteId, e) => { eventos.push({ agenteId, e }); } } });
+    const a = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1 && controle(a, "stream").length === 1);
+    const streamId = controle(a, "stream")[0]!.streamId as string;
+    a.ws.terminate();
+    await ate(() => ab.abertas() === 0);
+    const b = await abrirWebV1(host, { streamId, seq: 0 });
+    await ate(() => controle(b, "stream").length === 1);
+    expect(eventos.map((x) => x.e)).toEqual([{ tipo: "stream", evento: "recomecou" }, { tipo: "stream", evento: "retomou" }]);
+    expect(eventos.every((x) => x.agenteId === BOT)).toBe(true);
+    b.ws.close();
+  });
+
+  it("a web calada além do prazo fecha 1011 e registra caiu_sem_heartbeat", async () => {
+    const eventos: Record<string, unknown>[] = [];
+    const { host } = await montar({ heartbeatMs: 40, prazoHeartbeatMs: 120, telemetria: { registrar: (_a, e) => { eventos.push(e); } } });
+    const calada = await abrirWebV1(host);
+    expect(await calada.fechou).toMatchObject({ codigo: 1011, motivo: "heartbeat" });
+    expect(eventos).toContainEqual({ tipo: "stream", evento: "caiu_sem_heartbeat" });
   });
 });

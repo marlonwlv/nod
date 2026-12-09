@@ -471,3 +471,31 @@ todos, o `renovar` (troca de aba) nem o segredo na página (NOD-507), e leva a c
 Chrome ligado, aba ativa, a mesma `chaveDaImagem` da web): mudou, inclusive pela troca de aba que vem do próprio stream
 sem `renovar`, ele cai em vez de sair depois do ACK. A reconexão da web segue 1, 2, 4 e 8 s, agora com
 até 20% a menos ao acaso para as abas que caíram juntas não voltarem no mesmo instante.
+
+### Emenda de 2026-12-09 — telemetria da sessão e da recuperação (XUM-70, benchmark XUM-51)
+
+O portão mede o que explica uma inconsistência do navegador sem guardar o que a pessoa faz no site. Cada chamada do bot
+vira um evento `operacao` (ferramenta, lugar, desfecho, código, duração, geração e aba de antes e de depois, target e
+turno). A reconciliação da aba (XUM-52) diz o que achou: `nenhuma`, `target_desconhecido`, `aba_diferente`,
+`url_diferente`, `target_sem_url`, `ativa_em_branco` ou `sem_aba`, e se religou. A `BrowserSession` avisa a causa de
+cada geração nova. Os dois motores avisam a espera de cada operação na fila da sessão (XUM-54). O portão registra a
+espera do aparelho que reconecta (NOD-502) e as recuperações: Chrome que caiu, pausa por ociosidade, vaga cedida,
+religar, falha ao religar, login reaberto e falha do manter-vivo. O canal ao vivo (XUM-62) registra retomada, recomeço,
+queda por heartbeat e falha da fonte.
+
+Todo campo é de conjunto fechado (`src/contracts/navegador-telemetria.ts`), número, booleano ou id opaco conferido:
+aba `t<n>`, oito hex do target e uuid do turno. URL, host, título, texto, seletor, nome de botão e a frase do erro
+nunca entram. O normalizador do domínio remonta cada evento só com essas chaves, e o log ainda redige por cima. O
+desfecho sai do resultado da ferramenta sem analisar uma leitura bem-sucedida: o JSON só é lido no erro ou no `estado`
+de espera do portão.
+
+Os eventos ficam em memória: um anel de 200 por bot, para até 256 bots, sai primeiro o bot parado há mais tempo.
+`GET /agentes/:id/navegador/diagnostico` (só leitura, só a dona) devolve o estado da sessão, o resumo e os eventos. O
+resumo traz p50/p95 por ferramenta, prazos (`tempo_esgotado` separado de `efeito_desconhecido`), divergências,
+gerações por causa, fila, reconexões, recuperações e stream. Viram linha `navegador_telemetria` no log: toda operação,
+a reconciliação que religou ou divergiu, a espera de 1 s ou mais na fila, a reconexão, a recuperação e o evento do
+stream. A geração nova não vira linha (são várias por minuto). A espera curta na fila, abaixo de 50 ms e sem ninguém
+na frente, nem é guardada.
+
+Gatilho de reversão: se o volume de `navegador_telemetria` passar de 5% das linhas do log de produção numa semana, a
+operação `ok` deixa de virar linha e fica só no anel.
