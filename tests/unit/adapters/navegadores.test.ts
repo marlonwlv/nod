@@ -2360,6 +2360,32 @@ describe("telemetria da sessão (XUM-70)", () => {
     expect(JSON.stringify(d)).not.toContain("loja.exemplo");
   });
 
+  // QA XUM-70 (mutante do fast path): a aba que só a vista observou (sem target confirmado) não é confiada, mesmo com o id
+  // e a URL batendo; tirar a condição do target confirmado deixava a sessão sem target para sempre.
+  it("QA: a aba observada pelo stream, com a mesma URL, ainda religa e confirma o target (target_desconhecido)", async () => {
+    abasFalsas = [{ id: "t1", titulo: "Loja", url: urlAgora, ativa: true }, { id: "t2", titulo: "Conta", url: "https://conta.exemplo/", ativa: false }];
+    const { n } = comTelemetria();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    for (const a of abasFalsas) a.ativa = a.id === "t2";
+    urlAgora = "https://conta.exemplo/";
+    n.doStream(MARLON, A, { abas: abasFalsas });
+    expect(n.diagnostico(MARLON, A).sessao).toMatchObject({ aba: "t2", target: null });
+    chamadas = [];
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(chamadas.find((c) => c.op === "abaTrocar")?.args).toEqual(["t2"]);
+    expect(doTipo(n.diagnostico(MARLON, A).eventos, "reconciliacao").at(-1)).toMatchObject({ divergencia: "target_desconhecido", religou: true, target: "t2" });
+    expect(n.diagnostico(MARLON, A).sessao).toMatchObject({ aba: "t2", target: "t2" });
+  });
+
+  it("QA: o target que não responde a URL nunca passa pelo atalho, nem com a aba sem URL (target_sem_url religa)", async () => {
+    urlAgora = "";
+    abasFalsas = [{ id: "t1", titulo: "", url: "", ativa: true }];
+    const { n } = comTelemetria();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(doTipo(n.diagnostico(MARLON, A).eventos, "reconciliacao").map((e) => [e.divergencia, e.religou])).toEqual([["target_desconhecido", true], ["target_sem_url", true]]);
+  });
+
   it("o diagnóstico é da dona: outra pessoa vê a sessão nula; sem telemetria, o resultado da chamada é o mesmo", async () => {
     const { n } = comTelemetria();
     const com = await n.chamar(MARLON, plano(A), "navegador_ler", {});

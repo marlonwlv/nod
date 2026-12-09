@@ -40,6 +40,8 @@ describe("normalizarEventoNavegador", () => {
     expect(normalizarEventoNavegador({ tipo: "reconexao", voltou: true, espera_ms: 3000 }, T)).toEqual({ em: T, tipo: "reconexao", voltou: true, espera_ms: 3000 });
     expect(normalizarEventoNavegador({ tipo: "recuperacao", acao: "religou", abas: 3 }, T)).toEqual({ em: T, tipo: "recuperacao", acao: "religou", abas: 3 });
     expect(normalizarEventoNavegador({ tipo: "recuperacao", acao: "chrome_caiu", abas: null }, T)).toEqual({ em: T, tipo: "recuperacao", acao: "chrome_caiu", abas: null });
+    // QA XUM-70 (mutante): a recuperação também é remontada; a chave de fora (a URL guardada) não passa.
+    expect(normalizarEventoNavegador({ tipo: "recuperacao", acao: "religou", abas: 1, urls: [SEGREDOS[0]] }, T)).toEqual({ em: T, tipo: "recuperacao", acao: "religou", abas: 1 });
     expect(normalizarEventoNavegador({ tipo: "stream", evento: "retomou", seq: 9 }, T)).toEqual({ em: T, tipo: "stream", evento: "retomou" });
   });
 });
@@ -48,6 +50,8 @@ describe("ids opacos", () => {
   it("aba só no formato t<n>; target vira oito hex, a própria aba ou `opaco`", () => {
     expect([abaSegura("t1"), abaSegura("t0"), abaSegura("https://x"), abaSegura(1)]).toEqual(["t1", null, null, null]);
     expect([targetCurto("A1B2C3D4E5F6"), targetCurto("t3"), targetCurto("chrome-a"), targetCurto(""), targetCurto(null)]).toEqual(["a1b2c3d4", "t3", "opaco", null, null]);
+    // QA XUM-70 (mutante): o id tem de ser o valor inteiro; uma URL que contém `t1` ou oito hex não vira id (nem metade dela).
+    expect([abaSegura("https://t1.banco.exemplo/"), targetCurto("https://t1.banco.exemplo/"), targetCurto("https://deadbeef.banco.exemplo/")]).toEqual([null, "opaco", "opaco"]);
     expect([ferramentaSegura("navegador_ler"), ferramentaSegura("navegador_texto"), ferramentaSegura("navegador_rodar_script"), ferramentaSegura("rm -rf")]).toEqual(["navegador_ler", "navegador_texto", "navegador_rodar_script", "outra"]);
   });
 });
@@ -68,6 +72,8 @@ describe("desfechoDoResultado", () => {
   it("sucesso não analisa o conteúdo da página, mesmo que ele traga um `erro` ou um `estado` no meio", () => {
     expect(desfechoDoResultado({ ok: true, conteudo: JSON.stringify({ url: "x", arvore: '{"erro":"tempo_esgotado"} {"estado":"na_fila"}' }) })).toEqual({ desfecho: "ok", codigo: null });
     expect(desfechoDoResultado({ ok: true, conteudo: JSON.stringify({ estado: "carregando" }) })).toEqual({ desfecho: "ok", codigo: null });
+    // QA XUM-70 (mutante): só o resultado que COMEÇA pelo `estado` do portão é espera; um `estado` no meio de um sucesso não é lido.
+    expect(desfechoDoResultado({ ok: true, conteudo: JSON.stringify({ url: "x", estado: "na_fila" }) })).toEqual({ desfecho: "ok", codigo: null });
   });
 });
 
@@ -85,6 +91,9 @@ describe("divergenciaDaAba", () => {
     expect(divergenciaDaAba({ sessao: { abaId: "t1", targetId: "t1" }, anunciada: t1, escolhida: t1, urlDoTarget: "" })).toBe("target_sem_url");
     expect(divergenciaDaAba({ sessao: { abaId: "t1", targetId: "t1" }, anunciada: t1, escolhida: t1, urlDoTarget: "about:blank" })).toBe("url_diferente");
     expect(divergenciaDaAba({ sessao: { abaId: "t1", targetId: "t1" }, anunciada: t1, escolhida: t1, urlDoTarget: "https://a.test/" })).toBe("nenhuma");
+    // QA XUM-70 (mutante): só about:blank, sem página de verdade para escolher no lugar, não é `ativa_em_branco`.
+    const branco = { id: "t1", url: "about:blank" };
+    expect(divergenciaDaAba({ sessao: { abaId: "t1", targetId: "t1" }, anunciada: branco, escolhida: branco, urlDoTarget: "about:blank" })).toBe("nenhuma");
   });
 });
 
@@ -125,6 +134,11 @@ describe("resumirTelemetria", () => {
     });
     expect(r.por_ferramenta[0]).toEqual({ ferramenta: "navegador_clicar", n: 2, erros: 2, duracao: { n: 2, p50_ms: 30_000, p95_ms: 31_000, max_ms: 31_000 } });
     expect(r.por_ferramenta.map((f) => f.ferramenta)).toEqual(["navegador_clicar", "navegador_ler", "navegador_abrir"]);
+  });
+
+  it("QA XUM-70 (mutante): o target trocado (o Chrome reabriu por baixo) conta como inconsistente; o target ainda não confirmado, não", () => {
+    const rec = (divergencia: "target_trocado" | "target_desconhecido"): EventoTelemetriaNavegador => ({ em: T, tipo: "reconciliacao", divergencia, religou: true, abas: 1, duracao_ms: 1, geracao: 2, aba: "t1", target: "bbbb2222" });
+    expect(resumirTelemetria([rec("target_trocado"), rec("target_desconhecido")]).reconciliacoes).toEqual({ total: 2, religou: 2, inconsistentes: 1, por_divergencia: { target_trocado: 1, target_desconhecido: 1 } });
   });
 
   it("vazio não quebra e lista no máximo 12 ferramentas", () => {
