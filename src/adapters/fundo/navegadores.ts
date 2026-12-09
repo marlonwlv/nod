@@ -1828,6 +1828,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         if ("saida" in desfecho && desfecho.saida.isError !== true && CONFEREM_DESAFIO.has(r.ferramenta)) await conferirDesafio(r, desfecho.saida);
         return comoResultado(desfecho);
       } catch (e) {
+        // XUM-68: a recusa da sonda (ou o lugar fora) chega antes do passo quando a primeira ferramenta não é abrir (a
+        // leitura e a reconciliação da aba vêm primeiro): sem isto, a vista ficava em "ligando" e o Chrome contava na vaga.
+        if (ehFalhaNavegador(e) && e.motivo === "indisponivel" && (r.est.vivo || r.est.vista.estado !== "erro")) { r.est.vivo = false; mudar(r.est, { estado: "erro", erro: { causa: e.detalhe, em: agora() } }); }
         if (ehFalhaNavegador(e)) return resposta(instrucaoDaFalha(e), true);
         log("erro", "navegador_erro_inesperado", { ferramenta: r.ferramenta, erro: e instanceof Error ? e.name : "desconhecido" });
         return resposta({ erro: "acao_falhou", instrucao: "A ação falhou no navegador. Nada foi confirmado; leia a página de novo antes de repetir." }, true);
