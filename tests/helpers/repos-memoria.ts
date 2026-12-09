@@ -1865,6 +1865,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       marcarVoltaPorEvento: soNoPostgres,
       voltasPorEventoPendentes: async () => [],
       acordarVolta: soNoPostgres,
+      marcarVoltaPorFato: soNoPostgres,
       async despertarDoTurno(id: string) {
         return despertares.get(id) ?? null;
       },

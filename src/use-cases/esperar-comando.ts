@@ -6,7 +6,7 @@ import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { CasoNod } from "../contracts/servicos.ts";
 import type { Turno } from "../contracts/turno.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
-import { decidirQuedaDaEspera, esperaEhCiDoPr, esperaSemNoticia, fraseDaVolta, instrucaoDaRecusa, MOTIVO_QUEDA_ESPERA, ultimasLinhas, validarPedidoEspera, type CausaQuedaEspera } from "../domain/espera-comando.ts";
+import { decidirQuedaDaEspera, esperaEhCiDoPr, esperaSemNoticia, esperaTrouxeResultadoDeCi, fraseDaVolta, instrucaoDaRecusa, MOTIVO_QUEDA_ESPERA, ultimasLinhas, validarPedidoEspera, type CausaQuedaEspera } from "../domain/espera-comando.ts";
 import { redigirSegredos } from "../domain/segredos.ts";
 import { trabalhoAberto } from "../domain/trabalho.ts";
 import { VOLTAS_SEGUIDAS_MAX } from "../contracts/ferramentas-trabalho.ts";
@@ -106,6 +106,12 @@ async function acordar(deps: DepsEspera, espera: Espera, entradaTexto: string): 
   const r = await enfileirarVolta(deps, turno, { acordarEm: deps.agora(), entradaTexto, motivo: espera.motivo });
   await deps.repos.esperas.marcarAcordou(espera.id, deps.agora());
   if (!r) return [];
+  // XUM-45 (2026-12-09): o gh pr checks --watch que saiu com o resultado da CI é fato novo em qualquer turno (conversa,
+  // task sem card, tarefa do quadro): a volta não conta no alarme de três voltas sem novidade. Saída sem os checks
+  // (rede, PR sem CI) ou ainda pendente segue contando.
+  if (r.volta && espera.estado === "terminou" && esperaTrouxeResultadoDeCi({ comando: espera.comando, codigo: espera.codigoSaida, saida: espera.saida })) {
+    await deps.repos.turnos.marcarVoltaPorFato(r.volta.id, deps.agora());
+  }
   log("info", "espera_acordou", { espera_id: espera.id, turno_id: turno.id, volta_id: r.volta?.id ?? null, pergunta: r.volta === null, estado: espera.estado });
   return r.events;
 }

@@ -278,6 +278,45 @@ describeIntegracao("esperar_comando (ADR-099, parte 2)", () => {
     });
   });
 
+  it("XUM-45 (fora do quadro): na conversa sem card, o gh pr checks --watch que sai com o resultado da CI é fato — 4 ciclos sem pergunta; a saída sem os checks segue contando", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const OK = "lint-typecheck\tpass\t2m\thttps://github.com/gamefik/app/actions/runs/1/job/1\t\nunit\tpass\t5m\thttps://github.com/gamefik/app/actions/runs/1/job/2\t\n";
+      const FALHOU = "lint-typecheck\tpass\t2m\thttps://x\t\nunit\tfail\t5m\thttps://x\t\n";
+      const m = await montar(trx, { semTrabalho: true });
+      expect(m.trabalho).toBeNull();
+      let turnoId = m.turno.id;
+      const ciclo = async (codigo: number, saida: string) => {
+        const plano = { ...m.plano, turnoId };
+        const r = await esperarComando(m.deps, { ...m.ctx, turnoId, plano, comando: CI, motivo: "a CI do PR #845" });
+        // Sem quadro, o comando roda na máquina (não há PR de tarefa para a volta nativa).
+        if (!r.data.ok || r.data.espera_id === null) throw new Error("recusou ou virou volta nativa");
+        await assentarTurno(m.deps, { turnoId, machineId: m.machineId, seqLocal: 1, fala: { tipo: "texto", texto: "corrigi e espero a CI" }, resultado: SUCESSO, executor: "catcher" });
+        await m.relatar({ id: r.data.espera_id, tipo: "iniciou" });
+        return m.relatar({ id: r.data.espera_id, tipo: "terminou", codigo, saida });
+      };
+      const proxima = async (rotulo: string) => {
+        const volta = await m.repos.turnos.reivindicar({ machineId: m.machineId, agora: Date.now() + 1 });
+        expect(volta?.retomaTurnoId, rotulo).toBe(m.turno.id);
+        turnoId = volta!.id;
+      };
+      // Corrigir → empurrar → esperar a CI, 4 vezes: cada volta trouxe o resultado da CI (passou ou falhou).
+      for (let i = 0; i < 4; i++) {
+        const fim = await ciclo(i % 2 === 0 ? 1 : 0, i % 2 === 0 ? FALHOU : OK);
+        expect(fim.events.some((e) => e.kind === "decisao_criada"), `ciclo ${i + 1}`).toBe(false);
+        await proxima(`volta ${i + 1}`);
+      }
+      // Daqui em diante o gh sai sem os checks (rede, GraphQL): três voltas sem novidade viram a pergunta de sempre.
+      for (let i = 0; i < 3; i++) {
+        await ciclo(1, "error connecting to api.github.com");
+        await proxima(`volta sem novidade ${i + 1}`);
+      }
+      const pergunta = await ciclo(1, "error connecting to api.github.com");
+      expect(pergunta.events.some((e) => e.kind === "decisao_criada")).toBe(true);
+      const [d] = await m.repos.decisoes.doTurno(turnoId);
+      expect(d).toMatchObject({ tipo: "pergunta", frase: "Voltei 3 vezes para conferir e nada mudou: a CI do PR #845. Sigo esperando ou paro por aqui?" });
+    });
+  });
+
   it("a pasta do turno não existe na máquina: a espera cai na hora e acorda", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);

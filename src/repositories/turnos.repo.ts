@@ -802,6 +802,16 @@ export function turnosRepo(conn: Conn, escopo: Escopo) {
     },
 
     /**
+     * XUM-45 (2026-12-09): a volta que o fim de um `esperar_comando` acordou com o resultado da CI (`esperaTrouxeResultadoDeCi`)
+     * trouxe fato novo, em qualquer turno (com ou sem quadro). Só a pendente, uma vez.
+     */
+    async marcarVoltaPorFato(id: string, agora: number): Promise<boolean> {
+      const r = await conn`update turnos set acordou_por_fato_em = ${data(agora)}
+        where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and id = ${id} and estado = 'pendente'
+          and acordar_em is not null and acordou_por_fato_em is null returning id`;
+      return r.length > 0;
+    },
+    /**
      * ADA-232: traz a volta que dorme para agora (a CI terminou, ou "Acordar agora" na tela). Idempotente: só a pendente
      * que ainda não venceu; false = já acordou, já rodou ou foi cancelada.
      */
