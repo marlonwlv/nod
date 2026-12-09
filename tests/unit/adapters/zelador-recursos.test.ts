@@ -21,6 +21,7 @@ const motorFalso = (): MotorNavegador => ({
   procurar: async () => { chamadas.push("procurar"); },
   fechar: async () => { chamadas.push("fechar"); },
   preencher: async () => { chamadas.push("preencher"); },
+  tecla: async () => { chamadas.push("tecla"); },
   url: async () => abas.find((a) => a.ativa)?.url ?? "",
   recursos: async () => { chamadas.push("recursos"); return recursos; },
   congelarAba: async (_s: SessaoNavegador, alvo: string, congelar: boolean) => { chamadas.push(`${congelar ? "congelar" : "acordar"}:${alvo}`); return true; },
@@ -336,3 +337,92 @@ describe("zelador de recursos: revisão do XUM-67", () => {
     expect(lista.find((a) => a.id === "t2")).not.toHaveProperty("dormindo");
   });
 });
+
+describe("zelador de recursos: QA do PR #527", () => {
+  // Mutante: contar o fechamento depois de o `fechar` do motor voltar. No motor de verdade o `fechar` espera a fila da
+  // sessão (atrás do `recursos` da volta); contado só no fim, a volta punha o `tab` na fila atrás dele e religava o Chrome.
+  it("o fechar que ainda espera a fila do motor já segura a volta: nada entra atrás dele", async () => {
+    const z = zelador();
+    const base = motorFalso();
+    const ref: { m?: MotorNavegador } = {};
+    let soltarFechar: () => void = () => {};
+    const motor = {
+      ...base,
+      recursos: async (s: SessaoNavegador) => { chamadas.push("recursos"); void ref.m!.fechar(s); return recursos; },
+      fechar: async () => { await new Promise<void>((ok) => { soltarFechar = ok; }); chamadas.push("fechar"); },
+    } as MotorNavegador;
+    const m = (ref.m = z.envolver(motor));
+    expect(await z.zelar(m, S, LIVRE)).toEqual({ acao: "nada", saude: null, mexeu: false });
+    expect(chamadas).toEqual(["recursos"]);
+    soltarFechar();
+  });
+
+  // Mutante: `quieto` só pela geração. A troca que começou antes da volta (geração já contada) e ainda está em voo não
+  // diz qual aba vai ficar na frente: a volta não mexe em nada.
+  it("a troca de aba em voo quando a volta começa segura o congelar e o descarte", async () => {
+    const z = zelador();
+    const base = motorFalso();
+    let soltarTroca: () => void = () => {};
+    const m = z.envolver({ ...base, abaTrocar: async (s: SessaoNavegador, id: string) => { await new Promise<void>((ok) => { soltarTroca = ok; }); return base.abaTrocar(s, id); } } as MotorNavegador);
+    await z.zelar(m, S, LIVRE);
+    agora += DESCARREGAR_APOS_MS;
+    const troca = m.abaTrocar(S, "t2");
+    await z.zelar(m, S, LIVRE);
+    expect(chamadas.filter((c) => /^(congelar|descarregar)/.test(c))).toEqual([]);
+    soltarTroca();
+    await troca;
+    expect(abas.find((a) => a.id === "t2")).toMatchObject({ ativa: true, url: "https://site.com/2" });
+  });
+
+  // Mutante: tirar a trava do laço do congelar. O Chrome fechado no meio da volta não recebe o congelar seguinte.
+  it("o fechar chamado durante um congelar segura os seguintes", async () => {
+    const z = zelador();
+    const base = motorFalso();
+    const ref: { m?: MotorNavegador } = {};
+    abas = [aba(1, true), aba(2), aba(3)];
+    const m = (ref.m = z.envolver({ ...base, congelarAba: async (s: SessaoNavegador, alvo: string, c: boolean) => { const ok = await base.congelarAba!(s, alvo, c); if (alvo === "T2") await ref.m!.fechar(s); return ok; } } as MotorNavegador));
+    await z.zelar(m, S, LIVRE);
+    agora += CONGELAR_APOS_MS;
+    await z.zelar(m, S, LIVRE);
+    expect(chamadas.filter((c) => /^(congelar|descarregar)/.test(c))).toEqual(["congelar:T2"]);
+  });
+
+  // Bug: o `tecla` do bot (navegador_tecla: letras, Backspace, Control+v) muda o campo como o `digitar`, mas não contava
+  // como texto não enviado; a aba descarregava e o que ele escreveu se perdia. A digitação da pessoa já contava toda tecla.
+  it("a tecla do bot também conta como texto não enviado: a aba congela, mas não descarrega", async () => {
+    const z = zelador();
+    const m = z.envolver(motorFalso());
+    await m.abas(S);
+    await m.tecla(S, "Control+v");
+    await m.abaTrocar(S, "t2");
+    await m.abas(S);
+    agora += DESCARREGAR_APOS_MS;
+    await z.zelar(m, S, LIVRE);
+    expect(chamadas).toContain("congelar:T1");
+    expect(chamadas).not.toContain("descarregar:T1");
+  });
+
+  // Bug (medido no Chromium 1255 pelo motor de verdade): o `tab` ainda mostra a URL de antes por ~0,5 s depois do
+  // Page.navigate do descarte. O varredor lista as abas logo depois da volta que mexeu; essa lista atrasada passava a
+  // aba por "navegada por alguém" (viva), e a lista seguinte, já em about:blank, gravava about:blank no lugar da URL.
+  it("a lista atrasada logo depois do descarte (ainda na URL de antes) não perde a URL guardada", async () => {
+    const z = zelador();
+    const base = motorFalso();
+    const m = z.envolver({ ...base, descarregarAba: async (_s: SessaoNavegador, alvo: string) => { chamadas.push(`descarregar:${alvo}`); return true; } } as MotorNavegador);
+    await z.zelar(m, S, LIVRE);
+    agora += DESCARREGAR_APOS_MS;
+    expect(await z.zelar(m, S, LIVRE)).toMatchObject({ mexeu: true });
+    await m.abas(S);
+    // O stream atrasado também ainda mostra a URL de antes: a aba aparece dormindo, não viva.
+    expect(z.sobrepor("bot-a", abas).abas.find((a) => a.id === "t2")).toMatchObject({ url: "https://site.com/2", dormindo: "descarregada" });
+    // A navegação chega.
+    abas[1]!.url = "about:blank";
+    abas[1]!.titulo = "about:blank";
+    expect(z.cicloDe("bot-a", "t2")).toBe("descarregada");
+    expect((await m.abas(S)).find((a) => a.id === "t2")).toMatchObject({ url: "https://site.com/2", titulo: "Página 2", dormindo: "descarregada" });
+    expect(z.sobrepor("bot-a", abas).abas.find((a) => a.id === "t2")).toMatchObject({ url: "https://site.com/2", dormindo: "descarregada" });
+    await m.abaTrocar(S, "t2");
+    expect(chamadas.at(-1)).toBe("abrir:https://site.com/2");
+  });
+});
+

@@ -9,6 +9,8 @@ import { SEM_LIBERACOES, type LiberacoesNavegador } from "../../../src/domain/na
 import { DIGITADO_DURA_MS, googleRecusouOLogin, MOTIVO_SEM_MAC } from "../../../src/domain/navegador-cofre.ts";
 import type { ElementoNaPagina } from "../../../src/domain/navegador-ensinar.ts";
 import { MARLON } from "../use-cases/deps-l5.ts";
+import type { ZeladorRecursos } from "../../../src/adapters/navegador/zelador-recursos.ts";
+import type { SituacaoChrome } from "../../../src/domain/navegador-watchdog.ts";
 
 /**
  * O login com cofre, o código por SMS, a oferta de guardar e a aprovação completa do navegador do bot (ADR-190, L e A;
@@ -709,3 +711,26 @@ it("XUM-34: leitura do cofre atrasada não preenche depois da dispensa", async (
   expect(chamadas.filter((x) => ["preencher", "inserirTexto"].includes(x.op))).toHaveLength(0);
   expect(retomadas).toHaveLength(0);
 });
+
+// QA do PR #527 (2026-12-09): o mutante que tirava o login em curso da situação do Chrome sobrevivia. Com a sessão vindo do
+// Chrome da pessoa (sem pedido aberto e com o controle no bot), o zelador de recursos não mexe nem pausa.
+it("XUM-67: com o login em curso (trazer do Chrome), o zelador vê a pessoa no Chrome", async () => {
+  const situacoes: SituacaoChrome[] = [];
+  const zelador: ZeladorRecursos = {
+    envolver: (m) => m, esquecer: () => {}, cicloDe: () => null, marcarTexto: () => {}, sobrepor: (_id, abas) => ({ abas: [...abas], acordar: false }),
+    zelar: async (_m, _s, sit) => { situacoes.push(sit); return { acao: "nada", saude: null, mexeu: false }; },
+  };
+  let entregar!: (v: typeof mac.cookies) => void;
+  const pendente = new Promise<typeof mac.cookies>((resolve) => { entregar = resolve; });
+  const n = criar({ zelador, mac: { ...macFalso, cookies: async () => pendente } });
+  await chamar(n, "navegador_abrir", { url: "https://www.itau.com.br/" });
+  const trazendo = n.trazerDoChrome(MARLON, A);
+  await vi.waitFor(() => expect(n.vista(MARLON, A)).toMatchObject({ pedido: null, controle: "bot" }));
+  await n.pausarOciosos();
+  expect(situacoes.at(-1)).toMatchObject({ comPessoa: true });
+  entregar([]);
+  await trazendo;
+  await n.pausarOciosos();
+  expect(situacoes.at(-1)).toMatchObject({ comPessoa: false });
+});
+

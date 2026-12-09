@@ -65,6 +65,14 @@ describe("planoDasAbas (XUM-67)", () => {
     const p = planoDasAbas([aba("t1", { ativa: true }), aba("t2"), aba("t3", { comTextoNaoEnviado: true })], AGORA, { pressao: true, aliviar: true });
     expect(p).toEqual({ acordar: [], congelar: ["t3"], descarregar: ["t2"] });
   });
+
+  // QA do PR #527 (2026-12-09): mutantes que sobreviviam às regras acima.
+  it("a já congelada não entra de novo no congelar; página http (sem s) descarrega como a https", () => {
+    const congelada = planoDasAbas([aba("t1", { ativa: true }), aba("t2", { ciclo: "congelada", usoEm: AGORA - DESCARREGAR_SOB_PRESSAO_MS })], AGORA, { pressao: false });
+    expect(congelada).toEqual({ acordar: [], congelar: [], descarregar: [] });
+    const http = planoDasAbas([aba("t1", { ativa: true }), aba("t2", { url: "http://intranet.exemplo.com/", usoEm: AGORA - DESCARREGAR_APOS_MS })], AGORA, { pressao: false });
+    expect(http.descarregar).toEqual(["t2"]);
+  });
 });
 
 const amostras = (pares: Array<[number, number, number | null]>): AmostraRecursos[] => pares.map(([s, cpu, mem]) => ({ em: s * 1000, cpuSeg: cpu, memoriaBytes: mem }));
@@ -82,6 +90,11 @@ describe("avaliarSaude (XUM-67)", () => {
     expect(avaliarSaude(amostras([[0, 0, null], [60, 54, null], [120, 108, null], [180, 162, null]]))).toMatchObject({ estado: "cpu", nucleos: 0.9 });
     expect(avaliarSaude(amostras([[0, 0, null], [60, 54, null], [120, 108, null]])).estado).toBe("ok");
     expect(avaliarSaude(amostras([[0, 0, null], [60, 53, null], [120, 108, null], [180, 162, null]])).estado).toBe("ok");
+  });
+
+  it("CPU no máximo com a memória acima de 75% do teto também diz pressão (QA do PR #527)", () => {
+    const mem = MEMORIA_MAX_PADRAO_BYTES * 0.8;
+    expect(avaliarSaude(amostras([[0, 0, mem], [60, 60, mem], [120, 120, mem], [180, 180, mem]]))).toMatchObject({ estado: "cpu", pressao: true });
   });
 
   it("Chrome que reiniciou (CPU voltou) não conta como intervalo", () => {

@@ -155,7 +155,9 @@ export function criarCdpDoPerfil(o: OpcoesCdpDoPerfil): CdpDoPerfil {
         memoriaBytes: memoria,
         alvos: (Array.isArray(alvos.targetInfos) ? alvos.targetInfos : []).map((t) => {
           const r = (t ?? {}) as Record<string, unknown>;
-          return { targetId: texto(r.targetId), tipo: texto(r.type), openerId: texto(r.openerId) || null };
+          // QA do PR #527 (Chromium 1255): a aba de um link target=_blank (noopener) traz openerId com canAccessOpener
+          // false; sem acesso à janela de origem não há nada a perder, e as duas abas podem dormir.
+          return { targetId: texto(r.targetId), tipo: texto(r.type), openerId: r.canAccessOpener === false ? null : texto(r.openerId) || null };
         }).filter((t) => t.targetId),
       };
     }),

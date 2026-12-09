@@ -46,7 +46,8 @@ export type OpcoesZelador = {
 /** definido em 2026-12-09: com menos de 10% da memória do host livre, todo Chrome está sob pressão. */
 export const FRACAO_LIVRE_MINIMA_HOST = 0.1;
 
-const ENTRADAS_DE_TEXTO = ["preencher", "digitar", "inserirTexto", "enviarArquivo", "selecionar", "marcar"] as const;
+/** `tecla` (QA do PR #527): o navegador_tecla do bot também escreve (letras, Backspace, Control+v), como a tecla da pessoa. */
+const ENTRADAS_DE_TEXTO = ["preencher", "digitar", "tecla", "inserirTexto", "enviarArquivo", "selecionar", "marcar"] as const;
 
 export type ZeladorRecursos = {
   /** O motor com a costura do zelador (o motor que não mede volta igual). */
@@ -117,8 +118,9 @@ export function criarZeladorRecursos(o: OpcoesZelador): ZeladorRecursos {
       if (!g) { z.abas.set(a.id, { targetId: a.targetId ?? null, ciclo: "viva", usoEm: agora, url: a.url, titulo: a.titulo, textoNaoEnviado: false, acordando: false }); }
       else {
         g.targetId = a.targetId ?? g.targetId;
-        // A descarregada que não está mais em about:blank foi navegada por alguém: está viva de novo, na URL nova.
-        if (g.ciclo === "descarregada" && a.url !== "about:blank") g.ciclo = "viva";
+        // A descarregada que não está mais em about:blank foi navegada por alguém: está viva de novo, na URL nova. Na URL
+        // guardada, não (QA do PR #527, Chromium 1255): o `tab` mostra a URL de antes por ~0,5 s depois do descarte.
+        if (g.ciclo === "descarregada" && a.url !== "about:blank" && a.url !== g.url) g.ciclo = "viva";
         if (g.ciclo !== "descarregada") {
           if (a.url !== g.url) g.textoNaoEnviado = false;
           g.url = a.url;
@@ -336,7 +338,7 @@ export function criarZeladorRecursos(o: OpcoesZelador): ZeladorRecursos {
       // A descarregada que o stream já mostra fora de about:blank foi navegada: não é mais sobreposta.
       const lista = abas.map((a) => {
         const x = z.abas.get(a.id);
-        return x?.ciclo === "descarregada" && a.url !== "about:blank" ? a : sobrepor(z, [a])[0]!;
+        return x?.ciclo === "descarregada" && a.url !== "about:blank" && a.url !== x.url ? a : sobrepor(z, [a])[0]!;
       });
       return { abas: lista, acordar: !!g && g.ciclo !== "viva" };
     },

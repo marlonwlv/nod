@@ -579,7 +579,9 @@ Chrome degradado são o custo escondido do navegador hospedado. Medido em 2026-1
 2. **Volta sozinha**: o motor envolvido acorda a aba que vem para frente, seja por `abaTrocar` (o bot ou a pessoa pela
    faixa de abas) ou por `abas`, quando o site fechou a ativa. A descarregada reabre a URL guardada. Enquanto dorme, ela
    aparece com a URL e o título de antes e com `dormindo`, e a faixa de abas a mostra esmaecida.
-3. **Nunca dorme**: a aba ativa, a que abriu um popup ainda aberto e o próprio popup (OAuth). A aba com texto ou arquivo
+3. **Nunca dorme**: a aba ativa, a que abriu um popup ainda aberto e o próprio popup (OAuth). A aba de um link
+   `target=_blank` não conta: o Chrome dá `openerId` com `canAccessOpener` false (medido no Chromium 1255), e sem acesso à
+   janela de origem não há nada a perder. A aba com texto, tecla ou arquivo
    do bot (ou digitação da pessoa) desde que carregou só congela, sem descarregar, e página que não é http(s) também
    não descarrega. A troca de aba conta antes de entrar na fila do motor, e o varredor para a volta se uma entrou depois
    da lista que leu: nada congela nem descarrega a aba que acabou de vir para frente. Com a pessoa

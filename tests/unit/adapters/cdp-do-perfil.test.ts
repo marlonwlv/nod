@@ -12,6 +12,9 @@ let urlConectada: string | null;
 let fechadas: number;
 let argsDoBrowser: string[] | null;
 let pss: Record<number, number | null>;
+let processos: { type: string; id: number; cpuTime: number }[];
+let alvos: Record<string, unknown>[];
+let argsPorPid: Record<number, string[] | null>;
 
 const PROCESSOS = [{ type: "browser", id: 100, cpuTime: 1.5 }, { type: "renderer", id: 101, cpuTime: 4 }, { type: "GPU", id: 102, cpuTime: 0.5 }];
 const ALVOS = [{ targetId: "A", type: "page" }, { targetId: "B", type: "page", openerId: "A" }, { targetId: "W", type: "service_worker" }];
@@ -21,15 +24,15 @@ const conexao = async (url: string): Promise<ConexaoCdp> => {
   return {
     enviar: async <T>(metodo: string, params: Record<string, unknown> = {}, sessao?: string) => {
       enviados.push({ metodo, params, ...(sessao ? { sessao } : {}) });
-      if (metodo === "SystemInfo.getProcessInfo") return { processInfo: PROCESSOS } as T;
-      if (metodo === "Target.getTargets") return { targetInfos: ALVOS } as T;
+      if (metodo === "SystemInfo.getProcessInfo") return { processInfo: processos } as T;
+      if (metodo === "Target.getTargets") return { targetInfos: alvos } as T;
       if (metodo === "Target.attachToTarget") return { sessionId: "S1" } as T;
       return {} as T;
     },
     fechar: () => { fechadas++; },
   };
 };
-const proc: LeitorProc = { argumentos: async (pid) => (pid === 100 ? argsDoBrowser : null), pss: async (pid) => pss[pid] ?? null };
+const proc: LeitorProc = { argumentos: async (pid) => (pid === 100 ? argsDoBrowser : argsPorPid[pid] ?? null), pss: async (pid) => pss[pid] ?? null };
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "nod-cdp-"));
@@ -41,6 +44,9 @@ beforeEach(async () => {
   fechadas = 0;
   argsDoBrowser = ["/chrome", "--remote-debugging-port=0", `--user-data-dir=${perfil}`];
   pss = { 100: 1000, 101: 2000, 102: 500 };
+  processos = PROCESSOS;
+  alvos = ALVOS;
+  argsPorPid = {};
 });
 afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
 
@@ -64,6 +70,23 @@ describe("criarCdpDoPerfil (XUM-67)", () => {
     expect(fechadas).toBe(1);
   });
 
+  // QA do PR #527 (2026-12-09), medido no Chromium 1255: a aba aberta por link target=_blank (noopener) traz openerId,
+  // mas canAccessOpener false; não há janela de origem a perder, e ela e a aba do link têm de poder dormir.
+  it("o opener sem acesso (link target=_blank, noopener) não liga as abas; o popup de window.open liga", async () => {
+    alvos = [
+      { targetId: "A", type: "page", canAccessOpener: false },
+      { targetId: "B", type: "page", openerId: "A", canAccessOpener: true },
+      { targetId: "C", type: "page", openerId: "A", canAccessOpener: false },
+      { targetId: "D", type: "page", openerId: "A" },
+    ];
+    expect((await cdp().recursos())?.alvos).toEqual([
+      { targetId: "A", tipo: "page", openerId: null },
+      { targetId: "B", tipo: "page", openerId: "A" },
+      { targetId: "C", tipo: "page", openerId: null },
+      { targetId: "D", tipo: "page", openerId: "A" },
+    ]);
+  });
+
   it("um processo sem PSS legível deixa a memória desconhecida (não um número menor)", async () => {
     pss[101] = null;
     expect((await cdp().recursos())?.memoriaBytes).toBeNull();
@@ -80,6 +103,23 @@ describe("criarCdpDoPerfil (XUM-67)", () => {
 
   it("o perfil que só é prefixo do caminho de outro não casa", async () => {
     argsDoBrowser = ["/chrome", `--user-data-dir=${perfil}-2`];
+    expect(await cdp().recursos()).toBeNull();
+  });
+
+  // QA do PR #527 (2026-12-09): mutantes que sobreviviam à conferência do --user-data-dir.
+  it("sem como ler os argumentos do browser (sem /proc), nada roda: falha fechada", async () => {
+    argsDoBrowser = null;
+    expect(await cdp().recursos()).toBeNull();
+    expect(await cdp().ciclo("A", "frozen")).toBe(false);
+    expect(enviados.map((e) => e.metodo)).toEqual(["SystemInfo.getProcessInfo", "SystemInfo.getProcessInfo"]);
+  });
+
+  it("confere o processo browser, esteja onde estiver na lista, e só ele", async () => {
+    processos = [{ type: "renderer", id: 101, cpuTime: 4 }, { type: "browser", id: 100, cpuTime: 1.5 }];
+    expect(await cdp().recursos()).toMatchObject({ cpuSeg: 5.5 });
+    // Um processo qualquer com a marca não prova nada: o browser que responde é de outro perfil.
+    argsDoBrowser = ["/chrome", "--user-data-dir=/outro/perfil"];
+    argsPorPid = { 101: ["/chrome", "--type=renderer", `--user-data-dir=${perfil}`] };
     expect(await cdp().recursos()).toBeNull();
   });
 
