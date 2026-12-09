@@ -111,6 +111,9 @@ describeIntegracao("vigiar_pr (XUM-45, o modelo do T3 Code)", () => {
         expect(fim.events?.some((e) => e.kind === "decisao_criada"), `ciclo ${i}`).toBe(false);
         const volta = await m.pegar();
         expect(volta.entradaTexto).toContain(i < 4 ? "falhou" : "passou");
+        // Revisão do PR #505: cada volta também deixa outra espera (o deploy de preview), então "marcou volta" — a que só
+        // conferiu e marcou outra é a que o alarme conta. Sem o fato na volta da vigia, a quarta vira pergunta.
+        expect((await esperarComando(m.deps, { ...m.ctx(volta.id), comando: `gh run watch ${i} -R gamefik/app`, motivo: "o deploy de preview" })).data).toMatchObject({ ok: true });
         await m.concluir(volta.id); // corrigiu e empurrou, sem vigiar de novo
         await m.ler(lendo({ headSha: `h${i + 1}x`, checks: [{ nome: "unit", estado: "pendente" }] }));
       }
