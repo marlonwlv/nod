@@ -501,7 +501,10 @@ servidor supõe ao abrir a fonte. O `set viewport` reinicia o screencast no perf
 viewport e o JPEG mais largo que o pedido (o SOF lido dos primeiros bytes) fazem reaplicar, e depois de três desvios o
 perfil fica fixo e só o fps se ajusta. O JPEG largo só conta como desvio depois de um quadro do tamanho pedido ou de 3 s
 da troca: antes disso são quadros do perfil velho a caminho (na máquina o servidor dá a troca por feita ao mandar a
-mensagem, e o daemon de lá troca um RTT e um stop/start depois). Na
+mensagem, e o daemon de lá troca um RTT e um stop/start depois). Medido no QA (2026-12-09, 0.43.0): logo depois de um
+`screencast_start` com tamanho, o `status` traz o maxWidth×maxHeight pedido no lugar do viewport (depois do stop, o
+viewport de verdade). Esse eco não conta como viewport: nem reaplica o perfil (senão o stop/start se repetia sem fim a
+cada 1,5 s) nem vai ao portão. Se o stream não conecta depois do preparo, o stop sai na hora (no servidor e na máquina). Na
 máquina da pessoa o servidor manda `{t:"qualidade", perfil}`. O app confere os quatro números e monta ele mesmo os
 comandos (`src/adapters/navegador/qualidade-stream.ts`). O app antigo ignora a mensagem e fica só com o fps cortado no
 servidor. O que o agent-browser manda junto com o `open` (status, abas e o quadro da página parada) espera o primeiro

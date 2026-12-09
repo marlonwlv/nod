@@ -222,7 +222,11 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
     // XUM-71: o screencast explícito antes de conectar deixa o servidor trocar JPEG e tamanho no meio (qualidade-stream.ts).
     const doDaemon: RelayDoDaemon = (comando) => relay(porta, comando);
     await noDaemon(c.agenteId, () => prepararDaemon(doDaemon));
-    const local = await conectarStream(porta);
+    // QA XUM-71: o stream local não conectou depois do preparo: o screencast não fica capturando para ninguém.
+    const local = await conectarStream(porta).catch((e: unknown) => {
+      if (!vivos.has(c.agenteId)) void noDaemon(c.agenteId, () => pararDaemon(doDaemon));
+      throw e;
+    });
     // NOD-507 (revisão): o agent-browser manda status, abas e o quadro da página de agora assim que o stream conecta, e
     // numa página parada (o QR do WhatsApp) não manda outro. O WebSocket com o servidor ainda está abrindo: o último de
     // cada tipo espera aqui e sobe quando ele abre (antes, o ouvinte só entrava depois e o quadro se perdia).

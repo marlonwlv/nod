@@ -148,8 +148,10 @@ type QualidadeDoBot = {
   quieto: ReturnType<typeof setTimeout> | null;
   /** O JPEG do último quadro da fonte: o mesmo de novo (o daemon reenvia, por exemplo depois de um `config`) não é a página mexendo. */
   ultimoJpeg: string;
+  /** O tamanho do último `screencast_start` pedido (o `status` seguinte ecoa ele, não o viewport). */
+  pedido: PerfilDaFonte;
 };
-const novaQualidade = (): QualidadeDoBot => ({ aplicado: PERFIL_DO_AMBIENTE, nivelAplicado: 0, soFps: false, aplicando: false, deNovo: false, aplicadoEm: Number.NEGATIVE_INFINITY, adiado: null, derivas: 0, conferido: true, viewport: "", still: false, quadrosNoStill: 0, quieto: null, ultimoJpeg: "" });
+const novaQualidade = (): QualidadeDoBot => ({ aplicado: PERFIL_DO_AMBIENTE, nivelAplicado: 0, soFps: false, aplicando: false, deNovo: false, aplicadoEm: Number.NEGATIVE_INFINITY, adiado: null, derivas: 0, conferido: true, viewport: "", still: false, quadrosNoStill: 0, quieto: null, ultimoJpeg: "", pedido: PERFIL_DO_AMBIENTE });
 const mesmoPerfil = (a: PerfilDaFonte, b: PerfilDaFonte): boolean => a.fps === b.fps && a.jpeg === b.jpeg && a.maxWidth === b.maxWidth && a.maxHeight === b.maxHeight;
 type Bot = {
   escopo: Escopo;
@@ -369,6 +371,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       return;
     }
     q.aplicando = true;
+    if (!soFpsMuda) q.pedido = alvo;
     const anterior = q.aplicado;
     void noDaemon(bot, async () => {
       const ok = await f.qualidade!(anterior, alvo).catch(() => false);
@@ -409,6 +412,18 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     q.nivelAplicado = 0;
     if (q.derivas > DERIVAS_MAX) { q.soFps = true; log("aviso", "navegador_vivo_qualidade_fixa", { agente_id: bot.agenteId, motivo: "deriva" }); }
     reconciliar(bot);
+  }
+
+  /**
+   * QA XUM-71 (medido em 2026-12-09, agent-browser 0.43.0): depois de um `screencast_start` com tamanho, o `status` traz o
+   * maxWidth×maxHeight pedido no lugar do viewport (depois do stop, o viewport de volta). Esse eco não é viewport: virava
+   * "viewport mudou" (o perfil zerado e trocado de novo a cada TROCA_MIN_MS, sem fim) e o tamanho do quadro ia ao portão.
+   * O preparo e a volta depois de uma falha pedem o do ambiente; a troca, o `pedido`.
+   */
+  function ecoDoScreencast(bot: Bot, w: number, h: number): boolean {
+    if (!bot.fonte?.qualidade) return false;
+    const p = bot.q.pedido;
+    return (w === p.maxWidth && h === p.maxHeight) || (w === PERFIL_DO_AMBIENTE.maxWidth && h === PERFIL_DO_AMBIENTE.maxHeight);
   }
 
   /** O `status` trouxe outro viewport: o daemon reiniciou o screencast no perfil do ambiente, e o tamanho pedido muda. */
@@ -478,7 +493,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       const abas = lerAbasDoStream(m);
       if (abas) o.portao.doStream(bot.escopo, bot.agenteId, { abas });
     } else if (m.type === "status") {
-      if (inteiro(m.viewportWidth, 1, 8192) && inteiro(m.viewportHeight, 1, 8192)) {
+      if (inteiro(m.viewportWidth, 1, 8192) && inteiro(m.viewportHeight, 1, 8192) && !ecoDoScreencast(bot, m.viewportWidth, m.viewportHeight)) {
         o.portao.doStream(bot.escopo, bot.agenteId, { viewport: { w: m.viewportWidth, h: m.viewportHeight } });
         viewportDaFonte(bot, `${m.viewportWidth}x${m.viewportHeight}`);
       }
@@ -494,7 +509,8 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     const doDaemon = (c: Readonly<Record<string, unknown>>) => relay(porta, c);
     // XUM-71: o stop da fonte anterior antes; o screencast explícito antes de conectar (é o que deixa trocar o perfil).
     await noDaemon(bot, () => prepararDaemon(doDaemon));
-    const stream = await conectar(porta);
+    // QA XUM-71: o stream não conectou depois do preparo: o screencast explícito não fica capturando para ninguém.
+    const stream = await conectar(porta).catch((e: unknown) => { void noDaemon(bot, () => pararDaemon(doDaemon)); throw e; });
     return { stream, relay: doDaemon, qualidade: (anterior, novo) => aplicarNoDaemon(doDaemon, stream, anterior, novo), parar: () => pararDaemon(doDaemon) };
   }
 

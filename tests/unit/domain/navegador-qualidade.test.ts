@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  AMOSTRAS_MIN, decidirNivel, DESCER_MS, dimensoesDoJpeg, estadoInicial, FPS_COM_CONTROLE, fpsDoNivel, LARGURA_LEGIVEL, NIVEL_MAX, novoMedidor, pedirSonda,
+  AMOSTRAS_MIN, decidirNivel, DESCER_MS, dimensoesDoJpeg, estadoInicial, FPS_COM_CONTROLE, fpsDoNivel, LARGURA_LEGIVEL, limitarNivel, NIVEL_MAX, novoMedidor, pedirSonda,
   perfilDaFonte, PERFIS_STREAM, PESO_DO_NIVEL, QUADRO_ALTURA_MAX, QUADRO_LARGURA_MAX, registrarAck, RTT_JANELA_MS, registrarEco, registrarEnvio, SONDA_A_CADA_MS, stillCabe, SUBIR_MS,
   type EstadoNivel, type MedidorLink,
 } from "../../../src/domain/navegador-qualidade.ts";
@@ -195,6 +195,64 @@ describe("XUM-71: decisão do nível", () => {
     expect(stillCabe(link({ rtt: 50, msPorKB: 8, kb: 371 }).m)).toBe(false);
   });
 });
+
+/** QA XUM-71 (2026-12-09): os mutantes que sobreviviam à suíte acima, um teste por comportamento. */
+describe("QA XUM-71: pisos, medidor e decisão nas bordas", () => {
+  it("o piso de fps com a pessoa no controle é 6 (critério do card), nos degraus de 5 e 3 fps", () => {
+    expect(fpsDoNivel(3, true)).toBe(6);
+    expect(fpsDoNivel(4, true)).toBe(6);
+  });
+
+  it("nível fora da escada vira um degrau válido: negativo e não inteiro vão ao nítido, acima do topo fica no topo", () => {
+    expect(limitarNivel(-2)).toBe(0);
+    expect(limitarNivel(2.5)).toBe(0);
+    expect(limitarNivel(NIVEL_MAX + 3)).toBe(NIVEL_MAX);
+  });
+
+  it("quadro vazio não fica em voo (nem vira medida)", () => {
+    const m = novoMedidor();
+    registrarEnvio(m, { seq: 1, bytes: 0, nivel: 0 }, 0);
+    expect(m.emVoo).toBeNull();
+  });
+
+  it("ACK é cumulativo: um seq maior também confirma o quadro em voo", () => {
+    const m = novoMedidor();
+    registrarEnvio(m, { seq: 5, bytes: 2048, nivel: 0 }, 0);
+    registrarAck(m, 7, 100);
+    expect(m.emVoo).toBeNull();
+    expect(m.kbNivel0).toBeCloseTo(2, 5);
+  });
+
+  it("sonda sem eco espera até RTT_MAX (30 s) antes de outra; eco depois disso não vira RTT", () => {
+    const m = novoMedidor();
+    expect(pedirSonda(m, 0)).toBe(0);
+    expect(pedirSonda(m, SONDA_A_CADA_MS + 1)).toBeNull();
+    registrarEco(m, 0, 30_001);
+    expect(m.rttMs).toBeNull();
+    expect(pedirSonda(m, 30_001)).toBe(30_001);
+  });
+
+  it("o fps do controle e o teto de uso do link (85%) decidem o degrau: 5 fps cabe, 6 fps não", () => {
+    // Nível 3: 150 ms por quadro; 5 fps = 75% do link, 6 fps = 90%. O nível 2 não cabe (284 ms > 250).
+    const { m, agora } = link({ rtt: 5, msPorKB: 150 / 28, kb: 100 });
+    expect(decidirNivel(m, e0q(agora), agora, { controle: false }).nivel).toBe(3);
+    expect(decidirNivel(m, e0q(agora), agora, { controle: true }).nivel).toBe(4);
+  });
+
+  it("subir exige folga: o degrau de cima que só cabe no limite (tt 200 ms de 250) não sobe", () => {
+    const { m, agora } = link({ rtt: 100, msPorKB: 2, kb: 100 });
+    const e: EstadoNivel = { nivel: 1, desde: 0, bomDesde: 0 };
+    expect(decidirNivel(m, e, agora + SUBIR_MS, { controle: false }).nivel).toBe(1);
+  });
+
+  it("o quadro preso no link desce mesmo logo depois de uma troca (sem AMOSTRAS_MIN ACKs no degrau novo)", () => {
+    const { m, agora } = link({ rtt: 20, msPorKB: 0.16, kb: 371 });
+    m.amostras = 0;
+    registrarEnvio(m, { seq: 99, bytes: 371 * 1024, nivel: 0 }, agora);
+    expect(decidirNivel(m, e0q(agora), agora + 4_000, { controle: false }).nivel).toBeGreaterThan(0);
+  });
+});
+const e0q = (agora: number): EstadoNivel => ({ ...estadoInicial(agora - DESCER_MS) });
 
 describe("XUM-71: tamanho do JPEG pelo SOF", () => {
   const jpeg = (w: number, h: number, marca = 0xc0): Uint8Array => new Uint8Array([

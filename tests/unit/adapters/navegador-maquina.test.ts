@@ -580,6 +580,26 @@ describe("a vista ao vivo vinda da máquina (WebSocket de verdade, agent-browser
     nova!.stream.fechar();
   });
 
+  // Regression: QA XUM-71 — a máquina preparava o daemon (screencast_start) e o stream local não conectava: ninguém
+  // mandava o stop, e o Chrome da pessoa seguia capturando para ninguém.
+  // Found by /qa on 2026-12-09
+  it("QA XUM-71: o stream local que não conecta depois do preparo não deixa o screencast explícito ligado", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    const vivo = criarVivoDaMaquina({ canal, maquinaDoBot: () => MAQ, prazoParMs: 5_000 });
+    const { motor } = motorFalso({ porta: 9 });
+    const comandos: Record<string, unknown>[] = [];
+    paraParar.push(iniciarNavegadorDaMaquina({
+      canal: { puxar: async () => { await esperar(5); return canal.puxar(ESCOPO, MAQ); }, resultado: async (r) => canal.resultado(ESCOPO, MAQ, r), vivo: async () => null },
+      motor: async () => motor,
+      conectarStream: async () => { throw new Error("stream_falhou"); },
+      relay: async (_porta, c) => { comandos.push(c); return true; },
+    }));
+    expect(await vivo.abrir(ESCOPO, BOT)).toBeNull();
+    await ate(() => comandos.length === 2);
+    expect(comandos).toEqual([{ action: "screencast_start", format: "jpeg", quality: 95, maxWidth: 1440, maxHeight: 2400 }, { action: "screencast_stop" }]);
+  });
+
   it("sem Chrome vivo na máquina, ela recusa e a espera solta na hora (null)", async () => {
     const canal = criarCanalNavegador({ agora: Date.now });
     canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
