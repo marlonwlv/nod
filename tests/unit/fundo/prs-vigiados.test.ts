@@ -136,6 +136,9 @@ describe("plano e trava", () => {
     expect(tenantsDaVigia({ NOD_QUADRO_GITHUB_TENANTS: T, NOD_MODO: "compartilhado" })).toBeNull();
     expect([...(tenantsDaVigia({ NOD_QUADRO_GITHUB_TENANTS: T, NOD_MODO: "compartilhado", NOD_QUADRO_GITHUB_TOKEN: "x" }) ?? [])]).toEqual([T]);
     expect(planoPrsVigiados({ NOD_QUADRO_GITHUB_TENANTS: T })?.tenants.has(T)).toBe(true);
+    // QA do PR #505: o plano do boot (não só os Deps) recusa o gh do servidor no compartilhado sem token (ADR-145).
+    expect(planoPrsVigiados({ NOD_QUADRO_GITHUB_TENANTS: T, NOD_MODO: "compartilhado" })).toBeNull();
+    expect(planoPrsVigiados({ NOD_QUADRO_GITHUB_TENANTS: T, NOD_MODO: "compartilhado", NOD_QUADRO_GITHUB_TOKEN: "x" })?.tenants.has(T)).toBe(true);
   });
 });
 

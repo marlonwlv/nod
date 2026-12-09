@@ -98,6 +98,16 @@ describe("avaliarVigia: reviews e comentários", () => {
     expect(avaliarVigia(r.proximo, leitura({ observacoes: [obs("c2", 300), obs("c3", 400, { autor: "marlonwlv" })] })).mudancas).toEqual([]);
   });
 
+  // Regression: QA do PR #505 — o filtro do próprio login com o sufixo [bot] (token de GitHub App) não tinha teste
+  // Found by /qa on 2026-12-09
+  it("QA do PR #505: o próprio login com o sufixo [bot] (o viewer de um GitHub App) também não acorda, dos dois lados", () => {
+    const v = depois(leitura({ viewer: "nod-app[bot]" }));
+    expect(avaliarVigia(v, leitura({ viewer: "nod-app[bot]", observacoes: [obs("b1", 100, { autor: "nod-app" })] })).mudancas).toEqual([]);
+    const w = depois(leitura({ viewer: "nod-app" }));
+    expect(avaliarVigia(w, leitura({ viewer: "nod-app", observacoes: [obs("b2", 100, { autor: "Nod-App[bot]" })] })).mudancas).toEqual([]);
+    expect(avaliarVigia(w, leitura({ viewer: "nod-app", observacoes: [obs("b3", 100, { autor: "outro-app[bot]" })] })).mudancas).toHaveLength(1);
+  });
+
   it("dois comentários no mesmo segundo: o segundo, lido depois, ainda conta (o id separa)", () => {
     const v = depois(leitura({ observacoes: [obs("c1", 100)] }));
     expect(avaliarVigia(v, leitura({ observacoes: [obs("c1", 100), obs("c2", 100)] })).mudancas).toEqual([{ tipo: "comentarios", lista: [expect.objectContaining({ id: "c2" })] }]);
