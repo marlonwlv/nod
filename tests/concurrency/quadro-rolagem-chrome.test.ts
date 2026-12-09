@@ -359,18 +359,19 @@ descrever("ADA-7: a atualização do quadro preserva a rolagem (Chrome real)", (
     expect(await avaliar<number>(cdp, "window.__regravacoes"), "regravações por um turno de fora").toBe(0);
   }, 60_000);
 
-  it("1440×900: a recusa do servidor com o quadro igual redesenha (o select volta ao status real)", async () => {
+  it("1440×900: a recusa do servidor com o quadro igual redesenha (o seletor mostra o status real)", async () => {
     await montar(1440, 900, false);
     await avaliar(cdp, `[...document.querySelectorAll("#quadro [data-act='abrir-tarefa'][data-id='t0']")].find((e) => e.offsetParent).click()`);
-    await ate(`document.getElementById("qd-t-status")`);
+    await ate(`document.getElementById("ta-sel-status")`);
     await esperar(150);
-    const real = await avaliar<string>(cdp, `document.getElementById("qd-t-status").value`);
-    await avaliar(cdp, `(() => { window.__lidas = 0; const s = document.getElementById("qd-t-status");
-      s.value = [...s.options].map((o) => o.value).find((v) => v !== s.value && v !== "voce" && v !== "bloqueado" && v !== "cancelado");
-      s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    const status = `document.getElementById("ta-sel-status").getAttribute("aria-label")`;
+    const real = await avaliar<string>(cdp, status);
+    await avaliar(cdp, `document.getElementById("ta-sel-status").click()`);
+    await ate(`document.querySelector('.ta-sel-op[data-sel="status"]')`);
+    await avaliar(cdp, `(() => { window.__lidas = 0; [...document.querySelectorAll('.ta-sel-op[data-sel="status"]')].find((b) => b.getAttribute("aria-selected") !== "true" && !["voce", "bloqueado", "cancelado"].includes(b.dataset.valor)).click(); })()`);
     await ate("window.__lidas >= 1");
     await esperar(150);
-    expect(await avaliar<string>(cdp, `document.getElementById("qd-t-status").value`), "o select depois da recusa").toBe(real);
+    expect(await avaliar<string>(cdp, status), "o seletor depois da recusa").toBe(real);
   }, 60_000);
 
   it("390×844: o histórico aberto da faixa fica onde a pessoa rolou quando o quadro regrava", async () => {
@@ -463,20 +464,21 @@ descrever("ADA-7: a atualização do quadro preserva a rolagem (Chrome real)", (
     await ate("window.__regravacoes > 0");
   }, 60_000);
 
-  it("1440×900: a recusa atropelada por um frame (a leitura dela descartada) ainda devolve o select ao status real", async () => {
+  it("1440×900: a recusa atropelada por um frame (a leitura dela descartada) ainda mostra o status real no seletor", async () => {
     await montar(1440, 900, false);
     await avaliar(cdp, `[...document.querySelectorAll("#quadro [data-act='abrir-tarefa'][data-id='t0']")].find((e) => e.offsetParent).click()`);
-    await ate(`document.getElementById("qd-t-status")`);
+    await ate(`document.getElementById("ta-sel-status")`);
     await esperar(150);
-    const real = await avaliar<string>(cdp, `document.getElementById("qd-t-status").value`);
-    await avaliar(cdp, `(() => { window.__latencia = 100; window.__lidas = 0; const s = document.getElementById("qd-t-status");
-      s.value = [...s.options].map((o) => o.value).find((v) => v !== s.value && v !== "voce" && v !== "bloqueado" && v !== "cancelado");
-      s.dispatchEvent(new Event("change", { bubbles: true }));
+    const status = `document.getElementById("ta-sel-status").getAttribute("aria-label")`;
+    const real = await avaliar<string>(cdp, status);
+    await avaliar(cdp, `document.getElementById("ta-sel-status").click()`);
+    await ate(`document.querySelector('.ta-sel-op[data-sel="status"]')`);
+    await avaliar(cdp, `(() => { window.__latencia = 100; window.__lidas = 0; [...document.querySelectorAll('.ta-sel-op[data-sel="status"]')].find((b) => b.getAttribute("aria-selected") !== "true" && !["voce", "bloqueado", "cancelado"].includes(b.dataset.valor)).click();
       // O turno de um bot acaba com a leitura da recusa no ar: a do frame a descarta e traz o mesmo quadro.
       setTimeout(() => window.__encerrou(), 130); })()`);
     await ate("window.__lidas >= 2");
     await esperar(400);
-    expect(await avaliar<string>(cdp, `document.getElementById("qd-t-status").value`), "o select depois da recusa atropelada").toBe(real);
+    expect(await avaliar<string>(cdp, status), "o seletor depois da recusa atropelada").toBe(real);
   }, 60_000);
 
   it("390×844 (toque): com a tarefa aberta, só um comentário novo também espera o dedo sair para redesenhar", async () => {
@@ -757,15 +759,15 @@ descrever("ADA-7: a atualização do quadro preserva a rolagem (Chrome real)", (
     await ate("window.__regravacoes > 0");
   }, 60_000);
 
-  it("1440×900: a mudança da tarefa que volta depois de ela rolar não puxa a vista para o select (revisão 9)", async () => {
+  it("1440×900: a mudança da tarefa que volta depois de ela rolar não puxa a vista para o seletor (revisão 9)", async () => {
     await montar(1440, 900, false);
     await avaliar(cdp, `[...document.querySelectorAll("#quadro [data-act='abrir-tarefa'][data-id='t0']")].find((e) => e.offsetParent).click()`);
-    await ate(`document.getElementById("qd-t-status")`);
+    await ate(`document.getElementById("ta-sel-status")`);
     await esperar(150);
-    await avaliar(cdp, `(() => { window.__mudarOk = true; window.__latencia = 500; const s = document.getElementById("qd-t-status");
-      s.value = [...s.options].map((o) => o.value).find((v) => v !== s.value && v !== "voce" && v !== "bloqueado" && v !== "cancelado");
-      s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
-    // Enquanto a resposta não chega, ela rola até o fim do detalhe (o select sai da tela).
+    await avaliar(cdp, `document.getElementById("ta-sel-status").click()`);
+    await ate(`document.querySelector('.ta-sel-op[data-sel="status"]')`);
+    await avaliar(cdp, `(() => { window.__mudarOk = true; window.__latencia = 500; [...document.querySelectorAll('.ta-sel-op[data-sel="status"]')].find((b) => b.getAttribute("aria-selected") !== "true" && !["voce", "bloqueado", "cancelado"].includes(b.dataset.valor)).click(); })()`);
+    // Enquanto a resposta não chega, ela rola até o fim do detalhe (o seletor sai da tela).
     await esperar(100);
     await avaliar(cdp, `(() => { const v = document.getElementById("quadro"); v.scrollTop = v.scrollHeight; })()`);
     await esperar(80);
@@ -773,7 +775,7 @@ descrever("ADA-7: a atualização do quadro preserva a rolagem (Chrome real)", (
     expect(t0.max, "o detalhe precisa rolar para o teste valer").toBeGreaterThan(200);
     await esperar(1200);
     const t1 = await medir();
-    expect(t1.ativo, "o foco volta ao select").toBe("qd-t-status");
+    expect(t1.ativo, "o foco volta ao botão do seletor").toBe("ta-sel-status");
     expect(Math.abs(t1.top - t0.top), `scrollTop ${t0.top} → ${t1.top}`).toBeLessThanOrEqual(1);
   }, 60_000);
 
@@ -854,16 +856,16 @@ descrever("ADA-7: a atualização do quadro preserva a rolagem (Chrome real)", (
   it("1440×900: no computador, o campo com foco na tarefa aberta não segura a atualização (revisão 11)", async () => {
     await montar(1440, 900, false);
     await avaliar(cdp, `[...document.querySelectorAll("#quadro [data-act='abrir-tarefa'][data-id='t3']")].find((e) => e.offsetParent).click()`);
-    // 2026-11-10 (#725): o campo do recado saiu com o bloco "Execuções"; o campo da tarefa aberta é o comentário.
-    await ate(`document.getElementById("qd-com-t3")`);
+    // 2026-12-04 (T1 do Paper): no computador o campo da tarefa aberta é o composer (o comentário dela, com o "Vai para").
+    await ate(`document.querySelector("#quadro .qd-tarefa .ta-vai")`);
     await esperar(300);
-    await avaliar(cdp, `(() => { const c = document.getElementById("qd-com-t3"); c.value = "rascunho"; c.dispatchEvent(new Event("input", { bubbles: true })); c.focus(); })()`);
+    await avaliar(cdp, `(() => { const c = document.getElementById("qc-txt"); c.value = "rascunho"; c.dispatchEvent(new Event("input", { bubbles: true })); c.focus(); })()`);
     await observar();
     const t0 = Date.now();
     await avaliar(cdp, "window.__mudou()");
     await ate("window.__regravacoes > 0");
     expect(Date.now() - t0, "a regravação chega sem esperar o foco sair").toBeLessThan(ADIAR_ATE_MS);
-    expect(await avaliar<string>(cdp, `document.activeElement?.id + "|" + document.getElementById("qd-com-t3").value`)).toBe("qd-com-t3|rascunho");
+    expect(await avaliar<string>(cdp, `document.activeElement?.id + "|" + document.getElementById("qc-txt").value`)).toBe("qc-txt|rascunho");
   }, 60_000);
 
   it("390×844 (toque): no quadro compartilhado, o comentário com foco não é recriado pela releitura até ela sair dele (revisão 11)", async () => {
@@ -1436,6 +1438,9 @@ descrever("ADA-7: a atualização do quadro preserva a rolagem (Chrome real)", (
 
   it("1440×900: ADA-12 revisão 9 — CA3 colada no fim: o próprio comentário e a resposta que chega depois seguem o fim", async () => {
     await montar(1440, 900, false);
+    // P1 (04/12): com a página em foco (como na CI), o título focado pelo código não pode mostrar a dica de edição no
+    // redesenho do comentário (ela empurrava a tarefa 26 px depois de a vista seguir o fim).
+    await cdp.enviar("Emulation.setFocusEmulationEnabled", { enabled: true });
     await semAncora();
     // Tela 18b (rodada 4): a descrição de 30 linhas na coluna de agora não passava de 200 px de rolagem; 40 passam.
     await avaliar(cdp, "window.__linhas = 40; window.__coms = 3");
@@ -1470,6 +1475,9 @@ descrever("ADA-7: a atualização do quadro preserva a rolagem (Chrome real)", (
     await atualizar();
     await abrirT3(2);
     await avaliar(cdp, `document.activeElement?.blur()`);
+    // 2026-12-04 (T1 do Paper): o Registro começa recolhido; aberto, ele estica a lateral.
+    await ate(`document.querySelector('#quadro [data-act="lado-sec"][data-sec="reg"]')`);
+    await avaliar(cdp, `(() => { document.querySelector('#quadro [data-act="lado-sec"][data-sec="reg"]').click(); document.activeElement?.blur(); })()`);
     // Tela 18b: o trabalho chega só no Registro de execução da lateral (o run saiu da linha do tempo); a tarefa rola pela descrição.
     await ate(`document.querySelector("#quadro .qd-lado .ta-regs .ta-reg") && document.getElementById("quadro").scrollHeight > document.getElementById("quadro").clientHeight + 24`);
     await esperar(250);
@@ -1486,9 +1494,10 @@ descrever("ADA-7: a atualização do quadro preserva a rolagem (Chrome real)", (
     await atualizar();
     await abrirT3(0);
     await avaliar(cdp, `document.activeElement?.blur()`);
-    // #725: os movimentos seguidos vêm agrupados ("N atividades"); a pessoa abre o grupo.
+    // #725: os movimentos seguidos vêm agrupados ("N atividades"); P4 (04/12): o último bloco vem aberto com 8 e o
+    // "Mostrar mais N"; a pessoa abre o grupo inteiro.
     await ate(`document.querySelector("#quadro [data-act='ativ-abrir']") || document.querySelectorAll("#quadro .ta-ev").length >= 20`);
-    await avaliar(cdp, `document.querySelector("#quadro [data-act='ativ-abrir'][aria-expanded='false']")?.click()`);
+    await avaliar(cdp, `(document.querySelector("#quadro [data-act='ativ-abrir'][data-bloco$=':todos']") ?? document.querySelector("#quadro [data-act='ativ-abrir'][aria-expanded='false']"))?.click()`);
     await ate(`document.querySelectorAll("#quadro .ta-ev").length >= 20`);
     await avaliar(cdp, `(() => { const v = document.getElementById("quadro"); v.scrollTop = Math.floor((v.scrollHeight - v.clientHeight) * 0.7); })()`);
     await esperar(120);
@@ -1502,23 +1511,27 @@ descrever("ADA-7: a atualização do quadro preserva a rolagem (Chrome real)", (
     expect(t1.max, "o conteúdo não encolheu").toBeGreaterThanOrEqual(t0.max);
   }, 60_000);
 
-  it("1440×900: ADA-12 revisão 5 (2026-11-10: a seção da lateral) — recolher é gesto da pessoa: a atualização não reabre nem pula", async () => {
+  it("1440×900: ADA-12 revisão 5 (2026-11-10: a seção da lateral) — abrir é gesto da pessoa: a atualização não recolhe nem pula (2026-12-04: o Registro começa recolhido, T1 do Paper)", async () => {
     await montar(1440, 900, false);
     await semAncora();
     await avaliar(cdp, "window.__linhas = 4; window.__movs = 40; window.__trabVivo = true");
     await atualizar();
     await abrirT3(0);
+    // P4 (04/12): o bloco dos 40 movimentos vem com 8 à vista; aberto inteiro, a tarefa rola (senão o teste não prova nada).
+    await ate(`document.querySelector("#quadro [data-act='ativ-abrir'][data-bloco$=':todos']")`);
+    await avaliar(cdp, `document.querySelector("#quadro [data-act='ativ-abrir'][data-bloco$=':todos']").click()`);
+    await ate(`document.querySelectorAll("#quadro .ta-ev").length >= 20`);
     await ate(`document.querySelector('#quadro [data-act="lado-sec"][data-sec="reg"]')`);
     await avaliar(cdp, `(() => { document.activeElement?.blur(); document.querySelector('#quadro [data-act="lado-sec"][data-sec="reg"]').click(); })()`);
     await esperar(250);
-    expect(await avaliar<string | null>(cdp, `document.querySelector('#quadro [data-act="lado-sec"][data-sec="reg"]').getAttribute("aria-expanded")`)).toBe("false");
+    expect(await avaliar<string | null>(cdp, `document.querySelector('#quadro [data-act="lado-sec"][data-sec="reg"]').getAttribute("aria-expanded")`)).toBe("true");
     await avaliar(cdp, `(() => { const v = document.getElementById("quadro"); v.scrollTop = Math.floor((v.scrollHeight - v.clientHeight) * 0.5); })()`);
     await esperar(120);
     const t0 = await medir();
     await avaliar(cdp, `(() => { window.__coms = 3; window.__q.aoFrame({ streamId: "s", seq: 1, pessoaId: "p", tipo: "quadro.mudou", dados: { quadroId: "q1", agenteId: "a", loteId: null, tarefas: "t3" } }); })()`);
     await ate(`document.querySelector("#quadro .qd-conteudo").textContent.includes("comentário 2")`);
     await esperar(250);
-    expect(await avaliar<string | null>(cdp, `document.querySelector('#quadro [data-act="lado-sec"][data-sec="reg"]').getAttribute("aria-expanded")`), "segue recolhida").toBe("false");
+    expect(await avaliar<string | null>(cdp, `document.querySelector('#quadro [data-act="lado-sec"][data-sec="reg"]').getAttribute("aria-expanded")`), "segue aberta").toBe("true");
     const t1 = await medir();
     expect(Math.abs(t1.top - t0.top), "a vista fica onde estava").toBeLessThanOrEqual(2);
   }, 60_000);

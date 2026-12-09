@@ -19,7 +19,6 @@ import { desfechoDaParada } from "./desfecho-da-parada.ts";
 import type { CasoDeUso, Deps } from "./tipos.ts";
 import { IAS_COM_CONTA } from "../contracts/contas-ia.ts";
 import { PRAZO_SEM_HORARIO_MS } from "../domain/contas-da-ia.ts";
-import { inteligenciaDoAgente } from "../domain/inteligencia.ts";
 import { log } from "../obs/log.ts";
 import { contasDaMaquinaDe, criarNotaDeContas, escolherContaDoTurno, lerContas, notaIgualAberta, semContaParaOTurno, voltaDaNota, type LeituraDasContas } from "./contas-do-turno.ts";
 import { esperarContaNaFrente } from "./assentar-turno.ts";
@@ -227,8 +226,6 @@ export const despacharTurno: CasoDeUso<EntradaDespacharTurno, SaidaDespacharTurn
       const trabalho = comFila.trabalhoId ? await deps.repos.trabalhos.buscar(comFila.trabalhoId) : null;
       const iaDaSessao = trabalho && temSessaoNaIa(trabalho, trabalho.sessaoHarness ?? "") ? trabalho.sessaoHarness : null;
       const deFundo = await fundoNaCadeia(deps, comFila);
-      const agente = await deps.repos.agentes.buscar(comFila.agenteId);
-      const ordemDoBot = agente ? inteligenciaDoAgente(agente).ordem : null;
       for (let tentativa = 0; tentativa < 2; tentativa += 1) {
         const contasFinais = await lerContas(deps);
         // Reaplica as duas guardas sobre a MESMA leitura final. Elas transformam cota concorrente em espera/cartão.
@@ -256,7 +253,7 @@ export const despacharTurno: CasoDeUso<EntradaDespacharTurno, SaidaDespacharTurn
         const c = contasDaMaquinaDe(contasFinais, input.machineId, agora);
         const visao = deFundo ? { ...c, contas: contasPelaCota(c.contas, cotaDasContas({ usos: await deps.repos.usoDoPlano.listarPorConta(), agora }), "fundo_seguindo") } : c;
         const contaPlanejada = plano.conta ? visao.contas.find((x) => x.id === plano.conta!.id) : null;
-        const contaElegivel = plano.harness && ehIaComConta(plano.harness) ? escolherContaDoTurno(visao, ordemDoBot, agora)?.porIa[plano.harness] : null;
+        const contaElegivel = plano.harness && ehIaComConta(plano.harness) ? escolherContaDoTurno(visao, agora)?.porIa[plano.harness] : null;
         const contaValida = !plano.harness || !ehIaComConta(plano.harness) || !!contaPlanejada && contaPlanejada.removidaEm === null && visao.naMaquina.has(contaPlanejada.id) && (contaPlanejada.noLimiteAte === null || contaPlanejada.noLimiteAte <= agora) && contaElegivel?.id === contaPlanejada.id;
         // No Automático, um plano de outra IA não pode descartar a sessão só porque leu uma cota que já mudou.
         const sessaoValida = !plano.harness || harnessFixado(comFila.harness, comFila.modelo) !== null || !iaDaSessao || plano.harness === iaDaSessao;
@@ -350,11 +347,9 @@ async function semContaNaMaquina(
   // acabou de trocar esgotou entre assentamento e despacho, o turno fixado espera nela em vez de escapar para outra IA.
   const deFundo = await fundoNaCadeia(deps, turno);
   const v = deFundo ? { ...c, contas: contasPelaCota(c.contas, cotaDasContas({ usos: await deps.repos.usoDoPlano.listarPorConta(), agora }), "fundo_seguindo") } : c;
-  const agente = await deps.repos.agentes.buscar(turno.agenteId);
-  const ordemDoBot = agente ? inteligenciaDoAgente(agente).ordem : null;
-  const r = escolherContaDoTurno(v, ordemDoBot, agora);
+  const r = escolherContaDoTurno(v, agora);
   const fixo = harnessFixado(turno.harness, turno.modelo);
-  const sem = semContaParaOTurno(v, r, fixo ? [fixo] : (p.harnessesProntos ?? IAS_COM_CONTA), agora, { iaFixa: fixo && ehIaComConta(fixo) ? fixo : null, ordemDoBot });
+  const sem = semContaParaOTurno(v, r, fixo ? [fixo] : (p.harnessesProntos ?? IAS_COM_CONTA), agora, { iaFixa: fixo && ehIaComConta(fixo) ? fixo : null });
   if (!sem) return null;
   // NOD-269: motivo próprio ('sem_conta'), não 'limite_do_plano' — a recusa no despacho não se confunde com o limite visto
   // no meio da rodada, e a repetição dos barrados por IA (barradosPorFaltaDeIa) a deixa de fora.
@@ -413,13 +408,12 @@ async function segurarTaskNaIaDaSessao(
   const trabalho = await deps.repos.trabalhos.buscar(turno.trabalhoId);
   const ia = trabalho?.sessaoHarness ?? null;
   if (!trabalho || !trabalhoAberto(trabalho.estado) || !ia || !temSessaoNaIa(trabalho, ia) || !ehIaComConta(ia)) return null;
-  const [agente, preferencias, usos, usosPorConta] = await Promise.all([deps.repos.agentes.buscar(turno.agenteId), deps.repos.preferencias.buscar(), deps.repos.usoDoPlano.listar(), deps.repos.usoDoPlano.listarPorConta()]);
+  const [preferencias, usos, usosPorConta] = await Promise.all([deps.repos.preferencias.buscar(), deps.repos.usoDoPlano.listar(), deps.repos.usoDoPlano.listarPorConta()]);
   const l: LeituraDasIas = { ...(p.contas ?? (await lerContas(deps))), preferencias, usos, usosPorConta };
   const alvo = await maquinaDasTasks(deps, turno.agenteId, p.machineId);
-  const ordemDoBot = agente ? inteligenciaDoAgente(agente).ordem : null;
-  const geral = estadoDaIa(l, { ia, machineId: alvo, ordemDoBot, agora, tipo: tipoParaCota(turno, trabalho) });
+  const geral = estadoDaIa(l, { ia, machineId: alvo, agora, tipo: tipoParaCota(turno, trabalho) });
   const contaDaSessao = !geral.parou && ia === "codex-cli" ? await deps.repos.trabalhos.contaDaSessao(trabalho.id) : null;
-  const pelaConta = contaDaSessao ? estadoDaIa(l, { ia, machineId: alvo, ordemDoBot, agora, contaDe: contaDaSessao }) : null;
+  const pelaConta = contaDaSessao ? estadoDaIa(l, { ia, machineId: alvo, agora, contaDe: contaDaSessao }) : null;
   if (!geral.parou && !pelaConta?.parou) return null;
   const voltaEm = (pelaConta?.parou ? pelaConta.voltaEm : geral.voltaEm) ?? null;
   const volta = voltaEm !== null && voltaEm > agora ? voltaEm : null;

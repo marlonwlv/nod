@@ -603,13 +603,13 @@ descrever("ADA-4: a pílula do quadro no Chrome real", () => {
     await ate(`document.getElementById("qc-faixa").textContent.includes("Feito na queda.")`);
   });
 
-  /** Abre a tarefa t1 e troca o status dela no select (a ação do quadro que dá recibo na faixa). */
+  /** Abre a tarefa t1 e troca o status dela no seletor (P5; a ação do quadro que dá recibo na faixa). */
   async function mudarStatusNaMao(): Promise<void> {
     await avaliar(cdp, `[...document.querySelectorAll("#quadro [data-act='abrir-tarefa'][data-id='t1']")].find((e) => e.offsetParent).click()`);
-    await ate(`document.getElementById("qd-t-status")`);
-    await avaliar(cdp, `(() => { const s = document.getElementById("qd-t-status");
-      s.value = [...s.options].map((o) => o.value).find((v) => v !== s.value && v !== "voce" && v !== "bloqueado" && v !== "cancelado");
-      s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await ate(`document.getElementById("ta-sel-status")`);
+    await avaliar(cdp, `document.getElementById("ta-sel-status").click()`);
+    await ate(`document.querySelector('.ta-sel-op[data-sel="status"]')`);
+    await avaliar(cdp, `[...document.querySelectorAll('.ta-sel-op[data-sel="status"]')].find((b) => b.getAttribute("aria-selected") !== "true" && !["voce", "bloqueado", "cancelado"].includes(b.dataset.valor)).click()`);
     await ate(`window.__chamadas.some((c) => c[0] === "mudar")`);
     await esperar(100);
   }

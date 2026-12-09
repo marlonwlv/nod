@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cunharChaveMaquina } from "../../../src/services/token-maquina.ts";
 import { cunharTokenMcp } from "../../../src/services/token-mcp.ts";
 import { erroDoCodex, interpretarCodex, ultimaLinhaUtil } from "../../../src/domain/codex-stream.ts";
-import { redigirCampos, redigirECortar, redigirSegredos } from "../../../src/domain/segredos.ts";
+import { redigirCampos, redigirConteudoSerializado, redigirDadosSensiveis, redigirECortar, redigirSegredos, redigirTexto, redigirUrl } from "../../../src/domain/segredos.ts";
 import { interpretarLinhaStreamJson } from "../../../src/domain/stream-json.ts";
 import { PRAZO_GUARDA, RAZAO_MAXIMA_LINEAR, razaoDeCrescimento } from "../../helpers/crescimento.ts";
 
@@ -211,6 +211,87 @@ describe("redigirECortar", () => {
 describe("redigirCampos", () => {
   it("redige só os valores string de um objeto raso", () => {
     expect(redigirCampos({ erro_cru: "token=abc12345678", n: 3, ok: true, nada: null })).toEqual({ erro_cru: `token=${m(11)}`, n: 3, ok: true, nada: null });
+  });
+
+  it("redige recursivamente headers, cookies, JWT e URL completa sem depender do nome do evento", () => {
+    const jwt = `eyJ${rep("a", 10)}.${rep("b", 10)}.${rep("c", 10)}`;
+    const entrada = {
+      url: "wss://ana:senha@exemplo.test/vivo?code=oauth123&pagina=2#estado-secreto",
+      headers: { authorization: "Bearer abcdefghijklmnop", cookie: "sid=curto", "x-trace": "publico" },
+      resposta: { jwt },
+    };
+    const r = redigirDadosSensiveis(entrada) as typeof entrada;
+    expect(r.url).toBe(`wss://${m(9)}@exemplo.test/vivo?code=${m(8)}&pagina=${m(1)}#${m(14)}`);
+    expect(r.headers).toEqual({ authorization: m(23), cookie: m(9), "x-trace": m(7) });
+    expect(r.resposta.jwt).toBe(m(jwt.length));
+    expect(JSON.stringify(r)).not.toContain("oauth123");
+    expect(JSON.stringify(r)).not.toContain("sid=curto");
+  });
+
+  it("falha fechado em ciclos, profundidade excessiva e getter que lança", () => {
+    const ciclo: Record<string, unknown> = {};
+    ciclo.eu = ciclo;
+    const getter = Object.defineProperty({}, "token", { enumerable: true, get: () => { throw new Error("boom"); } });
+    expect(redigirDadosSensiveis(ciclo)).toEqual({ eu: "«redigido: dado inválido»" });
+    expect(redigirDadosSensiveis(getter)).toEqual({ token: "«redigido: dado inválido»" });
+    let fundo: Record<string, unknown> = {};
+    const raiz = fundo;
+    for (let i = 0; i < 14; i++) { fundo.proximo = {}; fundo = fundo.proximo as Record<string, unknown>; }
+    expect(JSON.stringify(redigirDadosSensiveis(raiz))).toContain("dado inválido");
+  });
+
+  it("redige o conteúdo serializado de qualquer ferramenta, inclusive cookie curto aninhado", () => {
+    const r = redigirConteudoSerializado(JSON.stringify({ url: "https://u:p@exemplo.test/cb?code=abc123#estado", headers: { cookie: "sid=x", "x-session": "curto" }, apiKey: "tambem-curto" }));
+    expect(r).not.toContain("abc123");
+    expect(r).not.toContain("sid=x");
+    expect(r).not.toContain("tambem-curto");
+    expect(r).not.toContain('"curto"');
+    expect(JSON.parse(r).headers.cookie).toContain("redigido");
+  });
+
+  it("texto que não é JSON segue pela mesma política", () => {
+    expect(redigirConteudoSerializado("abri https://exemplo.test/cb?code=abc123&q=gatos", "sensivel")).toBe(`abri https://exemplo.test/cb?code=${m(6)}&q=gatos`);
+  });
+});
+
+describe("política de URL (XUM-55)", () => {
+  const url = "https://ana:s3nh4@exemplo.test/cb?code=oauth123&state=xyz&q=gatos&page=2&pageToken=p1#access_token=tok123&expires_in=3600";
+
+  it("completa: só a localização sobra (log e atividade)", () => {
+    expect(redigirUrl(url, "completa")).toBe(`https://${m(9)}@exemplo.test/cb?code=${m(8)}&state=${m(3)}&q=${m(5)}&page=${m(1)}&pageToken=${m(2)}#${m(35)}`);
+  });
+
+  it("sensivel: credencial sai, o link de trabalho fica (ferramenta e vista ao vivo)", () => {
+    expect(redigirUrl(url, "sensivel")).toBe(`https://${m(9)}@exemplo.test/cb?code=${m(8)}&state=${m(3)}&q=gatos&page=2&pageToken=${m(2)}#access_token=${m(6)}&expires_in=3600`);
+  });
+
+  it("sensivel: âncora comum e parâmetro sem valor ficam; nome codificado não escapa", () => {
+    expect(redigirUrl("https://docs.test/guia?x#secao-2", "sensivel")).toBe("https://docs.test/guia?x#secao-2");
+    expect(redigirUrl("https://exemplo.test/?%61ccess_token=abc", "sensivel")).toBe(`https://exemplo.test/?%61ccess_token=${m(3)}`);
+    expect(redigirUrl("wss://exemplo.test/vivo?X-Amz-Credential=a%2Fb&sid=s1", "sensivel")).toBe(`wss://exemplo.test/vivo?X-Amz-Credential=${m(5)}&sid=${m(2)}`);
+  });
+
+  it("é idempotente nas duas políticas", () => {
+    for (const p of ["completa", "sensivel"] as const) {
+      const uma = redigirTexto(`veja ${url} e Bearer abcdefghijklmnop`, p);
+      expect(redigirTexto(uma, p)).toBe(uma);
+    }
+  });
+
+  it("redigirSegredos (texto da pessoa, diagnóstico) não perde o link comum", () => {
+    expect(redigirSegredos("olha https://youtube.com/watch?v=abc123xyz&t=42")).toBe("olha https://youtube.com/watch?v=abc123xyz&t=42");
+  });
+
+  it("estrutura com política sensível preserva a busca e tira o código OAuth", () => {
+    const r = redigirDadosSensiveis({ abas: [{ url: "https://g.test/search?q=nod&code=abc123" }] }, "sensivel") as { abas: { url: string }[] };
+    expect(r.abas[0]!.url).toBe(`https://g.test/search?q=nod&code=${m(6)}`);
+  });
+
+  it("valor de ~200 KB redige em tempo linear", () => {
+    const grande = `${"https://x.test/a?q=1&token=abc ".repeat(6000)}`;
+    const t0 = performance.now();
+    redigirTexto(grande, "sensivel");
+    expect(performance.now() - t0).toBeLessThan(1500);
   });
 });
 

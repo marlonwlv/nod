@@ -76,8 +76,8 @@ describe("assinatura na tarefa aberta (NOD-430)", () => {
   });
   it("quem criou o card vem antes dos comentários", () => {
     const h = linha([com({ criadoEm: 120_000 })], { criadaPor: "Você, via Ada", criadaEm: 60_000 });
-    // Rodada 4 (tela 18b): a criação é um evento do quadro; quem criou é o bot quando foi "Você, via Ada".
-    expect(h).toContain('<p class="ta-ev-txt">Ada criou o card.</p>');
+    // P4 (04/12): a criação é uma linha de atividade; quem criou é o bot quando foi "Você, via Ada".
+    expect(h).toContain('<p class="ta-ev-txt"><b>Ada</b> criou o card</p>');
     expect(h.indexOf("criou o card")).toBeLessThan(h.indexOf("Olhei"));
   });
   it("revisão 1: a hora do comentário leva o datetime ISO no <time>", () => {

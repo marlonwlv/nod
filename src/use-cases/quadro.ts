@@ -22,7 +22,7 @@ import { autoriaAgente, autoriaPessoa, ehUuid, evento, PRAZO_DECISAO_MS } from "
 import { quadroDoCriar, quadroPeloNome, renomeDoLote } from "./quadros-do-bot.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
 import { podeRepassar, proximaProfundidade } from "../domain/profundidade.ts";
-import type { Profundidade } from "../contracts/turno.ts";
+import type { OrigemTurno, Profundidade } from "../contracts/turno.ts";
 import type { CasoDeUso, Deps } from "./tipos.ts";
 import { etapaPresaDoTurno } from "./etapa-presa.ts";
 import { recusaDaEtapaMovida } from "../domain/etapa-presa.ts";
@@ -30,7 +30,8 @@ import { avisarRiscoDoQuadro } from "./risco-quadro.ts";
 import { OPS_DE_PESSOAS } from "../domain/quadro.ts";
 import { assinatura, podeDesfazer, quemDecide } from "../domain/quadro-pessoas.ts";
 import { aplicarPessoas, avisarQuemParticipa, pelaPorta, restaurarPessoas } from "./quadro-pessoas.ts";
-import { comentarTarefa, mudarComentario } from "./comentar-tarefa.ts";
+import { acordarPelasEtapas, comentarTarefa, mudarComentario, seguirTarefa } from "./comentar-tarefa.ts";
+import { mexerNoDespertador } from "./despertadores.ts";
 import { avisarNoLote } from "./avisos-quadro.ts";
 import { esperaPessoa } from "../domain/avisos-quadro.ts";
 import { eventoTrabalhoMudou, sincronizarDasDecisoes, sincronizarTrabalho } from "./trabalhos.ts";
@@ -74,6 +75,8 @@ export type PedidoLote = {
    * (PROFUNDIDADE_MAXIMA, ADR-063) nada começa sozinho — senão dois bots se passavam a tarefa sem fim (revisão do PR #612).
    */
   profundidade?: Profundidade;
+  /** XUM-76: permite à rotina confiável assumir para si uma tarefa sem responsável no Backlog. */
+  origemTurno?: OrigemTurno;
   /**
    * O turno de quem fez o lote era confiável e limpo (ADR-062). A pessoa pela tela: true (o padrão). O bot: o turno dele
    * confiável e não contaminado. Falso contamina o turno que o lote começa, como o pedir_a_bot (revisão do PR #612).
@@ -487,7 +490,7 @@ export function resumoParaBot(q: QuadroDto, trabalhos: ReadonlyMap<string, Traba
     resumo: q.resumo,
     colunas: q.colunas.map((c) => ({ id: c.id, nome: c.nome, grupo: c.grupo, ...(c.responsavelNome ? { passa_para: c.responsavelNome } : {}), ...(c.instrucoes ? { instrucoes: c.instrucoes } : {}), ...(c.prazoMin ? { prazo_min: c.prazoMin } : {}), ...(fraseDaTrava(q.colunas, c.trava) ? { trava: fraseDaTrava(q.colunas, c.trava)! } : {}) })),
     // NOD-420: a pergunta de Bloqueado também (o bot responde "o que está travado?" sem abrir o card).
-    tarefas: q.tarefas.map((t) => ({ id: t.id, codigo: t.codigo, titulo: t.titulo, status: t.status, agente: t.agenteNome, linear: t.linearId, pr: t.prUrl, pergunta: t.esperaPessoa || esperaPessoa(q.colunas, t.status) ? t.pergunta : null, ...(t.esperaPessoa ? { esperando_voce: true } : {}), execucao: t.execucao, ...(t.execucao === "fila" && t.posicaoFila ? { fila: `na fila (${t.posicaoFila.n} de ${t.posicaoFila.m})` } : {}), ...(t.prioridade && t.prioridade !== "sem" ? { prioridade: t.prioridade } : {}), ...(t.decide ? { decide: t.decide.voce ? "você" : t.decide.nome } : {}), ...(trabalhos.has(t.id) ? { trabalho: trabalhos.get(t.id)! } : {}), ...(t.prs?.length ? { prs: t.prs.map(resumoDoPr) } : {}), ...movimentosParaBot(t), ...(t.labels?.length ? { labels: t.labels.map((l) => l.nome) } : {}), ...(t.prazoEm ? { prazo_em: t.prazoEm } : {}) })),
+    tarefas: q.tarefas.map((t) => ({ id: t.id, codigo: t.codigo, titulo: t.titulo, status: t.status, agente: t.agenteNome, linear: t.linearId, pr: t.prUrl, pergunta: t.esperaPessoa || esperaPessoa(q.colunas, t.status) ? t.pergunta : null, ...(t.esperaPessoa ? { esperando_voce: true } : {}), execucao: t.execucao, ...(t.execucao === "fila" && t.posicaoFila ? { fila: `na fila (${t.posicaoFila.n} de ${t.posicaoFila.m})` } : {}), ...(t.prioridade && t.prioridade !== "sem" ? { prioridade: t.prioridade } : {}), ...(t.decide ? { decide: t.decide.voce ? "você" : t.decide.nome } : {}), ...(trabalhos.has(t.id) ? { trabalho: trabalhos.get(t.id)! } : {}), ...(t.prs?.length ? { prs: t.prs.map(resumoDoPr) } : {}), ...movimentosParaBot(t), ...(t.labels?.length ? { labels: t.labels.map((l) => l.nome) } : {}), ...(t.prazoEm ? { prazo_em: t.prazoEm } : {}), ...(t.maeId ? { mae: q.tarefas.find((x) => x.id === t.maeId)?.codigo ?? null, etapa: t.etapa ?? 1 } : {}), ...(t.duplicadaDe ? { duplicada_de: q.tarefas.find((x) => x.id === t.duplicadaDe)?.codigo ?? null } : {}) })),
     ...(q.labels?.length ? { labels: q.labels.map((l) => ({ nome: l.nome, cor: l.cor })) } : {}),
     // NOD-443: o bot de quem participa sabe o modo (no "só a dona", comentar) e quem está no quadro.
     ...(q.membros && q.dona ? { modo: q.modoConversa, dona: q.dona.nome, pessoas: q.membros.map((m) => m.nome) } : {}),
@@ -667,6 +670,13 @@ export async function comentarPergunta(deps: Pick<Deps, "repos" | "escopo">, t: 
  */
 export async function avisarComVoce(deps: Deps, t: TarefaQuadro, quemPergunta: string, texto?: string, agenteDaConversa: string | null = t.agenteId, chave = `quadro-${texto ? "freio" : "voce"}:${t.id}:${t.mudadoEm}`, tipo: TipoAvisoDoQuadro = "decisao"): Promise<RuntimeEvent | null> {
   if (!agenteDaConversa) return null;
+  // ADR-203 (regra 10): quem deixou de seguir a tarefa só recebe o que precisa dela (a pergunta); a menção, o freio, o
+  // atraso e o comentário de bot ficam de fora. O comentário de bot só chega a quem segue "tudo".
+  const pergunta = tipo === "decisao" && !chave.startsWith("quadro-mencao:");
+  if (!pergunta) {
+    const nivel = (await deps.repos.quadros.seguidores(t.id))[deps.escopo.pessoaId] ?? "importante";
+    if (nivel === "nao" || (tipo === "comentario" && nivel !== "tudo")) return null;
+  }
   const conversa = await deps.repos.conversas.buscarPropriaDoAgente(agenteDaConversa);
   if (!conversa) return null;
   // A autoria é de quem escreveu a pergunta (o bot do lote); a pessoa pela tela, o responsável.
@@ -864,7 +874,9 @@ export async function aplicarLoteQuadro(deps: Deps, p: PedidoLote): Promise<{ da
     const so = p.ops[0];
     if (p.ops.length === 1 && so?.tipo === "comentar" && so.tarefa) return comentarTarefa(deps, p, { ...so, tarefa: so.tarefa });
     // 2026-11-10: o autor edita ou apaga o próprio comentário (sem lote, sem acionar).
-    if (p.ops.length === 1 && (so?.tipo === "editar_comentario" || so?.tipo === "apagar_comentario")) return mudarComentario(deps, p, so);
+    if (p.ops.length === 1 && (so?.tipo === "editar_comentario" || so?.tipo === "apagar_comentario" || so?.tipo === "resolver_conversa")) return mudarComentario(deps, p, so);
+    if (p.ops.length === 1 && so?.tipo === "seguir_tarefa") return seguirTarefa(deps, p, so);
+    if (p.ops.length === 1 && (so?.tipo === "despertar" || so?.tipo === "parar_despertador" || so?.tipo === "retomar_despertador")) return mexerNoDespertador(deps, p, so);
   }
   // 2026-11-11: quem participa (pela porta, com pedidoPor) e o bot da dona sob a procuração dele comentam na tarefa pela
   // mesma conversa da NOD-417 (comentarTarefa, que confere a participação sob a trava). O comentário sem tarefa segue D7.
@@ -872,9 +884,14 @@ export async function aplicarLoteQuadro(deps: Deps, p: PedidoLote): Promise<{ da
   if (p.pedidoPor && p.ops.length === 1 && unica?.tipo === "comentar" && unica.tarefa) {
     return comentarTarefa(deps, p, { ...unica, tarefa: unica.tarefa });
   }
-  if (p.ops.some((o) => o.tipo === "editar_comentario" || o.tipo === "apagar_comentario")) return { data: { ok: false, erro: "nao_permitido", detalhe: "editar ou apagar comentário só no próprio quadro" } };
+  // ADR-203 (regra 10): quem participa do quadro também segue a tarefa (o nível é dele; a dona vê "Você e mais N seguem").
+  if (p.pedidoPor && p.ops.length === 1 && unica?.tipo === "seguir_tarefa") return seguirTarefa(deps, p, unica);
+  if (p.ops.some((o) => o.tipo === "editar_comentario" || o.tipo === "apagar_comentario" || o.tipo === "resolver_conversa" || o.tipo === "seguir_tarefa" || o.tipo === "despertar" || o.tipo === "parar_despertador" || o.tipo === "retomar_despertador")) return { data: { ok: false, erro: "nao_permitido", detalhe: "editar, apagar ou resolver comentário só no próprio quadro" } };
   const r = await aplicarLoteDaDona(deps, p);
-  return { ...r, ...(r.events ? { events: await comMembros(deps, r.events) } : {}) };
+  // ADR-203 (regras 2 e 3): a etapa que fechou e os bloqueios que terminaram acordam quem eles liberam.
+  const acordados = await acordarPelasEtapas(deps, p, r.data);
+  const evs = [...(r.events ?? []), ...acordados];
+  return { ...r, ...(evs.length ? { events: await comMembros(deps, evs) } : {}) };
 }
 
 /**
@@ -1350,7 +1367,7 @@ async function aplicarNoQuadro(deps: Deps, p: PedidoLote, qSemPrefixo: Quadro, a
     if (nasceuAgora) await repo.apagar(q.id);
     return falha("entrada_invalida", labels.indice >= 0 ? `ação ${labels.indice + 1}: ${labels.erro}` : labels.erro);
   }
-  const plano = planejarLote({ quadro: { meta: q.meta, prazo: q.prazo, colunas: q.colunas, prefixo: q.prefixo, ...(q.quemFecha ? { quemFecha: q.quemFecha } : {}) }, quadroId: q.id, tarefas: tarefasAntes, agentes: agentes.map(paraAgenteDoQuadro), autorAgenteId, ops: labels.ops, agora, podeComecar, vivas, origemConfiavel, turnoConfiavel: p.origemConfiavel !== false, autorNaConversa: p.autorNaConversa === true, codigosAntigos, limite: limiteDe(p), tarefaDoTurno, historico, acionamentosNaHora, falas, comentarios });
+  const plano = planejarLote({ quadro: { meta: q.meta, prazo: q.prazo, colunas: q.colunas, prefixo: q.prefixo, ...(q.quemFecha ? { quemFecha: q.quemFecha } : {}) }, quadroId: q.id, tarefas: tarefasAntes, agentes: agentes.map(paraAgenteDoQuadro), autorAgenteId, ops: labels.ops, agora, podeComecar, vivas, origemConfiavel, turnoConfiavel: p.origemConfiavel !== false, autorNaConversa: p.autorNaConversa === true, origemRotina: p.origemTurno === "rotina", codigosAntigos, limite: limiteDe(p), tarefaDoTurno, historico, acionamentosNaHora, falas, comentarios });
   if ("erro" in plano) {
     // O quadro que nasceu neste lote não fica de pé sem o resto (tudo ou nada). Não acontece: criarComLote já planejou.
     if (nasceuAgora) await repo.apagar(q.id);
@@ -1432,7 +1449,7 @@ async function aplicarNoQuadro(deps: Deps, p: PedidoLote, qSemPrefixo: Quadro, a
     if (!t) continue;
     if (t.nova) {
       const numero = proximo !== null ? proximo++ : null;
-      const nova = await repo.inserirTarefa({ quadroId: q.id, titulo: t.titulo, descricao: t.descricao, status: t.status, agenteId: t.agenteId, linearId: t.linearId, linearUrl: t.linearUrl, prUrl: t.prUrl, pergunta: t.pergunta, resposta: t.resposta, deFora: t.deFora, terminadaEm: t.terminadaEm, numero, pedidoPor: registraPedido, prioridade: t.prioridade, labelIds: t.labelIds ?? [], prazoEm: t.prazoEm ?? null });
+      const nova = await repo.inserirTarefa({ quadroId: q.id, titulo: t.titulo, descricao: t.descricao, status: t.status, agenteId: t.agenteId, linearId: t.linearId, linearUrl: t.linearUrl, prUrl: t.prUrl, pergunta: t.pergunta, resposta: t.resposta, deFora: t.deFora, terminadaEm: t.terminadaEm, numero, pedidoPor: registraPedido, prioridade: t.prioridade, labelIds: t.labelIds ?? [], prazoEm: t.prazoEm ?? null, maeId: t.maeId ?? null, etapa: t.etapa ?? null, bloqueadaPor: t.bloqueadaPor ?? [], perguntaOpcoes: t.perguntaOpcoes ?? null });
       idReal.set(id, nova.id);
       gravadas.set(nova.id, nova);
       if (numero !== null && q.prefixo !== null) codigos.push({ prefixo: q.prefixo, numero, tarefaId: nova.id });
@@ -1864,7 +1881,9 @@ export const listarQuadros: CasoDeUso<Record<string, never>, { quadros: QuadroDa
   await exigirQuadroLigado(deps);
   // Revisão 3 do PR #623: uma leitura dos bots (ocultos e excluídos também, como o buscar de antes), não uma por quadro.
   const nomes = new Map((await deps.repos.agentes.listar({ incluirOcultos: true, incluirExcluidos: true })).map((a) => [a.id, a.nome]));
-  const quadros: QuadroDaPessoaDto[] = (await deps.repos.quadros.listar()).map((q) => ({ id: q.id, agenteId: q.agenteId, agenteNome: nomes.get(q.agenteId) ?? "", prefixo: q.prefixo }));
+  // P3 do Paper (04/12): o nome do quadro e o do projeto, para o seletor do Quadro agrupar como o seletor do quadro.
+  const projetos = new Map((await deps.repos.projetos.listar()).map((p) => [p.id, p.nome]));
+  const quadros: QuadroDaPessoaDto[] = (await deps.repos.quadros.listar()).map((q) => ({ id: q.id, agenteId: q.agenteId, agenteNome: nomes.get(q.agenteId) ?? "", prefixo: q.prefixo, nome: q.nome ?? null, projeto: q.projetoId ? projetos.get(q.projetoId) ?? null : null }));
   return { data: { quadros } };
 };
 

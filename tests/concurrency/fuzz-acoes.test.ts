@@ -137,6 +137,13 @@ const ISENCOES_DE_ACOES_NOVAS: Readonly<Record<string, string>> = {
   // sessão do Composio da própria pessoa; o fuzz não semeia sessão do Composio (e corta a rede, onde o DELETE da conta iria).
   // O caminho é coberto por tests/integration/marketplace-contas.test.ts. Semear as entidades no fuzz é da NOD-409 (ADA-55).
   "apps.remover_conta": "NOD-409",
+  // PR #510 (ADR-203), medido em 2026-12-07 na CI do PR #512 (sementes 892119312 e 2466707190): resolver a conversa só leva
+  // os ids da tarefa e do comentário que abriu a thread, e parar/retomar o despertador só os da tarefa e do despertador; o
+  // fuzz não semeia comentário nem despertador, e só a semente que sorteia um id existente passa da busca. Semear as
+  // entidades do quadro é da NOD-409 (ADA-55), como as acima.
+  "quadro.resolver_conversa": "NOD-409",
+  "quadro.parar_despertador": "NOD-409",
+  "quadro.retomar_despertador": "NOD-409",
 };
 /** As ações do quadro que a NOD-420 mudou (o prazo_min): no PR levam as N entradas; as outras do quadro, metade. */
 const ACOES_DO_QUADRO_COM_N = new Set(["quadro.criar_coluna", "quadro.renomear_coluna"]);

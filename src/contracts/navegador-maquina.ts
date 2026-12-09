@@ -12,7 +12,7 @@
 import type { PedidoSeuComputador } from "./seu-computador.ts";
 
 /** Por que um comando do navegador falhou (o mesmo motivo do motor local, `FalhaNavegador`). */
-export const MOTIVOS_FALHA_NAVEGADOR = ["alvo_invalido", "tempo_esgotado", "acao_falhou", "indisponivel", "recusado"] as const;
+export const MOTIVOS_FALHA_NAVEGADOR = ["alvo_invalido", "tempo_esgotado", "efeito_desconhecido", "acao_falhou", "indisponivel", "recusado"] as const;
 export type MotivoFalhaNavegador = (typeof MOTIVOS_FALHA_NAVEGADOR)[number];
 
 /**
@@ -20,12 +20,22 @@ export type MotivoFalhaNavegador = (typeof MOTIVOS_FALHA_NAVEGADOR)[number];
  * da máquina e só ela a usa, pela vista ao vivo).
  */
 export const OPERACOES_MOTOR_NAVEGADOR = [
-  "abrir", "ler", "clicar", "preencher", "digitar", "tecla", "rolar", "esperar", "print", "texto", "obter", "estilos",
+  "abrir", "ler", "snapshot", "clicar", "preencher", "digitar", "tecla", "rolar", "esperar", "print", "texto", "obter", "estilos",
   "selecionar", "marcar", "passarMouse", "arrastar", "mouse", "historico", "abas", "abaNova", "abaTrocar", "abaFechar",
   "quadro", "dialogo", "baixar", "enviarArquivo", "pdf", "procurar", "avaliar", "focado", "descreverElemento", "url", "fechar",
   "camposDeLogin", "inserirTexto", "definirCookies", "tamanho",
+  // XUM-58: a fatia de um recurso (download/PDF) para a rota autenticada. O app antigo responde "operação desconhecida".
+  "lerRecurso",
 ] as const;
 export type OperacaoMotorNavegador = (typeof OPERACOES_MOTOR_NAVEGADOR)[number];
+
+/**
+ * O que a máquina anuncia a cada puxada além das operações de sempre (ADR-197). `seu_computador`: ela controla o computador
+ * da pessoa. `snapshot` (XUM-53): ela conhece a operação `snapshot`; o app de antes descarta, sem responder, o comando que
+ * não conhece, e o servidor esperaria o prazo inteiro em toda leitura. Sem o anúncio, o motor remoto cerca a captura com
+ * operações que o app antigo já tem.
+ */
+export const RECURSOS_MAQUINA_NAVEGADOR = ["seu_computador", "snapshot"] as const;
 
 /** O que vale para todo comando: o id (a resposta volta com ele), o bot (a sessão do agent-browser) e até quando vale. */
 type BaseComando = { id: string; agenteId: string; prazoEm: number; pastaDoBot?: string };

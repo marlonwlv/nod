@@ -1,6 +1,5 @@
 import type { ContaDoPlano, ContasNoLimite, IaComConta } from "../contracts/contas-ia.ts";
 import type { Autoria, RuntimeEvent } from "../contracts/evento.ts";
-import type { IdHarness } from "../contracts/harness.ts";
 import type { Mensagem } from "../contracts/mensagem.ts";
 import type { Turno } from "../contracts/turno.ts";
 import { contaDoTurno, decidirLimiteDaConta, fraseDoLimiteDaConta, voltaDaIa, type ContaDaPessoa, type ContaDoTurno, type DecisaoDoLimiteDaConta, type VinculoDaConta } from "../domain/contas-da-pessoa.ts";
@@ -80,12 +79,12 @@ export function contasDaMaquinaDe(l: LeituraDasContas, machineId: string, agora:
  */
 export function iasSoNoutraMaquina(l: LeituraDasContas | null, p: { machineId: string; agora: number; noLimite: readonly string[]; prontosPorMaquina: Readonly<Record<string, readonly string[]>> }): IaComConta[] {
   if (!l) return [];
-  const aqui = contaDoTurno({ contas: l.contas, naMaquina: prontasNa(l, p.machineId), escolhidas: l.escolhidas, ordemDoBot: null, agora: p.agora });
+  const aqui = contaDoTurno({ contas: l.contas, naMaquina: prontasNa(l, p.machineId), escolhidas: l.escolhidas, agora: p.agora });
   if (!aqui) return [];
   const candidatas = aqui.iasSemConta.filter((ia) => !p.noLimite.includes(ia));
   if (candidatas.length === 0) return [];
   const outras = [...chavesVivas(l, p.agora).keys()].filter((m) => m !== p.machineId);
-  const la = outras.map((m) => ({ prontos: p.prontosPorMaquina[m] ?? [], conta: contaDoTurno({ contas: l.contas, naMaquina: prontasNa(l, m), escolhidas: l.escolhidas, ordemDoBot: null, agora: p.agora }) }));
+  const la = outras.map((m) => ({ prontos: p.prontosPorMaquina[m] ?? [], conta: contaDoTurno({ contas: l.contas, naMaquina: prontasNa(l, m), escolhidas: l.escolhidas, agora: p.agora }) }));
   return candidatas.filter((ia) => la.some((m) => m.prontos.includes(ia) && (m.conta?.porIa[ia] ?? null) !== null));
 }
 
@@ -93,8 +92,8 @@ export async function lerContasDaMaquina(deps: Pick<Deps, "repos" | "agora">, ma
   return contasDaMaquinaDe(await lerContas(deps), machineId, deps.agora());
 }
 
-export function escolherContaDoTurno(c: ContasDaMaquina, ordemDoBot: readonly IdHarness[] | null, agora: number): ContaDoTurno<ContaGuardadaNoServidor> | null {
-  return contaDoTurno({ contas: c.contas, naMaquina: c.naMaquina, escolhidas: c.escolhidas, ordemDoBot, agora });
+export function escolherContaDoTurno(c: ContasDaMaquina, agora: number): ContaDoTurno<ContaGuardadaNoServidor> | null {
+  return contaDoTurno({ contas: c.contas, naMaquina: c.naMaquina, escolhidas: c.escolhidas, agora });
 }
 
 export const contaDoPlano = (c: Pick<ContaGuardadaNoServidor, "id" | "impressao" | "apelido">): ContaDoPlano => ({ id: c.id, impressao: c.impressao, apelido: c.apelido });
@@ -118,15 +117,15 @@ export function contasDaIaDoTurno(c: ContasDaMaquina, ias: readonly string[]): C
  * O turno não tem conta para usar nesta máquina sem a pessoa decidir? `iasDoTurno` são as IAs que podem pegá-lo (a fixa,
  * ou as prontas na máquina no Automático); IA sem conta anunciada aqui segue o caminho de antes (não segura o turno).
  * Devolve a conta "de" (a primeira da lista nesta máquina, a que parou) e a decisão para a nota; null = segue.
- * ADR-108 (R2) e NOD-283: a decisão olha só as contas das IAs do turno, com as escolhas da pessoa e a ordem do bot; com a
- * IA fixa (`iaFixa`), só as contas dela e nunca outra IA.
+ * ADR-108 (R2) e NOD-283: a decisão olha só as contas das IAs do turno, com as escolhas da pessoa, na ordem da fila
+ * (XUM-78); com a IA fixa (`iaFixa`), só as contas dela e nunca outra IA.
  */
 export function semContaParaOTurno(
   c: ContasDaMaquina,
   r: ContaDoTurno<ContaGuardadaNoServidor> | null,
   iasDoTurno: readonly string[],
   agora: number,
-  opcoes: { iaFixa?: IaComConta | null; ordemDoBot?: readonly IdHarness[] | null } = {},
+  opcoes: { iaFixa?: IaComConta | null } = {},
 ): { de: ContaDaPessoa; decisao: DecisaoDoLimiteDaConta; voltaEm: number | null } | null {
   if (!r) return null;
   const governadas = iasDoTurno.filter((ia): ia is IaComConta => ia in r.porIa);
@@ -136,7 +135,7 @@ export function semContaParaOTurno(
   const naOrdem = visao.contas.filter((x) => x.removidaEm === null && visao.naMaquina.has(x.id)).sort((a, b) => a.posicao - b.posicao);
   const de = naOrdem.find((x) => x.noLimiteAte !== null && x.noLimiteAte > agora) ?? naOrdem[0];
   if (!de) return null;
-  const { decisao } = decidirLimiteDaConta({ contas: visao.contas, naMaquina: visao.naMaquina, noutraMaquina: visao.noutraMaquina, escolhidas: visao.escolhidas, ordemDoBot: opcoes.ordemDoBot ?? null, contaId: de.id, ate: de.noLimiteAte, agora, iaFixa: opcoes.iaFixa ?? null });
+  const { decisao } = decidirLimiteDaConta({ contas: visao.contas, naMaquina: visao.naMaquina, noutraMaquina: visao.noutraMaquina, escolhidas: visao.escolhidas, contaId: de.id, ate: de.noLimiteAte, agora, iaFixa: opcoes.iaFixa ?? null });
   // NOD-401: a conta `de` explica o aviso, mas a fila (ou a escolhida) pode ter outra conta que volta antes. Contas livres
   // fora da fila continuam sendo escolha explícita no cartão e não mudam silenciosamente a hora da retomada.
   const voltaEm = voltaDaIa(visao.contas, de.ia, agora, { naMaquina: visao.naMaquina, escolhida: visao.escolhidas[de.ia] }) ?? de.noLimiteAte;

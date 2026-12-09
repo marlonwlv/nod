@@ -43,7 +43,7 @@ export const ACOES_QUADRO = [
   {
     id: "quadro.criar_tarefa",
     titulo: "Criar uma tarefa no quadro",
-    schema: objeto({ titulo: P.titulo, descricao: P.descricao, status: P.status, agente: P.agente, prioridade: P.prioridade, labels: P.labels, prazo_em: P.prazo_em }, ["titulo"]),
+    schema: objeto({ titulo: P.titulo, descricao: P.descricao, status: P.status, agente: P.agente, prioridade: P.prioridade, labels: P.labels, prazo_em: P.prazo_em, mae: P.mae, etapa: P.etapa, bloquear: P.bloquear }, ["titulo"]),
     risco: "muda",
     cartaoNoChat: false,
     chat: vivo,
@@ -84,7 +84,7 @@ export const ACOES_QUADRO = [
   {
     id: "quadro.mudar_tarefa",
     titulo: "Mudar uma tarefa (status, responsável, PR, pergunta, labels, prazo) ou tirá-la do quadro",
-    schema: objeto({ tarefa: P.tarefa, titulo: P.titulo, descricao: P.descricao, status: P.status, agente: P.agente, pr_url: P.pr_url, prioridade: P.prioridade, pergunta: P.pergunta, excluir: P.excluir, sem_iniciar: P.sem_iniciar, parar_anterior: P.parar_anterior, motivo: P.motivo, pela_fala: P.pela_fala, mensagem_id: P.mensagem_id, labels: P.labels, por_labels: P.por_labels, tirar_labels: P.tirar_labels, prazo_em: P.prazo_em }, ["tarefa"]),
+    schema: objeto({ tarefa: P.tarefa, titulo: P.titulo, descricao: P.descricao, status: P.status, agente: P.agente, pr_url: P.pr_url, prioridade: P.prioridade, pergunta: P.pergunta, excluir: P.excluir, sem_iniciar: P.sem_iniciar, parar_anterior: P.parar_anterior, motivo: P.motivo, pela_fala: P.pela_fala, mensagem_id: P.mensagem_id, labels: P.labels, por_labels: P.por_labels, tirar_labels: P.tirar_labels, prazo_em: P.prazo_em, duplicada_de: P.duplicada_de, mae: P.mae, etapa: P.etapa, bloquear: P.bloquear, desbloquear: P.desbloquear, opcoes: P.opcoes, recomendada: P.recomendada }, ["tarefa"]),
     risco: "muda",
     cartaoNoChat: false,
     chat: vivo,
@@ -342,4 +342,28 @@ export const ACOES_QUADRO = [
     chat: vivo,
     casoDeUso: "quadro.apagar_comentario",
   },
+  // ADR-203 (2026-12-04, regra 7): a thread resolvida recolhe na tarefa aberta; reabrir volta. No fim (o sorteio do fuzz).
+  {
+    id: "quadro.resolver_conversa",
+    titulo: "Dar uma conversa (thread) da tarefa como resolvida, ou reabri-la",
+    schema: objeto({ tarefa: P.tarefa, comentario: P.comentario, resolvida: { type: "boolean", description: "false reabre a conversa; o padrão é resolver." } }, ["tarefa", "comentario"]),
+    risco: "muda",
+    cartaoNoChat: false,
+    chat: vivo,
+    casoDeUso: "quadro.resolver_conversa",
+  },
+  // ADR-203 (regra 10): o nível de seguir da pessoa na tarefa (tudo, só o importante, deixar de seguir).
+  {
+    id: "quadro.seguir_tarefa",
+    titulo: "Seguir uma tarefa (tudo, só o importante) ou deixar de seguir",
+    schema: objeto({ tarefa: P.tarefa, nivel: P.nivel }, ["tarefa", "nivel"]),
+    risco: "muda",
+    cartaoNoChat: false,
+    chat: vivo,
+    casoDeUso: "quadro.seguir_tarefa",
+  },
+  // ADR-203 (regra 1, fase 2): os despertadores da tarefa (criar, parar, retomar a pausa por laço).
+  { id: "quadro.despertar", titulo: "Criar um despertador na tarefa (uma condição, um horário, ou a cada N minutos até uma hora)", schema: objeto({ tarefa: P.tarefa, pedido: P.pedido, em: P.em, a_cada_min: P.a_cada_min, ate: P.ate, teto: P.teto, agente: P.agente, quando: P.quando, vale: P.vale, ao_vencer: P.ao_vencer }, ["tarefa", "pedido"]), risco: "muda", cartaoNoChat: false, chat: vivo, casoDeUso: "quadro.despertar" },
+  { id: "quadro.parar_despertador", titulo: "Parar (apagar) um despertador da tarefa", schema: objeto({ tarefa: P.tarefa, despertador: P.despertador }, ["tarefa", "despertador"]), risco: "muda", cartaoNoChat: false, chat: vivo, casoDeUso: "quadro.parar_despertador" },
+  { id: "quadro.retomar_despertador", titulo: "Retomar um despertador pausado (disparou demais)", schema: objeto({ tarefa: P.tarefa, despertador: P.despertador }, ["tarefa", "despertador"]), risco: "muda", cartaoNoChat: false, chat: vivo, casoDeUso: "quadro.retomar_despertador" },
 ] as const satisfies readonly DefinicaoAcao[];

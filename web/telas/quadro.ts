@@ -9,6 +9,7 @@
  * Os componentes não sabem de estado nem de dados: recebem o que mostrar e devolvem a string. As NOD-415 a 422 e 430
  * montam o quadro de verdade com eles.
  */
+import { ICONE_RELOGIO } from "../lib/trabalhos.ts";
 import { esc } from "../lib/escape.ts";
 import { colunasPadrao, GRUPO_DO_STATUS, trilhaDaColuna, type Grupo, type ModoDaConversa, type Status } from "../lib/quadro.ts";
 import type { Filtro } from "../lib/vista-do-quadro.ts";
@@ -172,6 +173,12 @@ export interface Card {
    * Ganha do "te perguntou" e do "Esperando · motivo".
    */
   espera?: { texto: string; voce: boolean };
+  /**
+   * XUM-79 (desenho do Gil, 2): o trabalho da tarefa espera um provedor no limite. O selo curto ("ChatGPT até 19:21", o
+   * `titulo` com a frase inteira) ocupa o lugar do "Trabalhando"; no rodapé, só a ação da tarefa ("Seguir com Claude
+   * desta vez"). A do bot ("Pôr no Automático") mora no relógio do avatar, para o card não crescer.
+   */
+  cota?: { texto: string; titulo: string; acao: { trabalhoId: string; ia: string; nome: string } | null };
   /** Quadro minimalista (2026-11-10): o ícone de prioridade antes do código (já pronto, web/telas/opcoes-quadro.ts). */
   prioridade?: Html;
   /** 2026-11-10: o nome da prioridade; com o card editável (arrastavel), as barrinhas viram o botão do seletor. */
@@ -246,6 +253,7 @@ function estadoDoCard(c: Card): Html {
   // Paper K6-a e ADA-24: a espera (por você, pela CI, pela volta marcada) ganha do motivo do bloqueio — no card do Bloqueado
   // o chip âmbar diz pelo que ele espera ("Esperando a CI", "Te espera"); a coluna já diz que está bloqueado.
   if (c.espera) return chipDeEspera(c.espera);
+  if (c.cota) return h(`<span class="qd-estado qd-e-cota" title="${esc(c.cota.titulo)}">${ICONE_RELOGIO}<span>${esc(c.cota.texto)}</span></span>`);
   if (c.motivo) {
     return h(`<span class="qd-estado qd-e-bloqueado" title="${esc(`bloqueado: ${c.motivo}`)}">${ICONE.pausa}<span>${esc(c.motivo)}</span></span>`);
   }
@@ -334,7 +342,13 @@ export function partesDoCard(c: Card): { classe: string; corpo: Html } {
     `<div class="qd-card-l1">${prioridadeDoCard(c)}<span class="qd-id">${c.codigoHtml ?? esc(c.codigo ?? c.id)}</span>${l1}</div>` +
     `<button type="button" class="qd-card-bt" data-act="abrir-tarefa" data-id="${esc(c.id)}" aria-label="${esc(rotuloDoCard(c))}"><span class="qd-card-tit">${c.tituloHtml ?? esc(c.titulo)}</span></button>` +
     (c.descricao ? `<p class="qm-desc">${esc(c.descricao)}</p>` : "") +
-    l3 + resp + (quem || quando || coms ? `<div class="qd-card-pe">${quem}${coms}${quando}</div>` : "")) };
+    l3 + resp + (quem || quando || coms ? `<div class="qd-card-pe">${quem}${coms}${quando}</div>` : "") + acaoDaCota(c)) };
+}
+
+/** XUM-79: a ação da tarefa que espera o provedor, no rodapé do card, depois de um fio (desenho do Gil, 2). */
+function acaoDaCota(c: Card): string {
+  const a = c.cota?.acao;
+  return a ? `<div class="qd-card-cota"><button type="button" class="qd-cota-seguir" data-act="trabalho-seguir-outra-ia" data-id="${esc(a.trabalhoId)}" data-ia="${esc(a.ia)}">Seguir com ${esc(a.nome)} desta vez</button></div>` : "";
 }
 
 /** ADR-162: o sinal discreto da tarefa que espera você. 2026-11-10: com o chip da espera (`espera`), o chip fala por ele. */

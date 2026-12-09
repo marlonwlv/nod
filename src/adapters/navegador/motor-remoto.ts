@@ -2,9 +2,10 @@ import type { LugarNavegador } from "../../contracts/navegador-do-bot.ts";
 import type { OperacaoMotorNavegador } from "../../contracts/navegador-maquina.ts";
 import type { Escopo } from "../../shared/types.ts";
 import type { CanalNavegador } from "./canal-maquina.ts";
-import { FalhaNavegador, type AbaMotor, type CamposDeLogin, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador } from "./motor-agent-browser.ts";
+import { contadorDeGeracoes, FalhaNavegador, JS_IDENTIDADE_SNAPSHOT, lerIdentidadeSnapshot, snapshotCercado, type AbaMotor, type ArquivoEnviado, type ArquivoSalvo, type FatiaRecurso, type CamposDeLogin, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador, type SnapshotNavegador } from "./motor-agent-browser.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
 import { lerValor } from "./operacoes-remotas.ts";
+import { criarFilaPorAba } from "./fila-por-aba.ts";
 
 /**
  * O `MotorNavegador` de um lugar fora do servidor (ADR-190, decisão 5): o Mac da pessoa pelo app, ou uma máquina sempre
@@ -19,7 +20,12 @@ import { lerValor } from "./operacoes-remotas.ts";
 const PRAZO_COMUM_MS = 30_000;
 const PRAZO_LONGO_MS = 60_000;
 const PRAZO_ESPERAR_MS = 12_000;
-const LONGOS: ReadonlySet<OperacaoMotorNavegador> = new Set(["abrir", "historico", "abaNova", "baixar", "pdf"]);
+/**
+ * O snapshot (XUM-53) é longo: um só comando faz identidade, árvore, diálogo, print e identidade de novo, e repete até
+ * três vezes se a página mudar no meio. Com o prazo comum, o servidor desistia enquanto a máquina ainda capturava (e a
+ * fila do bot lá seguia presa nele); antes eram duas idas de 30 s, a leitura e o print.
+ */
+const LONGOS: ReadonlySet<OperacaoMotorNavegador> = new Set(["abrir", "historico", "abaNova", "baixar", "pdf", "snapshot"]);
 
 export function prazoDaOperacao(op: OperacaoMotorNavegador): number {
   if (op === "esperar") return PRAZO_ESPERAR_MS;
@@ -27,17 +33,36 @@ export function prazoDaOperacao(op: OperacaoMotorNavegador): number {
 }
 
 export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maquinaId: string; lugar: LugarNavegador }): MotorNavegador {
+  // A aba ativa pertence à sessão remota. Serializar aqui impede que dois prazos comecem juntos no servidor e que o
+  // segundo comando seja entregue enquanto o primeiro ainda pode estar produzindo efeito na máquina.
+  const naFila = criarFilaPorAba();
   async function chamar(op: OperacaoMotorNavegador, s: SessaoNavegador, args: readonly unknown[]): Promise<unknown> {
-    const r = await o.canal.enviar(o.escopo, o.maquinaId, { tipo: "motor", agenteId: s.agenteId, ...(s.pastaDoBot ? { pastaDoBot: s.pastaDoBot } : {}), operacao: op, args }, prazoDaOperacao(op));
-    if (!r.ok) throw new FalhaNavegador(r.motivo, r.detalhe);
-    return lerValor(op, r.valor);
+    return naFila(s.agenteId, async () => {
+      const r = await o.canal.enviar(o.escopo, o.maquinaId, { tipo: "motor", agenteId: s.agenteId, ...(s.pastaDoBot ? { pastaDoBot: s.pastaDoBot } : {}), operacao: op, args }, prazoDaOperacao(op));
+      if (!r.ok) throw new FalhaNavegador(r.motivo, r.detalhe);
+      return lerValor(op, r.valor);
+    });
   }
   const vazio = async (op: OperacaoMotorNavegador, s: SessaoNavegador, args: readonly unknown[]) => { await chamar(op, s, args); };
+  /** A máquina anunciou que conhece a operação `snapshot` (XUM-53); o app de antes descarta o comando sem responder. */
+  const atendeSnapshot = () => o.canal.ligadas(o.escopo).some((x) => x.maquinaId === o.maquinaId && x.recursos.includes("snapshot"));
+  const geracoes = contadorDeGeracoes();
 
   return {
     lugar: o.lugar,
-    abrir: async (s, url, novaAba) => (await chamar("abrir", s, [url, novaAba === true])) as { url: string; titulo: string },
+    abrir: async (s, url, novaAba) => (await chamar("abrir", s, [url, novaAba === true])) as { url: string; titulo: string; targetId?: string },
     ler: async (s, l) => (await chamar("ler", s, [l ?? {}])) as LeituraNavegador,
+    snapshot: async (s, l) => {
+      if (atendeSnapshot()) return (await chamar("snapshot", s, [l ?? {}])) as SnapshotNavegador;
+      // App antigo: o mesmo cerco, com operações que ele já tem (várias idas à fila, sem os diálogos, mas nunca misturado).
+      return snapshotCercado({
+        identidade: async () => lerIdentidadeSnapshot(await chamar("avaliar", s, [JS_IDENTIDADE_SNAPSHOT])),
+        ler: async () => (await chamar("ler", s, [l ?? {}])) as LeituraNavegador,
+        dialogos: async () => [],
+        print: async () => (await chamar("print", s, [{}])) as { jpeg: string },
+        geracao: (chave) => geracoes.proxima(s.agenteId, chave),
+      });
+    },
     clicar: (s, alvo, duplo) => vazio("clicar", s, [alvo, duplo === true]),
     preencher: (s, alvo, t) => vazio("preencher", s, [alvo, t]),
     digitar: (s, alvo, t) => vazio("digitar", s, [alvo, t]),
@@ -60,9 +85,10 @@ export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maq
     abaFechar: (s, id) => vazio("abaFechar", s, [id ?? null]),
     quadro: (s, alvo) => vazio("quadro", s, [alvo]),
     dialogo: (s, aceitar, t) => vazio("dialogo", s, [aceitar, t ?? null]),
-    baixar: async (s, alvo, nome) => (await chamar("baixar", s, [alvo, nome])) as { nome: string; bytes: number },
-    enviarArquivo: (s, alvo, nomes) => vazio("enviarArquivo", s, [alvo, [...nomes]]),
-    pdf: async (s, nome) => (await chamar("pdf", s, [nome])) as { nome: string; bytes: number },
+    baixar: async (s, alvo, nome) => (await chamar("baixar", s, [alvo, nome])) as ArquivoSalvo,
+    enviarArquivo: async (s, alvo, nomes) => (await chamar("enviarArquivo", s, [alvo, [...nomes]])) as ArquivoEnviado[] | undefined,
+    pdf: async (s, nome) => (await chamar("pdf", s, [nome])) as ArquivoSalvo,
+    lerRecurso: async (s, id, inicio) => (await chamar("lerRecurso", s, [id, inicio])) as FatiaRecurso,
     procurar: (s, p) => vazio("procurar", s, [p]),
     avaliar: (s, expressao) => chamar("avaliar", s, [expressao]),
     focado: async (s) => (await chamar("focado", s, [])) as RefLida | null,

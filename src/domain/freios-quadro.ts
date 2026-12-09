@@ -25,7 +25,7 @@ const ESPERA_PESSOA = "voce";
 type Erro = { erro: string };
 type Corte = Pick<TarefaQuadro, "status" | "agenteId"> & Partial<Pick<TarefaQuadro, "voltarPara">>;
 /** A tarefa durante o plano (o mesmo objeto que o planejarLote muda). */
-export type TarefaNoFreio = Pick<TarefaQuadro, "id" | "titulo" | "status" | "agenteId" | "voltarPara" | "pergunta" | "resposta"> & { nova?: boolean };
+export type TarefaNoFreio = Pick<TarefaQuadro, "id" | "titulo" | "status" | "agenteId" | "voltarPara" | "pergunta" | "resposta" | "perguntaOpcoes"> & { nova?: boolean };
 
 const nomeDaColuna = (colunas: readonly ColunaQuadro[], id: IdColuna) => colunas.find((c) => c.id === id)?.nome ?? id;
 
@@ -152,6 +152,8 @@ export function esperar(t: TarefaNoFreio, status: IdColuna, pergunta: string): v
   if (!ESPERA.has(t.status)) t.voltarPara = t.status;
   t.status = status;
   t.pergunta = pergunta;
+  // P2b (0202): a pergunta do freio é do quadro; as opções da pergunta de antes não valem para ela.
+  t.perguntaOpcoes = null;
   t.resposta = null;
 }
 
@@ -355,7 +357,7 @@ export function limparPerguntaDoFreio(p: {
     const a = p.antes.get(id);
     const t = p.tarefas.find((x) => x.id === id);
     if (!a || !t || p.respondidas.has(id) || !ESPERA.has(a.status) || ESPERA.has(t.status) || t.pergunta === null || t.pergunta !== a.pergunta) continue;
-    if (paradaDaEspera(p.historico, id) !== null) t.pergunta = null;
+    if (paradaDaEspera(p.historico, id) !== null) { t.pergunta = null; t.perguntaOpcoes = null; }
   }
 }
 

@@ -1795,6 +1795,8 @@ export function reduzir(estado: Estado, acao: Acao): Estado {
         ...(acao.secao === "feedback" && !acao.lista && secaoAberta(estado) !== "feedback" ? { relatos: null, relatosErro: false } : {}),
         // NOD-85: entrar em Rotinas abre a agenda em hoje, no agora (o link do chat abre num dia com `agenda-abrir` depois).
         ...(acao.secao === "rotinas" && !acao.lista && secaoAberta(estado) !== "rotinas" ? { agenda: reduzirAgenda(estado.agenda, { tipo: "agenda-abrir", hoje: diaDe(estado.agora) }) } : {}),
+        // XUM-78 (Paper D3): a linha "Fila agrupada por provedor · Desfazer" fica até sair da página.
+        ...(estado.contasUi.agrupada && acao.secao !== secaoAberta(estado) ? { contasUi: { ...estado.contasUi, agrupada: null } } : {}),
       };
     case "config-ui":
       return { ...estado, configUi: { ...estado.configUi, ...acao.mudanca } };

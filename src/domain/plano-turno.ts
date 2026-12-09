@@ -567,6 +567,7 @@ export function montarPlano(entrada: EntradaPlano): Omit<PlanoTurno, "tokenDeTur
     tenantId: entrada.turno.tenantId,
     turnoId: entrada.turno.id,
     conversaId: entrada.turno.conversaId,
+    ...(entrada.turno.trabalhoId ? { trabalhoId: entrada.turno.trabalhoId } : {}),
     agenteId: entrada.agente.id,
     ...(entrada.turno.bastidores && !entrada.turno.trabalhoId ? { bastidores: true as const } : {}),
     localidade: "local",

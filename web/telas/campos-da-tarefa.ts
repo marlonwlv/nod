@@ -53,7 +53,7 @@ export function campoDePrazo(t: Pick<TarefaDto, "id" | "prazoEm">, o: { agora: n
     // Na lateral o texto é o do Paper; o campo de data fica por cima, transparente, e abre o calendário no clique (o
     // ícone do calendário do Chrome cobre o campo inteiro pelo CSS). O Limpar aparece no hover e no foco.
     const p = t.prazoEm ? prazoDaLateral(t.prazoEm, o.agora, o.fuso) : null;
-    return `<div class="qd-prazo-t ta-prazo"><span class="ta-prazo-vista" aria-hidden="true">${p ? `<span class="ta-prazo-data">${esc(p.data)}</span><span class="qd-prazo-tom" data-tom="${p.tom}">${esc(p.falta)}</span>` : `<span class="ta-prazo-sem">Sem prazo</span>`}</span>` +
+    return `<div class="qd-prazo-t ta-prazo"><span class="ta-prazo-vista" aria-hidden="true">${p ? `<span class="ta-prazo-data">${esc(p.data)}</span><span class="qd-prazo-tom" data-tom="${p.tom}">${esc(p.falta)}</span>` : `<span class="ta-prazo-sem">Definir prazo</span>`}</span>` +
       `<label class="qd-sr" for="${id}">Prazo do card${p ? `: ${esc(p.data)}, ${esc(p.falta)}` : ""}</label>` +
       `<input type="date" id="${id}" class="qd-data ta-prazo-in" data-campo="prazo-tarefa" data-id="${esc(t.id)}" value="${esc(t.prazoEm ?? "")}">` +
       (p ? `<button type="button" class="qd-link qd-prazo-limpar" data-act="prazo-tarefa-limpar" data-id="${esc(t.id)}">Limpar</button>` : "") + `</div>`;
@@ -66,20 +66,17 @@ export function campoDePrazo(t: Pick<TarefaDto, "id" | "prazoEm">, o: { agora: n
 }
 
 /** As duas linhas no painel Propriedades do computador (dt/dd). */
-export function propriedadesDeLabelEPrazo(t: TarefaDto, q: QuadroDto, o: { agora: number; fuso: string; /** Só estas (a lateral esconde a vazia); ausente = as duas. */ so?: ReadonlySet<PropriedadeOpcional> }): string {
-  return (!o.so || o.so.has("labels") ? `<dt>Labels</dt><dd>${campoDeLabels(t, q, "lado")}</dd>` : "") +
-    (!o.so || o.so.has("prazo") ? `<dt><label for="qd-t-prazo-em-lado">Prazo</label></dt><dd>${campoDePrazo(t, { agora: o.agora, fuso: o.fuso, onde: "lado" })}</dd>` : "");
+export function propriedadesDeLabelEPrazo(t: TarefaDto, q: QuadroDto, o: { agora: number; fuso: string }): string {
+  // P3 do Paper (04/12): a vazia fica na linha, apagada (a classe ta-vazia), e um clique edita.
+  const vazia = (p: PropriedadeOpcional): string => (propriedadeVazia(t, p) ? ' class="ta-vazia"' : "");
+  return `<dt>Labels</dt><dd${vazia("labels")}>${campoDeLabels(t, q, "lado")}</dd>` +
+    `<dt><label for="qd-t-prazo-em-lado">Prazo</label></dt><dd${vazia("prazo")}>${campoDePrazo(t, { agora: o.agora, fuso: o.fuso, onde: "lado" })}</dd>`;
 }
 
-/* ---------- 2026-11-10 (a issue do Multica): a propriedade vazia some; "+ Propriedade" a traz de volta ---------- */
+/* ---------- P3 do Paper (04/12): a propriedade vazia fica na linha, apagada; o Quadro é o seletor que move ---------- */
 
-/** As propriedades que se escondem vazias e que o "+ Propriedade" traz (as editáveis aqui). */
+/** As propriedades que podem estar vazias (a linha fica, apagada: "Sem prioridade", "Adicionar label", "Definir prazo"). */
 export type PropriedadeOpcional = "prioridade" | "labels" | "prazo";
-export const PROPRIEDADES_OPCIONAIS: readonly { id: PropriedadeOpcional; nome: string; foco: string }[] = [
-  { id: "prioridade", nome: "Prioridade", foco: "qd-t-pri" },
-  { id: "labels", nome: "Labels", foco: "qd-t-label-lado" },
-  { id: "prazo", nome: "Prazo", foco: "qd-t-prazo-em-lado" },
-];
 
 /** A propriedade está vazia na tarefa (Prioridade "sem", nenhuma label, sem prazo). */
 export function propriedadeVazia(t: Pick<TarefaDto, "prioridade" | "labels" | "prazoEm">, p: PropriedadeOpcional): boolean {
@@ -88,20 +85,41 @@ export function propriedadeVazia(t: Pick<TarefaDto, "prioridade" | "labels" | "p
   return !t.prazoEm;
 }
 
-/** As que aparecem: as preenchidas e as que a pessoa trouxe pelo menu nesta tela (estado só local). */
-export function propriedadesAVista(t: Pick<TarefaDto, "prioridade" | "labels" | "prazoEm">, mostradas: ReadonlySet<string>): Set<PropriedadeOpcional> {
-  return new Set(PROPRIEDADES_OPCIONAIS.map((p) => p.id).filter((id) => !propriedadeVazia(t, id) || mostradas.has(id)));
-}
+/** Um quadro para onde a tarefa pode ir (web/lib/quadro-dados.ts › destinosDaTarefa). */
+export type DestinoDoSeletor = { id: string; quadro: string; bot: string; projeto: string | null };
+
+const CHEVRON = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>';
+const LUPA = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 13.5 13.5"/></svg>';
+const CHECK = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.3l3 3 6-6.6"/></svg>';
+
+/** O texto que a busca do seletor compara (sem acento, minúsculo): o quadro, o bot e o projeto. */
+export const textoDaBusca = (...partes: readonly (string | null | undefined)[]): string =>
+  partes.filter(Boolean).join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /**
- * O "+ Propriedade" (discreto, como um link) e o menu das escondidas. Escolher uma a mostra com o campo focado; preencher
- * a mantém (deixa de estar vazia). Sem nenhuma escondida, nada.
+ * P3 do Paper (04/12): a linha Quadro é o seletor ("Produto / Quadro NOD ⌄"); o clique abre a lista dos quadros da pessoa
+ * agrupados por projeto, com o atual marcado e uma busca. Escolher um quadro é o mover (um clique numa lista que a pessoa
+ * abriu: a ação é explícita, não uma troca de valor de select). Sem outro quadro, a linha é só o nome. Substitui o
+ * "Mover para / Outro quadro… / Mover".
  */
-export function maisPropriedade(escondidas: readonly PropriedadeOpcional[], aberto: boolean): string {
-  if (!escondidas.length) return "";
-  const itens = PROPRIEDADES_OPCIONAIS.filter((p) => escondidas.includes(p.id));
-  const menu = aberto ? `<div class="ta-prop-menu" role="menu" aria-label="Mostrar propriedade">${itens.map((p) => `<button type="button" role="menuitem" class="ta-prop-op" data-act="prop-mostrar" data-prop="${p.id}">${esc(p.nome)}</button>`).join("")}</div>` : "";
-  return `<div class="ta-prop-mais"><button type="button" class="qd-link ta-prop-bt" data-act="prop-menu" aria-haspopup="menu" aria-expanded="${aberto}">+ Propriedade</button>${menu}</div>`;
+export function campoDoQuadro(o: { tarefaId: string; atual: { quadro: string; bot: string; projeto: string | null; meta?: string | null }; destinos: readonly DestinoDoSeletor[]; aberto: boolean }): string {
+  const rotulo = `${o.atual.projeto ? `${o.atual.projeto} / ` : ""}${o.atual.quadro}`;
+  const meta = o.atual.meta ? ` · ${esc(o.atual.meta)}` : "";
+  if (!o.destinos.length) return `<span class="ta-quadro-nome">${esc(rotulo)}${meta}</span>`;
+  const bt = `<button type="button" class="ta-quadro-bt" id="ta-quadro-bt" data-act="quadro-mover" aria-haspopup="dialog" aria-expanded="${o.aberto}"${o.aberto ? ' aria-controls="ta-mover-pop"' : ""} aria-label="Quadro: ${esc(rotulo)}. Mover para outro quadro">` +
+    `<span class="ta-quadro-txt">${esc(rotulo)}</span>${CHEVRON}</button>`;
+  if (!o.aberto) return `<div class="ta-quadro-campo">${bt}</div>`;
+  type Linha = DestinoDoSeletor & { atual?: boolean };
+  const todos: Linha[] = [{ id: "", quadro: o.atual.quadro, bot: o.atual.bot, projeto: o.atual.projeto, atual: true }, ...o.destinos];
+  const grupos = [...new Set(todos.map((d) => d.projeto ?? ""))].sort((a, b) => (a === "") === (b === "") ? a.localeCompare(b, "pt-BR") : a === "" ? 1 : -1);
+  const linha = (d: Linha): string => d.atual
+    ? `<div class="ta-mover-op ta-mover-atual" aria-current="true" data-busca="${esc(textoDaBusca(d.quadro, d.bot, d.projeto))}"><span class="ta-mover-q">${esc(d.quadro)}</span><span class="ta-mover-bot">${esc(d.bot)}</span><span class="ta-mover-ok">${CHECK}<span class="qd-sr">, quadro atual</span></span></div>`
+    : `<button type="button" class="ta-mover-op" data-act="mover-quadro" data-id="${esc(o.tarefaId)}" data-destino="${esc(d.id)}" data-busca="${esc(textoDaBusca(d.quadro, d.bot, d.projeto))}"><span class="ta-mover-q">${esc(d.quadro)}</span><span class="ta-mover-bot">${esc(d.bot)}</span><span class="ta-mover-ok"></span></button>`;
+  const lista = grupos.map((g) => `<div class="ta-mover-grupo" role="group" aria-label="${esc(g || "Sem projeto")}"><p class="ta-mover-g" aria-hidden="true">${esc(g || "Sem projeto")}</p>${todos.filter((d) => (d.projeto ?? "") === g).sort((a, b) => a.quadro.localeCompare(b.quadro, "pt-BR")).map(linha).join("")}</div>`).join("");
+  return `<div class="ta-quadro-campo">${bt}<div class="ta-mover-pop" id="ta-mover-pop" role="dialog" aria-label="Mover para outro quadro">` +
+    `<label class="ta-mover-busca">${LUPA}<span class="qd-sr">Buscar quadro</span><input type="search" class="ta-mover-in" data-campo="mover-busca" placeholder="Mover para outro quadro…" autocomplete="off" spellcheck="false"></label>` +
+    `<div class="ta-mover-lista">${lista}<p class="ta-mover-nada" hidden>Nenhum quadro com esse nome</p></div>` +
+    `<p class="ta-mover-nota">Muda só de lugar: ninguém é acionado e o código antigo continua abrindo.</p></div></div>`;
 }
 
 /** No celular: uma seção curta abaixo dos chips (os alvos têm 44 px pelo CSS do celular). */

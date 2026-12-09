@@ -99,27 +99,22 @@ const livre = (c: ContaIa, agora: number) => c.noLimiteAte === null || c.noLimit
 /** Pronta na máquina do bot; sem máquina conhecida, em qualquer uma. */
 const prontaNa = (c: ContaIa, maquina: string | null) => c.maquinas.some((v) => v.estado === "pronta" && (maquina === null || v.maquinaId === maquina));
 
-const posicaoNaOrdem = (ordem: readonly IdHarness[], ia: IdHarness) => {
-  const i = ordem.indexOf(ia);
-  return i < 0 ? ordem.length : i;
-};
-
 /**
  * NOD-390: o espelho, na web, de `decidirLimiteDaConta` + `contaDoTurno` (src/domain/contas-da-pessoa.ts, ADR-108) para a
  * conta `atual` que acabasse agora. A web só faz `import type` de src/ (AGENTS.md), então a regra é copiada e
  * tests/unit/web/tela-limpa.test.ts confere as duas sobre muitos estados (mesmo tipo, mesma conta). Na ordem do servidor:
  *  1. Por IA, a conta em uso entre as prontas na máquina (em ordem de posição): a primeira da fila livre; sem conta da IA
- *     na fila ali, a primeira dela se livre; senão nenhuma. Outra conta da MESMA IA assim: segue nela ("trocou"). Não olha
- *     o `modo` (o "Perguntar antes / Trocar sozinho" saiu com a ADR-108; o servidor já o ignora).
- *  2. Sem IA fixa (Automático), a conta em uso de outra IA na máquina, pela ordem do bot ou pela posição: "outra_ia".
+ *     na fila ali, a primeira dela se livre; senão nenhuma. Não olha o `modo` (o "Perguntar antes / Trocar sozinho" saiu
+ *     com a ADR-108; o servidor já o ignora).
+ *  2. XUM-78: entre essas contas, a de menor posição na fila — da mesma IA é "trocou", de outra é "outra_ia" (com a IA
+ *     fixa, só as dela contam). A ordem do bot não reordena as IAs por cima da fila.
  *  3. Outra conta livre (em qualquer máquina, ou em nenhuma): o Nod pergunta. Com a IA fixa, só as contas dela (R2).
  *  4. Senão todas no limite.
  * A web não recebe a conta "escolhida" da pessoa (`contas_escolhidas`, ContasIaDto não a traz): decide como sem escolha.
  * Com uma conta fora da fila escolhida e nenhuma da fila livre, o servidor a usa e a web não a vê (diferença conhecida,
- * NOD-390; mandar a escolhida no DTO é follow-up). A ordem do bot só decide com 3+ IAs com conta (hoje são 2). A máquina é
- * a do bot (null = qualquer máquina com a conta pronta). O filtro da IA fixa em `naMaquina` espelha o do servidor.
+ * NOD-390; mandar a escolhida no DTO é follow-up). A máquina é a do bot (null = qualquer máquina com a conta pronta). O filtro da IA fixa em `naMaquina` espelha o do servidor.
  */
-export function decidirSeAcabar(contas: readonly ContaIa[], p: { atualId: string; maquina: string | null; iaFixa: IdHarness | null; ordemDoBot: readonly IdHarness[] | null; agora: number }): DecisaoSeAcabar {
+export function decidirSeAcabar(contas: readonly ContaIa[], p: { atualId: string; maquina: string | null; iaFixa: IdHarness | null; agora: number }): DecisaoSeAcabar {
   const atual = contas.find((c) => c.id === p.atualId);
   if (!atual) return { tipo: "todas_no_limite" };
   // A conta em uso acabou: fica no limite (a hora não importa, só que passa de agora).
@@ -135,14 +130,8 @@ export function decidirSeAcabar(contas: readonly ContaIa[], p: { atualId: string
     const [primeira] = daIa;
     porIa.set(c.ia, daFila ?? (!daIa.some((x) => x.entraNaTrocaAutomatica) && primeira && livre(primeira, p.agora) ? primeira : null));
   }
-  const mesmaIa = porIa.get(atual.ia);
-  if (mesmaIa && mesmaIa.id !== atual.id) return { tipo: "trocou", para: mesmaIa };
-  if (p.iaFixa === null) {
-    const comConta = [...porIa.values()].filter((c): c is ContaIa => c !== null && c.ia !== atual.ia);
-    const ordem = p.ordemDoBot;
-    const [outraIa] = comConta.sort((a, b) => (ordem ? posicaoNaOrdem(ordem, a.ia) - posicaoNaOrdem(ordem, b.ia) : a.posicao - b.posicao));
-    if (outraIa) return { tipo: "outra_ia", para: outraIa };
-  }
+  const [daFila] = [...porIa.values()].filter((c): c is ContaIa => c !== null && c.id !== atual.id).sort((a, b) => a.posicao - b.posicao);
+  if (daFila) return { tipo: daFila.ia === atual.ia ? "trocou" : "outra_ia", para: daFila };
   if (emOrdem.some((c) => c.id !== atual.id && livre(c, p.agora) && daIaFixa(c))) return { tipo: "perguntar" };
   return { tipo: "todas_no_limite" };
 }
@@ -155,7 +144,7 @@ export function seguirDaDecisao(d: DecisaoSeAcabar): SeguirSeAcabar {
 
 /**
  * O que acontece se a conta em uso acabar. Com a conta em uso na lista, é a decisão do servidor (`decidirSeAcabar`,
- * NOD-390): segue na próxima conta da fila (da mesma IA, ou de outra no Automático) e a frase diz a IA e o apelido dela.
+ * NOD-390): segue na próxima conta da fila (de qualquer IA no Automático, XUM-78) e a frase diz a IA e o apelido dela.
  * Sem conta (modo local, ADR-092, ou a lista ainda não chegou), vale a regra por IA de antes: no Automático, outra IA
  * pronta e fora do limite; o bot fixo não troca de IA.
  *
@@ -173,7 +162,7 @@ export function seguirSeAcabar(estado: Estado, p: { ia: IaDaPessoa; auto: boolea
     .filter((c) => c.id === p.atual?.id || iaConectada(c.ia))
     .map((c) => (vivas ? { ...c, maquinas: c.maquinas.filter((v) => vivas.get(v.maquinaId)?.ias[c.ia] === "pronto") } : c));
   if (p.atual) {
-    return seguirDaDecisao(decidirSeAcabar(contas, { atualId: p.atual.id, maquina: p.maquina, iaFixa: p.auto ? null : p.atual.ia, ordemDoBot: p.ordem, agora: p.c.agora }));
+    return seguirDaDecisao(decidirSeAcabar(contas, { atualId: p.atual.id, maquina: p.maquina, iaFixa: p.auto ? null : p.atual.ia, agora: p.c.agora }));
   }
   if (p.auto) {
     const proxima = iasDoBot(p.c.ias, p.ordem).find((x) => x.id !== p.ia.id && ehIaMac(x.id) && conectada(x, p.c) && !noLimite(x, p.c));

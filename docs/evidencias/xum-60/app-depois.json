@@ -1,0 +1,70 @@
+{
+ "lote": {
+  "passos": [
+   {
+    "passo": 1,
+    "ferramenta": "navegador_abrir",
+    "ok": true,
+    "url": "https://www.google.com/recaptcha/api2/demo",
+    "titulo": "Demonstração de ReCAPTCHA",
+    "instrucao": "A página mostra uma verificação de humano (CAPTCHA). O nod já passou o navegador para a pessoa, com o pedido na conversa: não peça no chat nem tente resolver. Encerre o turno; ela devolve e você continua.",
+    "desafio_humano": {
+     "tipo": "captcha"
+    },
+    "pedido": {
+     "estado": "pendente",
+     "decisao_id": "bfa00b13-eaee-4225-a488-cfd3503a6444",
+     "instrucao": "encerre o turno; a resposta retoma depois"
+    }
+   }
+  ],
+  "parou_em": 1,
+  "estado": "aguardando_pessoa",
+  "instrucao": "O navegador espera a pessoa resolver o pedido que você fez a ela (login, ajuda ou aprovação). Nada foi executado. Encerre o turno e aguarde; quando ela resolver, você continua."
+ },
+ "temCartao": true,
+ "controleLogo": "pessoa",
+ "estado": {
+  "agente": "7914dd05-80be-4fc5-a22d-0261d5e605b6",
+  "vista": {
+   "agenteId": "7914dd05-80be-4fc5-a22d-0261d5e605b6",
+   "estado": "ao_vivo",
+   "controle": "pessoa",
+   "lugar": {
+    "tipo": "nod"
+   },
+   "abas": [
+    {
+     "id": "t1",
+     "targetId": "97A1D5D029C05D87888784D75B92C38C",
+     "titulo": "Demonstração de ReCAPTCHA",
+     "url": "https://www.google.com/recaptcha/api2/demo",
+     "ativa": true,
+     "carregando": false,
+     "inseguro": false
+    }
+   ],
+   "aviso": null,
+   "passo": null,
+   "pedido": {
+    "tipo": "ajuda",
+    "decisaoId": "bfa00b13-eaee-4225-a488-cfd3503a6444",
+    "motivo": "www.google.com pede para provar que é gente (CAPTCHA). Resolva na tela e devolva para mim.",
+    "desafio": {
+     "tipo": "captcha"
+    },
+    "codigo": false
+   },
+   "gravacao": null,
+   "descarte": null,
+   "segredoNaPagina": false,
+   "ofertaGuardar": null,
+   "atividadeEm": 1796693768863,
+   "erro": null,
+   "viewport": {
+    "w": 651,
+    "h": 1128
+   }
+  }
+ }
+}

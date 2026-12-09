@@ -31,11 +31,12 @@ it.skipIf(!LIGADO)("abre example.com, lê, clica no link e fecha o Chrome", asyn
   fechar = () => m.fechar(s);
   const aberto = await m.abrir(s, "https://example.com");
   expect(aberto.titulo).toBe("Example Domain");
-  const l = await m.ler(s);
+  const l = await m.snapshot(s);
   const link = Object.entries(l.refs).find(([, r]) => r.papel === "link");
   expect(link?.[1].nome).toMatch(/more/i);
-  const print = await m.print(s);
-  expect(Buffer.from(print.jpeg, "base64").subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+  expect(l).toMatchObject({ navigationGeneration: 1, url: "https://example.com/", viewport: { w: expect.any(Number), h: expect.any(Number) }, dialogos: [] });
+  expect(l.snapshotId).toMatch(/^[0-9a-f-]{36}$/);
+  expect(Buffer.from(l.jpeg, "base64").subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
   expect(await m.portaDoStream(s)).toEqual(expect.any(Number));
   await m.clicar(s, link![0]);
   await m.esperar(s, { ms: 500 });

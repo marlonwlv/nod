@@ -874,14 +874,14 @@ export function turnosRepo(conn: Conn, escopo: Escopo) {
      * ENTRADA_DA_VOLTA_DA_COTA) acordam agora, com a entrada nova — o "me chame às" do bot (ADR-086) segue com a hora dele.
      * Devolve os ids reescritos. NOD-376: guarda desde a primeira marca — o pedido original ou a fala da pessoa na frente.
      */
-    async levarTasksDoBot(p: { agenteId: string; iaDe: IdHarness | null; harness: string; modelo: string; entradaDaVolta: string }): Promise<string[]> {
+    async levarTasksDoBot(p: { agenteId: string; iaDe: IdHarness | null; harness: string; modelo: string; entradaDaVolta: string; trabalhoId?: string }): Promise<string[]> {
       const linhas = await conn<{ id: string }[]>`
         update turnos t set harness = ${p.harness}, modelo = ${p.modelo},
           acordar_em = case when starts_with(t.entrada_texto, ${ENTRADA_DA_VOLTA_DA_COTA}) then null else t.acordar_em end,
           entrada_texto = case when starts_with(t.entrada_texto, ${ENTRADA_DA_VOLTA_DA_COTA}) then ${p.entradaDaVolta}::text || coalesce(substr(t.entrada_texto, least(nullif(strpos(t.entrada_texto, ${MARCA_DO_PEDIDO_ORIGINAL}::text), 0), nullif(strpos(t.entrada_texto, ${MARCA_DA_FALA_NA_FRENTE}::text), 0))), '')
             else t.entrada_texto end
         where t.tenant_id = ${escopo.tenantId} and t.owner_id = ${escopo.pessoaId} and t.agente_id = ${p.agenteId} and t.estado = 'pendente' and t.trabalho_id is not null
-          and ${daIa(conn, p.iaDe)}
+          and ${daIa(conn, p.iaDe)} and ${p.trabalhoId ? conn`t.trabalho_id = ${p.trabalhoId}` : conn`true`}
         returning t.id`;
       return linhas.map((l) => l.id);
     },

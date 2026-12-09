@@ -130,8 +130,13 @@ export function responsaveisDaTarefa(agentes: readonly { id: string; nome: strin
 }
 
 /** NOD-416: o "Mover para…": os outros quadros da pessoa (o da tarefa fica de fora), pelo nome do bot. */
-export function destinosDaTarefa(quadros: readonly QuadroDaPessoaDto[], quadroId: string): { id: string; nome: string }[] {
-  return quadros.filter((q) => q.id !== quadroId).map((q) => ({ id: q.id, nome: q.prefixo ? `${q.agenteNome} (${q.prefixo})` : q.agenteNome })).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+/** Um quadro para onde a tarefa pode ir: `nome` (o rótulo da folha do celular), e o quadro, o bot e o projeto (o seletor do Quadro, P3). */
+export type DestinoDaTarefa = { id: string; nome: string; quadro: string; bot: string; projeto: string | null };
+
+export function destinosDaTarefa(quadros: readonly QuadroDaPessoaDto[], quadroId: string): DestinoDaTarefa[] {
+  return quadros.filter((q) => q.id !== quadroId)
+    .map((q) => ({ id: q.id, nome: q.prefixo ? `${q.agenteNome} (${q.prefixo})` : q.agenteNome, quadro: q.nome?.trim() || "Tarefas", bot: q.agenteNome, projeto: q.projeto ?? null }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
 /** A hora em São Paulo; a data só quando não é hoje. */
