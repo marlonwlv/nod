@@ -263,6 +263,8 @@ import { anotarEntrevista, concluirEntrevista, estadoOnboardingParaVoz, proporBo
 import { abrirFrentes, abrirTask, devolverResumo, mandarParaFrente, mandarParaTask } from "../../use-cases/frentes.ts";
 import { meChameAs } from "../../use-cases/me-chame-as.ts";
 import { esperarComando } from "../../use-cases/esperar-comando.ts";
+import { pararDeVigiarPr, vigiarPr } from "../../use-cases/prs-vigiados.ts";
+import { tenantsDaVigia } from "../fundo/prs-vigiados.ts";
 import { gerirBots } from "../../use-cases/gerir-bots.ts";
 import { criarBots } from "../../use-cases/criar-bots.ts";
 import { responderPedido } from "../../use-cases/responder-pedido.ts";
@@ -479,6 +481,8 @@ export function comporApp(o: OpcoesCompor): App {
   const tarefaObjetivo = env.NOD_TAREFA_OBJETIVO !== "0";
   // ADR-192 (etapa 5): a virada da leitura, desligada por padrão (sete dias de sombra antes de ligar).
   const leituraNovaDasTarefas = env.NOD_TAREFAS_LEITURA_NOVA === "1";
+  // XUM-45: os tenants cujos PRs vigiados o laço lê (vigiar_pr no catálogo deles).
+  const vigiaDePr = tenantsDaVigia(env);
   const chave = chaveDe(env.NOD_CREDENTIAL_KEY ?? "chave-de-desenvolvimento-sem-valor");
   // ADR-195 (Entrega 3): o cofre em envelope. Em produção a mestra é o KMS (o boot recusa subir sem NOD_COFRE_KMS); fora
   // dela, a local derivada da mesma NOD_CREDENTIAL_KEY, com o mesmo padrão de desenvolvimento de `chave`.
@@ -539,7 +543,7 @@ export function comporApp(o: OpcoesCompor): App {
     return tenants.get(pessoaId) ?? null;
   }
 
-  const useCases: UseCasesNod = { lembrar, atualizarPerfil, pedirAcesso: pedirAcessoDoBot, criarRotina, listarRotinasDoAgente, verAgendaPeloAgente, pausarRotinaPeloAgente, reativarRotinaPeloAgente, pausarTodasRotinasPeloAgente, reativarLoteRotinasPeloAgente, atualizarRotinaPeloAgente, excluirRotinaPeloAgente, executarRotinaPeloAgente, pedirAprovacao, pedirAPessoa, passar, encaminhar, semNovidade, pedirABot, verColegas, publicarArtefato, lerArtefato, iniciarTarefa, desligar, anotarEntrevista, concluirEntrevista, proporBot, abrirTask, mandarParaTask, meChameAs, esperarComando, abrirFrentes, mandarParaFrente, devolverResumo, gerirBots, verAppsConectados, registrarRelatoDoNod, criarBots, responderPedido, pedirCredencial, avisarPessoa, mostrarCartoes, abrirConta, buscarConversas, lerConversa, ajustarBarraLateral, gerirQuadro, gerirQuadroEmFases, gerirApps, naoLidosNoChat, decisoesNoChat, gerirTimes, gerirCanvas, gerirAcessos, gerirMaquinas, removerComputador: removerComputadorPeloChat, ajustarNavegador, gerirWorkspace, fecharPedido };
+  const useCases: UseCasesNod = { lembrar, atualizarPerfil, pedirAcesso: pedirAcessoDoBot, criarRotina, listarRotinasDoAgente, verAgendaPeloAgente, pausarRotinaPeloAgente, reativarRotinaPeloAgente, pausarTodasRotinasPeloAgente, reativarLoteRotinasPeloAgente, atualizarRotinaPeloAgente, excluirRotinaPeloAgente, executarRotinaPeloAgente, pedirAprovacao, pedirAPessoa, passar, encaminhar, semNovidade, pedirABot, verColegas, publicarArtefato, lerArtefato, iniciarTarefa, desligar, anotarEntrevista, concluirEntrevista, proporBot, abrirTask, mandarParaTask, meChameAs, esperarComando, vigiarPr, pararDeVigiarPr, abrirFrentes, mandarParaFrente, devolverResumo, gerirBots, verAppsConectados, registrarRelatoDoNod, criarBots, responderPedido, pedirCredencial, avisarPessoa, mostrarCartoes, abrirConta, buscarConversas, lerConversa, ajustarBarraLateral, gerirQuadro, gerirQuadroEmFases, gerirApps, naoLidosNoChat, decisoesNoChat, gerirTimes, gerirCanvas, gerirAcessos, gerirMaquinas, removerComputador: removerComputadorPeloChat, ajustarNavegador, gerirWorkspace, fecharPedido };
 
   // NOD-351: a situação da conta para abrir_conta, lida na transação do turno (sem outra conexão do pool). Liga tarde: as
   // contas nascem depois, sobre `dentro`; false = desligadas, e abrir_conta volta `indisponivel`.
@@ -558,7 +562,7 @@ export function comporApp(o: OpcoesCompor): App {
   configurarRotinasFora(lerRotinasFora(env));
   // ADA-28 (ADR-159): NOD_TAREFA_CASA=1 liga a jornada chat × quadro (desligada até o protótipo e as suposições).
   configurarTarefaCasa(lerTarefaCasa(env));
-  const depsSemPorta = (trx: Tx, escopo: Escopo): Deps => ({ repos: criarRepos(trx, escopo), services, useCases, tx: (fn) => fn(trx), escopo, agora: relogio, fusoPadrao, modeloPadrao, ...(tarefaObjetivo ? {} : { tarefaObjetivo: false }), ...(leituraNovaDasTarefas ? { leituraNovaDasTarefas: true } : {}), ...(contasLigadas ? { situacaoConta: () => situacaoDaConta(trx, escopo) } : {}) });
+  const depsSemPorta = (trx: Tx, escopo: Escopo): Deps => ({ repos: criarRepos(trx, escopo), services, useCases, tx: (fn) => fn(trx), escopo, agora: relogio, fusoPadrao, modeloPadrao, ...(tarefaObjetivo ? {} : { tarefaObjetivo: false }), ...(leituraNovaDasTarefas ? { leituraNovaDasTarefas: true } : {}), ...(vigiaDePr ? { vigiaDePr } : {}), ...(contasLigadas ? { situacaoConta: () => situacaoDaConta(trx, escopo) } : {}) });
   // NOD-443 (ADR-143): a porta para o quadro da dona, na mesma transação (o turno do bot de quem participa).
   const depsDe = (trx: Tx, escopo: Escopo): Deps => comPortas(trx, escopo, (e) => depsSemPorta(trx, e));
   const depsSobre = (trx: Tx): Deps => depsDe(trx, escopoDoContexto());

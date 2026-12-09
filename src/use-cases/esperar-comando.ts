@@ -6,13 +6,14 @@ import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { CasoNod } from "../contracts/servicos.ts";
 import type { Turno } from "../contracts/turno.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
-import { decidirQuedaDaEspera, esperaEhCiDoPr, esperaSemNoticia, esperaTrouxeResultadoDeCi, fraseDaVolta, instrucaoDaRecusa, MOTIVO_QUEDA_ESPERA, ultimasLinhas, validarPedidoEspera, type CausaQuedaEspera } from "../domain/espera-comando.ts";
+import { decidirQuedaDaEspera, esperaEhCiDoPr, prDoGhPrChecks, esperaSemNoticia, esperaTrouxeResultadoDeCi, fraseDaVolta, instrucaoDaRecusa, MOTIVO_QUEDA_ESPERA, ultimasLinhas, validarPedidoEspera, type CausaQuedaEspera } from "../domain/espera-comando.ts";
 import { redigirSegredos } from "../domain/segredos.ts";
 import { trabalhoAberto } from "../domain/trabalho.ts";
 import { VOLTAS_SEGUIDAS_MAX } from "../contracts/ferramentas-trabalho.ts";
 import { log } from "../obs/log.ts";
 import { comandoRodaSemCard } from "./autorizar-comando.ts";
 import { enfileirarVolta, origemDaVolta, tarefaDoTurno } from "./me-chame-as.ts";
+import { vigiarPr } from "./prs-vigiados.ts";
 import type { Deps } from "./tipos.ts";
 import type { AlvoCancelarEsperas } from "../repositories/esperas.repo.ts";
 import { sincronizarTrabalho } from "./trabalhos.ts";
@@ -53,6 +54,14 @@ export const esperarComando: CasoNod<Deps, "esperar_comando"> = async (deps, inp
   const tarefa = await tarefaDoTurno(deps, turno);
   if (tarefa?.prUrl && esperaEhCiDoPr(v.pedido.comando, tarefa.prUrl) && (await deps.repos.quadros.prPorUrl(tarefa.prUrl)) !== null) {
     return voltaNativaDaCi(deps, turno, tarefa.prUrl, v.pedido.motivo);
+  }
+  // XUM-45 (2026-12-09, o modelo do T3 Code): fora disso, o gh pr checks --watch que diz o PR e o repo vira a vigia do
+  // PR, em qualquer turno (com ou sem quadro), quando o Nod lê os PRs desta conta: sem processo na máquina e acordando
+  // também por review, comentário, conflito e merge.
+  const doGh = prDoGhPrChecks(v.pedido.comando);
+  if (doGh && deps.vigiaDePr?.has(deps.escopo.tenantId.toLowerCase()) === true) {
+    const r = await vigiarPr(deps, { turnoId: input.turnoId, agenteId: input.agenteId, conversaId: input.conversaId, pr_url: `https://github.com/${doGh.repo}/pull/${doGh.numero}`, motivo: v.pedido.motivo });
+    if (r.data.ok) return { data: { ok: true, espera_id: null, volta: "vigia", vigia_id: r.data.vigia_id, instrucao: r.data.instrucao } };
   }
   if (!turno.machineId) return { data: { ok: false, erro: "sem_maquina", instrucao: "O Nod não sabe em que máquina este turno roda. Use me_chame_as para voltar mais tarde e encerre o turno." } };
   const liberado = await comandoRodaSemCard(deps, plano, v.pedido.comando);

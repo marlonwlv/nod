@@ -86,6 +86,17 @@ export function esperaEhCiDoPr(comando: string, prUrl: string): boolean {
 }
 
 /**
+ * XUM-45 (2026-12-09, o modelo do T3 Code): o `gh pr checks <n|url> --watch` que diz o PR e o repo vira a vigia do PR
+ * (vigiar_pr), em qualquer turno. Sem repo (`-R` ou URL) não dá para saber qual PR é: fica no esperar_comando.
+ */
+export function prDoGhPrChecks(comando: string): { repo: string; numero: number } | null {
+  const g = lerGhPrChecks(comando);
+  if (!g?.observa || g.numero === null || g.repo === null || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(g.repo)) return null;
+  const numero = Number(g.numero);
+  return Number.isSafeInteger(numero) && numero > 0 ? { repo: g.repo, numero } : null;
+}
+
+/**
  * O `gh pr checks` puro (sem operador de shell nem redirecionamento, só as opções que mudam como ele acompanha): o PR
  * (número ou URL; null = o do branch atual), o repo (-R ou URL; null = o da pasta) e se ele fica olhando (`--watch`).
  * null = não é esse comando, ou vem com algo que a leitura não garante (opção desconhecida, dois PRs, repos diferentes).

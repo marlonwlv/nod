@@ -1,0 +1,162 @@
+import type { RuntimeEvent } from "../contracts/evento.ts";
+import type { CasoNod } from "../contracts/servicos.ts";
+import { ErroDeDominio } from "../domain/erro.ts";
+import { avaliarVigia, entradaDaVigia, juntarMudancas, LIMITE_SO_COMENTARIO, prDaUrl, VIGIA_PRAZO_MS, type FimDaVigia, type LeituraPrVigiado, type MudancaVigia } from "../domain/pr-vigiado.ts";
+import { log } from "../obs/log.ts";
+import type { AlvoVigia, PrVigiado } from "../repositories/prs-vigiados.repo.ts";
+import { enfileirarVolta, origemDaVolta } from "./me-chame-as.ts";
+import type { CasoDeUso, Deps } from "./tipos.ts";
+import { sincronizarTrabalho } from "./trabalhos.ts";
+
+/**
+ * O PR vigiado (definido em 2026-12-09, XUM-45, o modelo do T3 Code aprovado pelo Marlon). `vigiar_pr` grava a vigia da
+ * task (ou da conversa do bot, sem task) e o turno encerra; o laço de fundo (src/adapters/fundo/prs-vigiados.ts) lê os
+ * PRs e chama `processarPrsVigiados` no escopo de cada pessoa. Quando algo muda, o último turno da task volta na mesma
+ * sessão com o que mudou (a volta pelo fato, que não conta no alarme de três voltas sem novidade); se um turno da task
+ * ainda roda, o que mudou fica guardado e sai na volta seguinte do laço.
+ */
+
+const alvoDe = (t: { agenteId: string; trabalhoId?: string | null; conversaId: string }): AlvoVigia => ({ agenteId: t.agenteId, trabalhoId: t.trabalhoId ?? null, conversaId: t.conversaId });
+
+export const vigiarPr: CasoNod<Deps, "vigiar_pr"> = async (deps, input) => {
+  const turno = await deps.repos.turnos.buscarTravado(input.turnoId);
+  if (!turno || turno.agenteId !== input.agenteId) throw new ErroDeDominio("nao_permitido", { cause: "turno de outro bot" });
+  if (deps.vigiaDePr?.has(deps.escopo.tenantId.toLowerCase()) !== true) {
+    return { data: { ok: false, erro: "sem_vigia", instrucao: "O Nod não lê os PRs do GitHub nesta conta. Para esperar a CI, use esperar_comando com gh pr checks <n> --watch -R dono/repo e encerre o turno." } };
+  }
+  const pr = prDaUrl(input.pr_url);
+  if (!pr) return { data: { ok: false, erro: "pr_invalido", instrucao: "Passe a URL de um PR do GitHub: https://github.com/dono/repo/pull/N." } };
+  if (turno.estado !== "despachando" || turno.pararSolicitadoEm !== null) return { data: { ok: false, erro: "turno_parado", instrucao: "A pessoa parou este trabalho. Não vigie o PR: encerre o turno." } };
+  const trabalho = turno.trabalhoId ? await deps.repos.trabalhos.buscar(turno.trabalhoId) : null;
+  if (trabalho?.estado === "parado") return { data: { ok: false, erro: "task_fechada", instrucao: "Esta task foi parada pela pessoa. Não vigie o PR: encerre o turno." } };
+  const motivo = input.motivo.trim().replace(/\s+/g, " ").slice(0, 300);
+  const { vigia, nova } = await deps.repos.prsVigiados.vigiar({ ...alvoDe(turno), turnoRaizId: origemDaVolta(turno), url: pr.url, repo: pr.repo, numero: pr.numero, ate: input.ate ?? "checks", motivo: motivo || "o PR", }, deps.agora());
+  log("info", "pr_vigiado", { vigia_id: vigia.id, turno_id: turno.id, trabalho_id: turno.trabalhoId ?? null, nova });
+  return {
+    data: {
+      ok: true,
+      vigia_id: vigia.id,
+      nova,
+      instrucao: `Combinado: o Nod vigia ${pr.url} — a CI, o conflito com a base, o merge e os reviews e comentários de outras pessoas — e você volta sozinho nesta mesma sessão quando algo mudar, mesmo depois de um push. Não rode gh pr checks --watch nem fique checando: termine o que falta, diga em uma frase o que vai esperar e encerre o turno. Ao devolver o trabalho à pessoa, chame parar_de_vigiar_pr.`,
+    },
+  };
+};
+
+export const pararDeVigiarPr: CasoNod<Deps, "parar_de_vigiar_pr"> = async (deps, input) => {
+  const turno = await deps.repos.turnos.buscar(input.turnoId);
+  if (!turno || turno.agenteId !== input.agenteId) throw new ErroDeDominio("nao_permitido", { cause: "turno de outro bot" });
+  const pr = input.pr_url === undefined ? undefined : prDaUrl(input.pr_url);
+  if (pr === null) return { data: { ok: false, erro: "pr_invalido", instrucao: "Passe a URL de um PR do GitHub (https://github.com/dono/repo/pull/N), ou nada para parar todos." } };
+  const paradas = await deps.repos.prsVigiados.pararDoAlvo(alvoDe(turno), deps.agora(), pr);
+  const events = turno.trabalhoId ? await sincronizarTrabalho(deps, turno.trabalhoId) : [];
+  return {
+    data: { ok: true, paradas: paradas.length, instrucao: paradas.length === 0 ? "Nenhum PR era vigiado aqui." : `Pronto: ${paradas.length === 1 ? "o PR deixou" : `${paradas.length} PRs deixaram`} de ser vigiado${paradas.length === 1 ? "" : "s"}. O Nod não te chama mais por ${paradas.length === 1 ? "ele" : "eles"}.` },
+    events,
+  };
+};
+
+/** As vigias ativas da pessoa, para o laço saber o que ler (o PR que várias vigiam é lido uma vez). */
+export const listarPrsVigiados: CasoDeUso<Record<string, never>, { url: string; repo: string; numero: number }[]> = async (deps) => {
+  const ativas = await deps.repos.prsVigiados.ativas();
+  return { data: ativas.map((v) => ({ url: v.url, repo: v.repo, numero: v.numero })) };
+};
+
+export type ResultadoVigias = { lidas: number; acordadas: number; guardadas: number; encerradas: number };
+
+/**
+ * Uma volta do laço no escopo da pessoa: `leituras` traz cada PR lido (url → leitura; null = o PR não veio, e a vigia
+ * espera a próxima). Para cada vigia ativa: avalia, grava e, havendo mudança, entrega.
+ */
+export const processarPrsVigiados: CasoDeUso<{ leituras: ReadonlyMap<string, LeituraPrVigiado | null> }, ResultadoVigias> = async (deps, input) => {
+  const r: ResultadoVigias = { lidas: 0, acordadas: 0, guardadas: 0, encerradas: 0 };
+  const events: RuntimeEvent[] = [];
+  const agora = deps.agora();
+  for (const ativa of await deps.repos.prsVigiados.ativas()) {
+    const v = await deps.repos.prsVigiados.buscarTravado(ativa.id);
+    if (!v) continue;
+    // A task parada pela pessoa leva a vigia junto, em silêncio.
+    const trabalho = v.trabalhoId ? await deps.repos.trabalhos.buscar(v.trabalhoId) : null;
+    if (trabalho?.estado === "parado") {
+      await deps.repos.prsVigiados.encerrar(v.id, "task_parada", agora);
+      r.encerradas++;
+      continue;
+    }
+    const leitura = input.leituras.get(v.url);
+    if (leitura === undefined || leitura === null) {
+      // Sem leitura nova, só o prazo e o que ficou guardado andam.
+      const guardado = v.novidades ?? [];
+      const fimGuardado = fimDasMudancas(guardado, v.vigia.soComentario) ?? (guardado.length === 0 && agora - v.mudouEm >= VIGIA_PRAZO_MS ? "prazo" : null);
+      if (guardado.length === 0 && fimGuardado === null) continue;
+      if (!(await entregar(deps, v, guardado, fimGuardado, events))) continue;
+      await deps.repos.prsVigiados.definirNovidades(v.id, null);
+      if (guardado.length > 0) r.acordadas++;
+      if (fimGuardado !== null) {
+        await deps.repos.prsVigiados.encerrar(v.id, fimGuardado, agora);
+        r.encerradas++;
+        if (v.trabalhoId) events.push(...(await sincronizarTrabalho(deps, v.trabalhoId)));
+      }
+      continue;
+    }
+    r.lidas++;
+    const a = avaliarVigia(v.vigia, leitura);
+    const mudancas = juntarMudancas(v.novidades ?? [], a.mudancas);
+    const fimPrazo = mudancas.length === 0 && a.mudancas.length === 0 && agora - v.mudouEm >= VIGIA_PRAZO_MS;
+    const fim: FimDaVigia | "prazo" | null = a.fim ?? fimDasMudancas(mudancas, a.proximo.soComentario) ?? (fimPrazo ? "prazo" : null);
+    const entregue = mudancas.length > 0 || fim !== null ? await entregar(deps, v, mudancas, fim, events) : true;
+    await deps.repos.prsVigiados.gravarLeitura(v.id, { vigia: a.proximo, segura: a.segura, novidades: entregue ? null : mudancas, agora, mudou: a.mudancas.length > 0 });
+    if (!entregue) {
+      r.guardadas++;
+      continue;
+    }
+    if (mudancas.length > 0) r.acordadas++;
+    if (fim !== null) {
+      await deps.repos.prsVigiados.encerrar(v.id, fim, agora);
+      r.encerradas++;
+    }
+    // A vigia que deixou de segurar (a CI terminou) solta a task; a que passou a segurar a prende.
+    if (v.trabalhoId && (a.segura !== v.segura || fim !== null)) events.push(...(await sincronizarTrabalho(deps, v.trabalhoId)));
+  }
+  return { data: r, events };
+};
+
+/**
+ * Entrega o que mudou ao último turno da task (ou da conversa do bot): false = um turno da cadeia ainda roda ou espera na
+ * fila (fica guardado para a próxima volta do laço). A volta que dorme (me_chame_as) leva o texto e acorda agora; senão
+ * nasce uma volta nova, que reabre a task terminada. As duas contam como fato (fora do alarme de três voltas) e, com
+ * comentário de fora no texto, nascem contaminadas (ADR-062).
+ */
+async function entregar(deps: Deps, v: PrVigiado, mudancas: readonly MudancaVigia[], fim: FimDaVigia | "prazo" | null, events: RuntimeEvent[]): Promise<boolean> {
+  const agora = deps.agora();
+  const ultimoId = await deps.repos.prsVigiados.ultimoTurno(alvoDe(v));
+  const ultimo = ultimoId ? await deps.repos.turnos.buscar(ultimoId) : null;
+  if (!ultimo) return true; // a conversa sumiu: nada a acordar (a vigia segue o fim dela)
+  const texto = entradaDaVigia({ url: v.url, motivo: v.motivo, mudancas, fim });
+  const deFora = mudancas.some((m) => m.tipo === "comentarios");
+  if (ultimo.estado === "despachando") return false;
+  if (ultimo.estado === "pendente") {
+    // A volta que dorme leva o que mudou; a que já vai rodar (ou o turno na fila) recebe na próxima volta do laço.
+    if (ultimo.acordarEm == null || ultimo.acordarEm <= agora) return false;
+    if (!(await deps.repos.prsVigiados.acordarVoltaComTexto(ultimo.id, texto, agora))) return false;
+    if (deFora) await deps.repos.turnos.contaminar(ultimo.id, agora);
+    log("info", "pr_vigiado_acordou", { vigia_id: v.id, turno_id: ultimo.id, jeito: "volta_dormindo", fim });
+    if (v.trabalhoId) events.push(...(await sincronizarTrabalho(deps, v.trabalhoId)));
+    return true;
+  }
+  const res = await enfileirarVolta(deps, ultimo, { acordarEm: agora, entradaTexto: texto, motivo: v.motivo, daVigia: true });
+  if (!res) return true; // a task fechou: não há volta
+  events.push(...res.events);
+  if (res.volta) {
+    await deps.repos.turnos.marcarVoltaPorFato(res.volta.id, agora);
+    if (deFora) await deps.repos.turnos.contaminar(res.volta.id, agora);
+    log("info", "pr_vigiado_acordou", { vigia_id: v.id, turno_id: res.volta.id, jeito: "volta_nova", fim });
+  }
+  if (v.trabalhoId) events.push(...(await sincronizarTrabalho(deps, v.trabalhoId)));
+  return true;
+}
+
+/** O fim que ficou guardado com as mudanças (a entrega esperou um turno vivo): o merge, o fechamento ou o freio. */
+function fimDasMudancas(mudancas: readonly MudancaVigia[], soComentario: number): FimDaVigia | null {
+  if (mudancas.some((m) => m.tipo === "mergeado")) return "mergeado";
+  if (mudancas.some((m) => m.tipo === "fechado")) return "fechado";
+  return mudancas.length > 0 && mudancas.every((m) => m.tipo === "comentarios") && soComentario >= LIMITE_SO_COMENTARIO ? "esgotou" : null;
+}

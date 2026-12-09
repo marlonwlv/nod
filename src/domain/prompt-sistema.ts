@@ -429,6 +429,11 @@ export const PASTA_DA_TAREFA_DO_QUADRO = "Outras tarefas suas do quadro podem es
  * volta nativa (me_chame_as quando "ci", ADA-232), acordada pelo laço de PRs quando os checks terminam. esperar_comando
  * fica para o que não tem esse acompanhamento. O esperar_comando com gh pr checks do PR da tarefa vira a volta nativa.
  */
+/**
+ * XUM-45 (definido em 2026-12-09, o modelo do T3 Code): o PR do GitHub é vigiado pelo Nod, em qualquer task ou conversa.
+ * Vale mais que o gh pr checks --watch (o esperar_comando com ele vira a vigia sozinho) e que a volta por horário.
+ */
+export const VIGIA_DE_PR = "PR do GitHub que ainda espera CI ou review: chame vigiar_pr com a URL do PR e encerre o turno. O Nod vigia a CI, o conflito com a base, o merge e os reviews e comentários de outras pessoas, e você volta sozinho nesta mesma sessão quando algo mudar, mesmo depois de um push (não chame de novo). Não use gh pr checks --watch nem laço para isso. Ao devolver o trabalho à pessoa, chame parar_de_vigiar_pr.";
 export const CI_DA_TAREFA_DO_QUADRO = "A CI do PR desta tarefa: chame me_chame_as com quando \"ci\" e encerre o turno; o Nod acompanha os checks e você volta sozinho quando terminarem, sem comando na máquina. esperar_comando fica para o que não tem esse acompanhamento (deploy, a CI da main, gh run watch, um processo).";
 export const RESULTADO_DA_TAREFA_DO_QUADRO = "O resultado deste trabalho fica na tarefa; quando a etapa termina, a conversa recebe uma linha que aponta para ela. Ao falar dele depois, diga que está na tarefa pelo código: nunca diga que o enviou numa mensagem anterior do chat sem uma mensagem visível que confirme o envio.";
 
@@ -643,6 +648,7 @@ export function partesDoPromptSistema(entrada: EntradaPromptSistema): { estavel:
   // acorda o bot; me_chame_as fica para hora marcada e para o que não tem comando.
   if (entrada.ferramentas.some((f) => f.nome === "esperar_comando")) linhas.push(`Esperar algo de fora (a CI no GitHub, um deploy, um processo que não é seu): não fique num laço com sleep, não deixe em segundo plano nem cheque de tempos em tempos. Chame esperar_comando com um comando que só termina quando a espera acabar (gh pr checks <n> --watch -R dono/repo, gh run watch <id> -R dono/repo, kubectl rollout status …) e o que você está esperando, diga em uma frase o que vai esperar e encerre o turno: o Nod roda o comando na sua máquina e você volta nesta mesma sessão quando ele terminar, com o código de saída e as últimas linhas. ${entrada.trabalho?.origem === "quadro" ? "me_chame_as é para hora marcada (\"me chame amanhã às 9 h\"), para a CI do PR desta tarefa (quando \"ci\") e para o que nenhum comando acompanha, como a resposta de alguém." : "me_chame_as é só para hora marcada (\"me chame amanhã às 9 h\") ou para o que nenhum comando acompanha, como a resposta de alguém."}`);
   else if (entrada.ferramentas.some((f) => f.nome === "me_chame_as")) linhas.push("Esperar algo de fora que demora (o CI no GitHub, um deploy, a resposta de alguém): não fique num laço com sleep nem checando de tempos em tempos. Chame me_chame_as com em quantos minutos voltar e o que vai conferir, diga em uma frase o que está esperando e encerre o turno; você volta sozinho nesta mesma sessão, sem ocupar o Mac enquanto isso. Isso é diferente de \"acompanhar depois\" sem combinar: aqui a volta está marcada.");
+  if (entrada.ferramentas.some((f) => f.nome === "vigiar_pr")) linhas.push(VIGIA_DE_PR);
   // As capacidades de conector já saem por nome em concedidas_a_voce, acima. Repeti-las aqui, com o prefixo, é uma
   // segunda cópia da MESMA lista no mesmo prompt: no Atlas (866 concedidas) são ~45 mil caracteres pagos em toda
   // chamada. O conjunto segue fechado — a regra do nome é mecânica (ADR-049 já tinha trocado o catálogo por nomes).
