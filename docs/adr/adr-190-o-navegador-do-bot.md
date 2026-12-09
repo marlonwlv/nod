@@ -476,12 +476,17 @@ até 20% a menos ao acaso para as abas que caíram juntas não voltarem no mesmo
 
 O portão mede o que explica uma inconsistência do navegador sem guardar o que a pessoa faz no site. Cada chamada do bot
 vira um evento `operacao` (ferramenta, lugar, desfecho, código, duração, geração e aba de antes e de depois, target e
-turno). A reconciliação da aba (XUM-52) diz o que achou: `nenhuma`, `target_desconhecido`, `aba_diferente`,
-`url_diferente`, `target_sem_url`, `ativa_em_branco` ou `sem_aba`, e se religou. A `BrowserSession` avisa a causa de
-cada geração nova. Os dois motores avisam a espera de cada operação na fila da sessão (XUM-54). O portão registra a
-espera do aparelho que reconecta (NOD-502) e as recuperações: Chrome que caiu, pausa por ociosidade, vaga cedida,
-religar, falha ao religar, login reaberto e falha do manter-vivo. O canal ao vivo (XUM-62) registra retomada, recomeço,
-queda por heartbeat e falha da fonte.
+turno). A ação aprovada que roda depois (`executarAprovado`) também vira `operacao`, com o desfecho dela. A
+reconciliação da aba (XUM-52) diz o que achou: `nenhuma`, `target_desconhecido`, `aba_diferente`, `target_trocado`,
+`url_diferente`, `target_sem_url`, `ativa_em_branco` ou `sem_aba`, e se religou. `target_trocado` (a mesma aba com outro
+target do Chrome, que reabriu por baixo) agora também religa e confirma o target novo, com geração nova; antes a sessão
+seguia presa ao target velho. A `BrowserSession` avisa a causa de cada geração nova. Os dois motores avisam a espera de
+cada operação na fila da sessão (XUM-54); o comando por dentro da operação (`cmd:`) não é medido. O portão registra a
+espera do aparelho que reconecta (NOD-502), a do bot e a do ligar da pessoa, e as recuperações: Chrome que caiu, pausa
+por ociosidade, vaga cedida, religar, falha ao religar, login reaberto e falha do manter-vivo. No `ligar` da pessoa,
+`religou` só conta quando o Chrome abriu; o do bot conta na vaga, porque o daemon abre o Chrome no primeiro comando. O
+canal ao vivo (XUM-62) registra retomada, recomeço, queda por heartbeat e falha da fonte; na linha de log o evento do
+stream sai como `evento_stream`, para não cobrir o nome da linha.
 
 Todo campo é de conjunto fechado (`src/contracts/navegador-telemetria.ts`), número, booleano ou id opaco conferido:
 aba `t<n>`, oito hex do target e uuid do turno. URL, host, título, texto, seletor, nome de botão e a frase do erro
