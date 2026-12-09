@@ -471,3 +471,37 @@ todos, o `renovar` (troca de aba) nem o segredo na página (NOD-507), e leva a c
 Chrome ligado, aba ativa, a mesma `chaveDaImagem` da web): mudou, inclusive pela troca de aba que vem do próprio stream
 sem `renovar`, ele cai em vez de sair depois do ACK. A reconexão da web segue 1, 2, 4 e 8 s, agora com
 até 20% a menos ao acaso para as abas que caíram juntas não voltarem no mesmo instante.
+
+### Emenda de 2026-12-09 — qualidade adaptativa da imagem ao vivo (XUM-71, benchmark XUM-51)
+
+Medido em 2026-12-09 (agent-browser 0.43.0, página de texto 1280×800): o quadro a JPEG 95 tem ~371 KB. A 10 quadros
+por segundo são ~30 Mbps, e num link de celular a imagem atrasava segundos. O fps, o JPEG e o DPR (pixels do quadro por
+pixel CSS) passam a seguir o link de cada espectador v1, numa escada de cinco degraus (`src/domain/navegador-qualidade.ts`):
+10/95/1 (o padrão do motor), 10/80/1, 8/65/1, 5/55/0,75 e 3/45/0,6. O RTT vem do eco de uma sonda (`heartbeat` mandado
+logo depois de um ACK, sem quadro no caminho; o heartbeat periódico não conta, porque pode ter esperado atrás de um quadro).
+A vazão vem do atraso do ACK de cada quadro menos esse RTT. Escolhe o degrau mais nítido em que o quadro atravessa em até
+250 ms e o link não passa de 85% do tempo levando quadros. Piora um segundo depois da última troca e melhora um degrau
+por vez, depois de 4 s com folga. O quadro em voo sem ACK há muito tempo também conta como medida. O RTT alto sozinho não
+derruba a qualidade, porque JPEG pior não resolve esse atraso. Pisos de legibilidade: o quadro nunca fica mais estreito
+que min(viewport, 768 px) nem abaixo de JPEG 45, e com a pessoa no controle o fps não cai abaixo de 6. A página parada por
+1,5 s num degrau leve volta a um quadro nítido, se ele atravessar o link em até 1,5 s, e dois quadros depois a fonte
+volta ao degrau do link. DPR acima de 1 fica fora: o Chrome do bot renderiza a 1×, e emular escala dobraria os prints
+que vão ao modelo.
+
+A fonte é uma só por bot e segue o pior link entre quem assiste. O fps é cortado também por espectador, no servidor.
+No daemon, o `maxFps` muda por cliente (`{"type":"config","maxFps":N}` no WebSocket do stream). JPEG e tamanho
+(`AGENT_BROWSER_STREAM_*`) são do daemon: com o stream já conectado, `screencast_start` responde "already active". Um
+`screencast_start` explícito feito antes de o stream conectar faz `screencast_stop` + `screencast_start` trocarem o
+perfil no meio. Por isso a fonte prepara o daemon antes de conectar, troca com stop/start (no máximo a cada 1,5 s; só o
+fps não precisa de stop/start) e manda `screencast_stop` ao fechar, já que o screencast explícito seguiria capturando
+para ninguém. Os comandos ao daemon de um bot andam em fila: o stop da fonte velha vai antes do preparo da nova. O `set
+viewport` reinicia o screencast no perfil do ambiente. O `status` com outro viewport e o JPEG mais largo que o pedido (o
+SOF lido dos primeiros bytes) fazem reaplicar, e depois de três desvios o perfil fica fixo e só o fps se ajusta. Na
+máquina da pessoa o servidor manda `{t:"qualidade", perfil}`. O app confere os quatro números e monta ele mesmo os
+comandos (`src/adapters/navegador/qualidade-stream.ts`). O app antigo ignora a mensagem e fica só com o fps cortado no
+servidor. O que o agent-browser manda junto com o `open` (status, abas e o quadro da página parada) espera o primeiro
+ouvinte nos dois clientes do stream, em vez de se perder.
+
+Gatilho de reversão: se a troca de perfil por stop/start apagar a vista (quadro preto ou parado) em uso real, ou se uma
+versão nova do agent-browser trocar JPEG e tamanho por cliente, volta ao perfil fixo e o fps por cliente fica sendo o
+único ajuste.
