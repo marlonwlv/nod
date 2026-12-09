@@ -487,7 +487,9 @@ Chrome degradado são o custo escondido do navegador hospedado. Medido em 2026-1
    faixa de abas) ou por `abas`, quando o site fechou a ativa. A descarregada reabre a URL guardada. Enquanto dorme, ela
    aparece com a URL e o título de antes e com `dormindo`, e a faixa de abas a mostra esmaecida.
 3. **Nunca dorme**: a aba ativa, a que abriu um popup ainda aberto e o próprio popup (OAuth). A aba com texto ou arquivo
-   do bot desde que carregou só congela, sem descarregar, e página que não é http(s) também não descarrega. Com a pessoa
+   do bot (ou digitação da pessoa) desde que carregou só congela, sem descarregar, e página que não é http(s) também
+   não descarrega. A troca de aba conta antes de entrar na fila do motor, e o varredor para a volta se uma entrou depois
+   da lista que leu: nada congela nem descarrega a aba que acabou de vir para frente. Com a pessoa
    no Chrome (controle, pedido, gravação, login, segredo na página) o zelador não mexe nas abas.
 4. **Watchdog**: a CPU de todos os processos (`SystemInfo.getProcessInfo`) e a memória (soma do PSS no
    `/proc/<pid>/smaps_rollup`). O Chrome fica degradado com memória acima de `NOD_NAVEGADOR_MEMORIA_MAX_MB` (padrão

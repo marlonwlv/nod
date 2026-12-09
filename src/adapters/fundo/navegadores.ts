@@ -700,12 +700,14 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         if (r.saude && r.acao !== "nada") {
           log("aviso", "navegador_degradado", { agente_id: agenteId, motivo: r.saude.estado, acao: r.acao, memoria_mb: r.saude.estado === "memoria" ? Math.round(r.saude.memoriaBytes / 1048576) : null, nucleos: r.saude.estado === "cpu" ? Number(r.saude.nucleos.toFixed(2)) : null });
         }
-        // Confere de novo depois das idas ao Chrome: um turno novo ou a pessoa que chegou no meio seguram a pausa.
-        const depois = situacaoDoChrome(est);
-        if (r.acao === "reciclar" && r.saude && est.vivo && temChromeVivo(est.vista.estado) && !depois.trabalhando && !depois.comPessoa) {
-          await pausar(est);
-          mudar(est, { aviso: { tipo: "recursos", texto: motivoDaReciclagem(r.saude), acao: null, em: agora() } });
-          log("aviso", "navegador_reciclado", { agente_id: agenteId, motivo: r.saude.estado });
+        // Confere de novo depois das idas ao Chrome, e outra vez dentro da pausa (a lista das abas espera a fila do
+        // motor): um turno novo ou a pessoa que chegou no meio seguram a pausa.
+        const ninguem = () => { const d = situacaoDoChrome(est); return est.vivo && temChromeVivo(est.vista.estado) && !d.trabalhando && !d.comPessoa; };
+        if (r.acao === "reciclar" && r.saude && ninguem()) {
+          if (await pausar(est, ninguem)) {
+            mudar(est, { aviso: { tipo: "recursos", texto: motivoDaReciclagem(r.saude), acao: null, em: agora() } });
+            log("aviso", "navegador_reciclado", { agente_id: agenteId, motivo: r.saude.estado });
+          }
         } else if (r.mexeu && est.vivo) {
           await atualizarAbasDe(est, motor);
         }
@@ -757,10 +759,15 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     renovarVista(est);
   }
 
-  /** Fecha o Chrome do bot: as abas ficam guardadas e o perfil guarda os logins (D0). */
-  async function pausar(est: Estado): Promise<void> {
+  /**
+   * Fecha o Chrome do bot: as abas ficam guardadas e o perfil guarda os logins (D0). `seguir` (XUM-67, revisão) é
+   * conferido depois da lista das abas, que espera a fila do motor: o watchdog não fecha o Chrome se um turno ou a pessoa
+   * chegou nesse meio-tempo. false = não pausou.
+   */
+  async function pausar(est: Estado, seguir?: () => boolean): Promise<boolean> {
     const motor = motorDe(est);
     const abas = await motor?.abas(sessao(est.vista.agenteId)).catch(() => null);
+    if (seguir && !seguir()) return false;
     est.abasGuardadas = (abas ?? est.vista.abas).map((a) => a.url).filter(enderecoPermitido).slice(0, ABAS_GUARDADAS_MAX);
     est.vivo = false;
     est.sessao.desligar();
@@ -768,6 +775,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     mudar(est, { estado: "pausa", passo: null });
     // Ponto 09 dos cenários (2026-11-22): com o Chrome fechado, o cache sai do disco (os logins ficam).
     if (motor?.limparCache && !est.vivo) await motor.limparCache(sessao(est.vista.agenteId)).catch((e: unknown) => log("aviso", "navegador_limpar_cache_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
+    return true;
   }
 
   /**
@@ -2471,6 +2479,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const est = estados.get(agenteId);
       if (!est || est.vista.controle !== "pessoa" || est.escopo.pessoaId !== escopo.pessoaId) return;
       marcarEntrada(est);
+      // XUM-67 (revisão): a digitação da pessoa não passa pelo motor; a aba da frente não descarrega até a URL mudar.
+      if (e.t === "tecla") zelador.marcarTexto(agenteId);
       const captura = capturaViva(est);
       const capturando = captura !== null && !captura.ofertada ? captura : null;
       if (!est.gravacao && !capturando) return;

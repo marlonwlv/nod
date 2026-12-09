@@ -17,6 +17,8 @@ const motorFalso = (): MotorNavegador => ({
   abas: async () => { chamadas.push("abas"); return abas.map((a) => ({ ...a })); },
   abaTrocar: async (_s: SessaoNavegador, id: string) => { chamadas.push(`trocar:${id}`); for (const a of abas) a.ativa = a.id === id; },
   abrir: async (_s: SessaoNavegador, url: string) => { chamadas.push(`abrir:${url}`); const a = abas.find((x) => x.ativa)!; a.url = url; return { url, titulo: a.titulo }; },
+  abaNova: async () => { chamadas.push("abaNova"); for (const a of abas) a.ativa = false; const n = abas.length + 1; abas.push({ id: `t${n}`, targetId: `T${n}`, titulo: `Página ${n}`, url: `https://site.com/${n}`, ativa: true }); },
+  procurar: async () => { chamadas.push("procurar"); },
   fechar: async () => { chamadas.push("fechar"); },
   preencher: async () => { chamadas.push("preencher"); },
   url: async () => abas.find((a) => a.ativa)?.url ?? "",
@@ -203,5 +205,109 @@ describe("zelador de recursos (XUM-67)", () => {
     expect(avisos).toEqual(["navegador_zelo_falhou"]);
     await m.fechar(S);
     expect(z.cicloDe("bot-a", "t2")).toBeNull();
+  });
+});
+
+describe("zelador de recursos: revisão do XUM-67", () => {
+  /** Desce a aba t2 para descarregada (fundo parado há 15 min). */
+  async function descarregarT2(z: ReturnType<typeof zelador>, m: MotorNavegador) {
+    await z.zelar(m, S, LIVRE);
+    agora += DESCARREGAR_APOS_MS;
+    await z.zelar(m, S, LIVRE);
+    expect(z.cicloDe("bot-a", "t2")).toBe("descarregada");
+  }
+
+  it("uma volta em que o CDP do perfil não respondeu não apaga a URL guardada da descarregada", async () => {
+    const z = zelador();
+    const m = z.envolver(motorFalso());
+    await descarregarT2(z, m);
+    recursos = null;
+    await z.zelar(m, S, LIVRE);
+    expect(z.cicloDe("bot-a", "t2")).toBe("descarregada");
+    expect((await m.abas(S)).find((a) => a.id === "t2")).toMatchObject({ url: "https://site.com/2", dormindo: "descarregada" });
+    await m.abaTrocar(S, "t2");
+    expect(chamadas.at(-1)).toBe("abrir:https://site.com/2");
+  });
+
+  it("o abrir da descarregada que falha não troca a URL guardada por about:blank; a próxima lista tenta de novo", async () => {
+    const avisos: string[] = [];
+    const z = criarZeladorRecursos({ agora: () => agora, avisar: (e) => avisos.push(e) });
+    const base = motorFalso();
+    let falhar = true;
+    const m = z.envolver({ ...base, abrir: async (s: SessaoNavegador, url: string) => { if (falhar) throw new Error("tempo_esgotado"); return base.abrir(s, url); } } as MotorNavegador);
+    await descarregarT2(z, m);
+    await m.abaTrocar(S, "t2");
+    expect(avisos).toEqual(["navegador_zelo_falhou"]);
+    expect(z.cicloDe("bot-a", "t2")).toBe("descarregada");
+    expect((await m.abas(S)).find((a) => a.id === "t2")).toMatchObject({ url: "https://site.com/2", dormindo: "descarregada" });
+    falhar = false;
+    const lista = await m.abas(S);
+    expect(lista.find((a) => a.id === "t2")).toMatchObject({ url: "https://site.com/2", ativa: true });
+    expect(lista.find((a) => a.id === "t2")).not.toHaveProperty("dormindo");
+  });
+
+  it("a troca de aba do bot que entra na fila durante a volta segura o descarte: a aba da frente não vai para about:blank", async () => {
+    const z = zelador();
+    const base = motorFalso();
+    let soltar: () => void = () => {};
+    let avisarListando: () => void = () => {};
+    const listando = new Promise<void>((ok) => { avisarListando = ok; });
+    let segurar = false;
+    const m = z.envolver({ ...base, abas: async (s: SessaoNavegador) => {
+      const lida = await base.abas(s);
+      if (segurar) { segurar = false; avisarListando(); await new Promise<void>((ok) => { soltar = ok; }); }
+      return lida;
+    } } as MotorNavegador);
+    await z.zelar(m, S, LIVRE);
+    agora += DESCARREGAR_APOS_MS;
+    segurar = true;
+    const volta = z.zelar(m, S, LIVRE);
+    await listando;
+    // A lista do varredor (t1 na frente) já foi lida; o bot traz a t2 para frente antes do descarte.
+    await m.abaTrocar(S, "t2");
+    soltar();
+    await volta;
+    expect(chamadas).not.toContain("descarregar:T2");
+    expect(abas.find((a) => a.id === "t2")).toMatchObject({ ativa: true, url: "https://site.com/2" });
+  });
+
+  it("texto numa aba nova (a ativa que o zelador ainda não viu) segura o descarte dela, não o da aba antiga", async () => {
+    const z = zelador();
+    const m = z.envolver(motorFalso());
+    await m.abas(S);
+    await m.abaNova(S);
+    await m.preencher(S, "@e1", "rascunho");
+    await m.abaTrocar(S, "t1");
+    await m.abas(S);
+    agora += DESCARREGAR_APOS_MS;
+    await z.zelar(m, S, LIVRE);
+    expect(chamadas).toContain("congelar:T3");
+    expect(chamadas).not.toContain("descarregar:T3");
+    expect(chamadas).toContain("descarregar:T2");
+  });
+
+  it("procurar com preencher e a digitação da pessoa também contam como texto não enviado", async () => {
+    const z = zelador();
+    const m = z.envolver(motorFalso());
+    abas = [aba(1, true), aba(2), aba(3)];
+    await m.abas(S);
+    await m.procurar(S, { por: "rotulo", valor: "Nome", acao: "preencher", texto: "Ana" });
+    await m.abaTrocar(S, "t2");
+    z.marcarTexto("bot-a");
+    await m.abaTrocar(S, "t3");
+    agora += DESCARREGAR_APOS_MS;
+    await z.zelar(m, S, LIVRE);
+    expect(chamadas.filter((c) => c.startsWith("descarregar"))).toEqual([]);
+    expect(chamadas).toEqual(expect.arrayContaining(["congelar:T1", "congelar:T2"]));
+  });
+
+  it("o mesmo id de aba noutro alvo (o Chrome reabriu) não herda a URL guardada", async () => {
+    const z = zelador();
+    const m = z.envolver(motorFalso());
+    await descarregarT2(z, m);
+    abas = [aba(1, true), { ...aba(2), targetId: "T9", url: "about:blank", titulo: "" }];
+    const lista = await m.abas(S);
+    expect(lista.find((a) => a.id === "t2")).toMatchObject({ url: "about:blank" });
+    expect(lista.find((a) => a.id === "t2")).not.toHaveProperty("dormindo");
   });
 });

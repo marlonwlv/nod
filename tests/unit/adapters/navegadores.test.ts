@@ -2193,6 +2193,7 @@ describe("XUM-67: o zelador de recursos no varredor", () => {
       zelar: async (_m, _s, sit) => { situacoes.push(sit); return respostas.shift() ?? { acao: "nada", saude: null, mexeu: false }; },
       esquecer: () => {},
       cicloDe: () => null,
+      marcarTexto: () => {},
       sobrepor: (_id, abas) => ({ abas: abas.map((a) => (a.id === "t2" ? { ...a, url: "https://loja.exemplo.com/2", titulo: "Notas", dormindo: "descarregada" as const } : a)), acordar: abas.some((a) => a.ativa && a.id === "t2") }),
     };
     return { z, situacoes };
@@ -2232,6 +2233,52 @@ describe("XUM-67: o zelador de recursos no varredor", () => {
     expect(ops()).not.toContain("fechar");
   });
 
+  it("revisão: o turno que chega enquanto a pausa lista as abas (fila do motor) segura o fechamento", async () => {
+    const { z } = zeladorFalso([{ acao: "reciclar", saude: MEMORIA, mexeu: false }]);
+    let soltar: () => void = () => {};
+    let avisarListando: () => void = () => {};
+    const listando = new Promise<void>((pronto) => { avisarListando = pronto; });
+    let segurar = false;
+    // A lista das abas da pausa fica presa (a fila do motor ocupada) até o turno novo chegar.
+    const lento = new Proxy(motor, { get(alvo, op: string, r) {
+      const f = Reflect.get(alvo, op, r) as unknown;
+      if (op !== "abas" || typeof f !== "function") return f;
+      return async (...a: unknown[]) => {
+        if (segurar) {
+          segurar = false;
+          avisarListando();
+          await new Promise<void>((ok) => { soltar = ok; });
+        }
+        return (f as (...x: unknown[]) => Promise<unknown>)(...a);
+      };
+    } });
+    const n = criar({ zelador: z, motor: () => lento });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    concluidos.add("turno-a");
+    segurar = true;
+    const varredura = n.pausarOciosos();
+    await listando;
+    concluidos.delete("turno-a");
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    soltar();
+    await varredura;
+    expect(n.vista(MARLON, A)?.estado).toBe("ao_vivo");
+    expect(n.vista(MARLON, A)?.aviso ?? null).toBeNull();
+    expect(ops()).not.toContain("fechar");
+  });
+
+  it("revisão: a digitação da pessoa no controle marca a aba da frente para o zelador", async () => {
+    const marcadas: string[] = [];
+    const { z } = zeladorFalso([]);
+    const n = criar({ zelador: { ...z, marcarTexto: (id) => { marcadas.push(id); } } });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    await n.operar(MARLON, A, "assumir");
+    await n.antesDaEntrada(MARLON, A, { t: "mouse", evento: "mousePressed", x: 10, y: 10 });
+    expect(marcadas).toEqual([]);
+    await n.antesDaEntrada(MARLON, A, { t: "tecla", evento: "char", texto: "rascunho" });
+    expect(marcadas).toEqual([A]);
+  });
+
   it("com a pessoa no controle a situação diz comPessoa e nada pausa", async () => {
     const { z, situacoes } = zeladorFalso([{ acao: "nada", saude: null, mexeu: false }, { acao: "reciclar", saude: MEMORIA, mexeu: false }]);
     const n = criar({ zelador: z });
@@ -2268,7 +2315,7 @@ describe("XUM-67: o zelador de recursos no varredor", () => {
   });
 
   it("o zelador que falha não para o varredor", async () => {
-    const z: ZeladorRecursos = { envolver: (m) => m, zelar: async () => { throw new Error("cdp"); }, esquecer: () => {}, cicloDe: () => null, sobrepor: (_id, abas) => ({ abas: [...abas], acordar: false }) };
+    const z: ZeladorRecursos = { envolver: (m) => m, zelar: async () => { throw new Error("cdp"); }, esquecer: () => {}, cicloDe: () => null, marcarTexto: () => {}, sobrepor: (_id, abas) => ({ abas: [...abas], acordar: false }) };
     const n = criar({ zelador: z });
     await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
     concluidos.add("turno-a");
