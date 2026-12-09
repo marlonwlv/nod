@@ -9,7 +9,7 @@ import { assentarTurno } from "../../src/use-cases/assentar-turno.ts";
 import { esperarComando } from "../../src/use-cases/esperar-comando.ts";
 import { meChameAs } from "../../src/use-cases/me-chame-as.ts";
 import { parar } from "../../src/use-cases/parar.ts";
-import { pararDeVigiarPr, processarPrsVigiados, vigiarPr, listarPrsVigiados } from "../../src/use-cases/prs-vigiados.ts";
+import { encerrarVigiasDesligadas, pararDeVigiarPr, processarPrsVigiados, vigiarPr, listarPrsVigiados } from "../../src/use-cases/prs-vigiados.ts";
 import { criarTrabalho, listarTrabalhos, pararTrabalho } from "../../src/use-cases/trabalhos.ts";
 import { depsSobre } from "../helpers/deps-l7.ts";
 import { agenteComConversa, autoriaPessoa } from "../helpers/fabricas.ts";
@@ -332,6 +332,20 @@ describeIntegracao("vigiar_pr (XUM-45, o modelo do T3 Code)", () => {
       m.andar(1_000);
       expect((await processar(lendo({ checks: [{ nome: "unit", estado: "ok" }] }), m.deps.agora())).data).toMatchObject({ acordadas: 0, guardadas: 0 });
       expect(await m.voltas()).toHaveLength(1);
+    });
+  });
+
+  it("revisão do PR #505: com o laço desligado para a conta, o boot encerra as vigias e solta a task que esperava", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx, { comTrabalho: true });
+      await m.vigiarEConcluir();
+      const dto = async () => (await listarTrabalhos(m.deps, {})).data.trabalhos.find((t) => t.id === m.trabalho!.id)!;
+      expect((await dto()).esperandoComando).not.toBeNull();
+      expect((await encerrarVigiasDesligadas(m.deps, {})).data).toEqual({ encerradas: 1 });
+      expect(await m.repos.prsVigiados.ativas()).toEqual([]);
+      const [fim] = await trx<{ motivo_fim: string }[]>`select motivo_fim from prs_vigiados where trabalho_id = ${m.trabalho!.id}`;
+      expect(fim!.motivo_fim).toBe("desligada");
+      expect(await dto()).toMatchObject({ estado: "terminado", esperandoComando: null });
     });
   });
 

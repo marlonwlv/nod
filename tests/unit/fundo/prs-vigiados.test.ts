@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fonteVigiaApi, fonteVigiaGh, planoPrsVigiados, tenantsDaVigia, voltaPrsVigiados } from "../../../src/adapters/fundo/prs-vigiados.ts";
+import { encerrarVigiasForaDaTrava, fonteVigiaApi, fonteVigiaGh, planoPrsVigiados, tenantsDaVigia, voltaPrsVigiados } from "../../../src/adapters/fundo/prs-vigiados.ts";
 import { leituraDoGraphql } from "../../../src/domain/pr-vigiado-leitura.ts";
 import { avaliarVigia, vigiaNova } from "../../../src/domain/pr-vigiado.ts";
 import type { Db, Escopo } from "../../../src/shared/types.ts";
@@ -184,6 +184,15 @@ describe("voltaPrsVigiados", () => {
       opcoes: { listarPessoas: async () => PESSOAS, sortearInicio: () => 0 },
     });
     expect([...recebido.entries()]).toEqual([["u1", null], ["u2", null], ["u3", null], ["u4", null], ["u5", null]]);
+  });
+
+  it("revisão do PR #505: no boot, quem está fora da trava (o laço desligado, o tenant tirado da lista) tem as vigias encerradas; quem está dentro, não", async () => {
+    const encerradas: string[] = [];
+    await encerrarVigiasForaDaTrava({ db: DB, tenants: new Set([T]), encerrar: async (e) => { encerradas.push(e.pessoaId); }, opcoes: { listarPessoas: async () => PESSOAS, sortearInicio: () => 0 } });
+    expect(encerradas).toEqual(["p-c"]);
+    const todas: string[] = [];
+    await encerrarVigiasForaDaTrava({ db: DB, tenants: new Set(), encerrar: async (e) => { todas.push(e.pessoaId); }, opcoes: { listarPessoas: async () => PESSOAS, sortearInicio: () => 0 } });
+    expect(todas).toEqual(["p-a", "p-b", "p-c", "p-d"]);
   });
 
   it("ninguém vigia nada: não lê o GitHub nem entrega", async () => {

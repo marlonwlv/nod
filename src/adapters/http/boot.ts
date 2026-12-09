@@ -31,8 +31,8 @@ import { iniciarLacoConvites } from "../fundo/laco-convites.ts";
 import { iniciarLacoMinhaConta } from "../fundo/laco-minha-conta.ts";
 import { iniciarLacoPrsDoQuadro, planoPrsDoQuadro } from "../fundo/prs-do-quadro.ts";
 import { sincronizarPrsDoQuadro } from "../../use-cases/prs-do-quadro.ts";
-import { iniciarLacoPrsVigiados, planoPrsVigiados } from "../fundo/prs-vigiados.ts";
-import { listarPrsVigiados, processarPrsVigiados } from "../../use-cases/prs-vigiados.ts";
+import { iniciarFaxinaPrsVigiados, iniciarLacoPrsVigiados, planoPrsVigiados } from "../fundo/prs-vigiados.ts";
+import { encerrarVigiasDesligadas, listarPrsVigiados, processarPrsVigiados } from "../../use-cases/prs-vigiados.ts";
 import { executar } from "./rotas/dentro-de-tx.ts";
 import { limiteDoAmbiente } from "../../domain/computador.ts";
 import { iniciarVarredorExpiracao } from "../fundo/varredor-expiracao.ts";
@@ -337,6 +337,7 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
   let lacoDisjuntor: Laco = nada;
   let lacoPrsDoQuadro: Laco = nada;
   let lacoPrsVigiados: Laco = nada;
+  let faxinaPrsVigiados: Laco = nada;
   let lacoBackfillTarefas: Laco = nada;
   let lacoDespertadores: Laco = nada;
   let despachante: DespachanteOutbox | null = null;
@@ -452,6 +453,13 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
         opcoes: { listarPessoas: o.listarPessoas },
       });
     }
+    // Revisão do PR #505: quem o laço não lê (desligado, tenant fora da trava) não fica com vigia presa segurando a task.
+    faxinaPrsVigiados = iniciarFaxinaPrsVigiados({
+      db,
+      tenants: planoVigia?.tenants ?? new Set(),
+      encerrar: async (escopo) => { await app.dentro(escopo, (d) => executar(d, encerrarVigiasDesligadas, {})); },
+      opcoes: { listarPessoas: o.listarPessoas },
+    });
     // ADR-192 (etapa 4): o backfill das Tarefas antigas, uma passada por boot (idempotente); NOD_TAREFAS_BACKFILL=0 desliga.
     if (env.NOD_TAREFAS_BACKFILL !== "0") lacoBackfillTarefas = iniciarBackfillTarefas(db, { listarPessoas: o.listarPessoas });
   };
@@ -466,7 +474,7 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
     (parandoLacos ??= (async () => {
       await ligando?.catch(() => undefined);
       const pararDespachante = o.soLigacoes ? despachante?.soLigacoes(() => app.voz.pessoasComLigacao()) : despachante?.parar();
-      await Promise.all([scheduler.parar(), varredorLease.parar(), varredorExpiracao.parar(), varredorOciosidade.parar(), varredorNavegadores.parar(), varredorMaquinas.parar(), lacoMinhaConta.parar(), lacoConvites.parar(), lacoDisjuntor.parar(), lacoPrsDoQuadro.parar(), lacoPrsVigiados.parar(), lacoBackfillTarefas.parar(), lacoDespertadores.parar(), pararDespachante]);
+      await Promise.all([scheduler.parar(), varredorLease.parar(), varredorExpiracao.parar(), varredorOciosidade.parar(), varredorNavegadores.parar(), varredorMaquinas.parar(), lacoMinhaConta.parar(), lacoConvites.parar(), lacoDisjuntor.parar(), lacoPrsDoQuadro.parar(), lacoPrsVigiados.parar(), faxinaPrsVigiados.parar(), lacoBackfillTarefas.parar(), lacoDespertadores.parar(), pararDespachante]);
       // Não religa: ligarLacos() já recusa com drenando/fechado; o estado() passa a dizer a verdade.
       lacosLigados = false;
     })());

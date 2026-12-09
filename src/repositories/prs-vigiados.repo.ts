@@ -28,7 +28,7 @@ export type PrVigiado = {
 /** De quem é a vigia: a task ou, sem task, a conversa do bot. */
 export type AlvoVigia = { agenteId: string; trabalhoId: string | null; conversaId: string };
 
-export type MotivoFimVigia = "parada" | "mergeado" | "fechado" | "esgotou" | "prazo" | "task_parada" | "sem_acesso";
+export type MotivoFimVigia = "parada" | "mergeado" | "fechado" | "esgotou" | "prazo" | "task_parada" | "sem_acesso" | "desligada";
 export type NovaVigia = { agenteId: string; conversaId: string; trabalhoId: string | null; turnoRaizId: string; url: string; repo: string; numero: number; ate: VigiaAte; motivo: string };
 
 interface Linha {

@@ -193,6 +193,22 @@ export async function voltaPrsVigiados(p: {
   return { lidos: leituras.size, falhas };
 }
 
+/**
+ * Revisão do PR #505: uma passada no boot pelas pessoas cujo tenant o laço não lê (todas, com o laço desligado) para
+ * encerrar as vigias que ninguém mais leria. Só no boot: a trava e a credencial só mudam com outro processo.
+ */
+export async function encerrarVigiasForaDaTrava(p: { db: Db; tenants: ReadonlySet<string>; encerrar: (escopo: Escopo) => Promise<void>; opcoes?: OpcoesLaco }): Promise<void> {
+  await paraCadaPessoa(p.db, async (escopo) => {
+    if (!p.tenants.has(escopo.tenantId.toLowerCase())) await p.encerrar(escopo);
+  }, p.opcoes);
+}
+
+/** A passada do boot em segundo plano (não segura o "no ar"); `parar` espera ela acabar, como os laços. */
+export function iniciarFaxinaPrsVigiados(p: Parameters<typeof encerrarVigiasForaDaTrava>[0]): { parar(): Promise<void> } {
+  const rodando = encerrarVigiasForaDaTrava(p).catch((e: unknown) => log("erro", "faxina_prs_vigiados_falhou", { erro: e instanceof Error ? e.name : "desconhecido" }));
+  return { parar: async () => { await rodando; } };
+}
+
 export function iniciarLacoPrsVigiados(p: Omit<Parameters<typeof voltaPrsVigiados>[0], "ultimaFalha"> & { intervaloMs?: number }): { parar(): Promise<void> } {
   const intervalo = p.intervaloMs ?? INTERVALO_PRS_VIGIADOS_MS;
   const ultimaFalha = new Map<string, string>();

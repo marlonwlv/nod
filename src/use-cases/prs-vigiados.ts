@@ -71,6 +71,25 @@ export const listarPrsVigiados: CasoDeUso<Record<string, never>, { url: string; 
   return { data: ativas.map((v) => ({ url: v.url, repo: v.repo, numero: v.numero })) };
 };
 
+/**
+ * Revisão do PR #505: o laço não lê mais a conta (NOD_PRS_VIGIADOS=0, o tenant saiu da trava, a credencial saiu do
+ * servidor). Sem quem as leia, as vigias não acabam nem pelo prazo e a task que elas seguram fica "esperando" para
+ * sempre. O boot encerra as desta pessoa e solta as tasks, em silêncio (acordar todos os bots junto, logo depois de a
+ * operação desligar o laço, seria o contrário do que ela pediu).
+ */
+export const encerrarVigiasDesligadas: CasoDeUso<Record<string, never>, { encerradas: number }> = async (deps) => {
+  const agora = deps.agora();
+  const events: RuntimeEvent[] = [];
+  let encerradas = 0;
+  for (const v of await deps.repos.prsVigiados.ativas()) {
+    if (!(await deps.repos.prsVigiados.encerrar(v.id, "desligada", agora))) continue;
+    encerradas++;
+    if (v.trabalhoId) events.push(...(await sincronizarTrabalho(deps, v.trabalhoId)));
+  }
+  if (encerradas > 0) log("info", "prs_vigiados_desligados", { encerradas });
+  return { data: { encerradas }, events };
+};
+
 export type ResultadoVigias = { lidas: number; acordadas: number; guardadas: number; encerradas: number };
 
 /**

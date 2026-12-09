@@ -3,7 +3,8 @@
 -- de fundo lê o PR (CI, conflito, merge, reviews e comentários) e acorda o bot na mesma sessão quando algo muda. Ela
 -- sobrevive aos pushes e só acaba com `parar_de_vigiar_pr` (ou o Parar), o merge ou o fechamento do PR, a task parada pela
 -- pessoa, 10 acordadas seguidas só por comentário (o freio de laço entre bots do T3), 7 dias sem mudança ou o PR que a
--- credencial do servidor não lê na primeira leitura (`sem_acesso`: não existe, número errado, repo de fora).
+-- credencial do servidor não lê na primeira leitura (`sem_acesso`: não existe, número errado, repo de fora). `desligada`: o
+-- laço deixou de ler a conta (NOD_PRS_VIGIADOS=0, o tenant saiu da trava) e o boot encerra as vigias que ficariam presas.
 --
 -- `segura`: a vigia mantém a task esperando (a CI ainda roda, ou `ate = 'merge'`); sem isso a task fica como terminou e
 -- só volta quando algo muda. `novidades`: o que mudou e ainda não foi entregue (havia um turno vivo na cadeia).
@@ -39,7 +40,7 @@ CREATE TABLE prs_vigiados (
   lido_em timestamptz,
   mudou_em timestamptz NOT NULL DEFAULT now(),
   encerrado_em timestamptz,
-  motivo_fim text CHECK (motivo_fim IS NULL OR motivo_fim IN ('parada', 'mergeado', 'fechado', 'esgotou', 'prazo', 'task_parada', 'sem_acesso')),
+  motivo_fim text CHECK (motivo_fim IS NULL OR motivo_fim IN ('parada', 'mergeado', 'fechado', 'esgotou', 'prazo', 'task_parada', 'sem_acesso', 'desligada')),
   CONSTRAINT pr_vigiado_fim CHECK ((encerrado_em IS NULL) = (motivo_fim IS NULL))
 );
 SELECT nod_escopar_tabela('prs_vigiados');
