@@ -27,7 +27,7 @@ import { criarDriverMotor } from "../computador/motor.ts";
 import { lugarPadrao } from "../../domain/computador-canal.ts";
 import type { EstadoComputadorRelatado } from "../../contracts/computador-motor.ts";
 import { type Computadores, criarComputadores, reconciliarTelas } from "../fundo/computadores.ts";
-import { criarNavegadores, type Navegadores } from "../fundo/navegadores.ts";
+import { criarNavegadores, fraseDaMaquina, type Navegadores } from "../fundo/navegadores.ts";
 import { criarSeuComputador } from "../fundo/seu-computador.ts";
 import { rotasSeuComputador } from "./rotas/seu-computador.ts";
 import { criarAvisoNavegadorMudou } from "../navegador/aviso-mudou.ts";
@@ -43,6 +43,7 @@ import type { LugarNavegador } from "../../contracts/navegador-do-bot.ts";
 import { aoConectarMaquina, decidirLugarDoNavegador } from "../../use-cases/navegador-lugar.ts";
 import { retomarAoLigarOMac } from "../../use-cases/navegador-mac-desligado.ts";
 import { criarMotorAgentBrowser } from "../navegador/motor-agent-browser.ts";
+import { comProntidao } from "../navegador/prontidao.ts";
 import { rotasComputadores } from "./rotas/computadores.ts";
 import { rotasCofreLogins, rotasNavegador, rotasTarefasEnsinadas } from "./rotas/navegador.ts";
 import { homedir } from "node:os";
@@ -1003,9 +1004,13 @@ export function comporApp(o: OpcoesCompor): App {
   // fechar o Chrome (padrão 10 min, o do motor). O nod cutuca o Chrome de quem espera a pessoa antes disso (MANTER_VIVO_MS,
   // ou 40% do ocioso, se menor): o bug do "Entrar eu mesmo" de 02/12 se reproduz em minutos.
   const ociosoDoNavegador = numero(env.NOD_NAVEGADOR_OCIOSO_MS, 0) || null;
-  const motorNoServidor = env.NOD_NAVEGADOR_NO_SERVIDOR === "1"
-    ? criarMotorAgentBrowser({ dados: join(expandirTil(env.NOD_HOME ?? "~/.nod", homedir()), "navegadores"), segredo: chave, chrome: env.NOD_NAVEGADOR_CHROME ?? null, ...(ociosoDoNavegador ? { ociosoMs: ociosoDoNavegador } : {}) })
+  // XUM-68: o motor do servidor só vale depois da sonda real (abrir, carregar, ler e capturar); a primeira ação a espera.
+  // Falhou: o plano sai sem navegador_* (algumLugar), a tela diz indisponível e o bot lê a etapa que falhou.
+  const prontidaoNoServidor = env.NOD_NAVEGADOR_NO_SERVIDOR === "1"
+    ? comProntidao(criarMotorAgentBrowser({ dados: join(expandirTil(env.NOD_HOME ?? "~/.nod", homedir()), "navegadores"), segredo: chave, chrome: env.NOD_NAVEGADOR_CHROME ?? null, ...(ociosoDoNavegador ? { ociosoMs: ociosoDoNavegador } : {}) }))
     : null;
+  const motorNoServidor = prontidaoNoServidor?.motor ?? null;
+  const servidorPronto = () => motorNoServidor !== null && prontidaoNoServidor?.disponivel() !== false;
   // A vista que muda vai ao canal ao vivo (quem assiste) e ao SSE (`navegador.mudou`, ~4/s por bot; a web relê por REST).
   const avisoNavegador = criarAvisoNavegadorMudou({ publicar: (pessoaId, dados) => barramento.publicar(pessoaId, "navegador.mudou", dados) });
   let vivoDoNavegador: ReturnType<typeof criarVivoNavegador> | null = null;
@@ -1045,9 +1050,9 @@ export function comporApp(o: OpcoesCompor): App {
   const macDoNavegador = canalNavegador ? criarMacDaPessoa({ canal: canalNavegador }) : chromeDesteMac ? criarChromeDesteMac({ home: env.HOME ?? homedir() }) : null;
   const navegadores = criarNavegadores({ dentro, cifrar: (s) => cifrar(s, chave), decifrar: (s) => decifrar(s, chave), max: numero(env.NOD_NAVEGADORES_MAX, 4),
     ...(ociosoDoNavegador ? { manterVivoMs: Math.min(4 * 60_000, Math.floor(ociosoDoNavegador * 0.4)) } : {}),
-    motor: (lugar, escopo) => (lugar.tipo === "nod" ? motorNoServidor : motorRemoto(lugar, escopo)),
+    motor: (lugar, escopo) => (lugar.tipo === "nod" ? (servidorPronto() ? motorNoServidor : null) : motorRemoto(lugar, escopo)),
     ...(macDoNavegador ? { mac: macDoNavegador, ...(canalNavegador ? { maquinaDoLugar } : {}) } : {}),
-    algumLugar: () => motorNoServidor !== null || canalNavegador !== null,
+    algumLugar: () => servidorPronto() || canalNavegador !== null,
     // NOD-502: a versão do app de cada máquina conectada (só abaixo da que tem o navegador é "app velho"), quem puxou o
     // navegador há pouco e o processo recém-iniciado (ninguém reconectou ainda) dizem "reconectando"; o portão espera.
     ...(canalNavegador ? { lugarDe: (d: Deps, escopo: Escopo, agenteId: string) => decidirLugarDoNavegador(d, agenteId, {
@@ -1056,9 +1061,13 @@ export function comporApp(o: OpcoesCompor): App {
       recentes: canalNavegador.recentes(escopo, PRESENCA_MS + RECONEXAO_MS),
       servidorRecemIniciado: relogio() - navegadorDesde < PRESENCA_MS + RECONEXAO_MS,
     }), aguardarAparelho: (escopo: Escopo, ms: number) => canalNavegador.esperarAparelho(escopo, ms) } : {}),
-    motivoIndisponivel: canalNavegador
-      ? "O navegador do bot não roda no nod agora, e este bot continua com o Mac desligado sem uma máquina sempre ligada para ele."
-      : "O navegador do bot não roda neste servidor agora e ainda não há outro lugar ligado para ele.",
+    motivoIndisponivel: () => {
+      const falha = prontidaoNoServidor?.motivo();
+      if (falha && !servidorPronto()) return fraseDaMaquina(falha) ?? falha;
+      return canalNavegador
+        ? "O navegador do bot não roda no nod agora, e este bot continua com o Mac desligado sem uma máquina sempre ligada para ele."
+        : "O navegador do bot não roda neste servidor agora e ainda não há outro lugar ligado para ele.";
+    },
     executor: () => executorAtual,
     aoMudar: (escopo, vista) => { vivoDoNavegador?.vistaMudou(escopo, vista); avisoNavegador.mudou(escopo, vista); },
     renovarVista: (escopo, agenteId) => vivoDoNavegador?.renovar(escopo, agenteId),

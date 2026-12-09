@@ -471,3 +471,24 @@ todos, o `renovar` (troca de aba) nem o segredo na página (NOD-507), e leva a c
 Chrome ligado, aba ativa, a mesma `chaveDaImagem` da web): mudou, inclusive pela troca de aba que vem do próprio stream
 sem `renovar`, ele cai em vez de sair depois do ACK. A reconexão da web segue 1, 2, 4 e 8 s, agora com
 até 20% a menos ao acaso para as abas que caíram juntas não voltarem no mesmo instante.
+
+### Emenda de 2026-12-09 — sonda real de prontidão (XUM-68, benchmark XUM-51)
+
+O "pronto" do navegador era o binário existir (servidor) ou o `agent-browser install` sair com 0 (máquina): um Chrome
+que não sobe (biblioteca faltando, sandbox do contêiner, perfil travado) só aparecia no primeiro clique do bot, com o
+erro cru (T3 #38222: "setup diz pronto mas falha"). Agora o motor do servidor e o de cada máquina ficam atrás de
+`comProntidao` (`src/adapters/navegador/prontidao.ts`): a primeira operação que usa o Chrome espera uma sonda que prova
+as quatro coisas que todo bot usa — **lançar** (`about:blank`), **navegar** (uma página `data:` com o título da marca da
+rodada), **DOM** (a leitura acha o botão com a marca) e **captura** (um JPEG inteiro, com largura e altura no SOF).
+
+- **Sessão à parte** (`prontidao`, como a da identificação do Chrome), nunca o perfil de um bot; fecha e apaga o perfil
+  no fim. A página `data:` não passa pela rede, então a contenção do XUM-56 não muda o resultado; a marca aleatória
+  impede que um perfil ou uma rodada antiga satisfaça a conferência. O teto é 90 s (`prazoEm`).
+- **Falhou:** a operação é recusada com `indisponivel` e a frase da etapa ("o navegador não ficou pronto: o Chrome não
+  abriu (…)"); nada roda no perfil do bot. No servidor, o plano sai sem `navegador_*`, a tela diz indisponível e o bot
+  lê a mesma frase (o `motivoIndisponivel` virou função). A falha vale 1 min; depois, a próxima chamada (ou a tela)
+  sonda de novo, em segundo plano, e o "indisponível" segue até ela passar.
+- **Sem custo no boot:** antes da primeira operação nada sobe; o plano oferece o navegador e a operação espera a sonda.
+  Fechar, limpar, apagar e a porta do stream não esperam (fecham com a sonda falhando). Uma operação que cai com
+  `indisponivel` depois do pronto (o Chrome sumiu ou foi atualizado) faz a próxima sondar de novo.
+- Medido em 2026-12-09 (agent-browser 0.43.0, Chromium 1255, nod-motor-teste): ~3,8 s a sonda inteira com o Chrome frio.

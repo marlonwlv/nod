@@ -6,6 +6,7 @@ import { FONTES_DO_MAC, MOTIVOS_FALHA_NAVEGADOR, type ComandoNavegadorMaquina, t
 import type { OpcaoLogin } from "../../contracts/navegador-do-bot.ts";
 import { ACOES_SEU_COMPUTADOR, type AcaoSeuComputador, type PedidoSeuComputador, type RespostaSeuComputador } from "../../contracts/seu-computador.ts";
 import { preencherLogin } from "../navegador/preencher-login.ts";
+import { comProntidao } from "../navegador/prontidao.ts";
 import { log } from "../../obs/log.ts";
 import { ambienteDoSistema, criarMotorAgentBrowser, ehFalhaNavegador, executorPadrao, FalhaNavegador, type ExecutorProcesso, type MotorNavegador } from "../navegador/motor-agent-browser.ts";
 import { ehOperacao, executarOperacao } from "../navegador/operacoes-remotas.ts";
@@ -539,7 +540,9 @@ export function motorDaMaquina(o: { dados: string; binario: string | null | (() 
       })().finally(() => { instalando = null; });
       throw new FalhaNavegador("indisponivel", "estou preparando o Chrome nesta máquina pela primeira vez (alguns minutos); tente de novo em 2 minutos");
     }
-    motor = criarMotorAgentBrowser({ dados: o.dados, segredo: await segredoDaMaquina(o.dados), binario: o.binario as string, chrome, ...(o.executor ? { executor: o.executor } : {}) });
+    // XUM-68: o `install` com código 0 não prova que o Chrome sobe. Cada operação espera a sonda real (abrir, carregar,
+    // ler e capturar) desta máquina; falhou, o bot ouve `indisponivel` com a etapa, e a sonda se repete depois de 1 min.
+    motor = comProntidao(criarMotorAgentBrowser({ dados: o.dados, segredo: await segredoDaMaquina(o.dados), binario: o.binario as string, chrome, ...(o.executor ? { executor: o.executor } : {}) })).motor;
     return motor;
   };
 }

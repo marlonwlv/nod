@@ -233,6 +233,14 @@ describe("negações do portão (molde de computadores.chamar)", () => {
     expect(n.vivos()).toBe(0);
   });
 
+  it("XUM-68: o motivo pode mudar (a sonda que falhou): o bot lê a frase da hora, não a do boot", async () => {
+    let frase = "O navegador do bot não roda neste servidor agora.";
+    const n = criar({ motor: () => null, motivoIndisponivel: () => frase });
+    frase = "O navegador não ficou pronto: o Chrome não abriu (libnss3.so ausente).";
+    const r = await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://exemplo.com" });
+    expect(corpo(r)).toMatchObject({ erro: "indisponivel", instrucao: expect.stringContaining("o Chrome não abriu (libnss3.so ausente). Nada foi executado") });
+  });
+
   it("redige query, fragmento e userinfo na saída da ferramenta", async () => {
     const n = criar();
     const segredo = "https://ana:senha@exemplo.com/cb?code=oauth123&pagina=2#estado";
