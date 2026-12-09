@@ -179,6 +179,19 @@ describe("zelador de recursos (XUM-67)", () => {
     expect(chamadas).toContain("descarregar:T2");
   });
 
+  it("sobrepor: as abas do stream saem como o zelador as guardou e avisam quando a ativa dorme", async () => {
+    const z = zelador();
+    const m = z.envolver(motorFalso());
+    expect(z.sobrepor("bot-a", abas)).toEqual({ abas, acordar: false });
+    await z.zelar(m, S, LIVRE);
+    agora += DESCARREGAR_APOS_MS;
+    await z.zelar(m, S, LIVRE);
+    const doStream = [{ id: "t1", titulo: "Página 1", url: "https://site.com/1", ativa: false }, { id: "t2", titulo: "about:blank", url: "about:blank", ativa: true }];
+    expect(z.sobrepor("bot-a", doStream)).toEqual({ abas: [doStream[0], { ...doStream[1], url: "https://site.com/2", titulo: "Página 2", dormindo: "descarregada" }], acordar: true });
+    // Navegada por alguém (fora de about:blank), a descarregada não é mais sobreposta.
+    expect(z.sobrepor("bot-a", [{ ...doStream[1]!, url: "https://outro.com/" }]).abas[0]).not.toHaveProperty("dormindo");
+  });
+
   it("fechar esquece o Chrome; uma falha de CDP vira aviso e não para a volta", async () => {
     const avisos: string[] = [];
     const z = criarZeladorRecursos({ agora: () => agora, avisar: (e) => avisos.push(e) });

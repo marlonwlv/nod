@@ -2451,7 +2451,13 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     doStream(escopo: Escopo, agenteId: string, m: { abas?: readonly AbaMotor[]; viewport?: { w: number; h: number } }): void {
       const est = estados.get(agenteId);
       if (!est || est.escopo.pessoaId !== escopo.pessoaId || est.escopo.tenantId !== escopo.tenantId || !est.vivo) return;
-      if (m.abas) aplicarAbas(est, m.abas);
+      if (m.abas) {
+        // XUM-67: a aba que dorme aparece como o zelador a guardou; a ativa que dorme acorda pela lista do motor.
+        const z = zelador.sobrepor(agenteId, m.abas);
+        aplicarAbas(est, z.abas);
+        const motor = z.acordar ? motorDe(est) : null;
+        if (motor) void atualizarAbasDe(est, motor);
+      }
       // medido em 2026-12-02 (agent-browser 0.43.0): status continua em 1280×720 após set viewport.
       // O tamanho confirmado pelo motor é a autoridade até o próximo boot, que limpa aplicado.
       const viewport = est.tamanho.aplicado ?? m.viewport;

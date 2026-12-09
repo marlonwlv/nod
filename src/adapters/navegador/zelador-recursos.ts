@@ -50,6 +50,11 @@ export type ZeladorRecursos = {
   esquecer(agenteId: string): void;
   /** Para o teste e a vista: o ciclo de uma aba. */
   cicloDe(agenteId: string, abaId: string): CicloAba | null;
+  /**
+   * As abas que vieram de fora do motor (o stream ao vivo) com o que o zelador sabe: a descarregada com a URL guardada.
+   * `acordar`: a ativa está dormindo (a troca não passou pelo motor); quem chama lista as abas pelo motor para acordá-la.
+   */
+  sobrepor(agenteId: string, abas: readonly AbaMotor[]): { abas: AbaMotor[]; acordar: boolean };
 };
 
 export function mede(motor: MotorNavegador): motor is MotorNavegador & Required<Pick<MotorNavegador, "recursos" | "congelarAba" | "descarregarAba">> {
@@ -217,5 +222,17 @@ export function criarZeladorRecursos(o: OpcoesZelador): ZeladorRecursos {
     zelar,
     esquecer: (agenteId) => { zelos.delete(agenteId); },
     cicloDe: (agenteId, abaId) => zelos.get(agenteId)?.abas.get(abaId)?.ciclo ?? null,
+    sobrepor(agenteId, abas) {
+      const z = zelos.get(agenteId);
+      if (!z) return { abas: [...abas], acordar: false };
+      const ativa = abas.find((a) => a.ativa);
+      const g = ativa ? z.abas.get(ativa.id) : undefined;
+      // A descarregada que o stream já mostra fora de about:blank foi navegada: não é mais sobreposta.
+      const lista = abas.map((a) => {
+        const x = z.abas.get(a.id);
+        return x?.ciclo === "descarregada" && a.url !== "about:blank" ? a : sobrepor(z, [a])[0]!;
+      });
+      return { abas: lista, acordar: !!g && g.ciclo !== "viva" };
+    },
   };
 }

@@ -2193,6 +2193,7 @@ describe("XUM-67: o zelador de recursos no varredor", () => {
       zelar: async (_m, _s, sit) => { situacoes.push(sit); return respostas.shift() ?? { acao: "nada", saude: null, mexeu: false }; },
       esquecer: () => {},
       cicloDe: () => null,
+      sobrepor: (_id, abas) => ({ abas: abas.map((a) => (a.id === "t2" ? { ...a, url: "https://loja.exemplo.com/2", titulo: "Notas", dormindo: "descarregada" as const } : a)), acordar: abas.some((a) => a.ativa && a.id === "t2") }),
     };
     return { z, situacoes };
   }
@@ -2254,8 +2255,20 @@ describe("XUM-67: o zelador de recursos no varredor", () => {
     expect(n.vista(MARLON, A)?.abas[1]).toMatchObject({ id: "t2", dormindo: "congelada" });
   });
 
+  it("as abas do stream passam pelo zelador: a descarregada não vira about:blank; a ativa que dorme é listada para acordar", async () => {
+    const { z } = zeladorFalso([]);
+    const n = criar({ zelador: z });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    n.doStream(MARLON, A, { abas: [{ id: "t1", titulo: "Loja", url: urlAgora, ativa: true }, { id: "t2", titulo: "about:blank", url: "about:blank", ativa: false }] });
+    expect(n.vista(MARLON, A)?.abas[1]).toMatchObject({ url: "https://loja.exemplo.com/2", dormindo: "descarregada" });
+    chamadas = [];
+    n.doStream(MARLON, A, { abas: [{ id: "t1", titulo: "Loja", url: urlAgora, ativa: false }, { id: "t2", titulo: "about:blank", url: "about:blank", ativa: true }] });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ops()).toContain("abas");
+  });
+
   it("o zelador que falha não para o varredor", async () => {
-    const z: ZeladorRecursos = { envolver: (m) => m, zelar: async () => { throw new Error("cdp"); }, esquecer: () => {}, cicloDe: () => null };
+    const z: ZeladorRecursos = { envolver: (m) => m, zelar: async () => { throw new Error("cdp"); }, esquecer: () => {}, cicloDe: () => null, sobrepor: (_id, abas) => ({ abas: [...abas], acordar: false }) };
     const n = criar({ zelador: z });
     await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
     concluidos.add("turno-a");
