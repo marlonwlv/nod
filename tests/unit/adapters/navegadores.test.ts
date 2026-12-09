@@ -2393,6 +2393,28 @@ describe("XUM-69: falhas críticas que o e2e no Chromium real achou", () => {
     expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).not.toHaveProperty("estado");
   });
 
+  // Regression: QA XUM-69 — a pessoa encerrar ou desligar o Chrome deixava a marca do Chrome caído e da aba travada
+  // Found by /qa on 2026-12-09
+  it.each([["encerrar", "reiniciou"], ["encerrar", "travou"], ["desligar", "reiniciou"], ["desligar", "travou"]] as const)("QA: o Chrome que a pessoa fechou (%s, marca de %s) não volta dizendo navegador_reiniciou nem aba_travou", async (fechar, marca) => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/carrinho" });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    if (marca === "travou") {
+      aoOperar = (op, args) => { if (op === "avaliar" && args[0] === JS_INTERCEPTAR_FILE_CHOOSER) throw new FalhaNavegador("tempo_esgotado", "o navegador não respondeu a tempo"); };
+      expect(corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }))).toMatchObject({ estado: "aba_travou" });
+      aoOperar = null;
+    }
+    if (fechar === "encerrar") await n.operar(MARLON, A, "encerrar");
+    else await n.desligar(MARLON, A);
+    // O Chrome religado pelo próximo passo do bot nasce em about:blank, sem abas: foi a pessoa que fechou, não uma queda.
+    urlAgora = "about:blank";
+    abasFalsas = [{ id: "t1", titulo: "", url: "about:blank", ativa: true }];
+    leitura = { url: "about:blank", arvore: "(no interactive elements)", refs: {} };
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(r).not.toHaveProperty("estado");
+    expect(r).not.toHaveProperty("erro");
+  });
+
   it("revisão: a sonda que nem chegou à página (fila ou máquina que não levou o comando) não marca a aba como travada", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A), "navegador_ler", {});

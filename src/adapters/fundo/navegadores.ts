@@ -792,7 +792,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     est.abasGuardadas = abasParaGuardar(est, abas ?? est.vista.abas);
     est.vivo = false;
     est.sessao.desligar();
-    esquecerJanelas(est);
+    esquecerChromeFechado(est);
     await motor?.fechar(sessao(est.vista.agenteId)).catch((e: unknown) => log("aviso", "navegador_pausar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
     mudar(est, { estado: "pausa", passo: null });
     // Ponto 09 dos cenários (2026-11-22): com o Chrome fechado, o cache sai do disco (os logins ficam).
@@ -1129,6 +1129,18 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if (est.avisoJanela !== null) { est.avisoJanela = null; if (est.vista.aviso?.tipo === "janela_nova") mudar(est, { aviso: null }); }
   }
 
+  /**
+   * QA do XUM-69: o Chrome que o nod fechou de propósito (a pessoa encerrou ou desligou, pausa por ociosidade, troca de
+   * lugar) leva junto a marca da aba travada e a página de antes. Sem isto, o Chrome religado em about:blank fazia a
+   * leitura dizer "o navegador fechou sozinho (travou)" ou `aba_travou` a cada passo, quando quem fechou foi a pessoa. A
+   * queda no meio de um passo (`indisponivel`) não passa por aqui: lá o `navegador_reiniciou` é verdade.
+   */
+  function esquecerChromeFechado(est: Estado): void {
+    esquecerJanelas(est);
+    est.ultimaPagina = null;
+    est.abaTravada = null;
+  }
+
   /** XUM-65: a aba que o nod abre (abaNova, `nova_aba`) não é janela do site: sem aviso nem "janela_nova" para o bot. */
   async function abrindoPeloNod<T>(est: Estado, fn: () => Promise<T>): Promise<T> {
     est.origemProxima = "nod";
@@ -1422,7 +1434,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if (abas.length) est.abasGuardadas = abas;
     est.vivo = false;
     est.sessao.desligar();
-    esquecerJanelas(est);
+    esquecerChromeFechado(est);
     await motor?.fechar(s).catch((e: unknown) => log("aviso", "navegador_trocar_lugar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
   }
 
@@ -1455,7 +1467,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     est.abasGuardadas = [];
     est.sessao.desligar();
     // XUM-65: as abas reabertas da pausa são a linha de base, não janelas que o site abriu.
-    esquecerJanelas(est);
+    esquecerChromeFechado(est);
     await reconciliarAbaAtiva(est, motor);
     mudar(est, { estado: "ao_vivo", erro: null, passo: null, atividadeEm: agora() });
   }
@@ -2376,7 +2388,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (!est || est.escopo.pessoaId !== escopo.pessoaId) return;
       est.vivo = false;
       est.sessao.desligar();
-      esquecerJanelas(est);
+      esquecerChromeFechado(est);
       await motorDe(est)?.fechar(sessao(agenteId));
       mudar(est, { estado: "desligado", passo: null, abas: [] });
     },
@@ -2462,7 +2474,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         descartarGravacao(est);
         est.vivo = false;
         est.sessao.desligar();
-        esquecerJanelas(est);
+        esquecerChromeFechado(est);
         est.sessao.liberarDono();
         est.abasGuardadas = [];
         await motorDe(est)?.fechar(sessao(agenteId));
