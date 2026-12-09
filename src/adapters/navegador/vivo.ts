@@ -6,6 +6,7 @@ import { serializarQuadroBinario } from "./quadro-binario.ts";
 import { comandosDaEntrada, lerEntradaNavegador } from "../../domain/navegador-entrada.ts";
 import { temChromeVivo } from "../../domain/navegador-vista.ts";
 import { log } from "../../obs/log.ts";
+import type { TelemetriaNavegador } from "./telemetria.ts";
 import type { Escopo } from "../../shared/types.ts";
 import type { AbaMotor } from "./motor-agent-browser.ts";
 import { lerAbasDoStream, lerJson, lerQuadroDoStream, QUADRO_MAX, relayPadrao, type StreamDoNavegador } from "./stream-local.ts";
@@ -56,6 +57,8 @@ export type PortaoDoVivo = {
 
 export type OpcoesVivoNavegador = {
   portao: PortaoDoVivo;
+  /** XUM-70: retomada, recomeço e queda do canal ao vivo vão à telemetria da sessão; ausente = nada. */
+  telemetria?: Pick<TelemetriaNavegador, "registrar">;
   /** Abre o stream local na porta (padrão: `ws` em 127.0.0.1, com teto de 10 quadros por segundo). */
   conectar?: (porta: number) => Promise<StreamDoNavegador>;
   /** O `POST /api/command` do daemon (padrão: fetch em 127.0.0.1 com Origin da mesma porta, que o relay exige). */
@@ -286,6 +289,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       if (o.portao.vistaDe(bot.escopo, bot.agenteId).lugar.tipo !== "nod" && bot.printDaAba !== abaAtiva(bot)) void quadroDoPrint(bot);
     } catch (e) {
       log("aviso", "navegador_vivo_stream_falhou", { agente_id: bot.agenteId, erro: e instanceof Error ? e.name : "desconhecido" });
+      o.telemetria?.registrar(bot.agenteId, { tipo: "stream", evento: "fonte_falhou" });
       agendarReabrir(bot);
     } finally {
       bot.conectando = false;
@@ -359,10 +363,11 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       e.ackSeq = retomou ? controle.seq : 0;
       e.enviadoSeq = retomou ? controle.seq : 0;
       enviar(e, { t: "stream", v: 1, streamId: bot.stream.streamId, seq: bot.stream.seq, resumed: retomou });
+      o.telemetria?.registrar(bot.agenteId, { tipo: "stream", evento: retomou ? "retomou" : "recomecou" });
       if (!e.heartbeat) {
         e.heartbeat = setInterval(() => {
           if (!e.aberto) return;
-          if (agora() - e.vistoEm > prazoHeartbeat) { sair(bot, e); e.canal.fechar(1011, "heartbeat"); return; }
+          if (agora() - e.vistoEm > prazoHeartbeat) { sair(bot, e); e.canal.fechar(1011, "heartbeat"); o.telemetria?.registrar(bot.agenteId, { tipo: "stream", evento: "caiu_sem_heartbeat" }); return; }
           // Vivo, mas sem ACK do último quadro há um ciclo inteiro: não trava a vista, manda o mais novo assim mesmo.
           if (e.enviadoSeq > e.ackSeq && agora() - e.ultimoQuadroEm >= heartbeatMs) { e.ackSeq = e.enviadoSeq; entregarMaisNovo(bot, e); }
           enviar(e, { t: "heartbeat", v: 1, em: agora() });
