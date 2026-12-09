@@ -23,16 +23,11 @@ export type AbaNavegador = {
   url: string;
   ativa: boolean;
   carregando: boolean;
-  /** Página sem https ("Não seguro"). */
-  inseguro: boolean;
-  /** XUM-67: a aba de fundo em espera para poupar o servidor (congelada, ou descarregada e reabre ao voltar). */
-  dormindo?: "congelada" | "descarregada";
+  inseguro: boolean; // página sem https ("Não seguro")
+  dormindo?: "congelada" | "descarregada"; // XUM-67: aba de fundo em espera (a descarregada reabre ao voltar)
 };
 
-/**
- * Os avisos do site (D2, D): uma faixa fina, um por vez. `arquivo` (XUM-58): o do "Download"; o Baixar abre pelo id.
- * `recursos` (XUM-67): o watchdog pausou o Chrome degradado; sai quando ele liga de novo.
- */
+/** Os avisos do site (D2, D), um por vez. `arquivo` (XUM-58): o do Download. `recursos` (XUM-67): o watchdog pausou. */
 export const TIPOS_AVISO_NAVEGADOR = ["download", "pergunta", "permissao", "precisa_de_voce", "janela_nova", "recursos"] as const;
 export type TipoAvisoNavegador = (typeof TIPOS_AVISO_NAVEGADOR)[number];
 export type AvisoNavegador = { tipo: TipoAvisoNavegador; texto: string; acao: string | null; em: number; arquivo?: import("./navegador-arquivos.ts").ArquivoDoAviso };

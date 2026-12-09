@@ -169,6 +169,9 @@ export function criarZeladorRecursos(o: OpcoesZelador): ZeladorRecursos {
   async function zelar(qualquer: MotorNavegador, s: SessaoNavegador, situacao: SituacaoChrome): Promise<ResultadoZelo> {
     const motor = crus.get(qualquer) ?? qualquer;
     if (!mede(motor)) return { acao: "nada", saude: null, mexeu: false };
+    // Com a pessoa no Chrome (controle, pedido, gravação, login) o zelador nem mede: nada muda debaixo dela, e o
+    // histórico recomeça quando ela sai (a CPU de quem está mexendo à mão não conta como página degradada).
+    if (situacao.comPessoa) { zelos.get(s.agenteId)?.amostras.splice(0); const z = zelos.get(s.agenteId); if (z) z.aliviado = false; return { acao: "nada", saude: null, mexeu: false }; }
     const recursos = await motor.recursos(s);
     // Sem Chrome vivo deste perfil: nada a fazer, e nenhum comando sobe um Chrome novo.
     if (!recursos) { zelos.delete(s.agenteId); return { acao: "nada", saude: null, mexeu: false }; }
@@ -178,8 +181,7 @@ export function criarZeladorRecursos(o: OpcoesZelador): ZeladorRecursos {
     const saude = avaliarSaude(z.amostras, limites);
     const acao = acaoDoWatchdog(saude, situacao, z.aliviado);
     z.aliviado = acao !== "nada";
-    // Com a pessoa no Chrome (controle, pedido, gravação, login) as abas não mudam debaixo dela.
-    if (situacao.comPessoa || acao === "reciclar") return { acao, saude, mexeu: false };
+    if (acao === "reciclar") return { acao, saude, mexeu: false };
     const pressao = saude.pressao || (o.memoriaLivreDoHost ? o.memoriaLivreDoHost() < FRACAO_LIVRE_MINIMA_HOST : false);
     const abas = await motor.abas(s);
     observar(z, abas);
