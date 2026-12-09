@@ -3,13 +3,14 @@ import { FalhaNavegador, type MotorNavegador, type SessaoNavegador } from "../..
 import { botaoDaSonda, comProntidao, detalheDe, FALHA_VALE_MS, jpegValido, paginaDaSonda, PRAZO_SONDA_MS, SESSAO_PRONTIDAO, sondarProntidao, tituloDaSonda, type ResultadoProntidao } from "../../../src/adapters/navegador/prontidao.ts";
 
 /** Um JPEG mínimo de verdade na estrutura: SOI, um comentário de enchimento, o SOF0 (w×h) e o EOI. */
-function jpeg(w = 1280, h = 720, enchimento = 600): string {
+function jpeg(w = 1280, h = 720, enchimento = 600, antesDoSof: Buffer = Buffer.alloc(0)): string {
   const com = Buffer.alloc(enchimento + 4);
   com.writeUInt16BE(0xfffe, 0);
   com.writeUInt16BE(enchimento + 2, 2);
   const sof = Buffer.from([0xff, 0xc0, 0x00, 0x11, 0x08, h >> 8, h & 0xff, w >> 8, w & 0xff, 0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
-  return Buffer.concat([Buffer.from([0xff, 0xd8]), com, sof, Buffer.from([0xff, 0xd9])]).toString("base64");
+  return Buffer.concat([Buffer.from([0xff, 0xd8]), com, antesDoSof, sof, Buffer.from([0xff, 0xd9])]).toString("base64");
 }
+const bytes = (b64: string) => Buffer.from(b64, "base64");
 
 type Falso = MotorNavegador & { chamadas: { op: string; s: SessaoNavegador; arg?: unknown }[] };
 
@@ -40,6 +41,8 @@ function motorFalso(troca: Troca = {}): Falso {
     fechar: vi.fn(async (s: SessaoNavegador) => { chamadas.push({ op: "fechar", s }); if (troca.fechar) await troca.fechar(s); }),
     apagarPerfil: vi.fn(async (s: SessaoNavegador) => { chamadas.push({ op: "apagarPerfil", s }); }),
     espaco: vi.fn(async () => 42),
+    limparCache: vi.fn(async () => 7),
+    lerRecurso: vi.fn(async () => ({ total: 3, sha256: "a".repeat(64), base64: "YWJj" })),
     portaDoStream: vi.fn(async () => null),
   };
   return m as unknown as Falso;
@@ -85,6 +88,9 @@ describe("XUM-68: sondarProntidao", () => {
     expect(await sondarProntidao(m)).toMatchObject({ pronto: false, etapa: "dom", detalhe: expect.stringContaining("0 referências") });
     const outro = motorFalso({ ler: async () => ({ url: "x", arvore: "", refs: { e1: { papel: "button", nome: botaoDaSonda("outra0") } } }) });
     expect(await sondarProntidao(outro, { marca: "minha0" })).toMatchObject({ pronto: false, etapa: "dom" });
+    // O nome certo noutro papel (o texto da página, não o botão acessível) também reprova.
+    const semBotao = motorFalso({ ler: async () => ({ url: "x", arvore: "", refs: { e1: { papel: "heading", nome: botaoDaSonda("minha0") } } }) });
+    expect(await sondarProntidao(semBotao, { marca: "minha0" })).toMatchObject({ pronto: false, etapa: "dom" });
   });
 
   it.each([
@@ -92,6 +98,10 @@ describe("XUM-68: sondarProntidao", () => {
     ["truncada (sem o fim)", Buffer.from(jpeg(), "base64").subarray(0, 400).toString("base64")],
     ["PNG", Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(800)]).toString("base64")],
     ["JPEG com 0×0", jpeg(0, 0)],
+    // /qa 2026-12-09: cada conferência do jpegValido sozinha (os casos acima reprovavam por mais de uma).
+    ["cortada depois do cabeçalho (com o SOF, sem o fim)", bytes(jpeg()).subarray(0, bytes(jpeg()).length - 2).toString("base64")],
+    ["inteira, mas pequena demais para ser uma tela", jpeg(1280, 720, 10)],
+    ["sem o começo (SOI)", Buffer.concat([Buffer.from([0, 0]), bytes(jpeg()).subarray(2)]).toString("base64")],
   ])("captura %s reprova", async (_n, imagem) => {
     const m = motorFalso({ print: async () => ({ jpeg: imagem }) });
     expect(await sondarProntidao(m)).toMatchObject({ pronto: false, etapa: "captura" });
@@ -123,6 +133,22 @@ describe("XUM-68: sondarProntidao", () => {
 
   it("jpegValido lê largura e altura do SOF", () => {
     expect(jpegValido(jpeg(800, 600))).toEqual({ w: 800, h: 600 });
+    // A tabela de Huffman (C4) antes do SOF não é o SOF: lê-la como tal daria outro tamanho (ou 0×0).
+    const dht = Buffer.concat([Buffer.from([0xff, 0xc4, 0x00, 0x14]), Buffer.alloc(18)]);
+    expect(jpegValido(jpeg(800, 600, 600, dht))).toEqual({ w: 800, h: 600 });
+  });
+
+  it("os prazos do card: a falha vale 1 min e a sonda inteira tem teto de 90 s", () => {
+    expect(FALHA_VALE_MS).toBe(60_000);
+    expect(PRAZO_SONDA_MS).toBe(90_000);
+  });
+
+  it("a marca muda a cada rodada: uma página de rodada anterior não satisfaz a conferência", async () => {
+    const a = motorFalso();
+    const b = motorFalso();
+    await sondarProntidao(a);
+    await sondarProntidao(b);
+    expect(a.chamadas[1]!.arg).not.toBe(b.chamadas[1]!.arg);
   });
 });
 
@@ -229,13 +255,15 @@ describe("XUM-68: comProntidao", () => {
     expect(p.motivo()).toBeNull();
   });
 
-  it("fechar, espaço, apagar perfil e a porta do stream não esperam a sonda (fecham mesmo com ela falhando)", async () => {
+  it("fechar, espaço, apagar perfil, limpar o cache, ler um arquivo baixado e a porta do stream não esperam a sonda (fecham mesmo com ela falhando)", async () => {
     const sondar = vi.fn(async () => falha(0));
     const m = motorFalso();
     const p = comProntidao(m, { sondar, agora: () => 0 });
     await p.motor.fechar(s);
     expect(await p.motor.espaco!(s)).toBe(42);
     await p.motor.apagarPerfil!(s);
+    expect(await p.motor.limparCache!(s)).toBe(7);
+    expect(await p.motor.lerRecurso!(s, "r1", 0)).toMatchObject({ total: 3 });
     expect(await p.motor.portaDoStream(s)).toBeNull();
     expect(sondar).not.toHaveBeenCalled();
     expect(p.motor.lugar).toEqual({ tipo: "nod" });
@@ -252,12 +280,40 @@ describe("XUM-68: comProntidao", () => {
     expect(sondar).toHaveBeenCalledTimes(2);
   });
 
-  it("outras falhas da ação (alvo, prazo) não invalidam o pronto", async () => {
+  it.each([
+    ["alvo_invalido", new FalhaNavegador("alvo_invalido", "sumiu")],
+    ["tempo_esgotado", new FalhaNavegador("tempo_esgotado", "o navegador não respondeu a tempo")],
+    // /qa 2026-12-09: a ação que falha no site (não o Chrome que não subiu) não pode custar outra sonda.
+    ["acao_falhou no site", new FalhaNavegador("acao_falhou", "Element is not visible")],
+  ] as const)("outras falhas da ação não invalidam o pronto: %s", async (_motivo, falhaDaAcao) => {
     const sondar = vi.fn(async () => pronto);
-    const m = motorFalso({ clicar: async () => { throw new FalhaNavegador("alvo_invalido", "sumiu"); } });
+    const m = motorFalso({ clicar: async () => { throw falhaDaAcao; } });
     const p = comProntidao(m, { sondar });
-    await expect(p.motor.clicar(s, "@e1")).rejects.toMatchObject({ motivo: "alvo_invalido" });
+    await expect(p.motor.clicar(s, "@e1")).rejects.toMatchObject({ motivo: falhaDaAcao.motivo });
     expect(p.fase()).toBe("pronto");
+    await expect(p.motor.clicar(s, "@e1")).rejects.toMatchObject({ motivo: falhaDaAcao.motivo });
+    expect(sondar).toHaveBeenCalledTimes(1);
+  });
+
+  it("a ação que estava no ar antes da queda e cai depois da sonda falhar não apaga a validade da falha", async () => {
+    const resultados = [pronto, falha(0)];
+    const sondar = vi.fn(async () => resultados.shift()!);
+    let soltarA!: () => void;
+    const noAr = new Promise<void>((r) => { soltarA = r; });
+    let n = 0;
+    const caiu = () => new FalhaNavegador("acao_falhou", "Auto-launch failed: Chrome exited early (exit code: 127)");
+    const m = motorFalso({ clicar: async () => { if (++n === 1) { await noAr; throw caiu(); } throw caiu(); } });
+    const p = comProntidao(m, { sondar, agora: () => 0 });
+    const a = p.motor.clicar(s, "@a").catch((e: unknown) => e);
+    await vi.waitFor(() => expect(n).toBe(1));
+    await expect(p.motor.clicar(s, "@b")).rejects.toMatchObject({ motivo: "acao_falhou" });
+    await expect(p.motor.clicar(s, "@c")).rejects.toMatchObject({ motivo: "indisponivel" });
+    expect(p.fase()).toBe("falhou");
+    soltarA();
+    expect(await a).toMatchObject({ motivo: "acao_falhou" });
+    expect(p.fase()).toBe("falhou");
+    await expect(p.motor.clicar(s, "@d")).rejects.toMatchObject({ motivo: "indisponivel" });
+    expect(sondar).toHaveBeenCalledTimes(2);
   });
 
   it("a sonda que lança (bug, não falha de etapa) vira falha em lancar, não derruba a ação com outro erro", async () => {
