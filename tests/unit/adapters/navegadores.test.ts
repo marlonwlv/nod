@@ -2392,6 +2392,53 @@ describe("XUM-69: falhas críticas que o e2e no Chromium real achou", () => {
     // Avisado uma vez: a leitura seguinte é a de uma página vazia comum.
     expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).not.toHaveProperty("estado");
   });
+
+  it("revisão: a sonda que nem chegou à página (fila ou máquina que não levou o comando) não marca a aba como travada", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoOperar = (op, args) => { if (op === "avaliar" && args[0] === JS_INTERCEPTAR_FILE_CHOOSER) throw new FalhaNavegador("tempo_esgotado", "a máquina não levou o comando a tempo; nada foi executado"); };
+    const clique = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }));
+    expect(clique).not.toHaveProperty("estado");
+    expect(ops()).toContain("clicar");
+    aoOperar = null;
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).not.toHaveProperty("estado");
+  });
+
+  it("revisão: listar as abas não tira a marca da aba travada (a página na frente do bot segue morta)", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoOperar = (op, args) => { if (op === "avaliar" && args[0] === JS_INTERCEPTAR_FILE_CHOOSER) throw new FalhaNavegador("tempo_esgotado", "o navegador não respondeu a tempo"); };
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }))).toMatchObject({ estado: "aba_travou" });
+    aoOperar = null;
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_abas", argumentos: { acao: "listar" } }))).toHaveProperty("abas");
+    chamadas = [];
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ estado: "aba_travou" });
+    expect(ops()).not.toContain("snapshot");
+  });
+
+  it("revisão: no lote (rodar_script) a janela do site vira o desafio tipado e a aba travada fica marcada, como na chamada solta", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoOperar = (op) => { if (op === "tecla") throw falhaJanelaAberta({ tipo: "confirm", mensagem: "Sair sem salvar?", textoPadrao: null }); };
+    const lote = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_rodar_script", argumentos: { passos: [{ ferramenta: "navegador_tecla", argumentos: { tecla: "Escape" } }] } }));
+    expect(lote).toMatchObject({ parou_em: 1, dialogo: { tipo: "confirm", mensagem: "Sair sem salvar?" }, desafio: { tipo: "dialogo" } });
+    aoOperar = (op) => { if (op === "tecla") throw new FalhaNavegador("acao_falhou", "tab is not responding and did not recover after activation"); };
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_rodar_script", argumentos: { passos: [{ ferramenta: "navegador_tecla", argumentos: { tecla: "Escape" } }] } }))).toMatchObject({ parou_em: 1, erro: "aba_travou" });
+    aoOperar = null;
+    chamadas = [];
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ estado: "aba_travou" });
+    expect(ops()).not.toContain("snapshot");
+  });
+
+  it("revisão: a ação aprovada que esbarra numa janela do site devolve ao turno o desafio tipado", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    const { acaoId, acao } = aprovacoes[0]!.itens[0]!.destino.argumentos as { acaoId: string; acao: string };
+    aoOperar = (op) => { if (op === "clicar") throw falhaJanelaAberta({ tipo: "confirm", mensagem: "Confirmar o pagamento?", textoPadrao: null }); };
+    await n.executarAprovado({ ...MARLON, agenteId: A, turnoId: "turno-a", acaoId, acao }).catch(() => undefined);
+    expect(JSON.parse(n.resultadoDaAcao(MARLON, acaoId)!)).toMatchObject({ dialogo: { tipo: "confirm", mensagem: "Confirmar o pagamento?" }, desafio: { tipo: "dialogo" } });
+  });
 });
 
 describe("XUM-59: propriedade durável da sessão", () => {

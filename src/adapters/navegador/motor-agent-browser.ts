@@ -349,6 +349,14 @@ const ABA_TRAVOU = /tab is not responding|did not recover after activation|targe
 export const abaTravou = (e: unknown): boolean => ehFalhaNavegador(e) && ABA_TRAVOU.test(e.detalhe);
 
 /**
+ * Revisão do XUM-69: o prazo que venceu antes de o comando chegar ao Chrome (na fila da sessão, na fila da máquina ou
+ * porque a máquina não o levou). Nada rodou na página: isto não diz nada sobre a aba estar viva. As frases são as de
+ * `naVez`/`rodarNaVez`, do `motor-remoto`, do `canal-maquina` e do laço da máquina (`executor/navegador.ts`).
+ */
+const NADA_EXECUTADO = /nada foi executado|nenhuma ação com efeito foi executada/u;
+export const naoChegouAPagina = (e: unknown): boolean => ehFalhaNavegador(e) && e.motivo === "tempo_esgotado" && NADA_EXECUTADO.test(e.detalhe);
+
+/**
  * XUM-53: a identidade (documento + URL + viewport) cerca árvore, diálogo e imagem. A página ainda pode navegar sozinha:
  * identidade diferente nas pontas, ou um comando que cai porque a página mudou, repetem; três mudanças seguidas falham em
  * vez de misturar. O mesmo cerco serve o motor local e o app antigo que não conhece a operação `snapshot`.
@@ -867,10 +875,22 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     const efeito = !como.leitura && comandoPodeTerEfeito(args);
     const passo = passos.get(s);
     return naFila(`cmd:${nomeDaSessao(s.agenteId)}`, async () => {
-      const r = await rodarNaVez(s, args, prazoMs, como, efeito, passo);
-      if (args[0] === "dialog" && args[1] !== "status") talvezJanela.delete(nomeDaSessao(s.agenteId));
-      else if (efeito && !NAO_ABREM_JANELA.has(args[0] ?? "")) talvezJanela.add(nomeDaSessao(s.agenteId));
-      return r;
+      const nome = nomeDaSessao(s.agenteId);
+      const perguntaDeJanela = args[0] === "dialog" && args[1] === "status";
+      try {
+        const r = await rodarNaVez(s, args, prazoMs, como, efeito, passo);
+        // Revisão do XUM-69: responder a uma janela solta o JS da página, que pode abrir outra (confirm em cadeia); a
+        // operação seguinte pergunta de novo em vez de esperar 30 s presa nela.
+        if (args[0] === "close") talvezJanela.delete(nome);
+        else if (args[0] === "dialog" && !perguntaDeJanela) talvezJanela.add(nome);
+        else if (efeito && !NAO_ABREM_JANELA.has(args[0] ?? "")) talvezJanela.add(nome);
+        return r;
+      } catch (e) {
+        // Revisão do XUM-69: o comando que estourou o prazo pode estar preso numa janela que ele mesmo abriu (o `eval` do
+        // bot que clica num botão com confirm não volta até a resposta): a operação seguinte pergunta antes.
+        if (ehFalhaNavegador(e) && (e.motivo === "efeito_desconhecido" || e.motivo === "tempo_esgotado") && !perguntaDeJanela && args[0] !== "close") talvezJanela.add(nome);
+        throw e;
+      }
     });
   }
   /**

@@ -577,10 +577,15 @@ Chromium real e virou regra:
 - Janela do site (confirm, prompt) aberta trava `eval`, `snapshot`, `screenshot` e ações por 30 s cada. A operação do
   motor seguinte a uma ação pergunta antes (`dialog status`) e, aberta, falha na hora com `falhaJanelaAberta`; o portão
   reconhece a frase (ela atravessa a ponte como `detalhe`) e responde com a janela e o desafio tipado `dialogo`, nunca
-  "ok". Ninguém responde a janela pelo bot (o alert segue fechado pelo agent-browser).
+  "ok". Ninguém responde a janela pelo bot (o alert segue fechado pelo agent-browser). Também perguntam antes: a
+  operação seguinte a um comando que estourou o prazo (o `eval` do bot que clica num botão com confirm não volta) e a
+  seguinte a responder uma janela (confirm em cadeia). A chamada solta, o lote (`rodar_script`) e a ação aprovada
+  tratam a janela e a aba travada do mesmo jeito.
 - A aba cujo processo caiu: o clique sonda a página antes com 8 s (o interceptador do seletor de arquivo); sem resposta,
   nada é clicado e o estado é `aba_travou`, marcado na sessão (ler, ver e agir respondem na hora sem ir ao motor) até
-  abrir, trocar de aba ou recarregar. Cada comando numa aba morta prende o daemon ~30 s e o comando desistido roda
+  abrir, trocar para outra aba ou recarregar (listar as abas não tira a marca). A sonda que venceu antes de chegar à
+  página (na fila da sessão, ou a máquina que não levou o comando: "nada foi executado") não marca nada e o clique
+  segue. Cada comando numa aba morta prende o daemon ~30 s e o comando desistido roda
   depois; por isso reabrir abre numa aba nova e adota a que já tiver subido, em vez de repetir às cegas.
 - O Chrome que caiu e voltou sozinho em about:blank, sem abas: a leitura diz `navegador_reiniciou` com a página de antes
   (uma vez), não "a página pode estar carregando".

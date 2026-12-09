@@ -412,7 +412,13 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
 
   it("timeout de navegar, preencher, procurar, enviar arquivo e avaliar é efeito desconhecido; o de leitura (até por eval) segue tempo esgotado", async () => {
     const m = motor();
-    const estoura = () => respostas.push(() => ({ codigo: null, saida: "", estourou: true }));
+    // XUM-69 (revisão): depois de um prazo estourado, a operação seguinte pergunta antes se há janela do site aberta.
+    let primeiro = true;
+    const estoura = () => {
+      if (!primeiro) respostas.push(() => ({ codigo: 0, saida: ok({ hasDialog: false }) }));
+      primeiro = false;
+      respostas.push(() => ({ codigo: null, saida: "", estourou: true }));
+    };
     const acoes: [string, () => Promise<unknown>][] = [
       ["abrir", () => m.abrir(s, "https://example.com")],
       ["preencher", () => m.preencher(s, "e1", "x")],
@@ -445,6 +451,8 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     const timeout = () => respostas.push(() => ({ codigo: 1, saida: JSON.stringify({ success: false, data: null, error: "Timeout 25000ms exceeded" }) }));
     timeout();
     await expect(m.clicar(s, "e1")).rejects.toMatchObject({ motivo: "efeito_desconhecido" });
+    // XUM-69 (revisão): o clique que estourou pode ter aberto uma janela; a operação seguinte pergunta antes.
+    respostas.push(() => ({ codigo: 0, saida: ok({ hasDialog: false }) }));
     timeout();
     await expect(m.ler(s)).rejects.toMatchObject({ motivo: "tempo_esgotado" });
   });
@@ -907,7 +915,30 @@ describe("XUM-69: janela do site aberta e aba travada (medido no Chromium real)"
     await expect(m.avaliar(s, "1")).rejects.toMatchObject({ motivo: "acao_falhou" });
     await m.dialogo(s, false);
     await m.avaliar(s, "1");
-    expect(recebidos.map((r) => r.args.slice(0, 2).join(" ")).slice(-3)).toEqual(["dialog status", "dialog dismiss", "eval -b"]);
+    // Respondida, a página volta a rodar JS (e pode abrir outra): a operação seguinte pergunta de novo.
+    expect(recebidos.map((r) => r.args.slice(0, 2).join(" ")).slice(-4)).toEqual(["dialog status", "dialog dismiss", "dialog status", "eval -b"]);
+  });
+
+  it("revisão: a janela que abre logo depois de responder a outra (confirm em cadeia) é vista na hora", async () => {
+    const m = motor();
+    await m.clicar(s, "@e1");
+    respostas.push(() => ({ codigo: 0, saida: ok({ hasDialog: true, type: "confirm", message: "Apagar?" }) }));
+    await expect(m.avaliar(s, "1")).rejects.toMatchObject({ motivo: "acao_falhou" });
+    await m.dialogo(s, true);
+    respostas.push(() => ({ codigo: 0, saida: ok({ hasDialog: true, type: "confirm", message: "Tem certeza mesmo?" }) }));
+    const e = await m.avaliar(s, "1").catch((x: unknown) => x);
+    expect(janelaDaFalha(e)).toMatchObject({ tipo: "confirm", mensagem: "Tem certeza mesmo?" });
+  });
+
+  it("revisão: o comando que estoura o prazo (o eval do bot que clicou num botão com confirm) também marca: a operação seguinte pergunta antes", async () => {
+    const m = motor();
+    respostas.push(() => ({ codigo: null, saida: "", estourou: true }));
+    await expect(m.avaliar(s, "document.querySelector('#apagar').click()")).rejects.toMatchObject({ motivo: "efeito_desconhecido" });
+    respostas.push(() => ({ codigo: 0, saida: ok({ hasDialog: true, type: "confirm", message: "Apagar?" }) }));
+    const e = await m.clicar(s, "@e1").catch((x: unknown) => x);
+    expect(janelaDaFalha(e)).toMatchObject({ tipo: "confirm", mensagem: "Apagar?" });
+    // O clique não chegou ao agent-browser: com a janela aberta ele esperaria o prazo inteiro.
+    expect(recebidos.map((r) => r.args.slice(0, 2).join(" "))).toEqual(["eval -b", "dialog status"]);
   });
 
   it("sem janela a marca sai: só a primeira operação depois da ação pergunta; leitura e eval não marcam", async () => {
@@ -947,6 +978,18 @@ describe("XUM-69: janela do site aberta e aba travada (medido no Chromium real)"
     expect(prazos[0]).toBeGreaterThan(7_000);
     expect(prazos[0]).toBeLessThanOrEqual(8_000);
     expect(prazos[1]).toBe(30_000);
+  });
+
+  it("revisão: no motor da máquina, o prazo que venceu na fila não vai à máquina e diz que nada foi executado", async () => {
+    const prazos: number[] = [];
+    const remoto = criarMotorRemoto({
+      canal: { enviar: async (_e: unknown, _m: unknown, _p: unknown, prazoMs: number) => { prazos.push(prazoMs); return { id: "x", ok: true, valor: null }; }, ligadas: () => [] } as unknown as Parameters<typeof criarMotorRemoto>[0]["canal"],
+      escopo: { tenantId: "t", pessoaId: "p" },
+      maquinaId: "m",
+      lugar: { tipo: "maquina", maquinaId: "m", nome: "Linux" },
+    });
+    await expect(remoto.avaliar({ ...s, prazoEm: Date.now() - 1 }, "1")).rejects.toMatchObject({ motivo: "tempo_esgotado", detalhe: expect.stringMatching(/nada foi executado/) });
+    expect(prazos).toEqual([]);
   });
 });
 

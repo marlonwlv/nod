@@ -33,7 +33,7 @@ import { avisarForaDoAr, type LugarDecidido } from "../../use-cases/navegador-lu
 import { cartaoDaEspera } from "../../use-cases/navegador-mac-desligado.ts";
 import { registrarNegacao } from "../../use-cases/registrar-negacao.ts";
 import type { Deps } from "../../use-cases/tipos.ts";
-import { abaTravou, ehFalhaNavegador, FalhaNavegador, janelaDaFalha, type AbaMotor, type DialogoNavegador, type FatiaRecurso, type MotorNavegador, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
+import { abaTravou, ehFalhaNavegador, FalhaNavegador, janelaDaFalha, naoChegouAPagina, type AbaMotor, type DialogoNavegador, type FatiaRecurso, type MotorNavegador, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
 import type { MacDaPessoa } from "../navegador/mac-da-pessoa.ts";
 import { inserirCodigo, preencherLogin } from "../navegador/preencher-login.ts";
 import { turnoPermitido } from "./computadores.ts";
@@ -512,6 +512,18 @@ function instrucaoDaFalha(e: FalhaNavegador): Record<string, unknown> & { erro: 
     recusado: "A pessoa não confirmou. Nada foi executado; não tente de novo sem ela pedir.",
   }[e.motivo];
   return { erro: e.motivo, detalhe: e.detalhe, instrucao };
+}
+
+/**
+ * XUM-69 (revisão): a falha do motor como o bot a lê, igual em toda borda (a chamada solta, o lote do `rodar_script` e a
+ * ação aprovada). A janela do site aberta vira o desafio tipado (não é erro); a aba cujo processo caiu fica marcada na
+ * sessão, e ler, ver e agir respondem `aba_travou` na hora até reabrir.
+ */
+function saidaDaFalha(est: Pick<Estado, "abaTravada" | "sessao">, e: FalhaNavegador): { conteudo: Record<string, unknown>; isError: boolean } {
+  const janela = janelaDaFalha(e);
+  if (janela) return { conteudo: respostaDaJanela(janela), isError: false };
+  if (abaTravou(e)) est.abaTravada = est.sessao.url || "about:blank";
+  return { conteudo: instrucaoDaFalha(e), isError: true };
 }
 
 /** O que `navegador_tarefa_ensinada` devolve: a lista (nome e quantos passos) ou os passos da tarefa pedida pelo nome. */
@@ -1713,6 +1725,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const s = sessao(c.plano.agenteId, c.plano.pastaDoBot);
     const sonda = await c.motor.avaliar({ ...s, prazoEm: agora() + PRAZO_SONDA_CLIQUE_MS }, JS_INTERCEPTAR_FILE_CHOOSER).then(() => null, (e: unknown) => e);
     if (janelaDaFalha(sonda)) throw sonda;
+    // Revisão: o prazo que venceu na fila (outra operação da sessão) ou na ponte (a máquina não levou o comando) não tocou
+    // a página; marcar a aba como travada aí mandaria o bot reabrir uma página viva e perder o que estava nela. Segue o
+    // clique, como antes do XUM-69 quando o interceptador falhava.
+    if (naoChegouAPagina(sonda)) return null;
     if (!ehFalhaNavegador(sonda) || !(abaTravou(sonda) || sonda.motivo === "tempo_esgotado" || sonda.motivo === "efeito_desconhecido")) return null;
     c.est.abaTravada = c.est.sessao.url || "about:blank";
     return { conteudo: { erro: "aba_travou", estado: "aba_travou", clicou: false, instrucao: `${ABA_TRAVOU_INSTRUCAO} O clique não foi feito.` }, isError: true };
@@ -1869,7 +1885,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       let d: Desfecho;
       try { d = await passo(c, nome as NomeFerramentaNavegador, args); } catch (e) {
         if (!ehFalhaNavegador(e)) throw e;
-        return resposta({ passos: feitos, parou_em: i + 1, ...instrucaoDaFalha(e) }, true);
+        return resposta({ passos: feitos, parou_em: i + 1, ...saidaDaFalha(c.est, e).conteudo }, true);
       }
       if ("aguardar" in d) return { aguardar: d.aguardar };
       if ("recusa" in d) return resposta({ passos: feitos, parou_em: i + 1, ...d.recusa }, true);
@@ -2165,16 +2181,16 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         try {
           if (c.ferramenta === "navegador_rodar_script") return await script(c, Array.isArray(c.args.passos) ? c.args.passos : []);
           const travadaAntes = c.est.abaTravada;
+          const abaAntes = c.est.sessao.abaId;
           const desfecho = await passo(c, c.ferramenta, c.args);
           // XUM-69: reabriu com sucesso (abrir, trocar de aba, recarregar): a página na frente do bot está viva de novo.
-          if (travadaAntes && REABREM_A_ABA.has(c.ferramenta) && "saida" in desfecho && desfecho.saida.isError !== true) c.est.abaTravada = null;
+          // Revisão: `navegador_abas` só reabre se a aba ativa mudou (listar, ou trocar para a mesma, deixa a morta na frente).
+          const reabriu = REABREM_A_ABA.has(c.ferramenta) && (c.ferramenta !== "navegador_abas" || c.est.sessao.abaId !== abaAntes);
+          if (travadaAntes && reabriu && "saida" in desfecho && desfecho.saida.isError !== true) c.est.abaTravada = null;
           if ("saida" in desfecho && desfecho.saida.isError !== true && CONFEREM_DESAFIO.has(c.ferramenta)) await conferirDesafio(c, desfecho.saida);
           return comoResultado(desfecho);
         } catch (e) {
-          const janela = janelaDaFalha(e);
-          if (janela) return resposta(respostaDaJanela(janela), false);
-          if (abaTravou(e)) c.est.abaTravada = c.est.sessao.url || "about:blank";
-          if (ehFalhaNavegador(e)) return resposta(instrucaoDaFalha(e), true);
+          if (ehFalhaNavegador(e)) { const f = saidaDaFalha(c.est, e); return resposta(f.conteudo, f.isError); }
           log("erro", "navegador_erro_inesperado", { ferramenta: c.ferramenta, erro: e instanceof Error ? e.name : "desconhecido" });
           return resposta({ erro: "acao_falhou", instrucao: "A ação falhou no navegador. Nada foi confirmado; leia a página de novo antes de repetir." }, true);
         }
@@ -2258,7 +2274,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           }).catch((e: unknown) => log("aviso", "navegador_lembrar_falhou", { agente_id: p.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
         }
       } catch (e) {
-        if (ehFalhaNavegador(e)) { guardar(instrucaoDaFalha(e)); throw new ErroDeDominio("estado_invalido", { cause: e.motivo }); }
+        if (ehFalhaNavegador(e)) { guardar(saidaDaFalha(est, e).conteudo); throw new ErroDeDominio("estado_invalido", { cause: e.motivo }); }
         throw e;
       }
     },
