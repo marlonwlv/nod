@@ -1,3 +1,4 @@
+import { PREFIXOS_DA_VOLTA_DO_FUNDO } from "../domain/cota-da-ia.ts";
 import type { EstadoVigia, MudancaVigia, VigiaAte } from "../domain/pr-vigiado.ts";
 import type { Conn, Escopo } from "../shared/types.ts";
 import { data, ms, msOuNull } from "./conversao.ts";
@@ -180,7 +181,8 @@ export function prsVigiadosRepo(conn: Conn, escopo: Escopo) {
      */
     async acordarVoltaComTexto(turnoId: string, texto: string, agora: number): Promise<boolean> {
       const r = await conn`update turnos set entrada_texto = ${texto} || E'\n\n' || entrada_texto, acordar_em = ${data(agora)}, acordou_por_fato_em = ${data(agora)}
-        where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and id = ${turnoId} and estado = 'pendente' and acordar_em > ${data(agora)} returning id`;
+        where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and id = ${turnoId} and estado = 'pendente' and acordar_em > ${data(agora)}
+          and origem = 'retomada' and not exists (select 1 from unnest(${[...PREFIXOS_DA_VOLTA_DO_FUNDO]}::text[]) p where starts_with(entrada_texto, p)) returning id`;
       return r.length > 0;
     },
 

@@ -230,6 +230,21 @@ describeIntegracao("vigiar_pr (XUM-45, o modelo do T3 Code)", () => {
     });
   });
 
+  it("revisão do PR #505: a fala da pessoa adiada pela cota (pendente, com acordar_em) não é volta que dorme: não leva o texto nem fura a espera", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      await m.vigiarEConcluir();
+      await m.ler(lendo());
+      const acordarEm = m.deps.agora() + 3 * 60 * 60_000;
+      const adiada = await m.repos.turnos.enfileirar({ executor: "catcher", conversaId: m.conversaId, agenteId: m.agenteId, origem: "conversa", prazoEm: acordarEm + 600_000, profundidade: 0, entradaTexto: "e o deploy?", entradaConfianca: "confiavel", modelo: "sonnet", harness: "claude-cli", trabalhoId: null, acordarEm });
+      const r = await m.ler(lendo({ checks: [{ nome: "unit", estado: "ok" }] }));
+      expect(r.data).toMatchObject({ guardadas: 1, acordadas: 0 });
+      const depois = await m.repos.turnos.buscar(adiada!.id);
+      expect(depois).toMatchObject({ entradaTexto: "e o deploy?", acordarEm });
+      expect(await m.repos.turnos.contaminado(adiada!.id)).toBe(false);
+    });
+  });
+
   it("revisão do PR #505: com as duas cores do deploy no laço, a leitura mais velha que a gravada é descartada (a CI não conta duas vezes)", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);

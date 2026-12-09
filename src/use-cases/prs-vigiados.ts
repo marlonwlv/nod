@@ -2,6 +2,7 @@ import type { RuntimeEvent } from "../contracts/evento.ts";
 import type { CasoNod } from "../contracts/servicos.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
 import { avaliarVigia, entradaDaVigia, juntarMudancas, LIMITE_SO_COMENTARIO, prDaUrl, VIGIA_PRAZO_MS, type FimDaEntrega, type FimDaVigia, type LeituraPrVigiado, type MudancaVigia } from "../domain/pr-vigiado.ts";
+import { ehVoltaDoFundo } from "../domain/cota-da-ia.ts";
 import { log } from "../obs/log.ts";
 import type { AlvoVigia, PrVigiado } from "../repositories/prs-vigiados.repo.ts";
 import { enfileirarVolta, origemDaVolta } from "./me-chame-as.ts";
@@ -162,6 +163,10 @@ async function entregar(deps: Deps, v: PrVigiado, mudancas: readonly MudancaVigi
   if (ultimo.estado === "pendente") {
     // A volta que dorme leva o que mudou; a que já vai rodar (ou o turno na fila) recebe na próxima volta do laço.
     if (ultimo.acordarEm == null || ultimo.acordarEm <= agora) return false;
+    // Revisão do PR #505: só a volta que o bot marcou. A fala da pessoa adiada pela cota (origem conversa) e a volta que o
+    // nod marcou para o fundo (cota, nova tentativa) também dormem com acordar_em: levar o texto nelas furava a espera da
+    // conta e punha "[nod]" na frente do que a pessoa disse. Ficam; o guardado sai depois que elas rodarem.
+    if (ultimo.origem !== "retomada" || ehVoltaDoFundo(ultimo.entradaTexto)) return false;
     if (!(await deps.repos.prsVigiados.acordarVoltaComTexto(ultimo.id, texto, agora))) return false;
     if (deFora) await deps.repos.turnos.contaminar(ultimo.id, agora);
     log("info", "pr_vigiado_acordou", { vigia_id: v.id, turno_id: ultimo.id, jeito: "volta_dormindo", fim });
