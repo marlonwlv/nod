@@ -127,6 +127,17 @@ describe("fontes", () => {
     const negado = fonteVigiaApi({ token: "t", base: "https://api.github.com", fetchImpl: (async () => new Response("", { status: 401 })) as typeof fetch });
     await expect(negado.ler("o/r", 9)).rejects.toMatchObject({ codigo: "sem_login" });
   });
+
+  // Regression: QA do PR #505 — o 403 do rate limit secundário virava sem_permissao: na linha de base a vigia acabava
+  // como sem_acesso ("o PR não existe") e vigiar de novo ficava recusado por um dia.
+  // Found by /qa on 2026-12-09
+  it("QA do PR #505: api: o 403 do rate limit (retry-after, cota zerada ou 'rate limit' no corpo) é limite, não sem permissão", async () => {
+    const com = (r: () => Response) => fonteVigiaApi({ token: "t", base: "https://api.github.com", fetchImpl: (async () => r()) as typeof fetch });
+    await expect(com(() => new Response("", { status: 403, headers: { "retry-after": "60" } })).ler("o/r", 9)).rejects.toMatchObject({ codigo: "limite" });
+    await expect(com(() => new Response("", { status: 403, headers: { "x-ratelimit-remaining": "0" } })).ler("o/r", 9)).rejects.toMatchObject({ codigo: "limite" });
+    await expect(com(() => new Response('{"message":"You have exceeded a secondary rate limit."}', { status: 403 })).ler("o/r", 9)).rejects.toMatchObject({ codigo: "limite" });
+    await expect(com(() => new Response('{"message":"Resource not accessible by integration"}', { status: 403 })).ler("o/r", 9)).rejects.toMatchObject({ codigo: "sem_permissao" });
+  });
 });
 
 describe("plano e trava", () => {

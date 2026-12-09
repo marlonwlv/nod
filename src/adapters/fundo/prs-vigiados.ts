@@ -6,7 +6,7 @@ import { log } from "../../obs/log.ts";
 import type { Db, Escopo } from "../../shared/types.ts";
 import { codigoDoStatus, ErroGithub } from "../conectores-locais/github/erros.ts";
 import { logarTickLento, paraCadaPessoa, type OpcoesLaco } from "./escopos-de-fundo.ts";
-import { baseDaApi, PRAZO_GH_MS, tenantsQueSincronizam } from "./prs-do-quadro.ts";
+import { baseDaApi, limiteNo403, PRAZO_GH_MS, tenantsQueSincronizam } from "./prs-do-quadro.ts";
 
 /**
  * O laço dos PRs vigiados (definido em 2026-12-09, XUM-45, o modelo do T3 Code). A cada 30 s: lista as vigias ativas de
@@ -96,7 +96,9 @@ export function fonteVigiaApi(o: { token: string; base: string; prazoMs?: number
         throw new ErroGithub("falha", "token");
       }
       if (resp.status >= 300 && resp.status < 400) throw new ErroGithub("movido", "token");
-      if (!resp.ok) throw new ErroGithub(codigoDoStatus(resp.status), "token");
+      // QA do PR #505: o 403 do rate limit (secundário ou cota zerada) é limite, como no laço do quadro (mesma credencial).
+      // Lido como sem_permissao, ele ia para RECUSA_QUE_NAO_PASSA e acabava a vigia nova como sem_acesso.
+      if (!resp.ok) throw new ErroGithub(codigoDoStatus(resp.status, resp.status === 403 && (await limiteNo403(resp))), "token");
       const bytes = await resp.arrayBuffer();
       if (bytes.byteLength > TETO_RESPOSTA) throw new ErroGithub("falha", "token");
       return corpoDaResposta(new TextDecoder("utf-8").decode(bytes));
