@@ -1,149 +1,144 @@
 /**
- * XUM-67: congelamento e descarte de abas por LRU e watchdog de CPU e memória do Chrome do bot (emenda XUM-67 da
- * ADR-190). Puro: o zelador (adapters/navegador/zelador-recursos.ts) mede, decide aqui e aplica pelo motor.
- *
- * - Congelar (Page.setWebLifecycleState frozen) para a página sem perder nada: timers, rede e áudio param e a aba volta
- *   igual. Medido em 2026-12-09 (agent-browser 0.43.0, Chromium 1255): uma aba de fundo com timer gastava ~28% de um
- *   núcleo; congelada, zero.
- * - Descarregar troca a página por about:blank e guarda a URL e o título: a memória do renderer sai, e a aba volta à URL
- *   quando alguém a traz para frente. Perde o estado da página, por isso nunca descarrega aba com texto digitado e não
- *   enviado, aba que abriu um popup ou é um popup, e página que não é http(s).
+ * XUM-58 (benchmark XUM-51): os arquivos do navegador do bot como recursos. O download (e o PDF) vira
+ * `{id, nome, mime, bytes, sha256, expiraEm}` com dono e validade; o upload entra por handle (o id de um recurso do bot ou
+ * um arquivo da pasta dele) e passa por um staging privado. Puro: sem `node:*`, `agora` por parâmetro.
  */
+import type { RecursoArquivoNavegador } from "../contracts/navegador-arquivos.ts";
+import { farejarMidia, pareceTextoUtf8 } from "./midia.ts";
 
-/** definido em 2026-12-09 (benchmark XUM-51, OpenBot): aba de fundo parada há 2 min congela. */
-export const CONGELAR_APOS_MS = 2 * 60_000;
-/** definido em 2026-12-09 (OpenBot): aba de fundo parada há 15 min descarrega; sob pressão de memória, 5 min. */
-export const DESCARREGAR_APOS_MS = 15 * 60_000;
-export const DESCARREGAR_SOB_PRESSAO_MS = 5 * 60_000;
-/** definido em 2026-12-09 (OpenBot): além da ativa, no máximo 3 abas de fundo ficam carregadas; a mais antiga sai. */
-export const ABAS_DE_FUNDO_CARREGADAS_MAX = 3;
-/** definido em 2026-12-09: o teto de memória (PSS) de um Chrome de bot; acima disto ele está degradado. */
-export const MEMORIA_MAX_PADRAO_BYTES = 1536 * 1024 * 1024;
-/** Acima desta fração do teto o Chrome está sob pressão (descarrega mais cedo). */
-export const FRACAO_PRESSAO = 0.75;
-/** definido em 2026-12-09 (T3 #18165, busy-spin do SwiftShader): 0,9 núcleo em média por 3 amostras seguidas (3 min). */
-export const CPU_MAX_NUCLEOS = 0.9;
-export const CPU_AMOSTRAS_SEGUIDAS = 3;
-/** Guardamos só as amostras que a regra da CPU lê. */
-export const AMOSTRAS_GUARDADAS = CPU_AMOSTRAS_SEGUIDAS + 1;
+/** definido em 2026-12-07 (XUM-58): o recurso vale 24 h; depois o id não abre e o arquivo sai do disco na próxima varredura. */
+export const RECURSO_TTL_MS = 24 * 60 * 60_000;
+/** definido em 2026-12-07 (XUM-58): até 50 recursos por bot; o mais antigo sai quando entra o 51º. */
+export const RECURSOS_POR_BOT = 50;
+/**
+ * definido em 2026-12-07 (XUM-58): a rota lê o recurso em fatias de 4 MiB. Pela ponte, a fatia vai em base64 (~5,4 MiB) e
+ * cabe no teto de 16 MiB do resultado (`CORPO_MAX_RESULTADO_COMPUTADOR`).
+ */
+export const RECURSO_FATIA_BYTES = 4 * 1024 * 1024;
+/**
+ * definido em 2026-12-07 (XUM-58): o seletor de arquivo interceptado num clique vale 2 min e uma vez só, na mesma URL.
+ * Depois disso o bot clica de novo (o input do site pode ter sido trocado).
+ */
+export const SELETOR_ARQUIVO_TTL_MS = 2 * 60_000;
+/**
+ * definido em 2026-12-07 (XUM-58): a cópia privada de um envio fica 1 h. O Chrome lê o arquivo do input só quando o site
+ * envia o formulário (o `upload` só aponta o caminho); apagar logo depois do `upload` quebrava o envio.
+ */
+export const STAGING_TTL_MS = 60 * 60_000;
 
-export type CicloAba = "viva" | "congelada" | "descarregada";
+/** O id de um recurso: UUID v4 minúsculo (o `randomUUID` do Node). Qualquer outra forma não é um handle. */
+export const ID_RECURSO = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const ehIdDeRecurso = (v: string): boolean => ID_RECURSO.test(v);
 
-export type AbaZelada = {
-  id: string;
-  ativa: boolean;
-  url: string;
-  ciclo: CicloAba;
-  /** A última vez que a aba esteve na frente (ou foi vista pela primeira vez). */
-  usoEm: number;
-  /** Abriu um popup que ainda está aberto, ou é um popup com a janela de origem viva: não congela nem descarrega. */
-  ligadaAPopup: boolean;
-  /** Recebeu texto ou arquivo do bot desde que carregou: congela (não perde nada), mas não descarrega. */
-  comTextoNaoEnviado: boolean;
+/** Os mimes que a rota devolve como são; o resto sai como `application/octet-stream` (sempre como anexo). */
+export const MIMES_SERVIDOS = new Set([
+  "application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "application/zip", "text/plain", "text/csv",
+  "application/json", "text/markdown", "audio/mpeg", "audio/mp4", "audio/wav", "audio/ogg", "video/mp4", "video/quicktime", "video/webm",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+]);
+
+const OFFICE: Readonly<Record<string, string>> = {
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+};
+const TEXTO_POR_EXTENSAO: Readonly<Record<string, string>> = { csv: "text/csv", json: "application/json", md: "text/markdown", markdown: "text/markdown", txt: "text/plain" };
+/** Texto que executa no navegador quando aberto (HTML, SVG, XML): nunca sai com tipo de texto, só como bytes. */
+const TEXTO_ATIVO = new Set(["html", "htm", "xhtml", "svg", "xml", "js", "mjs"]);
+
+const extensao = (nome: string): string => {
+  const p = nome.lastIndexOf(".");
+  return p > 0 ? nome.slice(p + 1).toLowerCase() : "";
 };
 
-export type PlanoDasAbas = { acordar: string[]; congelar: string[]; descarregar: string[] };
-
-const http = (url: string): boolean => /^https?:\/\//iu.test(url);
-
 /**
- * O que fazer com cada aba agora. A ativa (e a ligada a popup) que dorme acorda; a de fundo descarrega quando passa do
- * prazo ou do teto de abas carregadas (LRU: a usada há mais tempo sai primeiro); senão congela depois de 2 min parada.
+ * O mime do recurso pelos BYTES (a cabeça do arquivo), nunca só pelo nome que o site sugeriu. O nome só desempata o que os
+ * bytes não dizem: o ZIP que é docx/xlsx/pptx e o texto que é CSV/JSON/markdown. Texto ativo (HTML, SVG) e o que não se
+ * reconhece saem como `application/octet-stream`.
  */
-export function planoDasAbas(abas: readonly AbaZelada[], agora: number, o: { pressao: boolean; aliviar?: boolean }): PlanoDasAbas {
-  const plano: PlanoDasAbas = { acordar: [], congelar: [], descarregar: [] };
-  const prazoDescarte = o.aliviar ? 0 : o.pressao ? DESCARREGAR_SOB_PRESSAO_MS : DESCARREGAR_APOS_MS;
-  const prazoCongelar = o.aliviar ? 0 : CONGELAR_APOS_MS;
-  const fundo: AbaZelada[] = [];
-  for (const a of abas) {
-    if (a.ativa || a.ligadaAPopup) { if (a.ciclo !== "viva") plano.acordar.push(a.id); continue; }
-    fundo.push(a);
-  }
-  const podeDescarregar = (a: AbaZelada) => !a.comTextoNaoEnviado && http(a.url);
-  const descartar = new Set<string>();
-  for (const a of fundo) if (a.ciclo !== "descarregada" && podeDescarregar(a) && agora - a.usoEm >= prazoDescarte) descartar.add(a.id);
-  const carregadas = fundo.filter((a) => a.ciclo !== "descarregada" && !descartar.has(a.id)).sort((x, y) => x.usoEm - y.usoEm || x.id.localeCompare(y.id));
-  let sobra = carregadas.length - ABAS_DE_FUNDO_CARREGADAS_MAX;
-  for (const a of carregadas) {
-    if (sobra <= 0) break;
-    if (!podeDescarregar(a)) continue;
-    descartar.add(a.id);
-    sobra--;
-  }
-  for (const a of fundo) {
-    if (descartar.has(a.id)) plano.descarregar.push(a.id);
-    else if (a.ciclo === "viva" && agora - a.usoEm >= prazoCongelar) plano.congelar.push(a.id);
-  }
-  return plano;
+export function mimeDoRecurso(cabeca: Uint8Array, nome: string, tamanho: number): string {
+  const ext = extensao(nome);
+  const midia = farejarMidia(cabeca);
+  if (midia === "application/zip") return OFFICE[ext] ?? midia;
+  if (midia) return midia;
+  if (!TEXTO_ATIVO.has(ext) && pareceTextoUtf8(cabeca, cabeca.byteLength < tamanho)) return TEXTO_POR_EXTENSAO[ext] ?? "text/plain";
+  return "application/octet-stream";
 }
 
-/** Uma medida do Chrome inteiro: a CPU acumulada de todos os processos (s) e a memória (PSS, bytes; null = não mediu). */
-export type AmostraRecursos = { em: number; cpuSeg: number; memoriaBytes: number | null };
+/** O tipo que a rota manda no `content-type`: o do recurso, se está na lista; senão bytes crus. */
+export function mimeServido(mime: string): string {
+  return MIMES_SERVIDOS.has(mime) ? mime : "application/octet-stream";
+}
 
-export type LimitesRecursos = { memoriaMaxBytes: number; cpuMaxNucleos: number };
-export const LIMITES_PADRAO: LimitesRecursos = { memoriaMaxBytes: MEMORIA_MAX_PADRAO_BYTES, cpuMaxNucleos: CPU_MAX_NUCLEOS };
+export const recursoVale = (r: Pick<RecursoArquivoNavegador, "expiraEm">, agora: number): boolean => r.expiraEm > agora;
 
-export type SaudeChrome =
-  | { estado: "ok"; pressao: boolean }
-  | { estado: "memoria"; pressao: true; memoriaBytes: number }
-  | { estado: "cpu"; pressao: boolean; nucleos: number };
+/**
+ * Os recursos que ficam (dentro da validade, os `max` mais novos) e os que saem. A ordem é pelo `expiraEm` (todos nascem com o
+ * mesmo TTL, então é a ordem de chegada); empate pelo id, para a escolha não depender da ordem do disco.
+ */
+export function podarRecursos<T extends Pick<RecursoArquivoNavegador, "id" | "expiraEm">>(lista: readonly T[], agora: number, max = RECURSOS_POR_BOT): { ficam: T[]; saem: T[] } {
+  const validos = lista.filter((r) => recursoVale(r, agora)).sort((a, b) => b.expiraEm - a.expiraEm || (a.id < b.id ? -1 : 1));
+  const ficam = validos.slice(0, Math.max(0, max));
+  const ids = new Set(ficam.map((r) => r.id));
+  return { ficam, saem: lista.filter((r) => !ids.has(r.id)) };
+}
 
-/** Os núcleos usados entre duas amostras (o Chrome que reiniciou zera a CPU: o intervalo não conta). */
-function nucleos(a: AmostraRecursos, b: AmostraRecursos): number | null {
-  const dt = (b.em - a.em) / 1000;
-  const dc = b.cpuSeg - a.cpuSeg;
-  if (dt <= 0 || dc < 0) return null;
-  return dc / dt;
+/** O recurso mais novo e válido com este nome (o bot que se refere ao download pelo nome, como antes). */
+export function recursoPeloNome<T extends Pick<RecursoArquivoNavegador, "nome" | "expiraEm">>(lista: readonly T[], nome: string, agora: number): T | null {
+  return lista.filter((r) => r.nome === nome && recursoVale(r, agora)).sort((a, b) => b.expiraEm - a.expiraEm)[0] ?? null;
 }
 
 /**
- * A saúde pelas últimas amostras (da mais antiga para a mais nova). Memória acima do teto já é degradado; CPU, só se as
- * últimas CPU_AMOSTRAS_SEGUIDAS medidas passaram do limite (um pico ao carregar uma página não conta).
+ * O seletor de arquivo interceptado (a URL, a geração da sessão e quando): vale na mesma URL e na mesma geração da
+ * `BrowserSession` (ADR-202: trocar de aba, target, viewport ou navegar invalida, como as refs), dentro do prazo.
  */
-export function avaliarSaude(amostras: readonly AmostraRecursos[], limites: LimitesRecursos = LIMITES_PADRAO): SaudeChrome {
-  const ultima = amostras.at(-1);
-  const mem = ultima?.memoriaBytes ?? null;
-  const pressao = mem !== null && mem >= limites.memoriaMaxBytes * FRACAO_PRESSAO;
-  if (mem !== null && mem >= limites.memoriaMaxBytes) return { estado: "memoria", pressao: true, memoriaBytes: mem };
-  if (amostras.length > CPU_AMOSTRAS_SEGUIDAS) {
-    const recentes = amostras.slice(-(CPU_AMOSTRAS_SEGUIDAS + 1));
-    const usos: number[] = [];
-    for (let i = 1; i < recentes.length; i++) {
-      const n = nucleos(recentes[i - 1]!, recentes[i]!);
-      if (n === null) break;
-      usos.push(n);
-    }
-    if (usos.length === CPU_AMOSTRAS_SEGUIDAS && usos.every((n) => n >= limites.cpuMaxNucleos)) {
-      return { estado: "cpu", pressao, nucleos: usos.reduce((s, n) => s + n, 0) / usos.length };
-    }
-  }
-  return { estado: "ok", pressao };
+export type SeletorArquivo = { url: string; geracao: number; alvo: string; em: number };
+export function seletorVale(s: SeletorArquivo | null, onde: { url: string; geracao: number }, agora: number): s is SeletorArquivo {
+  return s !== null && s.url === onde.url && s.geracao === onde.geracao && agora - s.em >= 0 && agora - s.em < SELETOR_ARQUIVO_TTL_MS;
 }
-
-/** Quem usa o Chrome agora: com turno do bot em curso, ou com a pessoa (controle, pedido, gravação, login). */
-export type SituacaoChrome = { trabalhando: boolean; comPessoa: boolean };
-
-export type AcaoWatchdog = "nada" | "aliviar" | "reciclar";
 
 /**
- * O que o watchdog faz com a saúde de agora. Degradado: primeiro alivia (congela e descarrega todo o fundo que pode).
- * Se continua degradado na volta seguinte e ninguém usa o Chrome, recicla (pausa: as abas ficam guardadas e o perfil
- * guarda os logins). Com o bot trabalhando ou a pessoa nele, só alivia: o Chrome não fecha debaixo de ninguém.
+ * O trecho mostra uma chave privada (PEM, OpenSSH, PGP, SSH2/RFC 4716, PuTTY)? O upload recusa mesmo com nome inocente: o
+ * nome é a primeira barreira (`credentials`, `id_*`), o conteúdo a segunda. Revisto em 2026-12-08 (QA-336): o motor confere
+ * o arquivo INTEIRO (o fullchain com a chave depois de 8 KB de certificados passava) e os formatos PGP e SSH2 entraram.
  */
-export function acaoDoWatchdog(saude: SaudeChrome, situacao: SituacaoChrome, jaAliviado: boolean): AcaoWatchdog {
-  if (saude.estado === "ok") return "nada";
-  if (situacao.trabalhando || situacao.comPessoa) return "aliviar";
-  return jaAliviado ? "reciclar" : "aliviar";
+export function cabecaTemChavePrivada(cabeca: string): boolean {
+  return /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|---- BEGIN SSH2 (?:ENCRYPTED )?PRIVATE KEY ----|PuTTY-User-Key-File-\d/.test(cabeca);
+}
+/** definido em 2026-12-08 (QA-336): o trecho do pedaço anterior que entra no seguinte (o maior marcador tem 41 bytes). */
+export const SOBRA_MARCADOR_CHAVE = 64;
+
+/**
+ * XUM-58: o texto (o erro do agent-browser, que repete o caminho que recebeu) com cada raiz do host trocada pelo rótulo.
+ * A raiz mais longa primeiro, para a pasta do bot não sair como "a pasta de dados/nod-…".
+ */
+export function trocarCaminhos(texto: string, raizes: readonly (readonly [string, string])[]): string {
+  let t = texto;
+  for (const [raiz, rotulo] of [...raizes].filter(([r]) => r.length > 1).sort((a, b) => b[0].length - a[0].length)) t = t.split(raiz).join(rotulo);
+  return t;
 }
 
-/** A frase do aviso na vista quando o watchdog pausou o Chrome. */
-export function motivoDaReciclagem(saude: SaudeChrome): string {
-  if (saude.estado === "memoria") return `O Chrome passou de ${formatarMemoria(saude.memoriaBytes)} de memória com o bot parado. Pausei e guardei as abas.`;
-  return "O Chrome ficou com a CPU no máximo por minutos com o bot parado. Pausei e guardei as abas.";
+/** O tamanho legível (pt-BR) para o aviso do download: "820 bytes", "12 KB", "3,4 MB". */
+export function tamanhoLegivel(bytes: number): string {
+  if (bytes < 1024) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${Math.round(kb)} KB`;
+  const mb = kb / 1024;
+  return `${mb.toFixed(1).replace(".", ",")} MB`;
 }
 
-export function formatarMemoria(bytes: number): string {
-  const mb = bytes / (1024 * 1024);
-  if (mb >= 1024) return `${(mb / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} GB`;
-  return `${Math.round(mb)} MB`;
+/** O manifesto gravado ao lado do arquivo, conferido: o que não tem a forma de um recurso é lixo (o motor apaga). */
+export function lerManifesto(v: unknown): RecursoArquivoNavegador | null {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.id !== "string" || !ehIdDeRecurso(o.id)) return null;
+  if (typeof o.nome !== "string" || !o.nome || o.nome.length > 255 || /[\\/]/.test(o.nome)) return null;
+  if (typeof o.mime !== "string" || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(o.mime)) return null;
+  if (typeof o.bytes !== "number" || !Number.isSafeInteger(o.bytes) || o.bytes < 0) return null;
+  if (typeof o.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(o.sha256)) return null;
+  if (typeof o.expiraEm !== "number" || !Number.isFinite(o.expiraEm)) return null;
+  if (o.origem !== "download" && o.origem !== "pdf") return null;
+  return { id: o.id, nome: o.nome, mime: o.mime, bytes: o.bytes, sha256: o.sha256, expiraEm: o.expiraEm, origem: o.origem };
 }

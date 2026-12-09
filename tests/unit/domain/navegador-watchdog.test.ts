@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ABAS_DE_FUNDO_CARREGADAS_MAX, CONGELAR_APOS_MS, DESCARREGAR_APOS_MS, DESCARREGAR_SOB_PRESSAO_MS, MEMORIA_MAX_PADRAO_BYTES,
   acaoDoWatchdog, avaliarSaude, formatarMemoria, motivoDaReciclagem, planoDasAbas, type AbaZelada, type AmostraRecursos,
-} from "../../../src/domain/navegador-recursos.ts";
+} from "../../../src/domain/navegador-watchdog.ts";
 
 const AGORA = 10_000_000;
 const aba = (id: string, p: Partial<AbaZelada> = {}): AbaZelada => ({ id, ativa: false, url: `https://site.com/${id}`, ciclo: "viva", usoEm: AGORA, ligadaAPopup: false, comTextoNaoEnviado: false, ...p });
