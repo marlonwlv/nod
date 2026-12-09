@@ -72,6 +72,13 @@ export function mede(motor: MotorNavegador): motor is MotorNavegador & Required<
 
 export function criarZeladorRecursos(o: OpcoesZelador): ZeladorRecursos {
   const zelos = new Map<string, Zelo>();
+  /**
+   * Revisão do XUM-67 (bloqueante): quantas vezes o Chrome de cada bot foi fechado pelo motor envolvido. Contado na hora
+   * da chamada, antes de o `fechar` entrar na fila: a volta que mediu um Chrome vivo e vê o contador mudar não põe mais
+   * nada na fila (um `tab` ou um `abrir` atrás do `fechar` religaria o Chrome pausado, desligado ou do bot excluído).
+   */
+  const fechamentos = new Map<string, number>();
+  const fechadoDesde = (agenteId: string, f0: number): boolean => (fechamentos.get(agenteId) ?? 0) !== f0;
   const envolvidos = new WeakMap<MotorNavegador, MotorNavegador>();
   /** O motor por baixo do envolvido: o zelador lê as abas reais (a descarregada em about:blank), sem acordar ninguém. */
   const crus = new WeakMap<MotorNavegador, MotorNavegador>();
@@ -212,6 +219,7 @@ export function criarZeladorRecursos(o: OpcoesZelador): ZeladorRecursos {
         return r;
       },
       async fechar(s: SessaoNavegador): Promise<void> {
+        fechamentos.set(s.agenteId, (fechamentos.get(s.agenteId) ?? 0) + 1);
         zelos.delete(s.agenteId);
         await motor.fechar(s);
       },
@@ -257,7 +265,9 @@ export function criarZeladorRecursos(o: OpcoesZelador): ZeladorRecursos {
     // histórico recomeça quando ela sai (a CPU de quem está mexendo à mão não conta como página degradada).
     const recomecar = () => { const z = zelos.get(s.agenteId); if (z) { z.amostras.splice(0); z.aliviado = false; } };
     if (situacao.comPessoa) { recomecar(); return { acao: "nada", saude: null, mexeu: false }; }
+    const f0 = fechamentos.get(s.agenteId) ?? 0;
     const recursos = await motor.recursos(s);
+    if (fechadoDesde(s.agenteId, f0)) return { acao: "nada", saude: null, mexeu: false };
     // Sem Chrome vivo deste perfil (ou sem como provar agora): nada a fazer, e nenhum comando sobe um Chrome novo. As
     // abas guardadas ficam (revisão do XUM-67): um CDP que não respondeu numa volta apagava a URL das descarregadas, que
     // passavam a aparecer e a reabrir como about:blank. Quem fecha o Chrome de verdade passa por `fechar`.
@@ -272,6 +282,7 @@ export function criarZeladorRecursos(o: OpcoesZelador): ZeladorRecursos {
     const pressao = saude.pressao || (o.memoriaLivreDoHost ? o.memoriaLivreDoHost() < FRACAO_LIVRE_MINIMA_HOST : false);
     const g0 = z.geracao;
     const abas = await motor.abas(s);
+    if (fechadoDesde(s.agenteId, f0)) return { acao, saude, mexeu: false };
     observar(z, abas);
     const vivos = new Set(recursos.alvos.map((t) => t.targetId));
     const abriram = new Set(recursos.alvos.filter((t) => t.openerId && vivos.has(t.openerId)).map((t) => t.openerId!));
@@ -291,20 +302,20 @@ export function criarZeladorRecursos(o: OpcoesZelador): ZeladorRecursos {
     // a aba segue de fundo: o que entrar na fila depois roda depois, e o motor envolvido acorda o que vier para frente.
     for (const id of plano.acordar) {
       const g = z.abas.get(id);
-      if (!quieto(z, g0)) return { acao, saude, mexeu };
+      if (!quieto(z, g0) || fechadoDesde(s.agenteId, f0)) return { acao, saude, mexeu };
       // Só a ativa volta à URL guardada aqui; a descarregada de fundo ligada a popup acorda quando vier para frente.
       if (g && (g.ciclo === "congelada" || id === z.ativa)) await tentar(id, "acordar", () => acordar(motor, s, g));
     }
     for (const id of plano.congelar) {
       const g = z.abas.get(id);
-      if (!quieto(z, g0)) return { acao, saude, mexeu };
+      if (!quieto(z, g0) || fechadoDesde(s.agenteId, f0)) return { acao, saude, mexeu };
       if (!g?.targetId || id === z.ativa || g.ciclo !== "viva" || g.acordando) continue;
       const alvo = g.targetId;
       await tentar(id, "congelar", async () => { const ok = await motor.congelarAba(s, alvo, true); if (ok) g.ciclo = "congelada"; return ok; });
     }
     for (const id of plano.descarregar) {
       const g = z.abas.get(id);
-      if (!quieto(z, g0)) return { acao, saude, mexeu };
+      if (!quieto(z, g0) || fechadoDesde(s.agenteId, f0)) return { acao, saude, mexeu };
       if (!g?.targetId || id === z.ativa || g.ciclo === "descarregada" || g.acordando || g.textoNaoEnviado) continue;
       const alvo = g.targetId;
       await tentar(id, "descarregar", async () => { const ok = await motor.descarregarAba(s, alvo); if (ok) g.ciclo = "descarregada"; return ok; });

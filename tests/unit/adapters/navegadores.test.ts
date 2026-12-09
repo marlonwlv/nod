@@ -2314,6 +2314,25 @@ describe("XUM-67: o zelador de recursos no varredor", () => {
     expect(ops()).toContain("abas");
   });
 
+  it("revisão: duas varreduras ao mesmo tempo (o varredor e o vaga) zelam cada Chrome uma vez só", async () => {
+    let soltar: () => void = () => {};
+    let zelos = 0;
+    const z: ZeladorRecursos = {
+      envolver: (m) => m,
+      zelar: async () => { zelos++; await new Promise<void>((r) => { soltar = r; }); return { acao: "nada", saude: null, mexeu: false }; },
+      esquecer: () => {}, cicloDe: () => null, sobrepor: (_id, abas) => ({ abas: [...abas], acordar: false }), marcarTexto: () => {},
+    };
+    const n = criar({ zelador: z });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    const v1 = n.pausarOciosos();
+    const v2 = n.pausarOciosos();
+    for (let i = 0; i < 20 && zelos === 0; i++) await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 5));
+    soltar();
+    await Promise.all([v1, v2]);
+    expect(zelos).toBe(1);
+  });
+
   it("o zelador que falha não para o varredor", async () => {
     const z: ZeladorRecursos = { envolver: (m) => m, zelar: async () => { throw new Error("cdp"); }, esquecer: () => {}, cicloDe: () => null, marcarTexto: () => {}, sobrepor: (_id, abas) => ({ abas: [...abas], acordar: false }) };
     const n = criar({ zelador: z });

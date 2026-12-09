@@ -194,6 +194,31 @@ describe("zelador de recursos (XUM-67)", () => {
     expect(z.sobrepor("bot-a", [{ ...doStream[1]!, url: "https://outro.com/" }]).abas[0]).not.toHaveProperty("dormindo");
   });
 
+  it("revisão (bloqueante): o fechar chamado enquanto a volta mede não deixa nada entrar na fila atrás dele", async () => {
+    const z = zelador();
+    const base = motorFalso();
+    const ref: { m?: MotorNavegador } = {};
+    const motor = { ...base, recursos: async (s: SessaoNavegador) => { chamadas.push("recursos"); await ref.m!.fechar(s); return recursos; } } as MotorNavegador;
+    const m = (ref.m = z.envolver(motor));
+    expect(await z.zelar(m, S, LIVRE)).toEqual({ acao: "nada", saude: null, mexeu: false });
+    expect(chamadas).toEqual(["recursos", "fechar"]);
+  });
+
+  it("revisão (bloqueante): o fechar chamado enquanto a volta lista as abas segura o congelar e o descarte", async () => {
+    const z = zelador();
+    const base = motorFalso();
+    const ref: { m?: MotorNavegador } = {};
+    let fecharNaLista = false;
+    const motor = { ...base, abas: async (s: SessaoNavegador) => { const l = await base.abas(s); if (fecharNaLista) await ref.m!.fechar(s); return l; } } as MotorNavegador;
+    const m = (ref.m = z.envolver(motor));
+    await z.zelar(m, S, LIVRE);
+    agora += DESCARREGAR_APOS_MS;
+    fecharNaLista = true;
+    chamadas = [];
+    await z.zelar(m, S, LIVRE);
+    expect(chamadas.filter((c) => /^(congelar|descarregar|abrir)/.test(c))).toEqual([]);
+  });
+
   it("fechar esquece o Chrome; uma falha de CDP vira aviso e não para a volta", async () => {
     const avisos: string[] = [];
     const z = criarZeladorRecursos({ agora: () => agora, avisar: (e) => avisos.push(e) });

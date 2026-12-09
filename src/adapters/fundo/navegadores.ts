@@ -690,6 +690,13 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    * ficam guardadas), com o motivo na faixa de aviso.
    */
   async function zelarRecursos(): Promise<void> {
+    // Revisão do XUM-67: o `vaga` também roda a varredura, fora da trava do varredor. Uma volta só por vez: a segunda
+    // espera a primeira (duas voltas seguidas decidiriam "reciclar" segundos depois do alívio, antes de ele fazer efeito).
+    zeloEmVoo ??= zelarTodos().finally(() => { zeloEmVoo = null; });
+    return zeloEmVoo;
+  }
+  let zeloEmVoo: Promise<void> | null = null;
+  async function zelarTodos(): Promise<void> {
     const vivos = [...estados.values()].filter((est) => est.vivo && est.vista.lugar.tipo === "nod" && temChromeVivo(est.vista.estado));
     await Promise.all(vivos.map(async (est) => {
       const motor = motorDe(est);
@@ -704,7 +711,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         // motor): um turno novo ou a pessoa que chegou no meio seguram a pausa.
         const ninguem = () => { const d = situacaoDoChrome(est); return est.vivo && temChromeVivo(est.vista.estado) && !d.trabalhando && !d.comPessoa; };
         if (r.acao === "reciclar" && r.saude && ninguem()) {
-          if (await pausar(est, ninguem)) {
+          // O aviso só entra se o Chrome segue fechado (um turno pode tê-lo religado enquanto ele fechava).
+          if (await pausar(est, ninguem) && !est.vivo) {
             mudar(est, { aviso: { tipo: "recursos", texto: motivoDaReciclagem(r.saude), acao: null, em: agora() } });
             log("aviso", "navegador_reciclado", { agente_id: agenteId, motivo: r.saude.estado });
           }
