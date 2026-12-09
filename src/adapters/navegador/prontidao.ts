@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { LugarNavegador } from "../../contracts/navegador-do-bot.ts";
 import { log } from "../../obs/log.ts";
 import { ehFalhaNavegador, FalhaNavegador, type MotorNavegador, type SessaoNavegador } from "./motor-agent-browser.ts";
 
@@ -160,9 +161,18 @@ export type MotorComProntidao = {
 const SEM_SONDA: ReadonlySet<string> = new Set(["lugar", "fechar", "limparCache", "apagarPerfil", "espaco", "lerRecurso", "portaDoStream"]);
 
 /**
+ * medido em 2026-12-09 (agent-browser 0.43.0, Chromium 1255): o Chrome que deixou de subir depois do pronto (apagado,
+ * atualizado pela metade, biblioteca faltando) não volta como `indisponivel`, e sim como `acao_falhou` com "Auto-launch
+ * failed: Failed to launch Chrome at …" ou "Auto-launch failed: Chrome exited early …".
+ */
+const CHROME_NAO_SUBIU = /auto-launch failed|failed to launch chrome|chrome exited/i;
+const chromeCaiu = (e: unknown): boolean => ehFalhaNavegador(e) && (e.motivo === "indisponivel" || (e.motivo === "acao_falhou" && CHROME_NAO_SUBIU.test(e.detalhe)));
+
+/**
  * Embrulha o motor: a primeira operação espera a sonda; com ela pronta, as outras passam direto. A falha recusa a
- * operação com `indisponivel` e a frase da etapa (nada roda no perfil do bot) e vale `falhaValeMs`. Uma operação que
- * cai com `indisponivel` depois do pronto (o Chrome sumiu, foi atualizado) faz a próxima sondar de novo.
+ * operação com `indisponivel` e a frase da etapa (nada roda no perfil do bot) e vale `falhaValeMs`, contados do fim da
+ * sonda. Uma operação que cai com `indisponivel`, ou porque o Chrome não subiu (`CHROME_NAO_SUBIU`), depois do pronto
+ * faz a próxima sondar de novo.
  */
 export function comProntidao(motor: MotorNavegador, o: { agora?: () => number; falhaValeMs?: number; sondar?: (m: MotorNavegador) => Promise<ResultadoProntidao> } = {}): MotorComProntidao {
   const agora = o.agora ?? Date.now;
@@ -184,7 +194,9 @@ export function comProntidao(motor: MotorNavegador, o: { agora?: () => number; f
     })().finally(() => { emCurso = null; });
     return emCurso;
   }
-  const falhaVencida = () => ultimo !== null && !ultimo.pronto && agora() - ultimo.em >= vale;
+  // Contada do fim da sonda: a que pendurou até o teto (90 s) passaria da validade (60 s) antes de voltar, e cada chamada
+  // e cada plano sondariam de novo sem pausa.
+  const falhaVencida = () => ultimo !== null && !ultimo.pronto && agora() - (ultimo.em + ultimo.ms) >= vale;
   async function garantir(): Promise<void> {
     if (fase === "pronto") return;
     const r = emCurso ?? (fase === "falhou" && !falhaVencida() && ultimo ? Promise.resolve(ultimo) : verificar());
@@ -201,7 +213,7 @@ export function comProntidao(motor: MotorNavegador, o: { agora?: () => number; f
       try {
         return await f(...a);
       } catch (e) {
-        if (ehFalhaNavegador(e) && e.motivo === "indisponivel" && fase === "pronto") fase = "nao_verificado";
+        if (fase === "pronto" && chromeCaiu(e)) fase = "nao_verificado";
         throw e;
       }
     };
@@ -220,5 +232,19 @@ export function comProntidao(motor: MotorNavegador, o: { agora?: () => number; f
       return false;
     },
     motivo: () => (ultimo && !ultimo.pronto ? fraseDaFalha(ultimo) : null),
+  };
+}
+
+/**
+ * XUM-68: o motor de cada lugar e a oferta do navegador no plano, com o motor do servidor atrás da sonda. Com a falha
+ * conhecida, só o plano deixa de oferecer o navegador; o motor do nod segue no portão, porque é ele quem recusa a ação
+ * com a frase da etapa (o bot lê no `detalhe`, a tela mostra no erro) e quem fecha o Chrome, apaga o perfil do bot
+ * excluído e lê os arquivos baixados — o que não espera a sonda (`SEM_SONDA`). Tirar o motor do portão trocava a
+ * etapa pela frase genérica e deixava o perfil (os logins) do bot excluído no disco.
+ */
+export function lugaresComProntidao<E>(o: { servidor: MotorComProntidao | null; remoto(lugar: LugarNavegador, escopo: E): MotorNavegador | null; outroLugar: boolean }): { motor(lugar: LugarNavegador, escopo: E): MotorNavegador | null; algumLugar(): boolean } {
+  return {
+    motor: (lugar, escopo) => (lugar.tipo === "nod" ? o.servidor?.motor ?? null : o.remoto(lugar, escopo)),
+    algumLugar: () => (o.servidor !== null && o.servidor.disponivel()) || o.outroLugar,
   };
 }

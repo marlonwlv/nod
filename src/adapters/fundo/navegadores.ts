@@ -81,8 +81,8 @@ export type OpcoesNavegadores = {
   cartaoDaEspera?(d: Deps, plano: PlanoTurno): Promise<string | null>;
   /** A linha "A vm-sp estava fora do ar às HH:MM. Fiz no nod." (padrão: `avisarForaDoAr`). */
   avisarForaDoAr?(d: Deps, agenteId: string, maquina: { id: string; nome: string }): Promise<void>;
-  /** Por que o motor do lugar está fora (a frase que o bot lê). Função: a frase muda (XUM-68, a sonda que falhou). */
-  motivoIndisponivel?: string | (() => string);
+  /** Por que o motor do lugar está fora (a frase que o bot lê). */
+  motivoIndisponivel?: string;
   /** O plano oferece as navegador_* (algum lugar pode rodar o Chrome: o nod, ou as máquinas pela ponte). Ausente = o motor do nod. */
   algumLugar?(): boolean;
   cifrar(s: string): string;
@@ -1776,7 +1776,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "espera", instrucao }), confianca: "confiavel" };
         }
         const motor = motorDe(est);
-        if (!motor) return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "indisponivel", instrucao: `${(typeof o.motivoIndisponivel === "function" ? o.motivoIndisponivel() : o.motivoIndisponivel) ?? "O navegador do bot não está ligado neste servidor."} Nada foi executado; siga com o que dá sem ele e diga em uma frase o que ficou de fora.` }), confianca: "confiavel" };
+        if (!motor) return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "indisponivel", instrucao: `${o.motivoIndisponivel ?? "O navegador do bot não está ligado neste servidor."} Nada foi executado; siga com o que dá sem ele e diga em uma frase o que ficou de fora.` }), confianca: "confiavel" };
         const agente = await d.repos.agentes.buscar(plano.agenteId);
         if (agente?.soLeitura === true && !PERMITIDAS_EM_SO_LEITURA.has(ferramenta)) return negar("capacidade_desligada");
         if (await pedidoResolvido(d, est)) mudar(est, { controle: "bot", pedido: null });

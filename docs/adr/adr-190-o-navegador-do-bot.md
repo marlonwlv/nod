@@ -485,10 +485,15 @@ rodada), **DOM** (a leitura acha o botão com a marca) e **captura** (um JPEG in
   no fim. A página `data:` não passa pela rede, então a contenção do XUM-56 não muda o resultado; a marca aleatória
   impede que um perfil ou uma rodada antiga satisfaça a conferência. O teto é 90 s (`prazoEm`).
 - **Falhou:** a operação é recusada com `indisponivel` e a frase da etapa ("o navegador não ficou pronto: o Chrome não
-  abriu (…)"); nada roda no perfil do bot. No servidor, o plano sai sem `navegador_*`, a tela diz indisponível e o bot
-  lê a mesma frase (o `motivoIndisponivel` virou função). A falha vale 1 min; depois, a próxima chamada (ou a tela)
-  sonda de novo, em segundo plano, e o "indisponível" segue até ela passar.
+  abriu (…)"); nada roda no perfil do bot. O bot lê a frase no `detalhe` e a tela a mostra no erro ("Não deu para mostrar
+  a tela · O navegador não ficou pronto: …"), no servidor e na máquina. No servidor, o plano sai sem `navegador_*`
+  (`algumLugar`), mas o motor do nod segue no portão (`lugaresComProntidao`): tirá-lo trocava a etapa pela frase genérica
+  e deixava o perfil do bot excluído no disco. A falha vale 1 min, contado do fim da sonda (a que pendura até o teto não
+  sonda de novo no mesmo instante); depois, a próxima chamada (ou o plano) sonda de novo, e o plano segue sem o
+  navegador até ela passar.
 - **Sem custo no boot:** antes da primeira operação nada sobe; o plano oferece o navegador e a operação espera a sonda.
-  Fechar, limpar, apagar e a porta do stream não esperam (fecham com a sonda falhando). Uma operação que cai com
-  `indisponivel` depois do pronto (o Chrome sumiu ou foi atualizado) faz a próxima sondar de novo.
+  Fechar, limpar, apagar, ler um arquivo baixado e a porta do stream não esperam (seguem com a sonda falhando). Uma
+  operação que cai depois do pronto com `indisponivel`, ou com o Chrome que não subiu (o agent-browser devolve
+  `acao_falhou` com "Auto-launch failed: …" quando o Chrome sumiu ou foi atualizado pela metade), faz a próxima sondar
+  de novo.
 - Medido em 2026-12-09 (agent-browser 0.43.0, Chromium 1255, nod-motor-teste): ~3,8 s a sonda inteira com o Chrome frio.

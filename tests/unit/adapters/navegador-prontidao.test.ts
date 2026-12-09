@@ -128,7 +128,7 @@ describe("XUM-68: sondarProntidao", () => {
 
 describe("XUM-68: comProntidao", () => {
   const pronto: ResultadoProntidao = { pronto: true, em: 0, ms: 1, etapas: { lancar: 1, navegar: 0, dom: 0, captura: 0 } };
-  const falha = (em: number): ResultadoProntidao => ({ pronto: false, em, ms: 1, etapa: "lancar", detalhe: "libnss3.so ausente" });
+  const falha = (em: number): ResultadoProntidao => ({ pronto: false, em, ms: 0, etapa: "lancar", detalhe: "libnss3.so ausente" });
   const s = { agenteId: "00000000-0000-4000-8000-000000000001" };
 
   it("a primeira ação espera a sonda; ações simultâneas dividem uma só; depois do pronto, passam direto", async () => {
@@ -176,6 +176,33 @@ describe("XUM-68: comProntidao", () => {
     await p.motor.clicar(s, "@e1");
     expect(sondar).toHaveBeenCalledTimes(2);
     expect(m.clicar).toHaveBeenCalledTimes(1);
+  });
+
+  it("a falha vale FALHA_VALE_MS contados do fim da sonda: a que estourou o teto não sonda de novo no mesmo instante", async () => {
+    let t = 0;
+    // A sonda que pendurou no Chrome até o teto: começou em 0 e voltou em PRAZO_SONDA_MS.
+    const sondar = vi.fn(async (): Promise<ResultadoProntidao> => { t = PRAZO_SONDA_MS; return { pronto: false, em: 0, ms: PRAZO_SONDA_MS, etapa: "lancar", detalhe: "o navegador não respondeu a tempo" }; });
+    const m = motorFalso();
+    const p = comProntidao(m, { sondar, agora: () => t });
+    await expect(p.motor.clicar(s, "@e1")).rejects.toMatchObject({ motivo: "indisponivel" });
+    expect(p.disponivel()).toBe(false);
+    await expect(p.motor.clicar(s, "@e1")).rejects.toMatchObject({ motivo: "indisponivel" });
+    expect(sondar).toHaveBeenCalledTimes(1);
+    t = PRAZO_SONDA_MS + FALHA_VALE_MS;
+    await expect(p.motor.clicar(s, "@e1")).rejects.toMatchObject({ motivo: "indisponivel" });
+    expect(sondar).toHaveBeenCalledTimes(2);
+  });
+
+  it("depois do pronto, o Chrome que não sobe mais (auto-launch failed, não indisponivel) faz a próxima sondar de novo", async () => {
+    const sondar = vi.fn(async () => pronto);
+    let quebrar = true;
+    // medido em 2026-12-09 (agent-browser 0.43.0): o Chrome apagado ou quebrado depois do pronto volta como acao_falhou.
+    const m = motorFalso({ clicar: async () => { if (quebrar) { quebrar = false; throw new FalhaNavegador("acao_falhou", "Auto-launch failed: Failed to launch Chrome at \"a pasta do navegador/chrome\": No such file or directory (os error 2)"); } } });
+    const p = comProntidao(m, { sondar });
+    await expect(p.motor.clicar(s, "@e1")).rejects.toMatchObject({ motivo: "acao_falhou" });
+    expect(p.fase()).toBe("nao_verificado");
+    await p.motor.clicar(s, "@e1");
+    expect(sondar).toHaveBeenCalledTimes(2);
   });
 
   it("disponivel: verdadeiro antes de sondar (sem subir Chrome), falso na falha; vencida, sonda em segundo plano e segue falso até passar", async () => {

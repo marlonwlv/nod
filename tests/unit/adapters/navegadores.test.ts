@@ -12,6 +12,7 @@ import { PAUSA_APOS_MS } from "../../../src/domain/navegador-vista.ts";
 import { comLembrarNoNavegador, executarItens } from "../../../src/use-cases/decidir.ts";
 import { MARCA_ALVOS } from "../../../src/adapters/navegador/alvo-na-pagina.ts";
 import { MARLON } from "../use-cases/deps-l5.ts";
+import { comProntidao, lugaresComProntidao } from "../../../src/adapters/navegador/prontidao.ts";
 
 /**
  * O portão do navegador do bot (ADR-190) com um motor falso: nunca sobe Chrome. Os repositórios são os do tamanho do
@@ -233,12 +234,20 @@ describe("negações do portão (molde de computadores.chamar)", () => {
     expect(n.vivos()).toBe(0);
   });
 
-  it("XUM-68: o motivo pode mudar (a sonda que falhou): o bot lê a frase da hora, não a do boot", async () => {
-    let frase = "O navegador do bot não roda neste servidor agora.";
-    const n = criar({ motor: () => null, motivoIndisponivel: () => frase });
-    frase = "O navegador não ficou pronto: o Chrome não abriu (libnss3.so ausente).";
+  it("XUM-68: com a sonda do servidor falhando, o motor do nod segue no portão: o bot e a tela leem a etapa, e o perfil do bot excluído sai do disco", async () => {
+    // O motor de verdade é um objeto com as operações (o embrulho da sonda copia as dele); o Proxy falso não tem chaves.
+    const interno = { lugar: { tipo: "nod" }, ...Object.fromEntries(["abrir", "abas", "url", "avaliar", "ler", "print", "fechar", "apagarPerfil"].map((op) => [op, (motor as unknown as Record<string, unknown>)[op]])) } as unknown as MotorNavegador;
+    const p = comProntidao(interno, { sondar: async () => ({ pronto: false, em: agora, ms: 1, etapa: "lancar", detalhe: "libnss3.so ausente" }), agora: () => agora });
+    await p.verificar();
+    const n = criar(lugaresComProntidao({ servidor: p, remoto: () => null, outroLugar: false }));
+    // O plano não oferece o navegador com a falha conhecida.
+    expect(n.disponivel()).toBe(false);
     const r = await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://exemplo.com" });
-    expect(corpo(r)).toMatchObject({ erro: "indisponivel", instrucao: expect.stringContaining("o Chrome não abriu (libnss3.so ausente). Nada foi executado") });
+    expect(corpo(r)).toMatchObject({ erro: "indisponivel", detalhe: expect.stringContaining("o Chrome não abriu (libnss3.so ausente)") });
+    expect(n.vistaDe(MARLON, A)).toMatchObject({ estado: "erro", erro: { causa: expect.stringContaining("o Chrome não abriu (libnss3.so ausente)") } });
+    expect(ops()).not.toContain("abrir");
+    await n.desligar(MARLON, A, { apagarPerfil: true });
+    expect(ops()).toContain("apagarPerfil");
   });
 
   it("redige query, fragmento e userinfo na saída da ferramenta", async () => {
