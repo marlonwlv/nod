@@ -148,9 +148,12 @@ export async function voltaPrsVigiados(p: {
   fonte: FonteVigia;
   tenants: ReadonlySet<string>;
   listar: (escopo: Escopo) => Promise<AlvoLido[]>;
-  processar: (escopo: Escopo, leituras: ReadonlyMap<string, LeituraPrVigiado | null>) => Promise<void>;
+  /** `lidasEm`: o instante em que as leituras começaram (a vigia gravada depois dele não volta ao passado). */
+  processar: (escopo: Escopo, leituras: ReadonlyMap<string, LeituraPrVigiado | null>, lidasEm: number) => Promise<void>;
   opcoes?: OpcoesLaco;
   ultimaFalha?: Map<string, string>;
+  /** O relógio do app (o mesmo que grava `lido_em`); padrão, o da máquina. */
+  agora?: () => number;
 }): Promise<{ lidos: number; falhas: number }> {
   if (p.tenants.size === 0) return { lidos: 0, falhas: 0 };
   const porPessoa: { escopo: Escopo; alvos: AlvoLido[] }[] = [];
@@ -161,6 +164,7 @@ export async function voltaPrsVigiados(p: {
   }, p.opcoes);
   if (porPessoa.length === 0) return { lidos: 0, falhas: 0 };
   const leituras = new Map<string, LeituraPrVigiado | null>();
+  const lidasEm = (p.agora ?? Date.now)();
   let falhas = 0;
   for (const a of new Map(porPessoa.flatMap((x) => x.alvos).map((a) => [a.url, a])).values()) {
     try {
@@ -175,7 +179,7 @@ export async function voltaPrsVigiados(p: {
   }
   const quem = new Set(porPessoa.map((x) => `${x.escopo.tenantId}|${x.escopo.pessoaId}`));
   await paraCadaPessoa(p.db, async (escopo) => {
-    if (quem.has(`${escopo.tenantId}|${escopo.pessoaId}`)) await p.processar(escopo, leituras);
+    if (quem.has(`${escopo.tenantId}|${escopo.pessoaId}`)) await p.processar(escopo, leituras, lidasEm);
   }, p.opcoes);
   return { lidos: leituras.size, falhas };
 }

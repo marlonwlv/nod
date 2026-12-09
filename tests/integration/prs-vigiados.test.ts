@@ -230,6 +230,31 @@ describeIntegracao("vigiar_pr (XUM-45, o modelo do T3 Code)", () => {
     });
   });
 
+  it("revisão do PR #505: com as duas cores do deploy no laço, a leitura mais velha que a gravada é descartada (a CI não conta duas vezes)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      await m.vigiarEConcluir();
+      const processar = (leitura: LeituraPrVigiado, lidasEm: number) => processarPrsVigiados(m.deps, { leituras: new Map([[PR, leitura]]), lidasEm });
+      await processar(lendo(), m.deps.agora());
+      // A cor que sai lê o PR com a CI rodando; a que entra lê depois, com a CI terminada, e entrega primeiro.
+      m.andar(1_000);
+      const lidaPelaQueSai = m.deps.agora();
+      m.andar(1_000);
+      const lidaPelaQueEntra = m.deps.agora();
+      m.andar(1_000);
+      expect((await processar(lendo({ checks: [{ nome: "unit", estado: "ok" }] }), lidaPelaQueEntra)).data).toMatchObject({ acordadas: 1 });
+      // A que sai processa depois, com a leitura mais velha: não volta a dizer "CI rodando" na vigia.
+      m.andar(1_000);
+      expect((await processar(lendo({ headSha: "velho" }), lidaPelaQueSai)).data).toMatchObject({ lidas: 0, acordadas: 0 });
+      const [gravada] = await m.repos.prsVigiados.ativas();
+      expect(gravada!.vigia).toMatchObject({ headSha: "a1", ciContada: true, checksPendentes: false });
+      // A leitura nova, igual à que já entregou, não tem o que dizer (nem guarda uma segunda "CI passou").
+      m.andar(1_000);
+      expect((await processar(lendo({ checks: [{ nome: "unit", estado: "ok" }] }), m.deps.agora())).data).toMatchObject({ acordadas: 0, guardadas: 0 });
+      expect(await m.voltas()).toHaveLength(1);
+    });
+  });
+
   it("revisão do PR #505: o PR que o Nod não lê (não existe, sem acesso) acaba a vigia e avisa o bot; vigiar de novo recusa e o esperar_comando roda na máquina", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx, { comTrabalho: true });

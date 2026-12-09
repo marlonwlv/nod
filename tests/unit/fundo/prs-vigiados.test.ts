@@ -136,24 +136,27 @@ describe("voltaPrsVigiados", () => {
   it("lê cada PR uma vez, entrega só a quem vigia e nunca ao tenant fora da trava; a falha de um PR não para os outros", async () => {
     const lidos: string[] = [];
     const listados: string[] = [];
-    const entregue: { quem: string; urls: string[] }[] = [];
+    const entregue: { quem: string; urls: string[]; lidasEm: number }[] = [];
     const ultimaFalha = new Map<string, string>();
+    // O instante das leituras sai do relógio do app, ANTES de ler (a leitura que demora não fica "mais nova" que ela).
+    let relogio = 1_000;
     const r = await voltaPrsVigiados({
       db: DB,
       tenants: new Set([T]),
-      fonte: { ler: async (repo, n) => { lidos.push(`${repo}#${n}`); if (n === 2) throw new Error("rede"); return leituraDoGraphql(RESPOSTA); } },
+      fonte: { ler: async (repo, n) => { lidos.push(`${repo}#${n}`); relogio += 500; if (n === 2) throw new Error("rede"); return leituraDoGraphql(RESPOSTA); } },
+      agora: () => relogio,
       listar: async (e: Escopo) => {
         listados.push(e.pessoaId);
         return e.pessoaId === "p-a" ? [{ url: "u1", repo: "o/r", numero: 1 }, { url: "u2", repo: "o/r", numero: 2 }] : e.pessoaId === "p-b" ? [{ url: "u1", repo: "o/r", numero: 1 }] : [];
       },
-      processar: async (e, l) => { entregue.push({ quem: e.pessoaId, urls: [...l.keys()] }); },
+      processar: async (e, l, lidasEm) => { entregue.push({ quem: e.pessoaId, urls: [...l.keys()], lidasEm }); },
       opcoes: { listarPessoas: async () => PESSOAS, sortearInicio: () => 0 },
       ultimaFalha,
     });
     expect(r).toEqual({ lidos: 1, falhas: 1 });
     expect(listados).toEqual(["p-a", "p-b", "p-d"]);
     expect(lidos).toEqual(["o/r#1", "o/r#2"]);
-    expect(entregue).toEqual([{ quem: "p-a", urls: ["u1"] }, { quem: "p-b", urls: ["u1"] }]);
+    expect(entregue).toEqual([{ quem: "p-a", urls: ["u1"], lidasEm: 1_000 }, { quem: "p-b", urls: ["u1"], lidasEm: 1_000 }]);
     expect(ultimaFalha.get("u2")).toBe("falha");
   });
 

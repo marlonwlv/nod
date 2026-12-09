@@ -75,14 +75,20 @@ export type ResultadoVigias = { lidas: number; acordadas: number; guardadas: num
 /**
  * Uma volta do laço no escopo da pessoa: `leituras` traz cada PR lido (url → leitura; null = o PR não veio, e a vigia
  * espera a próxima). Para cada vigia ativa: avalia, grava e, havendo mudança, entrega.
+ *
+ * `lidasEm` (revisão do PR #505): quando as leituras começaram. Na troca de cor do deploy, as duas cores rodam o laço por
+ * alguns segundos; a que leu antes pode gravar depois e voltar a vigia ao passado (a CI "rodando" de novo, o head velho
+ * como push novo), e a CI seguinte contava duas vezes. A vigia gravada depois desse instante fica com o que tem: a leitura
+ * é mais velha que ela, e a próxima volta do laço lê de novo.
  */
-export const processarPrsVigiados: CasoDeUso<{ leituras: ReadonlyMap<string, LeituraPrVigiado | null> }, ResultadoVigias> = async (deps, input) => {
+export const processarPrsVigiados: CasoDeUso<{ leituras: ReadonlyMap<string, LeituraPrVigiado | null>; lidasEm?: number }, ResultadoVigias> = async (deps, input) => {
   const r: ResultadoVigias = { lidas: 0, acordadas: 0, guardadas: 0, encerradas: 0 };
   const events: RuntimeEvent[] = [];
   const agora = deps.agora();
   for (const ativa of await deps.repos.prsVigiados.ativas()) {
     const v = await deps.repos.prsVigiados.buscarTravado(ativa.id);
     if (!v) continue;
+    if (input.lidasEm !== undefined && v.lidoEm !== null && v.lidoEm >= input.lidasEm) continue;
     // A task parada pela pessoa leva a vigia junto, em silêncio.
     const trabalho = v.trabalhoId ? await deps.repos.trabalhos.buscar(v.trabalhoId) : null;
     if (trabalho?.estado === "parado") {

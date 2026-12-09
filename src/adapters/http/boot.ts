@@ -446,8 +446,9 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
         fonte: planoVigia.fonte,
         tenants: planoVigia.tenants,
         ...(iv.prsVigiadosMs ? { intervaloMs: iv.prsVigiadosMs } : {}),
+        agora,
         listar: async (escopo) => (await app.dentro(escopo, (d) => executar(d, listarPrsVigiados, {}))),
-        processar: async (escopo, leituras) => { await app.dentro(escopo, (d) => executar(d, processarPrsVigiados, { leituras })); },
+        processar: async (escopo, leituras, lidasEm) => { await app.dentro(escopo, (d) => executar(d, processarPrsVigiados, { leituras, lidasEm })); },
         opcoes: { listarPessoas: o.listarPessoas },
       });
     }
