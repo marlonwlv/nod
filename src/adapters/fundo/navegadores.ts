@@ -1942,10 +1942,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const comecou = agora();
       const antes = estadoDaPessoa(escopo, p.agenteId);
       const sessaoAntes = { geracao: antes?.sessao.geracao ?? 0, aba: antes?.sessao.abaId ?? null };
+      let medido = false;
       const guardarResultado = (conteudo: unknown) => {
         const json = JSON.stringify(conteudo);
         if (resultados.size >= RESULTADOS_MAX) resultados.delete(resultados.keys().next().value!);
         resultados.set(p.acaoId, { pessoaId: p.pessoaId, cifrado: o.cifrar(json) });
+        medido = true;
         if (o.telemetria) {
           try {
             const ferramenta = acao.tipo === "combinar" ? "navegador_combinar" : acao.ferramenta;
@@ -1953,66 +1955,82 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           } catch { /* telemetria quebrada nunca quebra o navegador */ }
         }
       };
-      const plano = await o.dentro(escopo, async (d) => {
-        if (!await turnoPermitido(d, p.turnoId, p.agenteId, true)) throw new ErroDeDominio("nao_permitido");
-        const t = await d.repos.turnos.buscar(p.turnoId);
-        return { turnoId: p.turnoId, agenteId: p.agenteId, conversaId: t?.conversaId ?? "", ...(t?.trabalhoId ? { trabalhoId: t.trabalhoId } : {}) };
-      });
-      const devolverAoBot = () => {
-        const e = estados.get(p.agenteId);
-        if (e && e.escopo.pessoaId === p.pessoaId && e.escopo.tenantId === p.tenantId && e.vista.controle !== "pessoa") mudar(e, { controle: "bot", pedido: null });
-      };
-      // A1/A2 (ADR-177): dinheiro passa pelo Touch ID do Mac antes de qualquer efeito; recusado, nada roda.
-      if (acao.touchId && o.mac) {
-        const t = await o.mac.touchId(escopo, p.agenteId, acao.pergunta ?? "Confirmar o pagamento");
-        if (t === "recusado") {
-          guardarResultado({ erro: "touch_id_recusado", instrucao: "A pessoa não confirmou no Touch ID. Nada foi pago nem combinado; não tente de novo sem ela pedir." });
-          devolverAoBot();
-          throw new ErroDeDominio("nao_permitido", { cause: "touch_id_recusado" });
-        }
-      }
-      if (acao.tipo === "combinar") {
-        // A2: a resposta "Pode" grava o teto (ou o destino) do site; o bot segue sem perguntar de novo dentro dele.
-        await o.dentro(escopo, async (d) => {
-          const atual = await d.repos.navegadorPreferencias.liberacoes(p.agenteId);
-          const nova = juntarLiberacoes(atual, { ...(acao.ateCentavos !== null ? { pagar: { host: acao.host, ateCentavos: acao.ateCentavos } } : {}), ...(acao.destino ? { enviar: { host: acao.host, destino: acao.destino } } : {}) });
-          if (!(await d.repos.navegadorPreferencias.gravar(p.agenteId, { liberacoes: nova }, d.agora()))) throw new ErroDeDominio("nao_encontrado");
+      // QA XUM-70: a ação aprovada que sai sem resultado guardado (recusada porque a pessoa assumiu, o turno parado, um erro
+      // inesperado) também vira `operacao`; antes ela sumia sem rastro, o caso "o clique sumiu" que a telemetria explica.
+      const rodar = async (): Promise<void> => {
+        const plano = await o.dentro(escopo, async (d) => {
+          if (!await turnoPermitido(d, p.turnoId, p.agenteId, true)) throw new ErroDeDominio("nao_permitido");
+          const t = await d.repos.turnos.buscar(p.turnoId);
+          return { turnoId: p.turnoId, agenteId: p.agenteId, conversaId: t?.conversaId ?? "", ...(t?.trabalhoId ? { trabalhoId: t.trabalhoId } : {}) };
         });
-        devolverAoBot();
-        guardarResultado({ ok: true, combinado: { site: acao.host, ...(acao.ateCentavos !== null ? { ate_valor_centavos: acao.ateCentavos } : {}), ...(acao.destino ? { destino: acao.destino } : {}) }, instrucao: "Combinado. Dentro do teto (ou para este destino) você segue sem perguntar; valor acima ou destino diferente pergunta de novo." });
-        return;
-      }
-      const est = estadoDe(escopo, p.agenteId);
-      if (est.vista.controle === "pessoa") throw new ErroDeDominio("nao_permitido");
-      // XUM-59: a ação aprovada só roda na sessão do contexto que a pediu. Outro dono (depois de Encerrar ou de o lease
-      // vencer) recusa mesmo com o lease dele vencido: o clique por pixel ou seletor cairia na página de outra tarefa.
-      if (!(await o.dentro(escopo, (d) => vincularDono(d, est, plano, true)))) {
-        guardarResultado(SESSAO_DE_OUTRO_CONTEXTO);
-        throw new ErroDeDominio("estado_invalido", { cause: "sessao_de_outro_contexto" });
-      }
-      mudar(est, { controle: "bot", pedido: null });
-      const motor = motorDe(est);
-      const guardar = guardarResultado;
-      if (!motor || !(await vaga(est))) {
-        guardar({ erro: "indisponivel", instrucao: "O navegador não estava disponível quando a pessoa aprovou. Nada foi executado; peça de novo." });
-        throw new ErroDeDominio("estado_invalido", { cause: "navegador indisponível" });
-      }
-      const c: Contexto = { escopo, plano, est, motor, modo: "total", liberacoes: SEM_LIBERACOES };
-      try {
-        const s = await comPasso(c, acao.ferramenta, null, () => efeito(c, acao.ferramenta, acao.argumentos));
-        // O print aprovado não volta ao modelo (o turno não pediu para ver): só o texto.
-        guardar(s.conteudo);
-        if (s.isError) throw new ErroDeDominio("estado_invalido");
-        // A3: "Não perguntar de novo para o Pedro" — só o destino que o servidor viu na página, nunca dinheiro.
-        const lembrar = acao.lembrar;
-        if (p.lembrar === true && lembrar) {
+        const devolverAoBot = () => {
+          const e = estados.get(p.agenteId);
+          if (e && e.escopo.pessoaId === p.pessoaId && e.escopo.tenantId === p.tenantId && e.vista.controle !== "pessoa") mudar(e, { controle: "bot", pedido: null });
+        };
+        // A1/A2 (ADR-177): dinheiro passa pelo Touch ID do Mac antes de qualquer efeito; recusado, nada roda.
+        if (acao.touchId && o.mac) {
+          const t = await o.mac.touchId(escopo, p.agenteId, acao.pergunta ?? "Confirmar o pagamento");
+          if (t === "recusado") {
+            guardarResultado({ erro: "touch_id_recusado", instrucao: "A pessoa não confirmou no Touch ID. Nada foi pago nem combinado; não tente de novo sem ela pedir." });
+            devolverAoBot();
+            throw new ErroDeDominio("nao_permitido", { cause: "touch_id_recusado" });
+          }
+        }
+        if (acao.tipo === "combinar") {
+          // A2: a resposta "Pode" grava o teto (ou o destino) do site; o bot segue sem perguntar de novo dentro dele.
           await o.dentro(escopo, async (d) => {
             const atual = await d.repos.navegadorPreferencias.liberacoes(p.agenteId);
-            await d.repos.navegadorPreferencias.gravar(p.agenteId, { liberacoes: juntarLiberacoes(atual, { enviar: lembrar }) }, d.agora());
-          }).catch((e: unknown) => log("aviso", "navegador_lembrar_falhou", { agente_id: p.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
+            const nova = juntarLiberacoes(atual, { ...(acao.ateCentavos !== null ? { pagar: { host: acao.host, ateCentavos: acao.ateCentavos } } : {}), ...(acao.destino ? { enviar: { host: acao.host, destino: acao.destino } } : {}) });
+            if (!(await d.repos.navegadorPreferencias.gravar(p.agenteId, { liberacoes: nova }, d.agora()))) throw new ErroDeDominio("nao_encontrado");
+          });
+          devolverAoBot();
+          guardarResultado({ ok: true, combinado: { site: acao.host, ...(acao.ateCentavos !== null ? { ate_valor_centavos: acao.ateCentavos } : {}), ...(acao.destino ? { destino: acao.destino } : {}) }, instrucao: "Combinado. Dentro do teto (ou para este destino) você segue sem perguntar; valor acima ou destino diferente pergunta de novo." });
+          return;
         }
+        const est = estadoDe(escopo, p.agenteId);
+        if (est.vista.controle === "pessoa") throw new ErroDeDominio("nao_permitido", { cause: "pessoa_no_controle" });
+        // XUM-59: a ação aprovada só roda na sessão do contexto que a pediu. Outro dono (depois de Encerrar ou de o lease
+        // vencer) recusa mesmo com o lease dele vencido: o clique por pixel ou seletor cairia na página de outra tarefa.
+        if (!(await o.dentro(escopo, (d) => vincularDono(d, est, plano, true)))) {
+          guardarResultado(SESSAO_DE_OUTRO_CONTEXTO);
+          throw new ErroDeDominio("estado_invalido", { cause: "sessao_de_outro_contexto" });
+        }
+        mudar(est, { controle: "bot", pedido: null });
+        const motor = motorDe(est);
+        const guardar = guardarResultado;
+        if (!motor || !(await vaga(est))) {
+          guardar({ erro: "indisponivel", instrucao: "O navegador não estava disponível quando a pessoa aprovou. Nada foi executado; peça de novo." });
+          throw new ErroDeDominio("estado_invalido", { cause: "navegador indisponível" });
+        }
+        const c: Contexto = { escopo, plano, est, motor, modo: "total", liberacoes: SEM_LIBERACOES };
+        try {
+          const s = await comPasso(c, acao.ferramenta, null, () => efeito(c, acao.ferramenta, acao.argumentos));
+          // O print aprovado não volta ao modelo (o turno não pediu para ver): só o texto.
+          guardar(s.conteudo);
+          if (s.isError) throw new ErroDeDominio("estado_invalido");
+          // A3: "Não perguntar de novo para o Pedro" — só o destino que o servidor viu na página, nunca dinheiro.
+          const lembrar = acao.lembrar;
+          if (p.lembrar === true && lembrar) {
+            await o.dentro(escopo, async (d) => {
+              const atual = await d.repos.navegadorPreferencias.liberacoes(p.agenteId);
+              await d.repos.navegadorPreferencias.gravar(p.agenteId, { liberacoes: juntarLiberacoes(atual, { enviar: lembrar }) }, d.agora());
+            }).catch((e: unknown) => log("aviso", "navegador_lembrar_falhou", { agente_id: p.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
+          }
+        } catch (e) {
+          if (ehFalhaNavegador(e)) { guardar(instrucaoDaFalha(e)); throw new ErroDeDominio("estado_invalido", { cause: e.motivo }); }
+          throw e;
+        }
+      };
+      try {
+        await rodar();
       } catch (e) {
-        if (ehFalhaNavegador(e)) { guardar(instrucaoDaFalha(e)); throw new ErroDeDominio("estado_invalido", { cause: e.motivo }); }
+        if (!medido && o.telemetria) {
+          try {
+            const ferramenta = acao.tipo === "combinar" ? "navegador_combinar" : acao.ferramenta;
+            const negada = e instanceof ErroDeDominio && e.codigo === "nao_permitido";
+            medirOperacao(escopo, p.agenteId, p.turnoId, ferramenta, sessaoAntes, comecou, negada ? { desfecho: "negada", codigo: e.cause === "pessoa_no_controle" ? "pessoa_no_controle" : null } : { desfecho: "erro", codigo: "outro" });
+          } catch { /* telemetria quebrada nunca quebra o navegador */ }
+        }
         throw e;
       }
     },

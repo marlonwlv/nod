@@ -2360,6 +2360,38 @@ describe("telemetria da sessão (XUM-70)", () => {
     expect(JSON.stringify(d)).not.toContain("loja.exemplo");
   });
 
+  // Regression: QA XUM-70 — a ação aprovada recusada (a pessoa assumiu antes de ela rodar) não virava `operacao`: o clique
+  // aprovado sumia sem rastro na telemetria, justamente o caso "o clique sumiu" que ela existe para explicar.
+  it("QA: a ação aprovada recusada porque a pessoa assumiu também vira operação (negada, pessoa_no_controle)", async () => {
+    const { n } = comTelemetria();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    const { acaoId, acao } = aprovacoes[0]!.itens[0]!.destino.argumentos as { acaoId: string; acao: string };
+    n.controlar(MARLON, A, "assumir");
+    await expect(n.executarAprovado({ ...MARLON, agenteId: A, turnoId: "turno-a", acaoId, acao })).rejects.toMatchObject({ codigo: "nao_permitido" });
+    expect(doTipo(n.diagnostico(MARLON, A).eventos, "operacao").map((e) => [e.ferramenta, e.desfecho, e.codigo])).toEqual([
+      ["navegador_ler", "ok", null], ["navegador_clicar", "aguardando_aprovacao", null], ["navegador_clicar", "negada", "pessoa_no_controle"],
+    ]);
+  });
+
+  it("QA: a ação aprovada de um turno já parado vira operação negada sem código, mesmo com a pessoa no controle", async () => {
+    // A parada da conversa chega depois do pedido: só o executarAprovado a vê.
+    let parada = false;
+    const { n } = comTelemetria({
+      dentro: (async (_e: unknown, fn: (d: never) => Promise<unknown>) => {
+        const d = deps() as { repos: Record<string, unknown> };
+        return fn((parada ? { ...d, repos: { ...d.repos, paradas: { ativa: async () => true } } } : d) as never);
+      }) as OpcoesNavegadores["dentro"],
+    });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    const { acaoId, acao } = aprovacoes[0]!.itens[0]!.destino.argumentos as { acaoId: string; acao: string };
+    n.controlar(MARLON, A, "assumir");
+    parada = true;
+    await expect(n.executarAprovado({ ...MARLON, agenteId: A, turnoId: "turno-a", acaoId, acao })).rejects.toMatchObject({ codigo: "nao_permitido" });
+    expect(doTipo(n.diagnostico(MARLON, A).eventos, "operacao").at(-1)).toMatchObject({ ferramenta: "navegador_clicar", desfecho: "negada", codigo: null });
+  });
+
   // QA XUM-70 (mutante do fast path): a aba que só a vista observou (sem target confirmado) não é confiada, mesmo com o id
   // e a URL batendo; tirar a condição do target confirmado deixava a sessão sem target para sempre.
   it("QA: a aba observada pelo stream, com a mesma URL, ainda religa e confirma o target (target_desconhecido)", async () => {
