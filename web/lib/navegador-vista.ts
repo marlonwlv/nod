@@ -81,6 +81,8 @@ export type EstadoPilula = "assistindo" | "assumindo" | "controle" | "precisa" |
 export const MS_ASSUMINDO_VISIVEL = 300;
 /** D4, A: a dica "Assumir para mexer" perto do cursor dura isto. */
 export const MS_DICA_ASSUMIR = 2_000;
+/** XUM-63 (definido em 2026-12-08): a dica "A tela mudou" fica 2,5 s, o bastante para ler a frase inteira. */
+export const MS_DICA_TELA = 2_500;
 
 export function estadoDaPilula(v: Pick<VistaNavegador, "controle" | "pedido">, assumindoDesde: number | null, agora: number): EstadoPilula {
   if (v.pedido?.tipo === "aprovacao") return "aprovacao";
@@ -352,6 +354,16 @@ export function avisoDoPedido(v: Pick<VistaNavegador, "pedido" | "controle">): A
   // Ponto 08 (2026-11-22): a faixa diz o motivo limpo, sem "www." e sem o "resolva e devolva" (a pílula já diz).
   if (p.tipo === "ajuda") return { tipo: "precisa_de_voce", texto: motivoDaAjuda(p.motivo) || p.motivo, acao: "", em: 0 };
   return null;
+}
+
+/**
+ * XUM-65 (revisão): a faixa da vista. O aviso do site vale mais que o do pedido, menos a "Janela nova" do popup: com o
+ * pedido de login ou de ajuda aberto (o caso comum do OAuth), a faixa diz o que falta à pessoa.
+ */
+export function avisoDaFaixa(v: Pick<VistaNavegador, "aviso" | "pedido" | "controle"> | null): AvisoNavegador | null {
+  if (!v) return null;
+  const doPedido = avisoDoPedido(v);
+  return v.aviso && !(doPedido && v.aviso.tipo === "janela_nova") ? v.aviso : doPedido;
 }
 
 // ---- o que a tela mostra (D3) --------------------------------------------------------------------------------------------
