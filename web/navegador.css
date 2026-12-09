@@ -94,6 +94,8 @@ a.nv-aviso-acao { display: inline-flex; align-items: center; text-decoration: no
 .nv-aba { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 180px; padding: 7px 12px; margin: 0; border: 0; border-radius: 9px 9px 0 0; background: none; font: inherit; font-size: var(--fs-rotulo); line-height: 16px; color: var(--ink-3); cursor: default; }
 .nv-aba.ativa { flex-shrink: 0; max-width: min(180px, 45%); background: var(--surface-elevated); color: var(--ink); }
 .nv-aba:not(.ativa) { min-width: 30px; }
+/* XUM-67: a aba de fundo em espera (congelada ou descarregada) fica esmaecida até voltar para frente. */
+.nv-aba.dormindo { opacity: 0.5; }
 .nv-aba:not([aria-disabled]) { cursor: pointer; }
 .nv-aba:not([aria-disabled]):not(.ativa):hover { background: var(--hover); }
 .nv-aba:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

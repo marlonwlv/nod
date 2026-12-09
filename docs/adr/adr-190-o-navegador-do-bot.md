@@ -471,3 +471,37 @@ todos, o `renovar` (troca de aba) nem o segredo na página (NOD-507), e leva a c
 Chrome ligado, aba ativa, a mesma `chaveDaImagem` da web): mudou, inclusive pela troca de aba que vem do próprio stream
 sem `renovar`, ele cai em vez de sair depois do ACK. A reconexão da web segue 1, 2, 4 e 8 s, agora com
 até 20% a menos ao acaso para as abas que caíram juntas não voltarem no mesmo instante.
+
+### Emenda de 2026-12-09 — congelamento, descarte por LRU e watchdog de CPU e memória (XUM-67)
+
+O benchmark XUM-51 (OpenBot #12384 e #3962; T3 #14730, #15579 e #18165) mostrou que aba de fundo que segue rodando e
+Chrome degradado são o custo escondido do navegador hospedado. Medido em 2026-12-09 (agent-browser 0.43.0, Chromium
+1255): uma aba de fundo com timer gastava ~28% de um núcleo no servidor; congelada pelo CDP, zero.
+
+1. **Zelador por cima do motor do nod** (`adapters/navegador/zelador-recursos.ts`, regras puras em
+   `domain/navegador-watchdog.ts`). O varredor de 1 min passa nele para cada Chrome vivo do nod. Aba de fundo parada há
+   2 min congela (`Page.setWebLifecycleState`: nada se perde). Fica no máximo 3 abas de fundo carregadas, e a usada há
+   mais tempo sai primeiro. A parada há 15 min descarrega (5 min sob pressão de memória): vai para about:blank, e a URL
+   e o título ficam guardados.
+2. **Volta sozinha**: o motor envolvido acorda a aba que vem para frente, seja por `abaTrocar` (o bot ou a pessoa pela
+   faixa de abas) ou por `abas`, quando o site fechou a ativa. A descarregada reabre a URL guardada. Enquanto dorme, ela
+   aparece com a URL e o título de antes e com `dormindo`, e a faixa de abas a mostra esmaecida.
+3. **Nunca dorme**: a aba ativa, a que abriu um popup ainda aberto e o próprio popup (OAuth). A aba com texto ou arquivo
+   do bot desde que carregou só congela, sem descarregar, e página que não é http(s) também não descarrega. Com a pessoa
+   no Chrome (controle, pedido, gravação, login, segredo na página) o zelador não mexe nas abas.
+4. **Watchdog**: a CPU de todos os processos (`SystemInfo.getProcessInfo`) e a memória (soma do PSS no
+   `/proc/<pid>/smaps_rollup`). O Chrome fica degradado com memória acima de `NOD_NAVEGADOR_MEMORIA_MAX_MB` (padrão
+   1536) ou com 0,9 núcleo em 3 amostras seguidas. Degradado, ele primeiro alivia (congela e descarrega todo o fundo que
+   pode). Se continua degradado na volta seguinte e ninguém usa o Chrome, pausa como a pausa de 10 min (abas guardadas,
+   cache limpo) e mostra o aviso `recursos` na faixa, que sai quando ele liga de novo. Com o turno do bot em curso ou a
+   pessoa no Chrome, só alivia: o Chrome não fecha debaixo de ninguém. Com menos de 10% da memória do host livre, todos
+   ficam sob pressão.
+5. **O CDP vem do perfil, não do agent-browser.** O endereço sai do `DevToolsActivePort` do perfil, porque um
+   `get cdp-url` religaria um Chrome pausado. Antes de qualquer comando, o processo `browser` precisa ter
+   `--user-data-dir=<este perfil>` no `/proc`, porque o arquivo velho pode apontar a porta de outro Chrome. Sem `/proc`,
+   nada roda (falha fechada).
+
+Fora deste recorte: o Mac e a máquina da pessoa (os métodos são opcionais no motor e o motor remoto não os tem); o
+estado de formulário da aba descarregada (por isso a trava do texto não enviado); a telemetria por aba (XUM-70).
+Gatilho de reversão: se a aba descarregada voltar quebrada em site real (estado perdido que importava), o descarte sai
+e fica só o congelamento, que não perde nada.

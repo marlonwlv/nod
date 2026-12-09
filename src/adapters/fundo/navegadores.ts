@@ -34,6 +34,8 @@ import { registrarNegacao } from "../../use-cases/registrar-negacao.ts";
 import type { Deps } from "../../use-cases/tipos.ts";
 import { ehFalhaNavegador, FalhaNavegador, type AbaMotor, type FatiaRecurso, type MotorNavegador, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
 import type { MacDaPessoa } from "../navegador/mac-da-pessoa.ts";
+import { criarZeladorRecursos, type ZeladorRecursos } from "../navegador/zelador-recursos.ts";
+import { LIMITES_PADRAO, motivoDaReciclagem, type SituacaoChrome } from "../../domain/navegador-watchdog.ts";
 import { inserirCodigo, preencherLogin } from "../navegador/preencher-login.ts";
 import { turnoPermitido } from "./computadores.ts";
 import { retomarAposDevolverNavegador } from "../../use-cases/retomar-apos-devolver.ts";
@@ -87,6 +89,12 @@ export type OpcoesNavegadores = {
   algumLugar?(): boolean;
   cifrar(s: string): string;
   decifrar(s: string): string;
+  /** XUM-67: o zelador de recursos (padrão: `criarZeladorRecursos`); o teste passa um com relógio próprio. */
+  zelador?: ZeladorRecursos;
+  /** XUM-67, NOD_NAVEGADOR_MEMORIA_MAX_MB: o teto de memória (PSS) de um Chrome de bot (padrão 1,5 GB). */
+  memoriaMaxBytes?: number;
+  /** XUM-67: a fração de memória livre do host (padrão: os.freemem / os.totalmem, ligado no compor). */
+  memoriaLivreDoHost?: () => number;
   /** NOD_NAVEGADORES_MAX: Chromes vivos ao mesmo tempo no servidor (ADR-190, decisão 8; padrão 4). */
   max?: number;
   agora?: () => number;
@@ -509,7 +517,13 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   }
   const resultados = new Map<string, { pessoaId: string; cifrado: string }>();
 
-  const motorDe = (est: Estado): MotorNavegador | null => o.motor(est.vista.lugar, est.escopo);
+  /**
+   * XUM-67: o motor de cada lugar passa pelo zelador de recursos (o do nod congela e descarrega as abas de fundo e
+   * acorda a que vem para frente; o lugar que não mede volta igual).
+   */
+  const zelador = o.zelador ?? criarZeladorRecursos({ agora, limites: { ...LIMITES_PADRAO, ...(o.memoriaMaxBytes ? { memoriaMaxBytes: o.memoriaMaxBytes } : {}) }, memoriaLivreDoHost: o.memoriaLivreDoHost, avisar: (evento, campos) => log("aviso", evento, campos) });
+  const motorDoLugar = (lugar: LugarNavegador, escopo: Escopo): MotorNavegador | null => { const m = o.motor(lugar, escopo); return m ? zelador.envolver(m) : null; };
+  const motorDe = (est: Estado): MotorNavegador | null => motorDoLugar(est.vista.lugar, est.escopo);
   const sessao = (agenteId: string, pastaDoBot?: string): SessaoNavegador => ({ agenteId, ...(pastaDoBot ? { pastaDoBot } : {}) });
 
   function estadoDe(escopo: Escopo, agenteId: string): Estado {
@@ -549,11 +563,13 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if ("descarte" in descarte) est.descartada = null;
     // XUM-58: o aviso do download sai quando o arquivo vence (o Baixar daria 404).
     const vencido = est.vista.aviso?.arquivo && !("aviso" in parcial) && est.vista.aviso.arquivo.expiraEm <= agora() ? { aviso: null } : {};
+    // XUM-67: o aviso da pausa do watchdog sai quando o Chrome liga de novo.
+    const religou = parcial.estado === "ligando" && est.vista.aviso?.tipo === "recursos" && !("aviso" in parcial) ? { aviso: null } : {};
     const antes = est.vista.estado;
     if (parcial.controle !== undefined && botPodeAgir(est.vista.controle) && !botPodeAgir(parcial.controle)) est.saidasDoBot++;
     // XUM-59: a sessão volta ao bot depois de esperar a pessoa; a retomada do dono começa com o lease inteiro.
     if (parcial.controle === "bot" && est.vista.controle !== "bot") est.sessao.renovarParaRetomar(agora(), est.vista.pedido?.decisaoId ?? `devolvido-${agora()}`);
-    est.vista = { ...est.vista, ...descarte, ...vencido, ...parcial };
+    est.vista = { ...est.vista, ...descarte, ...vencido, ...religou, ...parcial };
     // O Chrome novo nasce no tamanho padrão; quando fica ao vivo, ganha o tamanho de quem assiste (se alguém pediu).
     if (est.vista.estado === "ligando" && antes !== "ligando") est.tamanho.aplicado = null;
     if (est.vista.estado === "ao_vivo" && antes !== "ao_vivo" && est.tamanho.pedido) void aplicarTamanho(est);
@@ -649,6 +665,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     await devolverParados();
     await marcarTerminados();
     await manterVivos();
+    await zelarRecursos();
     let pausados = 0;
     for (const est of estados.values()) {
       if (!est.vivo || !deveriaPausar(est.vista, agora())) continue;
@@ -660,6 +677,43 @@ export function criarNavegadores(o: OpcoesNavegadores) {
 
   /** Quem espera a pessoa (pedido aberto, ou ela no controle): é aí que nenhum comando do bot chega ao Chrome. */
   const esperaAPessoa = (est: Estado): boolean => est.vista.pedido !== null || est.vista.controle === "pessoa" || est.vista.controle === "precisa_de_voce";
+
+  /** XUM-67: quem usa o Chrome agora, para o watchdog: o turno que mexeu por último segue, ou a pessoa está nele. */
+  const situacaoDoChrome = (est: Estado): SituacaoChrome => ({
+    trabalhando: est.turnoId !== null,
+    comPessoa: esperaAPessoa(est) || est.vista.controle === "soltando" || est.gravacao !== null || est.loginEmCurso !== null || est.vista.segredoNaPagina,
+  });
+
+  /**
+   * XUM-67: uma volta do zelador em cada Chrome vivo do nod (em paralelo: um Chrome lento não segura os outros). Abas
+   * que dormiram ou acordaram voltam à vista. Degradado de novo depois de aliviado e sem ninguém usando: pausa (as abas
+   * ficam guardadas), com o motivo na faixa de aviso.
+   */
+  async function zelarRecursos(): Promise<void> {
+    const vivos = [...estados.values()].filter((est) => est.vivo && est.vista.lugar.tipo === "nod" && temChromeVivo(est.vista.estado));
+    await Promise.all(vivos.map(async (est) => {
+      const motor = motorDe(est);
+      if (!motor) return;
+      const agenteId = est.vista.agenteId;
+      try {
+        const r = await zelador.zelar(motor, sessao(agenteId), situacaoDoChrome(est));
+        if (r.saude && r.acao !== "nada") {
+          log("aviso", "navegador_degradado", { agente_id: agenteId, motivo: r.saude.estado, acao: r.acao, memoria_mb: r.saude.estado === "memoria" ? Math.round(r.saude.memoriaBytes / 1048576) : null, nucleos: r.saude.estado === "cpu" ? Number(r.saude.nucleos.toFixed(2)) : null });
+        }
+        // Confere de novo depois das idas ao Chrome: um turno novo ou a pessoa que chegou no meio seguram a pausa.
+        const depois = situacaoDoChrome(est);
+        if (r.acao === "reciclar" && r.saude && est.vivo && temChromeVivo(est.vista.estado) && !depois.trabalhando && !depois.comPessoa) {
+          await pausar(est);
+          mudar(est, { aviso: { tipo: "recursos", texto: motivoDaReciclagem(r.saude), acao: null, em: agora() } });
+          log("aviso", "navegador_reciclado", { agente_id: agenteId, motivo: r.saude.estado });
+        } else if (r.mexeu && est.vivo) {
+          await atualizarAbasDe(est, motor);
+        }
+      } catch (e) {
+        log("aviso", "navegador_zelo_falhou", { agente_id: agenteId, erro: e instanceof Error ? e.name : "desconhecido" });
+      }
+    }));
+  }
 
   /**
    * MANTER_VIVO_MS: cutuca o Chrome de quem espera a pessoa, para o daemon não fechá-lo por ociosidade. Com o cartão de login
@@ -1997,7 +2051,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (o2.apagarPerfil) {
         // O bot excluído: o perfil do lugar "nod" sai do disco mesmo sem estado na memória (o servidor reiniciou).
         if (est && est.escopo.pessoaId !== escopo.pessoaId) return;
-        const motor = est ? motorDe(est) : o.motor({ tipo: "nod" }, escopo);
+        const motor = est ? motorDe(est) : motorDoLugar({ tipo: "nod" }, escopo);
         if (est?.vivo) await motor?.fechar(sessao(agenteId)).catch(() => undefined);
         if (est) { est.vivo = false; est.sessao.liberarDono(); mudar(est, { estado: "desligado", passo: null, abas: [] }); estados.delete(agenteId); }
         if (motor?.lugar.tipo === "nod") await motor.apagarPerfil?.(sessao(agenteId));
@@ -2012,7 +2066,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     /** Ponto 09 dos cenários (2026-11-22): o espaço do navegador do bot no disco do nod (null = noutro lugar ou sem perfil). */
     async espaco(escopo: Escopo, agenteId: string): Promise<number | null> {
       await conferirDona(escopo, agenteId);
-      const motor = o.motor({ tipo: "nod" }, escopo);
+      const motor = motorDoLugar({ tipo: "nod" }, escopo);
       return motor?.espaco ? motor.espaco(sessao(agenteId)) : null;
     },
     pausarOciosos,
@@ -2027,7 +2081,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (!est || est.escopo.pessoaId !== escopo.pessoaId || est.escopo.tenantId !== escopo.tenantId || !ehIdDeRecurso(id)) throw new ErroDeDominio("nao_encontrado");
       const reg = est.recursos.get(id);
       if (!reg || !recursoVale(reg.recurso, agora())) { est.recursos.delete(id); throw new ErroDeDominio("nao_encontrado"); }
-      const motor = o.motor(reg.onde, escopo);
+      const motor = motorDoLugar(reg.onde, escopo);
       const ler = motor?.lerRecurso?.bind(motor);
       if (!ler) throw new ErroDeDominio("estado_invalido", { cause: "indisponivel" });
       return { recurso: reg.recurso, lerFatia: (inicio: number) => ler(sessao(agenteId), id, inicio) };

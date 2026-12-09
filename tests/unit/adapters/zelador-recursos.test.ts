@@ -1,0 +1,194 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { criarZeladorRecursos, mede } from "../../../src/adapters/navegador/zelador-recursos.ts";
+import type { AbaMotor, MotorNavegador, SessaoNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
+import type { RecursosDoChrome } from "../../../src/adapters/navegador/cdp-do-perfil.ts";
+import { CONGELAR_APOS_MS, DESCARREGAR_APOS_MS, MEMORIA_MAX_PADRAO_BYTES } from "../../../src/domain/navegador-watchdog.ts";
+
+/** XUM-67: o zelador com um Chrome falso que mede (abas com alvo, opener, CPU e memória) e um relógio próprio. */
+const S: SessaoNavegador = { agenteId: "bot-a" };
+const LIVRE = { trabalhando: false, comPessoa: false };
+let agora: number;
+let abas: (AbaMotor & { targetId: string })[];
+let recursos: RecursosDoChrome | null;
+let chamadas: string[];
+
+const motorFalso = (): MotorNavegador => ({
+  lugar: { tipo: "nod" },
+  abas: async () => { chamadas.push("abas"); return abas.map((a) => ({ ...a })); },
+  abaTrocar: async (_s: SessaoNavegador, id: string) => { chamadas.push(`trocar:${id}`); for (const a of abas) a.ativa = a.id === id; },
+  abrir: async (_s: SessaoNavegador, url: string) => { chamadas.push(`abrir:${url}`); const a = abas.find((x) => x.ativa)!; a.url = url; return { url, titulo: a.titulo }; },
+  fechar: async () => { chamadas.push("fechar"); },
+  preencher: async () => { chamadas.push("preencher"); },
+  url: async () => abas.find((a) => a.ativa)?.url ?? "",
+  recursos: async () => { chamadas.push("recursos"); return recursos; },
+  congelarAba: async (_s: SessaoNavegador, alvo: string, congelar: boolean) => { chamadas.push(`${congelar ? "congelar" : "acordar"}:${alvo}`); return true; },
+  descarregarAba: async (_s: SessaoNavegador, alvo: string) => { chamadas.push(`descarregar:${alvo}`); const a = abas.find((x) => x.targetId === alvo)!; a.url = "about:blank"; a.titulo = "about:blank"; return true; },
+} as unknown as MotorNavegador);
+
+const aba = (n: number, ativa = false): AbaMotor & { targetId: string } => ({ id: `t${n}`, targetId: `T${n}`, titulo: `Página ${n}`, url: `https://site.com/${n}`, ativa });
+const alvos = () => abas.map((a) => ({ targetId: a.targetId, tipo: "page", openerId: null as string | null }));
+
+beforeEach(() => {
+  agora = 1_000_000;
+  abas = [aba(1, true), aba(2)];
+  recursos = { cpuSeg: 0, memoriaBytes: 100 * 1024 * 1024, alvos: alvos() };
+  chamadas = [];
+});
+
+const zelador = () => criarZeladorRecursos({ agora: () => agora });
+
+describe("zelador de recursos (XUM-67)", () => {
+  it("motor que não mede (Mac, máquina) volta igual e o zelar não faz nada", async () => {
+    const z = zelador();
+    const semMedir = { lugar: { tipo: "mac" }, abas: async () => [] } as unknown as MotorNavegador;
+    expect(mede(semMedir)).toBe(false);
+    expect(z.envolver(semMedir)).toBe(semMedir);
+    expect(await z.zelar(semMedir, S, LIVRE)).toEqual({ acao: "nada", saude: null, mexeu: false });
+  });
+
+  it("congela a aba de fundo parada há 2 min e a vista mostra que ela dorme", async () => {
+    const z = zelador();
+    const m = z.envolver(motorFalso());
+    expect(await z.zelar(m, S, LIVRE)).toMatchObject({ acao: "nada", mexeu: false });
+    agora += CONGELAR_APOS_MS;
+    expect(await z.zelar(m, S, LIVRE)).toMatchObject({ acao: "nada", mexeu: true });
+    expect(chamadas).toContain("congelar:T2");
+    expect(z.cicloDe("bot-a", "t2")).toBe("congelada");
+    expect((await m.abas(S)).find((a) => a.id === "t2")).toMatchObject({ dormindo: "congelada", url: "https://site.com/2" });
+  });
+
+  it("sem Chrome vivo do perfil não lista abas nem liga nada", async () => {
+    const z = zelador();
+    recursos = null;
+    expect(await z.zelar(motorFalso(), S, LIVRE)).toEqual({ acao: "nada", saude: null, mexeu: false });
+    expect(chamadas).toEqual(["recursos"]);
+  });
+
+  it("trocar para a aba congelada a acorda; trocar para a descarregada abre a URL guardada", async () => {
+    const z = zelador();
+    const m = z.envolver(motorFalso());
+    await z.zelar(m, S, LIVRE);
+    agora += CONGELAR_APOS_MS;
+    await z.zelar(m, S, LIVRE);
+    await m.abaTrocar(S, "t2");
+    expect(chamadas.slice(-2)).toEqual(["trocar:t2", "acordar:T2"]);
+    expect(z.cicloDe("bot-a", "t2")).toBe("viva");
+    // Agora a t1 fica parada 15 min: descarrega e aparece com a URL e o título de antes, não about:blank.
+    agora += DESCARREGAR_APOS_MS;
+    await z.zelar(m, S, LIVRE);
+    expect(chamadas).toContain("descarregar:T1");
+    expect((await m.abas(S)).find((a) => a.id === "t1")).toMatchObject({ url: "https://site.com/1", titulo: "Página 1", dormindo: "descarregada" });
+    await m.abaTrocar(S, "t1");
+    expect(chamadas.slice(-2)).toEqual(["trocar:t1", "abrir:https://site.com/1"]);
+    expect(z.cicloDe("bot-a", "t1")).toBe("viva");
+  });
+
+  it("a aba que virou ativa sem passar pelo motor (o site fechou a da frente) acorda na próxima lista", async () => {
+    const z = zelador();
+    const m = z.envolver(motorFalso());
+    await z.zelar(m, S, LIVRE);
+    agora += CONGELAR_APOS_MS;
+    await z.zelar(m, S, LIVRE);
+    abas = [{ ...abas[1]!, ativa: true }];
+    const lista = await m.abas(S);
+    expect(chamadas).toContain("acordar:T2");
+    expect(lista[0]).not.toHaveProperty("dormindo");
+  });
+
+  it("aba com texto digitado e não enviado congela, mas não descarrega; a URL nova libera", async () => {
+    const z = zelador();
+    const m = z.envolver(motorFalso());
+    await m.abas(S);
+    await m.preencher(S, "@e1", "rascunho");
+    await m.abaTrocar(S, "t2");
+    await m.abas(S);
+    agora += DESCARREGAR_APOS_MS;
+    await z.zelar(m, S, LIVRE);
+    expect(chamadas).toContain("congelar:T1");
+    expect(chamadas).not.toContain("descarregar:T1");
+    // A página navegou (o formulário foi enviado): o texto saiu.
+    abas[0]!.url = "https://site.com/1/enviado";
+    await z.zelar(m, S, LIVRE);
+    expect(chamadas).toContain("descarregar:T1");
+  });
+
+  it("a aba que abriu um popup aberto, e o próprio popup, não dormem", async () => {
+    const z = zelador();
+    const m = z.envolver(motorFalso());
+    abas = [aba(1, true), aba(2), aba(3)];
+    recursos = { cpuSeg: 0, memoriaBytes: 1, alvos: [...alvos().slice(0, 2), { targetId: "T3", tipo: "page", openerId: "T2" }] };
+    await z.zelar(m, S, LIVRE);
+    agora += DESCARREGAR_APOS_MS;
+    await z.zelar(m, S, LIVRE);
+    expect(chamadas.filter((c) => c.startsWith("congelar") || c.startsWith("descarregar"))).toEqual([]);
+  });
+
+  it("com a pessoa no Chrome as abas não mudam", async () => {
+    const z = zelador();
+    const m = z.envolver(motorFalso());
+    await z.zelar(m, S, { trabalhando: false, comPessoa: true });
+    agora += DESCARREGAR_APOS_MS;
+    expect(await z.zelar(m, S, { trabalhando: false, comPessoa: true })).toMatchObject({ mexeu: false });
+    expect(chamadas).not.toContain("abas");
+  });
+
+  it("memória acima do teto: alivia (descarrega o fundo na hora) e, parado, recicla na volta seguinte", async () => {
+    const z = zelador();
+    const m = z.envolver(motorFalso());
+    recursos = { cpuSeg: 0, memoriaBytes: MEMORIA_MAX_PADRAO_BYTES + 1, alvos: alvos() };
+    const r1 = await z.zelar(m, S, LIVRE);
+    expect(r1).toMatchObject({ acao: "aliviar", mexeu: true, saude: { estado: "memoria" } });
+    expect(chamadas).toContain("descarregar:T2");
+    expect(await z.zelar(m, S, LIVRE)).toMatchObject({ acao: "reciclar", mexeu: false });
+  });
+
+  it("com o bot trabalhando, só alivia; quando volta ao normal, o alívio acaba", async () => {
+    const z = zelador();
+    const m = z.envolver(motorFalso());
+    recursos = { cpuSeg: 0, memoriaBytes: MEMORIA_MAX_PADRAO_BYTES * 2, alvos: alvos() };
+    await z.zelar(m, S, { trabalhando: true, comPessoa: false });
+    expect((await z.zelar(m, S, { trabalhando: true, comPessoa: false })).acao).toBe("aliviar");
+    recursos = { cpuSeg: 0, memoriaBytes: 1, alvos: alvos() };
+    expect((await z.zelar(m, S, LIVRE)).acao).toBe("nada");
+    recursos = { cpuSeg: 0, memoriaBytes: MEMORIA_MAX_PADRAO_BYTES * 2, alvos: alvos() };
+    expect((await z.zelar(m, S, LIVRE)).acao).toBe("aliviar");
+  });
+
+  it("CPU no máximo por 3 voltas com o bot parado: alivia e depois recicla", async () => {
+    const z = zelador();
+    const m = z.envolver(motorFalso());
+    const acoes: string[] = [];
+    for (let i = 0; i <= 4; i++) {
+      recursos = { cpuSeg: i * 60, memoriaBytes: 1, alvos: alvos() };
+      acoes.push((await z.zelar(m, S, LIVRE)).acao);
+      agora += 60_000;
+    }
+    expect(acoes).toEqual(["nada", "nada", "nada", "aliviar", "reciclar"]);
+  });
+
+  it("memória livre do host abaixo de 10% descarrega em 5 min", async () => {
+    let livre = 0.5;
+    const z = criarZeladorRecursos({ agora: () => agora, memoriaLivreDoHost: () => livre });
+    const m = z.envolver(motorFalso());
+    await z.zelar(m, S, LIVRE);
+    agora += 5 * 60_000;
+    await z.zelar(m, S, LIVRE);
+    expect(chamadas).not.toContain("descarregar:T2");
+    livre = 0.05;
+    await z.zelar(m, S, LIVRE);
+    expect(chamadas).toContain("descarregar:T2");
+  });
+
+  it("fechar esquece o Chrome; uma falha de CDP vira aviso e não para a volta", async () => {
+    const avisos: string[] = [];
+    const z = criarZeladorRecursos({ agora: () => agora, avisar: (e) => avisos.push(e) });
+    const base = motorFalso();
+    const m = z.envolver({ ...base, congelarAba: async () => { throw new Error("cdp: sem resposta"); } } as MotorNavegador);
+    await z.zelar(m, S, LIVRE);
+    agora += CONGELAR_APOS_MS;
+    expect(await z.zelar(m, S, LIVRE)).toMatchObject({ mexeu: false });
+    expect(avisos).toEqual(["navegador_zelo_falhou"]);
+    await m.fechar(S);
+    expect(z.cicloDe("bot-a", "t2")).toBeNull();
+  });
+});

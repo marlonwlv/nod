@@ -12,6 +12,8 @@ import { PAUSA_APOS_MS } from "../../../src/domain/navegador-vista.ts";
 import { comLembrarNoNavegador, executarItens } from "../../../src/use-cases/decidir.ts";
 import { MARCA_ALVOS } from "../../../src/adapters/navegador/alvo-na-pagina.ts";
 import { MARLON } from "../use-cases/deps-l5.ts";
+import type { ZeladorRecursos } from "../../../src/adapters/navegador/zelador-recursos.ts";
+import type { SituacaoChrome } from "../../../src/domain/navegador-watchdog.ts";
 
 /**
  * O portão do navegador do bot (ADR-190) com um motor falso: nunca sobe Chrome. Os repositórios são os do tamanho do
@@ -2178,5 +2180,86 @@ describe("XUM-59: propriedade durável da sessão", () => {
 
     expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
     expect(chamadas).toEqual([]);
+  });
+});
+
+describe("XUM-67: o zelador de recursos no varredor", () => {
+  type Zelo = Awaited<ReturnType<ZeladorRecursos["zelar"]>>;
+  const MEMORIA = { estado: "memoria", pressao: true, memoriaBytes: 2 * 1024 ** 3 } as const;
+  function zeladorFalso(respostas: Zelo[]) {
+    const situacoes: SituacaoChrome[] = [];
+    const z: ZeladorRecursos = {
+      envolver: (m) => m,
+      zelar: async (_m, _s, sit) => { situacoes.push(sit); return respostas.shift() ?? { acao: "nada", saude: null, mexeu: false }; },
+      esquecer: () => {},
+      cicloDe: () => null,
+    };
+    return { z, situacoes };
+  }
+
+  it("só zela o Chrome vivo do nod: sem Chrome ligado, o zelador nem é chamado", async () => {
+    const { z, situacoes } = zeladorFalso([]);
+    const n = criar({ zelador: z });
+    await n.pausarOciosos();
+    expect(situacoes).toEqual([]);
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    await n.pausarOciosos();
+    expect(situacoes).toEqual([{ trabalhando: true, comPessoa: false }]);
+  });
+
+  it("degradado e parado: pausa o Chrome com as abas guardadas e diz o motivo; ligar de novo tira o aviso", async () => {
+    const { z, situacoes } = zeladorFalso([{ acao: "reciclar", saude: MEMORIA, mexeu: false }]);
+    const n = criar({ zelador: z });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    concluidos.add("turno-a");
+    await n.pausarOciosos();
+    expect(situacoes).toEqual([{ trabalhando: false, comPessoa: false }]);
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "pausa", aviso: { tipo: "recursos", texto: "O Chrome passou de 2 GB de memória com o bot parado. Pausei e guardei as abas.", acao: null } });
+    expect(ops()).toContain("fechar");
+    concluidos.delete("turno-a");
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(n.vista(MARLON, A)?.aviso).toBeNull();
+    expect(n.vista(MARLON, A)?.estado).toBe("ao_vivo");
+  });
+
+  it("com o turno em curso não pausa, mesmo se o zelador pedir reciclar", async () => {
+    const { z } = zeladorFalso([{ acao: "reciclar", saude: MEMORIA, mexeu: false }]);
+    const n = criar({ zelador: z });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    await n.pausarOciosos();
+    expect(n.vista(MARLON, A)?.estado).toBe("ao_vivo");
+    expect(ops()).not.toContain("fechar");
+  });
+
+  it("com a pessoa no controle a situação diz comPessoa e nada pausa", async () => {
+    const { z, situacoes } = zeladorFalso([{ acao: "nada", saude: null, mexeu: false }, { acao: "reciclar", saude: MEMORIA, mexeu: false }]);
+    const n = criar({ zelador: z });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    concluidos.add("turno-a");
+    await n.pausarOciosos();
+    expect(n.vista(MARLON, A)?.estado).toBe("terminou");
+    await n.operar(MARLON, A, "assumir");
+    await n.pausarOciosos();
+    expect(situacoes.at(-1)).toEqual({ trabalhando: false, comPessoa: true });
+    expect(n.vista(MARLON, A)).toMatchObject({ controle: "pessoa", estado: "ao_vivo" });
+    expect(ops()).not.toContain("fechar");
+  });
+
+  it("aba que dormiu volta à vista com o selo de espera", async () => {
+    const { z } = zeladorFalso([{ acao: "nada", saude: { estado: "ok", pressao: false }, mexeu: true }]);
+    const n = criar({ zelador: z });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    abasFalsas = [{ id: "t1", titulo: "Loja", url: urlAgora, ativa: true }, { id: "t2", titulo: "Notas", url: "https://loja.exemplo.com/2", ativa: false, dormindo: "congelada" } as never];
+    await n.pausarOciosos();
+    expect(n.vista(MARLON, A)?.abas[1]).toMatchObject({ id: "t2", dormindo: "congelada" });
+  });
+
+  it("o zelador que falha não para o varredor", async () => {
+    const z: ZeladorRecursos = { envolver: (m) => m, zelar: async () => { throw new Error("cdp"); }, esquecer: () => {}, cicloDe: () => null };
+    const n = criar({ zelador: z });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    concluidos.add("turno-a");
+    await expect(n.pausarOciosos()).resolves.toBe(0);
+    expect(n.vista(MARLON, A)?.estado).toBe("terminou");
   });
 });
