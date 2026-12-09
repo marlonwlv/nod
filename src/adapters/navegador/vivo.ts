@@ -137,8 +137,10 @@ type QualidadeDoBot = {
   still: boolean;
   quadrosNoStill: number;
   quieto: ReturnType<typeof setTimeout> | null;
+  /** O JPEG do último quadro da fonte: o mesmo de novo (o daemon reenvia, por exemplo depois de um `config`) não é a página mexendo. */
+  ultimoJpeg: string;
 };
-const novaQualidade = (): QualidadeDoBot => ({ aplicado: PERFIL_DO_AMBIENTE, nivelAplicado: 0, soFps: false, aplicando: false, deNovo: false, aplicadoEm: Number.NEGATIVE_INFINITY, adiado: null, derivas: 0, viewport: "", still: false, quadrosNoStill: 0, quieto: null });
+const novaQualidade = (): QualidadeDoBot => ({ aplicado: PERFIL_DO_AMBIENTE, nivelAplicado: 0, soFps: false, aplicando: false, deNovo: false, aplicadoEm: Number.NEGATIVE_INFINITY, adiado: null, derivas: 0, viewport: "", still: false, quadrosNoStill: 0, quieto: null, ultimoJpeg: "" });
 const mesmoPerfil = (a: PerfilDaFonte, b: PerfilDaFonte): boolean => a.fps === b.fps && a.jpeg === b.jpeg && a.maxWidth === b.maxWidth && a.maxHeight === b.maxHeight;
 type Bot = {
   escopo: Escopo;
@@ -305,7 +307,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     e.nivel = novo;
     if (!trocou) return;
     e.medidor.amostras = 0;
-    log("info", "navegador_vivo_qualidade", { agente_id: bot.agenteId, nivel: novo.nivel, rtt_ms: Math.round(e.medidor.rttMs ?? -1), ms_por_kb: Math.round((e.medidor.msPorKB ?? -1) * 100) / 100 });
+    log("info", "navegador_vivo_qualidade", { agente_id: bot.agenteId, degrau: novo.nivel, rtt_ms: Math.round(e.medidor.rttMs ?? -1), ms_por_kb: Math.round((e.medidor.msPorKB ?? -1) * 100) / 100 });
     reconciliar(bot);
   }
 
@@ -400,10 +402,14 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
 
   /**
    * Um quadro da fonte chegou: a página mexe. Parada por QUIETO_MS, num nível leve, a fonte vai a um quadro nítido se ele
-   * couber no link de todos (o stop/start manda o quadro da página de agora); dois quadros depois disso, volta ao nível.
+   * couber no link de todos (o stop/start manda o quadro da página de agora); dois quadros novos depois disso, volta ao
+   * nível. O mesmo JPEG de novo não conta (nem para mexer nem para reiniciar a espera).
    */
-  function quadroDaFonte(bot: Bot): void {
+  function quadroDaFonte(bot: Bot, jpeg: string): void {
     const q = bot.q;
+    const repetido = jpeg === q.ultimoJpeg;
+    q.ultimoJpeg = jpeg;
+    if (repetido) return;
     if (q.still && q.nivelAplicado === 0 && !q.aplicando && ++q.quadrosNoStill >= 2) { q.still = false; reconciliar(bot); }
     if (q.quieto) clearTimeout(q.quieto);
     q.quieto = null;
@@ -443,7 +449,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       if (q) {
         conferirDeriva(bot, q.jpeg);
         quadro(bot, { jpeg: q.jpeg, ...o.portao.vistaDe(bot.escopo, bot.agenteId).viewport }, bot.q.nivelAplicado);
-        quadroDaFonte(bot);
+        quadroDaFonte(bot, q.jpeg);
       }
     } else if (m.type === "tabs") {
       const abas = lerAbasDoStream(m);

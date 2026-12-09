@@ -6,7 +6,9 @@
  *
  * A escada abaixo troca fps, JPEG e DPR (pixels do quadro por pixel CSS) conforme o RTT e a vazão de cada espectador,
  * medidos no próprio protocolo v1 (XUM-62): o RTT pelo eco de uma sonda (`heartbeat` mandado logo depois de um ACK,
- * sem quadro no caminho) e a vazão pelo atraso do ACK de cada quadro menos esse RTT. Cai rápido (um segundo depois da
+ * sem quadro no caminho), o menor dos últimos RTT_JANELA_MS, e a vazão pelo atraso do ACK de cada quadro menos esse RTT.
+ * O mínimo e não a média: a demora da web para responder (aparelho ocupado) só infla o eco, e um RTT inflado faria a
+ * vazão parecer maior do que é (prova no app real, 2026-12-09: eco de 300 ms num link de 40 ms subiu o perfil ao nítido). Cai rápido (um segundo depois da
  * última troca) e sobe devagar (um degrau, depois de SUBIR_MS com folga), para não ficar trocando.
  *
  * Legibilidade: o quadro nunca fica mais estreito que min(viewport, LARGURA_LEGIVEL) nem abaixo de JPEG 45; com a pessoa
@@ -57,6 +59,12 @@ export const STILL_TT_MAX_MS = 1_500;
 /** Uma sonda de RTT a cada isto, no máximo. */
 export const SONDA_A_CADA_MS = 3_000;
 const RTT_MAX_MS = 30_000;
+/**
+ * definido em 2026-12-09: o RTT é o menor eco dentro desta janela (a rota pode mudar; o mínimo velho sai). Com 10 s, a
+ * web ocupada por um trecho inteiro (eco de 300 ms num link de 40 ms) apagava o mínimo bom e o perfil subia sem caber.
+ * Errar aqui só deixa a imagem mais leve do que precisava.
+ */
+export const RTT_JANELA_MS = 60_000;
 const ALFA = 0.3;
 
 /** O que o daemon do agent-browser recebe (`screencast_start` + `config maxFps`). */
@@ -85,7 +93,9 @@ export function perfilDaFonte(nivel: number, viewport: { w: number; h: number },
 
 /** O que se sabe do link de um espectador. Mutável (um por espectador, no adaptador). */
 export type MedidorLink = {
+  /** O menor RTT dos últimos RTT_JANELA_MS (as amostras em `rtts`). */
   rttMs: number | null;
+  rtts: { em: number; ms: number }[];
   msPorKB: number | null;
   /** O tamanho do quadro trazido ao nível 0 (o peso do nível em que ele foi feito), em KB. */
   kbNivel0: number | null;
@@ -96,9 +106,15 @@ export type MedidorLink = {
   sondaEm: number;
 };
 
-export const novoMedidor = (): MedidorLink => ({ rttMs: null, msPorKB: null, kbNivel0: null, amostras: 0, emVoo: null, sonda: null, sondaEm: Number.NEGATIVE_INFINITY });
+export const novoMedidor = (): MedidorLink => ({ rttMs: null, rtts: [], msPorKB: null, kbNivel0: null, amostras: 0, emVoo: null, sonda: null, sondaEm: Number.NEGATIVE_INFINITY });
 
 const media = (velha: number | null, nova: number): number => (velha === null ? nova : velha + ALFA * (nova - velha));
+
+function amostraRtt(m: MedidorLink, ms: number, agora: number): void {
+  m.rtts = m.rtts.filter((r) => agora - r.em <= RTT_JANELA_MS);
+  m.rtts.push({ em: agora, ms });
+  m.rttMs = Math.min(...m.rtts.map((r) => r.ms));
+}
 
 /** Um quadro saiu para o espectador (com o nível em que a fonte o fez). */
 export function registrarEnvio(m: MedidorLink, q: { seq: number; bytes: number; nivel: number }, agora: number): void {
@@ -116,6 +132,8 @@ export function registrarAck(m: MedidorLink, seq: number, agora: number): void {
   m.kbNivel0 = media(m.kbNivel0, v.kb / PESO_DO_NIVEL[v.nivel]!);
   // Sem RTT ainda (a sonda não voltou): o atraso inteiro é o teto do RTT, e a amostra de vazão espera.
   if (m.rttMs === null) return;
+  // O ACK chegou antes do RTT que se tinha: o RTT é no máximo isto.
+  if (atraso < m.rttMs) amostraRtt(m, atraso, agora);
   const transferencia = Math.max(1, atraso - m.rttMs);
   m.msPorKB = media(m.msPorKB, transferencia / Math.max(v.kb, 0.001));
   m.amostras++;
@@ -134,7 +152,7 @@ export function registrarEco(m: MedidorLink, em: number, agora: number): void {
   if (!m.sonda || m.sonda.em !== em) return;
   m.sonda = null;
   const rtt = agora - em;
-  if (rtt >= 0 && rtt <= RTT_MAX_MS) m.rttMs = media(m.rttMs, rtt);
+  if (rtt >= 0 && rtt <= RTT_MAX_MS) amostraRtt(m, rtt, agora);
 }
 
 /** O estado da decisão de um espectador. */

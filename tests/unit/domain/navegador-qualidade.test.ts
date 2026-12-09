@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AMOSTRAS_MIN, decidirNivel, DESCER_MS, dimensoesDoJpeg, estadoInicial, FPS_COM_CONTROLE, fpsDoNivel, LARGURA_LEGIVEL, NIVEL_MAX, novoMedidor, pedirSonda,
-  perfilDaFonte, PERFIS_STREAM, PESO_DO_NIVEL, QUADRO_ALTURA_MAX, QUADRO_LARGURA_MAX, registrarAck, registrarEco, registrarEnvio, SONDA_A_CADA_MS, stillCabe, SUBIR_MS,
+  perfilDaFonte, PERFIS_STREAM, PESO_DO_NIVEL, QUADRO_ALTURA_MAX, QUADRO_LARGURA_MAX, registrarAck, RTT_JANELA_MS, registrarEco, registrarEnvio, SONDA_A_CADA_MS, stillCabe, SUBIR_MS,
   type EstadoNivel, type MedidorLink,
 } from "../../../src/domain/navegador-qualidade.ts";
 
@@ -69,6 +69,27 @@ describe("XUM-71: medidor do link", () => {
     // O mesmo eco de novo não vira outra amostra.
     registrarEco(m, em, 5_000);
     expect(m.rttMs).toBe(80);
+  });
+
+  it("RTT é o menor eco da janela: a web lenta para responder infla o eco, e isso não pode inflar a vazão", () => {
+    const m = novoMedidor();
+    let em = pedirSonda(m, 0)!;
+    registrarEco(m, em, 40);
+    em = pedirSonda(m, 3_000)!;
+    registrarEco(m, em, 3_300); // aparelho ocupado: 300 ms
+    expect(m.rttMs).toBe(40);
+    // Ainda dentro da janela (um trecho inteiro de web ocupada não apaga o mínimo bom).
+    em = pedirSonda(m, 30_000)!;
+    registrarEco(m, em, 30_300);
+    expect(m.rttMs).toBe(40);
+    // Fora da janela, o mínimo velho sai.
+    em = pedirSonda(m, RTT_JANELA_MS + 1_000)!;
+    registrarEco(m, em, RTT_JANELA_MS + 1_120);
+    expect(m.rttMs).toBe(120);
+    // Um ACK que volta antes do RTT conhecido é um teto para ele.
+    registrarEnvio(m, { seq: 1, bytes: 1024, nivel: 0 }, RTT_JANELA_MS + 2_000);
+    registrarAck(m, 1, RTT_JANELA_MS + 2_060);
+    expect(m.rttMs).toBe(60);
   });
 
   it("sonda só sem quadro no caminho e no máximo a cada SONDA_A_CADA_MS", () => {

@@ -950,7 +950,8 @@ describe("XUM-71: qualidade adaptativa (fps, JPEG e DPR por RTT e vazão)", () =
     const { ab, host } = await montar({ trocaMinMs: 10 });
     const web = await abrirWebLenta(host, 700);
     await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
-    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(1280, 720))), 100);
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (n++ % 3)))), 100);
     try {
       await ate(() => comandos(ab, "screencast_start").length >= 2, 8_000);
     } finally { clearInterval(pulso); }
@@ -967,11 +968,12 @@ describe("XUM-71: qualidade adaptativa (fps, JPEG e DPR por RTT e vazão)", () =
     const { ab, host } = await montar({ trocaMinMs: 10 });
     const web = await abrirWebLenta(host, 700);
     await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
-    let pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(768, 432))), 100);
+    let n = 0;
+    let pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(768, 430 + (n++ % 3)))), 100);
     try { await ate(() => comandos(ab, "screencast_start").length >= 2, 8_000); } finally { clearInterval(pulso); }
     const antes = comandos(ab, "screencast_start").length;
     // O `set viewport` (ou a troca de aba) reiniciou o screencast no perfil do ambiente: o quadro volta a 1280 de largura.
-    pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(1280, 720))), 100);
+    pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (n++ % 3)))), 100);
     try { await ate(() => comandos(ab, "screencast_start").length > antes, 4_000); } finally { clearInterval(pulso); }
     expect(comandos(ab, "screencast_start").at(-1)).toMatchObject({ quality: 45, maxWidth: 768 });
     web.ws.close();
@@ -981,15 +983,33 @@ describe("XUM-71: qualidade adaptativa (fps, JPEG e DPR por RTT e vazão)", () =
     const { ab, host } = await montar({ trocaMinMs: 10, quietoMs: 300 });
     const web = await abrirWebLenta(host, 700);
     await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
-    let pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(768, 432))), 100);
+    let n = 0;
+    let pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(768, 430 + (n++ % 3)))), 100);
     try { await ate(() => comandos(ab, "screencast_start").some((c) => c.quality === 45), 8_000); } finally { clearInterval(pulso); }
     // Parou: nenhum quadro por 300 ms e o nítido cabe (700 ms < 1,5 s) → JPEG 95 e o tamanho do ambiente.
     await ate(() => comandos(ab, "screencast_start").at(-1)!.quality === 95, 4_000);
     expect(comandos(ab, "screencast_start").at(-1)).toEqual({ action: "screencast_start", format: "jpeg", quality: 95, maxWidth: 1440, maxHeight: 2400 });
     // A página mexe de novo (dois quadros depois do nítido): volta ao 45.
     web.atraso.ms = 700;
-    pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(1280, 720))), 100);
+    pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (n++ % 3)))), 100);
     try { await ate(() => comandos(ab, "screencast_start").at(-1)!.quality === 45, 4_000); } finally { clearInterval(pulso); }
+    web.ws.close();
+  });
+
+  it("página parada: o mesmo quadro reenviado pelo daemon não tira do nítido (só quadro novo é a página mexendo)", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 10, quietoMs: 300 });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(768, 400 + (n++ % 30)))), 100);
+    try { await ate(() => comandos(ab, "screencast_start").some((c) => c.quality === 45), 8_000); } finally { clearInterval(pulso); }
+    await ate(() => comandos(ab, "screencast_start").at(-1)!.quality === 95, 4_000);
+    const antes = ab.relay.length;
+    // O daemon reenvia o mesmo quadro nítido várias vezes: não é a página mexendo.
+    const mesmo = jpegDeTamanho(1280, 720);
+    for (let i = 0; i < 5; i++) { ab.mandar(frame(0, mesmo)); await new Promise((r) => setTimeout(r, 60)); }
+    await new Promise((r) => setTimeout(r, 300));
+    expect(ab.relay.slice(antes).filter((c) => c.action === "screencast_start")).toEqual([]);
     web.ws.close();
   });
 
@@ -997,7 +1017,8 @@ describe("XUM-71: qualidade adaptativa (fps, JPEG e DPR por RTT e vazão)", () =
     const { ab, host } = await montar({ trocaMinMs: 10 });
     const web = await abrirWebLenta(host, 0);
     await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
-    for (let i = 0; i < 10; i++) { ab.mandar(frame(0, jpegDeTamanho(1280, 720))); await new Promise((r) => setTimeout(r, 30)); }
+    let n = 0;
+    for (let i = 0; i < 10; i++) { ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (n++ % 3)))); await new Promise((r) => setTimeout(r, 30)); }
     await new Promise((r) => setTimeout(r, 200));
     expect(comandos(ab, "screencast_start")).toHaveLength(1);
     expect(comandos(ab, "screencast_stop")).toHaveLength(0);
@@ -1009,7 +1030,7 @@ describe("XUM-71: qualidade adaptativa (fps, JPEG e DPR por RTT e vazão)", () =
     const { ab, host } = await montar({ trocaMinMs: 10 });
     const web = await abrirWeb(host);
     await ate(() => ab.abertas() === 1);
-    for (let i = 0; i < 6; i++) { ab.mandar(frame(0, jpegDeTamanho(1280, 720))); await new Promise((r) => setTimeout(r, 50)); }
+    for (let i = 0; i < 6; i++) { ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (i % 3)))); await new Promise((r) => setTimeout(r, 50)); }
     await ate(() => quadros(web).length >= 1);
     expect(comandos(ab, "screencast_start")).toHaveLength(1);
     expect(comandos(ab, "screencast_stop")).toHaveLength(0);
