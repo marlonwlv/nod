@@ -72,6 +72,7 @@ import { anuncioDaOrdem, anuncioDaPagina, CONVERSA, ehForma, indicePeloId, mover
 import { guardarOrdem, ordemDoAgente, paginasDtoDe } from "./ordem-das-paginas.ts";
 import { menuDaPagina, paginaDoApp } from "../telas/paginas.ts";
 import { criarBarraDoQuadro } from "./barra-do-quadro.ts";
+import { criarAutonomiaDoQuadro } from "./autonomia-do-quadro.ts";
 import { dicaDaOrdem, NOME_DA_PRIORIDADE, opcoesEfetivas, PRIORIDADES, prioridadeDe } from "./opcoes-do-quadro.ts";
 import type { Prioridade } from "../../src/contracts/quadro-opcoes.ts";
 import type { BuscaDaPilula } from "./gesto-da-pilula-na-tela.ts";
@@ -97,6 +98,8 @@ const ehPrioridade = (v: string): v is Prioridade => (PRIORIDADES as readonly st
 const EXIBIR_PADRAO: ExibirDoQuadro = { recolhidas: true, compacto: false };
 
 export interface ApiDoQuadro extends ApiDosComentarios, ApiDosTrabalhos {
+  /** ADR-205: a Autonomia do quadro (opcional: sem ela, a régua não aparece). */
+  autonomiaDoQuadro?(quadroId: string): Promise<{ autonomia: import("../../src/contracts/autonomia.ts").AutonomiaDoQuadroDto }>;
   /** ADR-165: os passos persistidos de um run da tarefa (turno raiz), a página depois do seq `depois`. Opcional: sem ele, só os frames ao vivo. */
   passosDoRun?(agenteId: string, tarefaId: string, turnoId: string, depois?: number | null): Promise<PassosDoRunDto>;
   quadro(agenteId: string): Promise<{ quadro: QuadroDto | null }>;
@@ -375,6 +378,15 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     },
     noQuadro: () => modo === "quadro" && !aberta,
     celular: () => noCelular(),
+  });
+  /** ADR-205: a Autonomia do quadro (a régua, o painel e a tela cheia; web/lib/autonomia-do-quadro.ts). */
+  const autonomia = criarAutonomiaDoQuadro({
+    quadro: () => q,
+    ler: (id) => dd?.api()?.autonomiaDoQuadro?.(id),
+    desenhar: () => desenharVista(),
+    focar: (s) => focarNaVista(s),
+    hora: (ms) => dd?.hora(ms) ?? "",
+    nome: () => q?.nome?.trim() || q?.meta?.trim() || "Quadro",
   });
   /** ADA-18 (S9): segurar a linha do celular abre o menu da tarefa. */
   const toque = criarToqueLongo<string>(
@@ -770,7 +782,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     const noCab = !noCelular();
     // Paper C: os quadros do bot (agrupados como no seletor) viram a lista do menu do nome.
     const menu = noCab && sel ? { quadros: gruposDoSeletor(sel).flatMap((g) => g.quadros.map((x) => ({ id: x.id, nome: x.nome, projeto: g.projeto?.nome ?? null }))), podeNovo: sel.podeCriarOutro } : null;
-    return confiar((noCab ? "" : seletor) + quadroDaMeta({ q, ...(noCab && mostraSeletor(sel) ? { seletor, trocar: true } : {}), ...(menu ? { menu } : {}), projeto: sel?.projetos.find((p) => p.id === q?.projetoId)?.nome ?? null, nome, agente: dd.agente, ...(dd.esperasDoProvedor ? { esperasDoProvedor: dd.esperasDoProvedor() } : {}), voceNome: dd.voce?.() ?? null, filtro: filtroRapido(), alternadas, acesas, edicao, agora: Date.now(), editandoMeta, ...(comPessoas ? { pessoas: { painel, mural, hora: dd.hora, erro: erroPessoas } } : {}), ...(agentes ? { agentes } : {}), ...(importando ? { importando } : {}), ...(recusa ? { avisos: new Map([[recusa.tarefa, recusa.aviso]]) } : {}), busca, exibir: { ...exibirDoQuadro(), aberto: exibirAberto }, maisAberto, nova, podeCriar: !!dd.api()?.criarTarefa, ui: barraUi.ui(), ...(noCelular() ? { celular: { visao: visaoDoQuadro(), folha: cel.folha() } } : gradeRx ? { grade: gradeRx.desenhar } : {}) }));
+    return confiar((noCab ? "" : seletor) + quadroDaMeta({ q, ...(noCab && mostraSeletor(sel) ? { seletor, trocar: true } : {}), ...(menu ? { menu } : {}), projeto: sel?.projetos.find((p) => p.id === q?.projetoId)?.nome ?? null, nome, agente: dd.agente, ...(dd.esperasDoProvedor ? { esperasDoProvedor: dd.esperasDoProvedor() } : {}), voceNome: dd.voce?.() ?? null, filtro: filtroRapido(), alternadas, acesas, edicao, agora: Date.now(), editandoMeta, ...(comPessoas ? { pessoas: { painel, mural, hora: dd.hora, erro: erroPessoas } } : {}), ...(agentes ? { agentes } : {}), ...(importando ? { importando } : {}), ...(recusa ? { avisos: new Map([[recusa.tarefa, recusa.aviso]]) } : {}), busca, exibir: { ...exibirDoQuadro(), aberto: exibirAberto }, maisAberto, nova, podeCriar: !!dd.api()?.criarTarefa, ui: barraUi.ui(), autonomia: (autonomia.conferir(), { regua: autonomia.regua(), painel: autonomia.painel(), cheia: autonomia.cheia() }), ...(noCelular() ? { celular: { visao: visaoDoQuadro(), folha: cel.folha() } } : gradeRx ? { grade: gradeRx.desenhar } : {}) }));
   }
 
   /** ADA-18: o quadro do celular (o teste injeta; o app lê a consulta canônica a cada desenho). */
@@ -3340,6 +3352,8 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       if (!alvo?.closest?.("#quadro [data-act]")) { if (vista()?.firstElementChild) desenharVista(); }
       else queueMicrotask(() => { if (vista()?.querySelector("#qd-menu-exibir, #qd-menu-agentes")) desenharVista(); });
     }
+    // ADR-205: o clique fora do popover ou do painel da Autonomia fecha (a tela cheia sai pelo caminho de volta).
+    if (dd && autonomia.aoClicarFora(alvo) && !alvo?.closest?.("#quadro [data-act]")) { if (vista()?.firstElementChild) desenharVista(); }
     // Quadro minimalista: o clique fora do funil, das Opções ou da pílula fecha o popover (como o do Exibir acima).
     if (dd && barraUi.aoClicarFora(alvo)) {
       if (!alvo?.closest?.("#quadro [data-act]")) { if (vista()?.firstElementChild) desenharVista(); }
@@ -3349,6 +3363,8 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     if (!el) return;
     const act = el.dataset["act"];
     if (dd && el.closest("#quadro") && !(noCelular() && el.closest(".qd-cel-folha")) && barraUi.aoClicar(el, act)) return;
+    if (dd && el.closest("#quadro") && autonomia.aoClicar(act)) return;
+    if (act === "abrir-tarefa" && el.closest(".au-painel, .au-tela")) autonomia.aoAbrirTarefa();
     if (dd && el.closest("#quadro")) {
       // ADA-18: as folhas do celular primeiro; as ações do quadro de dentro delas fecham a folha e seguem abaixo.
       if (noCelular() && cel.aoClicar(el, act)) return;
@@ -4374,6 +4390,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     if (!dd || ev.isComposing || !vista()?.querySelector(".qm-barra")) return;
     const el = ev.target as Element | null;
     const digitando = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el instanceof HTMLElement && el.isContentEditable);
+    if (autonomia.aoTeclar(ev)) { ev.stopImmediatePropagation(); return; }
     if (barraUi.aoTeclar(ev, digitando) && ev.key !== "Tab") ev.stopImmediatePropagation();
   }, true);
   // NOD-460: a busca filtra a cada letra; "/" leva à busca (fora de um campo); Esc limpa a busca, fecha o "+" e os menus.

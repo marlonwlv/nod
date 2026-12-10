@@ -13,7 +13,7 @@ import { verTrabalhos } from "../../../use-cases/quadro-execucoes.ts";
 import { verPassosDoRun } from "../../../use-cases/passos-do-run.ts";
 import { historicoDaTarefa, listarQuadros, verQuadro, verTarefaPorCodigo } from "../../../use-cases/quadro.ts";
 import { previaDoMover } from "../../../use-cases/previa-do-mover.ts";
-import { muralDoQuadro, quadrosCompartilhados, verQuadroPorId } from "../../../use-cases/quadro-pessoas.ts";
+import { muralDoQuadro, quadrosCompartilhados, verAutonomiaDoQuadro, verQuadroPorId } from "../../../use-cases/quadro-pessoas.ts";
 import { TABELA_ERROS } from "../erros.ts";
 import type { Ctx, Rota } from "../roteador.ts";
 import { ehUuid } from "../../../use-cases/apoio-l7.ts";
@@ -400,6 +400,10 @@ export function rotasQuadro(d: DepsRotas): Rota[] {
     } },
     { metodo: "GET", padrao: new RegExp(`^/quadros/${QID}$`), async handler(ctx) {
       ctx.json(200, await executar(ctx.escopo, verQuadroPorId, { quadroId: ctx.params.qid ?? "" }));
+    } },
+    // ADR-205 (fase 1): a Autonomia do quadro (a faixa e o painel). Só leitura; com a flag desligada, `ligada: false`.
+    { metodo: "GET", padrao: new RegExp(`^/quadros/${QID}/autonomia$`), async handler(ctx) {
+      ctx.json(200, await executar(ctx.escopo, verAutonomiaDoQuadro, { quadroId: ctx.params.qid ?? "" }));
     } },
     { metodo: "GET", padrao: new RegExp(`^/quadros/${QID}/atividade$`), async handler(ctx) {
       const q = new URL(ctx.req.url ?? "/", "http://127.0.0.1").searchParams;

@@ -294,6 +294,7 @@ import { configurarLiberacaoQuadros, configurarLiberacaoQuadrosN } from "../../r
 import { lerRotinasFora } from "../../domain/quadro-assumir.ts";
 import { configurarRotinasFora } from "../../use-cases/assumir-quadro.ts";
 import { configurarTarefaCasa, lerTarefaCasa } from "../../shared/tarefa-casa.ts";
+import { configurarAutonomia } from "../../shared/autonomia-ligada.ts";
 import { lerAppsSobDemanda } from "../../domain/catalogo-de-apps.ts";
 import type { IncomingMessage, Server } from "node:http";
 
@@ -564,6 +565,8 @@ export function comporApp(o: OpcoesCompor): App {
   configurarRotinasFora(lerRotinasFora(env));
   // ADA-28 (ADR-159): NOD_TAREFA_CASA=1 liga a jornada chat × quadro (desligada até o protótipo e as suposições).
   configurarTarefaCasa(lerTarefaCasa(env));
+  // ADR-205: a Autonomia do quadro segue a flag remota `quadro.autonomia` de quem é dono do quadro (ADR-170).
+  configurarAutonomia((quem) => fonteFlags.avaliar(quem)["quadro.autonomia"] === true);
   const depsSemPorta = (trx: Tx, escopo: Escopo): Deps => ({ repos: criarRepos(trx, escopo), services, useCases, tx: (fn) => fn(trx), escopo, agora: relogio, fusoPadrao, modeloPadrao, ...(tarefaObjetivo ? {} : { tarefaObjetivo: false }), ...(leituraNovaDasTarefas ? { leituraNovaDasTarefas: true } : {}), ...(vigiaDePr ? { vigiaDePr } : {}), ...(contasLigadas ? { situacaoConta: () => situacaoDaConta(trx, escopo) } : {}) });
   // NOD-443 (ADR-143): a porta para o quadro da dona, na mesma transação (o turno do bot de quem participa).
   const depsDe = (trx: Tx, escopo: Escopo): Deps => comPortas(trx, escopo, (e) => depsSemPorta(trx, e));

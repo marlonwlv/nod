@@ -1,3 +1,4 @@
+import type { AutonomiaDoQuadroDto } from "../contracts/autonomia.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import { LIMITES_QUADRO, type LinhaMuralDto, type LoteQuadro, type ModoConversa, type OpQuadro, type Quadro, type QuadroCompartilhadoDto, type QuadroDto, type TarefaQuadro } from "../contracts/quadro.ts";
 import { codigoDaTarefa, lerCodigo } from "../domain/codigo-tarefa.ts";
@@ -6,6 +7,7 @@ import { chaveDeBusca, erroDoModo, resolverTarefa } from "../domain/quadro.ts";
 import { acharPessoa, assinatura, muralDe, regraDoModo } from "../domain/quadro-pessoas.ts";
 import type { FotoLote } from "../repositories/quadros.repo.ts";
 import { ehUuid } from "./apoio-l7.ts";
+import { lerAutonomiaDoQuadro } from "./autonomia.ts";
 import { aplicarLoteQuadro, comSairam, eventoQuadro, experimentoLigado, falha, leitorDoLote, montarQuadro, type PedidoLote, type ResultadoLote } from "./quadro.ts";
 import type { CasoDeUso, Deps } from "./tipos.ts";
 
@@ -331,6 +333,11 @@ async function comQuadro<T>(deps: Deps, ref: { agenteId?: string; quadroId?: str
 /** NOD-443: o quadro de outra pessoa, para quem participa (a tela /quadros/:id). O dela também abre por aqui. */
 export const verQuadroPorId: CasoDeUso<{ quadroId: string }, { quadro: QuadroDto }> = async (deps, input) => {
   return { data: { quadro: await comQuadro(deps, { quadroId: input.quadroId }, (dd, q, leitor) => montarQuadro(dd, q, leitor)) } };
+};
+
+/** ADR-205 (fase 1): a Autonomia do quadro (a faixa e o painel), para a dona e para quem participa. Só leitura. */
+export const verAutonomiaDoQuadro: CasoDeUso<{ quadroId: string }, { autonomia: AutonomiaDoQuadroDto }> = async (deps, input) => {
+  return { data: { autonomia: await comQuadro(deps, { quadroId: input.quadroId }, (dd, q) => lerAutonomiaDoQuadro(dd, q)) } };
 };
 
 /** NOD-443: os quadros de outras pessoas em que quem lê participa (a lista "Com você"). */

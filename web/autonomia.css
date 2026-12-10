@@ -1,0 +1,95 @@
+/*
+ * Autonomia do quadro (definido em 2026-12-10, ADR-205; Paper "nod · Workflows", página V12). O par de
+ * web/telas/autonomia.ts (classes `au-`): a régua no topo do quadro, o popover "Como funciona", o painel lateral e a
+ * tela cheia. Só tokens de web/tokens.css: tinta em quatro níveis para os resultados, cor só no que pede atenção
+ * (falhou em perigo, esperando em âmbar).
+ */
+
+/* ---------- Os resultados: a mesma tinta na barra e no ponto ---------- */
+.au-sozinha { background: var(--ink); }
+.au-conferida { background: var(--ink-3); }
+.au-corrigida { background: var(--campo-borda); }
+.au-falhou { background: var(--danger); }
+.au-esperando { background: var(--aguardando-ponto); }
+.au-esperando-tinta { color: var(--aguardando); }
+
+.au-ic { flex: none; display: inline-block; }
+.au-mola { flex: 1 1 0; }
+.au-sep { color: var(--ink-4); }
+
+.au-barra { display: flex; flex: none; gap: 1px; overflow: hidden; border-radius: var(--raio-full); }
+.au-barra-vazia { background: var(--ativo); }
+.au-trecho { flex: 1 1 0; min-width: 4px; }
+.au-barra-regua { width: 140px; height: 6px; }
+.au-barra-painel { width: 100%; height: 8px; gap: 2px; }
+.au-barra-tela { width: 100%; height: 10px; gap: 3px; }
+.au-ponto { flex: none; width: 8px; height: 8px; border-radius: var(--raio-full); }
+
+/* ---------- A régua (V12-a, V12-d) ---------- */
+.au-regua-l { position: relative; }
+.au-regua { display: flex; align-items: center; gap: 14px; min-height: 40px; padding: 0 6px 0 14px; border-radius: var(--raio-12); background: var(--codigo-inline-fundo); font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink-2); }
+.au-regua-nome { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; }
+.au-regua-nome:focus-visible, .au-bt:focus-visible, .au-ic-bt:focus-visible, .au-caso-bt:focus-visible, .au-caminho:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.au-regua-frase { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.au-regua-frase b, .au-legenda b { font-weight: 600; color: var(--ink); }
+.au-regua-espera { flex: none; white-space: nowrap; color: var(--aguardando); }
+.au-bt { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 28px; padding: 0 8px 0 12px; border: 0; border-radius: var(--raio-full); background: var(--surface-elevated); box-shadow: 0 0 0 .5px var(--borda), var(--sombra-controle); font: inherit; font-weight: 500; color: var(--ink); white-space: nowrap; cursor: pointer; }
+.au-bt:hover { background: var(--surface-raised); }
+.au-bt .au-ic { color: var(--ink-2); }
+
+/* ---------- O popover "Como funciona" (V12-d) ---------- */
+.au-pop { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; display: flex; flex-direction: column; gap: 14px; width: 340px; max-width: calc(100vw - 24px); padding: 16px 18px; border-radius: var(--raio-16); background: var(--surface-elevated); box-shadow: var(--sombra-popover); }
+.au-pop-tit { margin: 0; font-size: var(--fs-corpo); line-height: var(--lh-corpo); font-weight: 600; color: var(--ink); }
+.au-passos { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.au-passo { display: flex; gap: 10px; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink-2); }
+.au-num { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: var(--raio-full); background: var(--hover); font-size: var(--fs-legenda); line-height: 14px; font-weight: 600; color: var(--ink); }
+.au-pop-pe { margin: 0; padding-top: 12px; border-top: 1px solid var(--divisoria); font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-3); }
+
+/* ---------- O painel lateral (V12-b) ---------- */
+.au-painel { position: fixed; z-index: 40; top: 64px; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 16px; width: 460px; max-width: calc(100% - 32px); padding: 18px 20px; overflow-y: auto; border-radius: var(--raio-20); background: var(--surface-elevated); box-shadow: var(--sombra-modal); }
+.au-painel-cab { display: flex; align-items: center; gap: 8px; flex: none; }
+.au-painel-nome { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-corpo); line-height: var(--lh-corpo); font-weight: 600; color: var(--ink); }
+.au-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: var(--raio-full); background: var(--codigo-inline-fundo); font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.au-chip-linha { background: var(--surface-elevated); box-shadow: 0 0 0 1px var(--campo-borda); color: var(--ink); }
+.au-chip-linha .au-ic { color: var(--ink-2); }
+.au-ic-bt { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--raio-full); background: var(--codigo-inline-fundo); color: var(--ink-2); cursor: pointer; }
+.au-ic-bt:hover { background: var(--hover); color: var(--ink); }
+.au-resumo { display: flex; flex-direction: column; gap: 10px; flex: none; }
+.au-manchete { margin: 0; font-size: 20px; line-height: 26px; font-weight: 600; color: var(--ink); }
+.au-sub { margin: 0; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink-2); }
+.au-legenda { display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 0; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-2); }
+.au-legenda-pontos { gap: 8px 20px; font-size: var(--fs-corpo); line-height: var(--lh-corpo); }
+.au-leg { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.au-legenda:not(.au-legenda-pontos) .au-leg { gap: 4px; }
+.au-secao { display: flex; flex-direction: column; flex: none; }
+.au-secao-tit { margin: 0; padding-bottom: 6px; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); font-weight: 500; color: var(--ink-3); }
+.au-casos { margin: 0; padding: 0; list-style: none; }
+.au-caso { border-top: 1px solid var(--divisoria); }
+.au-caso-bt, .au-caso-apagado { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink); text-align: left; }
+.au-caso-bt { cursor: pointer; }
+.au-caso-bt:hover .au-caso-tit { text-decoration: underline; }
+.au-caso-hora { flex: none; width: 40px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.au-caso-ic { display: inline-grid; place-items: center; flex: none; width: 8px; }
+.au-caso-cod { flex: none; color: var(--ink-3); }
+.au-caso-tit { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.au-caso-res { flex: none; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.au-caso-apagado .au-caso-tit { color: var(--ink-3); }
+.au-vazio { margin: 0; padding: 12px 0; border-top: 1px solid var(--divisoria); font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink-3); }
+.au-pe { margin: 0; flex: none; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-3); }
+
+/* ---------- A tela cheia (V12-e) ---------- */
+.au-tela { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.au-tela-cab { display: flex; align-items: center; flex: none; min-height: 44px; padding: 0 24px; }
+.au-caminho { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px 0 4px; border: 0; border-radius: var(--raio-8); background: none; font: inherit; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink-2); cursor: pointer; }
+.au-caminho:hover { background: var(--hover); }
+.au-caminho-sep { color: var(--ink-4); }
+.au-caminho-aqui { font-weight: 600; color: var(--ink); }
+.au-tela-corpo { display: flex; flex-direction: column; gap: 14px; align-self: center; width: 100%; max-width: 808px; padding: 12px 24px 40px; }
+.au-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.au-tela .au-chip { height: 28px; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink); }
+.au-tela-tit { margin: 0; font-size: var(--fs-titulo-1); line-height: var(--lh-titulo-1); font-weight: 600; letter-spacing: -.3px; color: var(--ink); }
+.au-tela-sub { margin: -6px 0 0; font-size: 15px; line-height: 22px; color: var(--ink-2); }
+.au-tela .au-secao { padding-top: 8px; }
+.au-tela .au-secao-tit { font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); }
+.au-tela .au-caso-bt, .au-tela .au-caso-apagado { gap: 12px; font-size: var(--fs-corpo); line-height: var(--lh-corpo); }
+.au-tela .au-caso-hora, .au-tela .au-caso-res { font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); }

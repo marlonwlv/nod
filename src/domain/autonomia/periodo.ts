@@ -1,0 +1,92 @@
+import type { Cadencia } from "../../contracts/autonomia.ts";
+import { CADENCIA_PADRAO, TIPOS_DE_CADENCIA } from "../../contracts/autonomia.ts";
+
+/**
+ * O período do balanço de Autonomia (definido em 2026-12-10, ADR-205). Puro: o relógio e o fuso vêm de fora. O período
+ * é [inicio, fim) e sai só da cadência e do instante: não há agendamento nem varredor por quadro, e dois servidores
+ * chegam ao mesmo período para o mesmo caso.
+ */
+export type Periodo = { inicio: number; fim: number };
+
+const MIN = 60_000;
+const DIA = 24 * 60 * MIN;
+/** Os limites de `minutos`: de 5 minutos a 7 dias (abaixo disso a faixa pisca; acima, use semana ou mês). */
+export const MINUTOS_DA_CADENCIA = { min: 5, max: 7 * 24 * 60 } as const;
+
+/** Lê uma cadência de fora (JSON do banco ou do pedido); null = inválida. */
+export function lerCadencia(v: unknown): Cadencia | null {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.tipo !== "string" || !(TIPOS_DE_CADENCIA as readonly string[]).includes(o.tipo)) return null;
+  const inteiro = (x: unknown, de: number, ate: number): x is number => typeof x === "number" && Number.isInteger(x) && x >= de && x <= ate;
+  if (o.tipo === "minutos") return inteiro(o.n, MINUTOS_DA_CADENCIA.min, MINUTOS_DA_CADENCIA.max) ? { tipo: "minutos", n: o.n } : null;
+  if (o.tipo === "hora") return { tipo: "hora" };
+  if (o.tipo === "dia") return inteiro(o.hora, 0, 23) ? { tipo: "dia", hora: o.hora } : null;
+  if (o.tipo === "semana") return inteiro(o.dia, 0, 6) ? { tipo: "semana", dia: o.dia } : null;
+  return { tipo: "mes" };
+}
+
+/** A cadência guardada, ou o padrão quando não há (ou quando o que está guardado não vale mais). */
+export const cadenciaOuPadrao = (v: unknown): Cadencia => lerCadencia(v) ?? CADENCIA_PADRAO;
+
+type Partes = { ano: number; mes: number; dia: number; hora: number; minuto: number; segundo: number };
+
+function partesNoFuso(ms: number, fuso: string): Partes {
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: fuso, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(ms));
+  const n = (t: string): number => Number(p.find((x) => x.type === t)?.value ?? 0);
+  return { ano: n("year"), mes: n("month"), dia: n("day"), hora: n("hour"), minuto: n("minute"), segundo: n("second") };
+}
+
+/** O instante em que o relógio do fuso marca aquela data e hora (o dia pode passar do fim do mês: o Date.UTC normaliza). */
+function instanteNoFuso(ano: number, mes: number, dia: number, hora: number, fuso: string): number {
+  const alvo = Date.UTC(ano, mes - 1, dia, hora);
+  const desvio = (ms: number): number => {
+    const p = partesNoFuso(ms, fuso);
+    return Date.UTC(p.ano, p.mes - 1, p.dia, p.hora, p.minuto, p.segundo) - ms;
+  };
+  // Duas passadas: a segunda acerta quando a primeira cai do outro lado de uma mudança de horário.
+  const t = alvo - desvio(alvo);
+  return alvo - desvio(t);
+}
+
+function fusoValido(fuso: string): string {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: fuso }).format(new Date(0));
+    return fuso;
+  } catch {
+    return "UTC";
+  }
+}
+
+/** O período em que `agora` cai. */
+export function periodoDe(cadencia: Cadencia, agora: number, fuso: string): Periodo {
+  const tz = fusoValido(fuso);
+  if (cadencia.tipo === "minutos" || cadencia.tipo === "hora") {
+    const passo = (cadencia.tipo === "hora" ? 60 : cadencia.n) * MIN;
+    const inicio = Math.floor(agora / passo) * passo;
+    return { inicio, fim: inicio + passo };
+  }
+  const p = partesNoFuso(agora, tz);
+  if (cadencia.tipo === "dia") {
+    const hoje = instanteNoFuso(p.ano, p.mes, p.dia, cadencia.hora, tz);
+    return agora >= hoje
+      ? { inicio: hoje, fim: instanteNoFuso(p.ano, p.mes, p.dia + 1, cadencia.hora, tz) }
+      : { inicio: instanteNoFuso(p.ano, p.mes, p.dia - 1, cadencia.hora, tz), fim: hoje };
+  }
+  if (cadencia.tipo === "semana") {
+    // A semana começa no dia seguinte ao do fechamento (fecha na sexta: vai de sábado 00:00 a sábado 00:00).
+    const diaDaSemana = new Date(Date.UTC(p.ano, p.mes - 1, p.dia)).getUTCDay();
+    const primeiro = (cadencia.dia + 1) % 7;
+    const desde = (diaDaSemana - primeiro + 7) % 7;
+    return { inicio: instanteNoFuso(p.ano, p.mes, p.dia - desde, 0, tz), fim: instanteNoFuso(p.ano, p.mes, p.dia - desde + 7, 0, tz) };
+  }
+  return { inicio: instanteNoFuso(p.ano, p.mes, 1, 0, tz), fim: instanteNoFuso(p.ano, p.mes + 1, 1, 0, tz) };
+}
+
+/** O período imediatamente anterior a `atual` (o instante logo antes do início cai nele). */
+export function periodoAnterior(cadencia: Cadencia, atual: Periodo, fuso: string): Periodo {
+  return periodoDe(cadencia, atual.inicio - 1, fuso);
+}
+
+/** Para testes e para a tela: quantos dias inteiros tem o período (arredondado). */
+export const diasDoPeriodo = (p: Periodo): number => Math.round((p.fim - p.inicio) / DIA);
