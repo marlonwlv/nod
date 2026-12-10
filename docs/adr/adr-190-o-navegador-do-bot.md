@@ -588,6 +588,9 @@ deixaria o código desfazer a redação transformando o texto.
   cliente e com folga para a última ação. 60 chamadas. 2 s de CPU no sandbox, sem contar a espera pelo Chrome (a tabela de 240 linhas em 13 chamadas gastou
   de 20 a 240 ms, medido pelo relógio na máquina dividida). 16 MB de
   memória e 256 KB de pilha. Com 512 KB, a recursão sem fim estourava a pilha do Node antes da do QuickJS; foi medido.
+  O teto de memória vale no `WebAssembly.Memory` do módulo (máximo = os 16 MB iniciais do módulo mais os 16 MB do lote),
+  não no `setMemoryLimit`: esta build do QuickJS não tem `malloc_usable_size` e conta 8 bytes por bloco, e um laço de
+  `Uint8Array` passava de 1 GB em 1 s (QA, medido). Na prática o código chega a uns 25 MB de buffers antes do `out of memory`.
   O resultado vai até 20.000 caracteres em JSON, e o `console.log` até 50 linhas.
 - **Paradas**: limite, teto de efeitos, aprovação pendente, a pessoa no controle e a recusa do portão param o lote sem
   o código poder capturar. A Promise da chamada nunca resolve, então nenhuma linha depois do `await` roda, nem em
