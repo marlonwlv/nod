@@ -40,7 +40,8 @@ descrever("XUM-74: detecção tipada no Chromium real (agent-browser)", () => {
     const porta = (servidor.address() as { port: number }).port;
     base = `http://127.0.0.1:${porta}`;
     dados = mkdtempSync(join(tmpdir(), "xum74-"));
-    motor = criarMotorAgentBrowser({ dados, segredo: randomBytes(32), chrome, rede: async () => ({ argsChrome: [] }), quietude: false, dirSocket: mkdtempSync(join(tmpdir(), "xum74s-")) });
+    // ubuntu 24.04 (CI): o AppArmor trava o sandbox do Chrome; o job marca NOD_CAPTURA_SEM_SANDBOX=1 só nesse caso.
+    motor = criarMotorAgentBrowser({ dados, segredo: randomBytes(32), chrome, rede: async () => ({ argsChrome: process.env.NOD_CAPTURA_SEM_SANDBOX === "1" ? ["--no-sandbox"] : [] }), quietude: false, dirSocket: mkdtempSync(join(tmpdir(), "xum74s-")) });
   }, 60_000);
 
   afterAll(async () => {
