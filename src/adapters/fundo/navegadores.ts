@@ -18,6 +18,7 @@ import { entradaDigita } from "../../domain/navegador-entrada.ts";
 import { ehIdDeRecurso, recursoVale, seletorVale, tamanhoLegivel, type SeletorArquivo } from "../../domain/navegador-recursos.ts";
 import { arquivoDosPassos, campoDoElemento, mensagemDoEnsinado, nomeDoArquivoDosPassos, eventoDoClique, gravar, nomeSugerido, novaGravacao, passosDaGravacao, type ElementoNaPagina, type EventoGravado, type Gravacao } from "../../domain/navegador-ensinar.ts";
 import { buscarNoCatalogo, ehDoCatalogo } from "../../domain/navegador-catalogo.ts";
+import { cursorDe, entregaDaLeitura, lerCursor, paginarArvore, tamanhoDaPagina } from "../../domain/navegador-leitura-paginada.ts";
 import { campoEhSecreto, JS_CAMPO_PREENCHIDO, JS_SEGREDO_MARCADO, paginaSemFragmento, redigirArvore, segredoAindaNaPagina, segredoEmAlgumaAba } from "../../domain/navegador-sensivel.ts";
 import { redigirDadosSensiveis } from "../../domain/segredos.ts";
 import { botPodeAgir, deveriaPausar, fraseDoPasso, proximoControle, temChromeVivo, viewportDeQuemAssiste, viewportMudouMuito, type OperacaoControle } from "../../domain/navegador-vista.ts";
@@ -33,7 +34,7 @@ import { avisarForaDoAr, type LugarDecidido } from "../../use-cases/navegador-lu
 import { cartaoDaEspera } from "../../use-cases/navegador-mac-desligado.ts";
 import { registrarNegacao } from "../../use-cases/registrar-negacao.ts";
 import type { Deps } from "../../use-cases/tipos.ts";
-import { ehFalhaNavegador, FalhaNavegador, type AbaMotor, type FatiaRecurso, type MotorNavegador, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
+import { ehFalhaNavegador, FalhaNavegador, type AbaMotor, type FatiaRecurso, type MotorNavegador, type SessaoNavegador, type SnapshotNavegador } from "../navegador/motor-agent-browser.ts";
 import type { MacDaPessoa } from "../navegador/mac-da-pessoa.ts";
 import { inserirCodigo, preencherLogin } from "../navegador/preencher-login.ts";
 import { turnoPermitido } from "./computadores.ts";
@@ -137,11 +138,31 @@ export type OpcoesNavegadores = {
 
 export type { LugarDecidido };
 
+/** XUM-51 (P2): a leitura guardada para o cursor e o diff (a árvore já redigida, nunca o valor de campo protegido). */
+type LeituraGuardada = {
+  snapshotId: string;
+  navigationGeneration: number;
+  url: string;
+  identidade: string;
+  geracao: number;
+  refs: BrowserSession["refs"];
+  arvore: string;
+  paginas: string[];
+  entregues: Set<number>;
+  /** Uma ação rodou depois desta leitura: as partes que faltam podem não ser mais a página de agora. */
+  acaoDepois: boolean;
+};
+
 type Estado = {
   escopo: Escopo;
   vista: VistaNavegador;
   /** Fonte única da aba, target, URL, geração e referências em que o bot opera. */
   sessao: BrowserSession;
+  /**
+   * XUM-51 (P2): a última leitura entregue ao bot, a base do diff da próxima e a fonte das partes pedidas por cursor.
+   * Vale enquanto `refs` for o mesmo objeto que a sessão guarda (geração e leitura de então) e nenhuma ação rodou depois.
+   */
+  leitura: LeituraGuardada | null;
   /** Um input de arquivo interceptado no último clique: vale nesta URL e geração da sessão, por SELETOR_ARQUIVO_TTL_MS e uma vez só (XUM-58). */
   seletorArquivo: SeletorArquivo | null;
   /**
@@ -237,7 +258,7 @@ type AcaoPendente =
 
 /** O conteúdo de uma ferramenta que rodou, antes de virar JSON. */
 type Saida = { conteudo: Record<string, unknown>; imagem?: string; isError?: boolean };
-type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "trabalhoId" | "pastaDoBot">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador;
+type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "trabalhoId" | "pastaDoBot" | "orcamento">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador;
   /** XUM-52: a reconciliação que o portão acabou de fazer; o efeito de leitura a reaproveita em vez de repetir. */
   reconciliada?: { abas: readonly AbaMotor[]; religou: boolean } };
 
@@ -557,7 +578,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       return e;
     }
     const novo: Estado = {
-      escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, sessao: new BrowserSession(), seletorArquivo: null, recursos: new Map(), urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
+      escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, sessao: new BrowserSession(), leitura: null, seletorArquivo: null, recursos: new Map(), urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
       abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, loginUrl: null, cutucadoEm: agora(), siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null,
       tamanho: { pedido: null, aplicado: null, mudando: false }, turnoId: null, ultimoPasso: null, desafioEm: null, assumidoEm: null, entradaPessoaEm: null, turnoEsperando: null, saidasDoBot: 0,
       janelas: registroVazio(), origemProxima: "pagina", janelaPendente: null, avisoJanela: null, ferramentasEmCurso: 0, seguindo: null, seguirDepois: false,
@@ -1413,6 +1434,55 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     });
   }
 
+  /**
+   * XUM-51 (P2): a árvore desta leitura, inteira em partes ou só o que mudou desde a anterior. A identidade junta turno,
+   * geração e aba da sessão, a geração do documento no motor, a URL e as opções: qualquer diferença entrega a árvore
+   * inteira. A árvore guardada já está redigida (campo protegido nunca vira texto aqui).
+   */
+  function entregarArvore(c: Contexto, l: SnapshotNavegador, args: Record<string, unknown>): Record<string, unknown> {
+    const arvore = redigirArvore(l.arvore);
+    const tamanho = tamanhoDaPagina(c.plano.orcamento?.resultadoChars);
+    const opcoes = `${args.so_interativos !== false ? "interativos" : "tudo"}|${typeof args.dentro === "string" ? args.dentro : ""}`;
+    const identidade = [c.plano.turnoId, c.est.sessao.geracao, c.est.sessao.abaId ?? "", l.navigationGeneration, l.url, opcoes].join("\n");
+    const anterior = c.est.leitura;
+    const entrega = entregaDaLeitura({
+      base: anterior ? { snapshotId: anterior.snapshotId, identidade: anterior.identidade, arvore: anterior.arvore, inteiraEntregue: anterior.entregues.size >= anterior.paginas.length } : null,
+      identidade, arvore, completa: args.completa === true, tamanhoPagina: tamanho,
+    });
+    const paginas = entrega.tipo === "completa" ? entrega.paginas : paginarArvore(arvore, tamanho);
+    // No diff, quem lê já tem a árvore inteira (a base + o que mudou): todas as partes contam como entregues.
+    const entregues = new Set(entrega.tipo === "completa" ? [1] : paginas.map((_, i) => i + 1));
+    c.est.leitura = { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url, identidade, geracao: c.est.sessao.geracao, refs: c.est.sessao.refs, arvore, paginas, entregues, acaoDepois: false };
+    if (entrega.tipo === "incremental") {
+      return {
+        incremental: { base: entrega.base, mudancas: entrega.mudancas, aviso: entrega.mudancas === 0
+          ? `Nada mudou na árvore desde a leitura ${entrega.base}: as referências são as mesmas. completa=true traz a árvore inteira.`
+          : `Só o que mudou desde a leitura ${entrega.base} (diff unificado: "-" saiu, "+" entrou; números de linha da árvore inteira). As referências desta leitura valem; completa=true traz a árvore inteira.` },
+        ...(entrega.mudancas > 0 ? { alteracoes: entrega.diff } : {}),
+      };
+    }
+    return { arvore: paginas[0], ...(paginas.length > 1 ? { pagina: parteInfo(l.snapshotId, 1, paginas.length) } : {}) };
+  }
+
+  function parteInfo(snapshotId: string, atual: number, total: number): Record<string, unknown> {
+    if (atual >= total) return { atual, total, aviso: "Esta é a última parte desta leitura." };
+    return { atual, total, proximo_cursor: cursorDe(snapshotId, atual + 1), aviso: `A árvore continua: navegador_ler com cursor=proximo_cursor traz a parte ${atual + 1} desta mesma leitura, sem ler a página de novo.` };
+  }
+
+  /** XUM-51 (P2): uma parte da última leitura, só enquanto a geração, as referências e a página dela continuam valendo. */
+  function parteDaLeitura(c: Contexto, bruto: unknown): Saida {
+    const cursor = lerCursor(bruto);
+    if (!cursor) return { conteudo: { erro: "cursor_invalido", instrucao: "Use o proximo_cursor exatamente como veio na leitura, ou leia de novo (navegador_ler, sem cursor)." }, isError: true };
+    const l = c.est.leitura;
+    const vencido = (motivo: string): Saida => ({ conteudo: { erro: "cursor_vencido", instrucao: `${motivo} Leia de novo (navegador_ler, sem cursor) e use as referências da leitura nova.` }, isError: true });
+    if (!l || l.snapshotId !== cursor.snapshotId) return vencido("Esta não é mais a última leitura desta página.");
+    if (l.refs === null || c.est.sessao.refs !== l.refs || c.est.sessao.geracao !== l.geracao) return vencido("A página mudou (navegou, trocou de aba ou de tamanho) depois desta leitura.");
+    if (l.acaoDepois) return vencido("Houve uma ação na página depois desta leitura, e o resto dela pode não ser mais a página de agora.");
+    if (cursor.pagina > l.paginas.length) return { conteudo: { erro: "cursor_invalido", instrucao: `Esta leitura tem ${l.paginas.length} parte(s).` }, isError: true };
+    l.entregues.add(cursor.pagina);
+    return { conteudo: { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url || c.est.sessao.url, arvore: l.paginas[cursor.pagina - 1], pagina: parteInfo(l.snapshotId, cursor.pagina, l.paginas.length) } };
+  }
+
   /** O efeito de uma ferramenta já aprovada (ou que não pede): fala com o motor e devolve o que o bot lê. */
   async function efeito(c: Contexto, ferramenta: NomeFerramentaNavegador, args: Record<string, unknown>): Promise<Saida> {
     const s = sessao(c.plano.agenteId, c.plano.pastaDoBot);
@@ -1430,6 +1500,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     c.reconciliada = undefined;
     const segredo = await bloqueioDoNucleo(c, ferramenta, true);
     if (segredo) return segredo;
+    // XUM-51 (P2): depois de uma ação, as partes que faltam da leitura anterior podem não ser mais a página de agora.
+    if (c.est.leitura && !SO_LEITURA.has(ferramenta)) c.est.leitura.acaoDepois = true;
     switch (ferramenta) {
       case "navegador_abrir": {
         const url = String(args.url);
@@ -1464,6 +1536,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         return { conteudo: { ok: true, url: r.url, titulo, ...sobreAPagina(r.assentamento, c.est.vista.googleRecusou ? GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) : "Leia a página (navegador_ler) antes de agir.") } };
       }
       case "navegador_ler": {
+        if (args.cursor !== undefined) return parteDaLeitura(c, args.cursor);
         const alvoAtual = reconciliada ?? await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot);
         let l = await m.snapshot(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
         const ativaReal = alvoAtual.abas.find((a) => a.ativa && /^https?:/iu.test(a.url));
@@ -1482,7 +1555,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         const recusa = c.est.vista.googleRecusou ? { instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } : {};
         // XUM-60: a janela do site (alert, confirm, prompt, Basic Auth) é estado tipado da aba, não só texto da árvore.
         const dialogo = l.dialogos.length > 0 ? { desafio: desafioTipado("dialogo") } : {};
-        return { conteudo: { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url || c.est.sessao.url, viewport: l.viewport, dialogos: l.dialogos, ...dialogo, referencias, arvore: redigirArvore(l.arvore), ...vazia, ...recusa }, imagem: l.jpeg };
+        return { conteudo: { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url || c.est.sessao.url, viewport: l.viewport, dialogos: l.dialogos, ...dialogo, referencias, ...entregarArvore(c, l, args), ...vazia, ...recusa }, imagem: l.jpeg };
       }
       case "navegador_clicar": {
         await m.avaliar(s, JS_INTERCEPTAR_FILE_CHOOSER).catch(() => null);

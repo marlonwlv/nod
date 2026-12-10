@@ -69,6 +69,8 @@ let aoClicar: (() => void) | null;
 let dialogosNaPagina: { tipo: string; mensagem: string; textoPadrao: string | null }[];
 /** XUM-60 (revisão): o que acontece fora do bot quando o motor recebe uma operação qualquer (antes de ela responder). */
 let aoOperar: ((op: string, args: unknown[]) => void) | null;
+/** XUM-51 (P2): quantos snapshots o motor falso já tirou (o id de cada um sai daqui, como o randomUUID do motor). */
+let snapshots: number;
 
 const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
   get(_t, op: string) {
@@ -79,7 +81,7 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
       switch (op) {
         case "abrir": urlAgora = String(args[1]); return { url: urlAgora, titulo: tituloAoAbrir, ...(assentamentoFalso ? { assentamento: assentamentoFalso } : {}) };
         case "ler": return leitura;
-        case "snapshot": return { ...leitura, snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: dialogosNaPagina, jpeg: "/9j/AAAA" };
+        case "snapshot": return { ...leitura, refs: { ...leitura.refs }, snapshotId: `00000000-0000-4000-8000-${String(++snapshots).padStart(12, "0")}`, navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: dialogosNaPagina, jpeg: "/9j/AAAA" };
         case "url": return urlAgora;
         case "abas": return abasFalsas ?? [{ id: "t1", titulo: "Loja", url: urlAgora, ativa: true }];
         case "abaNova": {
@@ -161,16 +163,18 @@ function criar(o: Partial<OpcoesNavegadores> = {}) {
   });
 }
 
-const plano = (agenteId = A, o: { expiraEm?: number; ferramentas?: string[]; conversaId?: string; trabalhoId?: string; turnoId?: string } = {}) => ({
+const plano = (agenteId = A, o: { expiraEm?: number; ferramentas?: string[]; conversaId?: string; trabalhoId?: string; turnoId?: string; resultadoChars?: number } = {}) => ({
   tenantId: MARLON.tenantId, turnoId: o.turnoId ?? `turno-${agenteId.slice(-1)}`, agenteId, conversaId: o.conversaId ?? "conversa-1", ...(o.trabalhoId ? { trabalhoId: o.trabalhoId } : {}), expiraEm: o.expiraEm ?? Number.MAX_SAFE_INTEGER, confiancaEntrada: "confiavel",
   autoria: { conta_de_execucao: MARLON.pessoaId, sob_procuracao_de: null }, pastaDoBot: "Linkedinho/video-matchmaker",
   catalogo: { ferramentas: (o.ferramentas ?? Object.keys(FERRAMENTAS_NAVEGADOR_DIRETAS)).map((nome) => ({ nome, origem: "navegador" })) },
+  ...(o.resultadoChars ? { orcamento: { janela: 200_000, limiar: 160_000, parteFixa: 0, enxuto: false, resultadoChars: o.resultadoChars } } : {}),
 }) as never;
 
 const corpo = (r: unknown) => JSON.parse((r as { conteudo: string }).conteudo) as Record<string, unknown>;
 
 beforeEach(() => {
   agora = T0;
+  snapshots = 0;
   turnosInfo = new Map();
   devolvidos = [];
   tituloAoAbrir = "Loja";
@@ -2554,5 +2558,151 @@ describe("XUM-59: propriedade durável da sessão", () => {
 
     expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
     expect(chamadas).toEqual([]);
+  });
+});
+
+describe("XUM-51 (P2): leitura em partes e incremental, sem perder a geração", () => {
+  /** Uma vitrine com `n` produtos: ~37 caracteres por linha, 3.000 linhas passam de 100 mil caracteres. */
+  function vitrine(n: number, mudar: (i: number) => string | null = () => null) {
+    const linhas: string[] = [];
+    const refs: Record<string, RefLida> = {};
+    for (let i = 1; i <= n; i++) {
+      const nome = mudar(i) ?? `Produto ${i}`;
+      linhas.push(`- link "${nome}" [ref=e${i}]`);
+      refs[`e${i}`] = { papel: "link", nome };
+    }
+    leitura = { url: urlAgora, arvore: linhas.join("\n"), refs };
+  }
+  const snapshotsTirados = () => ops().filter((o) => o === "snapshot").length;
+
+  beforeEach(() => { modo = "total"; });
+
+  it("página grande vem em partes por cursor, sem novo snapshot nem imagem; a ref da última parte vale", async () => {
+    vitrine(3_000);
+    const n = criar();
+    const r1 = await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const c1 = corpo(r1);
+    expect(r1).toMatchObject({ imagem: { data: "/9j/AAAA" } });
+    expect(c1).toMatchObject({ referencias: 3_000, pagina: { atual: 1, total: expect.any(Number), proximo_cursor: `${String(c1.snapshotId)}.2` } });
+    const total = (c1.pagina as { total: number }).total;
+    expect(total).toBeGreaterThan(4);
+    expect(String(c1.arvore).length).toBeLessThanOrEqual(20_000);
+    let arvore = String(c1.arvore);
+    let cursor = (c1.pagina as { proximo_cursor?: string }).proximo_cursor;
+    for (let p = 2; p <= total; p++) {
+      const r = await n.chamar(MARLON, plano(A), "navegador_ler", { cursor });
+      expect(r).not.toHaveProperty("imagem");
+      const c = corpo(r);
+      expect(c).toMatchObject({ snapshotId: c1.snapshotId, navigationGeneration: 1, pagina: { atual: p, total } });
+      arvore += `\n${String(c.arvore)}`;
+      cursor = (c.pagina as { proximo_cursor?: string }).proximo_cursor;
+    }
+    expect(cursor).toBeUndefined();
+    expect(arvore).toBe(leitura.arvore);
+    expect(snapshotsTirados()).toBe(1);
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e3000" }))).toMatchObject({ ok: true });
+    expect(ops()).toContain("clicar");
+  });
+
+  it("o tamanho da parte segue o teto de resultado do turno", async () => {
+    vitrine(1_000);
+    const c = corpo(await criar().chamar(MARLON, plano(A, { resultadoChars: 10_000 }), "navegador_ler", {}));
+    expect(String(c.arvore).length).toBeLessThanOrEqual(6_000);
+    expect((c.pagina as { total: number }).total).toBeGreaterThan(5);
+  });
+
+  it("cursor vence quando a página navega, quando uma ação roda ou quando há leitura mais nova", async () => {
+    vitrine(3_000);
+    const n = criar();
+    const cursorDaLeitura = async () => (corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {})).pagina as { proximo_cursor: string }).proximo_cursor;
+
+    const k1 = await cursorDaLeitura();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/outra" });
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { cursor: k1 }))).toMatchObject({ erro: "cursor_vencido", instrucao: expect.stringContaining("A página mudou") });
+
+    vitrine(3_000);
+    const k2 = await cursorDaLeitura();
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { cursor: k2 }))).toMatchObject({ erro: "cursor_vencido", instrucao: expect.stringContaining("ação") });
+
+    const k3 = await cursorDaLeitura();
+    await cursorDaLeitura();
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { cursor: k3 }))).toMatchObject({ erro: "cursor_vencido", instrucao: expect.stringContaining("última leitura") });
+
+    const antes = snapshotsTirados();
+    for (const ruim of ["qualquer", `${k3.split(".")[0]}.0`]) expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { cursor: ruim }))).toMatchObject({ erro: "cursor_invalido" });
+    const k4 = await cursorDaLeitura();
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { cursor: `${k4.split(".")[0]}.999` }))).toMatchObject({ erro: "cursor_invalido", instrucao: expect.stringContaining("parte(s)") });
+    expect(snapshotsTirados()).toBe(antes + 1);
+  });
+
+  it("a parte que traz campo protegido sai redigida", async () => {
+    vitrine(3_000, (i) => (i === 2_900 ? "x" : null));
+    leitura.arvore = leitura.arvore.replace('- link "x" [ref=e2900]', '- textbox "Senha" [ref=e2900]: hunter22');
+    const n = criar();
+    let c = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    let texto = String(c.arvore);
+    while ((c.pagina as { proximo_cursor?: string }).proximo_cursor) {
+      c = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { cursor: (c.pagina as { proximo_cursor: string }).proximo_cursor }));
+      texto += String(c.arvore);
+    }
+    expect(texto).toContain('textbox "Senha" [ref=e2900]: [campo protegido]');
+    expect(texto).not.toContain("hunter22");
+  });
+
+  it("ler de novo a mesma página no mesmo turno traz só o que mudou; as refs novas valem", async () => {
+    vitrine(300);
+    const n = criar();
+    const c1 = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(c1).not.toHaveProperty("pagina");
+    vitrine(300, (i) => (i === 42 ? "Produto 42 (no carrinho)" : null));
+    const r2 = await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const c2 = corpo(r2);
+    expect(r2).toMatchObject({ imagem: { data: "/9j/AAAA" } });
+    expect(c2).not.toHaveProperty("arvore");
+    expect(c2).toMatchObject({ referencias: 300, incremental: { base: c1.snapshotId, mudancas: 2 } });
+    expect(c2.snapshotId).not.toBe(c1.snapshotId);
+    expect(c2.alteracoes).toBe('@@ -41,3 +41,3 @@\n - link "Produto 41" [ref=e41]\n-- link "Produto 42" [ref=e42]\n+- link "Produto 42 (no carrinho)" [ref=e42]\n - link "Produto 43" [ref=e43]');
+
+    const c3 = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(c3).toMatchObject({ incremental: { base: c2.snapshotId, mudancas: 0, aviso: expect.stringContaining("Nada mudou") } });
+    expect(c3).not.toHaveProperty("alteracoes");
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e42" }))).toMatchObject({ ok: true });
+  });
+
+  it("o diff é sobre a árvore redigida: o valor do campo protegido não vaza nem conta como mudança", async () => {
+    leitura = { url: urlAgora, arvore: Array.from({ length: 200 }, (_, i) => `- link "L${i}" [ref=e${i + 1}]`).join("\n") + '\n- textbox "Senha" [ref=e201]', refs: {} };
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    leitura = { ...leitura, arvore: leitura.arvore.replace('- textbox "Senha" [ref=e201]', '- textbox "Senha" [ref=e201]: hunter22') };
+    const c = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    // O diff é entre árvores já redigidas: digitar no campo protegido nem aparece como mudança, e o valor nunca sai.
+    expect(c).toMatchObject({ incremental: { mudancas: 0 } });
+    expect(JSON.stringify(c)).not.toContain("hunter22");
+    leitura = { ...leitura, arvore: leitura.arvore.replace('- link "L0" [ref=e1]', '- link "L0 novo" [ref=e1]') };
+    const d = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(d).toMatchObject({ incremental: { mudancas: 2 } });
+    expect(JSON.stringify(d)).not.toContain("hunter22");
+  });
+
+  it("outro turno, outras opções, completa=true, navegação ou leitura em partes não vista inteira: árvore inteira", async () => {
+    vitrine(300);
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { completa: true }))).toMatchObject({ arvore: leitura.arvore });
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { so_interativos: false }))).toMatchObject({ arvore: leitura.arvore });
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { dentro: "main" }))).toMatchObject({ arvore: leitura.arvore });
+    turnosInfo.set("turno-novo", { origem: "mensagem", criadoEm: T0 });
+    expect(corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_ler", {}))).toMatchObject({ arvore: leitura.arvore });
+    await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_abrir", { url: "https://loja.exemplo.com/outra" });
+    leitura = { ...leitura, url: urlAgora };
+    expect(corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_ler", {}))).toMatchObject({ arvore: leitura.arvore });
+
+    vitrine(3_000);
+    const parcial = corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_ler", {}));
+    expect(parcial).toHaveProperty("pagina");
+    // Só a 1ª parte foi vista: o diff contra a árvore inteira citaria linhas que o bot não leu.
+    vitrine(3_000, (i) => (i === 2 ? "Mudou" : null));
+    expect(corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_ler", {}))).toMatchObject({ pagina: { atual: 1 } });
   });
 });
