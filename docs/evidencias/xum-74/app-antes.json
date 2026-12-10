@@ -1,0 +1,30 @@
+{
+ "perm": {
+  "ok": true,
+  "url": "https://browserleaks.com/geo",
+  "titulo": "Geolocation API - BrowserLeaks",
+  "pagina": "estavel",
+  "instrucao": "Leia a página (navegador_ler) antes de agir."
+ },
+ "mfa": {
+  "ok": true,
+  "url": "https://authenticationtest.com/totpChallenge/",
+  "titulo": "Authentication Test",
+  "pagina": "estavel",
+  "instrucao": "Leia a página (navegador_ler) antes de agir."
+ },
+ "ajuda": {
+  "estado": "pendente",
+  "decisao_id": "34675ffb-b6f0-4307-be53-d464adcd8fd1",
+  "instrucao": "encerre o turno; a resposta retoma depois"
+ },
+ "pedido": {
+  "tipo": "ajuda",
+  "decisaoId": "34675ffb-b6f0-4307-be53-d464adcd8fd1",
+  "motivo": "o site pede o código do seu autenticador",
+  "desafio": {
+   "tipo": "outro"
+  },
+  "codigo": false
+ }
+}

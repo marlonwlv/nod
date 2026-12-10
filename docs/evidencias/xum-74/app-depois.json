@@ -1,0 +1,72 @@
+{
+ "perm": {
+  "ok": true,
+  "url": "https://browserleaks.com/geo",
+  "titulo": "Geolocation API - BrowserLeaks",
+  "pagina": "estavel",
+  "instrucao": "Leia a página (navegador_ler) antes de agir.",
+  "desafio": {
+   "tipo": "permissao",
+   "detalhe": "localizacao",
+   "origem": "pagina",
+   "estado": "negada",
+   "recuperacao": {
+    "caminho": "pessoa_decide_permissao",
+    "ferramenta": "navegador_pedir_ajuda",
+    "argumentos": {
+     "tipo": "permissao"
+    },
+    "instrucao": "O site pediu a localização e o navegador do bot recusou: ele não concede permissão sozinho. Se a tarefa não precisa disso, siga sem (muitos sites aceitam a cidade ou o CEP digitados). Se precisa, chame navegador_pedir_ajuda com tipo: \"permissao\" dizendo para quê; a pessoa decide. Não tente contornar."
+   }
+  }
+ },
+ "mfa": {
+  "ok": true,
+  "url": "https://authenticationtest.com/totpChallenge/",
+  "titulo": "Authentication Test",
+  "pagina": "estavel",
+  "instrucao": "Leia a página (navegador_ler) antes de agir.",
+  "desafio": {
+   "tipo": "dois_fatores",
+   "detalhe": "campo_codigo",
+   "origem": "pagina",
+   "recuperacao": {
+    "caminho": "codigo_privado",
+    "ferramenta": "navegador_pedir_ajuda",
+    "argumentos": {
+     "tipo": "dois_fatores"
+    },
+    "instrucao": "A página pede um código de verificação (SMS, e-mail ou app autenticador). Se ela também pede usuário e senha, entre primeiro com navegador_entrar. Não peça o código no chat nem tente adivinhar: chame navegador_pedir_ajuda com tipo: \"dois_fatores\". A pessoa digita num campo privado e o código vai direto para a página, sem passar por você."
+   }
+  }
+ },
+ "ajuda": {
+  "estado": "pendente",
+  "decisao_id": "978139cd-e9c0-4159-9567-3bbf84760905",
+  "instrucao": "encerre o turno; a resposta retoma depois",
+  "desafio": {
+   "tipo": "dois_fatores",
+   "detalhe": "campo_codigo",
+   "origem": "pagina",
+   "recuperacao": {
+    "caminho": "codigo_privado",
+    "ferramenta": "navegador_pedir_ajuda",
+    "argumentos": {
+     "tipo": "dois_fatores"
+    },
+    "instrucao": "A página pede um código de verificação (SMS, e-mail ou app autenticador). Se ela também pede usuário e senha, entre primeiro com navegador_entrar. Não peça o código no chat nem tente adivinhar: chame navegador_pedir_ajuda com tipo: \"dois_fatores\". A pessoa digita num campo privado e o código vai direto para a página, sem passar por você."
+   }
+  }
+ },
+ "pedido": {
+  "tipo": "ajuda",
+  "decisaoId": "978139cd-e9c0-4159-9567-3bbf84760905",
+  "motivo": "o site pede o código do seu autenticador",
+  "desafio": {
+   "tipo": "dois_fatores",
+   "detalhe": "campo_codigo",
+   "origem": "pagina"
+  },
+  "codigo": true
+ }
+}

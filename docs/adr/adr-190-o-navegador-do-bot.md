@@ -424,6 +424,47 @@ frase. `navegador_pedir_ajuda` aceita `tipo`, e `codigo: true` continua valendo 
 `desafio: { tipo: "dialogo" }`. O booleano `codigo` da vista fica como derivado, para o cartão atual. Gatilho de
 reversão: quando a web desenhar o cartão pelo tipo, o `codigo` da vista sai.
 
+### Emenda de 2026-12-10 — detecção tipada de desafios e permissões, com caminho de recuperação (XUM-74)
+
+O benchmark XUM-51 (OpenBot, P2-2) pediu detecção tipada de desafio, diálogo e permissão, em vez de depender só de
+pixel e DOM. Depois da XUM-60, o tipo existia no pedido de ajuda, mas só o CAPTCHA era detectado. A permissão nativa
+não tinha detector nenhum, e o bot recebia o tipo sem saber como sair dele.
+
+Decisão: o desafio detectado é `{tipo, detalhe, origem, recuperacao}` (`src/contracts/navegador-desafio.ts`), montado
+por um classificador puro (`src/domain/desafio-navegador.ts`). A prioridade é janela do site > CAPTCHA > segundo fator
+> permissão. Os sinais vêm de três fontes:
+- o motor: `dialog status` dá o tipo da janela (alerta, confirmação, pergunta, sair da página, Basic Auth);
+- a página: `DETECTAR_DESAFIO` devolve numa avaliação só qual é o CAPTCHA (recaptcha, hcaptcha, turnstile ou texto) e
+  se há um campo de código de uso único (`one-time-code`, caixinhas de um dígito, ou campo curto rotulado como código de
+  verificação, sem senha e fora de cupom, CEP ou busca);
+- a vigia de permissões (`vigia-permissoes.ts`): um script de início de página (`AGENT_BROWSER_INIT_SCRIPTS`) que só
+  anota os pedidos de localização, notificações, câmera, microfone, tela, área de transferência e MIDI que o navegador
+  negou ou que esperam resposta. Ela nunca concede, nega nem muda o que a página recebe.
+  Ela também não pode deixar o bot reconhecível (QA-459): o registro mora no fechamento do script, nunca no `window`;
+  as funções trocadas são `Proxy` da original no mesmo lugar e com o mesmo descritor (protótipo ou `Notification`), com
+  `toString`, `name` e `length` nativos, e o erro síncrono sai sem as linhas da vigia. `DETECTAR_DESAFIO` lê o registro
+  chamando `getCurrentPosition` com a ficha secreta do bot (HKDF do segredo do motor), que o motor põe no lugar da marca
+  só quando a vigia dele está instalada; qualquer outro argumento cai na função nativa.
+
+Tudo que vem da página passa por lista fechada: texto fora da lista vira `outro`, e o bot nunca lê frase da página como
+tipo. A recuperação é explícita: `caminho` (pessoa_resolve, codigo_privado, responder_dialogo,
+pessoa_decide_permissao, pedir_ajuda), `ferramenta`, `argumentos` e `instrucao`.
+
+Só o CAPTCHA entrega o navegador sozinho, como antes. O segundo fator e a permissão saem tipados na resposta da ação ou
+da leitura, sem pedido à pessoa: um campo de código ou uma permissão negada nem sempre param a tarefa, e pedido a mais é
+atrito. O `navegador_pedir_ajuda` declarado como `outro` (ou sem tipo) é conferido com a página: um sinal concreto o
+corrige. Por exemplo, o campo de código abre o campo privado do `dois_fatores`. Um tipo concreto declarado nunca é
+trocado. A vista ganha `detalhe` e `origem` opcionais; a web de antes segue lendo só o `tipo`.
+
+Limites: a vigia roda onde o motor é o agent-browser (o servidor, e o Mac, o PC e a máquina da pessoa pelo
+`iniciarNavegadorDaMaquina`). Esses três só a ganham quando o app ou o motor deles atualizar; até lá, a permissão segue
+só declarada (o detector do servidor avalia a página e simplesmente não acha o registro). A vigia vê o documento principal, não iframes. A página pode forjar ou apagar o registro, mas ele só vira
+dica tipada para o bot, nunca concessão nem entrega do navegador. Uma página que troque o `getCurrentPosition` depois da vigia vê a ficha quando o motor lê (sem
+nada que diga "nod"), e o `toString` de outro documento chamado nas funções da vigia responde sem o nome; o callback da
+localização roda por dentro de uma função da vigia (a pilha dele mostra a linha). O daemon que já estava de pé só pega a vigia quando
+reinicia. Gatilho de reversão: se a vigia quebrar sites (falso positivo de detecção de automação medido na telemetria),
+ela sai e a permissão volta a ser só declarada.
+
 ### Emenda de 2026-12-07 — arquivos como recursos (XUM-58, benchmark XUM-51)
 
 O download e o PDF viram um **recurso** do bot: `{id, nome, mime, bytes, sha256, expiraEm}`, sem caminho do host. O

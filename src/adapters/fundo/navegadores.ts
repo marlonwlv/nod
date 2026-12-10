@@ -7,6 +7,7 @@ import type { RecursoArquivoNavegador } from "../../contracts/navegador-arquivos
 import type { PerfilNavegador } from "../../contracts/navegador-perfil.ts";
 import type { PlanoTurno } from "../../contracts/plano-turno.ts";
 import { TIPOS_DESAFIO_NAVEGADOR, type DesafioNavegador, type TipoDesafioNavegador } from "../../contracts/navegador-desafio.ts";
+import { classificarDesafio, lerSinaisDaPagina, tipoDoPedidoDeAjuda, type DesafioDetectado } from "../../domain/desafio-navegador.ts";
 import { ErroDeDominio } from "../../domain/erro.ts";
 import { modoNoTurno } from "../../domain/modo-aprovacao.ts";
 import { motorLe, tipoDoAnexo } from "../../domain/anexo.ts";
@@ -39,6 +40,7 @@ import type { MacDaPessoa } from "../navegador/mac-da-pessoa.ts";
 import { criarZeladorRecursos, type ZeladorRecursos } from "../navegador/zelador-recursos.ts";
 import { LIMITES_PADRAO, motivoDaReciclagem, type SituacaoChrome } from "../../domain/navegador-watchdog.ts";
 import { inserirCodigo, preencherLogin } from "../navegador/preencher-login.ts";
+import { MARCA_FICHA_VIGIA } from "../navegador/vigia-permissoes.ts";
 import { turnoPermitido } from "./computadores.ts";
 import { retomarAposDevolverNavegador } from "../../use-cases/retomar-apos-devolver.ts";
 import { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
@@ -361,20 +363,43 @@ export const MS_MIRAR_ANTES = 300;
  * a página mostra uma verificação de humano e, se mostra, entrega o navegador à pessoa ele mesmo, com o pedido de ajuda
  * na conversa (o mesmo de navegador_pedir_ajuda). Só o que se vê conta: o reCAPTCHA invisível de um formulário não
  * dispara (quadro de 40 px ou mais, visível). O texto só conta em página curta, para um artigo sobre CAPTCHA não disparar.
+ *
+ * XUM-74: numa avaliação só, devolve todos os sinais tipados da página: `captcha` (qual: recaptcha, hcaptcha, turnstile,
+ * texto), `codigo` (um campo de código de uso único: `autocomplete=one-time-code`, as caixinhas de um dígito, um rótulo
+ * forte como MFA/OTP/autenticador, ou um campo curto rotulado como código, fora de cupom/CEP/busca) e `permissoes` (o registro da
+ * vigia de início de página, `vigia-permissoes.ts`, lido pela ficha que o motor põe no lugar da marca; sem a troca, não lê). A leitura é conferida por `lerSinaisDaPagina` (domínio).
  */
 export const DETECTAR_DESAFIO = `(() => {
   const ve = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width >= 40 && r.height >= 40 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0.1; };
+  let captcha = null;
   for (const f of document.querySelectorAll("iframe")) {
     const src = f.src || "";
     if (/size=invisible/.test(src) || !ve(f)) continue;
-    if (/recaptcha\\/(api2|enterprise)\\/(anchor|bframe)/.test(src)) return "recaptcha";
-    if (/hcaptcha\\.com/.test(src)) return "hcaptcha";
-    if (/challenges\\.cloudflare\\.com/.test(src)) return "cloudflare";
-    if (/captcha/i.test(src)) return "captcha";
+    if (/recaptcha\\/(api2|enterprise)\\/(anchor|bframe)/.test(src)) { captcha = "recaptcha"; break; }
+    if (/hcaptcha\\.com/.test(src)) { captcha = "hcaptcha"; break; }
+    if (/challenges\\.cloudflare\\.com/.test(src)) { captcha = "turnstile"; break; }
+    if (/captcha/i.test(src)) { captcha = "outro"; break; }
   }
   const t = (document.body && document.body.innerText || "").slice(0, 6000);
-  if (t.length < 6000 && /bots use DuckDuckGo too|I'm not a robot|I am not a robot|n[ãa]o sou um rob[ôo]|verify (that )?you('re| are) (a )?human|confirm (that )?(this search was made by|you('re| are)) a human|prove you('re| are) (a )?human|verifique se voc[êe] [ée] (um )?humano|complete the security check/i.test(t)) return "texto";
-  return null;
+  if (!captcha && t.length < 6000 && /bots use DuckDuckGo too|I'm not a robot|I am not a robot|n[ãa]o sou um rob[ôo]|verify (that )?you('re| are) (a )?human|confirm (that )?(this search was made by|you('re| are)) a human|prove you('re| are) (a )?human|verifique se voc[êe] [ée] (um )?humano|complete the security check/i.test(t)) captcha = "texto";
+  const vis = (e) => !e.disabled && !e.readOnly && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+  const campos = [...document.querySelectorAll("input")].filter(vis);
+  const tipo = (e) => (e.getAttribute("type") || "text").toLowerCase();
+  const rot = (e) => [e.name, e.id, e.getAttribute("aria-label"), e.getAttribute("placeholder"), e.labels && e.labels[0] ? e.labels[0].innerText : ""].join(" ").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
+  const deTexto = (e) => ["text", "tel", "number", ""].includes(tipo(e));
+  const fora = /cupom|coupon|promo|desconto|discount|voucher|gift|presente|cep|zip|postal|cpf|cnpj|search|busca|produto|product/;
+  const forte = /\\b(otp|2fa|mfa|totp)\\b|one.?time|verification code|authenticator|autenticador|two.?factor|dois fatores|2.?step|duas etapas|codigo de (verificacao|seguranca|confirmacao|acesso)/;
+  const fraco = /token|sms|verif|security code|autentica|codigo|code/;
+  const curto = (e) => (e.maxLength >= 4 && e.maxLength <= 10) || /numeric/.test(e.inputMode || "");
+  const unitarios = campos.filter((e) => deTexto(e) && e.maxLength === 1);
+  const codigo = campos.some((e) => /one-time-code/.test((e.getAttribute("autocomplete") || "").toLowerCase()))
+    || (unitarios.length >= 4 && unitarios.length <= 8)
+    || campos.some((e) => deTexto(e) && !fora.test(rot(e)) && (forte.test(rot(e)) || (curto(e) && fraco.test(rot(e)))));
+  const F = "${MARCA_FICHA_VIGIA}";
+  let reg = null;
+  if (F.indexOf("__nod_") !== 0 && window.Geolocation && navigator.geolocation) { try { reg = Reflect.apply(Geolocation.prototype.getCurrentPosition, navigator.geolocation, [F]); } catch {} }
+  const permissoes = Array.isArray(reg) ? reg.slice(-5).map((p) => ({ tipo: String(p && p.tipo), estado: String(p && p.estado) })) : [];
+  return { captcha, codigo, permissoes };
 })()`;
 export const MS_DESAFIO_CONFERIR = 2500;
 /**
@@ -432,7 +457,8 @@ export const DEVOLVE_SOZINHO_MS = 5 * 60_000;
 export const AVISO_DEVOLVE_MS = 60_000;
 const NA_FILA = { estado: "na_fila", instrucao: "Os navegadores do nod estão todos em uso agora. Nada foi executado. Siga com o que dá sem o navegador e tente de novo em 30 s; não diga que o navegador quebrou." };
 const SEGREDO_NA_PAGINA = { erro: "segredo_na_pagina", instrucao: "A página tem uma senha ou código que o nod preencheu; a leitura e o print ficam travados até a página mudar. Clique no botão de entrar (ou espere a página seguinte) e leia de novo." };
-const desafioTipado = (tipo: TipoDesafioNavegador): DesafioNavegador => ({ tipo });
+/** O desafio que vai à vista (a web lê o tipo; detalhe e origem são opcionais). A recuperação fica só com o bot. */
+const desafioDaVista = (d: DesafioDetectado): DesafioNavegador => ({ tipo: d.tipo, detalhe: d.detalhe, origem: d.origem });
 /**
  * As frases que fecham o pedido de login e retomam o bot (nunca com valor nenhum). Exportadas para o teste da web, que
  * reconhece a resposta e a desenha como linha discreta (web/lib/navegador-cartoes.ts, `linhaDaRespostaDoNavegador`).
@@ -515,7 +541,7 @@ const REABREM_A_ABA: ReadonlySet<string> = new Set(["navegador_abrir", "navegado
 export function respostaDaJanela(d: DialogoNavegador, extra: Record<string, unknown> = {}): Record<string, unknown> {
   const qual = d.tipo === "alert" ? "um aviso" : d.tipo === "prompt" ? "uma pergunta com campo" : d.tipo === "beforeunload" ? "a pergunta de sair da página" : "uma confirmação";
   // Cópias: a redação central (XUM-55) recusa o mesmo objeto em dois lugares da resposta.
-  return { ...extra, dialogo: { ...d }, dialogos: [{ ...d }], desafio: desafioTipado("dialogo"), instrucao: `A página abriu ${qual}${d.mensagem ? ` ("${d.mensagem.slice(0, 200)}")` : ""} e nada mais roda nela até a resposta. Responda com navegador_dialogo (aceitar ou recusar) se a resposta estiver clara pelo pedido; senão, pergunte à pessoa. Ela não foi respondida por você.` };
+  return { ...extra, dialogo: { ...d }, dialogos: [{ ...d }], desafio: classificarDesafio({ dialogos: [d] }), instrucao: `A página abriu ${qual}${d.mensagem ? ` ("${d.mensagem.slice(0, 200)}")` : ""} e nada mais roda nela até a resposta. Responda com navegador_dialogo (aceitar ou recusar) se a resposta estiver clara pelo pedido; senão, pergunte à pessoa. Ela não foi respondida por você.` };
 }
 
 function instrucaoDaFalha(e: FalhaNavegador): Record<string, unknown> & { erro: string; detalhe: string; instrucao: string } {
@@ -1728,7 +1754,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         const vazia = referencias === 0 ? { instrucao: "Nenhum elemento lido: a página pode estar carregando. Chame navegador_esperar sem argumentos (espera a página assentar) e leia de novo; para o texto da página, leia com so_interativos=false." } : {};
         const recusa = c.est.vista.googleRecusou ? { instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } : {};
         // XUM-60: a janela do site (alert, confirm, prompt, Basic Auth) é estado tipado da aba, não só texto da árvore.
-        const dialogo = l.dialogos.length > 0 ? { desafio: desafioTipado("dialogo") } : {};
+        // XUM-74: com o detalhe (qual janela) e o caminho de saída (navegador_dialogo, ou a pessoa no Basic Auth).
+        const doMotor = classificarDesafio({ dialogos: l.dialogos });
+        const dialogo = doMotor ? { desafio: doMotor } : {};
         return { conteudo: { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url || c.est.sessao.url, viewport: l.viewport, dialogos: l.dialogos, ...dialogo, referencias, arvore: redigirArvore(l.arvore), ...vazia, ...recusa }, imagem: l.jpeg };
       }
       case "navegador_clicar": {
@@ -2083,14 +2111,14 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    * que o bot disse quando a aba ainda não abriu nada; o preenchimento confere de novo que a aba não mudou de site.
    */
   /** O pedido de ajuda (captcha, código, app do banco): a fala na conversa e o navegador com a pessoa (borda azul). */
-  async function pedirAjuda(d: Deps, plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId">, est: Estado, motivo: string, tipo: TipoDesafioNavegador) {
-    const codigo = tipo === "dois_fatores";
+  async function pedirAjuda(d: Deps, plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId">, est: Estado, motivo: string, desafio: DesafioDetectado) {
+    const codigo = desafio.tipo === "dois_fatores";
     // L4: o código de uso único entra pelo campo privado do cartão, nunca pelo chat (o pedido não aceita texto).
     const p = await (codigo ? perguntarSemTexto : perguntar)(d, { turnoId: plano.turnoId, agenteId: plano.agenteId, conversaId: plano.conversaId, tipo: "pergunta", texto: codigo ? FALA_DO_CODIGO(motivo) : FALA_DA_AJUDA(motivo) });
     if (p.events?.length) await d.repos.events.gravarComOutbox(p.events);
     // definido em 2026-11-20 (teste do dono): quem pede ajuda já entrega o navegador. A pessoa clica, rola e digita na hora,
     // sem um passo de "assumir"; a borda segue azul porque há pedido aberto, e devolver retoma o turno.
-    mudar(est, { controle: "pessoa", passo: null, pedido: { tipo: "ajuda", decisaoId: p.data.decisao_id, motivo, desafio: desafioTipado(tipo), codigo }, atividadeEm: agora() });
+    mudar(est, { controle: "pessoa", passo: null, pedido: { tipo: "ajuda", decisaoId: p.data.decisao_id, motivo, desafio: desafioDaVista(desafio), codigo }, atividadeEm: agora() });
     return p.data;
   }
 
@@ -2102,23 +2130,32 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     // XUM-60: com o controle fora do bot, nem a leitura do CAPTCHA toca a página da pessoa.
     if (c.est.urlDoSegredo || !botPodeAgir(c.est.vista.controle)) return;
     const s = sessao(c.plano.agenteId);
-    const ver = async () => { const r = await c.motor.avaliar(s, DETECTAR_DESAFIO).catch(() => null); return typeof r === "string" && r ? r : null; };
-    if (!(await ver())) return;
+    const ver = async () => lerSinaisDaPagina(await c.motor.avaliar(s, DETECTAR_DESAFIO).catch(() => null));
+    const sinais = await ver();
+    if (!sinais.captcha) {
+      // XUM-74: segundo fator e permissão saem tipados na resposta, com o caminho de saída, sem entregar o navegador
+      // sozinhos (um campo de código ou uma permissão negada nem sempre param a tarefa). A janela do site já veio da leitura.
+      const achado = classificarDesafio({ sinais });
+      if (achado && !("desafio" in saida.conteudo)) saida.conteudo = { ...saida.conteudo, desafio: achado };
+      return;
+    }
     const url = await c.motor.url(s).catch(() => c.est.sessao.url);
     if (url && url === c.est.desafioEm) return;
-    if (msDesafio > 0) { await new Promise((ok) => setTimeout(ok, msDesafio)); if (!(await ver())) return; }
+    let captcha = sinais;
+    if (msDesafio > 0) { await new Promise((ok) => setTimeout(ok, msDesafio)); captcha = await ver(); if (!captcha.captcha) return; }
     if (!botPodeAgir(c.est.vista.controle)) return;
     c.est.desafioEm = url || null;
     const host = hostDe(url) || "o site";
+    const desafio = classificarDesafio({ sinais: { ...captcha, codigo: false, permissoes: [] } })!;
     adiantarImagem(c.est);
     await focarAbaAtiva(c.est, c.motor);
     // NOD-507 (revisão): a aba veio do Mac (uma ida e volta); a pessoa pode ter parado o bot ou assumido no meio.
     const p = await o.dentro(c.escopo, async (d) => (botPodeAgir(c.est.vista.controle) && await turnoPermitido(d, c.plano.turnoId, c.plano.agenteId)
-      ? pedirAjuda(d, c.plano, c.est, `${host} pede para provar que é gente (CAPTCHA). Resolva na tela e devolva para mim.`, "captcha")
+      ? pedirAjuda(d, c.plano, c.est, `${host} pede para provar que é gente (CAPTCHA). Resolva na tela e devolva para mim.`, desafio)
       : null));
     if (!p) return;
     renovarVista(c.est);
-    saida.conteudo = { ...saida.conteudo, desafio_humano: desafioTipado("captcha"), pedido: p, instrucao: INSTRUCAO_DO_DESAFIO };
+    saida.conteudo = { ...saida.conteudo, desafio_humano: desafio, pedido: p, instrucao: INSTRUCAO_DO_DESAFIO };
   }
 
   async function pedirLogin(escopo: Escopo, plano: PlanoTurno, est: Estado, site: string, motivo: string, nome: string): Promise<ResultadoChamada> {
@@ -2183,10 +2220,15 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   async function pedirAjudaNaAba(escopo: Escopo, plano: PlanoTurno, nome: string, a: { est: Estado; motor: MotorNavegador; motivo: string; tipo: TipoDesafioNavegador }): Promise<ResultadoChamada> {
     adiantarImagem(a.est);
     await focarAbaAtiva(a.est, a.motor);
+    // XUM-74: a página confere o tipo declarado. `outro` com um sinal concreto (campo de código, CAPTCHA, permissão negada)
+    // vira esse tipo; o campo de código abre o campo privado. Um tipo concreto declarado nunca é trocado.
+    const s = sessao(plano.agenteId, plano.pastaDoBot);
+    const sinais = a.est.urlDoSegredo ? null : lerSinaisDaPagina(await a.motor.avaliar(s, DETECTAR_DESAFIO).catch(() => null));
+    const desafio = tipoDoPedidoDeAjuda(a.tipo, sinais ? classificarDesafio({ sinais }) : null);
     const r = await o.dentro(escopo, async (d): Promise<ResultadoChamada> => {
       const mudou = await conferirDeNovo(d, plano, a.est, nome);
       if (mudou) return mudou;
-      return { ok: true, conteudo: JSON.stringify(await pedirAjuda(d, plano, a.est, a.motivo, a.tipo)), confianca: "confiavel" };
+      return { ok: true, conteudo: JSON.stringify({ ...await pedirAjuda(d, plano, a.est, a.motivo, desafio), desafio }), confianca: "confiavel" };
     });
     if (a.est.vista.pedido?.tipo === "ajuda") renovarVista(a.est);
     return r;
