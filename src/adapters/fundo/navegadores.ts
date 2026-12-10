@@ -169,6 +169,8 @@ type LeituraGuardada = {
   acaoDepois: boolean;
   /** `saidasDoBot` na hora da leitura: o controle saiu do bot depois dela (a pessoa mexeu) e o resto pode ter mudado. */
   saidas: number;
+  /** A leitura tinha uma janela do site aberta (alert, confirm, prompt): a próxima vem inteira, nunca como diff. */
+  comDialogo: boolean;
 };
 
 type Estado = {
@@ -560,9 +562,10 @@ function instrucaoDaFalha(e: FalhaNavegador): Record<string, unknown> & { erro: 
  * ação aprovada). A janela do site aberta vira o desafio tipado (não é erro); a aba cujo processo caiu fica marcada na
  * sessão, e ler, ver e agir respondem `aba_travou` na hora até reabrir.
  */
-function saidaDaFalha(est: Pick<Estado, "abaTravada" | "sessao">, e: FalhaNavegador): { conteudo: Record<string, unknown>; isError: boolean } {
+function saidaDaFalha(est: Pick<Estado, "abaTravada" | "sessao" | "leitura">, e: FalhaNavegador): { conteudo: Record<string, unknown>; isError: boolean } {
   const janela = janelaDaFalha(e);
-  if (janela) return { conteudo: respostaDaJanela(janela), isError: false };
+  // XUM-72: com a janela do site no meio, a leitura de antes não serve de base ao diff: a próxima vem inteira.
+  if (janela) { est.leitura = null; return { conteudo: respostaDaJanela(janela), isError: false }; }
   if (abaTravou(e)) est.abaTravada = est.sessao.url || "about:blank";
   return { conteudo: instrucaoDaFalha(e), isError: true };
 }
@@ -1652,13 +1655,15 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const anterior = c.est.leitura;
     const entrega = entregaDaLeitura({
       base: anterior ? { snapshotId: anterior.snapshotId, identidade: anterior.identidade, arvore: anterior.arvore, inteiraEntregue: anterior.entregues.size >= anterior.paginas.length } : null,
-      identidade, arvore, completa: args.completa === true, tamanhoPagina: tamanho,
+      // XUM-72 (CI da XUM-69): janela do site aberta agora ou na leitura de base muda o que o bot pode fazer na página
+      // mesmo com a árvore igual; a leitura vem inteira, com as referências, em vez de "nada mudou".
+      identidade, arvore, completa: args.completa === true || l.dialogos.length > 0 || anterior?.comDialogo === true, tamanhoPagina: tamanho,
     });
     const paginas = entrega.tipo === "completa" ? entrega.paginas : paginarArvore(arvore, tamanho);
     // No diff, quem lê já tem a árvore inteira (a base + o que mudou): todas as partes contam como entregues. Num script
     // nada conta: vários passos somados passam do teto do turno, o proxy corta o lote e o bot pode não ter visto a árvore.
     const entregues = new Set(c.emScript ? [] : entrega.tipo === "completa" ? [1] : paginas.map((_, i) => i + 1));
-    c.est.leitura = { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url, identidade, geracao: c.est.sessao.geracao, refs: c.est.sessao.refs, arvore, paginas, entregues, acaoDepois: false, saidas: c.est.saidasDoBot };
+    c.est.leitura = { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url, identidade, geracao: c.est.sessao.geracao, refs: c.est.sessao.refs, arvore, paginas, entregues, acaoDepois: false, saidas: c.est.saidasDoBot, comDialogo: l.dialogos.length > 0 };
     if (entrega.tipo === "incremental") {
       return {
         incremental: { base: entrega.base, mudancas: entrega.mudancas, aviso: entrega.mudancas === 0
@@ -1856,7 +1861,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         }) } };
       }
       case "navegador_quadro": await m.quadro(s, args.principal === true || !alvo ? null : alvo); break;
-      case "navegador_dialogo": assentou = await m.dialogo(s, args.aceitar === true, typeof args.texto === "string" ? args.texto : undefined); break;
+      // XUM-72: responder a janela do site muda o que a página aceita; a leitura seguinte vem inteira, não como diff.
+      case "navegador_dialogo": c.est.leitura = null; assentou = await m.dialogo(s, args.aceitar === true, typeof args.texto === "string" ? args.texto : undefined); break;
       case "navegador_baixar": {
         const r = await m.baixar(s, alvo, typeof args.nome === "string" && args.nome ? args.nome : `download-${agora()}`);
         return { conteudo: arquivoGuardado(c, r) };

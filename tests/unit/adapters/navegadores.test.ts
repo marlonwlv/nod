@@ -2850,6 +2850,31 @@ describe("XUM-51 (P2): leitura em partes e incremental, sem perder a geração",
     expect(texto).not.toContain("hunter22");
   });
 
+  it("janela do site aberta (agora ou na leitura de base) faz a leitura vir inteira, nunca 'nada mudou'", async () => {
+    vitrine(300);
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    dialogosNaPagina = [{ tipo: "confirm", mensagem: "Continuar mesmo?", textoPadrao: null }];
+    const comJanela = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(comJanela).toMatchObject({ arvore: leitura.arvore, dialogos: [{ tipo: "confirm" }] });
+    expect(comJanela).not.toHaveProperty("incremental");
+    dialogosNaPagina = [];
+    const depois = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(depois).toMatchObject({ arvore: leitura.arvore, dialogos: [] });
+    expect(depois).not.toHaveProperty("incremental");
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ incremental: { mudancas: 0 } });
+  });
+
+  it("responder a janela do site (navegador_dialogo) faz a leitura seguinte vir inteira, com as referências", async () => {
+    vitrine(300);
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_dialogo", argumentos: { aceitar: false } });
+    const depois = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(depois).toMatchObject({ arvore: leitura.arvore });
+    expect(depois).not.toHaveProperty("incremental");
+  });
+
   it("ler de novo a mesma página no mesmo turno traz só o que mudou; as refs novas valem", async () => {
     vitrine(300);
     const n = criar();
