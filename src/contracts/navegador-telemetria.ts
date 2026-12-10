@@ -48,11 +48,12 @@ export type DivergenciaAba = (typeof DIVERGENCIAS_ABA)[number];
 
 /**
  * As recuperações que o nod faz sozinho. `religou`: o Chrome abriu de novo (com as abas guardadas, se havia).
- * `nao_religou`: tentou e falhou. `pausou_ocioso` e `cedeu_vaga`: fechou o Chrome (os logins ficam no perfil).
+ * `nao_religou`: tentou e falhou. `pausou_ocioso`, `cedeu_vaga` e `pausou_recursos` (o watchdog da XUM-67): fechou o
+ * Chrome (os logins ficam no perfil).
  * `reabriu_login`: a aba do login tinha se perdido e voltou. `chrome_caiu`: o motor respondeu indisponível no meio de uma
  * ação. `manter_vivo_falhou`: a cutucada no Chrome de quem espera a pessoa falhou.
  */
-export const RECUPERACOES = ["religou", "nao_religou", "pausou_ocioso", "cedeu_vaga", "reabriu_login", "chrome_caiu", "manter_vivo_falhou"] as const;
+export const RECUPERACOES = ["religou", "nao_religou", "pausou_ocioso", "cedeu_vaga", "pausou_recursos", "reabriu_login", "chrome_caiu", "manter_vivo_falhou"] as const;
 export type Recuperacao = (typeof RECUPERACOES)[number];
 
 /** O canal ao vivo (XUM-62): a web retomou o mesmo stream, recomeçou num novo, caiu por falta de heartbeat ou a fonte falhou. */

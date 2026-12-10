@@ -598,6 +598,77 @@ na frente, nem é guardada.
 Gatilho de reversão: se o volume de `navegador_telemetria` passar de 5% das linhas do log de produção numa semana, a
 operação `ok` deixa de virar linha e fica só no anel.
 
+### Emenda de 2026-12-09 (XUM-69): e2e remoto obrigatório das falhas críticas
+
+`tests/concurrency/navegador-falhas-criticas-chrome.test.ts` roda no job `navegador` (check obrigatório da main) o
+caminho inteiro sem nada falso: servidor + ponte HTTP + laço da máquina + agent-browser 0.43 + o Chromium fixado da CI,
+com sites em duas origens servidas por nome (`*.nod-e2e.test`, resolvidas para 127.0.0.1 só no resolvedor da contenção
+de rede). Lá, sem `NOD_CHROME`, o arquivo reprova em vez de pular. Os sete cenários: target divergente, vista lenta,
+crash da aba e do Chrome, diálogo bloqueante, upload no iframe de outra origem, overlay e segredo. O que ele achou no
+Chromium real e virou regra:
+
+- Janela do site (confirm, prompt) aberta trava `eval`, `snapshot`, `screenshot` e ações por 30 s cada. A operação do
+  motor seguinte a uma ação pergunta antes (`dialog status`) e, aberta, falha na hora com `falhaJanelaAberta`; o portão
+  reconhece a frase (ela atravessa a ponte como `detalhe`) e responde com a janela e o desafio tipado `dialogo`, nunca
+  "ok". Ninguém responde a janela pelo bot (o alert segue fechado pelo agent-browser). Também perguntam antes: a
+  operação seguinte a um comando que estourou o prazo (o `eval` do bot que clica num botão com confirm não volta) e a
+  seguinte a responder uma janela (confirm em cadeia). A chamada solta, o lote (`rodar_script`) e a ação aprovada
+  tratam a janela e a aba travada do mesmo jeito.
+- A aba cujo processo caiu: o clique sonda a página antes com 8 s (o interceptador do seletor de arquivo); sem resposta,
+  nada é clicado e o estado é `aba_travou`, marcado na sessão (ler, ver e agir respondem na hora sem ir ao motor) até
+  abrir, trocar para outra aba ou recarregar (listar as abas não tira a marca). A sonda que venceu antes de chegar à
+  página (na fila da sessão, ou a máquina que não levou o comando: "nada foi executado") não marca nada e o clique
+  segue. Cada comando numa aba morta prende o daemon ~30 s e o comando desistido roda
+  depois; por isso reabrir abre numa aba nova e adota a que já tiver subido, em vez de repetir às cegas.
+- O Chrome que caiu e voltou sozinho em about:blank, sem abas: a leitura diz `navegador_reiniciou` com a página de antes
+  (uma vez), não "a página pode estar carregando".
+- O segredo (código do segundo fator, senha do cofre) trava a página ANTES de ser digitado: os quadros do meio da
+  digitação mostravam o código. Antes de digitar, não antes de pedir: a senha do 1Password/Bitwarden trava depois de o
+  Mac entregá-la (no navegador do próprio Mac, que lê e digita de uma vez, antes), e a recusa no cofre solta a trava.
+- O Chrome que o nod fecha de propósito (a pessoa encerra ou desliga, pausa por ociosidade, troca de lugar) leva junto
+  a marca da aba travada e a página de antes: o Chrome religado não é anunciado como queda nem como aba travada.
+- Limite medido do agent-browser 0.43 no iframe de outra origem: `eval` roda no documento de cima e seletor CSS não acha
+  nada; só a referência da leitura alcança. O upload ali vai pela referência do campo; o botão do site que abre um input
+  escondido responde `nao_interceptado` (gatilho de reversão: o agent-browser passar a avaliar no frame selecionado).
+
+### Emenda de 2026-12-09 — congelamento, descarte por LRU e watchdog de CPU e memória (XUM-67)
+
+O benchmark XUM-51 (OpenBot #12384 e #3962; T3 #14730, #15579 e #18165) mostrou que aba de fundo que segue rodando e
+Chrome degradado são o custo escondido do navegador hospedado. Medido em 2026-12-09 (agent-browser 0.43.0, Chromium
+1255): uma aba de fundo com timer gastava ~28% de um núcleo no servidor; congelada pelo CDP, zero.
+
+1. **Zelador por cima do motor do nod** (`adapters/navegador/zelador-recursos.ts`, regras puras em
+   `domain/navegador-watchdog.ts`). O varredor de 1 min passa nele para cada Chrome vivo do nod. Aba de fundo parada há
+   2 min congela (`Page.setWebLifecycleState`: nada se perde). Fica no máximo 3 abas de fundo carregadas, e a usada há
+   mais tempo sai primeiro. A parada há 15 min descarrega (5 min sob pressão de memória): vai para about:blank, e a URL
+   e o título ficam guardados.
+2. **Volta sozinha**: o motor envolvido acorda a aba que vem para frente, seja por `abaTrocar` (o bot ou a pessoa pela
+   faixa de abas) ou por `abas`, quando o site fechou a ativa. A descarregada reabre a URL guardada. Enquanto dorme, ela
+   aparece com a URL e o título de antes e com `dormindo`, e a faixa de abas a mostra esmaecida.
+3. **Nunca dorme**: a aba ativa, a que abriu um popup ainda aberto e o próprio popup (OAuth). A aba de um link
+   `target=_blank` não conta: o Chrome dá `openerId` com `canAccessOpener` false (medido no Chromium 1255), e sem acesso à
+   janela de origem não há nada a perder. A aba com texto, tecla ou arquivo
+   do bot (ou digitação da pessoa) desde que carregou só congela, sem descarregar, e página que não é http(s) também
+   não descarrega. A troca de aba conta antes de entrar na fila do motor, e o varredor para a volta se uma entrou depois
+   da lista que leu: nada congela nem descarrega a aba que acabou de vir para frente. Com a pessoa
+   no Chrome (controle, pedido, gravação, login, segredo na página) o zelador não mexe nas abas.
+4. **Watchdog**: a CPU de todos os processos (`SystemInfo.getProcessInfo`) e a memória (soma do PSS no
+   `/proc/<pid>/smaps_rollup`). O Chrome fica degradado com memória acima de `NOD_NAVEGADOR_MEMORIA_MAX_MB` (padrão
+   1536) ou com 0,9 núcleo em 3 amostras seguidas. Degradado, ele primeiro alivia (congela e descarrega todo o fundo que
+   pode). Se continua degradado na volta seguinte e ninguém usa o Chrome, pausa como a pausa de 10 min (abas guardadas,
+   cache limpo) e mostra o aviso `recursos` na faixa, que sai quando ele liga de novo. Com o turno do bot em curso ou a
+   pessoa no Chrome, só alivia: o Chrome não fecha debaixo de ninguém. Com menos de 10% da memória do host livre, todos
+   ficam sob pressão.
+5. **O CDP vem do perfil, não do agent-browser.** O endereço sai do `DevToolsActivePort` do perfil, porque um
+   `get cdp-url` religaria um Chrome pausado. Antes de qualquer comando, o processo `browser` precisa ter
+   `--user-data-dir=<este perfil>` no `/proc`, porque o arquivo velho pode apontar a porta de outro Chrome. Sem `/proc`,
+   nada roda (falha fechada).
+
+Fora deste recorte: o Mac e a máquina da pessoa (os métodos são opcionais no motor e o motor remoto não os tem); o
+estado de formulário da aba descarregada (por isso a trava do texto não enviado); a telemetria por aba (XUM-70).
+Gatilho de reversão: se a aba descarregada voltar quebrada em site real (estado perdido que importava), o descarte sai
+e fica só o congelamento, que não perde nada.
+
 ### Emenda de 2026-12-09 — qualidade adaptativa da imagem ao vivo (XUM-71, benchmark XUM-51)
 
 Medido em 2026-12-09 (agent-browser 0.43.0, página de texto 1280×800): o quadro a JPEG 95 tem ~371 KB. A 10 quadros
