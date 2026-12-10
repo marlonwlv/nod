@@ -64,6 +64,47 @@ descrever("XUM-74: detecção tipada no Chromium real (agent-browser)", () => {
     expect(await motor.avaliar(s, "String(navigator.geolocation.getCurrentPosition)")).toContain("[native code]");
   }, 90_000);
 
+  it("QA-459: a página não acha a vigia (nada no window, funções com toString, name, length e dono nativos, pilha limpa)", async () => {
+    await motor.abrir(s, `${base}/local`);
+    await motor.clicar(s, "#loc");
+    await motor.esperar(s, { ms: 300 });
+    // As checagens que qualquer script de página (ou antibot) roda; o motor avalia o texto como está, sem a ficha.
+    const visto = await motor.avaliar(s, `(() => {
+      const ts = Function.prototype.toString;
+      const fs = [[Geolocation.prototype, "getCurrentPosition"], [Geolocation.prototype, "watchPosition"], [Notification, "requestPermission"], [MediaDevices.prototype, "getUserMedia"], [MediaDevices.prototype, "getDisplayMedia"], [Clipboard.prototype, "read"], [Clipboard.prototype, "readText"], [Navigator.prototype, "requestMIDIAccess"], [PushManager.prototype, "subscribe"]];
+      const funcoes = fs.map(([dono, n]) => { const f = dono[n]; return [n, ts.call(f) === "function " + n + "() { [native code] }", f.name, f.length]; });
+      let pilha = "";
+      function sondaDaPagina() { navigator.geolocation.getCurrentPosition(); }
+      try { sondaDaPagina(); } catch (e) { pilha = e.stack.split("\\n").slice(0, 2).join("|"); }
+      let chute = "";
+      try { navigator.geolocation.getCurrentPosition("${"0".repeat(32)}"); } catch (e) { chute = e.name; }
+      return {
+        simbolos: Object.getOwnPropertySymbols(window).map(String),
+        nomes: Object.getOwnPropertyNames(window).filter((k) => /^_*nod|vigia|permissoes/.test(k)),
+        chave: Symbol.for("nod.permissoes") in window,
+        funcoes,
+        toStringNativo: ts.call(ts) === "function toString() { [native code] }" && ts.call(Function.prototype.toString) === "function toString() { [native code] }",
+        proprias: [navigator.geolocation.hasOwnProperty("getCurrentPosition"), navigator.hasOwnProperty("requestMIDIAccess"), navigator.mediaDevices.hasOwnProperty("getUserMedia")],
+        pilha,
+        chute,
+      };
+    })()`);
+    expect(visto).toEqual({
+      simbolos: [],
+      nomes: [],
+      chave: false,
+      funcoes: [["getCurrentPosition", true, "getCurrentPosition", 1], ["watchPosition", true, "watchPosition", 1], ["requestPermission", true, "requestPermission", 0], ["getUserMedia", true, "getUserMedia", 0], ["getDisplayMedia", true, "getDisplayMedia", 0], ["read", true, "read", 0], ["readText", true, "readText", 0], ["requestMIDIAccess", true, "requestMIDIAccess", 0], ["subscribe", true, "subscribe", 0]],
+      toStringNativo: true,
+      proprias: [false, false, false],
+      // O erro do argumento que falta sai como o nativo: a primeira linha da pilha já é a função da página.
+      pilha: expect.stringMatching(/^TypeError: .*\|\s+at sondaDaPagina /),
+      // Uma ficha chutada cai na função nativa (TypeError do Chrome), sem devolver o registro.
+      chute: "TypeError",
+    });
+    // E o motor, que sabe a ficha deste bot, segue lendo o registro.
+    expect(lerSinaisDaPagina(await motor.avaliar(s, DETECTAR_DESAFIO)).permissoes).toEqual([{ tipo: "localizacao", estado: "negada" }]);
+  }, 90_000);
+
   it("o campo de código de uso único (e o MFA do login) conta como dois_fatores; o de cupom, não", async () => {
     await motor.abrir(s, `${base}/codigo`);
     expect(classificarDesafio({ sinais: lerSinaisDaPagina(await motor.avaliar(s, DETECTAR_DESAFIO)) })).toMatchObject({ tipo: "dois_fatores", detalhe: "campo_codigo" });

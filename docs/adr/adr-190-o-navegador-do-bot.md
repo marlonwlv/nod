@@ -440,6 +440,11 @@ por um classificador puro (`src/domain/desafio-navegador.ts`). A prioridade é j
 - a vigia de permissões (`vigia-permissoes.ts`): um script de início de página (`AGENT_BROWSER_INIT_SCRIPTS`) que só
   anota os pedidos de localização, notificações, câmera, microfone, tela, área de transferência e MIDI que o navegador
   negou ou que esperam resposta. Ela nunca concede, nega nem muda o que a página recebe.
+  Ela também não pode deixar o bot reconhecível (QA-459): o registro mora no fechamento do script, nunca no `window`;
+  as funções trocadas são `Proxy` da original no mesmo lugar e com o mesmo descritor (protótipo ou `Notification`), com
+  `toString`, `name` e `length` nativos, e o erro síncrono sai sem as linhas da vigia. `DETECTAR_DESAFIO` lê o registro
+  chamando `getCurrentPosition` com a ficha secreta do bot (HKDF do segredo do motor), que o motor põe no lugar da marca
+  só quando a vigia dele está instalada; qualquer outro argumento cai na função nativa.
 
 Tudo que vem da página passa por lista fechada: texto fora da lista vira `outro`, e o bot nunca lê frase da página como
 tipo. A recuperação é explícita: `caminho` (pessoa_resolve, codigo_privado, responder_dialogo,
@@ -454,7 +459,9 @@ trocado. A vista ganha `detalhe` e `origem` opcionais; a web de antes segue lend
 Limites: a vigia roda onde o motor é o agent-browser (o servidor, e o Mac, o PC e a máquina da pessoa pelo
 `iniciarNavegadorDaMaquina`). Esses três só a ganham quando o app ou o motor deles atualizar; até lá, a permissão segue
 só declarada (o detector do servidor avalia a página e simplesmente não acha o registro). A vigia vê o documento principal, não iframes. A página pode forjar ou apagar o registro, mas ele só vira
-dica tipada para o bot, nunca concessão nem entrega do navegador. O daemon que já estava de pé só pega a vigia quando
+dica tipada para o bot, nunca concessão nem entrega do navegador. Uma página que troque o `getCurrentPosition` depois da vigia vê a ficha quando o motor lê (sem
+nada que diga "nod"), e o `toString` de outro documento chamado nas funções da vigia responde sem o nome; o callback da
+localização roda por dentro de uma função da vigia (a pilha dele mostra a linha). O daemon que já estava de pé só pega a vigia quando
 reinicia. Gatilho de reversão: se a vigia quebrar sites (falso positivo de detecção de automação medido na telemetria),
 ela sai e a permissão volta a ser só declarada.
 

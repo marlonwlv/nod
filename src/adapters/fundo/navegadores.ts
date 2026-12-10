@@ -37,6 +37,7 @@ import type { Deps } from "../../use-cases/tipos.ts";
 import { ehFalhaNavegador, FalhaNavegador, type AbaMotor, type FatiaRecurso, type MotorNavegador, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
 import type { MacDaPessoa } from "../navegador/mac-da-pessoa.ts";
 import { inserirCodigo, preencherLogin } from "../navegador/preencher-login.ts";
+import { MARCA_FICHA_VIGIA } from "../navegador/vigia-permissoes.ts";
 import { turnoPermitido } from "./computadores.ts";
 import { retomarAposDevolverNavegador } from "../../use-cases/retomar-apos-devolver.ts";
 import { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
@@ -337,7 +338,7 @@ export const MS_MIRAR_ANTES = 300;
  * XUM-74: numa avaliação só, devolve todos os sinais tipados da página: `captcha` (qual: recaptcha, hcaptcha, turnstile,
  * texto), `codigo` (um campo de código de uso único: `autocomplete=one-time-code`, as caixinhas de um dígito, um rótulo
  * forte como MFA/OTP/autenticador, ou um campo curto rotulado como código, fora de cupom/CEP/busca) e `permissoes` (o registro da
- * vigia de início de página, `vigia-permissoes.ts`). A leitura é conferida por `lerSinaisDaPagina` (domínio).
+ * vigia de início de página, `vigia-permissoes.ts`, lido pela ficha que o motor põe no lugar da marca; sem a troca, não lê). A leitura é conferida por `lerSinaisDaPagina` (domínio).
  */
 export const DETECTAR_DESAFIO = `(() => {
   const ve = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width >= 40 && r.height >= 40 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0.1; };
@@ -365,7 +366,9 @@ export const DETECTAR_DESAFIO = `(() => {
   const codigo = campos.some((e) => /one-time-code/.test((e.getAttribute("autocomplete") || "").toLowerCase()))
     || (unitarios.length >= 4 && unitarios.length <= 8)
     || campos.some((e) => deTexto(e) && !fora.test(rot(e)) && (forte.test(rot(e)) || (curto(e) && fraco.test(rot(e)))));
-  const reg = window[Symbol.for("nod.permissoes")];
+  const F = "${MARCA_FICHA_VIGIA}";
+  let reg = null;
+  if (F.indexOf("__nod_") !== 0 && window.Geolocation && navigator.geolocation) { try { reg = Reflect.apply(Geolocation.prototype.getCurrentPosition, navigator.geolocation, [F]); } catch {} }
   const permissoes = Array.isArray(reg) ? reg.slice(-5).map((p) => ({ tipo: String(p && p.tipo), estado: String(p && p.estado) })) : [];
   return { captcha, codigo, permissoes };
 })()`;
