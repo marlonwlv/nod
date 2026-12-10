@@ -37,18 +37,28 @@ export type TotaisDeAutonomia = Record<ResultadoDoCaso, number>;
 
 export type PeriodoDeAutonomiaDto = { inicio: number; fim: number; totais: TotaisDeAutonomia };
 
+/** Um período na lista "Ver o balanço de": os limites, quantos casos terminaram nele e quantos saíram sem a pessoa. */
+export type PeriodoNaListaDto = { inicio: number; fim: number; total: number; sozinhas: number };
+
+/** Quantos períodos a lista mostra: o em curso e os anteriores, pela cadência que vale agora. */
+export const PERIODOS_NA_LISTA = 6;
+
 /** O que a faixa e o painel de Autonomia leem. `ligada: false` = a flag `quadro.autonomia` está desligada para quem lê. */
 export type AutonomiaDoQuadroDto =
   | { ligada: false }
   | {
       ligada: true;
       cadencia: Cadencia;
-      /** O período em curso (zerado enquanto nenhum caso terminou nele). */
+      /** O período mostrado: o em curso, ou o que a leitura pediu (zerado enquanto nenhum caso terminou nele). */
       atual: PeriodoDeAutonomiaDto;
-      /** O período anterior, para a frase de comparação; null = não houve caso nele. */
+      /** True = `atual` é um período que já fechou (a leitura pediu um instante passado). Ausente = o em curso. */
+      passado?: boolean;
+      /** O período anterior ao mostrado, para a frase de comparação; null = não houve caso nele. */
       anterior: PeriodoDeAutonomiaDto | null;
-      /** Os últimos casos do período em curso, do mais novo ao mais antigo (no máximo 50). */
+      /** Os últimos casos do período mostrado, do mais novo ao mais antigo (no máximo 50). */
       casos: CasoDeAutonomiaDto[];
+      /** O período em curso e os anteriores (PERIODOS_NA_LISTA), do mais novo ao mais antigo; só quando a leitura pede. */
+      periodos?: PeriodoNaListaDto[];
       /** A cadência que o volume dos últimos 30 dias sugere, quando difere da atual; null/ausente = sem sugestão. */
       sugestao?: { cadencia: Cadencia; casosEm30Dias: number } | null;
     };

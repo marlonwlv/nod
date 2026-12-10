@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AutonomiaDoQuadroDto } from "../../../src/contracts/autonomia.ts";
 import type { QuadroDto } from "../../../src/contracts/quadro.ts";
 import { assinaturaDaConta, criarAutonomiaDoQuadro, esperasDoQuadro } from "../../../web/lib/autonomia-do-quadro.ts";
-import { cadenciaDoRascunho, fraseDaCadencia, fraseDoPeriodo, menuDaCadencia, nomeDoPeriodo, personalizarOBalanco, previaDoRascunho, rascunhoDe, nomeDoPeriodoAnterior, painelDaAutonomia, reguaDaAutonomia, telaDaAutonomia } from "../../../web/telas/autonomia.ts";
+import { cadenciaDoRascunho, fraseDaCadencia, fraseDoPeriodo, menuDaCadencia, menuDosPeriodos, nomeDeUmPeriodo, nomeDoPeriodo, personalizarOBalanco, previaDoRascunho, rascunhoDe, nomeDoPeriodoAnterior, painelDaAutonomia, reguaDaAutonomia, telaDaAutonomia } from "../../../web/telas/autonomia.ts";
 
 /** ADR-205 (fase 1): a régua, o painel e a tela cheia da Autonomia, e o estado que decide o que aparece. */
 type Ligada = Extract<AutonomiaDoQuadroDto, { ligada: true }>;
@@ -353,5 +353,113 @@ describe("ADR-205: o menu O balanço fecha", () => {
     m.a.aoClicar("au-cadencia");
     expect(m.a.cheia()).toContain("Fecha toda semana, na sexta");
     expect(m.a.cheia()).not.toContain('id="au-menu"');
+  });
+});
+
+describe("ADR-205: o menu Ver o balanço de", () => {
+  const assentar = () => new Promise((r) => setTimeout(r, 0));
+  /** Quinta, 10 de dezembro de 2026, 15h em São Paulo. */
+  const AGORA = Date.parse("2026-12-10T15:00:00-03:00");
+  const sp = (iso: string) => Date.parse(`${iso}-03:00`);
+  const SEMANA = { inicio: sp("2026-12-05T00:00:00"), fim: sp("2026-12-12T00:00:00") };
+  const PASSADA = { inicio: sp("2026-11-28T00:00:00"), fim: sp("2026-12-05T00:00:00") };
+  const LISTA = [{ ...SEMANA, total: 4, sozinhas: 1 }, { ...PASSADA, total: 9, sozinhas: 0 }, { inicio: sp("2026-11-21T00:00:00"), fim: sp("2026-11-28T00:00:00"), total: 0, sozinhas: 0 }];
+  const TOTAIS = { sozinha: 1, conferida: 3, corrigida: 0, falhou: 0 };
+
+  it("o nome de um período sai dos limites dele, no relógio do balanço", () => {
+    expect(nomeDeUmPeriodo({ tipo: "semana", dia: 5 }, PASSADA, AGORA)).toBe("28 nov – 4 dez");
+    expect(nomeDeUmPeriodo({ tipo: "mes" }, { inicio: sp("2026-11-01T00:00:00"), fim: sp("2026-12-01T00:00:00") }, AGORA)).toBe("Novembro");
+    expect(nomeDeUmPeriodo({ tipo: "mes" }, { inicio: sp("2025-12-01T00:00:00"), fim: sp("2026-01-01T00:00:00") }, AGORA)).toBe("Dezembro de 2025");
+    expect(nomeDeUmPeriodo({ tipo: "dia", hora: 18 }, { inicio: sp("2026-12-08T18:00:00"), fim: sp("2026-12-09T18:00:00") }, AGORA)).toBe("Qua, 9 dez");
+    expect(nomeDeUmPeriodo({ tipo: "dia", hora: 0 }, { inicio: sp("2026-12-08T00:00:00"), fim: sp("2026-12-09T00:00:00") }, AGORA)).toBe("Ter, 8 dez");
+    expect(nomeDeUmPeriodo({ tipo: "hora" }, { inicio: sp("2026-12-10T14:00:00"), fim: sp("2026-12-10T15:00:00") }, AGORA)).toBe("10 dez, 14:00–15:00");
+  });
+
+  it("a lista marca o período à vista, conta cada um e trava o que não teve nada", () => {
+    const a = ligada({ atual: { ...SEMANA, totais: TOTAIS } });
+    const html = menuDosPeriodos(a, { periodos: LISTA, agora: AGORA });
+    expect(html).toContain(`aria-checked="true" data-act="au-per" data-v="${SEMANA.inicio}"><span><span class="au-menu-nome">Esta semana</span><span class="au-menu-det">em curso · 4 tarefas</span>`);
+    expect(html).toContain('<span class="au-menu-nome">28 nov – 4 dez</span><span class="au-menu-det">9 tarefas · nenhuma sem você</span>');
+    expect(html).toContain(`data-v="${LISTA[2]!.inicio}" disabled><span><span class="au-menu-nome">21 nov – 27 nov</span><span class="au-menu-det">nada terminou</span>`);
+    expect(html).toContain("Os períodos seguem a cadência de agora (toda semana).");
+    expect(menuDosPeriodos(a, { periodos: null, agora: AGORA })).toContain("Carregando…");
+    const comErro = menuDosPeriodos(a, { periodos: null, agora: AGORA, erro: "Não consegui buscar os períodos. Tente de novo." });
+    expect(comErro).toContain('role="alert">Não consegui buscar');
+    expect(comErro).not.toContain("Carregando");
+  });
+
+  const montar = (o: { falha?: boolean } = {}) => {
+    const q = quadro([{ id: "a", terminadaEm: 5 }, { id: "b", esperaPessoa: true }]);
+    const ler = vi.fn((_: string, pedido?: { em?: number; periodos?: boolean }) => {
+      if (o.falha && pedido) return Promise.reject(new Error("x"));
+      const base = ligada({ atual: { ...SEMANA, totais: TOTAIS } });
+      if (pedido?.em !== undefined) return Promise.resolve({ autonomia: { ...base, atual: { ...PASSADA, totais: { sozinha: 0, conferida: 9, corrigida: 0, falhou: 0 } }, passado: true, casos: [{ id: "c1", tarefaId: "t9", codigo: "PRO-9", titulo: "Proposta antiga", resultado: "conferida", terminadoEm: sp("2026-12-03T16:54:00") }] } as AutonomiaDoQuadroDto });
+      return Promise.resolve({ autonomia: { ...base, ...(pedido?.periodos ? { periodos: LISTA } : {}) } as AutonomiaDoQuadroDto });
+    });
+    const focar = vi.fn();
+    const a = criarAutonomiaDoQuadro({ quadro: () => q, ler, desenhar: vi.fn(), focar, hora, nome: () => "Propostas", agora: () => AGORA });
+    return { a, ler, focar };
+  };
+  const naCheia = async (o: Parameters<typeof montar>[0] = {}) => {
+    const m = montar(o);
+    m.a.conferir();
+    await assentar();
+    m.a.aoClicar("au-cheia");
+    return m;
+  };
+
+  it("abrir busca a lista uma vez; escolher um período passado troca a tela cheia e só ela", async () => {
+    const m = await naCheia();
+    expect(m.a.cheia()).toContain('data-act="au-periodo" aria-haspopup="menu" aria-expanded="false"><span>Esta semana</span>');
+    m.a.aoClicar("au-periodo");
+    expect(m.a.cheia()).toContain("Carregando…");
+    await assentar();
+    expect(m.ler).toHaveBeenLastCalledWith("q1", { periodos: true });
+    expect(m.a.cheia()).toContain("28 nov – 4 dez");
+    m.a.aoClicar("au-per", { v: String(PASSADA.inicio) });
+    await assentar();
+    expect(m.ler).toHaveBeenLastCalledWith("q1", { em: PASSADA.inicio });
+    expect(m.a.menu()).toBeNull();
+    const passada = m.a.cheia() ?? "";
+    expect(passada).toContain('aria-expanded="false"><span>28 nov – 4 dez</span>');
+    expect(passada).toContain("9 tarefas terminaram. Nenhuma saiu sem você.");
+    // O que espera a pessoa é de agora: não entra na conta de um período que já fechou.
+    expect(passada).not.toContain("Precisa de você");
+    // E cada linha diz o dia, não a hora.
+    expect(passada).toContain("3 dez");
+    expect(passada).not.toContain("9:12");
+    // A régua do quadro segue no período em curso.
+    expect(m.a.regua()).toContain("Esta semana");
+    // Reabrir não busca a lista de novo; voltar ao em curso não vai ao servidor.
+    m.a.aoClicar("au-periodo");
+    m.a.aoClicar("au-per", { v: String(SEMANA.inicio) });
+    expect(m.ler).toHaveBeenCalledTimes(3);
+    expect(m.a.cheia()).toContain("<span>Esta semana</span>");
+    expect(m.a.cheia()).toContain("Precisa de você");
+  });
+
+  it("sair da tela cheia esquece o período passado; Esc e o clique fora fecham só o menu", async () => {
+    const m = await naCheia();
+    m.a.aoClicar("au-periodo");
+    await assentar();
+    expect(m.a.aoTeclar({ key: "Escape" })).toBe(true);
+    expect(m.a.menu()).toBeNull();
+    expect(m.focar).toHaveBeenLastCalledWith('[data-act="au-periodo"]');
+    m.a.aoClicar("au-periodo");
+    expect(m.a.aoClicarFora(null)).toBe(true);
+    expect(m.a.cheia()).toContain("au-tela");
+    m.a.aoClicar("au-periodo");
+    m.a.aoClicar("au-per", { v: String(PASSADA.inicio) });
+    await assentar();
+    m.a.aoClicar("au-voltar");
+    m.a.aoClicar("au-cheia");
+    expect(m.a.cheia()).toContain("<span>Esta semana</span>");
+  });
+
+  it("a falha da busca fica escrita no menu", async () => {
+    const m = await naCheia({ falha: true });
+    m.a.aoClicar("au-periodo");
+    await assentar();
+    expect(m.a.cheia()).toContain("Não consegui buscar os períodos. Tente de novo.");
   });
 });

@@ -1,7 +1,7 @@
-import type { AutonomiaDoQuadroDto, Cadencia, PeriodoDeAutonomiaDto } from "../contracts/autonomia.ts";
+import { PERIODOS_NA_LISTA, type AutonomiaDoQuadroDto, type Cadencia, type PeriodoDeAutonomiaDto, type PeriodoNaListaDto } from "../contracts/autonomia.ts";
 import type { MudancaTarefa, OpQuadro } from "../contracts/quadro.ts";
 import { classificarCaso, passosDaVolta, reabriu, terminouAgora, TOTAIS_ZERADOS, type PassoDoCaso } from "../domain/autonomia/caso.ts";
-import { cadenciaOuPadrao, lerCadencia, mesmaCadencia, periodoAnterior, periodoDe, sugerirCadencia } from "../domain/autonomia/periodo.ts";
+import { cadenciaOuPadrao, lerCadencia, mesmaCadencia, periodoAnterior, periodoDe, sugerirCadencia, type Periodo } from "../domain/autonomia/periodo.ts";
 import { colunasDe } from "../domain/colunas.ts";
 import { formatarCodigo } from "../domain/codigo-tarefa.ts";
 import { autonomiaLigada } from "../shared/autonomia-ligada.ts";
@@ -65,25 +65,62 @@ export async function registrarCasosDeAutonomia(deps: Deps, quadroId: string, hi
   }
 }
 
-/** A leitura da faixa e do painel: o período em curso, o anterior e os últimos casos. Duas linhas e uma página. */
-export async function lerAutonomiaDoQuadro(deps: Deps, q: { id: string; prefixo: string | null }): Promise<AutonomiaDoQuadroDto> {
+/** O que a leitura pode pedir além do período em curso. */
+export type PedidoDeAutonomia = {
+  /** Um instante dentro do período que a pessoa quer ver; ausente, futuro ou dentro do em curso = o em curso. */
+  em?: number;
+  /** Devolve também a lista dos últimos períodos (o menu "Ver o balanço de"). */
+  comPeriodos?: boolean;
+};
+
+const somaDe = (t: PeriodoDeAutonomiaDto["totais"]): number => t.sozinha + t.conferida + t.corrigida + t.falhou;
+
+/**
+ * A leitura da faixa e do painel: o período mostrado, o anterior e os últimos casos. No período em curso são duas
+ * linhas de `autonomia_periodos` e uma página de casos. Um período passado (e a lista deles) é contado direto dos
+ * casos, numa consulta só: os limites saem da cadência de agora, não da que valia quando o caso terminou.
+ */
+export async function lerAutonomiaDoQuadro(deps: Deps, q: { id: string; prefixo: string | null }, pedido: PedidoDeAutonomia = {}): Promise<AutonomiaDoQuadroDto> {
   if (!autonomiaLigada(deps.escopo)) return { ligada: false };
   const repo = deps.repos.autonomia;
   const fuso = deps.fusoPadrao ?? FUSO_PADRAO;
+  const agora = deps.agora();
   const cadencia = cadenciaOuPadrao(await repo.cadencia(q.id));
-  const atual = periodoDe(cadencia, deps.agora(), fuso);
+  const emCurso = periodoDe(cadencia, agora, fuso);
+  const passado = pedido.em !== undefined && Number.isFinite(pedido.em) && pedido.em >= 0 && pedido.em < emCurso.inicio;
+  const atual = passado ? periodoDe(cadencia, pedido.em as number, fuso) : emCurso;
   const antes = periodoAnterior(cadencia, atual, fuso);
-  const [linhaAtual, linhaAntes, casos] = [await repo.periodo(q.id, atual.inicio), await repo.periodo(q.id, antes.inicio), await repo.casos(q.id, atual.inicio)];
-  const em30Dias = await repo.contarDesde(q.id, deps.agora() - 30 * 24 * 60 * 60_000);
+  const dto = (p: Periodo, totais: PeriodoDeAutonomiaDto["totais"] | null | undefined): PeriodoDeAutonomiaDto => ({ inicio: p.inicio, fim: p.fim, totais: totais ?? { ...TOTAIS_ZERADOS } });
+
+  let doAtual: PeriodoDeAutonomiaDto["totais"] | null, doAntes: PeriodoDeAutonomiaDto["totais"] | null;
+  if (passado) {
+    const [a, b] = await repo.totaisEntre(q.id, [atual, antes]);
+    doAtual = a ?? null;
+    doAntes = b && somaDe(b) > 0 ? b : null;
+  } else {
+    doAtual = (await repo.periodo(q.id, atual.inicio))?.totais ?? null;
+    doAntes = (await repo.periodo(q.id, antes.inicio))?.totais ?? null;
+  }
+  const casos = await repo.casos(q.id, atual.inicio, 50, passado ? atual.fim : null);
+  const em30Dias = await repo.contarDesde(q.id, agora - 30 * 24 * 60 * 60_000);
   const sugerida = sugerirCadencia(em30Dias);
-  const dto = (p: { inicio: number; fim: number }, l: { totais: PeriodoDeAutonomiaDto["totais"] } | null): PeriodoDeAutonomiaDto => ({ inicio: p.inicio, fim: p.fim, totais: l?.totais ?? { ...TOTAIS_ZERADOS } });
+
+  let periodos: PeriodoNaListaDto[] | undefined;
+  if (pedido.comPeriodos) {
+    const lista: Periodo[] = [emCurso];
+    while (lista.length < PERIODOS_NA_LISTA) lista.push(periodoAnterior(cadencia, lista[lista.length - 1] as Periodo, fuso));
+    const totais = await repo.totaisEntre(q.id, lista);
+    periodos = lista.map((p, i) => ({ inicio: p.inicio, fim: p.fim, total: totais[i] ? somaDe(totais[i]) : 0, sozinhas: totais[i]?.sozinha ?? 0 }));
+  }
   return {
     ligada: true,
     cadencia,
-    atual: dto(atual, linhaAtual),
-    anterior: linhaAntes ? dto(antes, linhaAntes) : null,
+    atual: dto(atual, doAtual),
+    ...(passado ? { passado: true } : {}),
+    anterior: doAntes ? dto(antes, doAntes) : null,
     casos: casos.map((c) => ({ id: c.id, tarefaId: c.tarefaId, codigo: c.numero !== null && q.prefixo ? formatarCodigo(q.prefixo, c.numero) : null, titulo: c.titulo, resultado: c.resultado, terminadoEm: c.terminadoEm })),
     sugestao: sugerida && sugerida.tipo !== cadencia.tipo ? { cadencia: sugerida, casosEm30Dias: em30Dias } : null,
+    ...(periodos ? { periodos } : {}),
   };
 }
 

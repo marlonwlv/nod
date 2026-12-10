@@ -101,7 +101,7 @@ const EXIBIR_PADRAO: ExibirDoQuadro = { recolhidas: true, compacto: false };
 
 export interface ApiDoQuadro extends ApiDosComentarios, ApiDosTrabalhos {
   /** ADR-205: a Autonomia do quadro (opcional: sem ela, a régua não aparece). */
-  autonomiaDoQuadro?(quadroId: string): Promise<{ autonomia: import("../../src/contracts/autonomia.ts").AutonomiaDoQuadroDto }>;
+  autonomiaDoQuadro?(quadroId: string, pedido?: { em?: number; periodos?: boolean }): Promise<{ autonomia: import("../../src/contracts/autonomia.ts").AutonomiaDoQuadroDto }>;
   /** ADR-165: os passos persistidos de um run da tarefa (turno raiz), a página depois do seq `depois`. Opcional: sem ele, só os frames ao vivo. */
   passosDoRun?(agenteId: string, tarefaId: string, turnoId: string, depois?: number | null): Promise<PassosDoRunDto>;
   quadro(agenteId: string): Promise<{ quadro: QuadroDto | null }>;
@@ -384,7 +384,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
   /** ADR-205: a Autonomia do quadro (a régua, o painel e a tela cheia; web/lib/autonomia-do-quadro.ts). */
   const autonomia = criarAutonomiaDoQuadro({
     quadro: () => q,
-    ler: (id) => dd?.api()?.autonomiaDoQuadro?.(id),
+    ler: (id, pedido) => dd?.api()?.autonomiaDoQuadro?.(id, pedido),
     desenhar: () => desenharVista(),
     focar: (s) => focarNaVista(s),
     hora: (ms) => dd?.hora(ms) ?? "",

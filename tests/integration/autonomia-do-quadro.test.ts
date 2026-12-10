@@ -170,6 +170,46 @@ describeIntegracao("ADR-205: a Autonomia do quadro mede o que saiu sem a pessoa"
     });
   });
 
+  it("um período passado é contado direto dos casos, pela cadência de agora, e a lista traz os últimos períodos", async () => {
+    await withRollback(MARLON, async (trx) => {
+      configurarAutonomia(() => true);
+      const m = await montar(trx);
+      for (const t of ["A", "B", "C"]) {
+        await m.mover("bot", t, "fazendo");
+        await m.mover(t === "C" ? "pessoa" : "bot", t, "feito");
+      }
+      const agora = await m.ler();
+      expect(agora.passado).toBeUndefined();
+      expect(agora.periodos).toBeUndefined();
+      // Duas das três terminaram na semana anterior (o relógio do teste não volta: o caso é que muda de data).
+      const [a, b] = agora.casos.filter((c) => c.titulo === "A" || c.titulo === "B");
+      await trx`update autonomia_casos set terminado_em = terminado_em - interval '7 days' where id in (${a!.id}, ${b!.id})`;
+      const ler = async (pedido: { em?: number; comPeriodos?: boolean }) => {
+        const r = (await verAutonomiaDoQuadro(m.deps, { quadroId: m.q.id, ...pedido })).data.autonomia;
+        if (!r.ligada) throw new Error("a Autonomia devia estar ligada");
+        return r;
+      };
+      const passada = await ler({ em: agora.atual.inicio - 1, comPeriodos: true });
+      expect(passada.passado).toBe(true);
+      expect(passada.atual.fim).toBe(agora.atual.inicio);
+      expect(passada.atual.totais).toEqual({ sozinha: 2, conferida: 0, corrigida: 0, falhou: 0 });
+      expect(passada.casos.map((c) => c.titulo).sort()).toEqual(["A", "B"]);
+      expect(passada.anterior).toBeNull();
+      // A lista vem do em curso ao mais antigo, com os mesmos limites que a leitura de cada um usa.
+      expect(passada.periodos).toHaveLength(6);
+      expect(passada.periodos?.[0]).toMatchObject({ inicio: agora.atual.inicio, fim: agora.atual.fim });
+      expect(passada.periodos?.[1]).toEqual({ inicio: passada.atual.inicio, fim: passada.atual.fim, total: 2, sozinhas: 2 });
+      expect(passada.periodos?.slice(2).every((p) => p.total === 0)).toBe(true);
+      // Um instante dentro do período em curso, ou no futuro, é o em curso.
+      expect((await ler({ em: agora.atual.inicio })).passado).toBeUndefined();
+      expect((await ler({ em: agora.atual.fim + 1 })).passado).toBeUndefined();
+      // Outra cadência, outro corte: no mês, as três caem no mesmo período ou em dois, mas nenhuma some.
+      await m.lote("pessoa", [{ tipo: "editar_quadro", cadencia: { tipo: "mes" } }]);
+      const meses = (await ler({ comPeriodos: true })).periodos ?? [];
+      expect(meses.reduce((n, p) => n + p.total, 0)).toBe(3);
+    });
+  });
+
   it("a cadência fora do contrato é recusada no parse do lote", async () => {
     const { lerOp } = await import("../../src/domain/quadro.ts");
     expect(lerOp({ tipo: "editar_quadro", cadencia: { tipo: "dia", hora: 30 } })).toMatchObject({ erro: expect.stringContaining("cadencia inválida") });

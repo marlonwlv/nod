@@ -402,9 +402,12 @@ export function rotasQuadro(d: DepsRotas): Rota[] {
     { metodo: "GET", padrao: new RegExp(`^/quadros/${QID}$`), async handler(ctx) {
       ctx.json(200, await executar(ctx.escopo, verQuadroPorId, { quadroId: ctx.params.qid ?? "" }));
     } },
-    // ADR-205 (fase 1): a Autonomia do quadro (a faixa e o painel). Só leitura; com a flag desligada, `ligada: false`.
+    // ADR-205: a Autonomia do quadro (a faixa e o painel). Só leitura; com a flag desligada, `ligada: false`.
+    // `?em=<ms>` pede o período que contém aquele instante; `?periodos=1` traz a lista dos últimos períodos.
     { metodo: "GET", padrao: new RegExp(`^/quadros/${QID}/autonomia$`), async handler(ctx) {
-      ctx.json(200, await executar(ctx.escopo, verAutonomiaDoQuadro, { quadroId: ctx.params.qid ?? "" }));
+      const q = new URL(ctx.req.url ?? "/", "http://127.0.0.1").searchParams;
+      const em = q.get("em") === null ? NaN : Number(q.get("em"));
+      ctx.json(200, await executar(ctx.escopo, verAutonomiaDoQuadro, { quadroId: ctx.params.qid ?? "", ...(Number.isFinite(em) ? { em } : {}), ...(q.get("periodos") === "1" ? { comPeriodos: true } : {}) }));
     } },
     { metodo: "GET", padrao: new RegExp(`^/quadros/${QID}/atividade$`), async handler(ctx) {
       const q = new URL(ctx.req.url ?? "/", "http://127.0.0.1").searchParams;

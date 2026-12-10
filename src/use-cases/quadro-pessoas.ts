@@ -336,8 +336,9 @@ export const verQuadroPorId: CasoDeUso<{ quadroId: string }, { quadro: QuadroDto
 };
 
 /** ADR-205 (fase 1): a Autonomia do quadro (a faixa e o painel), para a dona e para quem participa. Só leitura. */
-export const verAutonomiaDoQuadro: CasoDeUso<{ quadroId: string }, { autonomia: AutonomiaDoQuadroDto }> = async (deps, input) => {
-  return { data: { autonomia: await comQuadro(deps, { quadroId: input.quadroId }, (dd, q) => lerAutonomiaDoQuadro(dd, q)) } };
+export const verAutonomiaDoQuadro: CasoDeUso<{ quadroId: string; em?: number; comPeriodos?: boolean }, { autonomia: AutonomiaDoQuadroDto }> = async (deps, input) => {
+  const pedido = { ...(input.em !== undefined ? { em: input.em } : {}), ...(input.comPeriodos ? { comPeriodos: true } : {}) };
+  return { data: { autonomia: await comQuadro(deps, { quadroId: input.quadroId }, (dd, q) => lerAutonomiaDoQuadro(dd, q, pedido)) } };
 };
 
 /** NOD-443: os quadros de outras pessoas em que quem lê participa (a lista "Com você"). */

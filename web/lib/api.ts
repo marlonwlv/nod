@@ -496,7 +496,7 @@ export function criarApi(escopo: Escopo) {
     quadroPorId: (qid: string) => get<{ quadro: QuadroDto }>(`quadros/${encodeURIComponent(qid)}`),
     atividadeDoQuadro: (qid: string) => get<{ linhas: LinhaMuralDto[] }>(`quadros/${encodeURIComponent(qid)}/atividade`),
     // ADR-205 (fase 1): a Autonomia do quadro (a régua, o painel). Só leitura; `ligada: false` com a flag desligada.
-    autonomiaDoQuadro: (qid: string) => get<{ autonomia: AutonomiaDoQuadroDto }>(`quadros/${encodeURIComponent(qid)}/autonomia`),
+    autonomiaDoQuadro: (qid: string, o: { em?: number; periodos?: boolean } = {}) => get<{ autonomia: AutonomiaDoQuadroDto }>(`quadros/${encodeURIComponent(qid)}/autonomia${o.em !== undefined || o.periodos ? `?${[o.em !== undefined ? `em=${o.em}` : "", o.periodos ? "periodos=1" : ""].filter(Boolean).join("&")}` : ""}`),
     criarTarefaNoQuadro: (qid: string, campos: { titulo: string; descricao?: string }) => post<MutacaoQuadro>(`quadros/${encodeURIComponent(qid)}/tarefas`, campos),
     mudarTarefaNoQuadro: (qid: string, tarefaId: string, campos: { status?: string; titulo?: string; descricao?: string; excluir?: true } & CamposDeLabel) =>
       patch<MutacaoQuadro>(`quadros/${encodeURIComponent(qid)}/tarefas/${encodeURIComponent(tarefaId)}`, campos),

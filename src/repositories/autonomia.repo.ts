@@ -49,6 +49,22 @@ export function autonomiaRepo(conn: Conn, escopo: Escopo) {
       const [l] = await conn<{ n: number }[]>`select count(*)::int as n from autonomia_casos where ${dona()} and quadro_id = ${quadroId} and terminado_em >= ${new Date(desde)}`;
       return l?.n ?? 0;
     },
+    /**
+     * As contagens de cada intervalo [inicio, fim), direto dos casos e na ordem pedida (uma consulta para a lista toda).
+     * É a leitura dos períodos passados: os limites saem da cadência de agora, e as linhas de `autonomia_periodos`
+     * guardam os de quando o caso terminou.
+     */
+    async totaisEntre(quadroId: string, ps: readonly { inicio: number; fim: number }[]): Promise<TotaisDeAutonomia[]> {
+      if (ps.length === 0) return [];
+      const ls = await conn<{ i: number; sozinhas: number; conferidas: number; corrigidas: number; falharam: number }[]>`
+        select b.i::int as i,
+          count(c.id) filter (where c.resultado = 'sozinha')::int as sozinhas, count(c.id) filter (where c.resultado = 'conferida')::int as conferidas,
+          count(c.id) filter (where c.resultado = 'corrigida')::int as corrigidas, count(c.id) filter (where c.resultado = 'falhou')::int as falharam
+        from unnest(${conn.array(ps.map((p) => new Date(p.inicio).toISOString()))}::timestamptz[], ${conn.array(ps.map((p) => new Date(p.fim).toISOString()))}::timestamptz[]) with ordinality as b(inicio, fim, i)
+        left join autonomia_casos c on c.tenant_id = ${escopo.tenantId} and c.owner_id = ${escopo.pessoaId} and c.quadro_id = ${quadroId} and c.terminado_em >= b.inicio and c.terminado_em < b.fim
+        group by b.i order by b.i`;
+      return ls.map((l) => ({ sozinha: l.sozinhas, conferida: l.conferidas, corrigida: l.corrigidas, falhou: l.falharam }));
+    },
     /** Quantas vezes a tarefa já terminou (a próxima sequência é esta + 1). */
     async ultimoDaTarefa(tarefaId: string): Promise<CasoDeAutonomia | null> {
       const [l] = await conn<LinhaCaso[]>`select id, quadro_id, tarefa_id, sequencia, resultado, agente_id, periodo_inicio, terminado_em, corrigido_em
@@ -89,13 +105,14 @@ export function autonomiaRepo(conn: Conn, escopo: Escopo) {
       const [l] = await conn<{ inicio: Date; fim: Date }[]>`select inicio, fim from autonomia_periodos where ${dona()} and quadro_id = ${quadroId} and inicio = ${new Date(inicio)}`;
       return l ? { inicio: l.inicio.getTime(), fim: l.fim.getTime() } : null;
     },
-    /** Os casos do quadro desde `desde`, do mais novo ao mais antigo, com o título e o número da tarefa (nulos se ela foi apagada). */
-    async casos(quadroId: string, desde: number, limite = 50): Promise<(CasoDeAutonomia & { titulo: string | null; numero: number | null })[]> {
+    /** Os casos do quadro em [desde, ate), do mais novo ao mais antigo, com o título e o número da tarefa (nulos se ela foi apagada). */
+    async casos(quadroId: string, desde: number, limite = 50, ate: number | null = null): Promise<(CasoDeAutonomia & { titulo: string | null; numero: number | null })[]> {
       const ls = await conn<(LinhaCaso & { titulo: string | null; numero: number | null })[]>`
         select c.id, c.quadro_id, c.tarefa_id, c.sequencia, c.resultado, c.agente_id, c.periodo_inicio, c.terminado_em, c.corrigido_em, t.titulo, t.numero
         from autonomia_casos c
         left join quadro_tarefas t on t.tenant_id = c.tenant_id and t.id = c.tarefa_id
         where c.tenant_id = ${escopo.tenantId} and c.owner_id = ${escopo.pessoaId} and c.quadro_id = ${quadroId} and c.terminado_em >= ${new Date(desde)}
+          ${ate === null ? conn`` : conn`and c.terminado_em < ${new Date(ate)}`}
         order by c.terminado_em desc limit ${limite}`;
       return ls.map((l) => ({ ...paraCaso(l), titulo: l.titulo, numero: l.numero }));
     },

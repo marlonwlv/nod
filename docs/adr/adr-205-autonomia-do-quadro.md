@@ -70,3 +70,16 @@ A decisão 8 deixou a troca da cadência para depois; ela entra agora, sem migra
   intervalo de 5 minutos a 7 dias, hora do dia ou dia da semana, com a prévia de quando o próximo balanço fecha.
 - **Fora.** "A cada N casos" (período por contagem, não por relógio) não entrou: pede outro modelo de período.
 
+
+## Emenda de 2026-12-10 (2): ver o balanço de um período que já fechou
+
+O chip do período na tela cheia passa a abrir "Ver o balanço de" (Paper V12-h): o período em curso e os cinco
+anteriores, cada um com quantas tarefas terminaram e quantas saíram sem a pessoa.
+
+- **Só leitura, sem rota nova.** A leitura que já existe aceita `?em=<instante>` (o período que contém aquele instante)
+  e `?periodos=1` (a lista). Não é ação: nada muda.
+- **O corte é o da cadência de agora.** Um período passado é contado direto dos casos, numa consulta só, e não das
+  linhas de `autonomia_periodos` (que guardam os limites de quando o caso terminou). Trocar a cadência muda o corte dos
+  períodos antigos sem perder nem duplicar caso.
+- **A régua não muda.** O período passado vale só na tela cheia; a régua e o painel seguem no em curso, e sair da tela
+  cheia volta a ele. A lista só é pedida quando o menu abre: o quadro aberto não paga por ela.

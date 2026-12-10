@@ -3,7 +3,7 @@
  * do quadro, o popover "Como funciona", o painel lateral e a tela cheia. Só desenho por string, sem estado: quem guarda
  * o que está aberto e busca os dados é web/lib/autonomia-do-quadro.ts. Classes `au-` em web/autonomia.css.
  */
-import type { AutonomiaDoQuadroDto, Cadencia, CasoDeAutonomiaDto, ResultadoDoCaso, TotaisDeAutonomia } from "../../src/contracts/autonomia.ts";
+import type { PeriodoNaListaDto, AutonomiaDoQuadroDto, Cadencia, CasoDeAutonomiaDto, ResultadoDoCaso, TotaisDeAutonomia } from "../../src/contracts/autonomia.ts";
 import { esc } from "../lib/escape.ts";
 import { confiar, type Html } from "./quadro.ts";
 
@@ -12,7 +12,7 @@ type Ligada = Extract<AutonomiaDoQuadroDto, { ligada: true }>;
 export type EsperaNaAutonomia = { id: string; titulo: string; codigo: string };
 export type AbertoNaAutonomia = null | "como" | "painel" | "cheia";
 /** O menu "O balanço fecha" da tela cheia: fechado, na lista de opções ou no Personalizar. */
-export type MenuDaCadencia = null | "lista" | "personalizar";
+export type MenuDaCadencia = null | "lista" | "personalizar" | "periodos";
 
 const svg = (d: string, lado = 14): string => `<svg class="au-ic" width="${lado}" height="${lado}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 /** A escada: o símbolo da Autonomia. */
@@ -89,9 +89,9 @@ function legenda(t: TotaisDeAutonomia, esperando: number, comPonto: boolean): st
 }
 
 function comparacao(a: Ligada): string {
-  if (!a.anterior) return "É o primeiro período com conta neste quadro.";
+  if (!a.anterior) return a.passado ? "Não há conta no período antes deste." : "É o primeiro período com conta neste quadro.";
   const f = fraseDoPeriodo(a.anterior.totais);
-  return `${nomeDoPeriodoAnterior(a.cadencia)}, ${f.destaque} ${f.resto}.`;
+  return `${a.passado ? "No período anterior" : nomeDoPeriodoAnterior(a.cadencia)}, ${f.destaque} ${f.resto}.`;
 }
 
 /** O popover "Como funciona" (V12-d): ensina a conta enquanto a régua está vazia. */
@@ -285,20 +285,82 @@ export function menuDaCadencia(a: Ligada, o: { salvando?: boolean; erro?: string
     `${erro}<p class="au-menu-pe">${esc(peDoMenu(a))}</p></div>`;
 }
 
-/** A tela cheia (V12-e): o mesmo conteúdo, com o caminho de volta ao quadro e a cadência à vista. */
-export function telaDaAutonomia(a: Ligada, o: { quadro: string; esperas: readonly EsperaNaAutonomia[]; hora: (ms: number) => string; menu?: MenuDaCadencia; salvando?: boolean; erro?: string | null; rascunho?: RascunhoDaCadencia | null; agora?: number }): Html {
+/* ---------- Ver o balanço de (V12-h do Paper) ---------- */
+
+const MESES_CURTOS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"] as const;
+function instanteNoFuso(ms: number): { ano: number; mes: number; dia: number; hora: number; minuto: number; diaDaSemana: number } {
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: FUSO_DO_BALANCO, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(ms));
+  const n = (t: string): number => Number(p.find((x) => x.type === t)?.value ?? 0);
+  const ano = n("year"), mes = n("month"), dia = n("day");
+  return { ano, mes, dia, hora: n("hour"), minuto: n("minute"), diaDaSemana: new Date(Date.UTC(ano, mes - 1, dia)).getUTCDay() };
+}
+
+/**
+ * O nome de um período pelos limites dele, no relógio do balanço: "Novembro", "29 nov – 5 dez", "Ter, 8 dez",
+ * "8 dez, 14:00–15:00". O ano entra só quando não é o de agora.
+ */
+export function nomeDeUmPeriodo(c: Cadencia, p: { inicio: number; fim: number }, agora: number): string {
+  const i = instanteNoFuso(p.inicio), u = instanteNoFuso(p.fim - 1), f = instanteNoFuso(p.fim);
+  const anoDeAgora = instanteNoFuso(agora).ano;
+  const ano = (x: { ano: number }): string => (x.ano === anoDeAgora ? "" : ` de ${x.ano}`);
+  const data = (x: { dia: number; mes: number }): string => `${x.dia} ${MESES_CURTOS[x.mes - 1] ?? ""}`;
+  const relogio = (x: { hora: number; minuto: number }): string => `${String(x.hora).padStart(2, "0")}:${String(x.minuto).padStart(2, "0")}`;
+  if (c.tipo === "mes") return `${maiuscula(MESES[i.mes - 1] ?? "")}${ano(i)}`;
+  if (c.tipo === "semana") return `${data(i)} – ${data(u)}${ano(u)}`;
+  // O dia leva o nome do dia em que fecha (com a hora 0, o próprio dia).
+  if (c.tipo === "dia") return `${maiuscula(DIAS_CURTOS[u.diaDaSemana] ?? "")}, ${data(u)}${ano(u)}`;
+  return `${data(i)}${ano(i)}, ${relogio(i)}–${relogio(f)}`;
+}
+
+/** Num período que já fechou, a linha do caso diz o dia (a hora sozinha não situa). */
+function diaDoCaso(ms: number): string {
+  const x = instanteNoFuso(ms);
+  return `${x.dia} ${MESES_CURTOS[x.mes - 1] ?? ""}`;
+}
+
+function detalheDoPeriodo(p: PeriodoNaListaDto, emCurso: boolean): string {
+  if (p.total === 0) return emCurso ? "em curso · nada terminou ainda" : "nada terminou";
+  const conta = `${p.total} ${plural(p.total, "tarefa", "tarefas")}`;
+  return emCurso ? `em curso · ${conta}` : `${conta} · ${p.sozinhas === 0 ? "nenhuma" : p.sozinhas} sem você`;
+}
+
+/** O menu "Ver o balanço de" (V12-h): o período em curso e os anteriores, pela cadência que vale agora. */
+export function menuDosPeriodos(a: Ligada, o: { periodos: readonly PeriodoNaListaDto[] | null; agora: number; carregando?: boolean; erro?: string | null }): string {
+  const trava = o.carregando ? " disabled" : "";
+  const itens = o.periodos === null
+    ? (o.erro ? "" : `<p class="au-menu-vazio">Carregando…</p>`)
+    : o.periodos.map((p, i) => {
+      const marcado = p.inicio === a.atual.inicio;
+      const vazio = i > 0 && p.total === 0 && !marcado;
+      return `<button type="button" class="au-menu-item au-menu-item-2" role="menuitemradio" aria-checked="${marcado}" data-act="au-per" data-v="${p.inicio}"${vazio ? " disabled" : trava}>` +
+        `<span><span class="au-menu-nome">${esc(i === 0 ? nomeDoPeriodo(a.cadencia) : nomeDeUmPeriodo(a.cadencia, p, o.agora))}</span><span class="au-menu-det">${esc(detalheDoPeriodo(p, i === 0))}</span></span>${marcado ? svg(IC_CERTO) : ""}</button>`;
+    }).join("");
+  const erro = o.erro ? `<p class="au-menu-erro" role="alert">${esc(o.erro)}</p>` : "";
+  return `<div class="au-menu" id="au-menu-periodos" role="menu" aria-label="Ver o balanço de"><p class="au-menu-tit">Ver o balanço de</p>${itens}${erro}` +
+    `<p class="au-menu-pe">Os períodos seguem a cadência de agora (${esc(fraseDaCadencia(a.cadencia).split(",")[0] ?? "")}). As tarefas são as mesmas, só o corte muda.</p></div>`;
+}
+
+/** A tela cheia (V12-e): o mesmo conteúdo, com o caminho de volta ao quadro, o período e a cadência à vista. */
+export function telaDaAutonomia(a: Ligada, o: { quadro: string; esperas: readonly EsperaNaAutonomia[]; hora: (ms: number) => string; menu?: MenuDaCadencia; salvando?: boolean; erro?: string | null; rascunho?: RascunhoDaCadencia | null; agora?: number; periodos?: readonly PeriodoNaListaDto[] | null; comPeriodos?: boolean }): Html {
   const total = totalDe(a.atual.totais);
-  const esperando = o.esperas.length;
+  const esperando = a.passado ? 0 : o.esperas.length;
+  const agora = o.agora ?? Date.now();
+  const nome = a.passado ? nomeDeUmPeriodo(a.cadencia, a.atual, agora) : nomeDoPeriodo(a.cadencia);
+  const noPeriodo = o.menu === "periodos";
+  const chipDoPeriodo = o.comPeriodos
+    ? `<span class="au-cad"><button type="button" class="au-chip au-chip-bt" data-act="au-periodo" aria-haspopup="menu" aria-expanded="${noPeriodo ? "true" : "false"}"${noPeriodo ? ' aria-controls="au-menu-periodos"' : ""}><span>${esc(nome)}</span>${svg(IC_ABRIR, 12)}</button>` +
+      `${noPeriodo ? menuDosPeriodos(a, { periodos: o.periodos ?? null, agora, carregando: o.salvando ?? false, erro: o.erro ?? null }) : ""}</span>`
+    : `<span class="au-chip">${esc(nome)}</span>`;
   const titulo = total === 0
-    ? "Nenhuma tarefa terminou neste período ainda."
+    ? (a.passado ? "Nenhuma tarefa terminou neste período." : "Nenhuma tarefa terminou neste período ainda.")
     : `${total} ${plural(total, "tarefa terminou", "tarefas terminaram")}. ${a.atual.totais.sozinha === 0 ? "Nenhuma saiu" : `${a.atual.totais.sozinha} ${plural(a.atual.totais.sozinha, "saiu", "saíram")}`} sem você.`;
   return confiar(`<section class="au-tela" aria-label="Autonomia">` +
     `<header class="au-tela-cab"><button type="button" class="au-caminho" data-act="au-voltar">${svg(IC_VOLTAR)}<span class="au-caminho-q">${esc(o.quadro)}</span><span class="au-caminho-sep" aria-hidden="true">/</span><span class="au-caminho-aqui">Autonomia</span></button></header>` +
-    `<div class="au-tela-corpo"><div class="au-chips"><span class="au-chip">${esc(nomeDoPeriodo(a.cadencia))}</span>` +
-    `<span class="au-cad"><button type="button" class="au-chip au-chip-linha au-chip-bt" data-act="au-cadencia" aria-haspopup="menu" aria-expanded="${o.menu ? "true" : "false"}"${o.menu ? ' aria-controls="au-menu"' : ""}>${svg(IC_RELOGIO, 13)}<span>Fecha ${esc(fraseDaCadencia(a.cadencia))}</span>${svg(IC_ABRIR, 12)}</button>` +
-    `${o.menu === "personalizar" ? personalizarOBalanco(o.rascunho ?? rascunhoDe(a.cadencia), { agora: o.agora ?? Date.now(), salvando: o.salvando ?? false, erro: o.erro ?? null }) : o.menu ? menuDaCadencia(a, { salvando: o.salvando ?? false, erro: o.erro ?? null }) : ""}</span></div>` +
+    `<div class="au-tela-corpo"><div class="au-chips">${chipDoPeriodo}` +
+    `<span class="au-cad"><button type="button" class="au-chip au-chip-linha au-chip-bt" data-act="au-cadencia" aria-haspopup="menu" aria-expanded="${o.menu && !noPeriodo ? "true" : "false"}"${o.menu && !noPeriodo ? ' aria-controls="au-menu"' : ""}>${svg(IC_RELOGIO, 13)}<span>Fecha ${esc(fraseDaCadencia(a.cadencia))}</span>${svg(IC_ABRIR, 12)}</button>` +
+    `${o.menu === "personalizar" ? personalizarOBalanco(o.rascunho ?? rascunhoDe(a.cadencia), { agora: o.agora ?? Date.now(), salvando: o.salvando ?? false, erro: o.erro ?? null }) : o.menu === "lista" ? menuDaCadencia(a, { salvando: o.salvando ?? false, erro: o.erro ?? null }) : ""}</span></div>` +
     `<h2 class="au-tela-tit">${esc(titulo)}</h2><p class="au-tela-sub">${esc(comparacao(a))}</p>` +
     `${barra(a.atual.totais, esperando, "au-barra-tela")}${legenda(a.atual.totais, esperando, true)}` +
     (esperando ? `<section class="au-secao"><h3 class="au-secao-tit">Precisa de você</h3><ul class="au-casos">${o.esperas.map(linhaDaEspera).join("")}</ul></section>` : "") +
-    `<section class="au-secao"><h3 class="au-secao-tit">O que terminou</h3>${listaDeCasos(a, o.hora)}</section></div></section>`);
+    `<section class="au-secao"><h3 class="au-secao-tit">O que terminou</h3>${listaDeCasos(a, a.passado ? diaDoCaso : o.hora)}</section></div></section>`);
 }

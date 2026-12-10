@@ -107,6 +107,10 @@
 .au-menu-item:hover { background: var(--hover); }
 .au-menu-item[aria-checked="true"] { background: var(--codigo-inline-fundo); font-weight: 500; }
 .au-menu-item:disabled { cursor: default; color: var(--ink-3); }
+.au-menu-item-2 { min-height: 44px; }
+.au-menu-item-2 > span { display: flex; flex-direction: column; }
+.au-menu-det { font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); font-weight: 400; color: var(--ink-3); }
+.au-menu-vazio { margin: 0; padding: 8px 10px; color: var(--ink-3); }
 .au-menu-pe { margin: 4px 0 0; padding: 10px 10px 6px; border-top: 1px solid var(--divisoria); font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-3); }
 .au-menu-erro { margin: 0; padding: 6px 10px; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--danger); font-weight: 500; }
 
