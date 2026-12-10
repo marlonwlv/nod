@@ -151,6 +151,8 @@ type LeituraGuardada = {
   entregues: Set<number>;
   /** Uma ação rodou depois desta leitura: as partes que faltam podem não ser mais a página de agora. */
   acaoDepois: boolean;
+  /** `saidasDoBot` na hora da leitura: o controle saiu do bot depois dela (a pessoa mexeu) e o resto pode ter mudado. */
+  saidas: number;
 };
 
 type Estado = {
@@ -260,7 +262,9 @@ type AcaoPendente =
 type Saida = { conteudo: Record<string, unknown>; imagem?: string; isError?: boolean };
 type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "trabalhoId" | "pastaDoBot" | "orcamento">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador;
   /** XUM-52: a reconciliação que o portão acabou de fazer; o efeito de leitura a reaproveita em vez de repetir. */
-  reconciliada?: { abas: readonly AbaMotor[]; religou: boolean } };
+  reconciliada?: { abas: readonly AbaMotor[]; religou: boolean };
+  /** XUM-51 (P2, revisão): passo de um script; o resultado do lote pode ser cortado pelo teto do turno. */
+  emScript?: boolean };
 
 export const JS_INTERCEPTAR_FILE_CHOOSER = `(() => { if (window.__nodFileChooserArmado) return true; window.__nodFileChooserArmado = true; window.__nodFileChooser = null; document.addEventListener('click', (e) => { const a = e.target instanceof Element ? e.target.closest('input[type="file"]') : null; if (!a) return; e.preventDefault(); e.stopImmediatePropagation(); document.querySelectorAll('[data-nod-filechooser]').forEach((x) => x.removeAttribute('data-nod-filechooser')); a.setAttribute('data-nod-filechooser', 'pronto'); window.__nodFileChooser = { alvo: '[data-nod-filechooser="pronto"]' }; }, true); return true; })()`;
 export const JS_LER_FILE_CHOOSER = `(() => { const r = window.__nodFileChooser || null; window.__nodFileChooser = null; return r; })()`;
@@ -1450,9 +1454,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       identidade, arvore, completa: args.completa === true, tamanhoPagina: tamanho,
     });
     const paginas = entrega.tipo === "completa" ? entrega.paginas : paginarArvore(arvore, tamanho);
-    // No diff, quem lê já tem a árvore inteira (a base + o que mudou): todas as partes contam como entregues.
-    const entregues = new Set(entrega.tipo === "completa" ? [1] : paginas.map((_, i) => i + 1));
-    c.est.leitura = { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url, identidade, geracao: c.est.sessao.geracao, refs: c.est.sessao.refs, arvore, paginas, entregues, acaoDepois: false };
+    // No diff, quem lê já tem a árvore inteira (a base + o que mudou): todas as partes contam como entregues. Num script
+    // nada conta: vários passos somados passam do teto do turno, o proxy corta o lote e o bot pode não ter visto a árvore.
+    const entregues = new Set(c.emScript ? [] : entrega.tipo === "completa" ? [1] : paginas.map((_, i) => i + 1));
+    c.est.leitura = { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url, identidade, geracao: c.est.sessao.geracao, refs: c.est.sessao.refs, arvore, paginas, entregues, acaoDepois: false, saidas: c.est.saidasDoBot };
     if (entrega.tipo === "incremental") {
       return {
         incremental: { base: entrega.base, mudancas: entrega.mudancas, aviso: entrega.mudancas === 0
@@ -1478,8 +1483,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if (!l || l.snapshotId !== cursor.snapshotId) return vencido("Esta não é mais a última leitura desta página.");
     if (l.refs === null || c.est.sessao.refs !== l.refs || c.est.sessao.geracao !== l.geracao) return vencido("A página mudou (navegou, trocou de aba ou de tamanho) depois desta leitura.");
     if (l.acaoDepois) return vencido("Houve uma ação na página depois desta leitura, e o resto dela pode não ser mais a página de agora.");
+    if (c.est.saidasDoBot !== l.saidas) return vencido("O navegador passou pela pessoa depois desta leitura, e o resto dela pode não ser mais a página de agora.");
     if (cursor.pagina > l.paginas.length) return { conteudo: { erro: "cursor_invalido", instrucao: `Esta leitura tem ${l.paginas.length} parte(s).` }, isError: true };
-    l.entregues.add(cursor.pagina);
+    if (!c.emScript) l.entregues.add(cursor.pagina);
     return { conteudo: { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url || c.est.sessao.url, arvore: l.paginas[cursor.pagina - 1], pagina: parteInfo(l.snapshotId, cursor.pagina, l.paginas.length) } };
   }
 
@@ -1812,6 +1818,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   async function script(c: Contexto, passos: readonly unknown[]): Promise<ResultadoChamada> {
     const feitos: Record<string, unknown>[] = [];
     const saidas = c.est.saidasDoBot;
+    c.emScript = true;
     for (const [i, cru] of passos.slice(0, PASSOS_MAX).entries()) {
       const p = obj(cru);
       const nome = typeof p.ferramenta === "string" ? p.ferramenta : "";

@@ -2705,4 +2705,27 @@ describe("XUM-51 (P2): leitura em partes e incremental, sem perder a geração",
     vitrine(3_000, (i) => (i === 2 ? "Mudou" : null));
     expect(corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_ler", {}))).toMatchObject({ pagina: { atual: 1 } });
   });
+
+  it("revisão: leitura dentro de script não serve de base ao diff (o resultado do lote pode ter sido cortado)", async () => {
+    vitrine(300);
+    const n = criar();
+    // Dois passos de leitura no mesmo lote passam do teto do turno: o proxy corta o resultado e o bot não viu a árvore.
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_rodar_script", argumentos: { passos: [
+      { ferramenta: "navegador_ler", argumentos: {} },
+      { ferramenta: "navegador_ler", argumentos: {} },
+    ] } }));
+    expect(r).toMatchObject({ ok: true });
+    vitrine(300, (i) => (i === 42 ? "Produto 42 (no carrinho)" : null));
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ arvore: leitura.arvore });
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ incremental: { mudancas: 0 } });
+  });
+
+  it("revisão: o cursor vence quando o controle saiu do bot depois da leitura (a pessoa mexeu na página)", async () => {
+    vitrine(3_000);
+    const n = criar();
+    const k = (corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {})).pagina as { proximo_cursor: string }).proximo_cursor;
+    await n.operar(MARLON, A, "assumir");
+    await n.operar(MARLON, A, "devolver");
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { cursor: k }))).toMatchObject({ erro: "cursor_vencido", instrucao: expect.stringContaining("pessoa") });
+  });
 });
