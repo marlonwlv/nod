@@ -40,6 +40,9 @@ import { turnoPermitido } from "./computadores.ts";
 import { retomarAposDevolverNavegador } from "../../use-cases/retomar-apos-devolver.ts";
 import { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 import { BrowserSession, donoDaBrowserSession } from "../navegador/browser-session.ts";
+import type { EventoCru, TelemetriaNavegador } from "../navegador/telemetria.ts";
+import type { CodigoOperacao, DesfechoOperacao, DiagnosticoNavegador } from "../../contracts/navegador-telemetria.ts";
+import { abaSegura, desfechoDoResultado, divergenciaDaAba, resumirTelemetria, targetCurto } from "../../domain/navegador-telemetria.ts";
 import { ehJanelaDoSite, escolherAlvo, guardavelNaPausa, janelaEmBrancoTransitoria, observarJanelas, registroVazio, temJanelaDoSite, voltaFeita, type OrigemJanela, type RegistroJanelas } from "../../domain/navegador-janelas.ts";
 export { enderecoMalformado, enderecoPermitido } from "../navegador/endereco.ts";
 
@@ -117,6 +120,11 @@ export type OpcoesNavegadores = {
   adiantarImagem?(escopo: Escopo, agenteId: string): void;
   /** O executor vivo (o da retomada do turno e da mensagem "Ensinei: …"); ausente = catcher. */
   executor?: () => Executor;
+  /**
+   * XUM-70: a telemetria da sessão (geração, aba, target, reconciliação, operações, reconexão e recuperação). Ausente =
+   * nada é medido (os testes antigos não passam).
+   */
+  telemetria?: TelemetriaNavegador;
   /** Costura de teste: fecha o pedido aberto com a frase e retoma o turno (padrão: fecharComResposta + retomarComResposta). */
   retomarPedido?: (escopo: Escopo, decisaoId: string, texto: string) => Promise<void>;
   /** Costura de teste: retoma o turno que esbarrou no navegador com a pessoa (padrão: retomarAposDevolverNavegador). */
@@ -540,12 +548,37 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    */
   const reconexoesEsperadas = new Set<string>();
   const esperaReconexaoMs = o.esperaReconexaoMs ?? ESPERA_RECONEXAO_MS;
-  /** NOD-502: espera o aparelho voltar (fora de transação); devolve se voltou. Sem `aguardarAparelho`, false na hora. */
-  async function aguardarReconexao(escopo: Escopo): Promise<boolean> {
+  /**
+   * NOD-502: espera o aparelho voltar (fora de transação); devolve se voltou. Sem `aguardarAparelho`, false na hora. XUM-70:
+   * toda espera (a do bot e a do ligar da pessoa) vira evento de reconexão do bot.
+   */
+  async function aguardarReconexao(escopo: Escopo, agenteId: string): Promise<boolean> {
     if (!o.aguardarAparelho) return false;
-    return o.aguardarAparelho(escopo, esperaReconexaoMs).catch(() => false);
+    const esperou = agora();
+    const voltou = await o.aguardarAparelho(escopo, esperaReconexaoMs).catch(() => false);
+    medir(agenteId, { tipo: "reconexao", voltou, espera_ms: agora() - esperou });
+    return voltou;
   }
   const resultados = new Map<string, { pessoaId: string; cifrado: string }>();
+  /**
+   * XUM-70: um evento da telemetria do bot; sem telemetria, nada. Revisão do XUM-70: a telemetria que lança (outra
+   * implementação, um defeito) é engolida aqui, para nunca sair de um `finally` por cima do resultado da ferramenta nem
+   * interromper a pausa ou o religar no meio.
+   */
+  function medir(agenteId: string, e: EventoCru): void {
+    try { o.telemetria?.registrar(agenteId, e); } catch { /* telemetria quebrada nunca quebra o navegador */ }
+  }
+  /** O estado do bot se for desta pessoa (sem criar nem lançar: a telemetria só olha). */
+  const estadoDaPessoa = (escopo: Escopo, agenteId: string): Estado | null => {
+    const e = estados.get(agenteId);
+    return e && e.escopo.pessoaId === escopo.pessoaId && e.escopo.tenantId === escopo.tenantId ? e : null;
+  };
+  /** XUM-70: o evento `operacao` de uma chamada do bot, com a geração e a aba de antes e as de agora. */
+  function medirOperacao(escopo: Escopo, agenteId: string, turnoId: string, ferramenta: unknown, antes: { geracao: number; aba: string | null }, comecou: number, d: { desfecho: DesfechoOperacao; codigo: CodigoOperacao | null }): void {
+    const depois = estadoDaPessoa(escopo, agenteId);
+    medir(agenteId, { tipo: "operacao", ferramenta, lugar: depois?.vista.lugar.tipo ?? "nod", ...d, duracao_ms: agora() - comecou,
+      geracao_antes: antes.geracao, geracao: depois?.sessao.geracao ?? 0, aba_antes: antes.aba, aba: depois?.sessao.abaId ?? null, target: depois?.sessao.targetId ?? null, turno_id: turnoId });
+  }
 
   const motorDe = (est: Estado): MotorNavegador | null => o.motor(est.vista.lugar, est.escopo);
   const sessao = (agenteId: string, pastaDoBot?: string): SessaoNavegador => ({ agenteId, ...(pastaDoBot ? { pastaDoBot } : {}) });
@@ -563,6 +596,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       janelas: registroVazio(), origemProxima: "pagina", janelaPendente: null, avisoJanela: null, ferramentasEmCurso: 0, seguindo: null, seguirDepois: false,
       vista: { agenteId, estado: "desligado", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: agora(), erro: null, viewport: { w: 1280, h: 720 } },
     };
+    novo.sessao.aoNovaGeracao = (causa) => medir(agenteId, { tipo: "geracao", causa, geracao: novo.sessao.geracao, aba: novo.sessao.abaId });
     estados.set(agenteId, novo);
     return novo;
   }
@@ -691,7 +725,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     let pausados = 0;
     for (const est of estados.values()) {
       if (!est.vivo || !deveriaPausar(est.vista, agora())) continue;
-      await pausar(est);
+      await pausar(est, "pausou_ocioso");
       pausados++;
     }
     return pausados;
@@ -717,6 +751,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         else await motor.url(sessao(est.vista.agenteId));
       } catch (e) {
         log("aviso", "navegador_manter_vivo_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" });
+        medir(est.vista.agenteId, { tipo: "recuperacao", acao: "manter_vivo_falhou", abas: null });
       }
     }));
   }
@@ -737,13 +772,14 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     else if (est.loginUrl) await motor.abrir(s, est.loginUrl);
     else { aplicarAbas(est, abas); return; }
     log("info", "navegador_login_reaberto", { agente_id: est.vista.agenteId, como: doSite ? "aba" : "url" });
+    medir(est.vista.agenteId, { tipo: "recuperacao", acao: "reabriu_login", abas: abas.length });
     est.sessao.invalidar();
     await atualizarAbasDe(est, motor);
     renovarVista(est);
   }
 
   /** Fecha o Chrome do bot: as abas ficam guardadas e o perfil guarda os logins (D0). */
-  async function pausar(est: Estado): Promise<void> {
+  async function pausar(est: Estado, motivo: "pausou_ocioso" | "cedeu_vaga"): Promise<void> {
     const motor = motorDe(est);
     const abas = await motor?.abas(sessao(est.vista.agenteId)).catch(() => null);
     est.abasGuardadas = abasParaGuardar(est, abas ?? est.vista.abas);
@@ -752,6 +788,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     esquecerJanelas(est);
     await motor?.fechar(sessao(est.vista.agenteId)).catch((e: unknown) => log("aviso", "navegador_pausar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
     mudar(est, { estado: "pausa", passo: null });
+    medir(est.vista.agenteId, { tipo: "recuperacao", acao: motivo, abas: est.abasGuardadas.length });
     // Ponto 09 dos cenários (2026-11-22): com o Chrome fechado, o cache sai do disco (os logins ficam).
     if (motor?.limparCache && !est.vivo) await motor.limparCache(sessao(est.vista.agenteId)).catch((e: unknown) => log("aviso", "navegador_limpar_cache_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
   }
@@ -767,15 +804,21 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     return livres.sort((a, b) => a.vista.atividadeEm - b.vista.atividadeEm)[0] ?? null;
   }
 
-  /** O Chrome do bot conta no limite; sem vaga, o bot espera na fila (ADR-190, decisão 8). Só o lugar "nod" tem limite. */
-  async function vaga(est: Estado): Promise<boolean> {
+  /**
+   * O Chrome do bot conta no limite; sem vaga, o bot espera na fila (ADR-190, decisão 8). Só o lugar "nod" tem limite.
+   * `medirReligar`: o bot (e a ação aprovada) não abre o Chrome aqui, o daemon abre no primeiro comando, então o religar
+   * conta já na vaga. Revisão do XUM-70: o `ligar` da pessoa abre e confere, e conta o religar só quando o Chrome abriu.
+   */
+  async function vaga(est: Estado, medirReligar = true): Promise<boolean> {
     if (est.vivo) return true;
     if (est.vista.lugar.tipo === "nod") {
       const vivos = () => [...estados.values()].filter((e) => e.vivo && e.vista.lugar.tipo === "nod").length;
       if (vivos() >= max) await pausarOciosos();
-      if (vivos() >= max) { const cede = quemCedeAVaga(); if (cede) await pausar(cede); }
+      if (vivos() >= max) { const cede = quemCedeAVaga(); if (cede) await pausar(cede, "cedeu_vaga"); }
       if (vivos() >= max) return false;
     }
+    // XUM-70: o Chrome volta depois de uma pausa ou de cair (o primeiro de todos não é recuperação).
+    if (medirReligar && (est.vista.estado === "pausa" || est.vista.estado === "erro")) medir(est.vista.agenteId, { tipo: "recuperacao", acao: "religou", abas: est.abasGuardadas.length });
     est.vivo = true;
     mudar(est, { estado: "ligando", erro: null });
     return true;
@@ -929,22 +972,34 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    */
   async function reconciliarAbaAtiva(est: Estado, motor: MotorNavegador, pastaDoBot?: string): Promise<{ abas: readonly AbaMotor[]; religou: boolean }> {
     const s = sessao(est.vista.agenteId, pastaDoBot);
+    const comecou = agora();
+    const antes = { abaId: est.sessao.abaId, targetId: est.sessao.targetId };
+    // XUM-70: o que a reconciliação achou e fez, com a sessão de antes; nunca a URL (só se ela batia).
+    const medirReconciliacao = (r: { abas: readonly AbaMotor[]; religou: boolean }, anunciada: AbaMotor | null, escolhida: AbaMotor | null, urlDoTarget: string) => {
+      medir(est.vista.agenteId, { tipo: "reconciliacao", divergencia: divergenciaDaAba({ sessao: antes, anunciada, escolhida, urlDoTarget }), religou: r.religou, abas: r.abas.length, duracao_ms: agora() - comecou, geracao: est.sessao.geracao, aba: est.sessao.abaId, target: est.sessao.targetId });
+      return r;
+    };
     let abas = await motor.abas(s);
+    const anunciada = abas.find((a) => a.ativa) ?? null;
     // XUM-65: a janela que o site abriu entra no registro antes da escolha; o popup em about:blank é transitório (não
     // perde para a aba de origem) e a janela-alvo que fechou devolve o alvo à aba que a abriu.
     notarJanelas(est, abas);
     let ativa = escolherAlvo(est.janelas, abas, agora());
     const voltando = ativa !== undefined && ativa.id === est.janelas.voltarPara;
     if (!ativa) {
-      est.sessao.confirmar(null, await motor.url(s).catch(() => ""));
+      const url = await motor.url(s).catch(() => "");
+      est.sessao.confirmar(null, url);
       aplicarAbas(est, abas, true);
-      return { abas, religou: false };
+      return medirReconciliacao({ abas, religou: false }, anunciada, null, url);
     }
     const urlDoTarget = await motor.url(s).catch(() => "");
-    if (!voltando && ativa.ativa && est.sessao.targetId !== null && est.sessao.abaId === ativa.id && urlDoTarget !== "" && urlDoTarget === ativa.url) {
+    // XUM-70: o mesmo id de aba com outro target do Chrome (o Chrome reabriu por baixo) não é a mesma página: a geração
+    // muda e a sessão confirma o target novo, em vez de seguir presa ao velho a cada chamada.
+    const mesmoTarget = ativa.targetId === undefined || ativa.targetId === est.sessao.targetId;
+    if (!voltando && ativa.ativa && est.sessao.targetId !== null && est.sessao.abaId === ativa.id && mesmoTarget && urlDoTarget !== "" && urlDoTarget === ativa.url) {
       if (est.sessao.confirmarUrl(urlDoTarget)) notarUrl(est, urlDoTarget);
       aplicarAbas(est, abas, true);
-      return { abas, religou: false };
+      return medirReconciliacao({ abas, religou: false }, anunciada, ativa, urlDoTarget);
     }
     await motor.abaTrocar(s, ativa.id);
     if (voltando) est.janelas = voltaFeita(est.janelas);
@@ -955,7 +1010,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     est.sessao.confirmar(ativa, confirmada || ativa.url);
     notarUrl(est, est.sessao.url);
     aplicarAbas(est, abas, true);
-    return { abas, religou: true };
+    return medirReconciliacao({ abas, religou: true }, anunciada, escolhida, urlDoTarget);
   }
 
   /**
@@ -1382,15 +1437,19 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const motor = motorDe(est);
     if (!motor) throw new ErroDeDominio("estado_invalido", { cause: "indisponivel" });
     if (est.vivo && est.vista.estado !== "erro") return;
-    if (!(await vaga(est))) throw new ErroDeDominio("estado_invalido", { cause: "na_fila" });
+    // XUM-70: o Chrome volta depois de uma pausa ou de cair (o primeiro de todos não é recuperação).
+    const recuperando = est.vista.estado === "pausa" || est.vista.estado === "erro";
+    if (!(await vaga(est, false))) throw new ErroDeDominio("estado_invalido", { cause: "na_fila" });
     const s = sessao(est.vista.agenteId);
     const [primeira, ...outras] = est.abasGuardadas;
+    const guardadas = est.abasGuardadas.length;
     try {
       await motor.abrir(s, primeira ?? "about:blank");
       for (const url of outras) await motor.abaNova(s, url);
     } catch (e) {
       est.vivo = false;
       mudar(est, { estado: "erro", erro: { causa: ehFalhaNavegador(e) ? e.detalhe : "o navegador não abriu", em: agora() } });
+      medir(est.vista.agenteId, { tipo: "recuperacao", acao: "nao_religou", abas: guardadas });
       throw new ErroDeDominio("estado_invalido", { cause: "nao_ligou" });
     }
     est.abasGuardadas = [];
@@ -1399,6 +1458,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     esquecerJanelas(est);
     await reconciliarAbaAtiva(est, motor);
     mudar(est, { estado: "ao_vivo", erro: null, passo: null, atividadeEm: agora() });
+    if (recuperando) medir(est.vista.agenteId, { tipo: "recuperacao", acao: "religou", abas: guardadas });
   }
 
   /** Devolver/resolver fecham o pedido aberto (login, ajuda) com a frase e retomam o turno que esperava (molde do computador). */
@@ -1656,7 +1716,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     try {
       return await fn();
     } catch (e) {
-      if (ehFalhaNavegador(e) && e.motivo === "indisponivel") { c.est.vivo = false; esquecerJanelas(c.est); mudar(c.est, { estado: "erro", erro: { causa: e.detalhe, em: agora() } }); }
+      if (ehFalhaNavegador(e) && e.motivo === "indisponivel") {
+        c.est.vivo = false;
+        esquecerJanelas(c.est);
+        mudar(c.est, { estado: "erro", erro: { causa: e.detalhe, em: agora() } });
+        medir(c.est.vista.agenteId, { tipo: "recuperacao", acao: "chrome_caiu", abas: null });
+      }
       throw e;
     } finally {
       if (c.est.vivo) mudar(c.est, { estado: "ao_vivo", passo: null, atividadeEm: agora() });
@@ -1938,6 +2003,118 @@ export function criarNavegadores(o: OpcoesNavegadores) {
 
   const SESSAO_DE_OUTRO_CONTEXTO = { erro: "sessao_de_outro_contexto", instrucao: "Este navegador está em uso por outra tarefa ou conversa deste bot. Nada foi executado. Siga com o que dá sem o navegador e tente de novo em alguns minutos; a pessoa pode liberar já em Encerrar, na tela do navegador." };
 
+  /** A chamada de uma ferramenta do bot pelo portão (catálogo, plano, dono, lugar, controle e o passo). */
+  async function chamarNoPortao(escopo: Escopo, plano: PlanoTurno, nome: string, argumentos: unknown): Promise<ResultadoChamada> {
+    const args = obj(argumentos);
+    type Entrar = { entrar: { est: Estado; site: string; motivo: string } };
+    /** NOD-502: o aparelho só está reconectando; a chamada sai da transação para esperar por ele e volta uma vez. */
+    type Reconectando = { reconectando: true };
+    type Ajuda = { ajuda: { est: Estado; motor: MotorNavegador; motivo: string; tipo: TipoDesafioNavegador } };
+    const podeEsperar = o.aguardarAparelho !== undefined && !reconexoesEsperadas.has(plano.turnoId);
+    const dentroDaChamada = (esperar: boolean) => o.dentro(escopo, async (d): Promise<ResultadoChamada | Entrar | Reconectando | Ajuda | Contexto & { ferramenta: NomeFerramentaNavegador; args: Record<string, unknown> }> => {
+      const negar = async (motivo: "parada_ativa" | "fora_do_catalogo" | "args_invalidos" | "capacidade_desligada" | "plano_expirado") => {
+        const n = await registrarNegacao(d, { turnoId: plano.turnoId, agenteId: plano.agenteId, conversaId: plano.conversaId, nome, motivo, classe: "ferramenta_negada", autoria: plano.autoria });
+        if (n.events?.length) await d.repos.events.gravarComOutbox(n.events);
+        return { ok: false as const, negacao: n.data };
+      };
+      if (plano.tenantId !== escopo.tenantId || plano.autoria.conta_de_execucao !== escopo.pessoaId || !plano.catalogo.ferramentas.some((f) => f.nome === nome && f.origem === "navegador")) return negar("fora_do_catalogo");
+      if (plano.expiraEm <= d.agora()) return negar("plano_expirado");
+      if (!await turnoPermitido(d, plano.turnoId, plano.agenteId)) return negar("parada_ativa");
+      const schema = (FERRAMENTAS_NAVEGADOR_DIRETAS as Record<string, JsonSchema | undefined>)[nome];
+      if (!schema || errosDoSchema(schema, argumentos).length) return negar("args_invalidos");
+      if (nome === "navegador_buscar") {
+        const b = buscarNoCatalogo(String(args.busca));
+        return { ok: true, conteudo: JSON.stringify({ ferramentas: b.resultados, ...(b.resultados.length ? {} : { todas: b.todos }), instrucao: "Chame com navegador_usar {ferramenta, argumentos}." }), confianca: "confiavel" };
+      }
+      let ferramenta = nome as NomeFerramentaNavegador;
+      let argsDaFerramenta = args;
+      if (nome === "navegador_usar") {
+        const alvo = String(args.ferramenta);
+        argsDaFerramenta = obj(args.argumentos);
+        if (!ehDoCatalogo(alvo) || errosDoSchema(FERRAMENTAS_NAVEGADOR[alvo], argsDaFerramenta).length) return negar("args_invalidos");
+        ferramenta = alvo;
+      }
+      // Os passos levam nomes de botão e de página tirados do site: voltam não confiáveis, como a leitura (ADR-026).
+      if (ferramenta === "navegador_tarefa_ensinada") return { ok: true, conteudo: JSON.stringify(tarefasParaOBot(await d.repos.navegadorTarefas.doAgente(plano.agenteId), argsDaFerramenta.nome)), confianca: "nao_confiavel" };
+      const est = estadoDe(escopo, plano.agenteId);
+      // XUM-59: a propriedade vem antes de qualquer coisa que mexa no estado do dono ou no motor (o turno, o lugar, que
+      // pode fechar o Chrome, e o aviso de fora do ar): o contexto recusado sai sem tocar em nada.
+      if (!(await vincularDono(d, est, plano, await ocupadaPelaPessoa(d, est)))) return { ok: true, isError: true, conteudo: JSON.stringify(SESSAO_DE_OUTRO_CONTEXTO), confianca: "confiavel" };
+      est.turnoId = plano.turnoId;
+      const lugar = await decidirLugar(d, est);
+      if (lugar.tipo === "espera") {
+        if (esperar && lugar.motivo === "aparelho_reconectando") return { reconectando: true };
+        let instrucao = lugar.instrucao;
+        if (lugar.motivo === "aparelho_desligado" && !cartoesDaEspera.has(plano.turnoId)) {
+          cartoesDaEspera.add(plano.turnoId);
+          if (cartoesDaEspera.size > 500) { const velho = cartoesDaEspera.values().next().value; if (velho) cartoesDaEspera.delete(velho); }
+          instrucao = (await (o.cartaoDaEspera ?? cartaoDaEspera)(d, plano)) ?? instrucao;
+        }
+        return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "espera", instrucao }), confianca: "confiavel" };
+      }
+      const motor = motorDe(est);
+      if (!motor) return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "indisponivel", instrucao: `${o.motivoIndisponivel ?? "O navegador do bot não está ligado neste servidor."} Nada foi executado; siga com o que dá sem ele e diga em uma frase o que ficou de fora.` }), confianca: "confiavel" };
+      const agente = await d.repos.agentes.buscar(plano.agenteId);
+      if (agente?.soLeitura === true && !PERMITIDAS_EM_SO_LEITURA.has(ferramenta)) return negar("capacidade_desligada");
+      if (await pedidoResolvido(d, est)) mudar(est, { controle: "bot", pedido: null });
+      // 2026-11-22 (teste do dono): a mensagem nova da pessoa, mandada depois de ela assumir à mão, devolve o navegador —
+      // como a mensagem nova já dispensa o pedido de login e de ajuda (ADR-191). Só o turno da conversa (a mensagem dela);
+      // a retomada de um turno antigo não tira o navegador da mão dela.
+      if (est.vista.controle === "pessoa" && !est.vista.pedido && !est.gravacao && est.assumidoEm !== null) {
+        const turno = await d.repos.turnos.buscar(plano.turnoId);
+        if (turno?.origem === "conversa" && turno.criadoEm > est.assumidoEm) soltarDaPessoa(est);
+      }
+      if (!botPodeAgir(est.vista.controle)) {
+        if (est.vista.controle === "pessoa" && !est.vista.pedido) {
+          est.turnoEsperando = plano.turnoId;
+          return { ok: true, conteudo: JSON.stringify(PESSOA_NO_CONTROLE), confianca: "confiavel" };
+        }
+        return { ok: true, conteudo: JSON.stringify(AGUARDANDO_PESSOA), confianca: "confiavel" };
+      }
+      // L1: o cartão de login monta as opções fora da transação (o Mac pode levar uns segundos para listar o cofre).
+      if (ferramenta === "navegador_entrar") return { entrar: { est, site: String(args.site).slice(0, 300), motivo: String(args.motivo).slice(0, 300) } };
+      if (ferramenta === "navegador_pedir_ajuda") {
+        // XUM-60: o tipo declarado decide o fluxo; `codigo: true` (o contrato antigo) vira dois_fatores.
+        const declarado = (TIPOS_DESAFIO_NAVEGADOR as readonly unknown[]).includes(argsDaFerramenta.tipo) ? argsDaFerramenta.tipo as TipoDesafioNavegador : null;
+        const tipo = declarado ?? (argsDaFerramenta.codigo === true ? "dois_fatores" : "outro");
+        return { ajuda: { est, motor, motivo: String(argsDaFerramenta.motivo).slice(0, 300), tipo } };
+      }
+      if (ferramenta === "navegador_combinar") return combinar(d, escopo, plano, est, argsDaFerramenta);
+      const modo = modoNoTurno(agente?.modoAprovacao, plano.autoria) ?? "manual";
+      const liberacoes = await d.repos.navegadorPreferencias.liberacoes(plano.agenteId);
+      return { escopo, plano, est, motor, modo, liberacoes, ferramenta, args: argsDaFerramenta };
+    });
+    let r = await dentroDaChamada(podeEsperar);
+    if ("reconectando" in r) {
+      reconexoesEsperadas.add(plano.turnoId);
+      if (reconexoesEsperadas.size > 500) { const velho = reconexoesEsperadas.values().next().value; if (velho) reconexoesEsperadas.delete(velho); }
+      const voltou = await aguardarReconexao(escopo, plano.agenteId);
+      log("info", "navegador_reconexao_esperada", { agente_id: plano.agenteId, turno_id: plano.turnoId, voltou });
+      r = await dentroDaChamada(false);
+      if ("reconectando" in r) return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "espera" }), confianca: "confiavel" };
+    }
+    if ("entrar" in r) { const e = r.entrar; return comFerramenta(e.est, () => pedirLogin(escopo, plano, e.est, e.site, e.motivo, nome)); }
+    if ("ajuda" in r) { const a = r.ajuda; return comFerramenta(a.est, () => pedirAjudaNaAba(escopo, plano, nome, a)); }
+    if (!("est" in r)) return r;
+    const c = r;
+    return comFerramenta(c.est, async () => {
+      if (!(await vaga(c.est))) return { ok: true, conteudo: JSON.stringify(NA_FILA), confianca: "confiavel" };
+      // O bot voltou a mexer depois de terminar (D3, 5): a vista volta ao vivo.
+      if (c.est.vista.estado === "terminou") mudar(c.est, { estado: "ao_vivo", atividadeEm: agora() });
+      try {
+        if (c.ferramenta === "navegador_rodar_script") return await script(c, Array.isArray(c.args.passos) ? c.args.passos : []);
+        const desfecho = await passo(c, c.ferramenta, c.args);
+        if ("saida" in desfecho && desfecho.saida.isError !== true && CONFEREM_DESAFIO.has(c.ferramenta)) await conferirDesafio(c, desfecho.saida);
+        return comoResultado(desfecho);
+      } catch (e) {
+        if (ehFalhaNavegador(e)) return resposta(instrucaoDaFalha(e), true);
+        log("erro", "navegador_erro_inesperado", { ferramenta: c.ferramenta, erro: e instanceof Error ? e.name : "desconhecido" });
+        return resposta({ erro: "acao_falhou", instrucao: "A ação falhou no navegador. Nada foi confirmado; leia a página de novo antes de repetir." }, true);
+      }
+    });
+  }
+
+
   return {
     /** NOD_NAVEGADOR_NO_SERVIDOR=1: o plano oferece as ferramentas (ADR-190, decisão 8). */
     /**
@@ -1945,114 +2122,34 @@ export function criarNavegadores(o: OpcoesNavegadores) {
      * escopo (a tela): aquele lugar tem motor agora.
      */
     disponivel: (lugar?: LugarNavegador, escopo?: Escopo) => (lugar && escopo ? o.motor(lugar, escopo) !== null : o.algumLugar?.() ?? o.motor({ tipo: "nod" }, { tenantId: "", pessoaId: "" }) !== null),
+    /**
+     * XUM-70: toda chamada do bot vira um evento `operacao` (a ferramenta, o lugar, o desfecho, a duração e a geração e a
+     * aba de antes e de depois), com ou sem telemetria o resultado é o mesmo.
+     */
     async chamar(escopo: Escopo, plano: PlanoTurno, nome: string, argumentos: unknown): Promise<ResultadoChamada> {
-      const args = obj(argumentos);
-      type Entrar = { entrar: { est: Estado; site: string; motivo: string } };
-      /** NOD-502: o aparelho só está reconectando; a chamada sai da transação para esperar por ele e volta uma vez. */
-      type Reconectando = { reconectando: true };
-      type Ajuda = { ajuda: { est: Estado; motor: MotorNavegador; motivo: string; tipo: TipoDesafioNavegador } };
-      const podeEsperar = o.aguardarAparelho !== undefined && !reconexoesEsperadas.has(plano.turnoId);
-      const dentroDaChamada = (esperar: boolean) => o.dentro(escopo, async (d): Promise<ResultadoChamada | Entrar | Reconectando | Ajuda | Contexto & { ferramenta: NomeFerramentaNavegador; args: Record<string, unknown> }> => {
-        const negar = async (motivo: "parada_ativa" | "fora_do_catalogo" | "args_invalidos" | "capacidade_desligada" | "plano_expirado") => {
-          const n = await registrarNegacao(d, { turnoId: plano.turnoId, agenteId: plano.agenteId, conversaId: plano.conversaId, nome, motivo, classe: "ferramenta_negada", autoria: plano.autoria });
-          if (n.events?.length) await d.repos.events.gravarComOutbox(n.events);
-          return { ok: false as const, negacao: n.data };
-        };
-        if (plano.tenantId !== escopo.tenantId || plano.autoria.conta_de_execucao !== escopo.pessoaId || !plano.catalogo.ferramentas.some((f) => f.nome === nome && f.origem === "navegador")) return negar("fora_do_catalogo");
-        if (plano.expiraEm <= d.agora()) return negar("plano_expirado");
-        if (!await turnoPermitido(d, plano.turnoId, plano.agenteId)) return negar("parada_ativa");
-        const schema = (FERRAMENTAS_NAVEGADOR_DIRETAS as Record<string, JsonSchema | undefined>)[nome];
-        if (!schema || errosDoSchema(schema, argumentos).length) return negar("args_invalidos");
-        if (nome === "navegador_buscar") {
-          const b = buscarNoCatalogo(String(args.busca));
-          return { ok: true, conteudo: JSON.stringify({ ferramentas: b.resultados, ...(b.resultados.length ? {} : { todas: b.todos }), instrucao: "Chame com navegador_usar {ferramenta, argumentos}." }), confianca: "confiavel" };
-        }
-        let ferramenta = nome as NomeFerramentaNavegador;
-        let argsDaFerramenta = args;
-        if (nome === "navegador_usar") {
-          const alvo = String(args.ferramenta);
-          argsDaFerramenta = obj(args.argumentos);
-          if (!ehDoCatalogo(alvo) || errosDoSchema(FERRAMENTAS_NAVEGADOR[alvo], argsDaFerramenta).length) return negar("args_invalidos");
-          ferramenta = alvo;
-        }
-        // Os passos levam nomes de botão e de página tirados do site: voltam não confiáveis, como a leitura (ADR-026).
-        if (ferramenta === "navegador_tarefa_ensinada") return { ok: true, conteudo: JSON.stringify(tarefasParaOBot(await d.repos.navegadorTarefas.doAgente(plano.agenteId), argsDaFerramenta.nome)), confianca: "nao_confiavel" };
-        const est = estadoDe(escopo, plano.agenteId);
-        // XUM-59: a propriedade vem antes de qualquer coisa que mexa no estado do dono ou no motor (o turno, o lugar, que
-        // pode fechar o Chrome, e o aviso de fora do ar): o contexto recusado sai sem tocar em nada.
-        if (!(await vincularDono(d, est, plano, await ocupadaPelaPessoa(d, est)))) return { ok: true, isError: true, conteudo: JSON.stringify(SESSAO_DE_OUTRO_CONTEXTO), confianca: "confiavel" };
-        est.turnoId = plano.turnoId;
-        const lugar = await decidirLugar(d, est);
-        if (lugar.tipo === "espera") {
-          if (esperar && lugar.motivo === "aparelho_reconectando") return { reconectando: true };
-          let instrucao = lugar.instrucao;
-          if (lugar.motivo === "aparelho_desligado" && !cartoesDaEspera.has(plano.turnoId)) {
-            cartoesDaEspera.add(plano.turnoId);
-            if (cartoesDaEspera.size > 500) { const velho = cartoesDaEspera.values().next().value; if (velho) cartoesDaEspera.delete(velho); }
-            instrucao = (await (o.cartaoDaEspera ?? cartaoDaEspera)(d, plano)) ?? instrucao;
-          }
-          return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "espera", instrucao }), confianca: "confiavel" };
-        }
-        const motor = motorDe(est);
-        if (!motor) return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "indisponivel", instrucao: `${o.motivoIndisponivel ?? "O navegador do bot não está ligado neste servidor."} Nada foi executado; siga com o que dá sem ele e diga em uma frase o que ficou de fora.` }), confianca: "confiavel" };
-        const agente = await d.repos.agentes.buscar(plano.agenteId);
-        if (agente?.soLeitura === true && !PERMITIDAS_EM_SO_LEITURA.has(ferramenta)) return negar("capacidade_desligada");
-        if (await pedidoResolvido(d, est)) mudar(est, { controle: "bot", pedido: null });
-        // 2026-11-22 (teste do dono): a mensagem nova da pessoa, mandada depois de ela assumir à mão, devolve o navegador —
-        // como a mensagem nova já dispensa o pedido de login e de ajuda (ADR-191). Só o turno da conversa (a mensagem dela);
-        // a retomada de um turno antigo não tira o navegador da mão dela.
-        if (est.vista.controle === "pessoa" && !est.vista.pedido && !est.gravacao && est.assumidoEm !== null) {
-          const turno = await d.repos.turnos.buscar(plano.turnoId);
-          if (turno?.origem === "conversa" && turno.criadoEm > est.assumidoEm) soltarDaPessoa(est);
-        }
-        if (!botPodeAgir(est.vista.controle)) {
-          if (est.vista.controle === "pessoa" && !est.vista.pedido) {
-            est.turnoEsperando = plano.turnoId;
-            return { ok: true, conteudo: JSON.stringify(PESSOA_NO_CONTROLE), confianca: "confiavel" };
-          }
-          return { ok: true, conteudo: JSON.stringify(AGUARDANDO_PESSOA), confianca: "confiavel" };
-        }
-        // L1: o cartão de login monta as opções fora da transação (o Mac pode levar uns segundos para listar o cofre).
-        if (ferramenta === "navegador_entrar") return { entrar: { est, site: String(args.site).slice(0, 300), motivo: String(args.motivo).slice(0, 300) } };
-        if (ferramenta === "navegador_pedir_ajuda") {
-          // XUM-60: o tipo declarado decide o fluxo; `codigo: true` (o contrato antigo) vira dois_fatores.
-          const declarado = (TIPOS_DESAFIO_NAVEGADOR as readonly unknown[]).includes(argsDaFerramenta.tipo) ? argsDaFerramenta.tipo as TipoDesafioNavegador : null;
-          const tipo = declarado ?? (argsDaFerramenta.codigo === true ? "dois_fatores" : "outro");
-          return { ajuda: { est, motor, motivo: String(argsDaFerramenta.motivo).slice(0, 300), tipo } };
-        }
-        if (ferramenta === "navegador_combinar") return combinar(d, escopo, plano, est, argsDaFerramenta);
-        const modo = modoNoTurno(agente?.modoAprovacao, plano.autoria) ?? "manual";
-        const liberacoes = await d.repos.navegadorPreferencias.liberacoes(plano.agenteId);
-        return { escopo, plano, est, motor, modo, liberacoes, ferramenta, args: argsDaFerramenta };
-      });
-      let r = await dentroDaChamada(podeEsperar);
-      if ("reconectando" in r) {
-        reconexoesEsperadas.add(plano.turnoId);
-        if (reconexoesEsperadas.size > 500) { const velho = reconexoesEsperadas.values().next().value; if (velho) reconexoesEsperadas.delete(velho); }
-        const voltou = await aguardarReconexao(escopo);
-        log("info", "navegador_reconexao_esperada", { agente_id: plano.agenteId, turno_id: plano.turnoId, voltou });
-        r = await dentroDaChamada(false);
-        if ("reconectando" in r) return { ok: true, isError: true, conteudo: JSON.stringify({ erro: "espera" }), confianca: "confiavel" };
-      }
-      if ("entrar" in r) { const e = r.entrar; return comFerramenta(e.est, () => pedirLogin(escopo, plano, e.est, e.site, e.motivo, nome)); }
-      if ("ajuda" in r) { const a = r.ajuda; return comFerramenta(a.est, () => pedirAjudaNaAba(escopo, plano, nome, a)); }
-      if (!("est" in r)) return r;
-      const c = r;
-      return comFerramenta(c.est, async () => {
-        if (!(await vaga(c.est))) return { ok: true, conteudo: JSON.stringify(NA_FILA), confianca: "confiavel" };
-        // O bot voltou a mexer depois de terminar (D3, 5): a vista volta ao vivo.
-        if (c.est.vista.estado === "terminou") mudar(c.est, { estado: "ao_vivo", atividadeEm: agora() });
+      if (!o.telemetria) return chamarNoPortao(escopo, plano, nome, argumentos);
+      const comecou = agora();
+      const antes = estadoDaPessoa(escopo, plano.agenteId);
+      const sessaoAntes = { geracao: antes?.sessao.geracao ?? 0, aba: antes?.sessao.abaId ?? null };
+      let r: ResultadoChamada | null = null;
+      try {
+        r = await chamarNoPortao(escopo, plano, nome, argumentos);
+        return r;
+      } finally {
         try {
-          if (c.ferramenta === "navegador_rodar_script") return await script(c, Array.isArray(c.args.passos) ? c.args.passos : []);
-          const desfecho = await passo(c, c.ferramenta, c.args);
-          if ("saida" in desfecho && desfecho.saida.isError !== true && CONFEREM_DESAFIO.has(c.ferramenta)) await conferirDesafio(c, desfecho.saida);
-          return comoResultado(desfecho);
-        } catch (e) {
-          if (ehFalhaNavegador(e)) return resposta(instrucaoDaFalha(e), true);
-          log("erro", "navegador_erro_inesperado", { ferramenta: c.ferramenta, erro: e instanceof Error ? e.name : "desconhecido" });
-          return resposta({ erro: "acao_falhou", instrucao: "A ação falhou no navegador. Nada foi confirmado; leia a página de novo antes de repetir." }, true);
-        }
-      });
+          const ferramenta = nome === "navegador_usar" ? obj(argumentos).ferramenta : nome;
+          medirOperacao(escopo, plano.agenteId, plano.turnoId, ferramenta, sessaoAntes, comecou, r ? desfechoDoResultado(r) : { desfecho: "erro", codigo: "outro" });
+        } catch { /* nada da telemetria sai do finally por cima do resultado */ }
+      }
+    },
+    /** A visão de diagnóstico da sessão do navegador do bot (XUM-70): o estado de agora e os últimos eventos, sem dado do site. */
+    diagnostico(escopo: Escopo, agenteId: string): DiagnosticoNavegador {
+      const est = estadoDaPessoa(escopo, agenteId);
+      const guardado = o.telemetria?.diagnostico(agenteId) ?? { resumo: resumirTelemetria([]), eventos: [] };
+      return {
+        sessao: est ? { estado: est.vista.estado, controle: est.vista.controle, lugar: est.vista.lugar.tipo, vivo: est.vivo, geracao: est.sessao.geracao, aba: abaSegura(est.sessao.abaId), target: targetCurto(est.sessao.targetId), abas: est.vista.abas.length, refs: est.sessao.refs !== null } : null,
+        ...guardado,
+      };
     },
     /**
      * A ação aprovada roda como foi pedida (molde de `computadores.executarAprovado`): o turno ainda vale, a pessoa não
@@ -2062,77 +2159,107 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const acao = JSON.parse(o.decifrar(p.acao)) as AcaoPendente;
       if (acao.agenteId !== p.agenteId || acao.turnoId !== p.turnoId || (acao.tipo !== "combinar" && !Object.hasOwn(FERRAMENTAS_NAVEGADOR, acao.ferramenta))) throw new ErroDeDominio("nao_permitido");
       const escopo = { tenantId: p.tenantId, pessoaId: p.pessoaId };
+      // Revisão do XUM-70: a ação aprovada é a mesma chamada do bot rodando depois (o clique, o envio, o pagamento); o
+      // desfecho dela (o prazo estourado, o efeito desconhecido) também vira `operacao`, a partir do resultado guardado.
+      const comecou = agora();
+      const antes = estadoDaPessoa(escopo, p.agenteId);
+      const sessaoAntes = { geracao: antes?.sessao.geracao ?? 0, aba: antes?.sessao.abaId ?? null };
+      let medido = false;
       const guardarResultado = (conteudo: unknown) => {
+        const json = JSON.stringify(conteudo);
         if (resultados.size >= RESULTADOS_MAX) resultados.delete(resultados.keys().next().value!);
-        resultados.set(p.acaoId, { pessoaId: p.pessoaId, cifrado: o.cifrar(JSON.stringify(conteudo)) });
-      };
-      const plano = await o.dentro(escopo, async (d) => {
-        if (!await turnoPermitido(d, p.turnoId, p.agenteId, true)) throw new ErroDeDominio("nao_permitido");
-        const t = await d.repos.turnos.buscar(p.turnoId);
-        return { turnoId: p.turnoId, agenteId: p.agenteId, conversaId: t?.conversaId ?? "", ...(t?.trabalhoId ? { trabalhoId: t.trabalhoId } : {}) };
-      });
-      const devolverAoBot = () => {
-        const e = estados.get(p.agenteId);
-        if (e && e.escopo.pessoaId === p.pessoaId && e.escopo.tenantId === p.tenantId && e.vista.controle !== "pessoa") mudar(e, { controle: "bot", pedido: null });
-      };
-      // A1/A2 (ADR-177): dinheiro passa pelo Touch ID do Mac antes de qualquer efeito; recusado, nada roda.
-      if (acao.touchId && o.mac) {
-        const t = await o.mac.touchId(escopo, p.agenteId, acao.pergunta ?? "Confirmar o pagamento");
-        if (t === "recusado") {
-          guardarResultado({ erro: "touch_id_recusado", instrucao: "A pessoa não confirmou no Touch ID. Nada foi pago nem combinado; não tente de novo sem ela pedir." });
-          devolverAoBot();
-          throw new ErroDeDominio("nao_permitido", { cause: "touch_id_recusado" });
+        resultados.set(p.acaoId, { pessoaId: p.pessoaId, cifrado: o.cifrar(json) });
+        medido = true;
+        if (o.telemetria) {
+          try {
+            const ferramenta = acao.tipo === "combinar" ? "navegador_combinar" : acao.ferramenta;
+            medirOperacao(escopo, p.agenteId, p.turnoId, ferramenta, sessaoAntes, comecou, desfechoDoResultado({ ok: true, conteudo: json, ...(typeof obj(conteudo).erro === "string" ? { isError: true } : {}) }));
+          } catch { /* telemetria quebrada nunca quebra o navegador */ }
         }
-      }
-      if (acao.tipo === "combinar") {
-        // A2: a resposta "Pode" grava o teto (ou o destino) do site; o bot segue sem perguntar de novo dentro dele.
-        await o.dentro(escopo, async (d) => {
-          const atual = await d.repos.navegadorPreferencias.liberacoes(p.agenteId);
-          const nova = juntarLiberacoes(atual, { ...(acao.ateCentavos !== null ? { pagar: { host: acao.host, ateCentavos: acao.ateCentavos } } : {}), ...(acao.destino ? { enviar: { host: acao.host, destino: acao.destino } } : {}) });
-          if (!(await d.repos.navegadorPreferencias.gravar(p.agenteId, { liberacoes: nova }, d.agora()))) throw new ErroDeDominio("nao_encontrado");
+      };
+      // QA XUM-70: a ação aprovada que sai sem resultado guardado (recusada porque a pessoa assumiu, o turno parado, um erro
+      // inesperado) também vira `operacao`; antes ela sumia sem rastro, o caso "o clique sumiu" que a telemetria explica.
+      const rodar = async (): Promise<void> => {
+        const plano = await o.dentro(escopo, async (d) => {
+          if (!await turnoPermitido(d, p.turnoId, p.agenteId, true)) throw new ErroDeDominio("nao_permitido");
+          const t = await d.repos.turnos.buscar(p.turnoId);
+          return { turnoId: p.turnoId, agenteId: p.agenteId, conversaId: t?.conversaId ?? "", ...(t?.trabalhoId ? { trabalhoId: t.trabalhoId } : {}) };
         });
-        devolverAoBot();
-        guardarResultado({ ok: true, combinado: { site: acao.host, ...(acao.ateCentavos !== null ? { ate_valor_centavos: acao.ateCentavos } : {}), ...(acao.destino ? { destino: acao.destino } : {}) }, instrucao: "Combinado. Dentro do teto (ou para este destino) você segue sem perguntar; valor acima ou destino diferente pergunta de novo." });
-        return;
-      }
-      const est = estadoDe(escopo, p.agenteId);
-      if (est.vista.controle === "pessoa") throw new ErroDeDominio("nao_permitido");
-      // XUM-59: a ação aprovada só roda na sessão do contexto que a pediu. Outro dono (depois de Encerrar ou de o lease
-      // vencer) recusa mesmo com o lease dele vencido: o clique por pixel ou seletor cairia na página de outra tarefa.
-      if (!(await o.dentro(escopo, (d) => vincularDono(d, est, plano, true)))) {
-        guardarResultado(SESSAO_DE_OUTRO_CONTEXTO);
-        throw new ErroDeDominio("estado_invalido", { cause: "sessao_de_outro_contexto" });
-      }
-      mudar(est, { controle: "bot", pedido: null });
-      const motor = motorDe(est);
-      const guardar = guardarResultado;
-      if (!motor || !(await vaga(est))) {
-        guardar({ erro: "indisponivel", instrucao: "O navegador não estava disponível quando a pessoa aprovou. Nada foi executado; peça de novo." });
-        throw new ErroDeDominio("estado_invalido", { cause: "navegador indisponível" });
-      }
-      const c: Contexto = { escopo, plano, est, motor, modo: "total", liberacoes: SEM_LIBERACOES };
-      // XUM-65 (revisão): uma janela do site abriu ou fechou enquanto a pessoa decidia e o alvo foi para outra aba; a tecla,
-      // o pixel ou o seletor aprovados cairiam nela (só a referência `@eN` cai sozinha). Nada roda; o bot pede de novo.
-      if (acao.abaId && est.sessao.abaId !== acao.abaId) {
-        guardar({ erro: "aba_mudou", instrucao: "A aba do navegador mudou enquanto a pessoa decidia (uma janela do site abriu ou fechou). Nada foi executado. Leia a página (navegador_ler) e, se ainda fizer sentido, peça de novo." });
-        devolverAoBot();
-        throw new ErroDeDominio("estado_invalido", { cause: "aba_mudou" });
-      }
-      try {
-        const s = await comFerramenta(est, () => comPasso(c, acao.ferramenta, null, () => efeito(c, acao.ferramenta, acao.argumentos)));
-        // O print aprovado não volta ao modelo (o turno não pediu para ver): só o texto.
-        guardar(s.conteudo);
-        if (s.isError) throw new ErroDeDominio("estado_invalido");
-        // A3: "Não perguntar de novo para o Pedro" — só o destino que o servidor viu na página, nunca dinheiro.
-        const lembrar = acao.lembrar;
-        if (p.lembrar === true && lembrar) {
+        const devolverAoBot = () => {
+          const e = estados.get(p.agenteId);
+          if (e && e.escopo.pessoaId === p.pessoaId && e.escopo.tenantId === p.tenantId && e.vista.controle !== "pessoa") mudar(e, { controle: "bot", pedido: null });
+        };
+        // A1/A2 (ADR-177): dinheiro passa pelo Touch ID do Mac antes de qualquer efeito; recusado, nada roda.
+        if (acao.touchId && o.mac) {
+          const t = await o.mac.touchId(escopo, p.agenteId, acao.pergunta ?? "Confirmar o pagamento");
+          if (t === "recusado") {
+            guardarResultado({ erro: "touch_id_recusado", instrucao: "A pessoa não confirmou no Touch ID. Nada foi pago nem combinado; não tente de novo sem ela pedir." });
+            devolverAoBot();
+            throw new ErroDeDominio("nao_permitido", { cause: "touch_id_recusado" });
+          }
+        }
+        if (acao.tipo === "combinar") {
+          // A2: a resposta "Pode" grava o teto (ou o destino) do site; o bot segue sem perguntar de novo dentro dele.
           await o.dentro(escopo, async (d) => {
             const atual = await d.repos.navegadorPreferencias.liberacoes(p.agenteId);
-            await d.repos.navegadorPreferencias.gravar(p.agenteId, { liberacoes: juntarLiberacoes(atual, { enviar: lembrar }) }, d.agora());
-          }).catch((e: unknown) => log("aviso", "navegador_lembrar_falhou", { agente_id: p.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
+            const nova = juntarLiberacoes(atual, { ...(acao.ateCentavos !== null ? { pagar: { host: acao.host, ateCentavos: acao.ateCentavos } } : {}), ...(acao.destino ? { enviar: { host: acao.host, destino: acao.destino } } : {}) });
+            if (!(await d.repos.navegadorPreferencias.gravar(p.agenteId, { liberacoes: nova }, d.agora()))) throw new ErroDeDominio("nao_encontrado");
+          });
+          devolverAoBot();
+          guardarResultado({ ok: true, combinado: { site: acao.host, ...(acao.ateCentavos !== null ? { ate_valor_centavos: acao.ateCentavos } : {}), ...(acao.destino ? { destino: acao.destino } : {}) }, instrucao: "Combinado. Dentro do teto (ou para este destino) você segue sem perguntar; valor acima ou destino diferente pergunta de novo." });
+          return;
         }
+        const est = estadoDe(escopo, p.agenteId);
+        if (est.vista.controle === "pessoa") throw new ErroDeDominio("nao_permitido", { cause: "pessoa_no_controle" });
+        // XUM-59: a ação aprovada só roda na sessão do contexto que a pediu. Outro dono (depois de Encerrar ou de o lease
+        // vencer) recusa mesmo com o lease dele vencido: o clique por pixel ou seletor cairia na página de outra tarefa.
+        if (!(await o.dentro(escopo, (d) => vincularDono(d, est, plano, true)))) {
+          guardarResultado(SESSAO_DE_OUTRO_CONTEXTO);
+          throw new ErroDeDominio("estado_invalido", { cause: "sessao_de_outro_contexto" });
+        }
+        mudar(est, { controle: "bot", pedido: null });
+        const motor = motorDe(est);
+        const guardar = guardarResultado;
+        if (!motor || !(await vaga(est))) {
+          guardar({ erro: "indisponivel", instrucao: "O navegador não estava disponível quando a pessoa aprovou. Nada foi executado; peça de novo." });
+          throw new ErroDeDominio("estado_invalido", { cause: "navegador indisponível" });
+        }
+        const c: Contexto = { escopo, plano, est, motor, modo: "total", liberacoes: SEM_LIBERACOES };
+        // XUM-65 (revisão): uma janela do site abriu ou fechou enquanto a pessoa decidia e o alvo foi para outra aba; a tecla,
+        // o pixel ou o seletor aprovados cairiam nela (só a referência `@eN` cai sozinha). Nada roda; o bot pede de novo.
+        if (acao.abaId && est.sessao.abaId !== acao.abaId) {
+          guardar({ erro: "aba_mudou", instrucao: "A aba do navegador mudou enquanto a pessoa decidia (uma janela do site abriu ou fechou). Nada foi executado. Leia a página (navegador_ler) e, se ainda fizer sentido, peça de novo." });
+          devolverAoBot();
+          throw new ErroDeDominio("estado_invalido", { cause: "aba_mudou" });
+        }
+        try {
+          const s = await comFerramenta(est, () => comPasso(c, acao.ferramenta, null, () => efeito(c, acao.ferramenta, acao.argumentos)));
+          // O print aprovado não volta ao modelo (o turno não pediu para ver): só o texto.
+          guardar(s.conteudo);
+          if (s.isError) throw new ErroDeDominio("estado_invalido");
+          // A3: "Não perguntar de novo para o Pedro" — só o destino que o servidor viu na página, nunca dinheiro.
+          const lembrar = acao.lembrar;
+          if (p.lembrar === true && lembrar) {
+            await o.dentro(escopo, async (d) => {
+              const atual = await d.repos.navegadorPreferencias.liberacoes(p.agenteId);
+              await d.repos.navegadorPreferencias.gravar(p.agenteId, { liberacoes: juntarLiberacoes(atual, { enviar: lembrar }) }, d.agora());
+            }).catch((e: unknown) => log("aviso", "navegador_lembrar_falhou", { agente_id: p.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
+          }
+        } catch (e) {
+          if (ehFalhaNavegador(e)) { guardar(instrucaoDaFalha(e)); throw new ErroDeDominio("estado_invalido", { cause: e.motivo }); }
+          throw e;
+        }
+      };
+      try {
+        await rodar();
       } catch (e) {
-        if (ehFalhaNavegador(e)) { guardar(instrucaoDaFalha(e)); throw new ErroDeDominio("estado_invalido", { cause: e.motivo }); }
+        if (!medido && o.telemetria) {
+          try {
+            const ferramenta = acao.tipo === "combinar" ? "navegador_combinar" : acao.ferramenta;
+            const negada = e instanceof ErroDeDominio && e.codigo === "nao_permitido";
+            medirOperacao(escopo, p.agenteId, p.turnoId, ferramenta, sessaoAntes, comecou, negada ? { desfecho: "negada", codigo: e.cause === "pessoa_no_controle" ? "pessoa_no_controle" : null } : { desfecho: "erro", codigo: "outro" });
+          } catch { /* telemetria quebrada nunca quebra o navegador */ }
+        }
         throw e;
       }
     },
@@ -2301,7 +2428,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         let lugar = await o.dentro(escopo, (d) => decidirLugar(d, est));
         // NOD-502: o aparelho só reconectando: espera ele voltar (fora de transação) antes de dizer "não deu" à pessoa.
         if (lugar.tipo === "espera" && lugar.motivo === "aparelho_reconectando" && o.aguardarAparelho) {
-          await aguardarReconexao(escopo);
+          await aguardarReconexao(escopo, agenteId);
           lugar = await o.dentro(escopo, (d) => decidirLugar(d, est));
         }
         if (lugar.tipo === "espera") throw new ErroDeDominio("estado_invalido", { cause: lugar.motivo });

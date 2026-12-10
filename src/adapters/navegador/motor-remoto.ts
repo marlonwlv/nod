@@ -6,7 +6,7 @@ import { contadorDeGeracoes, FalhaNavegador, JS_IDENTIDADE_SNAPSHOT, lerIdentida
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
 import type { Assentamento } from "../../domain/navegador-quietude.ts";
 import { lerValor } from "./operacoes-remotas.ts";
-import { criarFilaPorAba } from "./fila-por-aba.ts";
+import { criarFilaPorAba, type ObservadorFila } from "./fila-por-aba.ts";
 
 /**
  * O `MotorNavegador` de um lugar fora do servidor (ADR-190, decisão 5): o Mac da pessoa pelo app, ou uma máquina sempre
@@ -33,16 +33,17 @@ export function prazoDaOperacao(op: OperacaoMotorNavegador): number {
   return LONGOS.has(op) ? PRAZO_LONGO_MS : PRAZO_COMUM_MS;
 }
 
-export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maquinaId: string; lugar: LugarNavegador }): MotorNavegador {
+export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maquinaId: string; lugar: LugarNavegador; aoFila?: ObservadorFila }): MotorNavegador {
   // A aba ativa pertence à sessão remota. Serializar aqui impede que dois prazos comecem juntos no servidor e que o
   // segundo comando seja entregue enquanto o primeiro ainda pode estar produzindo efeito na máquina.
-  const naFila = criarFilaPorAba();
+  // XUM-70: a espera na fila do servidor (antes de o comando ir à máquina) vai à telemetria do portão.
+  const naFila = criarFilaPorAba(o.aoFila ? { observar: o.aoFila } : {});
   async function chamar(op: OperacaoMotorNavegador, s: SessaoNavegador, args: readonly unknown[]): Promise<unknown> {
     return naFila(s.agenteId, async () => {
       const r = await o.canal.enviar(o.escopo, o.maquinaId, { tipo: "motor", agenteId: s.agenteId, ...(s.pastaDoBot ? { pastaDoBot: s.pastaDoBot } : {}), operacao: op, args }, prazoDaOperacao(op));
       if (!r.ok) throw new FalhaNavegador(r.motivo, r.detalhe);
       return lerValor(op, r.valor);
-    });
+    }, s.agenteId);
   }
   const vazio = async (op: OperacaoMotorNavegador, s: SessaoNavegador, args: readonly unknown[]) => { await chamar(op, s, args); };
   /** XUM-64: a ação que volta com o assentamento da página da máquina (já conferido por `lerValor`). */

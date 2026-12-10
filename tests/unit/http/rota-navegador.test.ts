@@ -13,11 +13,12 @@ const ESCOPO = { tenantId: "00000000-0000-4000-8000-000000000001", pessoaId: "00
 const BOT = "00000000-0000-4000-8000-0000000000b1";
 const vista = { agenteId: BOT, estado: "desligado", lugar: { tipo: "nod" } };
 
-function montar(falha: unknown = null) {
+function montar(falha: unknown = null, dona = true) {
   const chamadas: unknown[][] = [];
   const registrar = (nome: string) => async (...args: unknown[]) => { chamadas.push([nome, ...args.slice(1)]); if (falha) throw falha; return nome === "ensinar" ? { vista, tarefa: { id: "t1" } } : vista; };
   const navegadores = {
-    conferirDona: async () => undefined, vistaDe: () => vista, disponivel: () => false,
+    conferirDona: async (_e: unknown, id: string) => { if (id !== BOT || !dona) throw new ErroDeDominio("nao_encontrado"); }, vistaDe: () => vista, disponivel: () => false,
+    diagnostico: (_e: unknown, id: string) => ({ sessao: null, resumo: { eventos: 0 }, eventos: [], id }),
     operar: registrar("operar"), irPara: registrar("irPara"), trocarAba: registrar("trocarAba"), ensinar: registrar("ensinar"),
   } as never as Navegadores;
   const rotas = rotasNavegador(navegadores);
@@ -92,5 +93,20 @@ describe("Habilidades: as tarefas ensinadas (T3)", () => {
     expect(await chamar("DELETE", `/agentes/${BOT}/navegador/habilidades/${TAREFA}`)).toEqual({ status: 200, body: { ok: true } });
     expect(await chamar("DELETE", `/agentes/${BOT}/navegador/habilidades/00000000-0000-4000-8000-0000000000c2`)).toEqual({ status: 0, body: "nao_encontrado" });
     expect(apagadas).toEqual([[BOT, TAREFA], [BOT, "00000000-0000-4000-8000-0000000000c2"]]);
+  });
+});
+
+describe("diagnóstico do navegador (XUM-70)", () => {
+  it("GET só leitura (sem ação), pela dona, devolve o que o portão monta", async () => {
+    const { chamar, rotas } = montar();
+    const rota = rotas.find((r) => r.metodo === "GET" && r.padrao.test(`/agentes/${BOT}/navegador/diagnostico`));
+    expect(rota?.acao).toBeUndefined();
+    expect(await chamar("GET", `/agentes/${BOT}/navegador/diagnostico`)).toEqual({ status: 200, body: { sessao: null, resumo: { eventos: 0 }, eventos: [], id: BOT } });
+  });
+
+  // QA XUM-70 (mutante): os eventos guardados são por bot, não por pessoa; sem conferir a dona na rota, quem não é dona
+  // leria a telemetria do bot de outra pessoa (o app real devolve 404 para ela).
+  it("QA: quem não é dona do bot não lê o diagnóstico (nao_encontrado antes de montar)", async () => {
+    expect(await montar(null, false).chamar("GET", `/agentes/${BOT}/navegador/diagnostico`)).toEqual({ status: 0, body: "nao_encontrado" });
   });
 });

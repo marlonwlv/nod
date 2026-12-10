@@ -1,3 +1,4 @@
+import type { CausaGeracao } from "../../contracts/navegador-telemetria.ts";
 import type { AbaMotor, RefLida } from "./motor-agent-browser.ts";
 
 /**
@@ -48,6 +49,8 @@ export class BrowserSession {
   url = "";
   refs: Readonly<Record<string, RefLida>> | null = null;
   refsPorTamanho = false;
+  /** XUM-70: avisado a cada geração nova, com a causa (a telemetria do portão). Falhar aqui nunca impede a troca. */
+  aoNovaGeracao: ((causa: CausaGeracao) => void) | null = null;
 
   /**
    * O primeiro contexto prende a sessão; turnos seguintes do mesmo contexto só renovam o lease. Outro contexto é recusado
@@ -64,7 +67,7 @@ export class BrowserSession {
     const assumiu = this.dono !== null;
     this.dono = { ...dono };
     this.renovar(agora, o.turnoId);
-    if (assumiu) this.novaGeracao(false);
+    if (assumiu) this.novaGeracao(false, "assumida");
     return assumiu ? "assumida" : "vinculada";
   }
 
@@ -110,7 +113,7 @@ export class BrowserSession {
     this.abaId = abaId;
     this.targetId = null;
     this.url = url;
-    this.novaGeracao(false);
+    this.novaGeracao(false, "observada");
     return true;
   }
 
@@ -123,7 +126,7 @@ export class BrowserSession {
     this.abaId = abaId;
     this.targetId = targetId;
     this.url = url;
-    this.novaGeracao(false);
+    this.novaGeracao(false, "confirmada");
     return true;
   }
 
@@ -131,7 +134,7 @@ export class BrowserSession {
   confirmarUrl(url: string): boolean {
     if (!url || url === this.url) return false;
     this.url = url;
-    this.novaGeracao(false);
+    this.novaGeracao(false, "navegou");
     return true;
   }
 
@@ -143,19 +146,20 @@ export class BrowserSession {
 
   /** Invalida tudo que foi produzido na geração anterior, sem inventar outra aba ou target. */
   invalidar(porTamanho = false): void {
-    this.novaGeracao(porTamanho);
+    this.novaGeracao(porTamanho, porTamanho ? "tamanho" : "invalidada");
   }
 
   desligar(): void {
     this.abaId = null;
     this.targetId = null;
     this.url = "";
-    this.novaGeracao(false);
+    this.novaGeracao(false, "desligada");
   }
 
-  private novaGeracao(porTamanho: boolean): void {
+  private novaGeracao(porTamanho: boolean, causa: CausaGeracao): void {
     this.geracao += 1;
     this.refs = null;
     this.refsPorTamanho = porTamanho;
+    try { this.aoNovaGeracao?.(causa); } catch { /* a telemetria nunca segura a sessão */ }
   }
 }
