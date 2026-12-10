@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AVISO_SEM_TOUCH_ID, CHROME_NAO_BASTOU, CHROME_SEM_SESSAO, COOKIES_APLICADOS, CONFIRME_NO_MAC, criarNavegadores, DO_CHROME, DO_CHROME_SEM_CONFIRMAR, fraseDaMaquina, JS_SINAL_DE_SESSAO, SESSAO_PRESA, TROUXE_DO_CHROME, type OpcoesNavegadores } from "../../../src/adapters/fundo/navegadores.ts";
+import { abaParaLog, AVISO_SEM_TOUCH_ID, CHROME_NAO_BASTOU, CHROME_SEM_SESSAO, COOKIES_APLICADOS, CONFIRME_NO_MAC, criarNavegadores, DO_CHROME, DO_CHROME_SEM_CONFIRMAR, fraseDaMaquina, JS_SINAL_DE_SESSAO, SESSAO_PRESA, TROUXE_DO_CHROME, type OpcoesNavegadores } from "../../../src/adapters/fundo/navegadores.ts";
 import type { MacDaPessoa } from "../../../src/adapters/navegador/mac-da-pessoa.ts";
 import type { MotorNavegador, RefLida } from "../../../src/adapters/navegador/motor-agent-browser.ts";
 import { FalhaNavegador, SELETOR_CAMPO } from "../../../src/adapters/navegador/motor-agent-browser.ts";
@@ -52,6 +52,8 @@ let loginApagado: boolean;
 /** XUM-82: o sinal de sessão que a página mostra (JS_SINAL_DE_SESSAO) e o que o recarregar faz com a página. */
 let sinalSessao: boolean;
 let aoRecarregar: (() => void) | null;
+/** Revisão do XUM-82: segura uma operação do motor (a corrida entre duas puxadas do Chrome). */
+let antesDe: Record<string, () => Promise<void>>;
 /** XUM-82: a página depois do recarregar mostra a conta aberta (fora do login, sem campos, com "Sair"). */
 const ficaLogado = (url = "https://www.itau.com.br/conta") => () => { urlAgora = url; campos = { usuario: false, senha: false, codigo: false }; sinalSessao = true; };
 
@@ -59,6 +61,8 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
   get(_t, op: string) {
     if (op === "lugar") return { tipo: "nod" };
     return async (...args: unknown[]) => {
+      const segurar = antesDe[op];
+      if (segurar) await segurar();
       chamadas.push({ op, args: args.slice(1) });
       switch (op) {
         case "abrir": urlAgora = String(args[1]); return { url: urlAgora, titulo: "Itaú" };
@@ -186,6 +190,7 @@ beforeEach(() => {
   loginApagado = false;
   sinalSessao = false;
   aoRecarregar = null;
+  antesDe = {};
 });
 
 describe("L1: o cartão de login monta as opções sem segredo", () => {
@@ -436,6 +441,29 @@ describe("2026-11-23: trazer do meu Chrome pelo ⋯ e na recusa do Google", () =
     await chamar(n2, "navegador_abrir", { url: "https://www.itau.com.br/" });
     campos = { usuario: false, senha: false, codigo: false };
     expect(await n2.trazerDoChrome(MARLON, A)).toMatchObject({ trazidos: 1, aviso: COOKIES_APLICADOS("itau.com.br") });
+  });
+
+  it("revisão do XUM-82: enquanto a página é conferida, outra puxada do Chrome ou outra escolha de login esperam (login_em_curso)", async () => {
+    aoRecarregar = ficaLogado();
+    const n = criar({ msConferirLogin: 0 });
+    const decisao = await noLoginDoItau(n);
+    let soltar!: () => void;
+    let chegou!: () => void;
+    const naConferencia = new Promise<void>((ok) => { chegou = ok; });
+    let segurou = false;
+    antesDe = { camposDeLogin: () => { if (segurou) return Promise.resolve(); segurou = true; chegou(); return new Promise<void>((ok) => { soltar = ok; }); } };
+    const primeira = n.trazerDoChrome(MARLON, A);
+    await naConferencia;
+    await expect(n.trazerDoChrome(MARLON, A)).rejects.toMatchObject({ codigo: "estado_invalido", cause: "login_em_curso" });
+    await expect(n.escolherLogin(MARLON, A, decisao, "eu_mesmo")).rejects.toMatchObject({ codigo: "estado_invalido", cause: "login_em_curso" });
+    antesDe = {};
+    soltar();
+    expect(await primeira).toMatchObject({ trazidos: 1, aviso: TROUXE_DO_CHROME("itau.com.br") });
+    expect(mac.chamadas.filter((c) => c.op === "cookies")).toHaveLength(1);
+    expect(retomadas).toEqual([{ decisaoId: decisao, texto: DO_CHROME("itau.com.br", 1) }]);
+    // Terminada a primeira, a trava sai.
+    expect(n.vista(MARLON, A)).toBeTruthy();
+    await expect(n.trazerDoChrome(MARLON, A)).resolves.toMatchObject({ trazidos: 1 });
   });
 
   it("sem sessão, com o Chrome que pede a extensão e com o aparelho desligado", async () => {
@@ -780,6 +808,35 @@ it("XUM-34: leitura do cofre atrasada não preenche depois da dispensa", async (
 
 // QA do PR #527 (2026-12-09): o mutante que tirava o login em curso da situação do Chrome sobrevivia. Com a sessão vindo do
 // Chrome da pessoa (sem pedido aberto e com o controle no bot), o zelador de recursos não mexe nem pausa.
+describe("revisão do XUM-82: o evento navegador_desconectou", () => {
+  it("a aba ativa vai ao log só como host (http) ou esquema; nunca caminho, query ou o texto de um data:", () => {
+    expect(abaParaLog("https://app.exemplo.com/conta?token=abc#x")).toBe("app.exemplo.com");
+    expect(abaParaLog("about:blank")).toBe("about:blank");
+    expect(abaParaLog("file:///Users/fulano/Documentos/extrato.pdf")).toBe("file:");
+    expect(abaParaLog("data:text/html,<h1>Saldo 3.780</h1>")).toBe("data:");
+    expect(abaParaLog("chrome-extension://abcdef/pagina.html")).toBe("chrome-extension:");
+    expect(abaParaLog("")).toBe("");
+  });
+
+  it("a queda no meio da ferramenta vira UM evento com target, geração, aba ativa e motivo, sem a URL nem o detalhe", async () => {
+    const n = criar();
+    urlAgora = "file:///Users/fulano/Documentos/extrato.html";
+    await chamar(n, "navegador_ler", {});
+    logs.length = 0;
+    const cair = async () => { throw new FalhaNavegador("indisponivel", "a máquina não está conectada: Saldo 3.780 na tela"); };
+    antesDe = { ler: cair, snapshot: cair };
+    const r = corpo(await chamar(n, "navegador_ler", {}));
+    expect(r).toMatchObject({ erro: "indisponivel" });
+    const eventos = logs.filter((l) => l[1] === "navegador_desconectou");
+    expect(eventos).toHaveLength(1);
+    const campos = eventos[0]![2] as Record<string, unknown>;
+    expect(campos).toMatchObject({ agente_id: A, ferramenta: "navegador_ler", aba_ativa_host: "file:", motivo: "maquina_sem_presenca" });
+    expect(Object.keys(campos)).toEqual(expect.arrayContaining(["target_id", "geracao", "aba"]));
+    expect(JSON.stringify(eventos)).not.toContain("fulano");
+    expect(JSON.stringify(eventos)).not.toContain("Saldo");
+  });
+});
+
 it("XUM-67: com o login em curso (trazer do Chrome), o zelador vê a pessoa no Chrome", async () => {
   const situacoes: SituacaoChrome[] = [];
   const zelador: ZeladorRecursos = {

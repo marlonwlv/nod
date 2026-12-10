@@ -3171,6 +3171,33 @@ describe("XUM-82: o bot não insiste no mesmo alvo inválido e reconhece a aba e
     expect(chamadas.filter((c) => c.op === "clicar")).toHaveLength(1);
   });
 
+  it("revisão: a conta é de falhas SEGUIDAS no turno; uma ação que deu certo ou um turno novo recomeçam (o botão não fica preso para sempre)", async () => {
+    modo = "total";
+    urlAgora = "https://app.assina.exemplo.com/entrar";
+    leitura = { url: urlAgora, arvore: '- button "Entrar com o Google" [ref=e1]\n- button "Aceitar cookies" [ref=e2]', refs: { e1: { papel: "button", nome: "Entrar com o Google" }, e2: { papel: "button", nome: "Aceitar cookies" } } };
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const duasFalhas = async (p: ReturnType<typeof plano>) => {
+      falhaNoClique = new FalhaNavegador("alvo_invalido", "ref sumiu");
+      await n.chamar(MARLON, p, "navegador_clicar", { alvo: "@e1" });
+      await n.chamar(MARLON, p, "navegador_ler", {});
+      expect(String(corpo(await n.chamar(MARLON, p, "navegador_clicar", { alvo: "@e1" })).instrucao)).toContain("falhou duas vezes");
+      falhaNoClique = null;
+      await n.chamar(MARLON, p, "navegador_ler", {});
+    };
+    // Outra ação que deu certo no meio (o banner de cookies saiu e o botão passou a responder).
+    await duasFalhas(plano(A));
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e2" });
+    chamadas = [];
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }))).not.toMatchObject({ erro: "alvo_repetido" });
+    expect(chamadas.filter((c) => c.op === "clicar")).toHaveLength(1);
+    // Um turno novo (outra mensagem, outro dia) não herda a trava do turno de antes.
+    await duasFalhas(plano(A));
+    chamadas = [];
+    expect(corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_clicar", { alvo: "@e1" }))).not.toMatchObject({ erro: "alvo_repetido" });
+    expect(chamadas.filter((c) => c.op === "clicar")).toHaveLength(1);
+  });
+
   it("a leitura em about:blank sem elementos diz que a aba está em branco e para não clicar", async () => {
     urlAgora = "about:blank";
     leitura = { url: "about:blank", arvore: "", refs: {} };

@@ -199,8 +199,11 @@ type Estado = {
   captura: Captura | null;
   /** A3: o último texto que o BOT preencheu e em que página (a citação do cartão de envio). Nunca o que a pessoa digita. */
   ultimoTexto: { url: string; texto: string } | null;
-  /** XUM-82: o alvo que falhou como inválido nesta URL e quantas vezes seguidas (o mesmo botão por papel e nome). */
-  falhaDoAlvo: { url: string; chave: string; vezes: number } | null;
+  /**
+   * XUM-82: o alvo que falhou como inválido nesta URL e quantas vezes seguidas (o mesmo botão por papel e nome). Revisão:
+   * vale só no turno em que falhou e zera quando uma ação num alvo dá certo (senão o botão ficava preso para sempre).
+   */
+  falhaDoAlvo: { url: string; chave: string; vezes: number; turnoId: string } | null;
   /**
    * O tamanho do Chrome que acompanha quem assiste (emenda de 2026-11-20, item 4): `pedido` é o último que a web pediu
    * (fica com ninguém assistindo), `aplicado` o que o Chrome de agora já tem (null = o padrão de quando ligou).
@@ -523,6 +526,19 @@ export function motivoDaQueda(detalhe: string): string {
   if (/máquina saiu/u.test(detalhe)) return "maquina_saiu";
   if (/não está ligado|não abriu/u.test(detalhe)) return "chrome_fora";
   return "outro";
+}
+
+/**
+ * Revisão do XUM-82: a aba ativa no log. http(s) vira só o host; o resto vira só o esquema ("about:blank" fica inteiro).
+ * Antes eram os 20 primeiros caracteres da URL, que num `file:///Users/<nome>/…` ou num `data:text/html,…` levavam o
+ * nome da pessoa ou o texto da página ao log.
+ */
+export function abaParaLog(url: string): string {
+  const u = url.trim();
+  if (/^https?:/iu.test(u)) return hostDe(u) || "http";
+  if (u.toLowerCase() === "about:blank") return "about:blank";
+  const esquema = /^([a-z][a-z0-9+.-]{0,15}):/iu.exec(u)?.[1];
+  return esquema ? `${esquema.toLowerCase()}:` : "";
 }
 
 /** A frase que a máquina da pessoa mandou ("instale a extensão do nod…"), para o cartão: maiúscula, ponto final, curta. */
@@ -1929,7 +1945,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const urlAtiva = est.sessao.url;
     log("aviso", "navegador_desconectou", {
       agente_id: est.vista.agenteId, lugar: est.vista.lugar.tipo, ferramenta, target_id: est.sessao.targetId, aba: est.sessao.abaId,
-      geracao: est.sessao.geracao, aba_ativa_host: /^https?:/iu.test(urlAtiva) ? hostDe(urlAtiva) : urlAtiva.slice(0, 20),
+      geracao: est.sessao.geracao, aba_ativa_host: abaParaLog(urlAtiva),
       abas: est.vista.abas.length, janelas: est.janelas.janelas.size, motivo: motivoDaQueda(e.detalhe),
     });
     est.vivo = false;
@@ -1965,18 +1981,18 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const r = est.sessao.refs?.[ref(alvo)];
     return r ? `${r.papel}|${r.nome}` : `ref|${ref(alvo)}`;
   }
-  /** XUM-82: o alvo já falhou duas vezes seguidas nesta página. */
-  function alvoJaFalhou(est: Estado, alvo: unknown): boolean {
+  /** XUM-82: o alvo já falhou duas vezes seguidas nesta página, neste turno. */
+  function alvoJaFalhou(est: Estado, alvo: unknown, turnoId: string): boolean {
     const chave = chaveDoAlvo(est, alvo);
     const f = est.falhaDoAlvo;
-    return chave !== null && f !== null && f.url === est.sessao.url && f.chave === chave && f.vezes >= 2;
+    return chave !== null && f !== null && f.turnoId === turnoId && f.url === est.sessao.url && f.chave === chave && f.vezes >= 2;
   }
-  /** XUM-82: conta a falha "alvo inválido" do alvo; devolve quantas seguidas nesta página. */
-  function contarFalhaDoAlvo(est: Estado, alvo: unknown): number {
+  /** XUM-82: conta a falha "alvo inválido" do alvo; devolve quantas seguidas nesta página, neste turno. */
+  function contarFalhaDoAlvo(est: Estado, alvo: unknown, turnoId: string): number {
     const chave = chaveDoAlvo(est, alvo);
     if (chave === null) return 0;
     const f = est.falhaDoAlvo;
-    est.falhaDoAlvo = f && f.url === est.sessao.url && f.chave === chave ? { ...f, vezes: f.vezes + 1 } : { url: est.sessao.url, chave, vezes: 1 };
+    est.falhaDoAlvo = f && f.turnoId === turnoId && f.url === est.sessao.url && f.chave === chave ? { ...f, vezes: f.vezes + 1 } : { url: est.sessao.url, chave, vezes: 1, turnoId };
     return est.falhaDoAlvo.vezes;
   }
 
@@ -2355,15 +2371,17 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (vemDeQueda) await retomarDaQueda(c.est, c.motor, c.ferramenta === "navegador_abrir").catch((e: unknown) => log("aviso", "navegador_retomar_queda_falhou", { agente_id: c.est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
       // O bot voltou a mexer depois de terminar (D3, 5): a vista volta ao vivo.
       if (c.est.vista.estado === "terminou") mudar(c.est, { estado: "ao_vivo", atividadeEm: agora() });
-      if (AGEM_NO_ALVO.has(c.ferramenta) && alvoJaFalhou(c.est, c.args.alvo)) return resposta(ALVO_REPETIDO, true);
+      if (AGEM_NO_ALVO.has(c.ferramenta) && alvoJaFalhou(c.est, c.args.alvo, c.plano.turnoId)) return resposta(ALVO_REPETIDO, true);
       try {
         if (c.ferramenta === "navegador_rodar_script") return await script(c, Array.isArray(c.args.passos) ? c.args.passos : []);
         const desfecho = await passo(c, c.ferramenta, c.args);
+        // Revisão do XUM-82: a ação num alvo que deu certo quebra a sequência de falhas.
+        if (AGEM_NO_ALVO.has(c.ferramenta) && "saida" in desfecho && desfecho.saida.isError !== true) c.est.falhaDoAlvo = null;
         if ("saida" in desfecho && desfecho.saida.isError !== true && CONFEREM_DESAFIO.has(c.ferramenta)) await conferirDesafio(c, desfecho.saida);
         return comoResultado(desfecho);
       } catch (e) {
         if (ehFalhaNavegador(e) && e.motivo === "indisponivel" && await reconectarDepoisDaQueda(c.est, c.plano.turnoId, c.escopo)) return resposta(RECONECTOU, true);
-        if (ehFalhaNavegador(e) && e.motivo === "alvo_invalido" && AGEM_NO_ALVO.has(c.ferramenta) && contarFalhaDoAlvo(c.est, c.args.alvo) >= 2) {
+        if (ehFalhaNavegador(e) && e.motivo === "alvo_invalido" && AGEM_NO_ALVO.has(c.ferramenta) && contarFalhaDoAlvo(c.est, c.args.alvo, c.plano.turnoId) >= 2) {
           const f = instrucaoDaFalha(e);
           return resposta({ ...f, instrucao: ALVO_FALHOU_DUAS }, true);
         }
@@ -2938,38 +2956,45 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const noMac = est.vista.lugar.tipo === "mac" && o.maquinaDoLugar?.(est.vista.lugar, escopo) === macId;
       const s = sessao(agenteId);
       const nome = siteLegivel(host);
-      let n = 0;
-      const trazer = (async () => {
-        if (noMac) { n = Number(await mac.cookies(escopo, agenteId, host, true)); return; }
-        const cookies = await mac.cookies(escopo, agenteId, host, false);
-        if (typeof cookies !== "number" && cookies.length) { await reconciliarAbaAtiva(est, motor).catch(() => null); await motor.definirCookies(s, cookies); n = cookies.length; }
+      const depoisDeTrazer = async (n: number): Promise<{ vista: VistaNavegador; trazidos: number; aviso: string }> => {
+        // Na recusa do Google (ou noutro site), a página de agora não é do site: o navegador vai a ele, já com a sessão.
+        if (!itemCasaComHost(hostDe(url), host)) await motor.abrir(s, `https://${host}/`, false).catch(() => undefined);
+        else await motor.historico(s, "recarregar").catch(() => undefined);
+        await reconciliarAbaAtiva(est, motor).catch(() => null);
+        est.sessao.invalidar();
+        await atualizarAbasDe(est, motor);
+        // XUM-82: o aviso e o pedido só dizem "entrou" depois de a página mostrar a sessão.
+        const conferido = await conferirLoginNaPagina(est, motor, host);
+        const p = est.vista.pedido;
+        if (conferido === "pede_login") {
+          if (p?.tipo === "login") await loginPassaParaPessoa(est, p.decisaoId, CHROME_NAO_BASTOU(nome));
+          return { vista: est.vista, trazidos: n, aviso: CHROME_NAO_BASTOU(nome) };
+        }
+        if (p && (p.tipo === "login" || p.tipo === "ajuda")) await fecharPedido(est, p.decisaoId, conferido === "entrou" ? DO_CHROME(nome, n) : DO_CHROME_SEM_CONFIRMAR(nome, n)).catch(() => undefined);
+        return { vista: est.vista, trazidos: n, aviso: conferido === "entrou" ? TROUXE_DO_CHROME(nome) : COOKIES_APLICADOS(nome) };
+      };
+      // Revisão do XUM-82: a trava cobre o fluxo inteiro (cookies, recarregar, conferir e passar à pessoa). Antes ela saía
+      // logo depois dos cookies, e uma segunda puxada (ou "Entrar eu mesmo") corria no meio da conferência do login.
+      const fluxo = (async (): Promise<{ vista: VistaNavegador; trazidos: number; aviso: string }> => {
+        let n = 0;
+        try {
+          if (noMac) n = Number(await mac.cookies(escopo, agenteId, host, true));
+          else {
+            const cookies = await mac.cookies(escopo, agenteId, host, false);
+            if (typeof cookies !== "number" && cookies.length) { await reconciliarAbaAtiva(est, motor).catch(() => null); await motor.definirCookies(s, cookies); n = cookies.length; }
+          }
+        } catch (e) {
+          if (!ehFalhaNavegador(e)) throw e;
+          const frase = e.motivo === "indisponivel" && mac.maquina(escopo) ? fraseDaMaquina(e.detalhe) : undefined;
+          return { vista: est.vista, trazidos: 0, aviso: frase ?? (e.motivo === "indisponivel" ? textos(escopo).aparelhoDesligado : ERRO_LOGIN[e.motivo] ?? ERRO_LOGIN.acao_falhou!) };
+        }
+        if (!n) return { vista: est.vista, trazidos: 0, aviso: CHROME_SEM_SESSAO(nome) };
+        return depoisDeTrazer(n);
       })();
-      est.loginEmCurso = trazer.catch(() => undefined);
-      try {
-        await trazer;
-      } catch (e) {
-        if (!ehFalhaNavegador(e)) throw e;
-        const frase = e.motivo === "indisponivel" && mac.maquina(escopo) ? fraseDaMaquina(e.detalhe) : undefined;
-        return { vista: est.vista, trazidos: 0, aviso: frase ?? (e.motivo === "indisponivel" ? textos(escopo).aparelhoDesligado : ERRO_LOGIN[e.motivo] ?? ERRO_LOGIN.acao_falhou!) };
-      } finally {
-        est.loginEmCurso = null;
-      }
-      if (!n) return { vista: est.vista, trazidos: 0, aviso: CHROME_SEM_SESSAO(nome) };
-      // Na recusa do Google (ou noutro site), a página de agora não é do site: o navegador vai a ele, já com a sessão.
-      if (!itemCasaComHost(hostDe(url), host)) await motor.abrir(s, `https://${host}/`, false).catch(() => undefined);
-      else await motor.historico(s, "recarregar").catch(() => undefined);
-      await reconciliarAbaAtiva(est, motor).catch(() => null);
-      est.sessao.invalidar();
-      await atualizarAbasDe(est, motor);
-      // XUM-82: o aviso e o pedido só dizem "entrou" depois de a página mostrar a sessão.
-      const conferido = await conferirLoginNaPagina(est, motor, host);
-      const p = est.vista.pedido;
-      if (conferido === "pede_login") {
-        if (p?.tipo === "login") await loginPassaParaPessoa(est, p.decisaoId, CHROME_NAO_BASTOU(nome));
-        return { vista: est.vista, trazidos: n, aviso: CHROME_NAO_BASTOU(nome) };
-      }
-      if (p && (p.tipo === "login" || p.tipo === "ajuda")) await fecharPedido(est, p.decisaoId, conferido === "entrou" ? DO_CHROME(nome, n) : DO_CHROME_SEM_CONFIRMAR(nome, n)).catch(() => undefined);
-      return { vista: est.vista, trazidos: n, aviso: conferido === "entrou" ? TROUXE_DO_CHROME(nome) : COOKIES_APLICADOS(nome) };
+      const trava = fluxo.then(() => undefined, () => undefined);
+      est.loginEmCurso = trava;
+      try { return await fluxo; }
+      finally { if (est.loginEmCurso === trava) est.loginEmCurso = null; }
     },
     /** Só testes: espera o preenchimento em segundo plano (L2) terminar. */
     esperarLogin: async (agenteId: string): Promise<void> => { await estados.get(agenteId)?.loginEmCurso; },
