@@ -43,6 +43,7 @@ import type { LugarNavegador } from "../../contracts/navegador-do-bot.ts";
 import { aoConectarMaquina, decidirLugarDoNavegador } from "../../use-cases/navegador-lugar.ts";
 import { retomarAoLigarOMac } from "../../use-cases/navegador-mac-desligado.ts";
 import { criarMotorAgentBrowser } from "../navegador/motor-agent-browser.ts";
+import { comProntidao, lugaresComProntidao } from "../navegador/prontidao.ts";
 import { criarTelemetriaNavegador } from "../navegador/telemetria.ts";
 import { rotasComputadores } from "./rotas/computadores.ts";
 import { rotasCofreLogins, rotasNavegador, rotasTarefasEnsinadas } from "./rotas/navegador.ts";
@@ -1006,9 +1007,12 @@ export function comporApp(o: OpcoesCompor): App {
   const ociosoDoNavegador = numero(env.NOD_NAVEGADOR_OCIOSO_MS, 0) || null;
   // XUM-70: a telemetria da sessão do navegador (geração, aba, target, fila, prazos, reconexão e recuperação), sem dado do site.
   const telemetriaNavegador = criarTelemetriaNavegador({ agora: relogio });
-  const motorNoServidor = env.NOD_NAVEGADOR_NO_SERVIDOR === "1"
-    ? criarMotorAgentBrowser({ dados: join(expandirTil(env.NOD_HOME ?? "~/.nod", homedir()), "navegadores"), segredo: chave, chrome: env.NOD_NAVEGADOR_CHROME ?? null, ...(ociosoDoNavegador ? { ociosoMs: ociosoDoNavegador } : {}),
-      aoFila: (agenteId, esperaMs, aFrente) => telemetriaNavegador.registrar(agenteId, { tipo: "fila", lugar: "nod", espera_ms: esperaMs, a_frente: aFrente }) })
+  // XUM-68: o motor do servidor só vale depois da sonda real (abrir, carregar, ler e capturar); a primeira ação a espera.
+  // Falhou: o plano sai sem navegador_* (algumLugar) e a ação que chegar é recusada com a etapa (o bot lê no detalhe, a
+  // tela mostra no erro); fechar e apagar o perfil seguem (lugaresComProntidao).
+  const prontidaoNoServidor = env.NOD_NAVEGADOR_NO_SERVIDOR === "1"
+    ? comProntidao(criarMotorAgentBrowser({ dados: join(expandirTil(env.NOD_HOME ?? "~/.nod", homedir()), "navegadores"), segredo: chave, chrome: env.NOD_NAVEGADOR_CHROME ?? null, ...(ociosoDoNavegador ? { ociosoMs: ociosoDoNavegador } : {}),
+      aoFila: (agenteId, esperaMs, aFrente) => telemetriaNavegador.registrar(agenteId, { tipo: "fila", lugar: "nod", espera_ms: esperaMs, a_frente: aFrente }) }))
     : null;
   // A vista que muda vai ao canal ao vivo (quem assiste) e ao SSE (`navegador.mudou`, ~4/s por bot; a web relê por REST).
   const avisoNavegador = criarAvisoNavegadorMudou({ publicar: (pessoaId, dados) => barramento.publicar(pessoaId, "navegador.mudou", dados) });
@@ -1055,9 +1059,8 @@ export function comporApp(o: OpcoesCompor): App {
     // XUM-67: o teto de memória de cada Chrome de bot (o watchdog) e a memória livre do host (pressão para todos).
     memoriaMaxBytes: numero(env.NOD_NAVEGADOR_MEMORIA_MAX_MB, 1536) * 1024 * 1024, memoriaLivreDoHost: () => freemem() / totalmem(),
     ...(ociosoDoNavegador ? { manterVivoMs: Math.min(4 * 60_000, Math.floor(ociosoDoNavegador * 0.4)) } : {}),
-    motor: (lugar, escopo) => (lugar.tipo === "nod" ? motorNoServidor : motorRemoto(lugar, escopo)),
+    ...lugaresComProntidao({ servidor: prontidaoNoServidor, remoto: motorRemoto, outroLugar: canalNavegador !== null }),
     ...(macDoNavegador ? { mac: macDoNavegador, ...(canalNavegador ? { maquinaDoLugar } : {}) } : {}),
-    algumLugar: () => motorNoServidor !== null || canalNavegador !== null,
     // NOD-502: a versão do app de cada máquina conectada (só abaixo da que tem o navegador é "app velho"), quem puxou o
     // navegador há pouco e o processo recém-iniciado (ninguém reconectou ainda) dizem "reconectando"; o portão espera.
     ...(canalNavegador ? { lugarDe: (d: Deps, escopo: Escopo, agenteId: string) => decidirLugarDoNavegador(d, agenteId, {

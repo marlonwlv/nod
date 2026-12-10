@@ -12,6 +12,7 @@ import { PAUSA_APOS_MS } from "../../../src/domain/navegador-vista.ts";
 import { comLembrarNoNavegador, executarItens } from "../../../src/use-cases/decidir.ts";
 import { MARCA_ALVOS } from "../../../src/adapters/navegador/alvo-na-pagina.ts";
 import { MARLON } from "../use-cases/deps-l5.ts";
+import { comProntidao, lugaresComProntidao } from "../../../src/adapters/navegador/prontidao.ts";
 import { criarZeladorRecursos, type ZeladorRecursos } from "../../../src/adapters/navegador/zelador-recursos.ts";
 import { CONGELAR_APOS_MS, type SituacaoChrome } from "../../../src/domain/navegador-watchdog.ts";
 import { criarTelemetriaNavegador } from "../../../src/adapters/navegador/telemetria.ts";
@@ -239,6 +240,39 @@ describe("negações do portão (molde de computadores.chamar)", () => {
     expect(corpo(r)).toMatchObject({ erro: "indisponivel", instrucao: expect.stringContaining("não roda neste servidor") });
     expect(n.disponivel()).toBe(false);
     expect(n.vivos()).toBe(0);
+  });
+
+  it("XUM-68: com a sonda do servidor falhando, o motor do nod segue no portão: o bot e a tela leem a etapa, e o perfil do bot excluído sai do disco", async () => {
+    // O motor de verdade é um objeto com as operações (o embrulho da sonda copia as dele); o Proxy falso não tem chaves.
+    const interno = { lugar: { tipo: "nod" }, ...Object.fromEntries(["abrir", "abas", "url", "avaliar", "ler", "print", "fechar", "apagarPerfil"].map((op) => [op, (motor as unknown as Record<string, unknown>)[op]])) } as unknown as MotorNavegador;
+    const p = comProntidao(interno, { sondar: async () => ({ pronto: false, em: agora, ms: 1, etapa: "lancar", detalhe: "libnss3.so ausente" }), agora: () => agora });
+    await p.verificar();
+    const n = criar(lugaresComProntidao({ servidor: p, remoto: () => null, outroLugar: false }));
+    // O plano não oferece o navegador com a falha conhecida.
+    expect(n.disponivel()).toBe(false);
+    const r = await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://exemplo.com" });
+    expect(corpo(r)).toMatchObject({ erro: "indisponivel", detalhe: expect.stringContaining("o Chrome não abriu (libnss3.so ausente)") });
+    expect(n.vistaDe(MARLON, A)).toMatchObject({ estado: "erro", erro: { causa: expect.stringContaining("o Chrome não abriu (libnss3.so ausente)") } });
+    expect(ops()).not.toContain("abrir");
+    await n.desligar(MARLON, A, { apagarPerfil: true });
+    expect(ops()).toContain("apagarPerfil");
+  });
+
+  // Regression: a primeira ferramenta que não é navegador_abrir (ler, clicar…) deixava a vista em "ligando" sem a etapa
+  // e o Chrome contando na vaga. Found by /qa on 2026-12-09.
+  it.each([
+    ["navegador_ler", {}],
+    ["navegador_rolar", { direcao: "baixo" }],
+  ])("XUM-68: com a sonda falhando, %s como primeira ferramenta mostra a etapa na tela e não ocupa vaga", async (ferramenta, args) => {
+    const OPS = ["abrir", "ler", "snapshot", "clicar", "preencher", "digitar", "tecla", "rolar", "esperar", "print", "texto", "obter", "estilos", "selecionar", "marcar", "passarMouse", "arrastar", "mouse", "historico", "abas", "abaNova", "abaTrocar", "abaFechar", "quadro", "dialogo", "baixar", "enviarArquivo", "pdf", "procurar", "avaliar", "focado", "descreverElemento", "url", "camposDeLogin", "inserirTexto", "definirCookies", "portaDoStream", "tamanho", "fechar", "apagarPerfil"];
+    const interno = { lugar: { tipo: "nod" }, ...Object.fromEntries(OPS.map((op) => [op, (motor as unknown as Record<string, unknown>)[op]])) } as unknown as MotorNavegador;
+    const p = comProntidao(interno, { sondar: async () => ({ pronto: false, em: agora, ms: 1, etapa: "dom", detalhe: "0 referências" }), agora: () => agora });
+    const n = criar(lugaresComProntidao({ servidor: p, remoto: () => null, outroLugar: false }));
+    const r = await n.chamar(MARLON, plano(A), ferramenta, args);
+    expect(corpo(r)).toMatchObject({ erro: "indisponivel", detalhe: expect.stringContaining("a leitura veio sem o que estava nela") });
+    expect(n.vistaDe(MARLON, A)).toMatchObject({ estado: "erro", erro: { causa: expect.stringContaining("a leitura veio sem o que estava nela") } });
+    expect(n.vivos()).toBe(0);
+    expect(chamadas).toEqual([]);
   });
 
   it("redige query, fragmento e userinfo na saída da ferramenta", async () => {

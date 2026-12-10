@@ -1,12 +1,15 @@
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer, type WebSocket as WsSocket } from "ws";
-import { iniciarNavegadorDaMaquina, lerComandoNavegador, chromeDoLinux, chromeDoMac, agentBrowserDoLinux, type CanalNavegadorDaMaquina, type NavegadorDaMaquina } from "../../../src/adapters/executor/navegador.ts";
+import { iniciarNavegadorDaMaquina, lerComandoNavegador, chromeDoLinux, chromeDoMac, agentBrowserDoLinux, motorDaMaquina, type CanalNavegadorDaMaquina, type NavegadorDaMaquina } from "../../../src/adapters/executor/navegador.ts";
 import { criarPonteHttp } from "../../../src/adapters/executor/ponte-http.ts";
 import { recursosDaPuxada } from "../../../src/adapters/http/rotas/ponte.ts";
 import { criarCanalNavegador, PRESENCA_MS } from "../../../src/adapters/navegador/canal-maquina.ts";
-import { ehFalhaNavegador, type MotorNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
+import { ehFalhaNavegador, nomeDaSessao, type ExecutorProcesso, type MotorNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
 import { criarMotorRemoto, prazoDaOperacao } from "../../../src/adapters/navegador/motor-remoto.ts";
 import { lerValor, operacaoPodeTerEfeito } from "../../../src/adapters/navegador/operacoes-remotas.ts";
 import { criarVivoDaMaquina } from "../../../src/adapters/navegador/vivo-maquina.ts";
@@ -374,6 +377,26 @@ describe("onde a máquina acha o Chrome e o agent-browser", () => {
     expect(chromeDoLinux({}, () => false, () => [])).toBeNull();
     expect(agentBrowserDoLinux({}, "x64", (c) => c === "/opt/nod-motor/navegador/node_modules/@agent-browser/cli-linux-x64-gnu/bin/agent-browser")).toBe("/opt/nod-motor/navegador/node_modules/@agent-browser/cli-linux-x64-gnu/bin/agent-browser");
     expect(agentBrowserDoLinux({ PATH: "/usr/bin" }, "arm64", (c) => c === "/usr/bin/agent-browser")).toBe("/usr/bin/agent-browser");
+  });
+
+  // Regression: nenhum teste provava que o motor da máquina fica atrás da sonda (tirar o comProntidao passava). /qa 2026-12-09.
+  it("XUM-68: o motor da máquina espera a sonda; o Chrome que não sobe recusa a ação com a etapa, sem rodar no perfil do bot", async () => {
+    const dados = mkdtempSync(join(tmpdir(), "nod-xum68-maq-"));
+    try {
+      const sessoes: string[] = [];
+      const executor: ExecutorProcesso = async (p) => {
+        sessoes.push(p.args[p.args.indexOf("--session") + 1] ?? "");
+        // O agent-browser com um Chrome sem a libnss3 (medido em 2026-12-09 no demo do PR: "Auto-launch failed: …").
+        return { codigo: 1, saida: JSON.stringify({ success: false, data: null, error: "Auto-launch failed: Chrome exited early (exit code: 127)\nChrome stderr:\n  chrome: error while loading shared libraries: libnss3.so" }), erro: "", estourou: false };
+      };
+      const motor = await motorDaMaquina({ dados, binario: "/bin/agent-browser-falso", chrome: () => "/chrome", executor })();
+      const e = await motor.clicar({ agenteId: BOT }, "@e1").catch((x: unknown) => x);
+      expect(e).toMatchObject({ motivo: "indisponivel", detalhe: expect.stringMatching(/^o navegador não ficou pronto: o Chrome não abriu \(chrome: error while loading shared libraries: libnss3\.so\)$/) });
+      expect(sessoes.length).toBeGreaterThan(0);
+      expect(sessoes).not.toContain(nomeDaSessao(BOT));
+    } finally {
+      rmSync(dados, { recursive: true, force: true });
+    }
   });
 });
 
