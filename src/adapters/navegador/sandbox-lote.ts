@@ -13,7 +13,7 @@
  * O conteúdo que entra é o que a ferramenta devolveu (dado da página: não confiável, como sempre); o que sai é o
  * `return` do código, em JSON.
  */
-import { newQuickJSWASMModuleFromVariant, type QuickJSDeferredPromise, type QuickJSHandle, type QuickJSSyncVariant } from "quickjs-emscripten-core";
+import { newQuickJSWASMModuleFromVariant, newVariant, type QuickJSDeferredPromise, type QuickJSHandle, type QuickJSSyncVariant } from "quickjs-emscripten-core";
 import * as pacoteDaVariante from "@jitl/quickjs-wasmfile-release-sync";
 import type { LimitesDoLote } from "../../domain/navegador-lote.ts";
 
@@ -38,6 +38,7 @@ export type EntradaDoSandbox = {
 /** A primeira linha do código do bot dentro do arquivo que o QuickJS vê (o embrulho `async` ocupa a linha 1). */
 const LINHA_DO_EMBRULHO = 1;
 const ARQUIVO = "lote.js";
+const ESTOUROU = "o sandbox estourou a memória (out of memory)";
 
 class Parada extends Error {
   readonly tipo: ParadaDoSandbox;
@@ -52,6 +53,25 @@ const VARIANTE: QuickJSSyncVariant = (() => {
   const m = pacoteDaVariante as unknown as { default?: QuickJSSyncVariant & { default?: QuickJSSyncVariant } };
   return (m.default?.default ?? m.default ?? m) as QuickJSSyncVariant;
 })();
+
+/** A memória inicial que o módulo WASM da variante declara (16 MB, em páginas de 64 KB): o piso do `WebAssembly.Memory`. */
+const PAGINAS_INICIAIS = 256;
+const PAGINA = 64 * 1024;
+
+/**
+ * QA XUM-73: o teto de memória de verdade. Esta build do QuickJS (2025-09-13) não tem `malloc_usable_size`, então o
+ * `setMemoryLimit` conta só 8 bytes por bloco: um laço de `Uint8Array` levava o heap do WASM a mais de 1 GB em 1 s com
+ * teto de 16 MB. A memória do módulo passa a ter máximo: a inicial (pilha, dados e o começo do heap) mais o teto do lote.
+ * O que passa disso falha no `malloc`, e o QuickJS lança `out of memory`.
+ */
+const paginasMaximas = (bytes: number): number => PAGINAS_INICIAIS + Math.max(1, Math.ceil(bytes / PAGINA));
+/** O `WebAssembly` do runtime: o tsconfig não carrega a lib DOM, e os tipos do Node não trazem `Memory` nem `RuntimeError`. */
+type MemoriaWasm = { readonly buffer: ArrayBuffer };
+const WASM = (globalThis as unknown as { WebAssembly: { Memory: new (d: { initial: number; maximum: number }) => MemoriaWasm; RuntimeError: new () => Error } }).WebAssembly;
+const memoriaDoLote = (bytes: number): MemoriaWasm => new WASM.Memory({ initial: PAGINAS_INICIAIS, maximum: paginasMaximas(bytes) });
+
+/** Uma trap do WASM (acesso fora da memória depois de um `malloc` que falhou): o sandbox estourou, não o servidor. */
+const ehTrapDoWasm = (err: unknown): boolean => err instanceof WASM.RuntimeError;
 
 export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSandbox> {
   const agora = e.agora ?? Date.now;
@@ -72,7 +92,13 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
 
   if (e.codigo.length > limites.codigoMax) return falha("limite", `o código passa de ${limites.codigoMax} caracteres`);
 
-  const modulo = await newQuickJSWASMModuleFromVariant(VARIANTE);
+  const memoria = memoriaDoLote(limites.memoriaBytes);
+  const modulo = await newQuickJSWASMModuleFromVariant(newVariant(VARIANTE, { wasmMemory: memoria }));
+  /**
+   * A memória do módulo passou da metade do teto do lote. Sem espaço nem para montar o erro, o QuickJS lança `null`; um
+   * `realloc` grande (array que dobra) falha antes de a memória chegar ao máximo, então a conta é pela metade do teto.
+   */
+  const memoriaNoTeto = (): boolean => memoria.buffer.byteLength > PAGINAS_INICIAIS * PAGINA + limites.memoriaBytes / 2;
   const rt = modulo.newRuntime();
   rt.setMemoryLimit(limites.memoriaBytes);
   rt.setMaxStackSize(limites.pilhaBytes);
@@ -157,6 +183,7 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
    * quem chama: memória ou pilha estouradas, um setter que lançou. Vira parada do lote, nunca exceção no servidor.
    */
   const pararPeloErroDaVm = (err: unknown): void => {
+    if (ehTrapDoWasm(err)) { parar(new Parada("limite", ESTOUROU)); return; }
     const o = err instanceof Error ? { name: err.name, message: err.message } : err;
     parar(new Parada(tipoDoErro(o), mensagemDe(o)));
   };
@@ -229,9 +256,11 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
   /** Memória e pilha estouradas no QuickJS são limite do lote, não erro do código. */
   const tipoDoErro = (dump: unknown): ParadaDoSandbox => {
     const o = dump && typeof dump === "object" ? dump as { name?: unknown; message?: unknown } : {};
-    return o.name === "InternalError" && typeof o.message === "string" && /out of memory|stack overflow/.test(o.message) ? "limite" : "execucao";
+    if (o.name === "InternalError" && typeof o.message === "string" && /out of memory|stack overflow/.test(o.message)) return "limite";
+    return (dump === null || dump === undefined) && memoriaNoTeto() ? "limite" : "execucao";
   };
   const mensagemDe = (dump: unknown): string => {
+    if ((dump === null || dump === undefined) && memoriaNoTeto()) return ESTOUROU;
     if (dump && typeof dump === "object") {
       const o = dump as { name?: unknown; message?: unknown };
       if (typeof o.message === "string") return `${typeof o.name === "string" ? `${o.name}: ` : ""}${o.message}`.slice(0, 500);
@@ -243,7 +272,7 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
   const daParada = (p: Parada) => falha(p.tipo, p.message);
   /** Lê um erro do sandbox; `name`/`message`/`stack` podem ser getters do bot, então mede a CPU. */
   const lerErro = (h: QuickJSHandle): unknown => {
-    try { return naCpu(() => vm.dump(h)); } catch (err) { return err instanceof Error ? { name: err.name, message: err.message } : String(err); } finally { h.dispose(); }
+    try { return naCpu(() => vm.dump(h)); } catch (err) { if (ehTrapDoWasm(err)) parar(new Parada("limite", ESTOUROU)); return err instanceof Error ? { name: err.name, message: err.message } : String(err); } finally { h.dispose(); }
   };
 
   try {
@@ -298,6 +327,10 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
     t.value.dispose();
     if (json.length > limites.resultadoMax) return falha("limite", `o resultado passa de ${limites.resultadoMax} caracteres em JSON; devolva menos (filtre, resuma ou corte)`);
     return { ok: true, resultado: JSON.parse(json) as unknown, logs, cpuMs: Math.round(cpuMs), chamadas };
+  } catch (err) {
+    if (!ehTrapDoWasm(err)) throw err;
+    const p = paradaAtual();
+    return p ? daParada(p) : falha("limite", ESTOUROU);
   } finally {
     clearTimeout(prazo);
     parar(new Parada("externa", "fim"));

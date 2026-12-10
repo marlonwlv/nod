@@ -60,6 +60,25 @@ describe("XUM-73: sandbox do lote", () => {
     expect(await r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringContaining("out of memory") });
   });
 
+  // Regression: QA XUM-73 — o teto de memória não valia para ArrayBuffer, array grande nem string
+  // Found by /qa on 2026-12-10
+  // O QuickJS desta variante não tem malloc_usable_size: o setMemoryLimit conta 8 bytes por bloco, e um laço de
+  // Uint8Array levava o heap do WASM (e o RSS do servidor) a mais de 1 GB em 1 s com teto de 16 MB.
+  it("QA: o teto de memória vale para buffers grandes, não só para contar objetos", async () => {
+    const { r } = rodar(`const a = []; try { while (true) a.push(new Uint8Array(65536)); } catch (e) { return [a.length, e.message]; }`, { limites: { memoriaBytes: 4 * 1024 * 1024, cpuMs: 300 } });
+    const res = await r;
+    expect(res).toMatchObject({ ok: true, resultado: [expect.any(Number), expect.stringContaining("out of memory")] });
+    // 4 MB do teto mais o que sobra da memória inicial do WASM (16 MB): bem longe das centenas de MB de antes.
+    expect((res as { resultado: [number, string] }).resultado[0] * 65536).toBeLessThan(24 * 1024 * 1024);
+  });
+
+  it("QA: memória cheia e capturada, seguida de recursão, para no limite sem derrubar quem chama", async () => {
+    const { r } = rodar(`const a = []; try { while (true) a.push(new Uint8Array(65536)); } catch (e) {} function f() { return f() + 1; } return f();`, { limites: { memoriaBytes: 4 * 1024 * 1024, cpuMs: 300 } });
+    expect(await r).toMatchObject({ ok: false, parada: "limite" });
+    // O `null` que o QuickJS lança sem memória para o erro só vira limite com a memória cheia; o do bot é erro do código.
+    expect(await rodar(`throw null;`).r).toMatchObject({ ok: false, parada: "execucao" });
+  });
+
   it("recursão sem fim esbarra no teto da pilha", async () => {
     const { r } = rodar(`function f() { return f() + 1; } return f();`);
     expect(await r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringMatching(/stack/i) });
