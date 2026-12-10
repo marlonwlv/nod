@@ -46,7 +46,7 @@ import { criarMotorAgentBrowser } from "../navegador/motor-agent-browser.ts";
 import { criarTelemetriaNavegador } from "../navegador/telemetria.ts";
 import { rotasComputadores } from "./rotas/computadores.ts";
 import { rotasCofreLogins, rotasNavegador, rotasTarefasEnsinadas } from "./rotas/navegador.ts";
-import { homedir } from "node:os";
+import { freemem, homedir, totalmem } from "node:os";
 import { join } from "node:path";
 import { expandirTil } from "../executor/caminho.ts";
 import { criarWorkspaces } from "../fundo/workspaces.ts";
@@ -1052,6 +1052,8 @@ export function comporApp(o: OpcoesCompor): App {
   const chromeDesteMac = !canalNavegador && !compartilhado && env.NOD_LOGIN === "stub" && process.platform === "darwin" && env.NOD_NAVEGADOR_CHROME_DESTE_MAC === "1";
   const macDoNavegador = canalNavegador ? criarMacDaPessoa({ canal: canalNavegador }) : chromeDesteMac ? criarChromeDesteMac({ home: env.HOME ?? homedir() }) : null;
   const navegadores = criarNavegadores({ dentro, cifrar: (s) => cifrar(s, chave), decifrar: (s) => decifrar(s, chave), max: numero(env.NOD_NAVEGADORES_MAX, 4), telemetria: telemetriaNavegador,
+    // XUM-67: o teto de memória de cada Chrome de bot (o watchdog) e a memória livre do host (pressão para todos).
+    memoriaMaxBytes: numero(env.NOD_NAVEGADOR_MEMORIA_MAX_MB, 1536) * 1024 * 1024, memoriaLivreDoHost: () => freemem() / totalmem(),
     ...(ociosoDoNavegador ? { manterVivoMs: Math.min(4 * 60_000, Math.floor(ociosoDoNavegador * 0.4)) } : {}),
     motor: (lugar, escopo) => (lugar.tipo === "nod" ? motorNoServidor : motorRemoto(lugar, escopo)),
     ...(macDoNavegador ? { mac: macDoNavegador, ...(canalNavegador ? { maquinaDoLugar } : {}) } : {}),
