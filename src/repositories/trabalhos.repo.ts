@@ -458,7 +458,9 @@ export function trabalhosRepo(conn: Conn, escopo: Escopo) {
           (select count(*)::int from turnos t where t.tenant_id = ${escopo.tenantId} and t.trabalho_id = x.id and t.estado = 'pendente' and (t.acordar_em is null or t.acordar_em <= now())) as pendentes,
           exists (select 1 from turnos t where t.tenant_id = ${escopo.tenantId} and t.trabalho_id = x.id and t.estado = 'pendente' and t.acordar_em > now()) as despertar,
           -- ADR-099 (parte 2): o comando que o trabalho deixou esperando; o fim dele acorda o trabalho.
-          exists (select 1 from esperas e where e.tenant_id = ${escopo.tenantId} and e.trabalho_id = x.id and e.estado = 'rodando') as comando,
+          -- XUM-45: o PR vigiado que segura a task (a CI ainda roda, ou a vigia vai até o merge) também é espera.
+          (exists (select 1 from esperas e where e.tenant_id = ${escopo.tenantId} and e.trabalho_id = x.id and e.estado = 'rodando')
+            or exists (select 1 from prs_vigiados p where p.tenant_id = ${escopo.tenantId} and p.trabalho_id = x.id and p.encerrado_em is null and p.segura)) as comando,
           exists (select 1 from trabalhos w join trabalhos dep on dep.tenant_id = w.tenant_id and dep.id = w.depois_de_trabalho_id
             where w.tenant_id = ${escopo.tenantId} and w.id = x.id and dep.estado not in ('terminado', 'parado', 'falhou')) as esperando,
           -- NOD-261: o "Retomar" só conta se for do último turno terminal; o de um turno anterior ficou superado.
@@ -542,8 +544,14 @@ export function trabalhosRepo(conn: Conn, escopo: Escopo) {
         ) ab on true
         -- ADR-099 (parte 2): o comando esperando (o índice esperas_rodando_por_trabalho).
         left join lateral (
-          select e.motivo, e.criado_em from esperas e
-          where e.tenant_id = w.tenant_id and e.trabalho_id = w.id and e.estado = 'rodando' order by e.criado_em limit 1
+          select x.motivo, x.criado_em from (
+            select e.motivo, e.criado_em from esperas e
+            where e.tenant_id = w.tenant_id and e.trabalho_id = w.id and e.estado = 'rodando'
+            -- XUM-45: o PR vigiado que segura a task aparece como a espera dela.
+            union all
+            select 'vigiando o PR #' || p.numero || ': ' || p.motivo, p.criado_em from prs_vigiados p
+            where p.tenant_id = w.tenant_id and p.trabalho_id = w.id and p.encerrado_em is null and p.segura
+          ) x order by x.criado_em limit 1
         ) es on true
         left join lateral (
           -- O pedido a colega em aberto mais antigo, pela regra de fatos.colega (sem peer_ask da tarefa, task do colega não final).

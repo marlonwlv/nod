@@ -4,7 +4,8 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { alvoDoMotor, ARGS_CHROME_DO_BOT, cookieVale, LIMITE_NOME_BYTES, binarioAgentBrowser, CACHES_DO_PERFIL, chaveDoBot, criarMotorAgentBrowser, type ExecutorProcesso, FalhaNavegador, identificacaoComJanela, lerAbas, SESSAO_IDENTIDADE, lerLeitura, lerResposta, nomeDaSessao, sessaoDoAgentBrowser, nomeDeArquivo, pastaDoBot, caminhoDoSocket, dirSocketPadrao, LIMITE_CAMINHO_SOCKET, prepararDirSocket, snapshotCercado, lerIdentidadeSnapshot, ORCAMENTO_SNAPSHOT_MS, PRAZO_PRINT_SNAPSHOT_MS } from "../../../src/adapters/navegador/motor-agent-browser.ts";
+import { alvoDoMotor, ARGS_CHROME_DO_BOT, cookieVale, LIMITE_NOME_BYTES, binarioAgentBrowser, CACHES_DO_PERFIL, chaveDoBot, criarMotorAgentBrowser, type ExecutorProcesso, FalhaNavegador, identificacaoComJanela, lerAbas, SESSAO_IDENTIDADE, lerLeitura, lerResposta, nomeDaSessao, sessaoDoAgentBrowser, nomeDeArquivo, pastaDoBot, caminhoDoSocket, dirSocketPadrao, LIMITE_CAMINHO_SOCKET, prepararDirSocket, snapshotCercado, lerIdentidadeSnapshot, ORCAMENTO_SNAPSHOT_MS, PRAZO_PRINT_SNAPSHOT_MS, abaTravou, falhaJanelaAberta, janelaDaFalha } from "../../../src/adapters/navegador/motor-agent-browser.ts";
+import { criarMotorRemoto } from "../../../src/adapters/navegador/motor-remoto.ts";
 
 /**
  * O motor do agent-browser com um executor falso: o argv, o env limpo e o parse das saídas medidas em 2026-11-20
@@ -302,10 +303,13 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     expect(recebidos[0]!.args.slice(0, 4)).toEqual(["snapshot", "-i", "-s", "main"]);
     await m.clicar(s, "e1");
     expect(recebidos[1]!.args.slice(0, 2)).toEqual(["click", "@e1"]);
+    // XUM-69: a operação depois de uma ação pergunta antes se há janela do site aberta; sem janela, segue.
+    respostas.push(() => ({ codigo: 0, saida: ok({ hasDialog: false }) }));
     respostas.push(() => ({ codigo: null, saida: "", estourou: true }));
     await expect(m.esperar(s, { texto: "Pronto" })).rejects.toMatchObject({ motivo: "tempo_esgotado" });
-    expect(recebidos[2]!.args.slice(0, 3)).toEqual(["wait", "--text", "Pronto"]);
-    expect(recebidos[2]!.prazoMs).toBeLessThanOrEqual(15_000);
+    expect(recebidos[2]!.args.slice(0, 2)).toEqual(["dialog", "status"]);
+    expect(recebidos[3]!.args.slice(0, 3)).toEqual(["wait", "--text", "Pronto"]);
+    expect(recebidos[3]!.prazoMs).toBeLessThanOrEqual(15_000);
   });
 
   it("serializa comandos da mesma sessão e timeout de ação não autoriza repetição", async () => {
@@ -317,6 +321,8 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     let numero = 0;
     const m = criarMotorAgentBrowser({ quietude: false, dados, segredo: SEGREDO, binario: "/bin/x", dirSocket: null, executor: async (p) => {
       if (p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE))) return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+      // XUM-69: a pergunta de janela aberta entre as operações não é um dos cliques contados aqui.
+      if (p.args[0] === "dialog") return { codigo: 0, saida: ok({ hasDialog: false }), erro: "", estourou: false };
       iniciados.push(p.args[0]!);
       numero++;
       if (numero === 1) { iniciouPrimeiro(); await primeiro; }
@@ -361,6 +367,26 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     expect(prazos).toHaveLength(1);
     expect(prazos[0]).toBeGreaterThan(0);
     expect(prazos[0]).toBeLessThanOrEqual(100);
+  });
+
+  // QA XUM-70 (mutante): o motor do servidor é quem liga o observador da fila; sem ele, a espera de uma operação atrás da
+  // outra nunca chegava à telemetria (o app real mostra os eventos `fila`).
+  it("QA: com aoFila, cada operação conta a espera na fila da sessão com o id do bot e quantas estavam na frente", async () => {
+    const vistas: [string, number][] = [];
+    let soltar!: () => void;
+    const segura = new Promise<void>((r) => { soltar = r; });
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", dirSocket: null, aoFila: (rotulo, _ms, aFrente) => { vistas.push([rotulo, aFrente]); },
+      executor: async (p) => {
+        if (!p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE)) && p.args[0] === "click") await segura;
+        return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+      },
+    });
+    const primeiro = m.clicar(s, "e1");
+    const segundo = m.clicar(s, "e2");
+    await chegouOuPrazo(() => vistas.length >= 1);
+    soltar();
+    await Promise.allSettled([primeiro, segundo]);
+    expect(vistas).toEqual([[A, 0], [A, 1]]);
   });
 
   it("a fila é por operação inteira: um clique não entra entre o foco e o insertText do cofre; outra sessão não espera", async () => {
@@ -428,7 +454,8 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     await chegouOuPrazo(() => eventos.includes("A: click @e2"));
     soltar();
     await Promise.all([mouse, clique]);
-    expect(eventos).toEqual(["A: mouse move 10 20", "A: mouse down left", "A: mouse up left", "A: click @e2"]);
+    // XUM-69: a pergunta de janela aberta vem entre as operações, nunca no meio dos passos de uma.
+    expect(eventos).toEqual(["A: mouse move 10 20", "A: mouse down left", "A: mouse up left", "A: dialog status", "A: click @e2"]);
   });
 
   it("outro bot não espera um comando em voo do primeiro: bots diferentes rodam em paralelo", async () => {
@@ -447,7 +474,13 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
 
   it("timeout de navegar, preencher, procurar, enviar arquivo e avaliar é efeito desconhecido; o de leitura (até por eval) segue tempo esgotado", async () => {
     const m = motor();
-    const estoura = () => respostas.push(() => ({ codigo: null, saida: "", estourou: true }));
+    // XUM-69 (revisão): depois de um prazo estourado, a operação seguinte pergunta antes se há janela do site aberta.
+    let primeiro = true;
+    const estoura = () => {
+      if (!primeiro) respostas.push(() => ({ codigo: 0, saida: ok({ hasDialog: false }) }));
+      primeiro = false;
+      respostas.push(() => ({ codigo: null, saida: "", estourou: true }));
+    };
     const acoes: [string, () => Promise<unknown>][] = [
       ["abrir", () => m.abrir(s, "https://example.com")],
       ["preencher", () => m.preencher(s, "e1", "x")],
@@ -480,6 +513,8 @@ describe("parse das saídas (medidas em 2026-11-20)", () => {
     const timeout = () => respostas.push(() => ({ codigo: 1, saida: JSON.stringify({ success: false, data: null, error: "Timeout 25000ms exceeded" }) }));
     timeout();
     await expect(m.clicar(s, "e1")).rejects.toMatchObject({ motivo: "efeito_desconhecido" });
+    // XUM-69 (revisão): o clique que estourou pode ter aberto uma janela; a operação seguinte pergunta antes.
+    respostas.push(() => ({ codigo: 0, saida: ok({ hasDialog: false }) }));
     timeout();
     await expect(m.ler(s)).rejects.toMatchObject({ motivo: "tempo_esgotado" });
   });
@@ -925,6 +960,126 @@ describe("contenção de rede do Chrome do bot", () => {
     await expect(m.abrir(s1, "https://example.com")).rejects.toBeInstanceOf(FalhaNavegador);
     expect(chamados).toEqual([]);
     expect(tentativas).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("XUM-69: janela do site aberta e aba travada (medido no Chromium real)", () => {
+  it("depois de uma ação, a operação seguinte pergunta se abriu janela e, aberta, falha na hora com a frase que o portão reconhece", async () => {
+    const m = motor();
+    await m.clicar(s, "@e1");
+    respostas.push(() => ({ codigo: 0, saida: ok({ hasDialog: true, type: "confirm", message: "Continuar mesmo?" }) }));
+    const e = await m.avaliar(s, "1").catch((x: unknown) => x);
+    expect(janelaDaFalha(e)).toEqual({ tipo: "confirm", mensagem: "Continuar mesmo?", textoPadrao: null });
+    // O eval preso não chegou ao agent-browser (antes: 30 s de espera e "ok").
+    expect(recebidos.map((r) => r.args.slice(0, 2).join(" "))).toEqual(["click @e1", "dialog status"]);
+    // A janela continua marcada até a resposta; responder não pergunta antes.
+    respostas.push(() => ({ codigo: 0, saida: ok({ hasDialog: true, type: "confirm", message: "Continuar mesmo?" }) }));
+    await expect(m.avaliar(s, "1")).rejects.toMatchObject({ motivo: "acao_falhou" });
+    await m.dialogo(s, false);
+    await m.avaliar(s, "1");
+    // Respondida, a página volta a rodar JS (e pode abrir outra): a operação seguinte pergunta de novo.
+    expect(recebidos.map((r) => r.args.slice(0, 2).join(" ")).slice(-4)).toEqual(["dialog status", "dialog dismiss", "dialog status", "eval -b"]);
+  });
+
+  it("revisão: a janela que abre logo depois de responder a outra (confirm em cadeia) é vista na hora", async () => {
+    const m = motor();
+    await m.clicar(s, "@e1");
+    respostas.push(() => ({ codigo: 0, saida: ok({ hasDialog: true, type: "confirm", message: "Apagar?" }) }));
+    await expect(m.avaliar(s, "1")).rejects.toMatchObject({ motivo: "acao_falhou" });
+    await m.dialogo(s, true);
+    respostas.push(() => ({ codigo: 0, saida: ok({ hasDialog: true, type: "confirm", message: "Tem certeza mesmo?" }) }));
+    const e = await m.avaliar(s, "1").catch((x: unknown) => x);
+    expect(janelaDaFalha(e)).toMatchObject({ tipo: "confirm", mensagem: "Tem certeza mesmo?" });
+  });
+
+  it("revisão: o comando que estoura o prazo (o eval do bot que clicou num botão com confirm) também marca: a operação seguinte pergunta antes", async () => {
+    const m = motor();
+    respostas.push(() => ({ codigo: null, saida: "", estourou: true }));
+    await expect(m.avaliar(s, "document.querySelector('#apagar').click()")).rejects.toMatchObject({ motivo: "efeito_desconhecido" });
+    respostas.push(() => ({ codigo: 0, saida: ok({ hasDialog: true, type: "confirm", message: "Apagar?" }) }));
+    const e = await m.clicar(s, "@e1").catch((x: unknown) => x);
+    expect(janelaDaFalha(e)).toMatchObject({ tipo: "confirm", mensagem: "Apagar?" });
+    // O clique não chegou ao agent-browser: com a janela aberta ele esperaria o prazo inteiro.
+    expect(recebidos.map((r) => r.args.slice(0, 2).join(" "))).toEqual(["eval -b", "dialog status"]);
+  });
+
+  it("sem janela a marca sai: só a primeira operação depois da ação pergunta; leitura e eval não marcam", async () => {
+    const m = motor();
+    await m.avaliar(s, "1");
+    await m.texto(s, "#x");
+    await m.clicar(s, "@e1");
+    await m.texto(s, "#x");
+    await m.texto(s, "#x");
+    expect(recebidos.map((r) => r.args[0])).toEqual(["eval", "get", "click", "dialog", "get", "get"]);
+  });
+
+  it("a frase da janela atravessa a ponte só pelo texto (o app da máquina não manda campos a mais)", () => {
+    const daMaquina = new FalhaNavegador("acao_falhou", falhaJanelaAberta({ tipo: "prompt", mensagem: 'Seu nome (ou "apelido")?', textoPadrao: null }).detalhe);
+    expect(janelaDaFalha(daMaquina)).toMatchObject({ tipo: "prompt", mensagem: 'Seu nome (ou "apelido")?' });
+    expect(janelaDaFalha(new FalhaNavegador("acao_falhou", "Unknown ref: e9"))).toBeNull();
+    expect(janelaDaFalha(new FalhaNavegador("alvo_invalido", falhaJanelaAberta({ tipo: "confirm", mensagem: "x", textoPadrao: null }).detalhe))).toBeNull();
+  });
+
+  it("as frases do agent-browser para a aba cujo processo caiu viram aba travada; as outras não", () => {
+    expect(abaTravou(new FalhaNavegador("acao_falhou", "Cannot switch to tab t2: tab is not responding and did not recover after activation"))).toBe(true);
+    expect(abaTravou(new FalhaNavegador("acao_falhou", "Target crashed"))).toBe(true);
+    expect(abaTravou(new FalhaNavegador("acao_falhou", "Element '@e7' is covered by <button#capa>"))).toBe(false);
+    expect(abaTravou(new Error("tab is not responding"))).toBe(false);
+  });
+
+  it("o motor da máquina respeita o prazo absoluto da sessão (a sonda curta antes do clique)", async () => {
+    const prazos: number[] = [];
+    const remoto = criarMotorRemoto({
+      canal: { enviar: async (_e: unknown, _m: unknown, _p: unknown, prazoMs: number) => { prazos.push(prazoMs); return { id: "x", ok: true, valor: null }; }, ligadas: () => [] } as unknown as Parameters<typeof criarMotorRemoto>[0]["canal"],
+      escopo: { tenantId: "t", pessoaId: "p" },
+      maquinaId: "m",
+      lugar: { tipo: "maquina", maquinaId: "m", nome: "Linux" },
+    });
+    await remoto.avaliar({ ...s, prazoEm: Date.now() + 8_000 }, "1");
+    await remoto.avaliar(s, "1");
+    expect(prazos[0]).toBeGreaterThan(7_000);
+    expect(prazos[0]).toBeLessThanOrEqual(8_000);
+    expect(prazos[1]).toBe(30_000);
+  });
+
+  it("revisão: no motor da máquina, o prazo que venceu na fila não vai à máquina e diz que nada foi executado", async () => {
+    const prazos: number[] = [];
+    const remoto = criarMotorRemoto({
+      canal: { enviar: async (_e: unknown, _m: unknown, _p: unknown, prazoMs: number) => { prazos.push(prazoMs); return { id: "x", ok: true, valor: null }; }, ligadas: () => [] } as unknown as Parameters<typeof criarMotorRemoto>[0]["canal"],
+      escopo: { tenantId: "t", pessoaId: "p" },
+      maquinaId: "m",
+      lugar: { tipo: "maquina", maquinaId: "m", nome: "Linux" },
+    });
+    await expect(remoto.avaliar({ ...s, prazoEm: Date.now() - 1 }, "1")).rejects.toMatchObject({ motivo: "tempo_esgotado", detalhe: expect.stringMatching(/nada foi executado/) });
+    expect(prazos).toEqual([]);
+  });
+});
+
+describe("XUM-67: recursos, congelar e descarregar pelo CDP do perfil", () => {
+  it("vão ao CDP do perfil do próprio bot, sem rodar comando do agent-browser", async () => {
+    const perfis: string[] = [];
+    const feitos: string[] = [];
+    let comandos = 0;
+    const m = criarMotorAgentBrowser({
+      dados, segredo: SEGREDO, binario: "/bin/agent-browser-falso",
+      executor: async () => { comandos++; return { codigo: 0, saida: ok({}), erro: "", estourou: false }; },
+      cdp: (perfil) => {
+        perfis.push(perfil);
+        return {
+          recursos: async () => ({ cpuSeg: 3, memoriaBytes: 10, alvos: [] }),
+          ciclo: async (alvo, estado) => { feitos.push(`${estado}:${alvo}`); return true; },
+          descarregar: async (alvo) => { feitos.push(`blank:${alvo}`); return true; },
+        };
+      },
+    });
+    const s = { agenteId: "11111111-1111-4111-8111-111111111111" };
+    expect(await m.recursos!(s)).toEqual({ cpuSeg: 3, memoriaBytes: 10, alvos: [] });
+    expect(await m.congelarAba!(s, "T2", true)).toBe(true);
+    expect(await m.congelarAba!(s, "T2", false)).toBe(true);
+    expect(await m.descarregarAba!(s, "T3")).toBe(true);
+    expect(feitos).toEqual(["frozen:T2", "active:T2", "blank:T3"]);
+    expect(new Set(perfis)).toEqual(new Set([join(dados, pastaDoBot(s.agenteId), "perfil")]));
+    expect(comandos).toBe(0);
   });
 });
 

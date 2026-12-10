@@ -34,6 +34,8 @@ export const USE_CASE_POR_FERRAMENTA = {
   mandar_para_task: "mandarParaTask",
   me_chame_as: "meChameAs",
   esperar_comando: "esperarComando",
+  vigiar_pr: "vigiarPr",
+  parar_de_vigiar_pr: "pararDeVigiarPr",
   abrir_frentes: "abrirFrentes",
   mandar_para_frente: "mandarParaFrente",
   devolver_resumo: "devolverResumo",

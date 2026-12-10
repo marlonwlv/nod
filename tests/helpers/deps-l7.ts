@@ -118,6 +118,8 @@ export function useCasesFalsos(): UseCasesNod {
     mandarParaFrente: naoImplementado("useCases.mandarParaFrente"),
     devolverResumo: naoImplementado("useCases.devolverResumo"),
     esperarComando: naoImplementado("useCases.esperarComando"),
+    vigiarPr: naoImplementado("useCases.vigiarPr"),
+    pararDeVigiarPr: naoImplementado("useCases.pararDeVigiarPr"),
     criarBots: naoImplementado("useCases.criarBots"),
     responderPedido: naoImplementado("useCases.responderPedido"),
     pedirCredencial: naoImplementado("useCases.pedirCredencial"),

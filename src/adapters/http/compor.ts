@@ -43,9 +43,11 @@ import type { LugarNavegador } from "../../contracts/navegador-do-bot.ts";
 import { aoConectarMaquina, decidirLugarDoNavegador } from "../../use-cases/navegador-lugar.ts";
 import { retomarAoLigarOMac } from "../../use-cases/navegador-mac-desligado.ts";
 import { criarMotorAgentBrowser } from "../navegador/motor-agent-browser.ts";
+import { comProntidao, lugaresComProntidao } from "../navegador/prontidao.ts";
+import { criarTelemetriaNavegador } from "../navegador/telemetria.ts";
 import { rotasComputadores } from "./rotas/computadores.ts";
 import { rotasCofreLogins, rotasNavegador, rotasTarefasEnsinadas } from "./rotas/navegador.ts";
-import { homedir } from "node:os";
+import { freemem, homedir, totalmem } from "node:os";
 import { join } from "node:path";
 import { expandirTil } from "../executor/caminho.ts";
 import { criarWorkspaces } from "../fundo/workspaces.ts";
@@ -263,6 +265,8 @@ import { anotarEntrevista, concluirEntrevista, estadoOnboardingParaVoz, proporBo
 import { abrirFrentes, abrirTask, devolverResumo, mandarParaFrente, mandarParaTask } from "../../use-cases/frentes.ts";
 import { meChameAs } from "../../use-cases/me-chame-as.ts";
 import { esperarComando } from "../../use-cases/esperar-comando.ts";
+import { pararDeVigiarPr, vigiarPr } from "../../use-cases/prs-vigiados.ts";
+import { tenantsDaVigia } from "../fundo/prs-vigiados.ts";
 import { gerirBots } from "../../use-cases/gerir-bots.ts";
 import { criarBots } from "../../use-cases/criar-bots.ts";
 import { responderPedido } from "../../use-cases/responder-pedido.ts";
@@ -479,6 +483,8 @@ export function comporApp(o: OpcoesCompor): App {
   const tarefaObjetivo = env.NOD_TAREFA_OBJETIVO !== "0";
   // ADR-192 (etapa 5): a virada da leitura, desligada por padrão (sete dias de sombra antes de ligar).
   const leituraNovaDasTarefas = env.NOD_TAREFAS_LEITURA_NOVA === "1";
+  // XUM-45: os tenants cujos PRs vigiados o laço lê (vigiar_pr no catálogo deles).
+  const vigiaDePr = tenantsDaVigia(env);
   const chave = chaveDe(env.NOD_CREDENTIAL_KEY ?? "chave-de-desenvolvimento-sem-valor");
   // ADR-195 (Entrega 3): o cofre em envelope. Em produção a mestra é o KMS (o boot recusa subir sem NOD_COFRE_KMS); fora
   // dela, a local derivada da mesma NOD_CREDENTIAL_KEY, com o mesmo padrão de desenvolvimento de `chave`.
@@ -539,7 +545,7 @@ export function comporApp(o: OpcoesCompor): App {
     return tenants.get(pessoaId) ?? null;
   }
 
-  const useCases: UseCasesNod = { lembrar, atualizarPerfil, pedirAcesso: pedirAcessoDoBot, criarRotina, listarRotinasDoAgente, verAgendaPeloAgente, pausarRotinaPeloAgente, reativarRotinaPeloAgente, pausarTodasRotinasPeloAgente, reativarLoteRotinasPeloAgente, atualizarRotinaPeloAgente, excluirRotinaPeloAgente, executarRotinaPeloAgente, pedirAprovacao, pedirAPessoa, passar, encaminhar, semNovidade, pedirABot, verColegas, publicarArtefato, lerArtefato, iniciarTarefa, desligar, anotarEntrevista, concluirEntrevista, proporBot, abrirTask, mandarParaTask, meChameAs, esperarComando, abrirFrentes, mandarParaFrente, devolverResumo, gerirBots, verAppsConectados, registrarRelatoDoNod, criarBots, responderPedido, pedirCredencial, avisarPessoa, mostrarCartoes, abrirConta, buscarConversas, lerConversa, ajustarBarraLateral, gerirQuadro, gerirQuadroEmFases, gerirApps, naoLidosNoChat, decisoesNoChat, gerirTimes, gerirCanvas, gerirAcessos, gerirMaquinas, removerComputador: removerComputadorPeloChat, ajustarNavegador, gerirWorkspace, fecharPedido };
+  const useCases: UseCasesNod = { lembrar, atualizarPerfil, pedirAcesso: pedirAcessoDoBot, criarRotina, listarRotinasDoAgente, verAgendaPeloAgente, pausarRotinaPeloAgente, reativarRotinaPeloAgente, pausarTodasRotinasPeloAgente, reativarLoteRotinasPeloAgente, atualizarRotinaPeloAgente, excluirRotinaPeloAgente, executarRotinaPeloAgente, pedirAprovacao, pedirAPessoa, passar, encaminhar, semNovidade, pedirABot, verColegas, publicarArtefato, lerArtefato, iniciarTarefa, desligar, anotarEntrevista, concluirEntrevista, proporBot, abrirTask, mandarParaTask, meChameAs, esperarComando, vigiarPr, pararDeVigiarPr, abrirFrentes, mandarParaFrente, devolverResumo, gerirBots, verAppsConectados, registrarRelatoDoNod, criarBots, responderPedido, pedirCredencial, avisarPessoa, mostrarCartoes, abrirConta, buscarConversas, lerConversa, ajustarBarraLateral, gerirQuadro, gerirQuadroEmFases, gerirApps, naoLidosNoChat, decisoesNoChat, gerirTimes, gerirCanvas, gerirAcessos, gerirMaquinas, removerComputador: removerComputadorPeloChat, ajustarNavegador, gerirWorkspace, fecharPedido };
 
   // NOD-351: a situação da conta para abrir_conta, lida na transação do turno (sem outra conexão do pool). Liga tarde: as
   // contas nascem depois, sobre `dentro`; false = desligadas, e abrir_conta volta `indisponivel`.
@@ -558,7 +564,7 @@ export function comporApp(o: OpcoesCompor): App {
   configurarRotinasFora(lerRotinasFora(env));
   // ADA-28 (ADR-159): NOD_TAREFA_CASA=1 liga a jornada chat × quadro (desligada até o protótipo e as suposições).
   configurarTarefaCasa(lerTarefaCasa(env));
-  const depsSemPorta = (trx: Tx, escopo: Escopo): Deps => ({ repos: criarRepos(trx, escopo), services, useCases, tx: (fn) => fn(trx), escopo, agora: relogio, fusoPadrao, modeloPadrao, ...(tarefaObjetivo ? {} : { tarefaObjetivo: false }), ...(leituraNovaDasTarefas ? { leituraNovaDasTarefas: true } : {}), ...(contasLigadas ? { situacaoConta: () => situacaoDaConta(trx, escopo) } : {}) });
+  const depsSemPorta = (trx: Tx, escopo: Escopo): Deps => ({ repos: criarRepos(trx, escopo), services, useCases, tx: (fn) => fn(trx), escopo, agora: relogio, fusoPadrao, modeloPadrao, ...(tarefaObjetivo ? {} : { tarefaObjetivo: false }), ...(leituraNovaDasTarefas ? { leituraNovaDasTarefas: true } : {}), ...(vigiaDePr ? { vigiaDePr } : {}), ...(contasLigadas ? { situacaoConta: () => situacaoDaConta(trx, escopo) } : {}) });
   // NOD-443 (ADR-143): a porta para o quadro da dona, na mesma transação (o turno do bot de quem participa).
   const depsDe = (trx: Tx, escopo: Escopo): Deps => comPortas(trx, escopo, (e) => depsSemPorta(trx, e));
   const depsSobre = (trx: Tx): Deps => depsDe(trx, escopoDoContexto());
@@ -1003,8 +1009,14 @@ export function comporApp(o: OpcoesCompor): App {
   // fechar o Chrome (padrão 10 min, o do motor). O nod cutuca o Chrome de quem espera a pessoa antes disso (MANTER_VIVO_MS,
   // ou 40% do ocioso, se menor): o bug do "Entrar eu mesmo" de 02/12 se reproduz em minutos.
   const ociosoDoNavegador = numero(env.NOD_NAVEGADOR_OCIOSO_MS, 0) || null;
-  const motorNoServidor = env.NOD_NAVEGADOR_NO_SERVIDOR === "1"
-    ? criarMotorAgentBrowser({ dados: join(expandirTil(env.NOD_HOME ?? "~/.nod", homedir()), "navegadores"), segredo: chave, chrome: env.NOD_NAVEGADOR_CHROME ?? null, ...(ociosoDoNavegador ? { ociosoMs: ociosoDoNavegador } : {}) })
+  // XUM-70: a telemetria da sessão do navegador (geração, aba, target, fila, prazos, reconexão e recuperação), sem dado do site.
+  const telemetriaNavegador = criarTelemetriaNavegador({ agora: relogio });
+  // XUM-68: o motor do servidor só vale depois da sonda real (abrir, carregar, ler e capturar); a primeira ação a espera.
+  // Falhou: o plano sai sem navegador_* (algumLugar) e a ação que chegar é recusada com a etapa (o bot lê no detalhe, a
+  // tela mostra no erro); fechar e apagar o perfil seguem (lugaresComProntidao).
+  const prontidaoNoServidor = env.NOD_NAVEGADOR_NO_SERVIDOR === "1"
+    ? comProntidao(criarMotorAgentBrowser({ dados: join(expandirTil(env.NOD_HOME ?? "~/.nod", homedir()), "navegadores"), segredo: chave, chrome: env.NOD_NAVEGADOR_CHROME ?? null, ...(ociosoDoNavegador ? { ociosoMs: ociosoDoNavegador } : {}),
+      aoFila: (agenteId, esperaMs, aFrente) => telemetriaNavegador.registrar(agenteId, { tipo: "fila", lugar: "nod", espera_ms: esperaMs, a_frente: aFrente }) }))
     : null;
   // A vista que muda vai ao canal ao vivo (quem assiste) e ao SSE (`navegador.mudou`, ~4/s por bot; a web relê por REST).
   const avisoNavegador = criarAvisoNavegadorMudou({ publicar: (pessoaId, dados) => barramento.publicar(pessoaId, "navegador.mudou", dados) });
@@ -1034,7 +1046,11 @@ export function comporApp(o: OpcoesCompor): App {
     if (!canalNavegador || !maquinaId) return null;
     const k = `${escopo.tenantId}:${escopo.pessoaId}:${maquinaId}:${lugar.tipo}`;
     let m = motoresRemotos.get(k);
-    if (!m) { m = criarMotorRemoto({ canal: canalNavegador, escopo, maquinaId, lugar }); motoresRemotos.set(k, m); }
+    if (!m) {
+      m = criarMotorRemoto({ canal: canalNavegador, escopo, maquinaId, lugar,
+        aoFila: (agenteId, esperaMs, aFrente) => telemetriaNavegador.registrar(agenteId, { tipo: "fila", lugar: lugar.tipo, espera_ms: esperaMs, a_frente: aFrente }) });
+      motoresRemotos.set(k, m);
+    }
     return m;
   };
   // ADR-177/190 (L, A1): o cofre do Mac (1Password, Bitwarden), os cookies do Chrome e o Touch ID vêm do app pela mesma
@@ -1043,11 +1059,12 @@ export function comporApp(o: OpcoesCompor): App {
   // ("Trazer do meu Chrome" sem o app; chrome-deste-mac.ts). Nunca no compartilhado nem fora do macOS.
   const chromeDesteMac = !canalNavegador && !compartilhado && env.NOD_LOGIN === "stub" && process.platform === "darwin" && env.NOD_NAVEGADOR_CHROME_DESTE_MAC === "1";
   const macDoNavegador = canalNavegador ? criarMacDaPessoa({ canal: canalNavegador }) : chromeDesteMac ? criarChromeDesteMac({ home: env.HOME ?? homedir() }) : null;
-  const navegadores = criarNavegadores({ dentro, cifrar: (s) => cifrar(s, chave), decifrar: (s) => decifrar(s, chave), max: numero(env.NOD_NAVEGADORES_MAX, 4),
+  const navegadores = criarNavegadores({ dentro, cifrar: (s) => cifrar(s, chave), decifrar: (s) => decifrar(s, chave), max: numero(env.NOD_NAVEGADORES_MAX, 4), telemetria: telemetriaNavegador,
+    // XUM-67: o teto de memória de cada Chrome de bot (o watchdog) e a memória livre do host (pressão para todos).
+    memoriaMaxBytes: numero(env.NOD_NAVEGADOR_MEMORIA_MAX_MB, 1536) * 1024 * 1024, memoriaLivreDoHost: () => freemem() / totalmem(),
     ...(ociosoDoNavegador ? { manterVivoMs: Math.min(4 * 60_000, Math.floor(ociosoDoNavegador * 0.4)) } : {}),
-    motor: (lugar, escopo) => (lugar.tipo === "nod" ? motorNoServidor : motorRemoto(lugar, escopo)),
+    ...lugaresComProntidao({ servidor: prontidaoNoServidor, remoto: motorRemoto, outroLugar: canalNavegador !== null }),
     ...(macDoNavegador ? { mac: macDoNavegador, ...(canalNavegador ? { maquinaDoLugar } : {}) } : {}),
-    algumLugar: () => motorNoServidor !== null || canalNavegador !== null,
     // NOD-502: a versão do app de cada máquina conectada (só abaixo da que tem o navegador é "app velho"), quem puxou o
     // navegador há pouco e o processo recém-iniciado (ninguém reconectou ainda) dizem "reconectando"; o portão espera.
     ...(canalNavegador ? { lugarDe: (d: Deps, escopo: Escopo, agenteId: string) => decidirLugarDoNavegador(d, agenteId, {
@@ -1064,7 +1081,7 @@ export function comporApp(o: OpcoesCompor): App {
     renovarVista: (escopo, agenteId) => vivoDoNavegador?.renovar(escopo, agenteId),
     adiantarImagem: (escopo, agenteId) => vivoDoNavegador?.adiantar(escopo, agenteId) });
   const vivoDaMaquina = canalNavegador ? criarVivoDaMaquina({ canal: canalNavegador, maquinaDoBot: (escopo, agenteId) => maquinaDoLugar(navegadores.vistaDe(escopo, agenteId).lugar, escopo), perfilDoBot: (escopo, agenteId) => (navegadores.vistaDe(escopo, agenteId).perfil === "anonima" ? "incognito" : null) }) : null;
-  const vivoNavegador = criarVivoNavegador({ portao: navegadores, ...(vivoDaMaquina ? { maquina: vivoDaMaquina } : {}) });
+  const vivoNavegador = criarVivoNavegador({ portao: navegadores, telemetria: telemetriaNavegador, ...(vivoDaMaquina ? { maquina: vivoDaMaquina } : {}) });
   vivoDoNavegador = vivoNavegador;
   aoFimDoTurno = (pessoaId, turnoId) => navegadores.turnoAcabou(pessoaId, turnoId);
   services.navegadores = navegadores;

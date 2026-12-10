@@ -532,6 +532,9 @@ export async function marcarParado(deps: DepsTrabalho, t: Trabalho): Promise<Run
   const events = await fecharDecisoesDoTrabalho(deps, t.id);
   // ADR-099 (parte 2): o comando que a task deixou esperando para junto (o motor mata o grupo no próximo puxar).
   await deps.repos.esperas.cancelarRodando({ trabalhoId: t.id }, "parada pela pessoa", deps.agora());
+  // XUM-45 (revisão do PR #505): e as vigias de PR dela, na hora (não só na próxima volta do laço). Quem chama com o
+  // trabalho já travado encerra antes, na ordem do laço (vigia → turnos → trabalho); aqui sobra nada e nada espera.
+  await deps.repos.prsVigiados.encerrarDoTrabalho(t.id, deps.agora());
   const parado = await deps.repos.trabalhos.mudarEstado(t.id, "parado", deps.agora());
   if (parado) {
     await resumoSeFaltar(deps, parado);
@@ -582,6 +585,9 @@ export const renomearTrabalho: CasoDeUso<{ trabalhoId: string; titulo: string },
  * fila quando ela continua (`devolverGuardados`). `recadosGuardados` diz quantos.
  */
 export const pararTrabalho: CasoDeUso<{ trabalhoId: string }, { trabalho: TrabalhoDto; interrompidos: number; recadosGuardados: number }> = async (deps, input) => {
+  // XUM-45 (revisão do PR #505): as vigias de PR antes dos turnos, a ordem do laço (vigia → turnos → trabalho). O laço
+  // que já criou uma volta segura a vigia: o Parar espera o commit dele e a volta entra na lista abaixo, interrompida.
+  await deps.repos.prsVigiados.encerrarDoTrabalho(input.trabalhoId, deps.agora());
   const t = await travarTrabalhoComTurnos(deps, input.trabalhoId);
   const agora = deps.agora();
   const autoria = autoriaPessoa(deps.escopo);

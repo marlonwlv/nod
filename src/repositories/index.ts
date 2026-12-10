@@ -63,6 +63,7 @@ import { frentesRepo } from "./frentes.repo.ts";
 import { pedidosDeColegaRepo } from "./pedidos-de-colega.repo.ts";
 import { donosRepo } from "./donos.repo.ts";
 import { esperasRepo } from "./esperas.repo.ts";
+import { prsVigiadosRepo } from "./prs-vigiados.repo.ts";
 import { contasIaRepo } from "./contas-ia.repo.ts";
 import { esperasDaCotaRepo } from "./esperas-da-cota.repo.ts";
 import { trocasDeIaRepo } from "./trocas-de-ia.repo.ts";
@@ -127,6 +128,7 @@ export function criarRepos(conn: Conn, escopo: Escopo): Repos {
     pedidosDeColega: pedidosDeColegaRepo(conn, escopo),
     donos: donosRepo(conn, escopo),
     esperas: esperasRepo(conn, escopo),
+    prsVigiados: prsVigiadosRepo(conn, escopo),
     checkpoints: checkpointsRepo(conn, escopo),
     contasIa: contasIaRepo(conn, escopo),
     esperasDaCota: esperasDaCotaRepo(conn, escopo),

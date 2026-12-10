@@ -322,6 +322,10 @@ vários bots rodam `npm run check` ao mesmo tempo sem um contaminar o tenant pad
   Sem a env, nada sobe. **Para integrar com a NOD-416:** o casamento passa a aceitar também o id da tarefa
   (`casaComTarefa`, campo `ids`), e o histórico da tarefa passa a ler `quadro_tarefa_linhas` (ou copia dela, com autor
   GitHub). Os textos já saem prontos (`textoDaLinha`).
+  **PRs vigiados (XUM-45):** com a mesma trava e a mesma credencial, o laço `src/adapters/fundo/prs-vigiados.ts` lê os PRs
+  que os bots pedem com `vigiar_pr` (qualquer repo, não só os da lista; ADR-145, pendência de 2026-12-09) e os acorda na
+  mesma sessão quando a CI termina, há conflito, merge ou review/comentário de outra pessoa. `NOD_PRS_VIGIADOS=0` desliga;
+  o Parar encerra as vigias como cancela as esperas.
 
 ## Cloud Agents e gstack
 
