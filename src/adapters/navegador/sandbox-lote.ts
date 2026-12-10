@@ -165,9 +165,15 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
   };
   // O `nav`: uma função por ferramenta permitida. A fila garante uma chamada por vez, na ordem.
   let fila: Promise<unknown> = Promise.resolve();
+  let pedidas = 0;
   const nav = vm.newObject();
   for (const [curto, ferramenta] of Object.entries(e.nomes)) {
     const fn = vm.newFunction(curto, (argH) => {
+      // Revisão XUM-73: o teto vale na hora do pedido. Cada chamada na fila guarda uma Promise e um elo no heap do Node,
+      // fora do teto de memória do sandbox: um laço sem `await` enchia a memória do servidor até a CPU acabar. Como a
+      // fila serve na ordem, a chamada a mais pararia o lote de todo jeito; parar já evita as anteriores pela metade.
+      pedidas++;
+      if (pedidas > limites.chamadasMax) { parar(new Parada("limite", `o lote passou de ${limites.chamadasMax} chamadas ao navegador`)); return vm.undefined; }
       const d = vm.newPromise();
       pendentes.add(d);
       const cru = argH === undefined ? {} : vm.dump(argH);

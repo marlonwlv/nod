@@ -71,6 +71,14 @@ describe("XUM-73: sandbox do lote", () => {
     expect(chamadas).toHaveLength(3);
   });
 
+  it("enxurrada de chamadas sem await para no teto de chamadas na hora do pedido, sem encher a memória do Node", async () => {
+    // Revisão XUM-73: cada `nav.x()` pendente guarda uma Promise do QuickJS e um elo da fila no heap do Node, fora do
+    // teto de memória do sandbox; num laço síncrono eram ~170 MB/s até a CPU acabar.
+    const { r, chamadas } = rodar(`while (true) nav.ler();`, { limites: { chamadasMax: 5 } });
+    expect(await r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringContaining("5 chamadas") });
+    expect(chamadas.length).toBeLessThanOrEqual(1);
+  });
+
   it("chamadas em paralelo são servidas uma de cada vez, na ordem", async () => {
     let emCurso = 0;
     let pico = 0;
