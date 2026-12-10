@@ -40,6 +40,13 @@ function ehAssinaturaComercial(rotuloSemAcento: string, rotuloOriginal: string):
   return /\b(assinar|assine|sign up)\b/u.test(rotuloSemAcento) && valorDoRotulo(rotuloOriginal) !== null;
 }
 
+/**
+ * Revisão do XUM-82 (definido em 2026-12-10): com "sign" em enviar, "Sign in with Google", "Sign out" e "Sign up" viravam
+ * envio (pergunta no manual, revisor no automático) no meio do login. Entrar e sair da conta não são assinatura: essas
+ * expressões saem do rótulo antes das palavras (o resto do rótulo ainda conta: "Sign in and pay" é pagar).
+ */
+const SIGN_DA_CONTA = /\bsign[\s-]*(in|up|out|on|off)\b/gu;
+
 /** Ordem de gravidade: o rótulo "Pagar e enviar" é pagar. */
 const ORDEM: readonly Exclude<ClasseAcaoNavegador, "livre">[] = ["pagar", "seguranca", "apagar", "enviar"];
 
@@ -64,7 +71,8 @@ export function classificarAlvo(alvo: AlvoResolvido | null): ClasseAcaoNavegador
   if (!PAPEIS_DE_ACAO.has(alvo.papel.toLowerCase())) return "livre";
   const rotulo = semAcento(alvo.nome);
   if (ehAssinaturaComercial(rotulo, alvo.nome)) return "pagar";
-  for (const classe of ORDEM) if (PALAVRAS[classe].some((p) => contemExpressao(rotulo, semAcento(p)))) return classe;
+  const semConta = rotulo.replace(SIGN_DA_CONTA, " ");
+  for (const classe of ORDEM) if (PALAVRAS[classe].some((p) => contemExpressao(semConta, semAcento(p)))) return classe;
   return "livre";
 }
 

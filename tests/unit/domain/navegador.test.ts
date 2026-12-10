@@ -65,6 +65,17 @@ describe("aprovação no ponto sem volta (quadro A)", () => {
     expect(decidirNoNavegador({ ...base, modo: "manual", classe }).tipo).toBe("pede");
   });
 
+  it("revisão do XUM-82: \"Sign in\", \"Sign out\" e \"Sign up\" são entrar/sair da conta, não assinar documento", () => {
+    for (const nome of ["Sign in", "Sign in with Google", "Sign-in", "Sign out", "Sign up", "Sign on", "Signin"]) expect(classificarAlvo(botao(nome))).toBe("livre");
+    expect(classificarAlvo(botao("Sign"))).toBe("enviar");
+    expect(classificarAlvo(botao("Sign document"))).toBe("enviar");
+    expect(classificarAlvo(botao("Sign up for $9.99/month"))).toBe("pagar");
+    expect(classificarAlvo(botao("Sign in and pay"))).toBe("pagar");
+    const base = { host: "app.exemplo.com", rotulo: "Sign in with Google", destino: null, liberacoes: SEM_LIBERACOES, revisorLigado: false };
+    const classe = classificarAcao({ ferramenta: "navegador_clicar", alvo: botao("Sign in with Google") });
+    expect(decidirNoNavegador({ ...base, modo: "manual", classe }).tipo).toBe("passa");
+  });
+
   it("só clicar e Enter disparam; preencher e rolar nunca", () => {
     expect(classificarAcao({ ferramenta: "navegador_clicar", alvo: botao("Comprar") })).toBe("pagar");
     expect(classificarAcao({ ferramenta: "navegador_tecla", alvo: botao("Enviar"), tecla: "Enter" })).toBe("enviar");
