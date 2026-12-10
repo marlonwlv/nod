@@ -472,6 +472,32 @@ Chrome ligado, aba ativa, a mesma `chaveDaImagem` da web): mudou, inclusive pela
 sem `renovar`, ele cai em vez de sair depois do ACK. A reconexão da web segue 1, 2, 4 e 8 s, agora com
 até 20% a menos ao acaso para as abas que caíram juntas não voltarem no mesmo instante.
 
+### Emenda de 2026-12-08 — a ação volta com a página assentada (XUM-64)
+
+Antes, a ação voltava assim que o comando do agent-browser respondia; quem esperava era o modelo, com
+`navegador_esperar` de tempo fixo (1 s por padrão) ou "espere uns segundos e leia de novo", e o `abrir` dormia até
+5 × 1 s atrás do título. Agora toda ação que pode mudar a página (clicar, preencher, digitar, tecla, rolar, selecionar,
+marcar, passar o mouse, arrastar, pixel, histórico, procurar, diálogo e abrir) roda entre uma linha de base e uma
+espera de quietude, dentro do motor, na mesma operação da fila (XUM-54). Assim a espera corre na máquina onde o
+Chrome está, sem ida e volta pela ponte.
+
+Estável é DOM sem mutação há 150 ms (fora `style`, que animação mexe a cada quadro), `readyState` fora de `loading` e
+nenhuma requisição de documento, fetch ou XHR que a ação abriu ainda aberta, em duas leituras seguidas. A rede vem do
+CDP (`network requests`). Não seguram a página as requisições que já estavam no ar antes da ação, o polling (o mesmo
+caminho repetido antes dela) e os recursos de imagem, fonte, CSS, script e beacon. Fetch abortado ou recusado fica sem
+status no CDP para sempre, então quem diz que ele terminou é a página: o `PerformanceObserver` de recursos registra
+os dois (medido em 2026-12-08, Chrome 159). O observador fica num `Symbol` só enquanto a espera dura e é desligado no
+fim. A página não ganha wrapper em `fetch` nem em XHR.
+
+A espera tem teto de 5 s na ação e de 10 s no `navegador_esperar` sem argumentos, que passa a significar "espere a
+página assentar". Nos dois casos o teto respeita o `prazoEm` da fila. Passado o teto, a ação não falha: volta com
+`pagina: "carregando"` (ou `dialogo_aberto`) e a frase do que segura a página. Quando assenta, volta com
+`pagina: "estavel"`. Cada leitura da espera leva só o que sobra do teto (a página com o JS ocupado prende o `eval`),
+e o alert/confirm/prompt que abre no meio dela (o `eval` falha na hora) volta como `dialogo_aberto` na hora, também no
+`navegador_esperar` sem argumentos (revisão, medido no Chrome 159). O app da máquina de antes desta emenda não manda assentamento, e o portão responde como antes.
+Gatilho de reversão: se o teto de 5 s pesar no ritmo de sites que nunca param (SSE disfarçado de fetch, analytics
+com URL única), a saída é baixar o teto ou ignorar por tipo/host, nunca voltar ao sono fixo.
+
 ### Emenda de 2026-12-08 — a janela que o site abre é aba de primeira classe (XUM-65)
 
 Medido em 2026-12-08 (agent-browser 0.43.0): `window.open('about:blank')` vira uma aba nova ativa em about:blank, que
@@ -520,3 +546,21 @@ clique seguinte do bot foi para o agent-browser com o target velho; ele achou a 
 sobrou e o "Continuar" do popup apertou o "Continuar" da loja. Com janela do site aberta, cada passo confere as abas
 antes; se a janela do site mudou o alvo de aba, só a leitura segue. A ação não roda (`aba_mudou`) e o bot recebe
 `janela_fechou` (ou `janela_nova`) no mesmo resultado. Custa uma ida a `abas` (e `url`) por passo enquanto a janela existir.
+
+### Emenda de 2026-12-08 — a entrada vale para o quadro que a pessoa viu (XUM-63)
+
+No v1, a web abre com `{t:"resume",…,entradaComQuadro:true}` e o clique, a rolagem e a tecla da pessoa levam
+`quadro: {streamId, seq}`, o do `<img>` que já carregou (o que chegou e ainda decodifica não conta: até carregar, quem
+clica clicou no anterior). O servidor lembra os últimos 64 quadros (seq, chave da vista de quando chegou, hora) e, na
+vez da entrada na fila (não só ao chegar) e de novo depois da gravação (o `antesDaEntrada`, que no Mac é uma ida ao
+app), logo antes de ir ao site, confere em
+`src/domain/navegador-quadro-visto.ts`: recusa sem quadro, de outro stream, com seq adiante do último mandado a este
+espectador (um seq menor pulado pelo latest-frame-wins cai na tolerância, não aqui), de outra vista (lugar, Chrome ou aba ativa, a mesma chave do quadro guardado do XUM-62) ou substituído por
+um mais novo há mais de 1,5 s. A tolerância é para a página que mexe (cursor, vídeo, spinner), onde a tela está sempre
+uma ida da rede atrás; o benchmark XUM-51 (T3) usa 2 s, aqui menos porque o quadro em voo é um só. Soltar o botão cujo
+aperto passou, mover com ele apertado e soltar tecla passam sempre (nada fica preso no site); o movimento numa tela
+velha cai calado. A recusa vira `{t:"entrada_recusada",v:1,motivo}` no máximo uma vez por segundo e a web mostra, perto
+do toque, "A tela mudou. Confira e tente de novo." (o leitor de tela ouve o mesmo). Quem não fez `resume` (a web velha)
+e quem fez sem `entradaComQuadro` (a web do XUM-62, que não manda quadro e teria toda entrada recusada em silêncio)
+seguem sem a conferência na transição; o servidor velho ignora o `quadro` e o `entradaComQuadro`. A URL não entra na chave: site que muda a
+URL a cada tecla (filtro, busca) perderia letras, e a navegação já traz quadro novo, que a tolerância pega.

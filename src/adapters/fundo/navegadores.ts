@@ -11,6 +11,7 @@ import { modoNoTurno } from "../../domain/modo-aprovacao.ts";
 import { motorLe, tipoDoAnexo } from "../../domain/anexo.ts";
 import { alvoMaisGrave, classificarAcao, decidirNoNavegador, juntarLiberacoes, perguntaDaAcao, SEM_LIBERACOES, siteLegivel, teclaAciona, type AlvoResolvido, type LiberacoesNavegador } from "../../domain/navegador-aprovacao.ts";
 import { scriptSoLeitura } from "../../domain/navegador-script-leitura.ts";
+import { type Assentamento, instrucaoNaoAssentou } from "../../domain/navegador-quietude.ts";
 import { jsAlvoNoPonto, jsAlvosDaBusca, jsAlvosDoSeletor, lerAlvos, type AlvoLido } from "../navegador/alvo-na-pagina.ts";
 import { aplicarDigitacao, codigoValido, destinoNaPagina, DIGITADO_DURA_MS, dominioRegistravel, ehLoginDoGoogle, googleRecusouOLogin, hostDoSite, itemCasaComHost, textosDoAparelho, type AparelhoDaPessoa, OPCOES_MAX, ordenarOpcoes, rotuloDoItem, textoDoCombinar, textoDoLembrar, type Digitado } from "../../domain/navegador-cofre.ts";
 import { entradaDigita } from "../../domain/navegador-entrada.ts";
@@ -442,6 +443,21 @@ export const ERRO_LOGIN: Readonly<Record<string, string>> = {
   login_saiu: "Esse login saiu do cofre. Escolha outro ou entre você mesmo.",
 };
 const PESSOA_FAZ = { erro: "a_pessoa_faz", instrucao: "Trocar senha, e-mail ou a segurança da conta é sempre a pessoa que faz. Nada foi executado. Chame navegador_pedir_ajuda com o motivo e encerre o turno." };
+
+/**
+ * XUM-64: o estado da página depois da ação, junto da instrução que a ferramenta já daria. Estável vira `pagina:
+ * "estavel"` (o bot lê sem esperar); não assentado no teto vira `pagina: "carregando"` (ou o diálogo aberto) e a frase
+ * do que segura a página vem antes da instrução de sempre. Sem medida (app de antes do XUM-64), só a instrução.
+ */
+export function sobreAPagina(a: Assentamento | void | undefined, instrucao: string | null): { pagina?: string; instrucao?: string } {
+  const comInstrucao = (extra: string | null) => {
+    const t = [extra, instrucao].filter((x): x is string => !!x).join(" ");
+    return t ? { instrucao: t } : {};
+  };
+  if (!a) return comInstrucao(null);
+  if (a.estavel) return { pagina: "estavel", ...comInstrucao(null) };
+  return { pagina: a.motivo === "dialogo" ? "dialogo_aberto" : a.motivo === "sem_sinal" ? "sem_medida" : "carregando", ...comInstrucao(instrucaoNaoAssentou(a)) };
+}
 
 /** A frase que a máquina da pessoa mandou ("instale a extensão do nod…"), para o cartão: maiúscula, ponto final, curta. */
 export function fraseDaMaquina(detalhe: string): string | undefined {
@@ -1403,6 +1419,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const m = c.motor;
     const alvo = typeof args.alvo === "string" ? args.alvo : "";
     let seletorArquivoNaoInterceptado = false;
+    /** XUM-64: como a página ficou depois da ação (o motor espera ela assentar); vazio = sem medida (app antigo). */
+    let assentou: Assentamento | void = undefined;
     for (const chave of ["alvo", "de", "para"]) conferirRef(c.est, args[chave]);
     // O target precisa estar na aba real antes da trava: reconciliar só dentro de `ver` permitiria que a checagem lesse
     // about:blank e, logo depois, o print mudasse para a aba que ainda contém senha/cookie visível.
@@ -1429,9 +1447,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         c.est.sessao.confirmarUrl(r.url);
         notarUrl(c.est, r.url);
         // 2026-11-22 (teste do dono, IMDb): o firewall passa por uma página de conferência que se recarrega sozinha; o
-        // abrir voltava sem título e a leitura seguinte vinha vazia ("0 elementos"). Espera a página assentar (até 5 s).
+        // abrir voltava sem título e a leitura seguinte vinha vazia ("0 elementos"). XUM-64: o motor já esperou a página
+        // assentar (DOM e requisições quietos) e leu o título depois; as voltas fixas abaixo ficam só para o app antigo.
         let titulo = r.titulo;
-        for (let i = 0; !titulo && i < 5; i++) {
+        for (let i = 0; !titulo && !r.assentamento && i < 5; i++) {
           await new Promise((ok) => setTimeout(ok, msCarregar));
           const t = await m.avaliar(s, "document.readyState === 'complete' ? document.title : ''").catch(() => null);
           if (typeof t === "string" && t.trim()) titulo = t.trim();
@@ -1442,7 +1461,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         c.est.sessao.confirmar(ativa, r.url);
         await abrindoPeloNod(c.est, async () => { aplicarAbas(c.est, abas, true); });
         if (novaAba) renovarVista(c.est);
-        return { conteudo: { ok: true, url: r.url, titulo, instrucao: c.est.vista.googleRecusou ? GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) : "Leia a página (navegador_ler) antes de agir." } };
+        return { conteudo: { ok: true, url: r.url, titulo, ...sobreAPagina(r.assentamento, c.est.vista.googleRecusou ? GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) : "Leia a página (navegador_ler) antes de agir.") } };
       }
       case "navegador_ler": {
         const alvoAtual = reconciliada ?? await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot);
@@ -1459,7 +1478,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         c.est.sessao.registrarLeitura(l.url, l.refs);
         if (l.url) notarUrl(c.est, l.url);
         const referencias = Object.keys(l.refs).length;
-        const vazia = referencias === 0 ? { instrucao: "Nenhum elemento lido: a página pode estar carregando. Espere uns segundos e leia de novo; para o texto da página, leia com so_interativos=false." } : {};
+        const vazia = referencias === 0 ? { instrucao: "Nenhum elemento lido: a página pode estar carregando. Chame navegador_esperar sem argumentos (espera a página assentar) e leia de novo; para o texto da página, leia com so_interativos=false." } : {};
         const recusa = c.est.vista.googleRecusou ? { instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } : {};
         // XUM-60: a janela do site (alert, confirm, prompt, Basic Auth) é estado tipado da aba, não só texto da árvore.
         const dialogo = l.dialogos.length > 0 ? { desafio: desafioTipado("dialogo") } : {};
@@ -1467,7 +1486,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       }
       case "navegador_clicar": {
         await m.avaliar(s, JS_INTERCEPTAR_FILE_CHOOSER).catch(() => null);
-        await m.clicar(s, alvo, args.duplo === true);
+        assentou = await m.clicar(s, alvo, args.duplo === true);
         const chooser = await m.avaliar(s, JS_LER_FILE_CHOOSER).catch(() => null) as { alvo?: unknown } | null;
         if (chooser && typeof chooser.alvo === "string") {
           c.est.seletorArquivo = { url: c.est.sessao.url, geracao: c.est.sessao.geracao, alvo: chooser.alvo, em: agora() };
@@ -1482,14 +1501,14 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       case "navegador_preencher":
       case "navegador_digitar": {
         if (alvoSecreto(c.est, alvo)) return { conteudo: { erro: "campo_protegido", instrucao: "Este campo é de senha, código ou cartão: você nunca o preenche. Use navegador_entrar (login) ou navegador_pedir_ajuda (código, cartão)." }, isError: true };
-        if (ferramenta === "navegador_preencher") await m.preencher(s, alvo, String(args.texto ?? ""));
-        else await m.digitar(s, alvo, String(args.texto ?? ""));
+        if (ferramenta === "navegador_preencher") assentou = await m.preencher(s, alvo, String(args.texto ?? ""));
+        else assentou = await m.digitar(s, alvo, String(args.texto ?? ""));
         c.est.ultimoTexto = { url: c.est.sessao.url, texto: String(args.texto ?? "") };
         break;
       }
-      case "navegador_tecla": await m.tecla(s, String(args.tecla)); break;
-      case "navegador_rolar": await m.rolar(s, { ...(typeof args.direcao === "string" ? { direcao: args.direcao as "cima" } : {}), ...(typeof args.pixels === "number" ? { pixels: args.pixels } : {}), ...(alvo ? { alvo } : {}) }); break;
-      case "navegador_esperar": await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot).then(() => m.esperar(s, { ...(alvo ? { alvo } : {}), ...(typeof args.texto === "string" ? { texto: args.texto } : {}), ...(typeof args.ms === "number" ? { ms: args.ms } : {}) })); break;
+      case "navegador_tecla": assentou = await m.tecla(s, String(args.tecla)); break;
+      case "navegador_rolar": assentou = await m.rolar(s, { ...(typeof args.direcao === "string" ? { direcao: args.direcao as "cima" } : {}), ...(typeof args.pixels === "number" ? { pixels: args.pixels } : {}), ...(alvo ? { alvo } : {}) }); break;
+      case "navegador_esperar": assentou = await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot).then(() => m.esperar(s, { ...(alvo ? { alvo } : {}), ...(typeof args.texto === "string" ? { texto: args.texto } : {}), ...(typeof args.ms === "number" ? { ms: args.ms } : {}) })); break;
       case "navegador_ver": {
         const p = await m.print(s, { paginaInteira: args.pagina_inteira === true });
         return { conteudo: { ok: true, url: c.est.sessao.url }, imagem: p.jpeg };
@@ -1503,12 +1522,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         if (args.o_que !== "url" && args.o_que !== "titulo" && args.o_que !== "quantos" && args.o_que !== "caixa" && alvoSecreto(c.est, alvo)) return { conteudo: { erro: "campo_protegido", instrucao: "Este campo é de senha, código ou cartão: o valor dele não volta para você." }, isError: true };
         return { conteudo: { o_que: args.o_que, valor: await m.obter(s, args.o_que as "url", alvo || undefined, typeof args.nome === "string" ? args.nome : undefined) } };
       case "navegador_estilos": return { conteudo: { estilos: await m.estilos(s, alvo) } };
-      case "navegador_selecionar": await m.selecionar(s, alvo, (args.opcoes as string[]) ?? []); break;
-      case "navegador_marcar": await m.marcar(s, alvo, args.marcado === true); break;
-      case "navegador_passar_mouse": await m.passarMouse(s, alvo); break;
-      case "navegador_arrastar": await m.arrastar(s, String(args.de), String(args.para)); break;
-      case "navegador_pixel": await m.mouse(s, { acao: args.acao as "clicar", x: Number(args.x), y: Number(args.y), ...(typeof args.delta === "number" ? { delta: args.delta } : {}) }); break;
-      case "navegador_historico": await m.historico(s, args.acao as "voltar"); break;
+      case "navegador_selecionar": assentou = await m.selecionar(s, alvo, (args.opcoes as string[]) ?? []); break;
+      case "navegador_marcar": assentou = await m.marcar(s, alvo, args.marcado === true); break;
+      case "navegador_passar_mouse": assentou = await m.passarMouse(s, alvo); break;
+      case "navegador_arrastar": assentou = await m.arrastar(s, String(args.de), String(args.para)); break;
+      case "navegador_pixel": assentou = await m.mouse(s, { acao: args.acao as "clicar", x: Number(args.x), y: Number(args.y), ...(typeof args.delta === "number" ? { delta: args.delta } : {}) }); break;
+      case "navegador_historico": assentou = await m.historico(s, args.acao as "voltar"); break;
       case "navegador_abas": {
         const abas = (await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot)).abas;
         const n = typeof args.aba === "number" ? abas[args.aba - 1] : undefined;
@@ -1534,7 +1553,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         }) } };
       }
       case "navegador_quadro": await m.quadro(s, args.principal === true || !alvo ? null : alvo); break;
-      case "navegador_dialogo": await m.dialogo(s, args.aceitar === true, typeof args.texto === "string" ? args.texto : undefined); break;
+      case "navegador_dialogo": assentou = await m.dialogo(s, args.aceitar === true, typeof args.texto === "string" ? args.texto : undefined); break;
       case "navegador_baixar": {
         const r = await m.baixar(s, alvo, typeof args.nome === "string" && args.nome ? args.nome : `download-${agora()}`);
         return { conteudo: arquivoGuardado(c, r) };
@@ -1563,7 +1582,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         const r = await m.pdf(s, typeof args.nome === "string" && args.nome ? args.nome : `pagina-${agora()}`);
         return { conteudo: arquivoGuardado(c, r) };
       }
-      case "navegador_procurar": await m.procurar(s, { por: args.por as "texto", valor: String(args.valor), acao: args.acao as "clicar", ...(typeof args.texto === "string" ? { texto: args.texto } : {}), ...(typeof args.nome === "string" ? { nome: args.nome } : {}) }); break;
+      case "navegador_procurar": assentou = await m.procurar(s, { por: args.por as "texto", valor: String(args.valor), acao: args.acao as "clicar", ...(typeof args.texto === "string" ? { texto: args.texto } : {}), ...(typeof args.nome === "string" ? { nome: args.nome } : {}) }); break;
       case "navegador_avaliar": {
         const expressao = String(args.expressao);
         if (EVAL_PROIBIDO.test(expressao)) return { conteudo: { erro: "expressao_recusada", instrucao: "navegador_avaliar não lê cookies, armazenamento nem campos protegidos, e não manda nada para fora da página. Use navegador_texto ou navegador_obter." }, isError: true };
@@ -1586,9 +1605,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const url = await m.url(s).catch(() => c.est.sessao.url);
       if (c.est.sessao.confirmarUrl(url)) notarUrl(c.est, url);
     }
-    if (c.est.vista.googleRecusou) return { conteudo: { ok: true, url: c.est.sessao.url, instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } };
-    if (seletorArquivoNaoInterceptado) return { conteudo: { ok: true, url: c.est.sessao.url, seletor_arquivo: { estado: "nao_interceptado" }, instrucao: `${c.est.sessao.refs ? "" : "A página mudou: leia de novo antes do próximo passo. "}Se este era um botão de upload, o seletor não foi interceptado. Leia a página e informe o alvo do campo input[type=file] ao chamar navegador_enviar_arquivo.` } };
-    return { conteudo: { ok: true, url: c.est.sessao.url, ...(c.est.sessao.refs ? {} : { instrucao: "A página mudou: leia de novo (navegador_ler) antes do próximo passo." }) } };
+    if (c.est.vista.googleRecusou) return { conteudo: { ok: true, url: c.est.sessao.url, ...sobreAPagina(assentou, GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null)) } };
+    if (seletorArquivoNaoInterceptado) return { conteudo: { ok: true, url: c.est.sessao.url, seletor_arquivo: { estado: "nao_interceptado" }, ...sobreAPagina(assentou, `${c.est.sessao.refs ? "" : "A página mudou: leia de novo antes do próximo passo. "}Se este era um botão de upload, o seletor não foi interceptado. Leia a página e informe o alvo do campo input[type=file] ao chamar navegador_enviar_arquivo.`) } };
+    return { conteudo: { ok: true, url: c.est.sessao.url, ...sobreAPagina(assentou, c.est.sessao.refs ? null : "A página mudou: leia de novo (navegador_ler) antes do próximo passo.") } };
   }
 
   /**

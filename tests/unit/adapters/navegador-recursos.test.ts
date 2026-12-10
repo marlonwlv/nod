@@ -132,7 +132,7 @@ describe("motor: download e PDF viram recurso", () => {
     let prendeu!: () => void;
     const clicando = new Promise<void>((r) => { prendeu = r; });
     const vistos: string[] = [];
-    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", dirSocket: null, agora: () => agora, executor: async (p) => {
+    const m = criarMotorAgentBrowser({ quietude: false, dados, segredo: SEGREDO, binario: "/bin/x", dirSocket: null, agora: () => agora, executor: async (p) => {
       if (p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE))) return { codigo: 0, saida: ok({}), erro: "", estourou: false };
       vistos.push(p.args[0]!);
       if (p.args[0] === "click") { prendeu(); await preso; }
