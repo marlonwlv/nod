@@ -584,7 +584,8 @@ Node atravessa.
   envia, baixa e sobe arquivo. A chamada acima do teto para o lote antes do Chrome, com o motivo. O `codigo` começa em
   `leitura`, e quem quer agir declara. Os `passos` começam em `acoes`, o comportamento de antes, mas também aceitam o teto.
 - **Limites** (`LIMITES_DO_LOTE`): 150 s de relógio para o lote inteiro, também nos `passos`, abaixo dos 240 s do
-  cliente e com folga para a última ação. 60 chamadas. 1 s de CPU no sandbox, sem contar a espera pelo Chrome. 16 MB de
+  cliente e com folga para a última ação. 60 chamadas. 2 s de CPU no sandbox, sem contar a espera pelo Chrome (a tabela de 240 linhas em 13 chamadas gastou
+  de 20 a 240 ms, medido pelo relógio na máquina dividida). 16 MB de
   memória e 256 KB de pilha. Com 512 KB, a recursão sem fim estourava a pilha do Node antes da do QuickJS; foi medido.
   O resultado vai até 20.000 caracteres em JSON, e o `console.log` até 50 linhas.
 - **Paradas**: limite, teto de efeitos, aprovação pendente, a pessoa no controle e a recusa do portão param o lote sem

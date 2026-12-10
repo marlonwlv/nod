@@ -60,7 +60,9 @@ export const efeitosValidos = (v: unknown): v is EfeitosDoLote => (EFEITOS_DO_LO
  *    navegador (`cliente-nod.ts`), com folga para a última ação em curso (até 60 s, um `abrir`). Vale para os `passos`
  *    também, que antes podiam somar 20 × 30 s e estourar o cliente com a ação já feita e sem resposta;
  *  - `chamadasMax` 60 chamadas ao navegador por lote de código (os `passos` seguem com 20);
- *  - `cpuMs` 1 s de CPU dentro do sandbox (o tempo esperando o Chrome não conta): um laço sem fim para em 1 s;
+ *  - `cpuMs` 2 s de CPU dentro do sandbox (o tempo esperando o Chrome não conta): um laço sem fim para em 2 s. Medido em
+ *    2026-12-10: a tabela de 240 linhas em 13 chamadas gasta 20–40 ms com o WASM aquecido e 120 ms no primeiro lote do
+ *    processo (240 ms com a máquina ocupada); a medida é de relógio, então a folga cobre a máquina dividida;
  *  - `memoriaBytes` 16 MB e `pilhaBytes` 256 KB no QuickJS (medido em 2026-12-10: com 512 KB, a recursão sem fim estoura
  *    antes a pilha do Node num worker do vitest, fora do QuickJS; com até 384 KB, o QuickJS para com `stack overflow`);
  *    `codigoMax` 8.000 caracteres;
@@ -70,7 +72,7 @@ export const LIMITES_DO_LOTE = {
   prazoMs: 150_000,
   chamadasMax: 60,
   passosMax: 20,
-  cpuMs: 1_000,
+  cpuMs: 2_000,
   memoriaBytes: 16 * 1024 * 1024,
   pilhaBytes: 256 * 1024,
   codigoMax: 8_000,
