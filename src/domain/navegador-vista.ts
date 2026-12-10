@@ -1,5 +1,5 @@
-import type { ControleNavegador, EstadoNavegador, LugarNavegador, PerfilNavegador, VistaNavegador } from "../contracts/navegador-do-bot.ts";
-import { PERFIS_NAVEGADOR } from "../contracts/navegador-do-bot.ts";
+import type { ControleNavegador, EstadoNavegador, LugarNavegador, VistaNavegador } from "../contracts/navegador-do-bot.ts";
+import { PERFIS_NAVEGADOR, type PerfilNavegador } from "../contracts/navegador-perfil.ts";
 import { fraseDoLugar } from "./navegador-lugar.ts";
 
 /**
