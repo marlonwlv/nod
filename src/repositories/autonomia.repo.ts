@@ -2,8 +2,9 @@
  * ADR-205 (fase 1; 0204): os casos e os períodos da Autonomia do quadro. A escrita acontece na transação que termina a
  * tarefa (src/use-cases/autonomia.ts); a leitura da faixa são duas linhas de período e uma página de casos.
  */
-import type { ResultadoDoCaso, TotaisDeAutonomia } from "../contracts/autonomia.ts";
+import type { Cadencia, ResultadoDoCaso, TotaisDeAutonomia } from "../contracts/autonomia.ts";
 import type { Conn, Escopo } from "../shared/types.ts";
+import { jsonb } from "./conversao.ts";
 
 export type CasoDeAutonomia = { id: string; quadroId: string; tarefaId: string; sequencia: number; resultado: ResultadoDoCaso; agenteId: string | null; periodoInicio: number; terminadoEm: number; corrigidoEm: number | null };
 type LinhaCaso = { id: string; quadro_id: string; tarefa_id: string; sequencia: number; resultado: ResultadoDoCaso; agente_id: string | null; periodo_inicio: Date; terminado_em: Date; corrigido_em: Date | null };
@@ -23,6 +24,30 @@ export function autonomiaRepo(conn: Conn, escopo: Escopo) {
     async cadencia(quadroId: string): Promise<unknown> {
       const [l] = await conn<{ cadencia: unknown }[]>`select cadencia from quadros where ${dona()} and id = ${quadroId}`;
       return l?.cadencia ?? null;
+    },
+    /** Guarda a cadência do quadro (null = volta ao padrão). */
+    async definirCadencia(quadroId: string, c: Cadencia | null): Promise<void> {
+      await conn`update quadros set cadencia = ${c === null ? null : jsonb(conn, c)}::jsonb, atualizado_em = clock_timestamp() where ${dona()} and id = ${quadroId}`;
+    },
+    /**
+     * Refaz a linha do período a partir dos casos gravados (a cadência mudou e os períodos passaram a ter outros limites).
+     * A linha passa a dizer exatamente o que os casos de [inicio, fim) dizem.
+     */
+    async recontar(quadroId: string, p: { inicio: number; fim: number }): Promise<void> {
+      await conn`
+        insert into autonomia_periodos as p (tenant_id, owner_id, quadro_id, inicio, fim, sozinhas, conferidas, corrigidas, falharam)
+        select ${escopo.tenantId}, ${escopo.pessoaId}, ${quadroId}, ${new Date(p.inicio)}, ${new Date(p.fim)},
+          count(*) filter (where resultado = 'sozinha')::int, count(*) filter (where resultado = 'conferida')::int,
+          count(*) filter (where resultado = 'corrigida')::int, count(*) filter (where resultado = 'falhou')::int
+        from autonomia_casos where ${dona()} and quadro_id = ${quadroId} and terminado_em >= ${new Date(p.inicio)} and terminado_em < ${new Date(p.fim)}
+        on conflict (tenant_id, quadro_id, inicio) do update set fim = excluded.fim, sozinhas = excluded.sozinhas, conferidas = excluded.conferidas, corrigidas = excluded.corrigidas, falharam = excluded.falharam`;
+      await conn`update autonomia_casos set periodo_inicio = ${new Date(p.inicio)}
+        where ${dona()} and quadro_id = ${quadroId} and terminado_em >= ${new Date(p.inicio)} and terminado_em < ${new Date(p.fim)} and periodo_inicio <> ${new Date(p.inicio)}`;
+    },
+    /** Quantos casos o quadro teve desde `desde` (a base da sugestão de cadência). */
+    async contarDesde(quadroId: string, desde: number): Promise<number> {
+      const [l] = await conn<{ n: number }[]>`select count(*)::int as n from autonomia_casos where ${dona()} and quadro_id = ${quadroId} and terminado_em >= ${new Date(desde)}`;
+      return l?.n ?? 0;
     },
     /** Quantas vezes a tarefa já terminou (a próxima sequência é esta + 1). */
     async ultimoDaTarefa(tarefaId: string): Promise<CasoDeAutonomia | null> {

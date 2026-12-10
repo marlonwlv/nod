@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CADENCIA_PADRAO } from "../../../../src/contracts/autonomia.ts";
-import { cadenciaOuPadrao, diasDoPeriodo, lerCadencia, periodoAnterior, periodoDe } from "../../../../src/domain/autonomia/periodo.ts";
+import { cadenciaOuPadrao, diasDoPeriodo, lerCadencia, mesmaCadencia, periodoAnterior, periodoDe, sugerirCadencia } from "../../../../src/domain/autonomia/periodo.ts";
 
 const SP = "America/Sao_Paulo";
 /** São Paulo está em UTC-3 o ano todo desde 2019. */
@@ -62,5 +62,20 @@ describe("ADR-205: o período do balanço de Autonomia", () => {
     for (const ruim of [null, "semana", [], { tipo: "ano" }, { tipo: "semana", dia: 7 }, { tipo: "dia", hora: 24 }, { tipo: "dia" }, { tipo: "minutos", n: 1 }, { tipo: "minutos", n: 2.5 }, { tipo: "minutos", n: 20000 }]) expect(lerCadencia(ruim)).toBeNull();
     expect(cadenciaOuPadrao(null)).toEqual(CADENCIA_PADRAO);
     expect(cadenciaOuPadrao({ tipo: "mes" })).toEqual({ tipo: "mes" });
+  });
+
+  it("a sugestão sai do volume de 30 dias; sem base não há sugestão", () => {
+    expect(sugerirCadencia(0)).toBeNull();
+    expect(sugerirCadencia(4)).toBeNull();
+    expect(sugerirCadencia(40)).toEqual({ tipo: "mes" });
+    expect(sugerirCadencia(300)).toEqual({ tipo: "semana", dia: 5 });
+    expect(sugerirCadencia(2000)).toEqual({ tipo: "dia", hora: 18 });
+    expect(sugerirCadencia(9000)).toEqual({ tipo: "hora" });
+  });
+
+  it("duas cadências são a mesma quando dizem o mesmo período", () => {
+    expect(mesmaCadencia({ tipo: "semana", dia: 5 }, CADENCIA_PADRAO)).toBe(true);
+    expect(mesmaCadencia({ tipo: "semana", dia: 4 }, CADENCIA_PADRAO)).toBe(false);
+    expect(mesmaCadencia({ tipo: "mes" }, { tipo: "hora" })).toBe(false);
   });
 });

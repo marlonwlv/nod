@@ -55,3 +55,18 @@ O nome de trabalho era "Livro". O glossário já usa "livro do cartório" para a
 
 Se a contagem pesar na transação do quadro (p95 do lote subindo com a flag ligada) ou os números não baterem com uma
 conferência manual de um quadro interno, a flag desliga e a escrita sai da transação para um consumidor de `events`.
+
+## Emenda de 2026-12-10: a cadência muda pela tela e pelo chat
+
+A decisão 8 deixou a troca da cadência para depois; ela entra agora, sem migração (a coluna `quadros.cadencia` é da 0204).
+
+- **Um caminho só.** A cadência é um campo do `editar_quadro` (ação `quadro.editar`, ADR-135): a tela e o chat passam
+  pelo mesmo lote, com Desfazer. O bot num turno de tarefa não a muda (é da dona, como a meta e o prazo).
+- **A conta não zera.** Trocar a cadência muda os limites dos períodos; as linhas do período em curso e do anterior são
+  refeitas na mesma transação, a partir dos casos gravados. O Desfazer devolve a cadência de antes e refaz de novo.
+- **Sugestão por volume.** A leitura devolve a cadência que os últimos 30 dias sugerem (função pura, sem modelo); com
+  menos de 5 casos não há sugestão.
+- **Na tela.** O chip "Fecha…" da tela cheia abre o menu (Paper V12-e) e o "Personalizar o balanço" (V12-f e V12-g):
+  intervalo de 5 minutos a 7 dias, hora do dia ou dia da semana, com a prévia de quando o próximo balanço fecha.
+- **Fora.** "A cada N casos" (período por contagem, não por relógio) não entrou: pede outro modelo de período.
+

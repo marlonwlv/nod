@@ -26,6 +26,24 @@ export function lerCadencia(v: unknown): Cadencia | null {
   return { tipo: "mes" };
 }
 
+/** A recusa de uma cadência fora do contrato (a mesma no parse do lote e na tela). */
+export const ERRO_DA_CADENCIA = "cadencia inválida: use {tipo:'hora'}, {tipo:'dia',hora:0-23}, {tipo:'semana',dia:0-6}, {tipo:'mes'} ou {tipo:'minutos',n:5-10080}";
+
+/** Duas cadências dizem o mesmo período? */
+export const mesmaCadencia = (a: Cadencia, b: Cadencia): boolean => JSON.stringify(lerCadencia(a)) === JSON.stringify(lerCadencia(b));
+
+/**
+ * A cadência que o volume sugere: um período precisa de casos bastantes para a conta dizer algo (umas dezenas), e não
+ * tantos que a pessoa só veja o balanço muito depois. Com menos de 5 casos em 30 dias não há base: null.
+ */
+export function sugerirCadencia(casosEm30Dias: number): Cadencia | null {
+  if (casosEm30Dias < 5) return null;
+  if (casosEm30Dias < 120) return { tipo: "mes" };
+  if (casosEm30Dias < 600) return { tipo: "semana", dia: 5 };
+  if (casosEm30Dias < 4800) return { tipo: "dia", hora: 18 };
+  return { tipo: "hora" };
+}
+
 /** A cadência guardada, ou o padrão quando não há (ou quando o que está guardado não vale mais). */
 export const cadenciaOuPadrao = (v: unknown): Cadencia => lerCadencia(v) ?? CADENCIA_PADRAO;
 

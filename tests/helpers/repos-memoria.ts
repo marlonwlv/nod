@@ -4503,7 +4503,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       definirAvisoGithub: soNoPostgres,
     },
     // ADR-203 (0199): os despertadores são do Postgres (tests/integration/tarefa-aberta-extras.test.ts).
-    autonomia: { cadencia: async () => null, ultimoDaTarefa: async () => null, registrar: soNoPostgres, corrigir: soNoPostgres, somar: soNoPostgres, periodo: async () => null, periodoQueComecaEm: async () => null, casos: async () => [], decidiuNaTarefa: async () => false },
+    autonomia: ((cad = new Map<string, unknown>()) => ({ cadencia: async (id: string) => cad.get(id) ?? null, definirCadencia: async (id: string, c: unknown) => { cad.set(id, c); }, recontar: async () => {}, contarDesde: async () => 0, ultimoDaTarefa: async () => null, registrar: soNoPostgres, corrigir: soNoPostgres, somar: soNoPostgres, periodo: async () => null, periodoQueComecaEm: async () => null, casos: async () => [], decidiuNaTarefa: async () => false }))(),
     quadroDespertadores: { criar: soNoPostgres, daTarefa: async () => [], buscar: async () => null, vencidos: async () => [], disparou: soNoPostgres, conferiu: soNoPostgres, pausar: soNoPostgres, apagar: soNoPostgres },
     // NOD-417 (0138): os comentários das tarefas são do Postgres (tests/integration/quadro-comentarios.test.ts).
     quadroComentarios: {

@@ -140,4 +140,39 @@ describeIntegracao("ADR-205: a Autonomia do quadro mede o que saiu sem a pessoa"
       expect(await m.repos.autonomia.periodo(m.q.id, p.inicio)).toEqual({ ...p, totais: { sozinha: 2, conferida: 1, corrigida: 0, falhou: 0 } });
     });
   });
+
+  it("a cadência muda pelo editar_quadro, a conta não zera e o Desfazer devolve a de antes", async () => {
+    await withRollback(MARLON, async (trx) => {
+      configurarAutonomia(() => true);
+      const m = await montar(trx);
+      await m.mover("bot", "A", "fazendo");
+      await m.mover("bot", "A", "feito");
+      expect((await m.ler()).cadencia).toEqual({ tipo: "semana", dia: 5 });
+      const r = await m.lote("pessoa", [{ tipo: "editar_quadro", cadencia: { tipo: "mes" } }]);
+      expect(r.lote?.resumo).toContain("balanço");
+      const mensal = await m.ler();
+      expect(mensal.cadencia).toEqual({ tipo: "mes" });
+      // O período mudou de limites; a linha nova foi refeita a partir dos casos.
+      expect(mensal.atual.totais.sozinha).toBe(1);
+      expect(mensal.casos).toHaveLength(1);
+      // O caso seguinte soma na linha refeita, e reabrir ainda acha o período do caso.
+      await m.mover("bot", "B", "fazendo");
+      await m.mover("bot", "B", "feito");
+      expect((await m.ler()).atual.totais.sozinha).toBe(2);
+      // Pedir a mesma cadência não cria lote.
+      expect((await m.lote("pessoa", [{ tipo: "editar_quadro", cadencia: { tipo: "mes" } }])).lote ?? null).toBeNull();
+      await m.lote("pessoa", [{ tipo: "editar_quadro", cadencia: { tipo: "hora" } }]);
+      expect((await m.ler()).cadencia).toEqual({ tipo: "hora" });
+      await m.lote("pessoa", [{ tipo: "desfazer" }]);
+      const devolta = await m.ler();
+      expect(devolta.cadencia).toEqual({ tipo: "mes" });
+      expect(devolta.atual.totais.sozinha).toBe(2);
+    });
+  });
+
+  it("a cadência fora do contrato é recusada no parse do lote", async () => {
+    const { lerOp } = await import("../../src/domain/quadro.ts");
+    expect(lerOp({ tipo: "editar_quadro", cadencia: { tipo: "dia", hora: 30 } })).toMatchObject({ erro: expect.stringContaining("cadencia inválida") });
+    expect(lerOp({ tipo: "editar_quadro", cadencia: { tipo: "semana", dia: 1 } })).toEqual({ tipo: "editar_quadro", cadencia: { tipo: "semana", dia: 1 } });
+  });
 });

@@ -73,6 +73,8 @@ import { guardarOrdem, ordemDoAgente, paginasDtoDe } from "./ordem-das-paginas.t
 import { menuDaPagina, paginaDoApp } from "../telas/paginas.ts";
 import { criarBarraDoQuadro } from "./barra-do-quadro.ts";
 import { criarAutonomiaDoQuadro } from "./autonomia-do-quadro.ts";
+import type { Cadencia } from "../../src/contracts/autonomia.ts";
+import { fraseDaCadencia } from "../telas/autonomia.ts";
 import { dicaDaOrdem, NOME_DA_PRIORIDADE, opcoesEfetivas, PRIORIDADES, prioridadeDe } from "./opcoes-do-quadro.ts";
 import type { Prioridade } from "../../src/contracts/quadro-opcoes.ts";
 import type { BuscaDaPilula } from "./gesto-da-pilula-na-tela.ts";
@@ -111,7 +113,7 @@ export interface ApiDoQuadro extends ApiDosComentarios, ApiDosTrabalhos {
   desfazerLoteQuadro(agenteId: string, loteId: string): Promise<MutacaoQuadro>;
   /** NOD-415 (ADR-141): criar o quadro e mudar a meta e o prazo pela tela (meta null tira). */
   criarQuadro(agenteId: string, campos: { meta?: string | null; prazo?: string | null; nome?: string; projeto?: string | null }): Promise<MutacaoQuadro>;
-  editarQuadro(agenteId: string, campos: { meta?: string | null; prazo?: string | null }): Promise<MutacaoQuadro>;
+  editarQuadro(agenteId: string, campos: { meta?: string | null; prazo?: string | null; cadencia?: Cadencia }): Promise<MutacaoQuadro>;
   /** Voltar a agente comum: apaga o quadro (sem Desfazer); a conversa e a memória ficam. */
   removerQuadro(agenteId: string): Promise<MutacaoQuadro>;
   /** NOD-448: as colunas (cada uma um lote com Desfazer). Opcionais: sem elas, o quadro não edita colunas. */
@@ -387,6 +389,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     focar: (s) => focarNaVista(s),
     hora: (ms) => dd?.hora(ms) ?? "",
     nome: () => q?.nome?.trim() || q?.meta?.trim() || "Quadro",
+    mudarCadencia: (c) => mudarCadenciaDoQuadro(c),
   });
   /** ADA-18 (S9): segurar a linha do celular abre o menu da tarefa. */
   const toque = criarToqueLongo<string>(
@@ -2465,6 +2468,23 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     }
   }
 
+  /** ADR-205: quando o balanço da Autonomia fecha, pelo `quadro.editar`; a faixa leva o Desfazer do lote. */
+  async function mudarCadenciaDoQuadro(cadencia: Cadencia): Promise<boolean> {
+    const a = dd?.api();
+    if (!a || !agenteId) return false;
+    const c = chave;
+    const de = agenteId;
+    try {
+      const r = await a.editarQuadro(de, { cadencia });
+      if (c !== chave || de !== agenteId || (r as { ok?: boolean }).ok === false) return false;
+      aplicarQuadro(r.quadro);
+      mudarFaixa({ tipo: "resposta", texto: `O balanço agora fecha ${fraseDaCadencia(cadencia)}.`, loteId: r.lote?.id ?? null, mensagemId: "" });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** NOD-415 (ADR-141): voltar a agente comum. Confirma antes (não tem Desfazer); depois, a vista mostra o "criar quadro". */
   async function removerQuadro(): Promise<void> {
     const a = dd?.api();
@@ -2508,6 +2528,8 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     try {
       const r = await a.desfazerLoteQuadro(de, loteId);
       if (c !== chave || de !== agenteId) return;
+      // ADR-205: o lote desfeito pode ter sido o da cadência; a conta é relida.
+      autonomia.recarregar();
       aplicarQuadro(r.quadro, q?.ultimoLote?.tarefaIds ?? []);
       // ADA-6 (revisão A3): o Desfazer do Responder devolve o texto ao campo, para a pessoa corrigir e mandar de novo.
       const volta = ultimaResposta?.loteId === loteId ? ultimaResposta : null;
@@ -3363,7 +3385,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     if (!el) return;
     const act = el.dataset["act"];
     if (dd && el.closest("#quadro") && !(noCelular() && el.closest(".qd-cel-folha")) && barraUi.aoClicar(el, act)) return;
-    if (dd && el.closest("#quadro") && autonomia.aoClicar(act)) return;
+    if (dd && el.closest("#quadro") && autonomia.aoClicar(act, el.dataset)) return;
     if (act === "abrir-tarefa" && el.closest(".au-painel, .au-tela")) autonomia.aoAbrirTarefa();
     if (dd && el.closest("#quadro")) {
       // ADA-18: as folhas do celular primeiro; as ações do quadro de dentro delas fecham a folha e seguem abaixo.
@@ -3936,6 +3958,22 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
   }
 
   // NOD-415: o menu de prazo. "Outra data…" abre o campo de data; no topo, a troca grava na hora (no criar, só no envio).
+  // ADR-205: o Personalizar o balanço. O intervalo digitado troca só a prévia (o campo não perde o foco); a "outra" hora redesenha.
+  doc.addEventListener("input", (ev) => {
+    const el = ev.target;
+    if (!dd || !(el instanceof HTMLInputElement) || !el.closest("#quadro .au-pers")) return;
+    const r = autonomia.aoDigitar(el.id, el.value);
+    if (!r) return;
+    const caixa = el.closest(".au-pers")?.querySelector(".au-previa");
+    if (caixa) caixa.outerHTML = r.previa;
+    const aplicar = el.closest(".au-pers")?.querySelector<HTMLButtonElement>('[data-act="au-aplicar"]');
+    if (aplicar) aplicar.disabled = !r.valida;
+    for (const b of el.closest(".au-pers")?.querySelectorAll(".au-atalho") ?? []) b.setAttribute("aria-pressed", "false");
+  });
+  doc.addEventListener("change", (ev) => {
+    const el = ev.target;
+    if (dd && el instanceof HTMLSelectElement && el.closest("#quadro .au-pers")) autonomia.aoMudar(el.id, el.value);
+  });
   doc.addEventListener("change", (ev) => {
     const el = ev.target as Element | null;
     if (!dd || !el?.closest?.("#quadro .qd-conteudo")) return;

@@ -20,6 +20,7 @@ import { alvoPelaResposta, alvoPeloContexto, type ContextoDaConversa } from "./c
 import { descricaoJuntada, motivoDaJuncao } from "./juntar-tarefas.ts";
 import { identificadorDaUrl } from "./importar-linear.ts";
 import { validarNomeQuadro } from "./quadros-do-bot.ts";
+import { ERRO_DA_CADENCIA, lerCadencia } from "./autonomia/periodo.ts";
 import { LIMITES_QUADROS } from "../contracts/quadros-do-bot.ts";
 import { OPS_LABEL } from "../contracts/quadro-labels.ts";
 import { aplicarLabels, lerCamposDeLabel, lerOpLabel, mexeEmLabelOuPrazo, prazoDaTarefaLegivel } from "./quadro-labels.ts";
@@ -194,9 +195,12 @@ export function lerOp(v: unknown): OpQuadro | ErroOp {
       // ADA-28 (ADR-159, escopo E): quem dá o Done.
       if (v.quem_fecha !== undefined && v.quem_fecha !== "bot" && v.quem_fecha !== "pessoa") return { erro: "quem_fecha é bot ou pessoa" };
       const quemFecha = v.quem_fecha as "bot" | "pessoa" | undefined;
+      // ADR-205: quando o balanço da Autonomia fecha.
+      const cadencia = v.cadencia === undefined ? undefined : lerCadencia(v.cadencia);
+      if (cadencia === null) return { erro: ERRO_DA_CADENCIA };
       const extra = lerNomeEProjeto(v);
       if (falhou(extra)) return extra;
-      return { tipo: "editar_quadro", ...(meta !== undefined ? { meta: meta || null } : {}), ...(prazo !== undefined ? { prazo } : {}), ...(quemFecha ? { quem_fecha: quemFecha } : {}), ...extra };
+      return { tipo: "editar_quadro", ...(meta !== undefined ? { meta: meta || null } : {}), ...(prazo !== undefined ? { prazo } : {}), ...(quemFecha ? { quem_fecha: quemFecha } : {}), ...(cadencia ? { cadencia } : {}), ...extra };
     }
     case "criar_tarefa": {
       const titulo = textoObrigatorio(v.titulo, "titulo", LIMITES_QUADRO.titulo);
@@ -700,7 +704,7 @@ export function resumoDaMeta(q: { prazo: string | null; colunas?: readonly Colun
 
 /** O que o lote fez, numa frase (a faixa do quadro e o histórico mostram). */
 export function resumoDoLote(ops: readonly OpQuadro[], frasesDasColunas: readonly string[] = []): string {
-  const n = { quadro: 0, criadas: 0, trazidas: 0, mudadas: 0, respostas: 0, meta: 0, prazo: 0, nome: 0, projeto: 0 };
+  const n = { quadro: 0, criadas: 0, trazidas: 0, mudadas: 0, respostas: 0, meta: 0, prazo: 0, nome: 0, projeto: 0, cadencia: 0 };
   const motivos: string[] = [];
   for (const o of ops) {
     if (o.tipo === "criar_quadro") n.quadro++;
@@ -711,7 +715,7 @@ export function resumoDoLote(ops: readonly OpQuadro[], frasesDasColunas: readonl
       if ("motivo" in o && o.motivo && !motivos.includes(o.motivo)) motivos.push(o.motivo);
     }
     else if (o.tipo === "responder") n.respostas++;
-    else if (o.tipo === "editar_quadro") { if (o.meta !== undefined) n.meta++; if (o.prazo !== undefined) n.prazo++; if (o.nome !== undefined) n.nome++; if (o.projeto !== undefined) n.projeto++; }
+    else if (o.tipo === "editar_quadro") { if (o.meta !== undefined) n.meta++; if (o.prazo !== undefined) n.prazo++; if (o.nome !== undefined) n.nome++; if (o.projeto !== undefined) n.projeto++; if (o.cadencia !== undefined) n.cadencia++; }
   }
   const plural = (k: number, s: string, p: string) => `${k} ${k === 1 ? s : p}`;
   const tarefas = [
@@ -720,6 +724,7 @@ export function resumoDoLote(ops: readonly OpQuadro[], frasesDasColunas: readonl
     n.prazo ? "mudou o prazo" : "",
     n.nome && !n.quadro ? "renomeou o quadro" : "",
     n.projeto && !n.quadro ? "mudou o projeto" : "",
+    n.cadencia ? "mudou quando o balanço fecha" : "",
     n.criadas ? `criou ${plural(n.criadas, "tarefa", "tarefas")}` : "",
     n.trazidas ? `trouxe ${plural(n.trazidas, "tarefa", "tarefas")} do Linear` : "",
     n.mudadas ? `mudou ${plural(n.mudadas, "tarefa", "tarefas")}` : "",

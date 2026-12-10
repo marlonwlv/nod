@@ -11,6 +11,8 @@ type Ligada = Extract<AutonomiaDoQuadroDto, { ligada: true }>;
 /** Uma tarefa que espera a pessoa agora (vem do quadro que já está na tela, não do servidor da Autonomia). */
 export type EsperaNaAutonomia = { id: string; titulo: string; codigo: string };
 export type AbertoNaAutonomia = null | "como" | "painel" | "cheia";
+/** O menu "O balanço fecha" da tela cheia: fechado, na lista de opções ou no Personalizar. */
+export type MenuDaCadencia = null | "lista" | "personalizar";
 
 const svg = (d: string, lado = 14): string => `<svg class="au-ic" width="${lado}" height="${lado}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 /** A escada: o símbolo da Autonomia. */
@@ -19,6 +21,8 @@ const IC_SEGUIR = "M6.5 4.5L10 8l-3.5 3.5";
 const IC_VOLTAR = "M9.5 4.5L6 8l3.5 3.5";
 const IC_FECHAR = "M4 4l8 8M12 4l-8 8";
 const IC_AMPLIAR = "M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9";
+const IC_ABRIR = "M4.5 6.5L8 10l3.5-3.5";
+const IC_CERTO = "M3.5 8.5l3 3 6-7";
 const IC_RELOGIO = "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3l2 1.5";
 
 const DIAS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"] as const;
@@ -154,8 +158,135 @@ export function painelDaAutonomia(a: Ligada, o: { esperas: readonly EsperaNaAuto
     `<p class="au-pe">O balanço fecha ${esc(fraseDaCadencia(a.cadencia))}.</p></aside>`);
 }
 
+/** As opções prontas do menu (V12-e), na ordem do desenho. */
+export const CADENCIAS_PRONTAS: readonly { id: string; cadencia: Cadencia }[] = [
+  { id: "hora", cadencia: { tipo: "hora" } },
+  { id: "dia", cadencia: { tipo: "dia", hora: 18 } },
+  { id: "semana", cadencia: { tipo: "semana", dia: 5 } },
+  { id: "mes", cadencia: { tipo: "mes" } },
+];
+const igual = (a: Cadencia, b: Cadencia): boolean => JSON.stringify(a) === JSON.stringify(b);
+const maiuscula = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+function itemDoMenu(rotulo: string, marcado: boolean, attrs: string): string {
+  return `<button type="button" class="au-menu-item" role="menuitemradio" aria-checked="${marcado}" ${attrs}><span>${esc(rotulo)}</span>${marcado ? svg(IC_CERTO) : ""}</button>`;
+}
+
+/** O rodapé do menu: a sugestão pelo volume, quando há, e a dica dos processos curtos. */
+function peDoMenu(a: Ligada): string {
+  const dica = "Um processo de minutos pode fechar a cada hora.";
+  if (!a.sugestao) return dica;
+  const n = a.sugestao.casosEm30Dias;
+  return `Sugestão: ${fraseDaCadencia(a.sugestao.cadencia)}. ${n} ${plural(n, "tarefa terminou", "tarefas terminaram")} nos últimos 30 dias. ${dica}`;
+}
+
+/* ---------- Personalizar o balanço (V12-f e V12-g do Paper) ---------- */
+
+/** O que a pessoa escolhe no Personalizar antes de aplicar (fica na tela entre os redesenhos). */
+export type RascunhoDaCadencia = { tipo: "minutos" | "dia" | "semana" | "mes"; n: string; unidade: "min" | "h"; hora: number; dia: number };
+
+/** O rascunho parte da cadência que vale; o que ela não diz fica no valor mais comum (30 min, 18h, sexta). */
+export function rascunhoDe(c: Cadencia): RascunhoDaCadencia {
+  const base: RascunhoDaCadencia = { tipo: "semana", n: "30", unidade: "min", hora: 18, dia: 5 };
+  if (c.tipo === "hora") return { ...base, tipo: "minutos", n: "1", unidade: "h" };
+  if (c.tipo === "minutos") return c.n % 60 === 0 ? { ...base, tipo: "minutos", n: String(c.n / 60), unidade: "h" } : { ...base, tipo: "minutos", n: String(c.n) };
+  if (c.tipo === "dia") return { ...base, tipo: "dia", hora: c.hora };
+  if (c.tipo === "semana") return { ...base, dia: c.dia };
+  return { ...base, tipo: "mes" };
+}
+
+/** Os minutos que o rascunho pede (NaN = o campo não tem um número inteiro). */
+const minutosDoRascunho = (r: RascunhoDaCadencia): number => {
+  const n = /^\d+$/.test(r.n.trim()) ? Number(r.n.trim()) : Number.NaN;
+  return r.unidade === "h" ? n * 60 : n;
+};
+
+/** A cadência do rascunho; null = intervalo fora de 5 minutos a 7 dias (os limites do servidor, que confere de novo). */
+export function cadenciaDoRascunho(r: RascunhoDaCadencia): Cadencia | null {
+  if (r.tipo === "mes") return { tipo: "mes" };
+  if (r.tipo === "semana") return { tipo: "semana", dia: r.dia };
+  if (r.tipo === "dia") return { tipo: "dia", hora: r.hora };
+  const m = minutosDoRascunho(r);
+  if (!Number.isInteger(m) || m < 5 || m > 10080) return null;
+  return m === 60 ? { tipo: "hora" } : { tipo: "minutos", n: m };
+}
+
+const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"] as const;
+/** O fuso do balanço no servidor (src/use-cases/autonomia.ts): a prévia fala no mesmo relógio, não no do navegador. */
+const FUSO_DO_BALANCO = "America/Sao_Paulo";
+
+function hojeNoFuso(agora: number): { ano: number; mes: number; dia: number; hora: number; diaDaSemana: number } {
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: FUSO_DO_BALANCO, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit" }).formatToParts(new Date(agora));
+  const n = (t: string): number => Number(p.find((x) => x.type === t)?.value ?? 0);
+  const ano = n("year"), mes = n("month"), dia = n("day");
+  return { ano, mes, dia, hora: n("hour"), diaDaSemana: new Date(Date.UTC(ano, mes - 1, dia)).getUTCDay() };
+}
+
+/** A prévia do rascunho: a frase que vira o chip e quando o próximo balanço fecha. */
+export function previaDoRascunho(r: RascunhoDaCadencia, agora: number): { titulo: string; detalhe: string; valida: boolean } {
+  const c = cadenciaDoRascunho(r);
+  if (!c) return { titulo: "Escolha um intervalo de 5 minutos a 7 dias", detalhe: r.unidade === "h" ? "Em horas, de 1 a 168." : "Em minutos, de 5 a 10080.", valida: false };
+  const titulo = `Fecha ${fraseDaCadencia(c)}`;
+  const h = hojeNoFuso(agora);
+  if (c.tipo === "minutos" || c.tipo === "hora") return { titulo, detalhe: `A régua passa a dizer “${nomeDoPeriodo(c)}”.${c.tipo === "minutos" && c.n < 60 ? " Bom para processos de minutos." : ""}`, valida: true };
+  if (c.tipo === "dia") return { titulo, detalhe: `O próximo balanço fecha ${h.hora < c.hora ? "hoje" : "amanhã"}, às ${c.hora}h.`, valida: true };
+  if (c.tipo === "semana") {
+    const d = new Date(Date.UTC(h.ano, h.mes - 1, h.dia + ((c.dia - h.diaDaSemana + 7) % 7)));
+    return { titulo, detalhe: `O próximo balanço fecha no fim de ${DIAS[c.dia]}, ${d.getUTCDate()} de ${MESES[d.getUTCMonth()]}.`, valida: true };
+  }
+  return { titulo, detalhe: `O próximo balanço fecha no fim de ${new Date(Date.UTC(h.ano, h.mes, 0)).getUTCDate()} de ${MESES[h.mes - 1]}.`, valida: true };
+}
+
+/** A caixa da prévia (redesenhada sozinha enquanto a pessoa digita o intervalo, para o campo não perder o foco). */
+export function caixaDaPrevia(r: RascunhoDaCadencia, agora: number): string {
+  const p = previaDoRascunho(r, agora);
+  return `<div class="au-previa${p.valida ? "" : " au-previa-erro"}" aria-live="polite">${svg(IC_RELOGIO)}<div><p class="au-previa-tit">${esc(p.titulo)}</p><p class="au-previa-det">${esc(p.detalhe)}</p></div></div>`;
+}
+
+const TIPOS_DO_PERSONALIZAR = [["minutos", "A cada"], ["dia", "Todo dia"], ["semana", "Toda semana"], ["mes", "Todo mês"]] as const;
+const ATALHOS_DE_INTERVALO = [[15, "15 min"], [30, "30 min"], [120, "2 h"], [240, "4 h"], [720, "12 h"]] as const;
+const HORAS_A_VISTA = [8, 12, 18, 22] as const;
+const DIAS_CURTOS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"] as const;
+const radio = (classe: string, rotulo: string, marcado: boolean, attrs: string, nome = ""): string =>
+  `<button type="button" class="${classe}" role="radio" aria-checked="${marcado}"${nome ? ` aria-label="${nome}"` : ""} ${attrs}>${esc(rotulo)}</button>`;
+
+/** O popover "Personalizar o balanço": uma pergunta por linha, só o campo da escolha, a prévia e Cancelar/Aplicar. */
+export function personalizarOBalanco(r: RascunhoDaCadencia, o: { agora: number; salvando?: boolean; erro?: string | null }): string {
+  const trava = o.salvando ? " disabled" : "";
+  const seg = `<div class="au-seg" role="radiogroup" aria-label="Fecha">${TIPOS_DO_PERSONALIZAR.map(([v, rot]) => radio("au-seg-op", rot, r.tipo === v, `data-act="au-p-tipo" data-v="${v}"${trava}`)).join("")}</div>`;
+  const m = minutosDoRascunho(r);
+  const escolha = r.tipo === "minutos"
+    ? `<div class="au-bloco"><label class="au-rot" for="au-p-n">Intervalo</label><div class="au-p-intervalo"><input id="au-p-n" class="au-num" type="text" inputmode="numeric" autocomplete="off" maxlength="5" value="${esc(r.n)}"${trava}>` +
+      `<div class="au-seg au-seg-unidade" role="radiogroup" aria-label="Unidade">${radio("au-seg-op", "minutos", r.unidade === "min", `data-act="au-p-unidade" data-v="min"${trava}`)}${radio("au-seg-op", "horas", r.unidade === "h", `data-act="au-p-unidade" data-v="h"${trava}`)}</div></div>` +
+      `<div class="au-atalhos" role="group" aria-label="Intervalos comuns">${ATALHOS_DE_INTERVALO.map(([v, rot]) => `<button type="button" class="au-atalho" aria-pressed="${m === v}" data-act="au-p-atalho" data-v="${v}"${trava}>${rot}</button>`).join("")}</div></div>`
+    : r.tipo === "dia"
+      ? `<div class="au-bloco"><span class="au-rot" id="au-p-as">Às</span><div class="au-opcoes" role="radiogroup" aria-labelledby="au-p-as">${HORAS_A_VISTA.map((h) => radio("au-opcao", `${h}h`, r.hora === h, `data-act="au-p-hora" data-v="${h}"${trava}`)).join("")}` +
+        `<select id="au-p-outra" class="au-opcao au-opcao-sel${(HORAS_A_VISTA as readonly number[]).includes(r.hora) ? "" : " au-opcao-on"}" aria-label="Outra hora"${trava}><option value=""${(HORAS_A_VISTA as readonly number[]).includes(r.hora) ? " selected" : ""}>outra</option>${Array.from({ length: 24 }, (_, h) => h).filter((h) => !(HORAS_A_VISTA as readonly number[]).includes(h)).map((h) => `<option value="${h}"${r.hora === h ? " selected" : ""}>${h}h</option>`).join("")}</select></div></div>`
+      : r.tipo === "semana"
+        ? `<div class="au-bloco"><span class="au-rot" id="au-p-fim">No fim de</span><div class="au-opcoes" role="radiogroup" aria-labelledby="au-p-fim">${DIAS_CURTOS.map((d, i) => radio("au-opcao", d, r.dia === i, `data-act="au-p-dia" data-v="${i}"${trava}`, DIAS[i])).join("")}</div></div>`
+        : "";
+  const erro = o.erro ? `<p class="au-menu-erro" role="alert">${esc(o.erro)}</p>` : "";
+  return `<div class="au-menu au-pers" id="au-menu" role="dialog" aria-label="Personalizar o balanço">` +
+    `<header class="au-pers-cab"><button type="button" class="au-pers-ic" data-act="au-cadencia-lista" aria-label="Voltar às opções">${svg(IC_VOLTAR)}</button><h3 class="au-pers-tit">Personalizar o balanço</h3><button type="button" class="au-pers-ic" data-act="au-cadencia" aria-label="Fechar">${svg(IC_FECHAR)}</button></header>` +
+    `<div class="au-bloco"><span class="au-rot">Fecha</span>${seg}</div>${escolha}${caixaDaPrevia(r, o.agora)}` +
+    `<footer class="au-pers-pe">${erro}<p class="au-pers-nota">Mudar o período não apaga nada: a conta é refeita com as tarefas que já terminaram.</p>` +
+    `<div class="au-pers-bts"><button type="button" class="au-pers-cancelar" data-act="au-cadencia-lista"${trava}>Cancelar</button><button type="button" class="au-pers-aplicar" data-act="au-aplicar"${o.salvando || !cadenciaDoRascunho(r) ? " disabled" : ""}>${o.salvando ? "Aplicando…" : "Aplicar"}</button></div></footer></div>`;
+}
+
+/** O menu "O balanço fecha" (V12-e): as opções prontas, o Personalizar e o rodapé. */
+export function menuDaCadencia(a: Ligada, o: { salvando?: boolean; erro?: string | null }): string {
+  const erro = o.erro ? `<p class="au-menu-erro" role="alert">${esc(o.erro)}</p>` : "";
+  const trava = o.salvando ? " disabled" : "";
+  const pronta = CADENCIAS_PRONTAS.some((p) => igual(p.cadencia, a.cadencia));
+  return `<div class="au-menu" id="au-menu" role="menu" aria-label="O balanço fecha"><p class="au-menu-tit">O balanço fecha</p>` +
+    CADENCIAS_PRONTAS.map((p) => itemDoMenu(maiuscula(fraseDaCadencia(p.cadencia)), igual(p.cadencia, a.cadencia), `data-act="au-cad" data-cad="${p.id}"${trava}`)).join("") +
+    (pronta ? "" : itemDoMenu(maiuscula(fraseDaCadencia(a.cadencia)), true, `data-act="au-personalizar"`)) +
+    `<button type="button" class="au-menu-item" role="menuitem" data-act="au-personalizar"${trava}><span>Personalizar…</span></button>` +
+    `${erro}<p class="au-menu-pe">${esc(peDoMenu(a))}</p></div>`;
+}
+
 /** A tela cheia (V12-e): o mesmo conteúdo, com o caminho de volta ao quadro e a cadência à vista. */
-export function telaDaAutonomia(a: Ligada, o: { quadro: string; esperas: readonly EsperaNaAutonomia[]; hora: (ms: number) => string }): Html {
+export function telaDaAutonomia(a: Ligada, o: { quadro: string; esperas: readonly EsperaNaAutonomia[]; hora: (ms: number) => string; menu?: MenuDaCadencia; salvando?: boolean; erro?: string | null; rascunho?: RascunhoDaCadencia | null; agora?: number }): Html {
   const total = totalDe(a.atual.totais);
   const esperando = o.esperas.length;
   const titulo = total === 0
@@ -164,7 +295,8 @@ export function telaDaAutonomia(a: Ligada, o: { quadro: string; esperas: readonl
   return confiar(`<section class="au-tela" aria-label="Autonomia">` +
     `<header class="au-tela-cab"><button type="button" class="au-caminho" data-act="au-voltar">${svg(IC_VOLTAR)}<span class="au-caminho-q">${esc(o.quadro)}</span><span class="au-caminho-sep" aria-hidden="true">/</span><span class="au-caminho-aqui">Autonomia</span></button></header>` +
     `<div class="au-tela-corpo"><div class="au-chips"><span class="au-chip">${esc(nomeDoPeriodo(a.cadencia))}</span>` +
-    `<span class="au-chip au-chip-linha">${svg(IC_RELOGIO, 13)}<span>Fecha ${esc(fraseDaCadencia(a.cadencia))}</span></span></div>` +
+    `<span class="au-cad"><button type="button" class="au-chip au-chip-linha au-chip-bt" data-act="au-cadencia" aria-haspopup="menu" aria-expanded="${o.menu ? "true" : "false"}"${o.menu ? ' aria-controls="au-menu"' : ""}>${svg(IC_RELOGIO, 13)}<span>Fecha ${esc(fraseDaCadencia(a.cadencia))}</span>${svg(IC_ABRIR, 12)}</button>` +
+    `${o.menu === "personalizar" ? personalizarOBalanco(o.rascunho ?? rascunhoDe(a.cadencia), { agora: o.agora ?? Date.now(), salvando: o.salvando ?? false, erro: o.erro ?? null }) : o.menu ? menuDaCadencia(a, { salvando: o.salvando ?? false, erro: o.erro ?? null }) : ""}</span></div>` +
     `<h2 class="au-tela-tit">${esc(titulo)}</h2><p class="au-tela-sub">${esc(comparacao(a))}</p>` +
     `${barra(a.atual.totais, esperando, "au-barra-tela")}${legenda(a.atual.totais, esperando, true)}` +
     (esperando ? `<section class="au-secao"><h3 class="au-secao-tit">Precisa de você</h3><ul class="au-casos">${o.esperas.map(linhaDaEspera).join("")}</ul></section>` : "") +

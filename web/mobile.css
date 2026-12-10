@@ -983,6 +983,11 @@
   .au-caso-bt { min-height: 44px; }
   .au-pop { left: 0; right: 0; width: auto; max-width: none; }
   .au-painel { top: 8px; right: 8px; bottom: 8px; left: 8px; width: auto; max-width: none; }
+  .au-chip-bt, .au-menu-item { min-height: 44px; }
+  .au-pers { width: auto; }
+  .au-seg-op, .au-opcao, .au-atalho, .au-pers .au-num, .au-pers-cancelar, .au-pers-aplicar { height: 44px; }
+  .au-pers-ic { width: 44px; height: 44px; }
+  .au-opcoes { flex-wrap: wrap; }
   .au-tela-cab { padding: 0 12px; }
   .au-tela-corpo { padding: 8px 16px 32px; }
 }

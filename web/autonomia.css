@@ -52,6 +52,7 @@
 .au-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: var(--raio-full); background: var(--codigo-inline-fundo); font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); font-weight: 500; color: var(--ink-2); white-space: nowrap; }
 .au-chip-linha { background: var(--surface-elevated); box-shadow: 0 0 0 1px var(--campo-borda); color: var(--ink); }
 .au-chip-linha .au-ic { color: var(--ink-2); }
+.au-chip-bt .au-ic:last-child { color: var(--ink-3); }
 .au-ic-bt { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--raio-full); background: var(--codigo-inline-fundo); color: var(--ink-2); cursor: pointer; }
 .au-ic-bt:hover { background: var(--hover); color: var(--ink); }
 .au-resumo { display: flex; flex-direction: column; gap: 10px; flex: none; }
@@ -93,3 +94,60 @@
 .au-tela .au-secao-tit { font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); }
 .au-tela .au-caso-bt, .au-tela .au-caso-apagado { gap: 12px; font-size: var(--fs-corpo); line-height: var(--lh-corpo); }
 .au-tela .au-caso-hora, .au-tela .au-caso-res { font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); }
+
+/* O menu "O balanço fecha" da tela cheia (V12-e). */
+.au-cad { position: relative; display: inline-flex; }
+.au-chip-bt { border: 0; font: inherit; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); font-weight: 500; cursor: pointer; }
+.au-chip-bt:hover { background: var(--surface-raised); }
+.au-chip-bt:focus-visible, .au-menu-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.au-menu { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; display: flex; flex-direction: column; width: 290px; max-width: calc(100vw - 24px); padding: 6px; border-radius: var(--raio-14); background: var(--surface-elevated); box-shadow: var(--sombra-popover); font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); }
+.au-menu-tit { margin: 0; padding: 6px 10px 4px; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); font-weight: 500; color: var(--ink-3); }
+.au-menu-item { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border: 0; border-radius: var(--raio-8); background: none; font: inherit; text-align: left; color: var(--ink); cursor: pointer; }
+.au-menu-item > span { flex: 1 1 auto; }
+.au-menu-item:hover { background: var(--hover); }
+.au-menu-item[aria-checked="true"] { background: var(--codigo-inline-fundo); font-weight: 500; }
+.au-menu-item:disabled { cursor: default; color: var(--ink-3); }
+.au-menu-pe { margin: 4px 0 0; padding: 10px 10px 6px; border-top: 1px solid var(--divisoria); font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-3); }
+.au-menu-erro { margin: 0; padding: 6px 10px; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--danger); font-weight: 500; }
+
+/* Personalizar o balanço (V12-f e V12-g do Paper): no molde do popover "Novo despertador" (web/tarefa-aberta.css). */
+.au-pers { gap: 14px; width: 348px; padding: 16px; }
+.au-pers-cab { display: flex; align-items: center; gap: 6px; }
+.au-pers-tit { flex: 1 1 auto; margin: 0; font-size: var(--fs-corpo); line-height: var(--lh-corpo); font-weight: 600; color: var(--ink); }
+.au-pers-ic { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--raio-6); background: none; color: var(--ink-2); cursor: pointer; }
+.au-pers-ic:hover { background: var(--hover); color: var(--ink); }
+.au-bloco { display: flex; flex-direction: column; gap: 8px; }
+.au-rot { font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); font-weight: 500; color: var(--ink-3); }
+.au-seg { display: flex; gap: 2px; padding: 2px; border-radius: var(--raio-10); background: var(--hover); }
+.au-seg-op { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; height: 28px; padding: 0 8px; border: 0; border-radius: var(--raio-8); background: none; font: inherit; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); font-weight: 500; white-space: nowrap; color: var(--ink-2); cursor: pointer; }
+.au-seg-op[aria-checked="true"] { background: var(--surface-elevated); box-shadow: 0 1px 3px var(--borda); color: var(--ink); }
+.au-seg-unidade { flex: 1 1 auto; }
+.au-seg-unidade .au-seg-op { flex: 1 1 0; }
+.au-p-intervalo { display: flex; align-items: center; gap: 8px; }
+.au-pers .au-num { flex: none; width: 72px; height: 32px; padding: 0 10px; border: 1px solid var(--campo-borda-foco); border-radius: var(--raio-10); background: var(--surface-elevated); font: inherit; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); font-weight: 500; text-align: left; color: var(--ink); }
+.au-atalhos { display: flex; flex-wrap: wrap; gap: 6px; }
+.au-atalho { height: 26px; padding: 0 10px; border: 0; border-radius: var(--raio-full); background: var(--codigo-inline-fundo); font: inherit; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); font-weight: 500; color: var(--ink-2); cursor: pointer; }
+.au-atalho:hover { background: var(--hover); color: var(--ink); }
+.au-opcoes { display: flex; gap: 6px; }
+.au-opcao { display: flex; align-items: center; justify-content: center; flex: 1 1 0; min-width: 0; height: 32px; padding: 0; text-align: center; border: 0; border-radius: var(--raio-10); background: none; box-shadow: 0 0 0 1px var(--campo-borda); font: inherit; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); color: var(--ink); cursor: pointer; }
+.au-opcao:hover { background: var(--hover); }
+.au-opcao-sel { flex: 1.6 1 0; padding: 0 26px 0 10px; text-align: left; color: var(--ink-2); appearance: none; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 15px) 14px, calc(100% - 11px) 14px; background-size: 4px 4px; background-repeat: no-repeat; }
+.au-opcao[aria-checked="true"], .au-atalho[aria-pressed="true"], .au-opcao-sel.au-opcao-on { background: var(--ink); box-shadow: none; font-weight: 500; color: var(--surface); }
+.au-previa { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: var(--raio-10); background: var(--codigo-inline-fundo); }
+.au-previa .au-ic { flex: none; margin-top: 2px; color: var(--ink-2); }
+.au-previa-tit { margin: 0; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); font-weight: 500; color: var(--ink); }
+.au-previa-det { margin: 2px 0 0; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-3); }
+.au-previa-erro .au-previa-tit { color: var(--danger); }
+.au-pers-pe { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--divisoria); }
+.au-pers-pe .au-menu-erro { padding: 0; }
+.au-pers-nota { margin: 0; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-3); }
+.au-pers-bts { display: flex; justify-content: flex-end; gap: 8px; }
+.au-pers-cancelar, .au-pers-aplicar { height: 32px; padding: 0 14px; border: 0; border-radius: var(--raio-full); font: inherit; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); font-weight: 500; cursor: pointer; }
+.au-pers-cancelar { background: none; color: var(--ink-2); }
+.au-pers-cancelar:hover { background: var(--hover); color: var(--ink); }
+.au-pers-aplicar { background: var(--ink); color: var(--surface); }
+.au-pers-aplicar:disabled { opacity: .5; cursor: default; }
+.au-pers-ic:focus-visible, .au-seg-op:focus-visible, .au-num:focus-visible, .au-atalho:focus-visible, .au-opcao:focus-visible, .au-pers-cancelar:focus-visible, .au-pers-aplicar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (forced-colors: active) { .au-seg-op[aria-checked="true"], .au-opcao[aria-checked="true"], .au-atalho[aria-pressed="true"] { outline: 1px solid CanvasText; } }
+/* O popover abre para baixo: com a tela curta (poucos casos), o corpo ganha altura para ele caber sem corte. */
+.au-tela-corpo:has(.au-menu) { min-height: 640px; }

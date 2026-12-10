@@ -49,6 +49,8 @@ export type AutonomiaDoQuadroDto =
       anterior: PeriodoDeAutonomiaDto | null;
       /** Os últimos casos do período em curso, do mais novo ao mais antigo (no máximo 50). */
       casos: CasoDeAutonomiaDto[];
+      /** A cadência que o volume dos últimos 30 dias sugere, quando difere da atual; null/ausente = sem sugestão. */
+      sugestao?: { cadencia: Cadencia; casosEm30Dias: number } | null;
     };
 
 export type CasoDeAutonomiaDto = { id: string; tarefaId: string; codigo: string | null; titulo: string | null; resultado: ResultadoDoCaso; terminadoEm: number };

@@ -1,7 +1,7 @@
-import type { AutonomiaDoQuadroDto, PeriodoDeAutonomiaDto } from "../contracts/autonomia.ts";
-import type { MudancaTarefa } from "../contracts/quadro.ts";
+import type { AutonomiaDoQuadroDto, Cadencia, PeriodoDeAutonomiaDto } from "../contracts/autonomia.ts";
+import type { MudancaTarefa, OpQuadro } from "../contracts/quadro.ts";
 import { classificarCaso, passosDaVolta, reabriu, terminouAgora, TOTAIS_ZERADOS, type PassoDoCaso } from "../domain/autonomia/caso.ts";
-import { cadenciaOuPadrao, periodoAnterior, periodoDe } from "../domain/autonomia/periodo.ts";
+import { cadenciaOuPadrao, lerCadencia, mesmaCadencia, periodoAnterior, periodoDe, sugerirCadencia } from "../domain/autonomia/periodo.ts";
 import { colunasDe } from "../domain/colunas.ts";
 import { formatarCodigo } from "../domain/codigo-tarefa.ts";
 import { autonomiaLigada } from "../shared/autonomia-ligada.ts";
@@ -74,6 +74,8 @@ export async function lerAutonomiaDoQuadro(deps: Deps, q: { id: string; prefixo:
   const atual = periodoDe(cadencia, deps.agora(), fuso);
   const antes = periodoAnterior(cadencia, atual, fuso);
   const [linhaAtual, linhaAntes, casos] = [await repo.periodo(q.id, atual.inicio), await repo.periodo(q.id, antes.inicio), await repo.casos(q.id, atual.inicio)];
+  const em30Dias = await repo.contarDesde(q.id, deps.agora() - 30 * 24 * 60 * 60_000);
+  const sugerida = sugerirCadencia(em30Dias);
   const dto = (p: { inicio: number; fim: number }, l: { totais: PeriodoDeAutonomiaDto["totais"] } | null): PeriodoDeAutonomiaDto => ({ inicio: p.inicio, fim: p.fim, totais: l?.totais ?? { ...TOTAIS_ZERADOS } });
   return {
     ligada: true,
@@ -81,5 +83,31 @@ export async function lerAutonomiaDoQuadro(deps: Deps, q: { id: string; prefixo:
     atual: dto(atual, linhaAtual),
     anterior: linhaAntes ? dto(antes, linhaAntes) : null,
     casos: casos.map((c) => ({ id: c.id, tarefaId: c.tarefaId, codigo: c.numero !== null && q.prefixo ? formatarCodigo(q.prefixo, c.numero) : null, titulo: c.titulo, resultado: c.resultado, terminadoEm: c.terminadoEm })),
+    sugestao: sugerida && sugerida.tipo !== cadencia.tipo ? { cadencia: sugerida, casosEm30Dias: em30Dias } : null,
   };
+}
+
+/** A cadência que os `editar_quadro` do lote pedem (a última vale); undefined = o lote não mexe nela. */
+export function cadenciaDoLote(ops: readonly OpQuadro[]): Cadencia | undefined {
+  let c: Cadencia | undefined;
+  for (const op of ops) if (op.tipo === "editar_quadro" && op.cadencia !== undefined) c = op.cadencia;
+  return c;
+}
+
+/**
+ * Troca a cadência do quadro (ADR-205) e refaz as linhas do período em curso e do anterior a partir dos casos: os
+ * limites mudaram, e a régua não pode zerar por isso. Devolve a cadência de antes (null = era o padrão) quando mudou,
+ * ou undefined quando o pedido é igual ao que já vale (nada a desfazer). `nova` null volta ao padrão.
+ */
+export async function trocarCadenciaDoQuadro(deps: Deps, quadroId: string, nova: Cadencia | null): Promise<Cadencia | null | undefined> {
+  const repo = deps.repos.autonomia;
+  const guardada = lerCadencia(await repo.cadencia(quadroId));
+  const valendo = cadenciaOuPadrao(nova);
+  if (mesmaCadencia(cadenciaOuPadrao(guardada), valendo)) return undefined;
+  await repo.definirCadencia(quadroId, nova);
+  const fuso = deps.fusoPadrao ?? FUSO_PADRAO;
+  const atual = periodoDe(valendo, deps.agora(), fuso);
+  await repo.recontar(quadroId, periodoAnterior(valendo, atual, fuso));
+  await repo.recontar(quadroId, atual);
+  return guardada;
 }

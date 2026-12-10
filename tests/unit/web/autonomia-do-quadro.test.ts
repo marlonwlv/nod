@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AutonomiaDoQuadroDto } from "../../../src/contracts/autonomia.ts";
 import type { QuadroDto } from "../../../src/contracts/quadro.ts";
 import { assinaturaDaConta, criarAutonomiaDoQuadro, esperasDoQuadro } from "../../../web/lib/autonomia-do-quadro.ts";
-import { fraseDaCadencia, fraseDoPeriodo, nomeDoPeriodo, nomeDoPeriodoAnterior, painelDaAutonomia, reguaDaAutonomia, telaDaAutonomia } from "../../../web/telas/autonomia.ts";
+import { cadenciaDoRascunho, fraseDaCadencia, fraseDoPeriodo, menuDaCadencia, nomeDoPeriodo, personalizarOBalanco, previaDoRascunho, rascunhoDe, nomeDoPeriodoAnterior, painelDaAutonomia, reguaDaAutonomia, telaDaAutonomia } from "../../../web/telas/autonomia.ts";
 
 /** ADR-205 (fase 1): a régua, o painel e a tela cheia da Autonomia, e o estado que decide o que aparece. */
 type Ligada = Extract<AutonomiaDoQuadroDto, { ligada: true }>;
@@ -174,5 +174,184 @@ describe("ADR-205: o estado da Autonomia na tela", () => {
     await assentar();
     expect(m.ler).toHaveBeenLastCalledWith("q2");
     expect(m.a.aberto()).toBeNull();
+  });
+});
+
+describe("ADR-205: o menu O balanço fecha", () => {
+  const assentar = () => new Promise((r) => setTimeout(r, 0));
+  /** Quinta, 10 de dezembro de 2026, 15h em São Paulo. */
+  const AGORA = Date.parse("2026-12-10T15:00:00-03:00");
+  const montar = (o: { resposta?: boolean | "erro"; semTroca?: boolean; cadencia?: Ligada["cadencia"] } = {}) => {
+    const q = quadro([{ id: "a", terminadaEm: 5 }]);
+    const ler = vi.fn((_: string) => Promise.resolve({ autonomia: ligada(o.cadencia ? { cadencia: o.cadencia } : {}) as AutonomiaDoQuadroDto }));
+    const mudar = vi.fn((_: unknown) => (o.resposta === "erro" ? Promise.reject(new Error("x")) : Promise.resolve(o.resposta ?? true)));
+    const focar = vi.fn();
+    const a = criarAutonomiaDoQuadro({ quadro: () => q, ler, desenhar: vi.fn(), focar, hora, nome: () => "Propostas", agora: () => AGORA, ...(o.semTroca ? {} : { mudarCadencia: mudar }) });
+    return { a, ler, mudar, focar };
+  };
+  const naCheia = async (o: Parameters<typeof montar>[0] = {}) => {
+    const m = montar(o);
+    m.a.conferir();
+    await assentar();
+    m.a.aoClicar("au-abrir");
+    m.a.aoClicar("au-cheia");
+    return m;
+  };
+
+  it("a lista marca a cadência que vale; a que não é pronta ganha a linha dela; o rodapé traz a sugestão", () => {
+    const lista = menuDaCadencia(ligada(), {});
+    expect(lista).toContain("O balanço fecha");
+    expect(lista).toContain('aria-checked="true" data-act="au-cad" data-cad="semana"');
+    expect(lista.match(/aria-checked="true"/g)).toHaveLength(1);
+    expect(lista).toContain("Um processo de minutos pode fechar a cada hora.");
+    const fora = menuDaCadencia(ligada({ cadencia: { tipo: "minutos", n: 30 }, sugestao: { cadencia: { tipo: "mes" }, casosEm30Dias: 40 } }), {});
+    expect(fora).toContain('aria-checked="true" data-act="au-personalizar"><span>A cada 30 min</span>');
+    expect(fora).toContain("Sugestão: todo mês, no último dia. 40 tarefas terminaram nos últimos 30 dias.");
+  });
+
+  it("o rascunho parte da cadência que vale e volta a ser cadência", () => {
+    expect(rascunhoDe({ tipo: "semana", dia: 2 })).toMatchObject({ tipo: "semana", dia: 2 });
+    expect(rascunhoDe({ tipo: "dia", hora: 9 })).toMatchObject({ tipo: "dia", hora: 9 });
+    expect(rascunhoDe({ tipo: "minutos", n: 120 })).toMatchObject({ tipo: "minutos", n: "2", unidade: "h" });
+    expect(rascunhoDe({ tipo: "hora" })).toMatchObject({ tipo: "minutos", n: "1", unidade: "h" });
+    for (const c of [{ tipo: "mes" }, { tipo: "hora" }, { tipo: "dia", hora: 7 }, { tipo: "semana", dia: 0 }, { tipo: "minutos", n: 45 }, { tipo: "minutos", n: 240 }] as const) expect(cadenciaDoRascunho(rascunhoDe(c))).toEqual(c);
+    const base = rascunhoDe({ tipo: "minutos", n: 30 });
+    for (const n of ["4", "", "abc", "2.5", "10081", "-30"]) expect(cadenciaDoRascunho({ ...base, n })).toBeNull();
+    expect(cadenciaDoRascunho({ ...base, n: "169", unidade: "h" })).toBeNull();
+    expect(cadenciaDoRascunho({ ...base, n: "168", unidade: "h" })).toEqual({ tipo: "minutos", n: 10080 });
+  });
+
+  it("a prévia diz a frase do chip e quando o próximo balanço fecha, no relógio do balanço", () => {
+    const r = rascunhoDe({ tipo: "semana", dia: 5 });
+    expect(previaDoRascunho(r, AGORA)).toEqual({ titulo: "Fecha toda semana, na sexta", detalhe: "O próximo balanço fecha no fim de sexta, 11 de dezembro.", valida: true });
+    expect(previaDoRascunho({ ...r, dia: 4 }, AGORA).detalhe).toBe("O próximo balanço fecha no fim de quinta, 10 de dezembro.");
+    expect(previaDoRascunho({ ...r, dia: 3 }, AGORA).detalhe).toBe("O próximo balanço fecha no fim de quarta, 16 de dezembro.");
+    expect(previaDoRascunho({ ...r, tipo: "dia", hora: 18 }, AGORA).detalhe).toBe("O próximo balanço fecha hoje, às 18h.");
+    expect(previaDoRascunho({ ...r, tipo: "dia", hora: 8 }, AGORA).detalhe).toBe("O próximo balanço fecha amanhã, às 8h.");
+    expect(previaDoRascunho({ ...r, tipo: "mes" }, AGORA).detalhe).toBe("O próximo balanço fecha no fim de 31 de dezembro.");
+    expect(previaDoRascunho({ ...r, tipo: "minutos" }, AGORA)).toEqual({ titulo: "Fecha a cada 30 min", detalhe: "A régua passa a dizer “Nos últimos 30 min”. Bom para processos de minutos.", valida: true });
+    expect(previaDoRascunho({ ...r, tipo: "minutos", n: "3" }, AGORA)).toMatchObject({ valida: false, titulo: "Escolha um intervalo de 5 minutos a 7 dias" });
+  });
+
+  it("o Personalizar mostra só o campo da escolha, a prévia e o Aplicar (travado sem intervalo válido)", () => {
+    const semana = personalizarOBalanco(rascunhoDe({ tipo: "semana", dia: 5 }), { agora: AGORA });
+    expect(semana).toContain('role="dialog" aria-label="Personalizar o balanço"');
+    expect(semana).toContain('aria-checked="true" data-act="au-p-tipo" data-v="semana"');
+    expect(semana).toContain('aria-checked="true" aria-label="sexta" data-act="au-p-dia" data-v="5"');
+    expect(semana).not.toContain("au-p-n");
+    expect(semana).toContain('data-act="au-aplicar">Aplicar</button>');
+    const intervalo = personalizarOBalanco(rascunhoDe({ tipo: "minutos", n: 30 }), { agora: AGORA });
+    expect(intervalo).toContain('id="au-p-n"');
+    expect(intervalo).toContain('aria-pressed="true" data-act="au-p-atalho" data-v="30"');
+    expect(intervalo).toContain('aria-checked="true" data-act="au-p-unidade" data-v="min"');
+    const dia = personalizarOBalanco(rascunhoDe({ tipo: "dia", hora: 9 }), { agora: AGORA });
+    expect(dia).toContain('<option value="9" selected>9h</option>');
+    expect(dia).toContain("au-opcao-on");
+    expect(dia).not.toContain('aria-checked="true" data-act="au-p-hora"');
+    expect(personalizarOBalanco(rascunhoDe({ tipo: "mes" }), { agora: AGORA })).not.toContain("au-opcoes");
+    const ruim = personalizarOBalanco({ ...rascunhoDe({ tipo: "minutos", n: 30 }), n: "2" }, { agora: AGORA });
+    expect(ruim).toContain('data-act="au-aplicar" disabled');
+    expect(ruim).toContain("au-previa-erro");
+    const salvando = personalizarOBalanco(rascunhoDe({ tipo: "mes" }), { agora: AGORA, salvando: true, erro: "Não consegui mudar. Tente de novo." });
+    expect(salvando).toContain("Aplicando…");
+    expect(salvando).toContain('role="alert">Não consegui mudar. Tente de novo.');
+  });
+
+  it("escolher uma opção pronta troca, fecha o menu e relê a conta", async () => {
+    const m = await naCheia();
+    expect(m.a.cheia()).not.toContain("au-menu");
+    m.a.aoClicar("au-cadencia");
+    expect(m.a.cheia()).toContain('aria-expanded="true"');
+    expect(m.a.cheia()).toContain('id="au-menu"');
+    m.a.aoClicar("au-cad", { cad: "mes" });
+    expect(m.mudar).toHaveBeenCalledWith({ tipo: "mes" });
+    // Enquanto salva, um segundo clique não manda de novo.
+    m.a.aoClicar("au-cad", { cad: "hora" });
+    expect(m.mudar).toHaveBeenCalledTimes(1);
+    await assentar();
+    expect(m.a.menu()).toBeNull();
+    m.a.conferir();
+    await assentar();
+    expect(m.ler).toHaveBeenCalledTimes(2);
+    expect(m.focar).toHaveBeenLastCalledWith('[data-act="au-cadencia"]');
+  });
+
+  it("a recusa fica escrita no menu, que continua aberto", async () => {
+    for (const resposta of [false, "erro"] as const) {
+      const m = await naCheia({ resposta });
+      m.a.aoClicar("au-cadencia");
+      m.a.aoClicar("au-cad", { cad: "hora" });
+      await assentar();
+      expect(m.a.menu()).toBe("lista");
+      expect(m.a.cheia()).toContain("Não consegui mudar. Tente de novo.");
+    }
+  });
+
+  it("no Personalizar a pessoa monta a cadência aos poucos e só o Aplicar manda", async () => {
+    const m = await naCheia();
+    m.a.aoClicar("au-cadencia");
+    m.a.aoClicar("au-personalizar");
+    expect(m.a.menu()).toBe("personalizar");
+    expect(m.a.cheia()).toContain("Fecha toda semana, na sexta");
+    m.a.aoClicar("au-p-dia", { v: "1" });
+    expect(m.a.cheia()).toContain("O próximo balanço fecha no fim de segunda, 14 de dezembro.");
+    m.a.aoClicar("au-p-tipo", { v: "dia" });
+    m.a.aoClicar("au-p-hora", { v: "22" });
+    expect(m.a.cheia()).toContain("Fecha todo dia, às 22h");
+    expect(m.a.aoMudar("au-p-outra", "6")).toBe(true);
+    expect(m.a.cheia()).toContain("O próximo balanço fecha amanhã, às 6h.");
+    m.a.aoClicar("au-p-tipo", { v: "minutos" });
+    m.a.aoClicar("au-p-atalho", { v: "120" });
+    expect(m.a.cheia()).toContain("Fecha a cada 2 h");
+    // Digitar troca só a prévia (o campo não é redesenhado) e trava o Aplicar fora do limite.
+    expect(m.a.aoDigitar("au-p-n", "200")).toMatchObject({ valida: false });
+    m.a.aoClicar("au-aplicar");
+    expect(m.mudar).not.toHaveBeenCalled();
+    expect(m.a.aoDigitar("au-p-n", "3")?.previa).toContain("Fecha a cada 3 h");
+    m.a.aoClicar("au-p-unidade", { v: "min" });
+    expect(m.a.cheia()).toContain("Escolha um intervalo de 5 minutos a 7 dias");
+    m.a.aoClicar("au-p-unidade", { v: "h" });
+    expect(m.mudar).not.toHaveBeenCalled();
+    m.a.aoClicar("au-aplicar");
+    expect(m.mudar).toHaveBeenCalledWith({ tipo: "minutos", n: 180 });
+    await assentar();
+    expect(m.a.menu()).toBeNull();
+  });
+
+  it("Cancelar volta à lista sem mandar nada, e reabrir o Personalizar parte de novo da cadência que vale", async () => {
+    const m = await naCheia();
+    m.a.aoClicar("au-cadencia");
+    m.a.aoClicar("au-personalizar");
+    m.a.aoClicar("au-p-tipo", { v: "mes" });
+    m.a.aoClicar("au-cadencia-lista");
+    expect(m.a.menu()).toBe("lista");
+    expect(m.mudar).not.toHaveBeenCalled();
+    m.a.aoClicar("au-personalizar");
+    expect(m.a.cheia()).toContain('aria-checked="true" data-act="au-p-tipo" data-v="semana"');
+    // Fora do Personalizar, os campos dele não são de ninguém.
+    m.a.aoClicar("au-cadencia-lista");
+    expect(m.a.aoDigitar("au-p-n", "9")).toBeNull();
+    expect(m.a.aoMudar("au-p-outra", "9")).toBe(false);
+  });
+
+  it("o clique fora e o Esc fecham só o menu; a tela cheia fica", async () => {
+    const m = await naCheia();
+    m.a.aoClicar("au-cadencia");
+    expect(m.a.aoClicarFora({ closest: () => ({}) })).toBe(false);
+    expect(m.a.aoClicarFora(null)).toBe(true);
+    expect(m.a.menu()).toBeNull();
+    expect(m.a.aberto()).toBe("cheia");
+    m.a.aoClicar("au-cadencia");
+    m.a.aoClicar("au-personalizar");
+    expect(m.a.aoTeclar({ key: "Escape" })).toBe(true);
+    expect(m.a.menu()).toBeNull();
+    expect(m.a.aberto()).toBe("cheia");
+  });
+
+  it("a tela que não troca a cadência mostra a frase e nunca o menu", async () => {
+    const m = await naCheia({ semTroca: true });
+    m.a.aoClicar("au-cadencia");
+    expect(m.a.cheia()).toContain("Fecha toda semana, na sexta");
+    expect(m.a.cheia()).not.toContain('id="au-menu"');
   });
 });
