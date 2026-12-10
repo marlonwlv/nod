@@ -14,6 +14,7 @@ import { buscarContido, criarContencaoRede, type ContencaoRede } from "./contenc
 import { enderecoPermitido } from "./endereco.ts";
 import { cabecaTemChavePrivada, SOBRA_MARCADOR_CHAVE, ehIdDeRecurso, trocarCaminhos, lerManifesto, mimeDoRecurso, podarRecursos, RECURSO_FATIA_BYTES, RECURSO_TTL_MS, recursoPeloNome, RECURSOS_POR_BOT as RECURSOS_MAX, recursoVale, STAGING_TTL_MS } from "../../domain/navegador-recursos.ts";
 import { criarFilaPorAba, type ObservadorFila } from "./fila-por-aba.ts";
+import { comFichaDaVigia, criarVigiaPermissoes, fichaDaVigia } from "./vigia-permissoes.ts";
 import { criarCdpDoPerfil, type CdpDoPerfil, type RecursosDoChrome } from "./cdp-do-perfil.ts";
 import { aguardarQuietude, baseDaPagina, type PortaQuietude } from "./quietude.ts";
 import { type Assentamento, TETO_ACAO_MS, TETO_ESPERA_MS } from "../../domain/navegador-quietude.ts";
@@ -835,9 +836,12 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     return identificacao;
   }
 
+  const vigiaPermissoes = criarVigiaPermissoes();
   /** Env limpo: só o que o CLI e o daemon precisam; nenhuma variável do servidor (chaves, banco) passa. */
   function ambiente(s: SessaoNavegador, agente: string | null, socket: string | null, contido: readonly string[]): Record<string, string> {
     const base = pasta(s);
+    // XUM-74: a vigia de permissões entra como script de início de página só quando o arquivo já está na pasta do bot.
+    const vigia = vigiaPermissoes.caminho(base);
     return {
       ...ambienteDoSistema(),
       ...(socket ? { AGENT_BROWSER_SOCKET_DIR: socket } : {}),
@@ -861,12 +865,14 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       ...(o.chrome ? { AGENT_BROWSER_EXECUTABLE_PATH: o.chrome } : {}),
       AGENT_BROWSER_ARGS: [...ARGS_CHROME_DO_BOT, ...contido].join(","),
       ...(agente ? { AGENT_BROWSER_USER_AGENT: agente } : {}),
+      ...(vigia ? { AGENT_BROWSER_INIT_SCRIPTS: vigia } : {}),
     };
   }
 
   async function rodarDireto(s: SessaoNavegador, args: readonly string[], prazoMs: number, efeito: boolean): Promise<Record<string, unknown>> {
     if (!bin) throw new FalhaNavegador("indisponivel", "o agent-browser não está instalado nesta máquina");
     await mkdir(join(pasta(s), "arquivos"), { recursive: true });
+    await vigiaPermissoes.garantir(pasta(s), fichaDaVigia(o.segredo, s.agenteId));
     const r = await executor({ bin, args: [...args, "--session", nomeDaSessao(s.agenteId), "--json", "--no-webmcp"], env: ambiente(s, await identificacaoDoChrome(), await socketPronto(), await argsDaRede()), prazoMs, limiteSaida: LIMITE_SAIDA });
     if (r.estourou) throw efeito ? new FalhaNavegador("efeito_desconhecido", "o prazo terminou depois de a ação começar; confira a página e não repita a ação") : new FalhaNavegador("tempo_esgotado", "o navegador não respondeu a tempo");
     let d: Record<string, unknown>;
@@ -1472,7 +1478,12 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       const args = ["find", POR[p.por] ?? "text", p.valor, ACAO_PROCURAR[p.acao] ?? "click", ...(p.acao === "preencher" ? [p.texto ?? ""] : []), ...(p.nome ? ["--name", p.nome] : [])];
       return soAssentamento(s, () => rodar(s, args));
     }),
-    avaliar: serial(async (s, expressao) => { return (await rodar(s, ["eval", "-b", Buffer.from(expressao, "utf8").toString("base64")])).result ?? null; }),
+    avaliar: serial(async (s, expressao) => {
+      // XUM-74 (QA-459): a leitura da vigia leva a ficha do bot só quando a vigia dele está instalada; sem ela, a marca
+      // fica e `DETECTAR_DESAFIO` nem chama a página.
+      const js = vigiaPermissoes.caminho(pasta(s)) ? comFichaDaVigia(expressao, fichaDaVigia(o.segredo, s.agenteId)) : expressao;
+      return (await rodar(s, ["eval", "-b", Buffer.from(js, "utf8").toString("base64")])).result ?? null;
+    }),
     focado: serial(async (s) => {
       const r = obj((await rodar(s, ["eval", "-b", Buffer.from(JS_FOCADO, "utf8").toString("base64")], PRAZO_COMANDO_MS, { leitura: true })).result);
       return typeof r.papel === "string" ? { papel: r.papel, nome: str(r.nome) } : null;

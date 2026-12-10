@@ -565,7 +565,7 @@ describe("L4: o código por SMS", () => {
     const n = criar();
     await chamar(n, "navegador_abrir", { url: "https://www.itau.com.br/token" });
     await chamar(n, "navegador_pedir_ajuda", { motivo: "o banco mandou um SMS", codigo: true });
-    expect(n.vista(MARLON, A)!.pedido).toEqual({ tipo: "ajuda", decisaoId: "pedido-1", motivo: "o banco mandou um SMS", desafio: { tipo: "dois_fatores" }, codigo: true });
+    expect(n.vista(MARLON, A)!.pedido).toEqual({ tipo: "ajuda", decisaoId: "pedido-1", motivo: "o banco mandou um SMS", desafio: { tipo: "dois_fatores", detalhe: "campo_codigo", origem: "declarado" }, codigo: true });
     await expect(n.enviarCodigo(MARLON, A, "pedido-1", "12\n3")).rejects.toThrow("entrada_invalida");
     const v = await n.enviarCodigo(MARLON, A, "pedido-1", CODIGO);
     expect(chamadas.filter((c) => c.op === "inserirTexto")).toEqual([{ op: "inserirTexto", args: [SELETOR_CAMPO.codigo, CODIGO] }]);
