@@ -149,6 +149,16 @@ describe("XUM-73: sandbox do lote", () => {
     expect(chamadas).toHaveLength(1);
   });
 
+  // Regression: QA XUM-73 — mutante que tirava o prazo na hora da chamada passava (só o timer cobria)
+  // Found by /qa on 2026-12-10
+  it("QA: com o prazo vencido no relógio do lote, a chamada seguinte não começa, mesmo antes do timer", async () => {
+    let agora = 0;
+    const chamadas: string[] = [];
+    const r = await rodarNoSandbox({ codigo: `await nav.ler(); await nav.texto(); return 1;`, nomes: NOMES, limites: { ...LIMITES_DO_LOTE, prazoMs: 60_000 }, agora: () => agora, chamar: async (f) => { chamadas.push(f); agora += 61_000; return { tipo: "ok", conteudo: {} }; } });
+    expect(r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringContaining("60 s") });
+    expect(chamadas).toEqual(["navegador_ler"]);
+  });
+
   it("código que nem compila volta como sintaxe, sem rodar nada", async () => {
     const { r, chamadas } = rodar(`await nav.ler();\nconst = 3;`);
     expect(await r).toMatchObject({ ok: false, parada: "sintaxe", linha: 2 });
