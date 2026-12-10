@@ -368,6 +368,8 @@ export type EntradaPlano = {
    * bot na conversa e na criação (onde a pessoa pede). Desligada, a ferramenta nem aparece (o caso de uso recusa de novo).
    */
   workspaces?: boolean;
+  /** XUM-45: o Nod lê os PRs do GitHub desta conta (o laço de PRs vigiados ligado para o tenant): entra vigiar_pr. */
+  vigiaDePr?: boolean;
   /**
    * NOD-442: o experimento "Quadro" da pessoa ligado. Põe gerir_quadro no catálogo de QUALQUER bot (o Nod também) na
    * conversa, na criação, na rotina e no pedido de colega (a tarefa que o quadro começou é uma delegação). Desligado,
@@ -456,6 +458,9 @@ export function montarPlano(entrada: EntradaPlano): Omit<PlanoTurno, "tokenDeTur
   // E tem terminal — o comando roda pelas regras do Bash dele, na máquina e na pasta do turno. Sem terminal (Codex, sala,
   // ligação), não há onde rodar: fica o me_chame_as.
   const esperaComando: readonly NomeFerramentaNod[] = nativas.includes("Bash") && FERRAMENTAS_NOD_POR_MODO[modo].includes("me_chame_as") ? ["esperar_comando"] : [];
+  // XUM-45 (2026-12-09, o modelo do T3 Code): vigiar_pr entra onde o bot espera com tempo e o Nod lê os PRs desta conta
+  // (`vigiaDePr`, o laço ligado para o tenant). Não depende de terminal: quem lê o PR é o servidor.
+  const vigiaPr: readonly NomeFerramentaNod[] = entrada.vigiaDePr === true && FERRAMENTAS_NOD_POR_MODO[modo].includes("me_chame_as") ? ["vigiar_pr", "parar_de_vigiar_pr"] : [];
   const frente = ehFrente(entrada.trabalho);
   const reconfigura = emReconfiguracaoNoPlano(entrada);
   const abreConta: readonly NomeFerramentaNod[] = entrada.contas && MODOS_DA_CONTA.includes(modo) && !entrada.trabalho ? [FERRAMENTA_ABRIR_CONTA] : [];
@@ -463,7 +468,7 @@ export function montarPlano(entrada: EntradaPlano): Omit<PlanoTurno, "tokenDeTur
   const usaCanvas: readonly NomeFerramentaNod[] = entrada.canvas && MODOS_DO_CANVAS.includes(modo) ? ["gerir_canvas"] : [];
   const geraWorkspace: readonly NomeFerramentaNod[] = entrada.workspaces && MODOS_DO_WORKSPACE.includes(modo) ? ["gerir_workspace"] : [];
   const kitQuadro = kitDoQuadro({ trabalho: entrada.trabalho ?? null, texto: entrada.turno.entradaTexto, falaDaPessoa: modo === "delegacao" && entrada.falaDaPessoaNaTarefa === true && !deOutraPessoa && !doSlack });
-  const nod = [...(reconfigura ? [FERRAMENTA_RECONFIGURACAO] : []), ...FERRAMENTAS_NOD_POR_MODO[modo], ...esperaComando, ...(modo === "ligacao" && entrada.onboarding ? FERRAMENTAS_NOD_ONBOARDING : []), ...doNod, ...criaBots, ...respondePedido, ...abreConta, ...geraQuadro, ...usaCanvas, ...geraWorkspace]
+  const nod = [...(reconfigura ? [FERRAMENTA_RECONFIGURACAO] : []), ...FERRAMENTAS_NOD_POR_MODO[modo], ...esperaComando, ...vigiaPr, ...(modo === "ligacao" && entrada.onboarding ? FERRAMENTAS_NOD_ONBOARDING : []), ...doNod, ...criaBots, ...respondePedido, ...abreConta, ...geraQuadro, ...usaCanvas, ...geraWorkspace]
     .filter((n) => (n !== "abrir_frentes" || podeAbrirTask(entrada.trabalho ?? null)) && (n !== "mandar_para_frente" || podeMandarParaTask(entrada.trabalho ?? null)))
     .filter((n) => !frente || !FERRAMENTAS_FORA_DA_FRENTE.includes(n))
     .filter((n) => n !== "remover_computador" || entrada.onboardingTexto === true)

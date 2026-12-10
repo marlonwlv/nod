@@ -10,7 +10,7 @@ import { andando as andandoNoDominio, cercado, entradaDaTarefa, etapaDaTarefa, r
 import { mudancaQuePrende } from "../domain/etapa-presa.ts";
 import { codigoDaTarefa } from "../domain/codigo-tarefa.ts";
 import { falaAutorizaTarefa } from "../domain/contexto-da-conversa.ts";
-import { cobraTurnoDeComentario, decidirAposTermino, entradaDoNovoTrabalho, entradaDoReacionamento, entradaDoRecado, saidaDoTurno, esperandoNaCadeia, estadoDaExecucao, molduraDoRecado, motivoDaFalha, recadosNaEntrada, type RecadoNaEntrada, tentativasAutomaticasSeguidas, terminada, voltaNaTela, voltaPorEventoPronta } from "../domain/quadro-execucoes.ts";
+import { cobraTurnoDeComentario, decidirAposTermino, entradaDoNovoTrabalho, entradaDoReacionamento, entradaDoRecado, saidaDoTurno, esperandoNaCadeia, estadoDaExecucao, molduraDoRecado, motivoDaFalha, recadosNaEntrada, type RecadoNaEntrada, tentativasAutomaticasSeguidas, terminada, voltaAcordouPorFato, voltaNaTela, voltaPorEventoPronta } from "../domain/quadro-execucoes.ts";
 import type { DesfechoComFrase } from "../repositories/quadro-execucoes.repo.ts";
 import { autoriaPessoa, evento } from "./autoria-evento.ts";
 import { fecharPedidoSemAcordar } from "./entregar-resposta-peer.ts";
@@ -514,11 +514,16 @@ export async function acordarVoltasDeCi(deps: Pick<Deps, "repos" | "agora">): Pr
   let acordadas = 0;
   for (const v of await deps.repos.turnos.voltasPorEventoPendentes(agora)) {
     const c = v.cond;
+    const pr = c.quando === "tarefa" ? null : await deps.repos.quadros.prPorUrl(c.prUrl);
+    const tarefa = c.quando === "tarefa" ? await situacaoDaOutra(deps, c.tarefaId) : undefined;
     const pronta = c.quando === "tarefa"
-      ? voltaPorEventoPronta("tarefa", { tarefa: await situacaoDaOutra(deps, c.tarefaId), estado: c.estado, desde: v.criadoEm, agora })
-      : voltaPorEventoPronta(c.quando, { pr: await deps.repos.quadros.prPorUrl(c.prUrl), desde: v.criadoEm, agora });
+      ? voltaPorEventoPronta("tarefa", { tarefa, estado: c.estado, desde: v.criadoEm, agora })
+      : voltaPorEventoPronta(c.quando, { pr, desde: v.criadoEm, agora });
     if (!pronta) continue;
-    if (await deps.repos.turnos.acordarVolta(v.id, agora)) {
+    // XUM-45: o fato (a CI terminou, o PR mergeou…) visto depois que a volta nasceu fica na volta; a folga da CI sem
+    // checks e o que já tinha acontecido antes dela não são fato (revisão do PR #505).
+    const porFato = c.quando === "tarefa" ? voltaAcordouPorFato("tarefa", { tarefa }, v.criadoEm) : voltaAcordouPorFato(c.quando, { pr }, v.criadoEm);
+    if (await deps.repos.turnos.acordarVolta(v.id, agora, { porFato })) {
       acordadas += 1;
       log("info", c.quando === "ci" ? "execucoes_quadro_volta_ci_acordou" : "execucoes_quadro_volta_evento_acordou", { turno_id: v.id, quando: c.quando });
     }
@@ -527,10 +532,10 @@ export async function acordarVoltasDeCi(deps: Pick<Deps, "repos" | "agora">): Pr
 }
 
 /** A coluna e o grupo da outra tarefa (null = apagada: a espera acorda). */
-async function situacaoDaOutra(deps: Pick<Deps, "repos">, tarefaId: string): Promise<{ status: string; grupo: string | null } | null> {
+async function situacaoDaOutra(deps: Pick<Deps, "repos">, tarefaId: string): Promise<{ status: string; grupo: string | null; mudadoEm: number } | null> {
   const t = await deps.repos.quadros.tarefa(tarefaId);
   if (!t) return null;
-  return { status: t.status, grupo: grupoDe(colunasDe(await deps.repos.quadros.buscar(t.quadroId)), t.status) };
+  return { status: t.status, grupo: grupoDe(colunasDe(await deps.repos.quadros.buscar(t.quadroId)), t.status), mudadoEm: t.mudadoEm };
 }
 
 /** ADA-232: o freio de acionamentos na hora (contando as retomadas) segurou o reacionamento. */

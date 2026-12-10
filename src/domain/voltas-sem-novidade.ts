@@ -22,6 +22,12 @@ export type VoltaDaCadeia = {
    * sequência, como a volta que caiu.
    */
   porCota?: boolean;
+  /**
+   * definido em 2026-12-07 (XUM-45): a volta por evento que o varredor acordou porque o fato aconteceu (a CI do PR
+   * terminou, o PR mergeou…). Trouxe novidade mesmo quando o bot marca outra (corrigiu, empurrou e espera a CI de novo):
+   * quebra a sequência. O prazo máximo e a folga da CI sem checks não são fato e seguem contando.
+   */
+  porFato?: boolean;
 };
 
 /**
@@ -33,7 +39,7 @@ export type VoltaDaCadeia = {
  * têm o caminho delas — o "Retomar" e o Parar).
  */
 export function voltaSemNovidade(v: VoltaDaCadeia): boolean {
-  return v.estado === "concluido" && v.marcouVolta && !v.perguntou && !v.pediuAColega && v.porCota !== true;
+  return v.estado === "concluido" && v.marcouVolta && !v.perguntou && !v.pediuAColega && v.porCota !== true && v.porFato !== true;
 }
 
 /**

@@ -88,11 +88,14 @@ export type ResultadoComandoNavegador =
  * Máquina → servidor: as mensagens do stream local do agent-browser como vieram (`frame`, `tabs`, `status`; a máquina
  * nunca repassa `command`, `result` nem `console`) e a resposta de um relay (`{t:"relay", id, ok}`).
  * Servidor → máquina: a entrada da pessoa já traduzida (`{t:"entrada", mensagem}`, para o stream local) ou um comando do
- * relay (`{t:"relay", id, comando}`, o `POST /api/command` do daemon).
+ * relay (`{t:"relay", id, comando}`, o `POST /api/command` do daemon). XUM-71: o perfil da imagem
+ * (`{t:"qualidade", perfil}`: fps, JPEG e tamanho máximo), que a máquina confere e aplica no daemon dela; o app antigo
+ * ignora (o servidor segue cortando o fps de quem assiste).
  */
 export type MensagemAMaquinaNavegador =
   | { t: "entrada"; mensagem: Readonly<Record<string, unknown>> }
-  | { t: "relay"; id: number; comando: Readonly<Record<string, unknown>> };
+  | { t: "relay"; id: number; comando: Readonly<Record<string, unknown>> }
+  | { t: "qualidade"; perfil: { jpeg: number; maxWidth: number; maxHeight: number; fps: number } };
 export type RespostaRelayNavegador = { t: "relay"; id: number; ok: boolean };
 
 /** Códigos de fechamento do WebSocket da máquina (4xxx da aplicação, como os da tela do computador). */

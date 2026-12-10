@@ -1,4 +1,5 @@
 import type { Navegadores } from "../../fundo/navegadores.ts";
+import type { DiagnosticoNavegador } from "../../../contracts/navegador-telemetria.ts";
 import type { Rota } from "../roteador.ts";
 import { FONTES_COFRE, OPERACOES_ENSINAR, OPERACOES_NAVEGADOR, type EscolhaLoginNavegador, type FonteCofre, type LoginDoCofreNaTela, type MudancaLugarNavegador, type OperacaoEnsinar, type OperacaoNavegador, type RespostaEnsinar, type RespostaLoginNavegador, type RespostaLugarNavegador, type RespostaMacDesligado, type RespostaNavegador, type RespostaTrazerDoChrome, type TarefaEnsinada } from "../../../contracts/navegador-do-bot.ts";
 import { codigoValido, hostDoSite, mascararUsuario } from "../../../domain/navegador-cofre.ts";
@@ -243,6 +244,15 @@ export function rotasNavegador(navegadores: Navegadores, lugar?: DepsLugarNavega
           : new ErroDeDominio("estado_invalido", { cause: e.motivo === "indisponivel" ? "indisponivel" : "acao_falhou" });
         if (!responderCausa(ctx, erro)) throw erro;
       }
+    } },
+    /**
+     * XUM-70: o diagnóstico da sessão do navegador do bot (o estado de agora, o resumo e os últimos eventos de geração, aba,
+     * target, fila, prazo, reconexão e recuperação). Só leitura: sem `acao`. A dona do bot; nada do site sai (nem URL).
+     */
+    { metodo: "GET", padrao: /^\/agentes\/(?<id>[^/]+)\/navegador\/diagnostico$/, async handler(ctx) {
+      await navegadores.conferirDona(ctx.escopo, ctx.params.id!);
+      const r: DiagnosticoNavegador = navegadores.diagnostico(ctx.escopo, ctx.params.id!);
+      ctx.json(200, r);
     } },
     { metodo: "GET", padrao: /^\/agentes\/(?<id>[^/]+)\/navegador$/, async handler(ctx) {
       await navegadores.conferirDona(ctx.escopo, ctx.params.id!);

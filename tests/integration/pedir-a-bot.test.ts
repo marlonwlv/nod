@@ -346,7 +346,7 @@ describeIntegracao("pedir_a_bot (ADR-058): quem recebe usa os acessos dele", () 
     });
   });
 
-  it("NOD-362: abertos desce pelos índices da 0115 e pela PK de trabalhos, sem varrer turnos, com e sem de", async () => {
+  it("NOD-362: abertos desce pelos índices da 0115, sem varrer turnos nem trabalhos, com e sem de", async () => {
     // Critério 1: a consulta real, contada pelos scans da própria transação (sob RLS, como nod_app). Sem seq scan para
     // o planejador não preferir varrer as tabelas pequenas do teste.
     await withRollback(MARLON, async (trx) => {
@@ -369,11 +369,18 @@ describeIntegracao("pedir_a_bot (ADR-058): quem recebe usa os acessos dele", () 
         from (select * from mensagens where kind = 'handoff' and payload->>'tarefaId' = ${tarefaId} limit 1) m, generate_series(1, 5000) g`;
       await trx`set local enable_seqscan = off`;
       // Em `turnos` o índice escolhido varia com o volume (pkey, turnos_vivos, turnos_por_trabalho); o que não pode é varrer.
-      const indices = ["mensagens_handoffs_por_tempo", "mensagens_peer_ask_por_conversa", "trabalhos_pkey"];
+      // A PK de `trabalhos` (com o id na condição) é provada em tests/conformidade/pedidos-abertos-indice.test.ts (XUM-45,
+      // CI do PR #505 de 2026-12-10 e da main de 2026-12-03): aqui, como nod_app, o ANALYZE é pulado e, com `trabalhos`
+      // estimada em 1 linha, o anti join varre o tenant pelo índice que começa por tenant_id e tiver a btree mais baixa —
+      // a PK de uuid aleatório incha com os rollbacks em paralelo e perde para `trabalhos_por_conversa` (reproduzido com
+      // VACUUM + REINDEX desse índice + ANALYZE). Volume na transação não resolve: com reltuples = 0 e páginas mortas, a
+      // densidade estimada é zero. Aqui fica o que vale em qualquer estado: os parciais da 0115 e nada de varrer.
+      const indices = ["mensagens_handoffs_por_tempo", "mensagens_peer_ask_por_conversa"];
       const scans = async () => {
-        const [l] = await trx<{ indices: Record<string, number>; seq_turnos: number }[]>`
+        const [l] = await trx<{ indices: Record<string, number>; seq_turnos: number; seq_trabalhos: number }[]>`
           select (select jsonb_object_agg(n, pg_stat_get_xact_numscans(n::regclass)) from unnest(${indices}::text[]) n) as indices,
-            (select seq_scan from pg_stat_xact_user_tables where relname = 'turnos')::int as seq_turnos`;
+            (select seq_scan from pg_stat_xact_user_tables where relname = 'turnos')::int as seq_turnos,
+            (select seq_scan from pg_stat_xact_user_tables where relname = 'trabalhos')::int as seq_trabalhos`;
         return l!;
       };
       for (const filtro of [{}, { de: taga.agenteId }]) {
@@ -382,6 +389,7 @@ describeIntegracao("pedir_a_bot (ADR-058): quem recebe usa os acessos dele", () 
         const depois = await scans();
         for (const i of indices) expect({ filtro, i, usou: (depois.indices[i] ?? 0) > (antes.indices[i] ?? 0) }).toEqual({ filtro, i, usou: true });
         expect(depois.seq_turnos).toBe(antes.seq_turnos);
+        expect(depois.seq_trabalhos).toBe(antes.seq_trabalhos);
       }
     });
   });

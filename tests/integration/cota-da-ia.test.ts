@@ -274,7 +274,8 @@ describeIntegracao("XUM-79: o aviso da cota sai de quem de fato espera", () => {
       expect(r.data).toEqual({ turnos: 1, motivo: null });
       // Desenho do Gil (6b): a linha de sistema na conversa da tarefa.
       const nota = (await m.repos.mensagens.listarDaConversa(esta.conversaId, 20)).find((x) => x.payload?.kind === "aviso_da_cota");
-      expect(nota?.texto).toMatch(/^ChatGPT no limite até \d\d:\d\d → seguindo no Claude só nesta tarefa · as próximas voltam ao ChatGPT$/);
+      // A volta é daqui a 2 h: depois das 22 h ela cai no dia seguinte e o texto traz o dia ("até 10/12 às 00:02").
+      expect(nota?.texto).toMatch(/^ChatGPT no limite até (\d\d\/\d\d às )?\d\d:\d\d → seguindo no Claude só nesta tarefa · as próximas voltam ao ChatGPT$/);
       expect(nota?.payload).toMatchObject({ kind: "aviso_da_cota", tipo: "desta_vez", de: "codex-cli", para: "claude-cli" });
       expect(r.events?.some((e) => e.kind === "mensagem_criada")).toBe(true);
       // Desenho do Gil (6): a linha da tarefa diz que segue no Claude desta vez; o bot continua fixo (o relógio fica).

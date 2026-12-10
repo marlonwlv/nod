@@ -3,6 +3,7 @@ import { anotarEntrevista, concluirEntrevista, proporBot } from "../../../src/us
 import { abrirFrentes, abrirTask, devolverResumo, mandarParaFrente, mandarParaTask } from "../../../src/use-cases/frentes.ts";
 import { meChameAs } from "../../../src/use-cases/me-chame-as.ts";
 import { esperarComando } from "../../../src/use-cases/esperar-comando.ts";
+import { pararDeVigiarPr, vigiarPr } from "../../../src/use-cases/prs-vigiados.ts";
 import { criarBots } from "../../../src/use-cases/criar-bots.ts";
 import { responderPedido } from "../../../src/use-cases/responder-pedido.ts";
 import { pedirCredencial } from "../../../src/use-cases/pedir-credencial.ts";
@@ -121,6 +122,8 @@ export function depsFalsos(opcoes: OpcoesDepsFalsos = {}): { deps: Deps; banco: 
     mandarParaFrente,
     devolverResumo,
     esperarComando,
+    vigiarPr,
+    pararDeVigiarPr,
     criarBots,
     responderPedido,
     pedirCredencial,

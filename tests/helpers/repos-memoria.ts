@@ -1410,6 +1410,23 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       };
     })(),
 
+    // XUM-45 (0203): a vigia de PR é Postgres (prs-vigiados.repo.ts); em memória, nenhuma ativa e o resto não existe.
+    prsVigiados: {
+      vigiar: soNoPostgres,
+      ativasDoAlvo: async () => [],
+      semAcessoDesde: async () => false,
+      ultimoTurno: async () => null,
+      acordarVoltaComTexto: soNoPostgres,
+      ativas: async () => [],
+      buscarTravado: async () => null,
+      gravarLeitura: soNoPostgres,
+      definirNovidades: soNoPostgres,
+      encerrar: soNoPostgres,
+      pararDoAlvo: async () => [],
+      encerrarDoTrabalho: async () => 0,
+      encerrarPeloParar: async () => 0,
+    },
+
     // definido em 2026-10-15 (NOD-277): a espera da cota é leitura SQL (esperas-da-cota.repo.ts); em memória, nenhuma.
     esperasDaCota: {
       async doTrabalhos() {
@@ -1865,6 +1882,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       marcarVoltaPorEvento: soNoPostgres,
       voltasPorEventoPendentes: async () => [],
       acordarVolta: soNoPostgres,
+      marcarVoltaPorFato: soNoPostgres,
       async despertarDoTurno(id: string) {
         return despertares.get(id) ?? null;
       },
