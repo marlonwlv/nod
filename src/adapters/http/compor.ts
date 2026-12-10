@@ -44,6 +44,7 @@ import { aoConectarMaquina, decidirLugarDoNavegador } from "../../use-cases/nave
 import { retomarAoLigarOMac } from "../../use-cases/navegador-mac-desligado.ts";
 import { criarMotorAgentBrowser } from "../navegador/motor-agent-browser.ts";
 import { comProntidao, lugaresComProntidao } from "../navegador/prontidao.ts";
+import { criarTelemetriaNavegador } from "../navegador/telemetria.ts";
 import { rotasComputadores } from "./rotas/computadores.ts";
 import { rotasCofreLogins, rotasNavegador, rotasTarefasEnsinadas } from "./rotas/navegador.ts";
 import { homedir } from "node:os";
@@ -1004,11 +1005,14 @@ export function comporApp(o: OpcoesCompor): App {
   // fechar o Chrome (padrão 10 min, o do motor). O nod cutuca o Chrome de quem espera a pessoa antes disso (MANTER_VIVO_MS,
   // ou 40% do ocioso, se menor): o bug do "Entrar eu mesmo" de 02/12 se reproduz em minutos.
   const ociosoDoNavegador = numero(env.NOD_NAVEGADOR_OCIOSO_MS, 0) || null;
+  // XUM-70: a telemetria da sessão do navegador (geração, aba, target, fila, prazos, reconexão e recuperação), sem dado do site.
+  const telemetriaNavegador = criarTelemetriaNavegador({ agora: relogio });
   // XUM-68: o motor do servidor só vale depois da sonda real (abrir, carregar, ler e capturar); a primeira ação a espera.
   // Falhou: o plano sai sem navegador_* (algumLugar) e a ação que chegar é recusada com a etapa (o bot lê no detalhe, a
   // tela mostra no erro); fechar e apagar o perfil seguem (lugaresComProntidao).
   const prontidaoNoServidor = env.NOD_NAVEGADOR_NO_SERVIDOR === "1"
-    ? comProntidao(criarMotorAgentBrowser({ dados: join(expandirTil(env.NOD_HOME ?? "~/.nod", homedir()), "navegadores"), segredo: chave, chrome: env.NOD_NAVEGADOR_CHROME ?? null, ...(ociosoDoNavegador ? { ociosoMs: ociosoDoNavegador } : {}) }))
+    ? comProntidao(criarMotorAgentBrowser({ dados: join(expandirTil(env.NOD_HOME ?? "~/.nod", homedir()), "navegadores"), segredo: chave, chrome: env.NOD_NAVEGADOR_CHROME ?? null, ...(ociosoDoNavegador ? { ociosoMs: ociosoDoNavegador } : {}),
+      aoFila: (agenteId, esperaMs, aFrente) => telemetriaNavegador.registrar(agenteId, { tipo: "fila", lugar: "nod", espera_ms: esperaMs, a_frente: aFrente }) }))
     : null;
   // A vista que muda vai ao canal ao vivo (quem assiste) e ao SSE (`navegador.mudou`, ~4/s por bot; a web relê por REST).
   const avisoNavegador = criarAvisoNavegadorMudou({ publicar: (pessoaId, dados) => barramento.publicar(pessoaId, "navegador.mudou", dados) });
@@ -1038,7 +1042,11 @@ export function comporApp(o: OpcoesCompor): App {
     if (!canalNavegador || !maquinaId) return null;
     const k = `${escopo.tenantId}:${escopo.pessoaId}:${maquinaId}:${lugar.tipo}`;
     let m = motoresRemotos.get(k);
-    if (!m) { m = criarMotorRemoto({ canal: canalNavegador, escopo, maquinaId, lugar }); motoresRemotos.set(k, m); }
+    if (!m) {
+      m = criarMotorRemoto({ canal: canalNavegador, escopo, maquinaId, lugar,
+        aoFila: (agenteId, esperaMs, aFrente) => telemetriaNavegador.registrar(agenteId, { tipo: "fila", lugar: lugar.tipo, espera_ms: esperaMs, a_frente: aFrente }) });
+      motoresRemotos.set(k, m);
+    }
     return m;
   };
   // ADR-177/190 (L, A1): o cofre do Mac (1Password, Bitwarden), os cookies do Chrome e o Touch ID vêm do app pela mesma
@@ -1047,7 +1055,7 @@ export function comporApp(o: OpcoesCompor): App {
   // ("Trazer do meu Chrome" sem o app; chrome-deste-mac.ts). Nunca no compartilhado nem fora do macOS.
   const chromeDesteMac = !canalNavegador && !compartilhado && env.NOD_LOGIN === "stub" && process.platform === "darwin" && env.NOD_NAVEGADOR_CHROME_DESTE_MAC === "1";
   const macDoNavegador = canalNavegador ? criarMacDaPessoa({ canal: canalNavegador }) : chromeDesteMac ? criarChromeDesteMac({ home: env.HOME ?? homedir() }) : null;
-  const navegadores = criarNavegadores({ dentro, cifrar: (s) => cifrar(s, chave), decifrar: (s) => decifrar(s, chave), max: numero(env.NOD_NAVEGADORES_MAX, 4),
+  const navegadores = criarNavegadores({ dentro, cifrar: (s) => cifrar(s, chave), decifrar: (s) => decifrar(s, chave), max: numero(env.NOD_NAVEGADORES_MAX, 4), telemetria: telemetriaNavegador,
     ...(ociosoDoNavegador ? { manterVivoMs: Math.min(4 * 60_000, Math.floor(ociosoDoNavegador * 0.4)) } : {}),
     ...lugaresComProntidao({ servidor: prontidaoNoServidor, remoto: motorRemoto, outroLugar: canalNavegador !== null }),
     ...(macDoNavegador ? { mac: macDoNavegador, ...(canalNavegador ? { maquinaDoLugar } : {}) } : {}),
@@ -1067,7 +1075,7 @@ export function comporApp(o: OpcoesCompor): App {
     renovarVista: (escopo, agenteId) => vivoDoNavegador?.renovar(escopo, agenteId),
     adiantarImagem: (escopo, agenteId) => vivoDoNavegador?.adiantar(escopo, agenteId) });
   const vivoDaMaquina = canalNavegador ? criarVivoDaMaquina({ canal: canalNavegador, maquinaDoBot: (escopo, agenteId) => maquinaDoLugar(navegadores.vistaDe(escopo, agenteId).lugar, escopo) }) : null;
-  const vivoNavegador = criarVivoNavegador({ portao: navegadores, ...(vivoDaMaquina ? { maquina: vivoDaMaquina } : {}) });
+  const vivoNavegador = criarVivoNavegador({ portao: navegadores, telemetria: telemetriaNavegador, ...(vivoDaMaquina ? { maquina: vivoDaMaquina } : {}) });
   vivoDoNavegador = vivoNavegador;
   aoFimDoTurno = (pessoaId, turnoId) => navegadores.turnoAcabou(pessoaId, turnoId);
   services.navegadores = navegadores;
