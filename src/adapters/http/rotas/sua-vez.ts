@@ -1,5 +1,6 @@
 import type { RespostaMutacao } from "../../../contracts/api.ts";
 import type { Escopo } from "../../../shared/types.ts";
+import { dispensarBalanco } from "../../../use-cases/autonomia.ts";
 import { depoisDeDispensar, dispensarDecisao } from "../../../use-cases/dispensar-decisao.ts";
 import { dispensarIncidente } from "../../../use-cases/dispensar-incidente.ts";
 import { listarSuaVez, type DepsSuaVez } from "../../../use-cases/listar-sua-vez.ts";
@@ -37,6 +38,18 @@ export function criarRotasSuaVez(comDeps: ComDeps): Rota[] {
       async handler(ctx) {
         const saida = await comDeps(ctx.escopo, (deps) => dispensarIncidente(deps, { incidenteId: ctx.params.id ?? "" }));
         const corpo: RespostaMutacao = { ok: true, ids: { incidente: saida.data.incidente.id } };
+        ctx.json(200, corpo);
+      },
+    },
+    {
+      // ADR-205 (emenda 3): o × e o "Abrir a Autonomia" do cartão de balanço. Repetir, ou um id que não é da pessoa, não muda nada.
+      metodo: "POST", acao: "autonomia.dispensar_balanco",
+      padrao: /^\/autonomia\/balancos\/(?<id>[^/]+)\/dispensar$/,
+      async handler(ctx) {
+        const id = ctx.params.id ?? "";
+        if (!/^[0-9a-f-]{36}$/i.test(id)) { ctx.json(404, { codigo: "nao_encontrado" }); return; }
+        await comDeps(ctx.escopo, (deps) => dispensarBalanco(deps, id));
+        const corpo: RespostaMutacao = { ok: true, ids: { balanco: id } };
         ctx.json(200, corpo);
       },
     },

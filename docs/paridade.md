@@ -2,7 +2,7 @@
 
 <!-- Gerado por `npm run paridade` a partir de src/domain/acoes/ (NOD-391, ADR-135). Não edite à mão: a catraca (tests/conformidade/paridade.test.ts) compara. -->
 
-Ações de pessoa que mudam algo: **274**, mais 3 só de leitura. No chat: **95 vivas**, 9 parciais, 117 faltando e 56 que nunca vão para o chat. Piso de vivas: 95.
+Ações de pessoa que mudam algo: **275**, mais 3 só de leitura. No chat: **95 vivas**, 9 parciais, 117 faltando e 57 que nunca vão para o chat. Piso de vivas: 95.
 
 Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrato; **parcial** = o chat faz, mas diverge ou falta parâmetro; **falta** = a onda dona ainda vai ligar; **nunca** = exceção escrita.
 
@@ -213,6 +213,12 @@ Estados: **vivo** = o chat faz pelo mesmo executor da tela, com teste de contrat
 | `turnos.retomar_decisao` | Retomar o turno de uma decisão | muda | falta (NOD-397) | `POST ^\/decisoes\/(?<id>[^/]+)\/retomar$` |
 | `turnos.cancelar` | Cancelar um turno | muda | falta (NOD-397) | `POST ^\/turnos\/(?<id>[^/]+)\/cancelar$` |
 | `turnos.retomar` | Retomar um turno interrompido | muda | falta (NOD-397) | `POST ^\/turnos\/(?<id>[^/]+)\/retomar$` |
+
+## autonomia
+
+| Ação | O que faz | Risco | No chat | Rotas |
+| --- | --- | --- | --- | --- |
+| `autonomia.dispensar_balanco` | Tirar da tela o balanço de Autonomia que fechou | muda | nunca: estado da própria tela, sem efeito para os bots | `POST ^\/autonomia\/balancos\/(?<id>[^/]+)\/dispensar$` |
 
 ## incidentes
 

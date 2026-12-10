@@ -59,6 +59,8 @@ export const ACOES_CONVERSA = [
   { id: "turnos.retomar_decisao", titulo: "Retomar o turno de uma decisão", risco: "muda", cartaoNoChat: false, chat: falta },
   { id: "turnos.cancelar", titulo: "Cancelar um turno", risco: "muda", cartaoNoChat: false, chat: falta },
   { id: "turnos.retomar", titulo: "Retomar um turno interrompido", risco: "muda", cartaoNoChat: false, chat: falta },
+  // ADR-205: tirar da tela o cartão "o balanço fechou". Leitura já vista: nada muda para os bots.
+  { id: "autonomia.dispensar_balanco", titulo: "Tirar da tela o balanço de Autonomia que fechou", risco: "muda", cartaoNoChat: false, chat: ESTADO_DA_TELA },
   { id: "incidentes.dispensar", titulo: "Dispensar um incidente", risco: "muda", cartaoNoChat: false, chat: falta },
   { id: "modo.contestar", titulo: "Contestar uma ação que o modo aprovou sozinho", risco: "muda", cartaoNoChat: false, chat: falta },
   { id: "salas.criar", titulo: "Criar uma sala", risco: "muda", cartaoNoChat: false, chat: falta },
