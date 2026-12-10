@@ -564,3 +564,175 @@ do toque, "A tela mudou. Confira e tente de novo." (o leitor de tela ouve o mesm
 e quem fez sem `entradaComQuadro` (a web do XUM-62, que não manda quadro e teria toda entrada recusada em silêncio)
 seguem sem a conferência na transição; o servidor velho ignora o `quadro` e o `entradaComQuadro`. A URL não entra na chave: site que muda a
 URL a cada tecla (filtro, busca) perderia letras, e a navegação já traz quadro novo, que a tolerância pega.
+
+### Emenda de 2026-12-09 — telemetria da sessão e da recuperação (XUM-70, benchmark XUM-51)
+
+O portão mede o que explica uma inconsistência do navegador sem guardar o que a pessoa faz no site. Cada chamada do bot
+vira um evento `operacao` (ferramenta, lugar, desfecho, código, duração, geração e aba de antes e de depois, target e
+turno). A ação aprovada que roda depois (`executarAprovado`) também vira `operacao`, com o desfecho dela. A
+reconciliação da aba (XUM-52) diz o que achou: `nenhuma`, `target_desconhecido`, `aba_diferente`, `target_trocado`,
+`url_diferente`, `target_sem_url`, `ativa_em_branco` ou `sem_aba`, e se religou. `target_trocado` (a mesma aba com outro
+target do Chrome, que reabriu por baixo) agora também religa e confirma o target novo, com geração nova; antes a sessão
+seguia presa ao target velho. A `BrowserSession` avisa a causa de cada geração nova. Os dois motores avisam a espera de
+cada operação na fila da sessão (XUM-54); o comando por dentro da operação (`cmd:`) não é medido. O portão registra a
+espera do aparelho que reconecta (NOD-502), a do bot e a do ligar da pessoa, e as recuperações: Chrome que caiu, pausa
+por ociosidade, vaga cedida, religar, falha ao religar, login reaberto e falha do manter-vivo. No `ligar` da pessoa,
+`religou` só conta quando o Chrome abriu; o do bot conta na vaga, porque o daemon abre o Chrome no primeiro comando. O
+canal ao vivo (XUM-62) registra retomada, recomeço, queda por heartbeat e falha da fonte; na linha de log o evento do
+stream sai como `evento_stream`, para não cobrir o nome da linha.
+
+Todo campo é de conjunto fechado (`src/contracts/navegador-telemetria.ts`), número, booleano ou id opaco conferido:
+aba `t<n>`, oito hex do target e uuid do turno. URL, host, título, texto, seletor, nome de botão e a frase do erro
+nunca entram. O normalizador do domínio remonta cada evento só com essas chaves, e o log ainda redige por cima. O
+desfecho sai do resultado da ferramenta sem analisar uma leitura bem-sucedida: o JSON só é lido no erro ou no `estado`
+de espera do portão.
+
+Os eventos ficam em memória: um anel de 200 por bot, para até 256 bots, sai primeiro o bot parado há mais tempo.
+`GET /agentes/:id/navegador/diagnostico` (só leitura, só a dona) devolve o estado da sessão, o resumo e os eventos. O
+resumo traz p50/p95 por ferramenta, prazos (`tempo_esgotado` separado de `efeito_desconhecido`), divergências,
+gerações por causa, fila, reconexões, recuperações e stream. Viram linha `navegador_telemetria` no log: toda operação,
+a reconciliação que religou ou divergiu, a espera de 1 s ou mais na fila, a reconexão, a recuperação e o evento do
+stream. A geração nova não vira linha (são várias por minuto). A espera curta na fila, abaixo de 50 ms e sem ninguém
+na frente, nem é guardada.
+
+Gatilho de reversão: se o volume de `navegador_telemetria` passar de 5% das linhas do log de produção numa semana, a
+operação `ok` deixa de virar linha e fica só no anel.
+
+### Emenda de 2026-12-09 (XUM-69): e2e remoto obrigatório das falhas críticas
+
+`tests/concurrency/navegador-falhas-criticas-chrome.test.ts` roda no job `navegador` (check obrigatório da main) o
+caminho inteiro sem nada falso: servidor + ponte HTTP + laço da máquina + agent-browser 0.43 + o Chromium fixado da CI,
+com sites em duas origens servidas por nome (`*.nod-e2e.test`, resolvidas para 127.0.0.1 só no resolvedor da contenção
+de rede). Lá, sem `NOD_CHROME`, o arquivo reprova em vez de pular. Os sete cenários: target divergente, vista lenta,
+crash da aba e do Chrome, diálogo bloqueante, upload no iframe de outra origem, overlay e segredo. O que ele achou no
+Chromium real e virou regra:
+
+- Janela do site (confirm, prompt) aberta trava `eval`, `snapshot`, `screenshot` e ações por 30 s cada. A operação do
+  motor seguinte a uma ação pergunta antes (`dialog status`) e, aberta, falha na hora com `falhaJanelaAberta`; o portão
+  reconhece a frase (ela atravessa a ponte como `detalhe`) e responde com a janela e o desafio tipado `dialogo`, nunca
+  "ok". Ninguém responde a janela pelo bot (o alert segue fechado pelo agent-browser). Também perguntam antes: a
+  operação seguinte a um comando que estourou o prazo (o `eval` do bot que clica num botão com confirm não volta) e a
+  seguinte a responder uma janela (confirm em cadeia). A chamada solta, o lote (`rodar_script`) e a ação aprovada
+  tratam a janela e a aba travada do mesmo jeito.
+- A aba cujo processo caiu: o clique sonda a página antes com 8 s (o interceptador do seletor de arquivo); sem resposta,
+  nada é clicado e o estado é `aba_travou`, marcado na sessão (ler, ver e agir respondem na hora sem ir ao motor) até
+  abrir, trocar para outra aba ou recarregar (listar as abas não tira a marca). A sonda que venceu antes de chegar à
+  página (na fila da sessão, ou a máquina que não levou o comando: "nada foi executado") não marca nada e o clique
+  segue. Cada comando numa aba morta prende o daemon ~30 s e o comando desistido roda
+  depois; por isso reabrir abre numa aba nova e adota a que já tiver subido, em vez de repetir às cegas.
+- O Chrome que caiu e voltou sozinho em about:blank, sem abas: a leitura diz `navegador_reiniciou` com a página de antes
+  (uma vez), não "a página pode estar carregando".
+- O segredo (código do segundo fator, senha do cofre) trava a página ANTES de ser digitado: os quadros do meio da
+  digitação mostravam o código. Antes de digitar, não antes de pedir: a senha do 1Password/Bitwarden trava depois de o
+  Mac entregá-la (no navegador do próprio Mac, que lê e digita de uma vez, antes), e a recusa no cofre solta a trava.
+- O Chrome que o nod fecha de propósito (a pessoa encerra ou desliga, pausa por ociosidade, troca de lugar) leva junto
+  a marca da aba travada e a página de antes: o Chrome religado não é anunciado como queda nem como aba travada.
+- Limite medido do agent-browser 0.43 no iframe de outra origem: `eval` roda no documento de cima e seletor CSS não acha
+  nada; só a referência da leitura alcança. O upload ali vai pela referência do campo; o botão do site que abre um input
+  escondido responde `nao_interceptado` (gatilho de reversão: o agent-browser passar a avaliar no frame selecionado).
+
+### Emenda de 2026-12-09 — congelamento, descarte por LRU e watchdog de CPU e memória (XUM-67)
+
+O benchmark XUM-51 (OpenBot #12384 e #3962; T3 #14730, #15579 e #18165) mostrou que aba de fundo que segue rodando e
+Chrome degradado são o custo escondido do navegador hospedado. Medido em 2026-12-09 (agent-browser 0.43.0, Chromium
+1255): uma aba de fundo com timer gastava ~28% de um núcleo no servidor; congelada pelo CDP, zero.
+
+1. **Zelador por cima do motor do nod** (`adapters/navegador/zelador-recursos.ts`, regras puras em
+   `domain/navegador-watchdog.ts`). O varredor de 1 min passa nele para cada Chrome vivo do nod. Aba de fundo parada há
+   2 min congela (`Page.setWebLifecycleState`: nada se perde). Fica no máximo 3 abas de fundo carregadas, e a usada há
+   mais tempo sai primeiro. A parada há 15 min descarrega (5 min sob pressão de memória): vai para about:blank, e a URL
+   e o título ficam guardados.
+2. **Volta sozinha**: o motor envolvido acorda a aba que vem para frente, seja por `abaTrocar` (o bot ou a pessoa pela
+   faixa de abas) ou por `abas`, quando o site fechou a ativa. A descarregada reabre a URL guardada. Enquanto dorme, ela
+   aparece com a URL e o título de antes e com `dormindo`, e a faixa de abas a mostra esmaecida.
+3. **Nunca dorme**: a aba ativa, a que abriu um popup ainda aberto e o próprio popup (OAuth). A aba de um link
+   `target=_blank` não conta: o Chrome dá `openerId` com `canAccessOpener` false (medido no Chromium 1255), e sem acesso à
+   janela de origem não há nada a perder. A aba com texto, tecla ou arquivo
+   do bot (ou digitação da pessoa) desde que carregou só congela, sem descarregar, e página que não é http(s) também
+   não descarrega. A troca de aba conta antes de entrar na fila do motor, e o varredor para a volta se uma entrou depois
+   da lista que leu: nada congela nem descarrega a aba que acabou de vir para frente. Com a pessoa
+   no Chrome (controle, pedido, gravação, login, segredo na página) o zelador não mexe nas abas.
+4. **Watchdog**: a CPU de todos os processos (`SystemInfo.getProcessInfo`) e a memória (soma do PSS no
+   `/proc/<pid>/smaps_rollup`). O Chrome fica degradado com memória acima de `NOD_NAVEGADOR_MEMORIA_MAX_MB` (padrão
+   1536) ou com 0,9 núcleo em 3 amostras seguidas. Degradado, ele primeiro alivia (congela e descarrega todo o fundo que
+   pode). Se continua degradado na volta seguinte e ninguém usa o Chrome, pausa como a pausa de 10 min (abas guardadas,
+   cache limpo) e mostra o aviso `recursos` na faixa, que sai quando ele liga de novo. Com o turno do bot em curso ou a
+   pessoa no Chrome, só alivia: o Chrome não fecha debaixo de ninguém. Com menos de 10% da memória do host livre, todos
+   ficam sob pressão.
+5. **O CDP vem do perfil, não do agent-browser.** O endereço sai do `DevToolsActivePort` do perfil, porque um
+   `get cdp-url` religaria um Chrome pausado. Antes de qualquer comando, o processo `browser` precisa ter
+   `--user-data-dir=<este perfil>` no `/proc`, porque o arquivo velho pode apontar a porta de outro Chrome. Sem `/proc`,
+   nada roda (falha fechada).
+
+Fora deste recorte: o Mac e a máquina da pessoa (os métodos são opcionais no motor e o motor remoto não os tem); o
+estado de formulário da aba descarregada (por isso a trava do texto não enviado); a telemetria por aba (XUM-70).
+Gatilho de reversão: se a aba descarregada voltar quebrada em site real (estado perdido que importava), o descarte sai
+e fica só o congelamento, que não perde nada.
+
+### Emenda de 2026-12-09 — sonda real de prontidão (XUM-68, benchmark XUM-51)
+
+O "pronto" do navegador era o binário existir (servidor) ou o `agent-browser install` sair com 0 (máquina): um Chrome
+que não sobe (biblioteca faltando, sandbox do contêiner, perfil travado) só aparecia no primeiro clique do bot, com o
+erro cru (T3 #38222: "setup diz pronto mas falha"). Agora o motor do servidor e o de cada máquina ficam atrás de
+`comProntidao` (`src/adapters/navegador/prontidao.ts`): a primeira operação que usa o Chrome espera uma sonda que prova
+as quatro coisas que todo bot usa — **lançar** (`about:blank`), **navegar** (uma página `data:` com o título da marca da
+rodada), **DOM** (a leitura acha o botão com a marca) e **captura** (um JPEG inteiro, com largura e altura no SOF).
+
+- **Sessão à parte** (`prontidao`, como a da identificação do Chrome), nunca o perfil de um bot; fecha e apaga o perfil
+  no fim. A página `data:` não passa pela rede, então a contenção do XUM-56 não muda o resultado; a marca aleatória
+  impede que um perfil ou uma rodada antiga satisfaça a conferência. O teto é 90 s (`prazoEm`).
+- **Falhou:** a operação é recusada com `indisponivel` e a frase da etapa ("o navegador não ficou pronto: o Chrome não
+  abriu (…)"); nada roda no perfil do bot. O bot lê a frase no `detalhe` e a tela a mostra no erro ("Não deu para mostrar
+  a tela · O navegador não ficou pronto: …"), no servidor e na máquina. No servidor, o plano sai sem `navegador_*`
+  (`algumLugar`), mas o motor do nod segue no portão (`lugaresComProntidao`): tirá-lo trocava a etapa pela frase genérica
+  e deixava o perfil do bot excluído no disco. A falha vale 1 min, contado do fim da sonda (a que pendura até o teto não
+  sonda de novo no mesmo instante); depois, a próxima chamada (ou o plano) sonda de novo, e o plano segue sem o
+  navegador até ela passar.
+- **Sem custo no boot:** antes da primeira operação nada sobe; o plano oferece o navegador e a operação espera a sonda.
+  Fechar, limpar, apagar, ler um arquivo baixado e a porta do stream não esperam (seguem com a sonda falhando). Uma
+  operação que cai depois do pronto com `indisponivel`, ou com o Chrome que não subiu (o agent-browser devolve
+  `acao_falhou` com "Auto-launch failed: …" quando o Chrome sumiu ou foi atualizado pela metade), faz a próxima sondar
+  de novo.
+- Medido em 2026-12-09 (agent-browser 0.43.0, Chromium 1255, nod-motor-teste): ~3,8 s a sonda inteira com o Chrome frio.
+
+### Emenda de 2026-12-09 — qualidade adaptativa da imagem ao vivo (XUM-71, benchmark XUM-51)
+
+Medido em 2026-12-09 (agent-browser 0.43.0, página de texto 1280×800): o quadro a JPEG 95 tem ~371 KB. A 10 quadros
+por segundo são ~30 Mbps, e num link de celular a imagem atrasava segundos. O fps, o JPEG e o DPR (pixels do quadro por
+pixel CSS) passam a seguir o link de cada espectador v1, numa escada de cinco degraus (`src/domain/navegador-qualidade.ts`):
+10/95/1 (o padrão do motor), 10/80/1, 8/65/1, 5/55/0,75 e 3/45/0,6. O RTT vem do eco de uma sonda (`heartbeat` mandado
+logo depois de um ACK, sem quadro no caminho; o heartbeat periódico não conta, porque pode ter esperado atrás de um quadro).
+A vazão vem do atraso do ACK de cada quadro menos esse RTT. Escolhe o degrau mais nítido em que o quadro atravessa em até
+250 ms e o link não passa de 85% do tempo levando quadros. Piora um segundo depois da última troca e melhora um degrau
+por vez, depois de 4 s com folga. O quadro em voo sem ACK há muito tempo também conta como medida. O RTT alto sozinho não
+derruba a qualidade, porque JPEG pior não resolve esse atraso. Pisos de legibilidade: o quadro nunca fica mais estreito
+que min(viewport, 768 px) nem abaixo de JPEG 45, e com a pessoa no controle o fps não cai abaixo de 6. A página parada por
+1,5 s num degrau leve volta a um quadro nítido, se ele atravessar o link em até 1,5 s, e dois quadros depois a fonte
+volta ao degrau do link. DPR acima de 1 fica fora: o Chrome do bot renderiza a 1×, e emular escala dobraria os prints
+que vão ao modelo.
+
+A fonte é uma só por bot e segue o pior link entre quem assiste. O fps é cortado também por espectador, no servidor.
+No daemon, o `maxFps` muda por cliente (`{"type":"config","maxFps":N}` no WebSocket do stream). JPEG e tamanho
+(`AGENT_BROWSER_STREAM_*`) são do daemon: com o stream já conectado, `screencast_start` responde "already active". Um
+`screencast_start` explícito feito antes de o stream conectar faz `screencast_stop` + `screencast_start` trocarem o
+perfil no meio. Por isso a fonte prepara o daemon antes de conectar, troca com stop/start (no máximo a cada 1,5 s; só o
+fps não precisa de stop/start) e manda `screencast_stop` ao fechar, já que o screencast explícito seguiria capturando
+para ninguém. Os comandos ao daemon de um bot andam em fila: o stop da fonte velha vai antes do preparo da nova. A fila é
+do bot, não da vista: vale também para quem sai e volta (recarregar a página) e, na máquina, para a vista fechada no meio
+de uma troca. A vista nova da máquina que troca a velha sem stop devolve o daemon ao perfil do ambiente, que é o que o
+servidor supõe ao abrir a fonte. O `set viewport` reinicia o screencast no perfil do ambiente. O `status` com outro
+viewport e o JPEG mais largo que o pedido (o SOF lido dos primeiros bytes) fazem reaplicar, e depois de três desvios o
+perfil fica fixo e só o fps se ajusta. O JPEG largo só conta como desvio depois de um quadro do tamanho pedido ou de 3 s
+da troca: antes disso são quadros do perfil velho a caminho (na máquina o servidor dá a troca por feita ao mandar a
+mensagem, e o daemon de lá troca um RTT e um stop/start depois). Medido no QA (2026-12-09, 0.43.0): logo depois de um
+`screencast_start` com tamanho, o `status` traz o maxWidth×maxHeight pedido no lugar do viewport (depois do stop, o
+viewport de verdade). Esse eco não conta como viewport: nem reaplica o perfil (senão o stop/start se repetia sem fim a
+cada 1,5 s) nem vai ao portão. Se o stream não conecta depois do preparo, o stop sai na hora (no servidor e na máquina). Na
+máquina da pessoa o servidor manda `{t:"qualidade", perfil}`. O app confere os quatro números e monta ele mesmo os
+comandos (`src/adapters/navegador/qualidade-stream.ts`). O app antigo ignora a mensagem e fica só com o fps cortado no
+servidor. O que o agent-browser manda junto com o `open` (status, abas e o quadro da página parada) espera o primeiro
+ouvinte nos dois clientes do stream, em vez de se perder.
+
+Gatilho de reversão: se a troca de perfil por stop/start apagar a vista (quadro preto ou parado) em uso real, ou se uma
+versão nova do agent-browser trocar JPEG e tamanho por cliente, volta ao perfil fixo e o fps por cliente fica sendo o
+único ajuste.

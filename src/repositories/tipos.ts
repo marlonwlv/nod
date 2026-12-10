@@ -62,6 +62,7 @@ import type { pedidosDeColegaRepo } from "./pedidos-de-colega.repo.ts";
 import type { donosRepo } from "./donos.repo.ts";
 import type { checkpointsRepo } from "./checkpoints.repo.ts";
 import type { esperasRepo } from "./esperas.repo.ts";
+import type { prsVigiadosRepo } from "./prs-vigiados.repo.ts";
 import type { contasIaRepo } from "./contas-ia.repo.ts";
 import type { esperasDaCotaRepo } from "./esperas-da-cota.repo.ts";
 import type { trocasDeIaRepo } from "./trocas-de-ia.repo.ts";
@@ -141,6 +142,8 @@ export interface Repos {
   donos: ReturnType<typeof donosRepo>;
   /** 0070 (ADR-099, parte 2): as esperas de comando. */
   esperas: ReturnType<typeof esperasRepo>;
+  /** 0203 (XUM-45): os PRs que os bots vigiam (o modelo do T3 Code). */
+  prsVigiados: ReturnType<typeof prsVigiadosRepo>;
   checkpoints: ReturnType<typeof checkpointsRepo>;
   /** 0074 (ADR-102): as contas de IA da pessoa em todas as máquinas. */
   contasIa: ReturnType<typeof contasIaRepo>;

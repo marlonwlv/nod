@@ -1,10 +1,11 @@
 import { createServer, type Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
-import { criarVivoNavegador, type PortaoDoVivo } from "../../../src/adapters/navegador/vivo.ts";
+import { conectarPadrao, criarVivoNavegador, type FonteDoVivo, type OpcoesVivoNavegador, type PortaoDoVivo } from "../../../src/adapters/navegador/vivo.ts";
 import { anexarCanaisVoz } from "../../../src/adapters/voz/ws.ts";
 import { FECHAMENTOS_NAVEGADOR_VIVO, type EntradaNavegador, type VistaNavegador } from "../../../src/contracts/navegador-do-bot.ts";
 import type { QuadroBinarioNavegador } from "../../../src/contracts/navegador-stream.ts";
+import type { PerfilDaFonte } from "../../../src/domain/navegador-qualidade.ts";
 import { lerQuadroBinario } from "../../../web/lib/navegador-stream.ts";
 
 /**
@@ -25,17 +26,35 @@ function vistaBase(o: Partial<VistaNavegador> = {}): VistaNavegador {
 }
 
 /** O agent-browser falso: guarda o que chegou pelo stream e pelo relay e manda o que o teste pedir. */
-async function agentBrowserFalso() {
+async function agentBrowserFalso(o: { atrasoStopMs?: number; statusDoScreencast?: boolean; recusar?: string } = {}) {
   const recebidas: Record<string, unknown>[] = [];
   const relay: Record<string, unknown>[] = [];
+  /** XUM-71: quantos WebSockets do stream já tinham conectado quando cada comando do relay chegou. */
+  const relayComConexoes: number[] = [];
+  /** XUM-71 (revisão): chegada (`>ação`) e resposta (`<ação`) de cada comando, na ordem em que o daemon viu. */
+  const eventos: string[] = [];
   const urls: string[] = [];
   const http = createServer((req, res) => {
     let corpo = "";
     req.on("data", (c: Buffer) => { corpo += c.toString(); });
     req.on("end", () => {
-      const ok = req.url === "/api/command" && req.headers.origin === `http://127.0.0.1:${porta}`;
-      if (ok) relay.push(JSON.parse(corpo) as Record<string, unknown>);
-      res.writeHead(ok ? 200 : 403, { "Content-Type": "application/json" }).end(JSON.stringify({ success: ok, data: {} }));
+      const valido = req.url === "/api/command" && req.headers.origin === `http://127.0.0.1:${porta}`;
+      const comando = valido ? JSON.parse(corpo) as Record<string, unknown> : {};
+      // QA XUM-71: o daemon sem preparo responde "No screencast active" ao stop (success false).
+      const ok = valido && comando.action !== o.recusar;
+      if (valido) { relay.push(comando); relayComConexoes.push(urls.length); eventos.push(`>${String(comando.action)}`); }
+      const responder = () => {
+        if (ok) eventos.push(`<${String(comando.action)}`);
+        res.writeHead(ok ? 200 : 403, { "Content-Type": "application/json" }).end(JSON.stringify({ success: ok, data: {} }));
+        // QA XUM-71 (medido em 2026-12-09, 0.43.0): depois de um `screencast_start` com tamanho, o `status` traz o
+        // maxWidth×maxHeight pedido no lugar do viewport; depois do stop, o viewport de verdade.
+        if (ok && o.statusDoScreencast && (comando.action === "screencast_start" || comando.action === "screencast_stop")) {
+          const vp = comando.action === "screencast_start" ? { viewportWidth: comando.maxWidth, viewportHeight: comando.maxHeight } : { viewportWidth: 1280, viewportHeight: 720 };
+          setTimeout(() => { for (const c of conexoes) if (c.readyState === c.OPEN) c.send(JSON.stringify({ type: "status", screencasting: comando.action === "screencast_start", ...vp })); }, 20);
+        }
+      };
+      if (comando.action === "screencast_stop" && o.atrasoStopMs) setTimeout(responder, o.atrasoStopMs);
+      else responder();
     });
   });
   const wss = new WebSocketServer({ server: http });
@@ -43,21 +62,24 @@ async function agentBrowserFalso() {
   wss.on("connection", (ws, req) => {
     urls.push(req.url ?? "");
     conexoes.push(ws);
+    if (o.statusDoScreencast) ws.send(JSON.stringify({ type: "status", screencasting: true, viewportWidth: 1280, viewportHeight: 720 }));
     ws.on("message", (d) => recebidas.push(JSON.parse(d.toString()) as Record<string, unknown>));
   });
   await new Promise<void>((r) => http.listen(0, "127.0.0.1", () => r()));
   const porta = (http.address() as { port: number }).port;
   servidores.push({ close: (cb) => { for (const c of wss.clients) c.terminate(); wss.close(); http.close(() => cb()); } });
   return {
-    porta, recebidas, relay, urls,
+    porta, recebidas, relay, relayComConexoes, eventos, urls,
     abertas: () => conexoes.filter((c) => c.readyState === c.OPEN).length,
+    /** QA XUM-71: o daemon derruba o stream (reiniciou, `stream disable`). */
+    derrubar: () => { for (const c of conexoes) c.terminate(); },
     mandar: (msg: object) => { for (const c of conexoes) if (c.readyState === c.OPEN) c.send(JSON.stringify(msg)); },
   };
 }
 
-async function montar(o: { intervaloQuadroMs?: number; semVivo?: boolean; heartbeatMs?: number; prazoHeartbeatMs?: number; agora?: () => number; antesDaEntrada?: (e: EntradaNavegador) => Promise<void> } = {}) {
-  const ab = await agentBrowserFalso();
-  let vista = vistaBase();
+async function montar(o: { intervaloQuadroMs?: number; semVivo?: boolean; heartbeatMs?: number; prazoHeartbeatMs?: number; quietoMs?: number; trocaMinMs?: number; gracaDerivaMs?: number; atrasoStopMs?: number; statusDoScreencast?: boolean; recusar?: string; vista?: Partial<VistaNavegador>; maquina?: OpcoesVivoNavegador["maquina"]; conectar?: OpcoesVivoNavegador["conectar"]; agora?: () => number; antesDaEntrada?: (e: EntradaNavegador) => Promise<void>; telemetria?: { registrar(agenteId: string, e: { tipo: string } & Record<string, unknown>): void } } = {}) {
+  const ab = await agentBrowserFalso({ ...(o.atrasoStopMs ? { atrasoStopMs: o.atrasoStopMs } : {}), ...(o.statusDoScreencast ? { statusDoScreencast: true } : {}), ...(o.recusar ? { recusar: o.recusar } : {}) });
+  let vista = vistaBase(o.vista);
   const doStream: unknown[] = [];
   const antes: EntradaNavegador[] = [];
   const tamanhos: { w: number; h: number }[] = [];
@@ -69,7 +91,7 @@ async function montar(o: { intervaloQuadroMs?: number; semVivo?: boolean; heartb
     antesDaEntrada: async (_e, _a, e) => { antes.push(e); await o.antesDaEntrada?.(e); },
     tamanho: (_e, _a, area) => { tamanhos.push(area); },
   };
-  const vivo = criarVivoNavegador({ portao, intervaloQuadroMs: o.intervaloQuadroMs ?? 0, reabrirMs: 50, ...(o.agora ? { agora: o.agora } : {}), ...(o.heartbeatMs ? { heartbeatMs: o.heartbeatMs } : {}), ...(o.prazoHeartbeatMs ? { prazoHeartbeatMs: o.prazoHeartbeatMs } : {}) });
+  const vivo = criarVivoNavegador({ portao, intervaloQuadroMs: o.intervaloQuadroMs ?? 0, reabrirMs: 50, ...(o.agora ? { agora: o.agora } : {}), ...(o.heartbeatMs ? { heartbeatMs: o.heartbeatMs } : {}), ...(o.prazoHeartbeatMs ? { prazoHeartbeatMs: o.prazoHeartbeatMs } : {}), ...(o.quietoMs ? { quietoMs: o.quietoMs } : {}), ...(o.trocaMinMs ? { trocaMinMs: o.trocaMinMs } : {}), ...(o.gracaDerivaMs ? { gracaDerivaMs: o.gracaDerivaMs } : {}), ...(o.maquina ? { maquina: o.maquina } : {}), ...(o.conectar ? { conectar: o.conectar } : {}), ...(o.telemetria ? { telemetria: o.telemetria as never } : {}) });
   const srv: Server = createServer();
   const canais = anexarCanaisVoz(srv, {
     // QA (XUM-62): o header `x-escopo` dá outra pessoa ou outro tenant ao mesmo bot (isolamento da chave do stream).
@@ -191,9 +213,10 @@ describe("navegador ao vivo pelo WebSocket", () => {
     web.ws.send(JSON.stringify({ t: "tecla", evento: "keyDown", tecla: "Backspace" }));
     web.ws.send(JSON.stringify({ t: "tecla", evento: "keyUp", tecla: "Backspace" }));
     // O keyUp do Backspace só é tratado depois que a resposta do relay volta: espera as quatro entradas no portão.
-    await ate(() => ab.recebidas.length === 1 && ab.relay.length === 2 && antes.length === 4);
+    // XUM-71: antes de tudo, o screencast explícito que deixa trocar o perfil da imagem (antes de o stream conectar).
+    await ate(() => ab.recebidas.length === 1 && ab.relay.length === 3 && antes.length === 4);
     expect(ab.recebidas).toEqual([{ type: "input_mouse", eventType: "mousePressed", x: 40, y: 30, button: "left", clickCount: 1, deltaX: 0, deltaY: 0, modifiers: 0 }]);
-    expect(ab.relay).toEqual([{ action: "keyboard", subaction: "insertText", text: "olá" }, { action: "press", key: "Backspace" }]);
+    expect(ab.relay).toEqual([{ action: "screencast_start", format: "jpeg", quality: 95, maxWidth: 1440, maxHeight: 2400 }, { action: "keyboard", subaction: "insertText", text: "olá" }, { action: "press", key: "Backspace" }]);
     // O portão viu cada entrada repassada (para a gravação), antes do repasse.
     expect(antes.map((e) => e.t + ":" + ("evento" in e ? e.evento : ""))).toEqual(["mouse:mousePressed", "tecla:char", "tecla:keyDown", "tecla:keyUp"]);
     web.ws.close();
@@ -899,6 +922,517 @@ describe("XUM-62 (QA): retomada, guardado, prova de vida, fila e isolamento", ()
   });
 });
 
+/** XUM-71: um JPEG mínimo com o SOF de verdade (largura × altura), em base64 (começa com /9j/, como o do stream). */
+function jpegDeTamanho(w: number, h: number): string {
+  return Buffer.from([
+    0xff, 0xd8, 0xff, 0xdb, 0x00, 0x04, 0x00, 0x00,
+    0xff, 0xc0, 0x00, 0x11, 0x08, h >> 8, h & 0xff, w >> 8, w & 0xff, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+    0xff, 0xda, 0x00, 0x02, 0x00, 0x00, 0xff, 0xd9,
+  ]).toString("base64");
+}
+
+/**
+ * XUM-71: a web de um link lento. Ecoa a sonda na hora (RTT curto) e confirma cada quadro `atrasoAck` ms depois de ele
+ * chegar (o tempo de atravessar o link), como a web confirma ao receber.
+ */
+async function abrirWebLenta(host: string, atrasoAck: number): Promise<WebV1 & { atraso: { ms: number } }> {
+  const web = await abrirWebV1(host);
+  const atraso = { ms: atrasoAck };
+  let ultimo = 0;
+  web.ws.on("message", (d, binario) => {
+    if (!binario) {
+      const m = JSON.parse(d.toString()) as { t: string; em?: number };
+      if (m.t === "heartbeat") web.json({ t: "heartbeat", v: 1, em: m.em });
+      return;
+    }
+    const q = lerQuadroBinario(new Uint8Array(d as Buffer));
+    if (!q) return;
+    ultimo = Math.max(ultimo, q.seq);
+    setTimeout(() => { if (web.ws.readyState === WebSocket.OPEN) web.json({ t: "ack", v: 1, streamId: q.streamId, seq: ultimo }); }, atraso.ms);
+  });
+  return { ...web, atraso };
+}
+
+const comandos = (ab: { relay: Record<string, unknown>[] }, action: string) => ab.relay.filter((c) => c.action === action);
+
+describe("XUM-71: qualidade adaptativa (fps, JPEG e DPR por RTT e vazão)", () => {
+  it("o screencast explícito sai antes de o stream conectar (é o que deixa trocar o perfil) e para quando ninguém mais assiste", async () => {
+    const { ab, host } = await montar();
+    const web = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1);
+    expect(ab.relay[0]).toEqual({ action: "screencast_start", format: "jpeg", quality: 95, maxWidth: 1440, maxHeight: 2400 });
+    expect(ab.relayComConexoes[0]).toBe(0);
+    web.ws.close();
+    await ate(() => comandos(ab, "screencast_stop").length === 1);
+  });
+
+  it("link lento: cai direto ao degrau que cabe e troca JPEG, tamanho (DPR 0,6 no piso de 768 px) e fps no daemon", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 10 });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (n++ % 3)))), 100);
+    try {
+      await ate(() => comandos(ab, "screencast_start").length >= 2, 8_000);
+    } finally { clearInterval(pulso); }
+    // stop antes do start (o daemon só aceita trocar parando antes), JPEG 45 e 768×432 (0,6 × 1280 × 720).
+    const i = ab.relay.findIndex((c, n) => n > 0 && c.action === "screencast_start");
+    expect(ab.relay[i - 1]).toEqual({ action: "screencast_stop" });
+    expect(ab.relay[i]).toEqual({ action: "screencast_start", format: "jpeg", quality: 45, maxWidth: 768, maxHeight: 432 });
+    // O fps vai ao stream do próprio servidor (por cliente): 3 no degrau mais leve.
+    expect(ab.recebidas).toContainEqual({ type: "config", maxFps: 3 });
+    web.ws.close();
+  });
+
+  it("o daemon voltou sozinho ao padrão (JPEG maior que o pedido): reaplica o perfil", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 10 });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let n = 0;
+    let pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(768, 430 + (n++ % 3)))), 100);
+    try { await ate(() => comandos(ab, "screencast_start").length >= 2, 8_000); } finally { clearInterval(pulso); }
+    const antes = comandos(ab, "screencast_start").length;
+    // O `set viewport` (ou a troca de aba) reiniciou o screencast no perfil do ambiente: o quadro volta a 1280 de largura.
+    pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (n++ % 3)))), 100);
+    try { await ate(() => comandos(ab, "screencast_start").length > antes, 4_000); } finally { clearInterval(pulso); }
+    expect(comandos(ab, "screencast_start").at(-1)).toMatchObject({ quality: 45, maxWidth: 768 });
+    web.ws.close();
+  });
+
+  it("página parada num degrau leve: vai a um quadro nítido; mexendo de novo, volta ao degrau do link", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 10, quietoMs: 300 });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let n = 0;
+    let pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(768, 430 + (n++ % 3)))), 100);
+    try { await ate(() => comandos(ab, "screencast_start").some((c) => c.quality === 45), 8_000); } finally { clearInterval(pulso); }
+    // Parou: nenhum quadro por 300 ms e o nítido cabe (700 ms < 1,5 s) → JPEG 95 e o tamanho do ambiente.
+    await ate(() => comandos(ab, "screencast_start").at(-1)!.quality === 95, 4_000);
+    expect(comandos(ab, "screencast_start").at(-1)).toEqual({ action: "screencast_start", format: "jpeg", quality: 95, maxWidth: 1440, maxHeight: 2400 });
+    // A página mexe de novo (dois quadros depois do nítido): volta ao 45.
+    web.atraso.ms = 700;
+    pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (n++ % 3)))), 100);
+    try { await ate(() => comandos(ab, "screencast_start").at(-1)!.quality === 45, 4_000); } finally { clearInterval(pulso); }
+    web.ws.close();
+  });
+
+  it("página parada: o mesmo quadro reenviado pelo daemon não tira do nítido (só quadro novo é a página mexendo)", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 10, quietoMs: 300 });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(768, 400 + (n++ % 30)))), 100);
+    try { await ate(() => comandos(ab, "screencast_start").some((c) => c.quality === 45), 8_000); } finally { clearInterval(pulso); }
+    await ate(() => comandos(ab, "screencast_start").at(-1)!.quality === 95, 4_000);
+    const antes = ab.relay.length;
+    // O daemon reenvia o mesmo quadro nítido várias vezes: não é a página mexendo.
+    const mesmo = jpegDeTamanho(1280, 720);
+    for (let i = 0; i < 5; i++) { ab.mandar(frame(0, mesmo)); await new Promise((r) => setTimeout(r, 60)); }
+    await new Promise((r) => setTimeout(r, 300));
+    expect(ab.relay.slice(antes).filter((c) => c.action === "screencast_start")).toEqual([]);
+    web.ws.close();
+  });
+
+  // Regression: QA XUM-71 — o `status` que ecoa o tamanho pedido no screencast_start virava "viewport mudou": o servidor
+  // zerava o perfil e trocava de novo a cada TROCA_MIN_MS, sem fim (prova com o agent-browser 0.43.0 real), e o portão
+  // recebia o tamanho do quadro como viewport (as coordenadas da entrada seguem o viewport).
+  // Found by /qa on 2026-12-09
+  it("QA: o status que ecoa o tamanho pedido ao daemon não é viewport (nem troca o perfil de novo, nem vai ao portão)", async () => {
+    const { ab, host, doStream } = await montar({ trocaMinMs: 10, statusDoScreencast: true });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(768, 430 + (n++ % 3)))), 100);
+    try {
+      await ate(() => comandos(ab, "screencast_start").length >= 2, 8_000);
+      await new Promise((r) => setTimeout(r, 800));
+    } finally { clearInterval(pulso); }
+    expect(comandos(ab, "screencast_start")).toHaveLength(2);
+    expect(doStream.filter((m) => (m as { viewport?: { w: number } }).viewport?.w === 768)).toEqual([]);
+    web.ws.close();
+  });
+
+  // Regression: QA XUM-71 — o preparo (screencast_start) saía e o stream não conectava: ninguém mandava o stop, e o
+  // Chrome seguia capturando para ninguém depois de a vista fechar.
+  // Found by /qa on 2026-12-09
+  it("QA: o stream que não conecta depois do preparo não deixa o screencast explícito ligado", async () => {
+    const { ab, host } = await montar({ conectar: async () => { throw new Error("stream_sem_resposta"); } });
+    const web = await abrirWebV1(host);
+    await ate(() => comandos(ab, "screencast_start").length >= 1);
+    web.ws.close();
+    await ate(() => ab.relay.at(-1)?.action === "screencast_stop");
+    await new Promise((r) => setTimeout(r, 200));
+    expect(ab.relay.at(-1)).toEqual({ action: "screencast_stop" });
+    expect(comandos(ab, "screencast_stop").length).toBe(comandos(ab, "screencast_start").length);
+  });
+
+  it("link rápido: nada muda no daemon além do preparo (o nível 0 é o padrão do ambiente)", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 10 });
+    const web = await abrirWebLenta(host, 0);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let n = 0;
+    for (let i = 0; i < 10; i++) { ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (n++ % 3)))); await new Promise((r) => setTimeout(r, 30)); }
+    await new Promise((r) => setTimeout(r, 200));
+    expect(comandos(ab, "screencast_start")).toHaveLength(1);
+    expect(comandos(ab, "screencast_stop")).toHaveLength(0);
+    expect(ab.recebidas.filter((m) => m.type === "config")).toEqual([]);
+    web.ws.close();
+  });
+
+  it("a web de antes (sem resume) não mede: o perfil fica no do ambiente", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 10 });
+    const web = await abrirWeb(host);
+    await ate(() => ab.abertas() === 1);
+    for (let i = 0; i < 6; i++) { ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (i % 3)))); await new Promise((r) => setTimeout(r, 50)); }
+    await ate(() => quadros(web).length >= 1);
+    expect(comandos(ab, "screencast_start")).toHaveLength(1);
+    expect(comandos(ab, "screencast_stop")).toHaveLength(0);
+    web.ws.close();
+  });
+
+  it("revisão: quem sai e volta (recarregar a página) espera o stop da fonte velha antes do preparo da nova", async () => {
+    const { ab, host } = await montar({ atrasoStopMs: 300 });
+    const a = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1);
+    a.ws.close();
+    await ate(() => ab.eventos.includes(">screencast_stop"));
+    // A página recarregou: o espectador novo cria outro estado do bot, mas o daemon é o mesmo.
+    const b = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1 && comandos(ab, "screencast_start").length === 2, 5_000);
+    expect(ab.eventos).toEqual([">screencast_start", "<screencast_start", ">screencast_stop", "<screencast_stop", ">screencast_start", "<screencast_start"]);
+    b.ws.close();
+    await ate(() => ab.eventos.filter((e) => e === "<screencast_stop").length === 2);
+  });
+
+  /** A fonte da máquina como o servidor a vê: `qualidade` só manda a mensagem; o daemon de lá troca o tamanho depois (ou nunca, no app antigo). */
+  function fonteDaMaquina(o: { aplicaEmMs: number | null }) {
+    const leitores: ((t: string) => void)[] = [];
+    const pedidos: PerfilDaFonte[] = [];
+    let largura = 1280;
+    const fonte: FonteDoVivo = {
+      stream: { enviar: () => {}, fechar: () => {}, aoMensagem: (fn) => { leitores.push(fn); }, aoFechar: () => {} },
+      relay: async () => true,
+      qualidade: async (_anterior, novo) => {
+        pedidos.push(novo);
+        if (o.aplicaEmMs !== null) setTimeout(() => { largura = Math.min(1280, novo.maxWidth); }, o.aplicaEmMs);
+        return true;
+      },
+    };
+    let n = 0;
+    const mandar = () => { const w = largura; for (const f of leitores) f(JSON.stringify(frame(0, jpegDeTamanho(w, Math.round((w * 9) / 16) + (n++ % 3))))); };
+    return { fonte, leitores, pedidos, mandar };
+  }
+
+  it("revisão: na máquina, os quadros do perfil velho ainda a caminho não contam como deriva (nada de reenviar nem fixar o perfil)", async () => {
+    const m = fonteDaMaquina({ aplicaEmMs: 400 });
+    const { host } = await montar({ trocaMinMs: 10, gracaDerivaMs: 1_000, vista: { lugar: { tipo: "mac", nome: "seu Mac" } }, maquina: { abrir: async () => m.fonte } });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => m.leitores.length === 1 && controle(web, "stream").length === 1);
+    const pulso = setInterval(m.mandar, 100);
+    try {
+      await ate(() => m.pedidos.some((p) => p.maxWidth === 768), 8_000);
+      // 400 ms de quadros a 1280 (o perfil velho) e depois a 768: o servidor não reenvia o mesmo perfil.
+      await new Promise((r) => setTimeout(r, 1_500));
+    } finally { clearInterval(pulso); }
+    expect(m.pedidos.filter((p) => p.maxWidth === 768)).toHaveLength(1);
+    web.ws.close();
+  });
+
+  it("revisão: o app antigo da máquina ignora o perfil; passado o prazo, o JPEG largo ainda conta como deriva e o servidor reaplica", async () => {
+    const m = fonteDaMaquina({ aplicaEmMs: null });
+    const { host } = await montar({ trocaMinMs: 10, gracaDerivaMs: 300, vista: { lugar: { tipo: "mac", nome: "seu Mac" } }, maquina: { abrir: async () => m.fonte } });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => m.leitores.length === 1 && controle(web, "stream").length === 1);
+    const pulso = setInterval(m.mandar, 100);
+    try { await ate(() => m.pedidos.filter((p) => p.maxWidth === 768).length >= 2, 8_000); } finally { clearInterval(pulso); }
+    web.ws.close();
+  });
+
+  // QA XUM-71 (2026-12-09): os mutantes de vivo.ts que sobreviviam, um teste por comportamento.
+  it("QA: o daemon sem preparo (stop recusado) fixa o perfil: uma tentativa só, sem stop/start a cada troca", async () => {
+    const { ab, host, mudar } = await montar({ trocaMinMs: 10, recusar: "screencast_stop" });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (n++ % 3)))), 100);
+    try {
+      await ate(() => comandos(ab, "screencast_stop").length >= 1, 8_000);
+      await new Promise((r) => setTimeout(r, 300));
+      // Outra razão para reconciliar (a pessoa assume): só o fps muda, sem tentar o stop de novo.
+      mudar({ controle: "pessoa" });
+      await ate(() => ab.recebidas.some((m) => m.type === "config" && m.maxFps === 6), 3_000);
+      await new Promise((r) => setTimeout(r, 300));
+    } finally { clearInterval(pulso); }
+    expect(comandos(ab, "screencast_stop")).toHaveLength(1);
+    expect(comandos(ab, "screencast_start")).toHaveLength(1);
+    // O fps ainda se ajusta pelo `config` (só JPEG e tamanho ficam fixos).
+    expect(ab.recebidas).toContainEqual({ type: "config", maxFps: 3 });
+    web.ws.close();
+  });
+
+  it("QA: a pessoa que assume no meio de uma troca não se perde: terminada a troca, o fps sobe ao piso do controle", async () => {
+    const { ab, host, mudar } = await montar({ trocaMinMs: 10, atrasoStopMs: 400 });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(768, 430 + (n++ % 3)))), 100);
+    try {
+      await ate(() => ab.eventos.includes(">screencast_stop"), 8_000);
+      mudar({ controle: "pessoa" });
+      await ate(() => ab.recebidas.some((m) => m.type === "config" && m.maxFps === 6), 4_000);
+    } finally { clearInterval(pulso); }
+    web.ws.close();
+  });
+
+  it("QA: duas trocas de JPEG/tamanho ficam a TROCA_MIN_MS uma da outra (cada uma é um stop/start no daemon)", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 1_500, gracaDerivaMs: 10 });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let largura = 768;
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(largura, Math.round((largura * 9) / 16) + (n++ % 3)))), 100);
+    try {
+      await ate(() => comandos(ab, "screencast_start").length === 2, 8_000);
+      const t = Date.now();
+      // O daemon voltou sozinho ao padrão logo depois: a reaplicação espera a janela.
+      await new Promise((r) => setTimeout(r, 300));
+      largura = 1280;
+      await ate(() => comandos(ab, "screencast_start").length === 3, 4_000);
+      expect(Date.now() - t).toBeGreaterThanOrEqual(1_300);
+    } finally { clearInterval(pulso); }
+    web.ws.close();
+  });
+
+  it("QA: deriva repetida fixa o perfil depois de DERIVAS_MAX reaplicações (o app antigo não fica recebendo o mesmo perfil)", async () => {
+    const m = fonteDaMaquina({ aplicaEmMs: null });
+    const { host } = await montar({ trocaMinMs: 10, gracaDerivaMs: 50, vista: { lugar: { tipo: "mac", nome: "seu Mac" } }, maquina: { abrir: async () => m.fonte } });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => m.leitores.length === 1 && controle(web, "stream").length === 1);
+    const pulso = setInterval(m.mandar, 50);
+    try {
+      await ate(() => m.pedidos.filter((p) => p.maxWidth === 768).length >= 4, 8_000);
+      await new Promise((r) => setTimeout(r, 1_000));
+    } finally { clearInterval(pulso); }
+    // 1 troca + 3 reaplicações; depois o perfil fica no do ambiente (só o fps se ajusta).
+    expect(m.pedidos.filter((p) => p.maxWidth === 768)).toHaveLength(4);
+    web.ws.close();
+  }, 15_000);
+
+  it("QA: a vista que muda sem mudar o perfil não manda outro perfil à máquina", async () => {
+    const m = fonteDaMaquina({ aplicaEmMs: 50 });
+    const { host, mudar } = await montar({ trocaMinMs: 10, vista: { lugar: { tipo: "mac", nome: "seu Mac" } }, maquina: { abrir: async () => m.fonte } });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => m.leitores.length === 1 && controle(web, "stream").length === 1);
+    const pulso = setInterval(m.mandar, 100);
+    try {
+      await ate(() => m.pedidos.some((p) => p.maxWidth === 768), 8_000);
+      await new Promise((r) => setTimeout(r, 300));
+      const antes = m.pedidos.length;
+      mudar({ aviso: null });
+      mudar({ passo: null });
+      await new Promise((r) => setTimeout(r, 200));
+      expect(m.pedidos).toHaveLength(antes);
+    } finally { clearInterval(pulso); }
+    web.ws.close();
+  });
+
+  it("QA: página parada num link em que o quadro nítido não atravessa em 1,5 s fica no degrau leve", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 10, quietoMs: 300 });
+    const web = await abrirWebLenta(host, 1_700);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(768, 430 + (n++ % 3)))), 100);
+    try { await ate(() => comandos(ab, "screencast_start").some((c) => c.quality === 45), 12_000); } finally { clearInterval(pulso); }
+    await new Promise((r) => setTimeout(r, 1_200));
+    expect(comandos(ab, "screencast_start").filter((c) => c.quality === 95)).toHaveLength(1);
+    web.ws.close();
+  }, 20_000);
+
+  it("QA: com o perfil fixo (stop recusado), os quadros seguem medidos como do nível 0 (o JPEG não mudou), mesmo depois de um ajuste de fps", async () => {
+    const { ab, host, mudar } = await montar({ trocaMinMs: 10, recusar: "screencast_stop" });
+    const web = await abrirWebLenta(host, 500);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (n++ % 3)))), 100);
+    const configs = () => ab.recebidas.filter((m) => m.type === "config").map((m) => m.maxFps);
+    try {
+      // 500 ms por quadro do nível 0: o degrau 3 (5 fps) cabe.
+      await ate(() => configs().at(-1) === 5, 8_000);
+      mudar({ controle: "pessoa" });
+      await ate(() => configs().at(-1) === 6, 4_000);
+      await new Promise((r) => setTimeout(r, 2_500));
+      mudar({ controle: "bot" });
+      await new Promise((r) => setTimeout(r, 1_000));
+    } finally { clearInterval(pulso); }
+    expect(configs().at(-1)).toBe(5);
+    web.ws.close();
+  }, 20_000);
+
+  it("QA: dois espectadores: o JPEG e o tamanho seguem o link mais fraco, o fps da fonte segue o mais forte", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 10 });
+    const rapida = await abrirWebLenta(host, 0);
+    const lenta = await abrirWebLenta(host, 700);
+    await ate(() => ab.abertas() === 1 && controle(rapida, "stream").length === 1 && controle(lenta, "stream").length === 1);
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (n++ % 3)))), 100);
+    try {
+      await ate(() => comandos(ab, "screencast_start").some((c) => c.quality === 45), 8_000);
+      await new Promise((r) => setTimeout(r, 300));
+    } finally { clearInterval(pulso); }
+    expect(ab.recebidas.filter((m) => m.type === "config")).toEqual([]);
+    rapida.ws.close();
+    lenta.ws.close();
+  });
+
+  it("QA: no degrau leve, o espectador recebe no máximo o fps do degrau mesmo quando o ACK volta na hora", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 10, intervaloQuadroMs: 100 });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(768, 430 + (n++ % 3)))), 50);
+    try {
+      await ate(() => comandos(ab, "screencast_start").some((c) => c.quality === 45), 8_000);
+      // O link melhorou de repente: o degrau só sobe depois de SUBIR_MS; até lá, 3 fps (um quadro a cada 333 ms).
+      web.atraso.ms = 0;
+      await new Promise((r) => setTimeout(r, 400));
+      const antes = web.bin.length;
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect(web.bin.length - antes).toBeLessThanOrEqual(6);
+    } finally { clearInterval(pulso); }
+    web.ws.close();
+  }, 15_000);
+
+  it("QA: o link que para de confirmar (quadro preso) derruba o degrau só com os quadros novos da fonte, sem ACK nenhum", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 10 });
+    const web = await abrirWebLenta(host, 0);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (n++ % 3)))), 100);
+    try {
+      await ate(() => web.bin.length >= 5);
+      web.atraso.ms = 60_000;
+      await ate(() => comandos(ab, "screencast_start").some((c) => c.quality === 45), 6_000);
+    } finally { clearInterval(pulso); }
+    web.ws.close();
+  }, 15_000);
+
+  it("QA: a sonda de RTT se repete depois de um ACK (no máximo a cada SONDA_A_CADA_MS), não só na retomada", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 10 });
+    const web = await abrirWebLenta(host, 0);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (n++ % 3)))), 100);
+    try { await ate(() => controle(web, "heartbeat").length >= 2, 6_000); } finally { clearInterval(pulso); }
+    web.ws.close();
+  }, 15_000);
+
+  it("QA: sai o espectador do link fraco e fica o do forte: a fonte volta ao nítido", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 10 });
+    const rapida = await abrirWebLenta(host, 0);
+    const lenta = await abrirWebLenta(host, 700);
+    await ate(() => ab.abertas() === 1 && controle(rapida, "stream").length === 1 && controle(lenta, "stream").length === 1);
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(1280, 718 + (n++ % 3)))), 100);
+    try {
+      await ate(() => comandos(ab, "screencast_start").some((c) => c.quality === 45), 8_000);
+      lenta.ws.close();
+      await ate(() => comandos(ab, "screencast_start").at(-1)!.quality === 95, 4_000);
+      expect(comandos(ab, "screencast_start").at(-1)).toEqual({ action: "screencast_start", format: "jpeg", quality: 95, maxWidth: 1440, maxHeight: 2400 });
+    } finally { clearInterval(pulso); }
+    rapida.ws.close();
+  }, 15_000);
+
+  it("QA: renovar (fonte nova no mesmo daemon, preparada no perfil do ambiente) devolve o degrau leve", async () => {
+    const { ab, host, vivo } = await montar({ trocaMinMs: 10 });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(768, 430 + (n++ % 3)))), 100);
+    try {
+      await ate(() => comandos(ab, "screencast_start").some((c) => c.quality === 45), 8_000);
+      const antes = comandos(ab, "screencast_start").length;
+      vivo.renovar(ESCOPO, BOT);
+      await ate(() => comandos(ab, "screencast_start").length >= antes + 2, 4_000);
+      expect(comandos(ab, "screencast_start").slice(antes)).toEqual([
+        { action: "screencast_start", format: "jpeg", quality: 95, maxWidth: 1440, maxHeight: 2400 },
+        { action: "screencast_start", format: "jpeg", quality: 45, maxWidth: 768, maxHeight: 432 },
+      ]);
+    } finally { clearInterval(pulso); }
+    web.ws.close();
+  }, 15_000);
+
+  it("QA: o daemon que reinicia o screencast a cada troca de tamanho de tela (status novo) não fixa o perfil por deriva", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 10, statusDoScreencast: true });
+    const web = await abrirWebLenta(host, 700);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    let largura = 768;
+    let n = 0;
+    const pulso = setInterval(() => ab.mandar(frame(0, jpegDeTamanho(largura, Math.round((largura * 9) / 16) + (n++ % 3)))), 100);
+    try {
+      await ate(() => comandos(ab, "screencast_start").some((c) => c.quality === 45), 8_000);
+      for (let i = 1; i <= 5; i++) {
+        const antes = comandos(ab, "screencast_start").length;
+        // A pessoa mudou o tamanho da vista: o daemon reinicia no perfil do ambiente e manda o status.
+        largura = 1280;
+        ab.mandar({ type: "status", viewportWidth: 1280, viewportHeight: 720 + i });
+        await ate(() => comandos(ab, "screencast_start").length > antes, 3_000);
+        largura = 768;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    } finally { clearInterval(pulso); }
+    expect(comandos(ab, "screencast_start").filter((c) => c.quality === 45).length).toBeGreaterThanOrEqual(6);
+    web.ws.close();
+  }, 20_000);
+
+  it("QA: o quadro de um degrau leve é medido pelo peso do degrau (senão o link parece rápido e o degrau sobe sem caber)", async () => {
+    const { ab, host } = await montar({ trocaMinMs: 10 });
+    // A web num link de 3 ms por KB: o ACK de cada quadro volta depois do tempo de atravessar (proporcional ao tamanho).
+    const web = await abrirWebV1(host);
+    let ultimo = 0;
+    web.ws.on("message", (d, binario) => {
+      if (!binario) { const m = JSON.parse(d.toString()) as { t: string; em?: number }; if (m.t === "heartbeat") web.json({ t: "heartbeat", v: 1, em: m.em }); return; }
+      const q = lerQuadroBinario(new Uint8Array(d as Buffer));
+      if (!q) return;
+      ultimo = Math.max(ultimo, q.seq);
+      setTimeout(() => { if (web.ws.readyState === WebSocket.OPEN) web.json({ t: "ack", v: 1, streamId: q.streamId, seq: ultimo }); }, 3 * (q.jpeg.length / 1024));
+    });
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    // O daemon faz quadros de 100 KB no JPEG 95 e menores no perfil pedido (o peso medido de cada degrau).
+    const peso: Record<number, number> = { 95: 1, 80: 0.66, 65: 0.53, 55: 0.28, 45: 0.16 };
+    let n = 0;
+    const pulso = setInterval(() => {
+      const qualidade = Number(comandos(ab, "screencast_start").at(-1)?.quality ?? 95);
+      const base = Buffer.from(jpegDeTamanho(1280, 718 + (n++ % 3)), "base64");
+      ab.mandar(frame(0, Buffer.concat([base, Buffer.alloc(Math.round(100 * 1024 * peso[qualidade]!))]).toString("base64")));
+    }, 100);
+    try {
+      // 300 ms por quadro nítido: só o degrau 3 (JPEG 55) cabe; e ele não sobe, porque o degrau 2 não cabe com folga.
+      await ate(() => comandos(ab, "screencast_start").some((c) => c.quality === 55), 8_000);
+      await new Promise((r) => setTimeout(r, 5_500));
+    } finally { clearInterval(pulso); }
+    expect(comandos(ab, "screencast_start").at(-1)).toMatchObject({ quality: 55 });
+    web.ws.close();
+  }, 25_000);
+
+  it("QA: o espectador que sai enquanto a fonte abre: a fonte que chega tarde manda o stop do preparo", async () => {
+    const { ab, host } = await montar({ conectar: async (porta) => { await new Promise((r) => setTimeout(r, 300)); return conectarPadrao(porta); } });
+    const web = await abrirWebV1(host);
+    await ate(() => comandos(ab, "screencast_start").length === 1);
+    web.ws.close();
+    await ate(() => comandos(ab, "screencast_stop").length === 1, 3_000);
+    expect(ab.relay.at(-1)).toEqual({ action: "screencast_stop" });
+  });
+
+  it("QA: o daemon que derruba o stream (reinício, stream disable) recebe o stop do screencast explícito", async () => {
+    const { ab, host } = await montar();
+    const web = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
+    ab.derrubar();
+    await ate(() => comandos(ab, "screencast_stop").length >= 1, 3_000);
+    web.ws.close();
+  });
+});
+
 /**
  * XUM-63: a entrada vale para o quadro que a pessoa viu. A web v1 manda `quadro: {streamId, seq}` em cada clique, rolagem e
  * tecla; o servidor só executa se aquela tela ainda é a de agora e, se não, responde `entrada_recusada`.
@@ -908,6 +1442,8 @@ describe("XUM-63: entrada vinculada ao quadro exibido", () => {
   const ABA_B = { id: "b", titulo: "B", url: "https://b.example/", ativa: true, carregando: false, inseguro: false };
   const clique = (quadro: unknown, evento = "mousePressed") => ({ t: "mouse", evento, x: 10, y: 20, botao: "left", cliques: 1, quadro });
   const mouses = (ab: { recebidas: Record<string, unknown>[] }) => ab.recebidas.filter((m) => m.type === "input_mouse");
+  /** XUM-71: o relay também leva o screencast explícito (preparo e stop); aqui só contam as teclas. */
+  const teclas = (ab: { relay: Record<string, unknown>[] }) => ab.relay.filter((c) => !String(c.action).startsWith("screencast_"));
 
   /** A web do XUM-63: o `resume` diz que a entrada leva o quadro (a do XUM-62 não diz e não manda). */
   const RESUME_COM_QUADRO = { streamId: null, seq: 0, entradaComQuadro: true } as const;
@@ -1068,7 +1604,7 @@ describe("XUM-63: entrada vinculada ao quadro exibido", () => {
     web.json({ t: "mouse", evento: "mouseWheel", x: 1, y: 1, dx: 0, dy: 100, quadro: { streamId, seq: 9 } });
     await new Promise((r) => setTimeout(r, 80));
     expect(mouses(ab)).toHaveLength(0);
-    expect(ab.relay).toHaveLength(0);
+    expect(teclas(ab)).toHaveLength(0);
     web.ws.close();
   });
 
@@ -1097,7 +1633,7 @@ describe("XUM-63: entrada vinculada ao quadro exibido", () => {
     web.json(clique({ streamId, seq: 1 }, "mouseReleased"));
     await new Promise((r) => setTimeout(r, 50));
     expect(mouses(m.ab)).toHaveLength(0);
-    expect(m.ab.relay).toHaveLength(0);
+    expect(teclas(m.ab)).toHaveLength(0);
     web.ws.close();
   });
 
@@ -1108,7 +1644,7 @@ describe("XUM-63: entrada vinculada ao quadro exibido", () => {
     await ate(() => ab.abertas() === 1 && controle(web, "stream").length === 1);
     web.json({ t: "mouse", evento: "mousePressed", x: 1, y: 1, botao: "left", cliques: 1 });
     web.json({ t: "tecla", evento: "char", texto: "a" });
-    await ate(() => mouses(ab).length === 1 && ab.relay.length === 1);
+    await ate(() => mouses(ab).length === 1 && teclas(ab).length === 1);
     expect(controle(web, "entrada_recusada")).toHaveLength(0);
     web.ws.close();
   });
@@ -1162,5 +1698,39 @@ describe("XUM-63: entrada vinculada ao quadro exibido", () => {
     await ate(() => mouses(ab).length === 1);
     expect(controle(web, "entrada_recusada")).toHaveLength(0);
     web.ws.close();
+  });
+});
+
+/** XUM-70: a retomada, o recomeço e a queda por falta de heartbeat vão à telemetria da sessão (sem seq nem id do stream). */
+describe("telemetria do canal ao vivo (XUM-70)", () => {
+  it("resume com o mesmo stream conta como retomou; sem id, recomecou", async () => {
+    const eventos: { agenteId: string; e: Record<string, unknown> }[] = [];
+    const { ab, host } = await montar({ heartbeatMs: 60, prazoHeartbeatMs: 5_000, telemetria: { registrar: (agenteId, e) => { eventos.push({ agenteId, e }); } } });
+    const a = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1 && controle(a, "stream").length === 1);
+    const streamId = controle(a, "stream")[0]!.streamId as string;
+    a.ws.terminate();
+    await ate(() => ab.abertas() === 0);
+    const b = await abrirWebV1(host, { streamId, seq: 0 });
+    await ate(() => controle(b, "stream").length === 1);
+    expect(eventos.map((x) => x.e)).toEqual([{ tipo: "stream", evento: "recomecou" }, { tipo: "stream", evento: "retomou" }]);
+    expect(eventos.every((x) => x.agenteId === BOT)).toBe(true);
+    b.ws.close();
+  });
+
+  it("revisão XUM-70: telemetria que lança não tira o heartbeat nem o quadro do canal que acabou de abrir", async () => {
+    const { ab, host } = await montar({ heartbeatMs: 40, prazoHeartbeatMs: 5_000, telemetria: { registrar: () => { throw new Error("telemetria quebrada"); } } });
+    const a = await abrirWebV1(host);
+    await ate(() => ab.abertas() === 1 && controle(a, "stream").length === 1);
+    await ate(() => controle(a, "heartbeat").length >= 2);
+    a.ws.close();
+  });
+
+  it("a web calada além do prazo fecha 1011 e registra caiu_sem_heartbeat", async () => {
+    const eventos: Record<string, unknown>[] = [];
+    const { host } = await montar({ heartbeatMs: 40, prazoHeartbeatMs: 120, telemetria: { registrar: (_a, e) => { eventos.push(e); } } });
+    const calada = await abrirWebV1(host);
+    expect(await calada.fechou).toMatchObject({ codigo: 1011, motivo: "heartbeat" });
+    expect(eventos).toContainEqual({ tipo: "stream", evento: "caiu_sem_heartbeat" });
   });
 });

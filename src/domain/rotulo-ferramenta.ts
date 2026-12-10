@@ -51,6 +51,9 @@ const NOD: Record<string, readonly [passado: string, presente: string]> = {
   devolver_resumo: ["Devolveu o resumo", "Devolvendo o resumo"],
   // ADR-099 (parte 2): o Nod roda o comando e acorda o bot quando ele termina.
   esperar_comando: ["Deixou um comando esperando por ele", "Deixando um comando esperando por ele"],
+  // XUM-45: o Nod vigia o PR (CI, conflito, merge, reviews e comentários) e acorda o bot quando muda.
+  vigiar_pr: ["Vigiando o PR", "Pedindo para vigiar o PR"],
+  parar_de_vigiar_pr: ["Parou de vigiar o PR", "Parando de vigiar o PR"],
   // NOD-210 (ADR-104): um bot comum cria outros bots quando a pessoa pede.
   criar_bots: ["Criou bots", "Criando bots"],
   // NOD-262: o bot fecha da conversa um pedido de colega que já resolveu.

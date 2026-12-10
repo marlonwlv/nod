@@ -36,6 +36,10 @@ export const parar: CasoDeUso<EntradaParar, FaixaParada> = async (deps, input) =
 
   const parada = await deps.repos.paradas.ativar({ conversaId, agora });
   if (!parada) throw new ErroDeDominio("estado_invalido", { cause: "parada não gravada" });
+  // XUM-45 (revisão do PR #505): encerra os PRs vigiados (vigiar_pr), senão o bot parado voltava na próxima mudança do PR.
+  // Antes de listar os turnos, na ordem do laço (vigia → turnos → trabalho): a volta que o laço acabou de criar espera o
+  // commit dele e entra na lista dos pendentes interrompidos abaixo.
+  await deps.repos.prsVigiados.encerrarPeloParar(conversaId === null ? { todas: true } : { conversaId }, agora);
   // definido em 2026-10-07 (ADR-083): sem conversa, o Parar para as tasks de todos os bots; a lista volta para a tela.
   // revisto em 2026-10-22 (NOD-311): com conversa, nenhuma task para (só o turno do chat).
   const conversa = conversaId !== null ? await deps.repos.conversas.buscar(conversaId) : null;

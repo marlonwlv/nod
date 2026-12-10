@@ -13,7 +13,8 @@ import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
 import { buscarContido, criarContencaoRede, type ContencaoRede } from "./contencao-rede.ts";
 import { enderecoPermitido } from "./endereco.ts";
 import { cabecaTemChavePrivada, SOBRA_MARCADOR_CHAVE, ehIdDeRecurso, trocarCaminhos, lerManifesto, mimeDoRecurso, podarRecursos, RECURSO_FATIA_BYTES, RECURSO_TTL_MS, recursoPeloNome, RECURSOS_POR_BOT as RECURSOS_MAX, recursoVale, STAGING_TTL_MS } from "../../domain/navegador-recursos.ts";
-import { criarFilaPorAba } from "./fila-por-aba.ts";
+import { criarFilaPorAba, type ObservadorFila } from "./fila-por-aba.ts";
+import { criarCdpDoPerfil, type CdpDoPerfil, type RecursosDoChrome } from "./cdp-do-perfil.ts";
 import { aguardarQuietude, baseDaPagina, type PortaQuietude } from "./quietude.ts";
 import { type Assentamento, TETO_ACAO_MS, TETO_ESPERA_MS } from "../../domain/navegador-quietude.ts";
 
@@ -61,7 +62,8 @@ export type SnapshotNavegador = LeituraNavegador & {
   dialogos: readonly DialogoNavegador[];
   jpeg: string;
 };
-export type AbaMotor = { id: string; targetId?: string; titulo: string; url: string; ativa: boolean };
+/** `dormindo` (XUM-67): a aba de fundo que o zelador congelou ou descarregou (a descarregada traz a URL e o título de antes). */
+export type AbaMotor = { id: string; targetId?: string; titulo: string; url: string; ativa: boolean; dormindo?: "congelada" | "descarregada" };
 /** Os campos de login que a página tem agora (L3, L4), já marcados para o foco (`SELETOR_CAMPO`). Nunca o valor. */
 export type CamposDeLogin = { usuario: boolean; senha: boolean; codigo: boolean };
 export type AlvoProcurar = { por: "papel" | "texto" | "rotulo" | "placeholder"; valor: string; acao: "clicar" | "preencher" | "passar_mouse"; texto?: string; nome?: string };
@@ -88,6 +90,14 @@ export const ehFalhaNavegador = (e: unknown): e is FalhaNavegador => e instanceo
  * `download` fica aqui porque o `baixar` trata o próprio prazo (fecha o Chrome do bot e diz que cancelou).
  */
 const COMANDOS_SO_LEITURA: ReadonlySet<string> = new Set(["snapshot", "get", "wait", "screenshot", "cookies", "stream", "pdf", "download"]);
+
+/**
+ * XUM-69: o que não abre janela do site (não roda JS da página por gesto) e não marca a sessão para conferir. O que roda
+ * mesmo com a janela aberta (responder a ela, fechar o Chrome) é `serialComJanela`.
+ */
+const NAO_ABREM_JANELA: ReadonlySet<string> = new Set(["dialog", "stream", "close", "eval", "cookies", "set", "tab", "frame", "scroll", "scrollintoview", "upload"]);
+/** A pergunta curta ao daemon se há janela aberta (medido: ~60 ms); passando disto, segue sem saber. */
+const PRAZO_STATUS_JANELA_MS = 5_000;
 
 export function comandoPodeTerEfeito(args: readonly string[]): boolean {
   const comando = args[0];
@@ -178,6 +188,15 @@ export interface MotorNavegador {
   apagarPerfil?(s: SessaoNavegador): Promise<void>;
   /** O espaço que o navegador do bot ocupa no disco, em bytes. */
   espaco?(s: SessaoNavegador): Promise<number>;
+  /**
+   * XUM-67: a CPU acumulada, a memória (PSS) e os alvos (com o opener) do Chrome do bot, pelo CDP do perfil. null = sem
+   * Chrome vivo deste bot. Ausente = lugar que não mede (Mac e máquina da pessoa).
+   */
+  recursos?(s: SessaoNavegador): Promise<RecursosDoChrome | null>;
+  /** XUM-67: congela (true) ou acorda (false) a página do alvo, sem trazê-la para frente. false = não achou o Chrome. */
+  congelarAba?(s: SessaoNavegador, targetId: string, congelar: boolean): Promise<boolean>;
+  /** XUM-67: troca a página do alvo por about:blank (a memória sai); quem chama guarda a URL. false = não achou o Chrome. */
+  descarregarAba?(s: SessaoNavegador, targetId: string): Promise<boolean>;
 }
 
 /** O que o Chrome refaz sozinho: sai na pausa (relativo à pasta do perfil). */
@@ -231,6 +250,10 @@ export type OpcoesMotorAgentBrowser = {
    * Sem ela de pé o motor não sobe o Chrome (falha fechada).
    */
   rede?: () => Promise<Pick<ContencaoRede, "argsChrome">>;
+  /** XUM-67: o CDP do perfil de um bot (padrão: `criarCdpDoPerfil`); o teste troca por um falso. */
+  cdp?: (perfil: string) => CdpDoPerfil;
+  /** XUM-70: a espera de cada operação na fila da sessão (o id do bot, ms, quantas na frente); ausente = nada. */
+  aoFila?: ObservadorFila;
   /**
    * XUM-64: depois de cada ação, esperar a página assentar (DOM e requisições da ação quietos; `quietude.ts`). Padrão:
    * ligado. Os testes de argv desligam para conferir só os comandos da ação.
@@ -317,6 +340,38 @@ const PAGINA_NAO_ASSENTA = "a página mudou durante as tentativas de snapshot; e
 const descreverDialogo = (d: DialogoNavegador) => `${d.tipo || "janela"}${d.mensagem ? `: "${d.mensagem.slice(0, 200)}"` : ""}`;
 
 /**
+ * XUM-69: a falha de "janela do site aberta" (confirm, prompt, beforeunload). O texto é o contrato: ele atravessa a ponte
+ * com a máquina como `detalhe` (o app do Mac e o motor do Linux não mandam campos a mais) e o portão o reconhece com
+ * `janelaDaFalha` para responder com o desafio tipado, em vez de um erro.
+ */
+export function falhaJanelaAberta(d: DialogoNavegador): FalhaNavegador {
+  return new FalhaNavegador("acao_falhou", `uma janela do site está aberta (${descreverDialogo(d)}): responda com navegador_dialogo e leia de novo`);
+}
+const JANELA_ABERTA = /^uma janela do site está aberta \(([a-z_-]{1,40})(?:: "([\s\S]*)")?\): responda com navegador_dialogo/u;
+/** A janela descrita numa falha de `falhaJanelaAberta` (também a que veio da máquina); null = outra falha. */
+export function janelaDaFalha(e: unknown): DialogoNavegador | null {
+  if (!ehFalhaNavegador(e) || e.motivo !== "acao_falhou") return null;
+  const m = JANELA_ABERTA.exec(e.detalhe);
+  return m ? { tipo: m[1] === "janela" ? "" : m[1]!, mensagem: m[2] ?? "", textoPadrao: null } : null;
+}
+
+/**
+ * XUM-69 (medido no Chromium 1248 com o agent-browser 0.43.0): o processo da página morto (renderer) faz cada comando da
+ * aba esperar o prazo inteiro e depois falhar com "tab is not responding and did not recover"; o portão diz isso ao bot
+ * como estado (`aba_travou`), não como falha genérica que ele tentaria de novo.
+ */
+const ABA_TRAVOU = /tab is not responding|did not recover after activation|target crashed|page crashed|renderer process (?:crashed|gone)/iu;
+export const abaTravou = (e: unknown): boolean => ehFalhaNavegador(e) && ABA_TRAVOU.test(e.detalhe);
+
+/**
+ * Revisão do XUM-69: o prazo que venceu antes de o comando chegar ao Chrome (na fila da sessão, na fila da máquina ou
+ * porque a máquina não o levou). Nada rodou na página: isto não diz nada sobre a aba estar viva. As frases são as de
+ * `naVez`/`rodarNaVez`, do `motor-remoto`, do `canal-maquina` e do laço da máquina (`executor/navegador.ts`).
+ */
+const NADA_EXECUTADO = /nada foi executado|nenhuma ação com efeito foi executada/u;
+export const naoChegouAPagina = (e: unknown): boolean => ehFalhaNavegador(e) && e.motivo === "tempo_esgotado" && NADA_EXECUTADO.test(e.detalhe);
+
+/**
  * XUM-53: a identidade (documento + URL + viewport) cerca árvore, diálogo e imagem. A página ainda pode navegar sozinha:
  * identidade diferente nas pontas, ou um comando que cai porque a página mudou, repetem; três mudanças seguidas falham em
  * vez de misturar. O mesmo cerco serve o motor local e o app antigo que não conhece a operação `snapshot`.
@@ -330,7 +385,7 @@ export async function snapshotCercado(p: PassosDoSnapshot): Promise<SnapshotNave
     // possíveis, a resposta é a frase que diz qual janela e como seguir, em vez do erro em inglês do CLI.
     const abertos = await p.dialogos();
     if (abertos.length > 0) {
-      throw new FalhaNavegador("acao_falhou", `uma janela do site está aberta (${descreverDialogo(abertos[0]!)}): responda com navegador_dialogo e leia de novo`);
+      throw falhaJanelaAberta(abertos[0]!);
     }
     const antes = await p.identidade();
     let captura: { leitura: LeituraNavegador; dialogos: DialogoNavegador[]; jpeg: string; depois: IdentidadeSnapshot };
@@ -701,6 +756,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   const agora = o.agora ?? Date.now;
   const buscarPadrao = buscarContido();
   const pasta = (s: SessaoNavegador) => join(o.dados, pastaDoBot(s.agenteId));
+  const cdpDe = (s: SessaoNavegador): CdpDoPerfil => (o.cdp ?? ((perfil: string) => criarCdpDoPerfil({ perfil })))(join(pasta(s), "perfil"));
   const pedidoDirSocket = o.dirSocket === undefined ? dirSocketPadrao() : o.dirSocket;
   // O agent-browser escolhe a aba ativa no daemon da sessão, não no processo curto do CLI. Por isso a unidade mínima
   // segura é a sessão: ela serializa cada aba e também impede que uma troca de aba atravesse uma ação ainda em voo.
@@ -709,18 +765,22 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   // os dois passos punha a senha no campo errado. A fila não é reentrante: só a borda pública passa por `naVez`; por
   // dentro, `rodar` e os ajudantes nunca a chamam de novo. A segunda chave (`cmd:`) só serializa cada comando com o
   // `portaDoStream`, que fica fora da fila da operação (a vista abre na hora, como o `assistir` na máquina).
-  const naFila = criarFilaPorAba();
+  // XUM-70: a espera de cada operação na fila da sessão vai à telemetria do portão (só no servidor; a máquina não passa).
+  const naFila = criarFilaPorAba(o.aoFila ? { observar: o.aoFila, agora } : {});
   /** O que já rodou na operação em curso: um passo com efeito torna desconhecido o prazo que acaba depois dele. */
   const passos = new WeakMap<SessaoNavegador, { efeito: boolean }>();
-  function naVez<T>(s: SessaoNavegador, fn: (s: SessaoNavegador) => Promise<T>): Promise<T> {
-    return naFila(`op:${nomeDaSessao(s.agenteId)}`, () => {
+  function naVez<T>(s: SessaoNavegador, fn: (s: SessaoNavegador) => Promise<T>, comJanela = false): Promise<T> {
+    return naFila(`op:${nomeDaSessao(s.agenteId)}`, async () => {
       if (s.prazoEm !== undefined && s.prazoEm <= agora()) throw new FalhaNavegador("tempo_esgotado", "o prazo venceu na fila; nada foi executado");
       const daVez: SessaoNavegador = { ...s };
       passos.set(daVez, { efeito: false });
+      if (!comJanela) await conferirJanela(daVez);
       return fn(daVez);
-    });
+    }, s.agenteId);
   }
   const serial = <A extends unknown[], R>(f: (s: SessaoNavegador, ...a: A) => Promise<R>) => (s: SessaoNavegador, ...a: A): Promise<R> => naVez(s, (daVez) => f(daVez, ...a));
+  /** XUM-69: a operação que roda com a janela do site aberta (responder a ela, fechar o Chrome): não pergunta antes. */
+  const serialComJanela = <A extends unknown[], R>(f: (s: SessaoNavegador, ...a: A) => Promise<R>) => (s: SessaoNavegador, ...a: A): Promise<R> => naVez(s, (daVez) => f(daVez, ...a), true);
   /**
    * Conferida a cada comando, não uma vez por processo (QA-208, 2026-11-25): a limpeza do /tmp pode apagar a pasta com o
    * motor vivo, e aí quem a refaz é o agent-browser (0755, medido no Chromium real) ou outro usuário (link ou pasta dele),
@@ -831,7 +891,42 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   async function rodar(s: SessaoNavegador, args: readonly string[], prazoMs = PRAZO_COMANDO_MS, como: { leitura?: true; limpeza?: true } = {}): Promise<Record<string, unknown>> {
     const efeito = !como.leitura && comandoPodeTerEfeito(args);
     const passo = passos.get(s);
-    return naFila(`cmd:${nomeDaSessao(s.agenteId)}`, () => {
+    return naFila(`cmd:${nomeDaSessao(s.agenteId)}`, async () => {
+      const nome = nomeDaSessao(s.agenteId);
+      const perguntaDeJanela = args[0] === "dialog" && args[1] === "status";
+      try {
+        const r = await rodarNaVez(s, args, prazoMs, como, efeito, passo);
+        // Revisão do XUM-69: responder a uma janela solta o JS da página, que pode abrir outra (confirm em cadeia); a
+        // operação seguinte pergunta de novo em vez de esperar 30 s presa nela.
+        if (args[0] === "close") talvezJanela.delete(nome);
+        else if (args[0] === "dialog" && !perguntaDeJanela) talvezJanela.add(nome);
+        else if (efeito && !NAO_ABREM_JANELA.has(args[0] ?? "")) talvezJanela.add(nome);
+        return r;
+      } catch (e) {
+        // Revisão do XUM-69: o comando que estourou o prazo pode estar preso numa janela que ele mesmo abriu (o `eval` do
+        // bot que clica num botão com confirm não volta até a resposta): a operação seguinte pergunta antes.
+        if (ehFalhaNavegador(e) && (e.motivo === "efeito_desconhecido" || e.motivo === "tempo_esgotado") && !perguntaDeJanela && args[0] !== "close") talvezJanela.add(nome);
+        throw e;
+      }
+    });
+  }
+  /**
+   * XUM-69 (medido no Chromium real): com um confirm/prompt aberto, `eval`, `snapshot`, `screenshot` e as ações esperam o
+   * prazo inteiro (30 s cada) e o clique que o abriu voltava "ok" depois de travar a fila. Uma ação com efeito pode ter
+   * aberto uma janela; a OPERAÇÃO seguinte pergunta antes (`dialog status`, uma ida curta ao daemon, só depois de ação; os
+   * passos de dentro de uma operação, como o move + down + up do clique por coordenada, não) e, com a janela aberta, falha
+   * na hora com `falhaJanelaAberta`. Sem janela, a marca sai e nada mais é perguntado.
+   */
+  const talvezJanela = new Set<string>();
+  async function conferirJanela(s: SessaoNavegador): Promise<void> {
+    const nome = nomeDaSessao(s.agenteId);
+    if (!talvezJanela.has(nome)) return;
+    const d = await rodarDireto(s, ["dialog", "status"], PRAZO_STATUS_JANELA_MS, false).catch(() => null);
+    if (d?.hasDialog === true) throw falhaJanelaAberta({ tipo: str(d.type).slice(0, 40), mensagem: str(d.message).slice(0, 2_000), textoPadrao: null });
+    talvezJanela.delete(nome);
+  }
+  function rodarNaVez(s: SessaoNavegador, args: readonly string[], prazoMs: number, como: { leitura?: true; limpeza?: true }, efeito: boolean, passo: { efeito: boolean } | undefined): Promise<Record<string, unknown>> {
+    {
       let prazo = prazoMs;
       if (s.prazoEm !== undefined && !como.limpeza) {
         prazo = Math.min(prazoMs, s.prazoEm - agora());
@@ -843,7 +938,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       }
       if (passo && efeito) passo.efeito = true;
       return rodarDireto(s, args, prazo, efeito);
-    });
+    }
   }
   const geracoes = contadorDeGeracoes();
   const quietudeLigada = o.quietude !== false;
@@ -1296,11 +1391,16 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     // "Assumir o controle". Trocar de aba à mão consertava; o motor faz o mesmo: seleciona de novo a aba ativa.
     abaNova: serial(async (s, url) => { await rodar(s, ["tab", "new", ...(url ? [url] : [])], PRAZO_ABRIR_MS); await reselecionarAtiva(s); }),
     abaTrocar: serial(async (s, id) => { await rodar(s, ["tab", id]); }),
+    // XUM-67: pelo CDP do perfil, na vez da sessão (não cruza com um comando do bot no meio).
+    recursos: serial(async (s) => cdpDe(s).recursos()),
+    congelarAba: serial(async (s, targetId, congelar) => cdpDe(s).ciclo(targetId, congelar ? "frozen" : "active")),
+    descarregarAba: serial(async (s, targetId) => cdpDe(s).descarregar(targetId)),
     abaFechar: serial(async (s, id) => { await rodar(s, ["tab", "close", ...(id ? [id] : [])]); await reselecionarAtiva(s); }),
     quadro: serial(async (s, alvo) => { await rodar(s, ["frame", alvo === null ? "main" : alvoOuFalha(alvo)]); }),
     // Sem linha de base: com o diálogo aberto o eval da página trava. Respondido, a página volta a andar (o confirm de
     // "sair da página" navega): a espera é a do `esperar` sem argumentos, que conta o que já estava no ar.
-    dialogo: serial(async (s, aceitar, texto) => {
+    // XUM-69: roda com a janela aberta (é a resposta a ela), sem a pergunta de antes.
+    dialogo: serialComJanela(async (s, aceitar, texto) => {
       await rodar(s, aceitar ? ["dialog", "accept", ...(texto ? [texto] : [])] : ["dialog", "dismiss"]);
       if (!quietudeLigada) return;
       const porta = portaQuietude(s);
@@ -1407,7 +1507,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     }),
     portaDoStream,
     tamanho: serial(async (s, w, h) => { await rodar(s, ["set", "viewport", String(Math.round(w)), String(Math.round(h))]); }),
-    fechar: serial(async (s) => {
+    fechar: serialComJanela(async (s) => {
       await rodar(s, ["close"]).catch((e: unknown) => { if (!ehFalhaNavegador(e) || e.motivo === "indisponivel") throw e; });
       // XUM-58: com o Chrome fechado, nenhum input aponta para as cópias do envio; os recursos ficam (valem 24 h).
       await rm(dirEnvios(s), { recursive: true, force: true }).catch(() => undefined);

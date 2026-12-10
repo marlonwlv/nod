@@ -257,6 +257,9 @@ function htmlFavicon(a: AbaNavegador): string {
   return `<span class="nv-favicon" style="--nv-matiz:${corDoFavicon(a.url)}" aria-hidden="true">${esc(inicial)}</span>`;
 }
 
+/** XUM-67: a frase da aba de fundo em espera (congelada ou descarregada pelo zelador de recursos). */
+export const ESPERA_DA_ABA = "em espera para poupar o servidor; volta ao abrir";
+
 /**
  * A barra do navegador (D2, A e B): as abas do Chrome do bot e o endereço. Assistindo o endereço é só leitura (domínio
  * escuro, resto cinza, cadeado ou "Não seguro" em vermelho); no controle vira campo de verdade com voltar e recarregar. O
@@ -270,10 +273,12 @@ export function htmlBarraDoNavegador(v: Pick<VistaNavegador, "abas" | "controle"
     const titulo = a.titulo.trim() || dominioDe(a.url) || "Nova aba";
     const ponto = a.ativa && precisa ? '<i class="nv-aba-ponto" aria-hidden="true"></i>' : "";
     const cursor = a.ativa && !noControle ? CURSORZINHO : "";
-    const rotulo = `${titulo}${a.ativa ? `, aba onde ${o.nome} está` : ""}${a.carregando ? ", carregando" : ""}`;
+    // XUM-67: a aba de fundo em espera fica esmaecida; o `title` diz por quê e que ela volta ao ser aberta.
+    const espera = a.dormindo && !a.ativa ? ESPERA_DA_ABA : "";
+    const rotulo = `${titulo}${a.ativa ? `, aba onde ${o.nome} está` : ""}${a.carregando ? ", carregando" : ""}${espera ? `, ${espera}` : ""}`;
     // Achado 6 do crítico: no painel estreito a aba inativa mostra só o favicon (o CSS esconde o título); o nome fica no
     // `title` e no `aria-label`.
-    return `<button type="button" class="nv-aba${a.ativa ? " ativa" : ""}" role="tab" aria-selected="${a.ativa}" data-nv="aba" data-aba="${esc(a.id)}"${noControle ? "" : ' aria-disabled="true"'} title="${esc(titulo)}" aria-label="${esc(rotulo)}">${htmlFavicon(a)}<span class="nv-aba-titulo">${esc(titulo)}</span>${cursor}${ponto}</button>`;
+    return `<button type="button" class="nv-aba${a.ativa ? " ativa" : ""}${espera ? " dormindo" : ""}" role="tab" aria-selected="${a.ativa}" data-nv="aba" data-aba="${esc(a.id)}"${noControle ? "" : ' aria-disabled="true"'} title="${esc(espera ? `${titulo} · ${espera}` : titulo)}" aria-label="${esc(rotulo)}">${htmlFavicon(a)}<span class="nv-aba-titulo">${esc(titulo)}</span>${cursor}${ponto}</button>`;
   }).join("");
   const maisAbas = mais > 0 ? `<span class="nv-aba-mais" title="${mais} ${mais === 1 ? "outra aba" : "outras abas"}">+${mais}</span>` : "";
   const ativa = v.abas.find((a) => a.ativa) ?? v.abas[0];
@@ -299,6 +304,7 @@ export function htmlBarraDoNavegador(v: Pick<VistaNavegador, "abas" | "controle"
 // ---- os avisos do site (D2, D; D1d) -------------------------------------------------------------------------------------
 
 const TITULO_DO_AVISO: Readonly<Record<AvisoNavegador["tipo"], string>> = {
+  recursos: "Navegador pausado",
   download: "Download",
   pergunta: "Pergunta do site",
   permissao: "Pedido do navegador",

@@ -6,6 +6,10 @@ import type { PrDaTarefa } from "../../src/contracts/prs-da-tarefa.ts";
 import type { Tx } from "../../src/shared/types.ts";
 import { assentarTurno } from "../../src/use-cases/assentar-turno.ts";
 import { meChameAs } from "../../src/use-cases/me-chame-as.ts";
+import { esperarComando } from "../../src/use-cases/esperar-comando.ts";
+import type { PlanoTurno } from "../../src/contracts/plano-turno.ts";
+import { NATIVAS_DO_TERMINAL } from "../../src/domain/nativas.ts";
+import { autoriaPessoa } from "../helpers/fabricas.ts";
 import { aplicarLoteQuadro, montarQuadro, type PedidoLote } from "../../src/use-cases/quadro.ts";
 import { acordarVoltasDeCi, cuidarDasExecucoesDoQuadro, trabalhoDaTarefa } from "../../src/use-cases/quadro-execucoes.ts";
 import { abrirFrentes } from "../../src/use-cases/frentes.ts";
@@ -649,6 +653,164 @@ describeIntegracao("volta por evento: merge, conflito e outra tarefa", () => {
       expect((await pedir({})).data).toMatchObject({ ok: false, erro: "sem_tarefa" });
       expect((await pedir({ tarefa: "ZZZ-999" })).data).toMatchObject({ ok: false, erro: "sem_tarefa" });
       expect((await pedir({ tarefa: (await m.tarefa()).id })).data).toMatchObject({ ok: false, erro: "sem_tarefa" });
+    });
+  });
+});
+
+/** XUM-45: o plano mínimo de um turno com terminal (o esperar_comando exige o Bash no plano do turno). */
+function planoComTerminal(p: { turnoId: string; agenteId: string; conversaId: string }): PlanoTurno {
+  return {
+    tenantId: TENANT_PADRAO, ...p, localidade: "local", machineId: "m", executor: "local", superficie: "maquina_da_pessoa",
+    decididoPor: "regra:montagem-ferramentas", autoria: autoriaPessoa(PESSOA_MARLON), confiancaEntrada: "confiavel", profundidade: 0,
+    catalogo: { ferramentas: [], servidores: [] }, promptSistema: "", entrada: { texto: "", sessaoCli: null, modelo: "m" },
+    politicaExecucao: { prazoMs: 1, orcamentoResultadoChars: 8000 }, semprePermitir: [], tokenDeTurno: "tok",
+    expiraEm: Date.now() + 60_000, nativas: [...NATIVAS_DO_TERMINAL], pastaDoBot: "Beto/tarefa-t",
+  };
+}
+
+describeIntegracao("XUM-45: espera de CI sem intervenção", () => {
+  async function comPr(trx: Tx) {
+    const m = await montar(trx);
+    const raiz = await m.pegar();
+    await m.lote([{ tipo: "mudar_tarefa", tarefa: "T", pr_url: PR }]);
+    const t = await m.tarefa();
+    const gravarPr = (ci: PrDaTarefa["ci"], estado: PrDaTarefa["estado"] = "aberto") => m.repos.quadros.salvarPr(t.quadroId, t.id, { repo: "gamefik/nod", numero: 677, url: PR, branch: "b", estado, ci, conflito: false });
+    const esperar = (turnoId: string, comando: string) => esperarComando(m.deps, { turnoId, agenteId: m.beto.agenteId, conversaId: m.beto.conversaId, comando, motivo: "a CI do #677", plano: planoComTerminal({ turnoId, agenteId: m.beto.agenteId, conversaId: m.beto.conversaId }) });
+    const pendente = async () => (await m.turnosDoBeto()).filter((x) => x.origem === "retomada" && x.estado === "pendente");
+    return { m, raiz, gravarPr, esperar, pendente };
+  }
+
+  it("esperar_comando com gh pr checks do PR da tarefa vira a volta nativa: sem espera na máquina, acorda quando a CI termina", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const { m, raiz, gravarPr, esperar, pendente } = await comPr(trx);
+      await gravarPr("pendente");
+      const r = await esperar(raiz.id, "gh pr checks 677 --watch -R gamefik/nod");
+      expect(r.data).toMatchObject({ ok: true, espera_id: null, volta: "ci" });
+      expect((r.data as { instrucao: string }).instrucao).toContain("encerre o turno");
+      expect(await m.repos.esperas.doTurnoTravada(raiz.id)).toBeNull();
+      expect((await m.repos.turnos.despertarDoTurno(raiz.id))?.cond).toEqual({ quando: "ci", prUrl: PR });
+      await m.assentar(raiz.id, ["mcp__nod__esperar_comando"]);
+      expect((await m.execs())[0]!.saida).toBe("volta");
+      const [volta] = await pendente();
+      expect(volta).toBeDefined();
+      expect(volta!.entradaTexto).toContain(PR);
+      // CI rodando dorme; CI terminada acorda pelo fato.
+      await gravarPr("pendente");
+      expect(await acordarVoltasDeCi(m.deps)).toBe(0);
+      await gravarPr("falhou");
+      expect(await acordarVoltasDeCi(m.deps)).toBe(1);
+      expect((await m.pegar()).id).toBe(volta!.id);
+    });
+  });
+
+  it("outro comando (outro PR, gh run watch) continua no esperar_comando", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const { m, raiz, gravarPr, esperar } = await comPr(trx);
+      await gravarPr("pendente");
+      const r = await esperar(raiz.id, "gh run watch 123 -R gamefik/nod");
+      expect(r.data).toMatchObject({ ok: true });
+      expect((r.data as { espera_id: string | null }).espera_id).toEqual(expect.any(String));
+      expect(await m.repos.turnos.despertarDoTurno(raiz.id)).toBeNull();
+    });
+    await withRollback(MARLON, async (trx) => {
+      const { m, raiz, gravarPr, esperar } = await comPr(trx);
+      await gravarPr("pendente");
+      const r = await esperar(raiz.id, "gh pr checks 678 --watch -R gamefik/nod");
+      expect((r.data as { espera_id: string | null }).espera_id).toEqual(expect.any(String));
+      expect(await m.repos.turnos.despertarDoTurno(raiz.id)).toBeNull();
+    });
+  });
+
+  it("revisão: o PR da tarefa que o laço de PRs não acompanha (repo fora de NOD_QUADRO_GITHUB_REPOS) continua no esperar_comando", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const { m, raiz, esperar } = await comPr(trx);
+      // Sem linha em quadro_tarefa_prs o varredor nunca acorda a volta nativa: ela dormiria 24 h no lugar do gh que termina.
+      const r = await esperar(raiz.id, "gh pr checks 677 --watch -R gamefik/nod");
+      expect(r.data).toMatchObject({ ok: true });
+      expect((r.data as { espera_id: string | null }).espera_id).toEqual(expect.any(String));
+      expect(await m.repos.turnos.despertarDoTurno(raiz.id)).toBeNull();
+    });
+  });
+
+  it("a volta nativa respeita uma volta já marcada no turno (uma por turno)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const { m, raiz, esperar } = await comPr(trx);
+      await meChameAs(m.deps, { turnoId: raiz.id, agenteId: m.beto.agenteId, conversaId: m.beto.conversaId, em_minutos: 5, motivo: "x" } as Parameters<typeof meChameAs>[1]);
+      expect((await esperar(raiz.id, "gh pr checks 677 --watch")).data).toMatchObject({ ok: false, erro: "ja_esperando" });
+    });
+  });
+
+  it("três voltas acordadas pela CI (corrigiu, empurrou, esperou de novo) não viram pergunta à pessoa", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const { m, raiz, gravarPr, esperar, pendente } = await comPr(trx);
+      await gravarPr("pendente");
+      expect((await esperar(raiz.id, "gh pr checks 677 --watch")).data).toMatchObject({ volta: "ci" });
+      await m.assentar(raiz.id, ["mcp__nod__esperar_comando"]);
+      const ciclos: ("falhou" | "ok")[] = ["falhou", "ok", "falhou", "ok"];
+      for (const ci of ciclos) {
+        await gravarPr("pendente");
+        await gravarPr(ci);
+        expect(await acordarVoltasDeCi(m.deps)).toBe(1);
+        const volta = await m.pegar();
+        expect((await esperar(volta.id, "gh pr checks 677 --watch")).data).toMatchObject({ ok: true, volta: "ci" });
+        await m.assentar(volta.id, ["mcp__nod__esperar_comando"]);
+        expect(await pendente()).toHaveLength(1);
+      }
+      expect(await m.repos.decisoes.pendentesDaConversa(m.beto.conversaId)).toEqual([]);
+    });
+  });
+
+  it("três voltas que só acordaram pelo prazo (sem fato) seguem virando pergunta", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const { m, raiz, gravarPr, esperar, pendente } = await comPr(trx);
+      await gravarPr("pendente");
+      expect((await esperar(raiz.id, "gh pr checks 677 --watch")).data).toMatchObject({ volta: "ci" });
+      await m.assentar(raiz.id, ["mcp__nod__esperar_comando"]);
+      for (let i = 0; i < 3; i++) {
+        await trx`update turnos set acordar_em = now() - interval '1 second' where estado = 'pendente' and conversa_id = ${m.beto.conversaId}`;
+        const volta = await m.pegar();
+        expect((await esperar(volta.id, "gh pr checks 677 --watch")).data).toMatchObject({ volta: "ci" });
+        await m.assentar(volta.id, ["mcp__nod__esperar_comando"]);
+      }
+      // A terceira volta sem novidade não marca a quarta: vira pergunta (ADR-099 §5).
+      expect(await pendente()).toHaveLength(0);
+      expect((await m.repos.decisoes.pendentesDaConversa(m.beto.conversaId)).map((d) => d.tipo)).toEqual(["pergunta"]);
+    });
+  });
+
+  it("revisão: PR que já tinha mergeado antes da volta acorda na hora, mas não é fato novo: a terceira vira pergunta", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const { m, raiz, gravarPr, esperar, pendente } = await comPr(trx);
+      // O laço viu o merge uma hora antes: a volta nasce com o PR já fora de aberto (o bot insiste no gh pr checks).
+      await gravarPr("ok", "mergeado");
+      await trx`update quadro_tarefa_prs set visto_em = now() - interval '1 hour' where url = ${PR}`;
+      await esperar(raiz.id, "gh pr checks 677 --watch");
+      await m.assentar(raiz.id, ["mcp__nod__esperar_comando"]);
+      for (let i = 0; i < 3; i++) {
+        expect(await acordarVoltasDeCi(m.deps)).toBe(1);
+        const volta = await m.pegar();
+        expect((await esperar(volta.id, "gh pr checks 677 --watch")).data).toMatchObject({ volta: "ci" });
+        await m.assentar(volta.id, ["mcp__nod__esperar_comando"]);
+      }
+      expect(await pendente()).toHaveLength(0);
+      expect((await m.repos.decisoes.pendentesDaConversa(m.beto.conversaId)).map((d) => d.tipo)).toEqual(["pergunta"]);
+    });
+  });
+
+  it("revisão: o Acordar agora da tela não é fato: três voltas acordadas assim seguem virando pergunta", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const { m, raiz, gravarPr, esperar, pendente } = await comPr(trx);
+      await gravarPr("pendente");
+      expect((await esperar(raiz.id, "gh pr checks 677 --watch")).data).toMatchObject({ volta: "ci" });
+      await m.assentar(raiz.id, ["mcp__nod__esperar_comando"]);
+      for (let i = 0; i < 3; i++) {
+        await trabalhoDaTarefa(m.deps, m.p, { tipo: "acordar_trabalho", tarefa: "T" });
+        const volta = await m.pegar();
+        expect((await esperar(volta.id, "gh pr checks 677 --watch")).data).toMatchObject({ volta: "ci" });
+        await m.assentar(volta.id, ["mcp__nod__esperar_comando"]);
+      }
+      expect(await pendente()).toHaveLength(0);
+      expect((await m.repos.decisoes.pendentesDaConversa(m.beto.conversaId)).map((d) => d.tipo)).toEqual(["pergunta"]);
     });
   });
 });
