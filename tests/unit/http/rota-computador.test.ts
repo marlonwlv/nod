@@ -115,30 +115,51 @@ describe("rotas computador/* da ponte", () => {
 });
 
 describe("XUM-82: o long-poll do navegador", () => {
-  it("a puxada nova substitui a que ainda estava presa (antes: 409 e backoff no meio do OAuth)", async () => {
+  function montarNavegador() {
     const canal = criarCanalNavegador({ agora: Date.now });
     const ponte = { conectar: async () => undefined, puxar: async () => null, renovar: async () => ({ ativo: false, versaoMinimaApp: VERSAO_MINIMA_APP }), entregar: async () => undefined, desconectar: async () => undefined, maquinasConectadas: () => [], escopoDoTurno: () => null } as PonteInternaNod;
     const p = criarPonteHttpServidor({ criar: () => ponte, persistir: async () => undefined, autorizar: async () => ({ ...ana, chaveId: "x" }), segredo: "s", seguro: false, agora: Date.now, delta: () => undefined, ferramenta: () => undefined, tarefas: () => undefined, longpollMs: 2_000, navegador: { canal } } as never);
-    const chamar = async (nome: string, corpo: unknown = {}) => {
+    /** `res` sai para o teste cortar a conexão como o app que abortou o long-poll. */
+    const chamar = (nome: string, corpo: unknown = {}) => {
       const rota = p.rotas.find((r) => r.padrao.test(`/${nome}`));
       let resposta: { status: number; body: unknown } | null = null;
       const req = new IncomingMessage(new Socket());
       req.headers = { authorization: "Bearer k", "x-nod-versao": VERSAO_MINIMA_APP };
-      try {
-        await rota!.handler({ req, res: new ServerResponse(req), escopo: ana, params: { chaveId: "mac" }, corpo: async () => corpo, json: (status, body) => { resposta = { status, body }; } });
-      } catch (e) { return { status: 0, body: (e as Error).message }; }
-      return resposta!;
+      const res = new ServerResponse(req);
+      const feita = (async () => {
+        try {
+          await rota!.handler({ req, res, escopo: ana, params: { chaveId: "mac" }, corpo: async () => corpo, json: (status, body) => { resposta = { status, body }; } });
+        } catch (e) { return { status: 0, body: (e as Error).message }; }
+        return resposta;
+      })();
+      return { res, feita };
     };
-    await chamar("conectar", { versaoContrato: 1, nome: "mac", inventario: pronto });
-    const inicio = Date.now();
+    return { canal, chamar };
+  }
+
+  it("a puxada nova com a anterior de conexão já cortada segue na hora (antes: 409 e backoff no meio do OAuth)", async () => {
+    const { canal, chamar } = montarNavegador();
+    await chamar("conectar", { versaoContrato: 1, nome: "mac", inventario: pronto }).feita;
     const primeira = chamar("navegador/puxar");
     await new Promise((r) => setTimeout(r, 50));
+    primeira.res.destroy();
+    const inicio = Date.now();
     const segunda = chamar("navegador/puxar");
-    // A primeira sai logo, vazia (não espera os 2 s do long-poll); a segunda segue e é ela quem leva o comando.
-    expect(await primeira).toEqual({ status: 200, body: { comandos: [] } });
-    expect(Date.now() - inicio).toBeLessThan(1_500);
+    await primeira.feita;
+    await new Promise((r) => setTimeout(r, 400));
     void canal.enviar(ana, "mac", { tipo: "motor", agenteId: BOT, operacao: "url", args: [] } as never, 5_000);
-    expect(await segunda).toMatchObject({ status: 200, body: { comandos: [{ operacao: "url" }] } });
+    expect(await segunda.feita).toMatchObject({ status: 200, body: { comandos: [{ operacao: "url" }] } });
+    expect(Date.now() - inicio).toBeLessThan(1_500);
     expect(canal.ligada(ana, "mac")).toBe(true);
+  });
+
+  it("duas puxadas vivas com a mesma chave (dois apps): a segunda leva 409 e a primeira segue, sem se derrubarem", async () => {
+    const { canal, chamar } = montarNavegador();
+    await chamar("conectar", { versaoContrato: 1, nome: "mac", inventario: pronto }).feita;
+    const primeira = chamar("navegador/puxar");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await chamar("navegador/puxar").feita).toMatchObject({ status: 0 });
+    void canal.enviar(ana, "mac", { tipo: "motor", agenteId: BOT, operacao: "url", args: [] } as never, 5_000);
+    expect(await primeira.feita).toMatchObject({ status: 200, body: { comandos: [{ operacao: "url" }] } });
   });
 });

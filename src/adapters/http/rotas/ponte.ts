@@ -207,11 +207,14 @@ export function criarPonteHttpServidor(d: {
   const puxandoComputador = new Set<string>();
   /**
    * ADR-190: o long-poll do navegador em curso de cada máquina (um por máquina). XUM-82 (medido em 2026-12-09, produção):
-   * a puxada nova que chega com a anterior ainda presa no servidor (o app cortou a conexão e puxou de novo antes dos 250 ms
-   * do laço notarem) levava 409 e o app esperava o backoff, perdendo presença no meio do OAuth. Agora a nova substitui a
-   * anterior, que sai vazia.
+   * a puxada nova que chegava com a anterior ainda presa no servidor (o app cortou a conexão e puxou de novo antes dos
+   * 250 ms do laço notarem) levava 409 e o app esperava o backoff, perdendo presença no meio do OAuth. Agora a nova espera a
+   * anterior sair (até `ESPERA_PUXADA_ANTERIOR_MS`); a de conexão já cortada sai na hora. Só duas puxadas vivas ao mesmo
+   * tempo (dois apps com a mesma chave) seguem levando 409, para não se derrubarem uma à outra sem parar.
    */
-  const puxandoNavegador = new Map<string, { substituida: boolean }>();
+  const puxandoNavegador = new Map<string, { saiu: Promise<void> }>();
+  /** XUM-82: quanto a puxada nova espera a anterior (de conexão cortada) sair antes do 409. */
+  const ESPERA_PUXADA_ANTERIOR_MS = 600;
   /** XUM-82: um aviso por máquina para o `computadorId` fora do formato (app antigo), que antes era 400 a cada ~4 s. */
   const computadorIdLegado = new Set<string>();
   /** Revisão do #209: um aviso por máquina para a leitura com defeito no puxar (ela chega a cada pedido). */
@@ -622,15 +625,21 @@ export function criarPonteHttpServidor(d: {
       if (!d.navegador) { ctx.json(404, { codigo: "sem_navegador" }); return; }
       const id = ctx.params.chaveId!;
       const anterior = puxandoNavegador.get(id);
-      if (anterior) anterior.substituida = true;
-      const minha = { substituida: false };
+      if (anterior) {
+        // A de conexão cortada sai no próximo passo do laço (≤ 250 ms); a viva (outro app com a mesma chave) não sai.
+        const prazo = new Promise<void>((ok) => { const t = setTimeout(ok, ESPERA_PUXADA_ANTERIOR_MS); t.unref?.(); });
+        await Promise.race([anterior.saiu, prazo]);
+        if (puxandoNavegador.get(id) === anterior) throw new ErroDeDominio("estado_invalido");
+      }
+      if (puxandoNavegador.has(id)) throw new ErroDeDominio("estado_invalido");
+      let sair!: () => void;
+      const minha = { saiu: new Promise<void>((ok) => { sair = ok; }) };
       puxandoNavegador.set(id, minha);
       const canal = d.navegador.canal;
       try {
         const ate = d.agora() + (d.longpollMs ?? 20_000);
         do {
           if (ctx.res.destroyed) return;
-          if (minha.substituida) break;
           c.ultimo = d.agora();
           canal.presenca(ctx.escopo, id, { plataforma: c.plataforma, nome: c.nome, recursos });
           if (drenando) break;
@@ -638,7 +647,7 @@ export function criarPonteHttpServidor(d: {
           await esperar(250);
         } while (d.agora() < ate);
         ctx.json(200, { comandos: [] });
-      } finally { if (puxandoNavegador.get(id) === minha) puxandoNavegador.delete(id); }
+      } finally { if (puxandoNavegador.get(id) === minha) puxandoNavegador.delete(id); sair(); }
     }),
     /** A resposta da máquina a um comando do navegador. Id desconhecido ou de outra máquina/pessoa: ignorado (`aceito: false`). */
     rota("navegador/resultado", async (ctx, b) => {
