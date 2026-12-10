@@ -577,7 +577,8 @@ roda num QuickJS em WASM (`quickjs-emscripten-core` 0.32, MIT), com um módulo n
 caminho para fora é `await nav.<ferramenta>(args)`, servido uma chamada por vez e na ordem. Cada chamada passa pelo
 mesmo portão de uma chamada direta (`passoDoLote`): aprovação, `bloqueioDoNucleo`, CAPTCHA, segredo na página e
 `controle_mudou`. O conteúdo que volta entra como valor do próprio sandbox (`JSON.parse` lá dentro): nenhum objeto do
-Node atravessa.
+Node atravessa. Ele entra já redigido (XUM-55), como na resposta de uma chamada direta: redigir só o resultado final
+deixaria o código desfazer a redação transformando o texto.
 
 - **Teto de efeitos** (`src/domain/navegador-lote.ts`): o lote declara `efeitos`. Com `leitura`, ele só lê a página
   aberta. Com `navegar`, também abre, rola, volta, troca de aba e entra em iframe. Com `acoes`, também clica, preenche,

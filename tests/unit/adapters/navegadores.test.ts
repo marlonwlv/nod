@@ -1146,6 +1146,16 @@ describe("XUM-73: lote de código no sandbox, com política de efeitos e limites
     expect(ops().filter((o) => o === "texto" || o === "clicar" || o === "abrir")).toEqual(["texto"]);
   });
 
+  it("o conteúdo entra no sandbox já redigido: o código não desfaz a redação transformando o texto", async () => {
+    // Revisão XUM-73: a redação de segredos (XUM-55) só rodava na resposta final; o código recebia a URL crua e,
+    // invertendo o texto, devolvia o código OAuth inteiro ao bot (ou o mandava para outro site com efeitos navegar).
+    textoDoAlvo = "Continue em https://ana:senha@exemplo.com/cb?code=oauth123&pagina=2#estado";
+    const r = corpo(await lote(criar(), { codigo: `const t = await nav.texto(); return t.texto.split("").reverse().join("");` }));
+    expect(r).toMatchObject({ ok: true, resultado: expect.stringContaining("moc.olpmexe") });
+    expect(String(r.resultado)).not.toContain("321htuao");
+    expect(String(r.resultado)).not.toContain("ahnes:ana");
+  });
+
   it("efeitos leitura (o padrão do código): um clique para o lote antes do Chrome, com o motivo", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A), "navegador_ler", {});

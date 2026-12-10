@@ -21,7 +21,7 @@ import { ehIdDeRecurso, recursoVale, seletorVale, tamanhoLegivel, type SeletorAr
 import { arquivoDosPassos, campoDoElemento, mensagemDoEnsinado, nomeDoArquivoDosPassos, eventoDoClique, gravar, nomeSugerido, novaGravacao, passosDaGravacao, type ElementoNaPagina, type EventoGravado, type Gravacao } from "../../domain/navegador-ensinar.ts";
 import { buscarNoCatalogo, ehDoCatalogo } from "../../domain/navegador-catalogo.ts";
 import { campoEhSecreto, JS_CAMPO_PREENCHIDO, JS_SEGREDO_MARCADO, paginaSemFragmento, redigirArvore, segredoAindaNaPagina, segredoEmAlgumaAba } from "../../domain/navegador-sensivel.ts";
-import { redigirDadosSensiveis } from "../../domain/segredos.ts";
+import { redigirDadosSensiveis, redigirTexto } from "../../domain/segredos.ts";
 import { botPodeAgir, deveriaPausar, fraseDoPasso, proximoControle, temChromeVivo, viewportDeQuemAssiste, viewportMudouMuito, type OperacaoControle } from "../../domain/navegador-vista.ts";
 import { log } from "../../obs/log.ts";
 import type { Escopo } from "../../shared/types.ts";
@@ -1832,12 +1832,14 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         const t0 = agora();
         const d = await passoDoLote(c, ferramenta as NomeFerramentaNavegador, args, saidas);
         const ms = Math.max(0, agora() - t0);
-        if (d.tipo === "ok") { feitos.push({ n, ferramenta, ok: true, ms }); return { tipo: "ok", conteudo: d.saida.conteudo }; }
+        // O que entra no sandbox já vem redigido, como a resposta de uma chamada direta (XUM-55): redigir só no fim
+        // deixaria o código desfazer a redação transformando o texto, ou mandar o segredo cru a outro site.
+        if (d.tipo === "ok") { feitos.push({ n, ferramenta, ok: true, ms }); return { tipo: "ok", conteudo: redigirDadosSensiveis(d.saida.conteudo, "sensivel") }; }
         if (d.tipo === "erro") {
           const erro = typeof d.conteudo.erro === "string" ? d.conteudo.erro : "acao_falhou";
           feitos.push({ n, ferramenta, ok: false, ms, erro });
           const instrucao = typeof d.conteudo.instrucao === "string" ? `: ${d.conteudo.instrucao}` : "";
-          return { tipo: "erro", conteudo: d.conteudo, mensagem: `${ferramenta} falhou (${erro})${instrucao}`.slice(0, 500) };
+          return { tipo: "erro", conteudo: redigirDadosSensiveis(d.conteudo, "sensivel"), mensagem: redigirTexto(`${ferramenta} falhou (${erro})${instrucao}`.slice(0, 500), "sensivel") };
         }
         if (d.tipo === "aguardar") { feitos.push({ n, ferramenta, ok: false, ms, erro: "aguardando_aprovacao" }); fora.parada = { aguardar: d.decisao }; return { tipo: "parar" }; }
         if (d.tipo === "recusa") {
