@@ -14,6 +14,7 @@ import { buscarContido, criarContencaoRede, type ContencaoRede } from "./contenc
 import { enderecoPermitido } from "./endereco.ts";
 import { cabecaTemChavePrivada, SOBRA_MARCADOR_CHAVE, ehIdDeRecurso, trocarCaminhos, lerManifesto, mimeDoRecurso, podarRecursos, RECURSO_FATIA_BYTES, RECURSO_TTL_MS, recursoPeloNome, RECURSOS_POR_BOT as RECURSOS_MAX, recursoVale, STAGING_TTL_MS } from "../../domain/navegador-recursos.ts";
 import { criarFilaPorAba, type ObservadorFila } from "./fila-por-aba.ts";
+import { criarCdpDoPerfil, type CdpDoPerfil, type RecursosDoChrome } from "./cdp-do-perfil.ts";
 import { aguardarQuietude, baseDaPagina, type PortaQuietude } from "./quietude.ts";
 import { type Assentamento, TETO_ACAO_MS, TETO_ESPERA_MS } from "../../domain/navegador-quietude.ts";
 
@@ -61,7 +62,8 @@ export type SnapshotNavegador = LeituraNavegador & {
   dialogos: readonly DialogoNavegador[];
   jpeg: string;
 };
-export type AbaMotor = { id: string; targetId?: string; titulo: string; url: string; ativa: boolean };
+/** `dormindo` (XUM-67): a aba de fundo que o zelador congelou ou descarregou (a descarregada traz a URL e o título de antes). */
+export type AbaMotor = { id: string; targetId?: string; titulo: string; url: string; ativa: boolean; dormindo?: "congelada" | "descarregada" };
 /** Os campos de login que a página tem agora (L3, L4), já marcados para o foco (`SELETOR_CAMPO`). Nunca o valor. */
 export type CamposDeLogin = { usuario: boolean; senha: boolean; codigo: boolean };
 export type AlvoProcurar = { por: "papel" | "texto" | "rotulo" | "placeholder"; valor: string; acao: "clicar" | "preencher" | "passar_mouse"; texto?: string; nome?: string };
@@ -178,6 +180,15 @@ export interface MotorNavegador {
   apagarPerfil?(s: SessaoNavegador): Promise<void>;
   /** O espaço que o navegador do bot ocupa no disco, em bytes. */
   espaco?(s: SessaoNavegador): Promise<number>;
+  /**
+   * XUM-67: a CPU acumulada, a memória (PSS) e os alvos (com o opener) do Chrome do bot, pelo CDP do perfil. null = sem
+   * Chrome vivo deste bot. Ausente = lugar que não mede (Mac e máquina da pessoa).
+   */
+  recursos?(s: SessaoNavegador): Promise<RecursosDoChrome | null>;
+  /** XUM-67: congela (true) ou acorda (false) a página do alvo, sem trazê-la para frente. false = não achou o Chrome. */
+  congelarAba?(s: SessaoNavegador, targetId: string, congelar: boolean): Promise<boolean>;
+  /** XUM-67: troca a página do alvo por about:blank (a memória sai); quem chama guarda a URL. false = não achou o Chrome. */
+  descarregarAba?(s: SessaoNavegador, targetId: string): Promise<boolean>;
 }
 
 /** O que o Chrome refaz sozinho: sai na pausa (relativo à pasta do perfil). */
@@ -231,6 +242,8 @@ export type OpcoesMotorAgentBrowser = {
    * Sem ela de pé o motor não sobe o Chrome (falha fechada).
    */
   rede?: () => Promise<Pick<ContencaoRede, "argsChrome">>;
+  /** XUM-67: o CDP do perfil de um bot (padrão: `criarCdpDoPerfil`); o teste troca por um falso. */
+  cdp?: (perfil: string) => CdpDoPerfil;
   /** XUM-70: a espera de cada operação na fila da sessão (o id do bot, ms, quantas na frente); ausente = nada. */
   aoFila?: ObservadorFila;
   /**
@@ -703,6 +716,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   const agora = o.agora ?? Date.now;
   const buscarPadrao = buscarContido();
   const pasta = (s: SessaoNavegador) => join(o.dados, pastaDoBot(s.agenteId));
+  const cdpDe = (s: SessaoNavegador): CdpDoPerfil => (o.cdp ?? ((perfil: string) => criarCdpDoPerfil({ perfil })))(join(pasta(s), "perfil"));
   const pedidoDirSocket = o.dirSocket === undefined ? dirSocketPadrao() : o.dirSocket;
   // O agent-browser escolhe a aba ativa no daemon da sessão, não no processo curto do CLI. Por isso a unidade mínima
   // segura é a sessão: ela serializa cada aba e também impede que uma troca de aba atravesse uma ação ainda em voo.
@@ -1299,6 +1313,10 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     // "Assumir o controle". Trocar de aba à mão consertava; o motor faz o mesmo: seleciona de novo a aba ativa.
     abaNova: serial(async (s, url) => { await rodar(s, ["tab", "new", ...(url ? [url] : [])], PRAZO_ABRIR_MS); await reselecionarAtiva(s); }),
     abaTrocar: serial(async (s, id) => { await rodar(s, ["tab", id]); }),
+    // XUM-67: pelo CDP do perfil, na vez da sessão (não cruza com um comando do bot no meio).
+    recursos: serial(async (s) => cdpDe(s).recursos()),
+    congelarAba: serial(async (s, targetId, congelar) => cdpDe(s).ciclo(targetId, congelar ? "frozen" : "active")),
+    descarregarAba: serial(async (s, targetId) => cdpDe(s).descarregar(targetId)),
     abaFechar: serial(async (s, id) => { await rodar(s, ["tab", "close", ...(id ? [id] : [])]); await reselecionarAtiva(s); }),
     quadro: serial(async (s, alvo) => { await rodar(s, ["frame", alvo === null ? "main" : alvoOuFalha(alvo)]); }),
     // Sem linha de base: com o diálogo aberto o eval da página trava. Respondido, a página volta a andar (o confirm de

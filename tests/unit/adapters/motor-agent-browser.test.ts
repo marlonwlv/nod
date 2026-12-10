@@ -906,6 +906,34 @@ describe("contenção de rede do Chrome do bot", () => {
   });
 });
 
+describe("XUM-67: recursos, congelar e descarregar pelo CDP do perfil", () => {
+  it("vão ao CDP do perfil do próprio bot, sem rodar comando do agent-browser", async () => {
+    const perfis: string[] = [];
+    const feitos: string[] = [];
+    let comandos = 0;
+    const m = criarMotorAgentBrowser({
+      dados, segredo: SEGREDO, binario: "/bin/agent-browser-falso",
+      executor: async () => { comandos++; return { codigo: 0, saida: ok({}), erro: "", estourou: false }; },
+      cdp: (perfil) => {
+        perfis.push(perfil);
+        return {
+          recursos: async () => ({ cpuSeg: 3, memoriaBytes: 10, alvos: [] }),
+          ciclo: async (alvo, estado) => { feitos.push(`${estado}:${alvo}`); return true; },
+          descarregar: async (alvo) => { feitos.push(`blank:${alvo}`); return true; },
+        };
+      },
+    });
+    const s = { agenteId: "11111111-1111-4111-8111-111111111111" };
+    expect(await m.recursos!(s)).toEqual({ cpuSeg: 3, memoriaBytes: 10, alvos: [] });
+    expect(await m.congelarAba!(s, "T2", true)).toBe(true);
+    expect(await m.congelarAba!(s, "T2", false)).toBe(true);
+    expect(await m.descarregarAba!(s, "T3")).toBe(true);
+    expect(feitos).toEqual(["frozen:T2", "active:T2", "blank:T3"]);
+    expect(new Set(perfis)).toEqual(new Set([join(dados, pastaDoBot(s.agenteId), "perfil")]));
+    expect(comandos).toBe(0);
+  });
+});
+
 describe("XUM-64: a ação volta com a página assentada", () => {
   /** Um agent-browser falso que responde pela forma do comando: o eval da quietude, a rede do CDP e o diálogo. */
   function falso(o: { rede?: () => unknown[]; evalFalha?: boolean; dialogo?: boolean } = {}) {
