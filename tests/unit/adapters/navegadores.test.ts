@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { criarNavegadores, DESFAZER_DESCARTE_MS, DETECTAR_DESAFIO, enderecoMalformado, enderecoPermitido, JS_INTERCEPTAR_FILE_CHOOSER, JS_LER_FILE_CHOOSER, tarefasParaOBot, type MensagemDaPessoa, type OpcoesNavegadores } from "../../../src/adapters/fundo/navegadores.ts";
 import { JS_CAMPO_PREENCHIDO, JS_SEGREDO_MARCADO } from "../../../src/domain/navegador-sensivel.ts";
 import type { MotorNavegador, RefLida } from "../../../src/adapters/navegador/motor-agent-browser.ts";
-import { FalhaNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
+import { FalhaNavegador, falhaJanelaAberta } from "../../../src/adapters/navegador/motor-agent-browser.ts";
 import { FERRAMENTAS_NAVEGADOR, FERRAMENTAS_NAVEGADOR_DIRETAS } from "../../../src/contracts/ferramentas-navegador.ts";
 import type { VistaNavegador } from "../../../src/contracts/navegador-do-bot.ts";
 import type { TarefaEnsinada } from "../../../src/contracts/navegador-do-bot.ts";
@@ -13,6 +13,8 @@ import { comLembrarNoNavegador, executarItens } from "../../../src/use-cases/dec
 import { MARCA_ALVOS } from "../../../src/adapters/navegador/alvo-na-pagina.ts";
 import { MARLON } from "../use-cases/deps-l5.ts";
 import { comProntidao, lugaresComProntidao } from "../../../src/adapters/navegador/prontidao.ts";
+import { criarZeladorRecursos, type ZeladorRecursos } from "../../../src/adapters/navegador/zelador-recursos.ts";
+import { CONGELAR_APOS_MS, type SituacaoChrome } from "../../../src/domain/navegador-watchdog.ts";
 import { criarTelemetriaNavegador } from "../../../src/adapters/navegador/telemetria.ts";
 import type { EventoTelemetriaNavegador } from "../../../src/contracts/navegador-telemetria.ts";
 
@@ -2391,6 +2393,141 @@ describe("XUM-60: controle humano no núcleo e desafios tipados", () => {
   });
 });
 
+describe("XUM-69: falhas críticas que o e2e no Chromium real achou", () => {
+  it("o clique que abre um confirm responde na hora com a janela tipada (não 'ok' depois de 30 s)", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoOperar = (op, args) => { if (op === "avaliar" && args[0] === JS_LER_FILE_CHOOSER) throw falhaJanelaAberta({ tipo: "confirm", mensagem: "Continuar mesmo?", textoPadrao: null }); };
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }));
+    expect(r).toMatchObject({ ok: true, dialogo: { tipo: "confirm", mensagem: "Continuar mesmo?" }, dialogos: [{ tipo: "confirm", mensagem: "Continuar mesmo?" }], desafio: { tipo: "dialogo" } });
+    expect(String(r.instrucao)).toMatch(/navegador_dialogo/);
+  });
+
+  it("qualquer ferramenta com a janela aberta devolve o desafio tipado, não um erro em inglês", async () => {
+    const n = criar();
+    aoOperar = (op) => { if (op === "abas" || op === "snapshot") throw falhaJanelaAberta({ tipo: "prompt", mensagem: "Seu nome?", textoPadrao: null }); };
+    const r = await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect((r as { isError?: boolean }).isError).not.toBe(true);
+    expect(corpo(r)).toMatchObject({ dialogos: [{ tipo: "prompt", mensagem: "Seu nome?" }], desafio: { tipo: "dialogo" } });
+  });
+
+  it("a aba cujo processo caiu: o clique não é feito, ler responde aba_travou sem esperar o motor, e abrir reabre numa aba nova", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoOperar = (op, args) => { if (op === "avaliar" && args[0] === JS_INTERCEPTAR_FILE_CHOOSER) throw new FalhaNavegador("tempo_esgotado", "o navegador não respondeu a tempo"); };
+    const clique = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }));
+    expect(clique).toMatchObject({ erro: "aba_travou", estado: "aba_travou", clicou: false });
+    expect(ops()).not.toContain("clicar");
+    // A sonda tem prazo curto (8 s), não os 30 s de cada comando.
+    const sonda = chamadas.find((c) => c.op === "avaliar" && c.args[0] === JS_INTERCEPTAR_FILE_CHOOSER);
+    expect(sonda).toBeTruthy();
+    aoOperar = null;
+    chamadas = [];
+    const lida = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(lida).toMatchObject({ estado: "aba_travou", url_anterior: "https://loja.exemplo.com/carrinho" });
+    expect(String(lida.instrucao)).toMatch(/navegador_abrir/);
+    expect(ops()).not.toContain("snapshot");
+    // Reabrir: o endereço vai para uma aba nova e a travada é fechada; daí em diante a leitura volta.
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/carrinho" }))).toMatchObject({ ok: true });
+    expect(chamadas.find((c) => c.op === "abrir")?.args).toEqual(["https://loja.exemplo.com/carrinho", true]);
+    expect(ops()).toContain("abaFechar");
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).not.toHaveProperty("estado");
+  });
+
+  it("a falha 'tab is not responding' do agent-browser vira aba_travou e marca a aba", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoOperar = (op) => { if (op === "snapshot") throw new FalhaNavegador("acao_falhou", "Cannot switch to tab t1: tab is not responding and did not recover after activation"); };
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ erro: "aba_travou", estado: "aba_travou" });
+    aoOperar = null;
+    chamadas = [];
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ver", {}))).toMatchObject({ estado: "aba_travou" });
+    expect(ops()).not.toContain("print");
+  });
+
+  it("o Chrome que caiu e voltou sozinho em about:blank sem abas: a leitura diz navegador_reiniciou uma vez, com a página de antes", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/carrinho" });
+    urlAgora = "about:blank";
+    abasFalsas = [{ id: "t1", titulo: "", url: "about:blank", ativa: true }];
+    leitura = { url: "about:blank", arvore: "(no interactive elements)", refs: {} };
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(r).toMatchObject({ estado: "navegador_reiniciou", url_anterior: "https://loja.exemplo.com/carrinho" });
+    expect(String(r.instrucao)).toMatch(/navegador_abrir/);
+    // Avisado uma vez: a leitura seguinte é a de uma página vazia comum.
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).not.toHaveProperty("estado");
+  });
+
+  // Regression: QA XUM-69 — a pessoa encerrar ou desligar o Chrome deixava a marca do Chrome caído e da aba travada
+  // Found by /qa on 2026-12-09
+  it.each([["encerrar", "reiniciou"], ["encerrar", "travou"], ["desligar", "reiniciou"], ["desligar", "travou"]] as const)("QA: o Chrome que a pessoa fechou (%s, marca de %s) não volta dizendo navegador_reiniciou nem aba_travou", async (fechar, marca) => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/carrinho" });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    if (marca === "travou") {
+      aoOperar = (op, args) => { if (op === "avaliar" && args[0] === JS_INTERCEPTAR_FILE_CHOOSER) throw new FalhaNavegador("tempo_esgotado", "o navegador não respondeu a tempo"); };
+      expect(corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }))).toMatchObject({ estado: "aba_travou" });
+      aoOperar = null;
+    }
+    if (fechar === "encerrar") await n.operar(MARLON, A, "encerrar");
+    else await n.desligar(MARLON, A);
+    // O Chrome religado pelo próximo passo do bot nasce em about:blank, sem abas: foi a pessoa que fechou, não uma queda.
+    urlAgora = "about:blank";
+    abasFalsas = [{ id: "t1", titulo: "", url: "about:blank", ativa: true }];
+    leitura = { url: "about:blank", arvore: "(no interactive elements)", refs: {} };
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(r).not.toHaveProperty("estado");
+    expect(r).not.toHaveProperty("erro");
+  });
+
+  it("revisão: a sonda que nem chegou à página (fila ou máquina que não levou o comando) não marca a aba como travada", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoOperar = (op, args) => { if (op === "avaliar" && args[0] === JS_INTERCEPTAR_FILE_CHOOSER) throw new FalhaNavegador("tempo_esgotado", "a máquina não levou o comando a tempo; nada foi executado"); };
+    const clique = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }));
+    expect(clique).not.toHaveProperty("estado");
+    expect(ops()).toContain("clicar");
+    aoOperar = null;
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).not.toHaveProperty("estado");
+  });
+
+  it("revisão: listar as abas não tira a marca da aba travada (a página na frente do bot segue morta)", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoOperar = (op, args) => { if (op === "avaliar" && args[0] === JS_INTERCEPTAR_FILE_CHOOSER) throw new FalhaNavegador("tempo_esgotado", "o navegador não respondeu a tempo"); };
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }))).toMatchObject({ estado: "aba_travou" });
+    aoOperar = null;
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_abas", argumentos: { acao: "listar" } }))).toHaveProperty("abas");
+    chamadas = [];
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ estado: "aba_travou" });
+    expect(ops()).not.toContain("snapshot");
+  });
+
+  it("revisão: no lote (rodar_script) a janela do site vira o desafio tipado e a aba travada fica marcada, como na chamada solta", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoOperar = (op) => { if (op === "tecla") throw falhaJanelaAberta({ tipo: "confirm", mensagem: "Sair sem salvar?", textoPadrao: null }); };
+    const lote = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_rodar_script", argumentos: { passos: [{ ferramenta: "navegador_tecla", argumentos: { tecla: "Escape" } }] } }));
+    expect(lote).toMatchObject({ parou_em: 1, dialogo: { tipo: "confirm", mensagem: "Sair sem salvar?" }, desafio: { tipo: "dialogo" } });
+    aoOperar = (op) => { if (op === "tecla") throw new FalhaNavegador("acao_falhou", "tab is not responding and did not recover after activation"); };
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_rodar_script", argumentos: { passos: [{ ferramenta: "navegador_tecla", argumentos: { tecla: "Escape" } }] } }))).toMatchObject({ parou_em: 1, erro: "aba_travou" });
+    aoOperar = null;
+    chamadas = [];
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ estado: "aba_travou" });
+    expect(ops()).not.toContain("snapshot");
+  });
+
+  it("revisão: a ação aprovada que esbarra numa janela do site devolve ao turno o desafio tipado", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    const { acaoId, acao } = aprovacoes[0]!.itens[0]!.destino.argumentos as { acaoId: string; acao: string };
+    aoOperar = (op) => { if (op === "clicar") throw falhaJanelaAberta({ tipo: "confirm", mensagem: "Confirmar o pagamento?", textoPadrao: null }); };
+    await n.executarAprovado({ ...MARLON, agenteId: A, turnoId: "turno-a", acaoId, acao }).catch(() => undefined);
+    expect(JSON.parse(n.resultadoDaAcao(MARLON, acaoId)!)).toMatchObject({ dialogo: { tipo: "confirm", mensagem: "Confirmar o pagamento?" }, desafio: { tipo: "dialogo" } });
+  });
+});
+
 describe("XUM-59: propriedade durável da sessão", () => {
   it("a tarefa conserva o navegador em outro turno e até em outra conversa", async () => {
     const n = criar();
@@ -2617,6 +2754,269 @@ describe("XUM-59: propriedade durável da sessão", () => {
 
     expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
     expect(chamadas).toEqual([]);
+  });
+});
+
+describe("XUM-67: o zelador de recursos no varredor", () => {
+  type Zelo = Awaited<ReturnType<ZeladorRecursos["zelar"]>>;
+  const MEMORIA = { estado: "memoria", pressao: true, memoriaBytes: 2 * 1024 ** 3 } as const;
+  function zeladorFalso(respostas: Zelo[]) {
+    const situacoes: SituacaoChrome[] = [];
+    const z: ZeladorRecursos = {
+      envolver: (m) => m,
+      zelar: async (_m, _s, sit) => { situacoes.push(sit); return respostas.shift() ?? { acao: "nada", saude: null, mexeu: false }; },
+      esquecer: () => {},
+      cicloDe: () => null,
+      marcarTexto: () => {},
+      sobrepor: (_id, abas) => ({ abas: abas.map((a) => (a.id === "t2" ? { ...a, url: "https://loja.exemplo.com/2", titulo: "Notas", dormindo: "descarregada" as const } : a)), acordar: abas.some((a) => a.ativa && a.id === "t2") }),
+    };
+    return { z, situacoes };
+  }
+
+  it("só zela o Chrome vivo do nod: sem Chrome ligado, o zelador nem é chamado", async () => {
+    const { z, situacoes } = zeladorFalso([]);
+    const n = criar({ zelador: z });
+    await n.pausarOciosos();
+    expect(situacoes).toEqual([]);
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    await n.pausarOciosos();
+    expect(situacoes).toEqual([{ trabalhando: true, comPessoa: false }]);
+  });
+
+  it("degradado e parado: pausa o Chrome com as abas guardadas e diz o motivo; ligar de novo tira o aviso", async () => {
+    const { z, situacoes } = zeladorFalso([{ acao: "reciclar", saude: MEMORIA, mexeu: false }]);
+    const n = criar({ zelador: z });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    concluidos.add("turno-a");
+    await n.pausarOciosos();
+    expect(situacoes).toEqual([{ trabalhando: false, comPessoa: false }]);
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "pausa", aviso: { tipo: "recursos", texto: "O Chrome passou de 2 GB de memória com o bot parado. Pausei e guardei as abas.", acao: null } });
+    expect(ops()).toContain("fechar");
+    concluidos.delete("turno-a");
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(n.vista(MARLON, A)?.aviso).toBeNull();
+    expect(n.vista(MARLON, A)?.estado).toBe("ao_vivo");
+  });
+
+  it("com o turno em curso não pausa, mesmo se o zelador pedir reciclar", async () => {
+    const { z } = zeladorFalso([{ acao: "reciclar", saude: MEMORIA, mexeu: false }]);
+    const n = criar({ zelador: z });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    await n.pausarOciosos();
+    expect(n.vista(MARLON, A)?.estado).toBe("ao_vivo");
+    expect(ops()).not.toContain("fechar");
+  });
+
+  it("revisão: o turno que chega enquanto a pausa lista as abas (fila do motor) segura o fechamento", async () => {
+    const { z } = zeladorFalso([{ acao: "reciclar", saude: MEMORIA, mexeu: false }]);
+    let soltar: () => void = () => {};
+    let avisarListando: () => void = () => {};
+    const listando = new Promise<void>((pronto) => { avisarListando = pronto; });
+    let segurar = false;
+    // A lista das abas da pausa fica presa (a fila do motor ocupada) até o turno novo chegar.
+    const lento = new Proxy(motor, { get(alvo, op: string, r) {
+      const f = Reflect.get(alvo, op, r) as unknown;
+      if (op !== "abas" || typeof f !== "function") return f;
+      return async (...a: unknown[]) => {
+        if (segurar) {
+          segurar = false;
+          avisarListando();
+          await new Promise<void>((ok) => { soltar = ok; });
+        }
+        return (f as (...x: unknown[]) => Promise<unknown>)(...a);
+      };
+    } });
+    const n = criar({ zelador: z, motor: () => lento });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    concluidos.add("turno-a");
+    segurar = true;
+    const varredura = n.pausarOciosos();
+    await listando;
+    concluidos.delete("turno-a");
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    soltar();
+    await varredura;
+    expect(n.vista(MARLON, A)?.estado).toBe("ao_vivo");
+    expect(n.vista(MARLON, A)?.aviso ?? null).toBeNull();
+    expect(ops()).not.toContain("fechar");
+  });
+
+  it("revisão: a digitação da pessoa no controle marca a aba da frente para o zelador", async () => {
+    const marcadas: string[] = [];
+    const { z } = zeladorFalso([]);
+    const n = criar({ zelador: { ...z, marcarTexto: (id) => { marcadas.push(id); } } });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    await n.operar(MARLON, A, "assumir");
+    await n.antesDaEntrada(MARLON, A, { t: "mouse", evento: "mousePressed", x: 10, y: 10 });
+    expect(marcadas).toEqual([]);
+    await n.antesDaEntrada(MARLON, A, { t: "tecla", evento: "char", texto: "rascunho" });
+    expect(marcadas).toEqual([A]);
+  });
+
+  it("com a pessoa no controle a situação diz comPessoa e nada pausa", async () => {
+    const { z, situacoes } = zeladorFalso([{ acao: "nada", saude: null, mexeu: false }, { acao: "reciclar", saude: MEMORIA, mexeu: false }]);
+    const n = criar({ zelador: z });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    concluidos.add("turno-a");
+    await n.pausarOciosos();
+    expect(n.vista(MARLON, A)?.estado).toBe("terminou");
+    await n.operar(MARLON, A, "assumir");
+    await n.pausarOciosos();
+    expect(situacoes.at(-1)).toEqual({ trabalhando: false, comPessoa: true });
+    expect(n.vista(MARLON, A)).toMatchObject({ controle: "pessoa", estado: "ao_vivo" });
+    expect(ops()).not.toContain("fechar");
+  });
+
+  it("aba que dormiu volta à vista com o selo de espera", async () => {
+    const { z } = zeladorFalso([{ acao: "nada", saude: { estado: "ok", pressao: false }, mexeu: true }]);
+    const n = criar({ zelador: z });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    abasFalsas = [{ id: "t1", titulo: "Loja", url: urlAgora, ativa: true }, { id: "t2", titulo: "Notas", url: "https://loja.exemplo.com/2", ativa: false, dormindo: "congelada" } as never];
+    await n.pausarOciosos();
+    expect(n.vista(MARLON, A)?.abas[1]).toMatchObject({ id: "t2", dormindo: "congelada" });
+  });
+
+  it("as abas do stream passam pelo zelador: a descarregada não vira about:blank; a ativa que dorme é listada para acordar", async () => {
+    const { z } = zeladorFalso([]);
+    const n = criar({ zelador: z });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    n.doStream(MARLON, A, { abas: [{ id: "t1", titulo: "Loja", url: urlAgora, ativa: true }, { id: "t2", titulo: "about:blank", url: "about:blank", ativa: false }] });
+    expect(n.vista(MARLON, A)?.abas[1]).toMatchObject({ url: "https://loja.exemplo.com/2", dormindo: "descarregada" });
+    chamadas = [];
+    n.doStream(MARLON, A, { abas: [{ id: "t1", titulo: "Loja", url: urlAgora, ativa: false }, { id: "t2", titulo: "about:blank", url: "about:blank", ativa: true }] });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ops()).toContain("abas");
+  });
+
+  it("revisão: duas varreduras ao mesmo tempo (o varredor e o vaga) zelam cada Chrome uma vez só", async () => {
+    let soltar: () => void = () => {};
+    let zelos = 0;
+    const z: ZeladorRecursos = {
+      envolver: (m) => m,
+      zelar: async () => { zelos++; await new Promise<void>((r) => { soltar = r; }); return { acao: "nada", saude: null, mexeu: false }; },
+      esquecer: () => {}, cicloDe: () => null, sobrepor: (_id, abas) => ({ abas: [...abas], acordar: false }), marcarTexto: () => {},
+    };
+    const n = criar({ zelador: z });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    const v1 = n.pausarOciosos();
+    const v2 = n.pausarOciosos();
+    for (let i = 0; i < 20 && zelos === 0; i++) await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 5));
+    soltar();
+    await Promise.all([v1, v2]);
+    expect(zelos).toBe(1);
+  });
+
+  it("o zelador que falha não para o varredor", async () => {
+    const z: ZeladorRecursos = { envolver: (m) => m, zelar: async () => { throw new Error("cdp"); }, esquecer: () => {}, cicloDe: () => null, marcarTexto: () => {}, sobrepor: (_id, abas) => ({ abas: [...abas], acordar: false }) };
+    const n = criar({ zelador: z });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    concluidos.add("turno-a");
+    await expect(n.pausarOciosos()).resolves.toBe(0);
+    expect(n.vista(MARLON, A)?.estado).toBe("terminou");
+  });
+
+  // QA do PR #527 (2026-12-09): mutantes que sobreviviam no portão (situacaoDoChrome e a pausa do watchdog).
+  it("gravação em curso com o controle de volta ao bot e segredo na página contam como a pessoa no Chrome", async () => {
+    const { z, situacoes } = zeladorFalso([]);
+    const n = criar({ zelador: z });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.operar(MARLON, A, "assumir");
+    await n.ensinar(MARLON, A, "comecar");
+    await n.operar(MARLON, A, "devolver");
+    expect((await n.ensinar(MARLON, A, "desfazer_descarte")).vista).toMatchObject({ controle: "bot", pedido: null, gravacao: expect.anything() });
+    await n.pausarOciosos();
+    expect(situacoes.at(-1)).toMatchObject({ comPessoa: true });
+
+    const outro = zeladorFalso([]);
+    const n2 = criar({ zelador: outro.z });
+    await n2.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/entrar" });
+    n2.marcarSegredo(MARLON, A, urlAgora);
+    expect(n2.vista(MARLON, A)).toMatchObject({ controle: "bot", pedido: null, gravacao: null, segredoNaPagina: true });
+    await n2.pausarOciosos();
+    expect(outro.situacoes.at(-1)).toMatchObject({ comPessoa: true });
+  });
+
+  it("o Chrome encerrado durante a volta do zelador não recebe a lista das abas da pausa (que o religaria)", async () => {
+    const ref: { n?: ReturnType<typeof criar> } = {};
+    const z: ZeladorRecursos = {
+      ...zeladorFalso([]).z,
+      zelar: async () => { await ref.n!.operar(MARLON, A, "encerrar"); return { acao: "reciclar", saude: MEMORIA, mexeu: false }; },
+    };
+    const n = (ref.n = criar({ zelador: z }));
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    concluidos.add("turno-a");
+    await n.pausarOciosos();
+    const depoisDeFechar = ops().slice(ops().lastIndexOf("fechar") + 1);
+    expect(depoisDeFechar).toEqual([]);
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "desligado", aviso: null });
+  });
+});
+
+/**
+ * QA do PR #527 (2026-12-09): o zelador de verdade no portão, sobre o motor falso que mede. A aba de fundo congela depois
+ * de 2 min e acorda quando vem para frente pelos quatro caminhos do critério: o bot (navegador_abas trocar), a pessoa na
+ * faixa de abas (POST /navegador/aba), o site que troca a ativa e o stream ao vivo que mostra outra ativa.
+ */
+describe("XUM-67: a aba congelada acorda por qualquer caminho (zelador de verdade)", () => {
+  let ciclos: string[];
+  const medidor: MotorNavegador = new Proxy(motor, {
+    get(alvo, op: string, r) {
+      if (op === "recursos") return async () => ({ cpuSeg: 0, memoriaBytes: 1, alvos: [] });
+      if (op === "congelarAba") return async (_s: unknown, alvo2: string, congelar: boolean) => { ciclos.push(`${congelar ? "congelar" : "acordar"}:${alvo2}`); return true; };
+      if (op === "descarregarAba") return async () => true;
+      return Reflect.get(alvo, op, r);
+    },
+  });
+  const abaCom = (id: string, url: string, ativa: boolean) => ({ id, targetId: id.toUpperCase(), titulo: id, url, ativa });
+  async function preparar() {
+    ciclos = [];
+    const n = criar({ zelador: criarZeladorRecursos({ agora: () => agora }), motor: () => medidor });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/notas" });
+    abasFalsas = [abaCom("t1", urlAgora, true), abaCom("t2", "https://loja.exemplo.com/2", false)];
+    await n.pausarOciosos();
+    return n;
+  }
+  /** Passa 2 min e roda o varredor: a aba de fundo `id` congela. */
+  async function congelar(n: ReturnType<typeof criar>, id: string) {
+    agora += CONGELAR_APOS_MS;
+    await n.pausarOciosos();
+    expect(ciclos.at(-1)).toBe(`congelar:${id.toUpperCase()}`);
+    expect(n.vista(MARLON, A)?.abas.find((a) => a.id === id)).toMatchObject({ dormindo: "congelada" });
+  }
+
+  it("pelo bot (navegador_abas trocar)", async () => {
+    const n = await preparar();
+    await congelar(n, "t2");
+    expect(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_abas", argumentos: { acao: "trocar", aba: 2 } })).toMatchObject({ ok: true });
+    expect(ciclos.at(-1)).toBe("acordar:T2");
+    expect(n.vista(MARLON, A)?.abas.find((a) => a.id === "t2")).not.toHaveProperty("dormindo");
+  });
+
+  it("pela pessoa na faixa de abas", async () => {
+    const n = await preparar();
+    await congelar(n, "t2");
+    await n.operar(MARLON, A, "assumir");
+    await n.trocarAba(MARLON, A, "t2");
+    expect(ciclos.at(-1)).toBe("acordar:T2");
+    expect(n.vista(MARLON, A)?.abas.find((a) => a.id === "t2")).toMatchObject({ ativa: true });
+    expect(n.vista(MARLON, A)?.abas.find((a) => a.id === "t2")).not.toHaveProperty("dormindo");
+  });
+
+  it("quando o site troca a ativa (a próxima lista das abas)", async () => {
+    const n = await preparar();
+    await congelar(n, "t2");
+    abasFalsas = [abaCom("t2", "https://loja.exemplo.com/2", true)];
+    expect(await n.chamar(MARLON, plano(A), "navegador_ler", {})).toMatchObject({ ok: true });
+    expect(ciclos.at(-1)).toBe("acordar:T2");
+  });
+
+  it("quando o stream ao vivo mostra outra ativa", async () => {
+    const n = await preparar();
+    await congelar(n, "t2");
+    abasFalsas = [abaCom("t1", urlAgora, false), abaCom("t2", "https://loja.exemplo.com/2", true)];
+    n.doStream(MARLON, A, { abas: abasFalsas.map((a) => ({ id: a.id, titulo: a.titulo, url: a.url, ativa: a.ativa })) });
+    await vi.waitFor(() => expect(ciclos.at(-1)).toBe("acordar:T2"));
   });
 });
 

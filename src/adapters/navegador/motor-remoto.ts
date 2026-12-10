@@ -40,7 +40,11 @@ export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maq
   const naFila = criarFilaPorAba(o.aoFila ? { observar: o.aoFila } : {});
   async function chamar(op: OperacaoMotorNavegador, s: SessaoNavegador, args: readonly unknown[]): Promise<unknown> {
     return naFila(s.agenteId, async () => {
-      const r = await o.canal.enviar(o.escopo, o.maquinaId, { tipo: "motor", agenteId: s.agenteId, ...(s.pastaDoBot ? { pastaDoBot: s.pastaDoBot } : {}), operacao: op, args }, prazoDaOperacao(op));
+      // XUM-69: o prazo absoluto da sessão (a sonda curta antes do clique) vale aqui como no motor local: o que venceu
+      // esperando a vez não vai à máquina (como o `naVez` do motor local).
+      if (s.prazoEm !== undefined && s.prazoEm <= Date.now()) throw new FalhaNavegador("tempo_esgotado", "o prazo venceu na fila; nada foi executado");
+      const prazo = s.prazoEm === undefined ? prazoDaOperacao(op) : Math.min(prazoDaOperacao(op), s.prazoEm - Date.now());
+      const r = await o.canal.enviar(o.escopo, o.maquinaId, { tipo: "motor", agenteId: s.agenteId, ...(s.pastaDoBot ? { pastaDoBot: s.pastaDoBot } : {}), operacao: op, args }, prazo);
       if (!r.ok) throw new FalhaNavegador(r.motivo, r.detalhe);
       return lerValor(op, r.valor);
     }, s.agenteId);
