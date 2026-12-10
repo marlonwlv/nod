@@ -50,6 +50,21 @@ describe("aprovação no ponto sem volta (quadro A)", () => {
     expect(classificarAlvo(null)).toBe("livre");
   });
 
+  it("XUM-82: assinar documento segue o modo (total passa); assinatura comercial com preço ou plano continua pagar", () => {
+    expect(classificarAlvo({ papel: "button", nome: "Assinar para aprovar", host: "app.clicksign.com" })).toBe("enviar");
+    expect(classificarAlvo(botao("Assinar"))).toBe("enviar");
+    expect(classificarAlvo(botao("Assinar documento"))).toBe("enviar");
+    expect(classificarAlvo(botao("Assine aqui"))).toBe("enviar");
+    expect(classificarAlvo(botao("Assinar por R$ 29,90/mês"))).toBe("pagar");
+    expect(classificarAlvo(botao("Assinar plano Pro"))).toBe("pagar");
+    expect(classificarAlvo(botao("Subscribe"))).toBe("pagar");
+    expect(classificarAlvo(botao("Cancelar assinatura"))).toBe("apagar");
+    const base = { host: "app.clicksign.com", rotulo: "Assinar para aprovar", destino: null, liberacoes: SEM_LIBERACOES, revisorLigado: false };
+    const classe = classificarAcao({ ferramenta: "navegador_clicar", alvo: { papel: "button", nome: "Assinar para aprovar", host: "app.clicksign.com" } });
+    expect(decidirNoNavegador({ ...base, modo: "total", classe })).toEqual({ tipo: "passa", motivo: "modo" });
+    expect(decidirNoNavegador({ ...base, modo: "manual", classe }).tipo).toBe("pede");
+  });
+
   it("só clicar e Enter disparam; preencher e rolar nunca", () => {
     expect(classificarAcao({ ferramenta: "navegador_clicar", alvo: botao("Comprar") })).toBe("pagar");
     expect(classificarAcao({ ferramenta: "navegador_tecla", alvo: botao("Enviar"), tecla: "Enter" })).toBe("enviar");

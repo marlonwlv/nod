@@ -24,11 +24,21 @@ export type AlvoResolvido = { papel: string; nome: string; host: string; opaco?:
  * envios).
  */
 const PALAVRAS: Readonly<Record<Exclude<ClasseAcaoNavegador, "livre">, readonly string[]>> = {
-  pagar: ["pagar", "comprar", "finalizar compra", "finalizar pedido", "confirmar pagamento", "confirmar compra", "assinar", "contratar", "efetuar pagamento", "fazer pedido", "checkout", "pay", "buy", "purchase", "place order", "subscribe", "pix", "transferir", "doar", "donate"],
+  // XUM-82 (definido em 2026-12-10): "assinar" sozinho saiu daqui. No Clicksign "Assinar para aprovar" é assinatura de
+  // documento e caía em pagar, que pede decisão em qualquer modo (a única aprovação da Elis em modo total, 09/12). Só a
+  // assinatura COMERCIAL é dinheiro: as expressões abaixo, ou "assinar" com um valor no rótulo (`ehAssinaturaComercial`).
+  pagar: ["pagar", "comprar", "finalizar compra", "finalizar pedido", "confirmar pagamento", "confirmar compra", "assinar plano", "assinar o plano", "assinar agora e pagar", "assinar premium", "fazer assinatura", "iniciar assinatura", "contratar", "efetuar pagamento", "fazer pedido", "checkout", "pay", "buy", "purchase", "place order", "subscribe", "pix", "transferir", "doar", "donate"],
   apagar: ["apagar", "excluir", "remover", "deletar", "cancelar assinatura", "cancelar pedido", "cancelar conta", "encerrar conta", "delete", "remove", "cancel subscription", "cancel order", "close account", "esvaziar lixeira", "descartar"],
   seguranca: ["alterar senha", "trocar senha", "mudar senha", "redefinir senha", "alterar e-mail", "trocar e-mail", "alterar email", "trocar email", "autenticacao em dois fatores", "verificacao em duas etapas", "change password", "reset password", "change email", "two-factor", "2fa", "desativar seguranca"],
-  enviar: ["enviar", "publicar", "postar", "responder", "responder a todos", "compartilhar", "convidar", "agendar envio", "send", "post", "publish", "reply", "share", "invite", "tweet", "submit", "enviar mensagem", "enviar e-mail", "confirmar envio", "concluir inscricao", "inscrever"],
+  // XUM-82: assinar um documento é um compromisso que sai da pessoa, como um envio: pede no manual, vai ao revisor no
+  // automático e passa no total.
+  enviar: ["enviar", "publicar", "postar", "responder", "responder a todos", "compartilhar", "convidar", "agendar envio", "send", "post", "publish", "reply", "share", "invite", "tweet", "submit", "enviar mensagem", "enviar e-mail", "confirmar envio", "concluir inscricao", "inscrever", "assinar", "assine", "assinar documento", "sign", "sign document"],
 };
+
+/** XUM-82: "Assinar por R$ 29,90/mês" é dinheiro; "Assinar para aprovar" não. O valor no rótulo decide. */
+function ehAssinaturaComercial(rotuloSemAcento: string, rotuloOriginal: string): boolean {
+  return /\b(assinar|assine|sign up)\b/u.test(rotuloSemAcento) && valorDoRotulo(rotuloOriginal) !== null;
+}
 
 /** Ordem de gravidade: o rótulo "Pagar e enviar" é pagar. */
 const ORDEM: readonly Exclude<ClasseAcaoNavegador, "livre">[] = ["pagar", "seguranca", "apagar", "enviar"];
@@ -53,6 +63,7 @@ export function classificarAlvo(alvo: AlvoResolvido | null): ClasseAcaoNavegador
   if (alvo.opaco) return "pagar";
   if (!PAPEIS_DE_ACAO.has(alvo.papel.toLowerCase())) return "livre";
   const rotulo = semAcento(alvo.nome);
+  if (ehAssinaturaComercial(rotulo, alvo.nome)) return "pagar";
   for (const classe of ORDEM) if (PALAVRAS[classe].some((p) => contemExpressao(rotulo, semAcento(p)))) return classe;
   return "livre";
 }
