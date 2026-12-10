@@ -106,26 +106,26 @@ describe("XUM-82: o login conferido depois dos cookies", () => {
   it("as URLs do incidente de 09/12 pedem login; a página da conta, não", () => {
     expect(urlPedeLogin("https://accounts.google.com/v3/signin/challenge/pwd?TL=x", "admin.google.com")).toBe(true);
     expect(urlPedeLogin("https://accounts.google.com/AccountChooser?continue=x", "accounts.google.com")).toBe(true);
-    expect(urlPedeLogin("https://app.clicksign.com/login", "app.clicksign.com")).toBe(true);
-    expect(urlPedeLogin("https://app.clicksign.com/accounts/123/documents", "app.clicksign.com")).toBe(false);
-    expect(urlPedeLogin("https://login.clicksign.com/x", "app.clicksign.com")).toBe(true);
-    expect(urlPedeLogin("about:blank", "app.clicksign.com")).toBe(true);
+    expect(urlPedeLogin("https://app.assina.exemplo.com/login", "app.assina.exemplo.com")).toBe(true);
+    expect(urlPedeLogin("https://app.assina.exemplo.com/accounts/123/documents", "app.assina.exemplo.com")).toBe(false);
+    expect(urlPedeLogin("https://login.assina.exemplo.com/x", "app.assina.exemplo.com")).toBe(true);
+    expect(urlPedeLogin("about:blank", "app.assina.exemplo.com")).toBe(true);
     expect(urlPedeLogin("https://www.itau.com.br/conta/extrato", "www.itau.com.br")).toBe(false);
     expect(urlPedeLogin("https://www.itau.com.br/author/joao", "www.itau.com.br")).toBe(false);
   });
 
   it("senha, código ou URL de login pedem; sinal de sessão confirma; o resto é incerto", () => {
-    const conta = "https://app.clicksign.com/inicio";
-    expect(conferirLogin({ ...sem, url: conta, sessao: true }, "app.clicksign.com")).toBe("entrou");
-    expect(conferirLogin({ ...sem, url: conta, sessao: true, senha: true }, "app.clicksign.com")).toBe("pede_login");
-    expect(conferirLogin({ ...sem, url: conta, codigo: true }, "app.clicksign.com")).toBe("pede_login");
-    expect(conferirLogin({ ...sem, url: "https://app.clicksign.com/login", sessao: true }, "app.clicksign.com")).toBe("pede_login");
-    expect(conferirLogin({ ...sem, url: conta, usuario: true }, "app.clicksign.com")).toBe("pede_login");
-    expect(conferirLogin({ ...sem, url: conta }, "app.clicksign.com")).toBe("incerto");
+    const conta = "https://app.assina.exemplo.com/inicio";
+    expect(conferirLogin({ ...sem, url: conta, sessao: true }, "app.assina.exemplo.com")).toBe("entrou");
+    expect(conferirLogin({ ...sem, url: conta, sessao: true, senha: true }, "app.assina.exemplo.com")).toBe("pede_login");
+    expect(conferirLogin({ ...sem, url: conta, codigo: true }, "app.assina.exemplo.com")).toBe("pede_login");
+    expect(conferirLogin({ ...sem, url: "https://app.assina.exemplo.com/login", sessao: true }, "app.assina.exemplo.com")).toBe("pede_login");
+    expect(conferirLogin({ ...sem, url: conta, usuario: true }, "app.assina.exemplo.com")).toBe("pede_login");
+    expect(conferirLogin({ ...sem, url: conta }, "app.assina.exemplo.com")).toBe("incerto");
   });
 
   it("P1: a sessão do Google fica presa ao aparelho; outros sites não", () => {
     for (const h of ["admin.google.com", "accounts.google.com", "mail.google.com", "google.com"]) expect(sessaoPresaAoAparelho(h), h).toBe(true);
-    for (const h of ["app.clicksign.com", "google.com.evil.com", "www.linkedin.com", "notgoogle.com"]) expect(sessaoPresaAoAparelho(h), h).toBe(false);
+    for (const h of ["app.assina.exemplo.com", "google.com.evil.com", "www.linkedin.com", "notgoogle.com"]) expect(sessaoPresaAoAparelho(h), h).toBe(false);
   });
 });

@@ -30,7 +30,7 @@ export function descricao(m: ModoAprovacao, revisor: boolean): string {
 }
 
 /**
- * XUM-82 (definido em 2026-12-10): o que continua pedindo no total, dito junto do modo. A Elis estava no total e mesmo
+ * XUM-82 (definido em 2026-12-10): o que continua pedindo no total, dito junto do modo. Um bot no total e mesmo
  * assim viu cartões (login, controle e um "Assinar" tratado como pagamento). Só duas cercas ficam: dinheiro de verdade
  * (ADR-177) e a segurança da conta, que a pessoa faz. Espelho de `CERCAS_DO_TOTAL` em src/domain/modo-aprovacao.ts.
  */

@@ -24,8 +24,8 @@ export type AlvoResolvido = { papel: string; nome: string; host: string; opaco?:
  * envios).
  */
 const PALAVRAS: Readonly<Record<Exclude<ClasseAcaoNavegador, "livre">, readonly string[]>> = {
-  // XUM-82 (definido em 2026-12-10): "assinar" sozinho saiu daqui. No Clicksign "Assinar para aprovar" é assinatura de
-  // documento e caía em pagar, que pede decisão em qualquer modo (a única aprovação da Elis em modo total, 09/12). Só a
+  // XUM-82 (definido em 2026-12-10): "assinar" sozinho saiu daqui. Num site de assinatura "Assinar para aprovar" é assinatura de
+  // documento e caía em pagar, que pede decisão em qualquer modo (a única aprovação de um bot em modo total, 09/12). Só a
   // assinatura COMERCIAL é dinheiro: as expressões abaixo, ou "assinar" com um valor no rótulo (`ehAssinaturaComercial`).
   pagar: ["pagar", "comprar", "finalizar compra", "finalizar pedido", "confirmar pagamento", "confirmar compra", "assinar plano", "assinar o plano", "assinar agora e pagar", "assinar premium", "fazer assinatura", "iniciar assinatura", "contratar", "efetuar pagamento", "fazer pedido", "checkout", "pay", "buy", "purchase", "place order", "subscribe", "pix", "transferir", "doar", "donate"],
   apagar: ["apagar", "excluir", "remover", "deletar", "cancelar assinatura", "cancelar pedido", "cancelar conta", "encerrar conta", "delete", "remove", "cancel subscription", "cancel order", "close account", "esvaziar lixeira", "descartar"],

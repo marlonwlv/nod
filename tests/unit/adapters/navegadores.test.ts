@@ -2588,21 +2588,21 @@ describe("XUM-59: propriedade durável da sessão", () => {
   });
 });
 
-describe("XUM-82: a máquina cai no meio do OAuth (Elis, Clicksign → Google, 09/12)", () => {
+describe("XUM-82: a máquina cai no meio do OAuth (site de assinatura → Google, 09/12)", () => {
   const MAC = { tipo: "mac" as const, nome: "seu Mac" };
-  const LOGIN = "https://app.clicksign.com/entrar";
-  const GOOGLE = "https://accounts.google.com/v3/signin/identifier?client_id=clicksign";
-  /** O Clicksign com o popup do Google já aberto e lido (o fluxo do incidente). */
+  const LOGIN = "https://app.assina.exemplo.com/entrar";
+  const GOOGLE = "https://accounts.google.com/v3/signin/identifier?client_id=assina";
+  /** O site de assinatura com o popup do Google já aberto e lido (o fluxo do incidente). */
   async function noPopupDoGoogle(n: ReturnType<typeof criar>) {
     modo = "total";
     urlAgora = LOGIN;
-    abasFalsas = [{ id: "t1", titulo: "Clicksign", url: LOGIN, ativa: true }];
+    abasFalsas = [{ id: "t1", titulo: "Assina", url: LOGIN, ativa: true }];
     leitura = { url: LOGIN, arvore: '- button "Entrar com o Google" [ref=e1]', refs: { e1: { papel: "button", nome: "Entrar com o Google" } } };
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     aoClicar = () => { for (const a of abasFalsas!) a.ativa = false; abasFalsas!.push({ id: "t2", titulo: "Google", url: GOOGLE, ativa: true }); urlAgora = GOOGLE; };
     await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
     aoClicar = null;
-    leitura = { url: GOOGLE, arvore: '- button "daniel@exemplo.com" [ref=e1]', refs: { e1: { papel: "button", nome: "daniel@exemplo.com" } } };
+    leitura = { url: GOOGLE, arvore: '- button "pessoa@exemplo.com" [ref=e1]', refs: { e1: { papel: "button", nome: "pessoa@exemplo.com" } } };
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
   }
 
@@ -2620,10 +2620,10 @@ describe("XUM-82: a máquina cai no meio do OAuth (Elis, Clicksign → Google, 0
     expect(chamadas.filter((c) => c.op === "abrir")).toEqual([]);
     expect(vistas.at(-1)!.estado).toBe("ao_vivo");
     expect(vistas.at(-1)!.abas.find((a) => a.ativa)?.url).toContain("accounts.google.com");
-    // O popup segue sendo janela do site: quando ele fechar, o alvo volta para o Clicksign.
-    abasFalsas = [{ id: "t1", titulo: "Clicksign", url: "https://app.clicksign.com/inicio", ativa: false }];
-    urlAgora = "https://app.clicksign.com/inicio";
-    leitura = { url: urlAgora, arvore: '- heading "Olá, Daniel!" [ref=e1]', refs: { e1: { papel: "heading", nome: "Olá, Daniel!" } } };
+    // O popup segue sendo janela do site: quando ele fechar, o alvo volta para o site de assinatura.
+    abasFalsas = [{ id: "t1", titulo: "Assina", url: "https://app.assina.exemplo.com/inicio", ativa: false }];
+    urlAgora = "https://app.assina.exemplo.com/inicio";
+    leitura = { url: urlAgora, arvore: '- heading "Olá, Ana!" [ref=e1]', refs: { e1: { papel: "heading", nome: "Olá, Ana!" } } };
     chamadas = [];
     const l = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
     expect(l).toMatchObject({ janela_fechou: { voltou_para: 1 } });
@@ -2654,7 +2654,7 @@ describe("XUM-82: a máquina cai no meio do OAuth (Elis, Clicksign → Google, 0
     urlAgora = "about:blank";
     chamadas = [];
     await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_ler", {});
-    // A aba do Clicksign volta; a do OAuth (com client_id/state) não é reaberta.
+    // A aba do site de assinatura volta; a do OAuth (com client_id/state) não é reaberta.
     expect(chamadas.filter((c) => c.op === "abrir").map((c) => c.args[0])).toEqual([LOGIN]);
   });
 });
@@ -3145,7 +3145,7 @@ describe("telemetria da sessão (XUM-70)", () => {
 describe("XUM-82: o bot não insiste no mesmo alvo inválido e reconhece a aba em branco", () => {
   it("duas falhas do mesmo botão: a segunda diz o que fazer; a terceira nem vai ao navegador; outra página zera", async () => {
     modo = "total";
-    urlAgora = "https://app.clicksign.com/entrar";
+    urlAgora = "https://app.assina.exemplo.com/entrar";
     leitura = { url: urlAgora, arvore: '- button "Entrar com o Google" [ref=e1]', refs: { e1: { papel: "button", nome: "Entrar com o Google" } } };
     const n = criar();
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
@@ -3163,7 +3163,7 @@ describe("XUM-82: o bot não insiste no mesmo alvo inválido e reconhece a aba e
     expect(chamadas.filter((c) => c.op === "clicar")).toEqual([]);
     // Outra página: a conta recomeça e o clique vai ao navegador.
     falhaNoClique = null;
-    urlAgora = "https://app.clicksign.com/inicio";
+    urlAgora = "https://app.assina.exemplo.com/inicio";
     leitura = { ...leitura, url: urlAgora };
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     chamadas = [];

@@ -86,9 +86,9 @@ describe("o botão de aprovações no campo (ADR-059; Fase 4, PR 2)", () => {
 
   it("XUM-82: o total diz as duas cercas que ficam (pagamento real e segurança da conta), no menu e na confirmação", () => {
     expect(CERCAS_DO_TOTAL).toBe(CERCAS_DO_TOTAL_DOMINIO);
-    expect(renderMenuModo("Elis", "total")).toContain("Só pagamento de verdade e mudar senha, e-mail ou 2FA da conta ainda passam por você.");
-    expect(renderMenuModo("Elis", "manual").split("modo-item").filter((x) => x.includes("Só pagamento de verdade"))).toHaveLength(1);
-    expect(renderConfirmaTotal("Elis")).toContain(CERCAS_DO_TOTAL);
+    expect(renderMenuModo("Zé", "total")).toContain("Só pagamento de verdade e mudar senha, e-mail ou 2FA da conta ainda passam por você.");
+    expect(renderMenuModo("Zé", "manual").split("modo-item").filter((x) => x.includes("Só pagamento de verdade"))).toHaveLength(1);
+    expect(renderConfirmaTotal("Zé")).toContain(CERCAS_DO_TOTAL);
   });
 
   it("a confirmação do total (PR 6): o aviso fala das credenciais, os dois botões e o nome escapado", () => {

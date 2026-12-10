@@ -127,7 +127,7 @@ describe("L1, L2, M4, K3: o cartão de login", () => {
     expect(entrando).toContain("Você está entrando no Itaú no navegador");
     expect(entrando).toContain('data-act="navegador-ver" data-agente="a1">Abrir</button>');
     // XUM-82: o login que o nod passou à pessoa diz o porquê (e escapa o texto).
-    const passado = htmlLinhaEntrandoEuMesmo({ site: "Clicksign", erro: "Os cookies do seu Chrome foram aplicados, mas <b>Clicksign</b> continua pedindo login." }, { agenteId: "a1" });
+    const passado = htmlLinhaEntrandoEuMesmo({ site: "Assina", erro: "Os cookies do seu Chrome foram aplicados, mas <b>Assina</b> continua pedindo login." }, { agenteId: "a1" });
     expect(passado).toContain("continua pedindo login");
     expect(passado).not.toContain("<b>");
     expect(passado).not.toContain("Você está entrando");

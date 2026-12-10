@@ -10,7 +10,7 @@ import { SEM_LIBERACOES } from "../../../src/domain/navegador-aprovacao.ts";
 import { MARLON } from "../use-cases/deps-l5.ts";
 
 /**
- * XUM-82 (P0-3): o caminho do incidente de 09/12 (Clicksign → "Entrar com o Google") num Chromium de verdade, pelo portão
+ * XUM-82 (P0-3): o caminho do incidente de 09/12 (site de assinatura → "Entrar com o Google") num Chromium de verdade, pelo portão
  * inteiro: o clique abre um popup que nasce em about:blank e só depois navega para OUTRA origem que manda
  * `Cross-Origin-Opener-Policy: same-origin` (como accounts.google.com), o popup tem de seguir como alvo por 15 s, a
  * máquina cai no meio (o canal responde "a máquina não está conectada") e volta, e o popup fecha devolvendo o alvo à aba
@@ -90,8 +90,8 @@ beforeAll(async () => {
   if (!LIGADO) return;
   // O portão recusa loopback (endereco.ts): as duas origens têm nomes públicos que o Chrome do teste resolve para o
   // 127.0.0.1 (`--host-resolver-rules`), sem a contenção de rede, como no teste da quietude.
-  google = `http://accounts.exemplo-oauth.com:${await servir(() => ({ coop: true, html: `<!doctype html><meta charset="utf-8"><title>Google falso</title><h1>Escolha uma conta</h1><button onclick="setTimeout(()=>window.close(),50)">daniel@exemplo.com</button>` }))}`;
-  origem = `http://app.exemplo-assinatura.com:${await servir(() => ({ html: `<!doctype html><meta charset="utf-8"><title>Clicksign falso</title><h1>Entrar</h1>
+  google = `http://accounts.exemplo-oauth.com:${await servir(() => ({ coop: true, html: `<!doctype html><meta charset="utf-8"><title>Google falso</title><h1>Escolha uma conta</h1><button onclick="setTimeout(()=>window.close(),50)">pessoa@exemplo.com</button>` }))}`;
+  origem = `http://app.exemplo-assinatura.com:${await servir(() => ({ html: `<!doctype html><meta charset="utf-8"><title>Site de assinatura falso</title><h1>Entrar</h1>
 <button onclick="const w=window.open('about:blank','oauth','width=480,height=600'); setTimeout(()=>{w.location='${google}/v3/signin/identifier?state=abc'},2500)">Entrar com o Google</button>` }))}`;
   dados = await mkdtemp(join(tmpdir(), "nod-xum82-oauth-"));
   real = criarMotorAgentBrowser({ dados, segredo: Buffer.alloc(32, 8), chrome: process.env.NOD_NAVEGADOR_CHROME ?? null, ociosoMs: 120_000,
@@ -124,7 +124,7 @@ it.skipIf(!LIGADO)("popup em about:blank → origem com COOP: segue como alvo po
     await chamar("t1", "navegador_esperar", { ms: 1_000 });
   }
   expect(String(l.url)).toContain(`${google}/v3/signin/identifier`);
-  expect(String(l.arvore)).toContain("daniel@exemplo.com");
+  expect(String(l.arvore)).toContain("pessoa@exemplo.com");
 
   // 3. Estabilidade por 15 s: o alvo segue no popup (sem voltar à origem nem cair em branco).
   const fim = Date.now() + 15_000;
@@ -136,18 +136,18 @@ it.skipIf(!LIGADO)("popup em about:blank → origem com COOP: segue como alvo po
   }
 
   // 4. A máquina cai no clique e volta: o bot ouve "reconectou", nada é repetido e o popup continua lá.
-  const conta = refDe(await chamar("t2", "navegador_ler", {}), "daniel@exemplo.com");
+  const conta = refDe(await chamar("t2", "navegador_ler", {}), "pessoa@exemplo.com");
   cortada = true;
   const caiu = await chamar("t2", "navegador_clicar", { alvo: `@${conta}` });
   expect(quedas.length).toBeGreaterThan(0);
   expect(caiu).toMatchObject({ erro: "reconectou" });
   const depois = await chamar("t2", "navegador_ler", {});
   expect(String(depois.url)).toContain(google);
-  expect(String(depois.arvore)).toContain("daniel@exemplo.com");
+  expect(String(depois.arvore)).toContain("pessoa@exemplo.com");
   expect(n.vista(MARLON, A)?.estado).toBe("ao_vivo");
 
   // 5. O popup fecha (a conta escolhida): o alvo volta à aba de origem.
-  const conta2 = refDe(depois, "daniel@exemplo.com");
+  const conta2 = refDe(depois, "pessoa@exemplo.com");
   await chamar("t2", "navegador_clicar", { alvo: `@${conta2}` });
   let volta: Record<string, unknown> = {};
   for (let i = 0; i < 5; i++) {

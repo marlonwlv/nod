@@ -440,7 +440,7 @@ export const CODIGO_ENVIADO = "Código enviado. A pessoa pôs o código no campo
 export const GOOGLE_RECUSOU = (site: string | null) => `O Google recusou o login neste navegador ("Esse navegador pode não ser seguro"). É regra do Google para navegadores automatizados: não tente de novo nem contorne. ${site ? `Chame navegador_pedir_ajuda dizendo que a pessoa pode tocar em "Trazer do meu Chrome" para entrar em ${site} com a sessão do Chrome dela` : "Chame navegador_pedir_ajuda dizendo que a pessoa pode tocar em \"Trazer do meu Chrome\" (menu ⋯ do navegador) no site em que quer entrar"}; quando ela trouxer, você é retomada.`;
 /**
  * XUM-82: as frases do "Trazer do meu Chrome" dizem o que foi conferido. Antes, "Trouxe … a sessão" saía só porque N cookies
- * foram gravados, com a página ainda no login (09/12, Google e Clicksign).
+ * foram gravados, com a página ainda no login (09/12, Google e um site de assinatura).
  */
 export const DO_CHROME = (site: string, n: number) => `Apliquei ${n} cookies do Chrome da pessoa em ${site}, recarreguei e conferi: a página já mostra uma sessão aberta. Leia a página de novo antes do próximo passo.`;
 export const DO_CHROME_SEM_CONFIRMAR = (site: string, n: number) => `Apliquei ${n} cookies do Chrome da pessoa em ${site} e recarreguei, mas a página não mostra um sinal claro de sessão. Não diga que entrou: leia a página e confira; se ela pedir login, chame navegador_entrar.`;
@@ -489,7 +489,7 @@ export const ERRO_LOGIN: Readonly<Record<string, string>> = {
   login_saiu: "Esse login saiu do cofre. Escolha outro ou entre você mesmo.",
 };
 /**
- * XUM-82 (medido em 2026-12-09, Elis): depois de "referência inválida" no botão do Google do Clicksign, ela releu e clicou
+ * XUM-82 (medido em 2026-12-09, produção): depois de "referência inválida" no botão do Google do site de assinatura, o bot releu e clicou
  * o MESMO botão de novo, depois tentou um seletor de texto, antes de ver que a aba estava em branco. Duas falhas do mesmo
  * botão na mesma página bastam: a terceira não vai ao navegador.
  */
@@ -1723,7 +1723,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         c.est.sessao.registrarLeitura(l.url, l.refs);
         if (l.url) notarUrl(c.est, l.url);
         const referencias = Object.keys(l.refs).length;
-        // XUM-82: em branco (about:blank) e sem elementos, a Elis tentou um seletor de texto às cegas antes de reconhecer a
+        // XUM-82: em branco (about:blank) e sem elementos, o bot tentou um seletor de texto às cegas antes de reconhecer a
         // aba vazia. A instrução diz o que é e o que fazer, sem clique.
         const emBranco = referencias === 0 && (l.url || c.est.sessao.url) === "about:blank";
         const vazia = emBranco
@@ -1917,7 +1917,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   }
 
   /**
-   * XUM-82 (medido em 2026-12-09, produção, Elis no Clicksign → Google): a máquina do navegador saiu da presença no meio do
+   * XUM-82 (medido em 2026-12-09, produção, login de site de assinatura → Google): a máquina do navegador saiu da presença no meio do
    * OAuth; o passo marcava o Chrome como morto e ESQUECIA as abas e as janelas, e a ligação seguinte abria `about:blank` por
    * cima da página que continuava viva na máquina ("Nova abertura aparece primeiro como about:blank"). Agora a queda guarda
    * as abas e as janelas (a ligação seguinte reaproveita o Chrome que sobreviveu, `ligarAgora`) e vira UM evento com o que

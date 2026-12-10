@@ -51,7 +51,7 @@ describe("aprovação no ponto sem volta (quadro A)", () => {
   });
 
   it("XUM-82: assinar documento segue o modo (total passa); assinatura comercial com preço ou plano continua pagar", () => {
-    expect(classificarAlvo({ papel: "button", nome: "Assinar para aprovar", host: "app.clicksign.com" })).toBe("enviar");
+    expect(classificarAlvo({ papel: "button", nome: "Assinar para aprovar", host: "app.assina.exemplo.com" })).toBe("enviar");
     expect(classificarAlvo(botao("Assinar"))).toBe("enviar");
     expect(classificarAlvo(botao("Assinar documento"))).toBe("enviar");
     expect(classificarAlvo(botao("Assine aqui"))).toBe("enviar");
@@ -59,8 +59,8 @@ describe("aprovação no ponto sem volta (quadro A)", () => {
     expect(classificarAlvo(botao("Assinar plano Pro"))).toBe("pagar");
     expect(classificarAlvo(botao("Subscribe"))).toBe("pagar");
     expect(classificarAlvo(botao("Cancelar assinatura"))).toBe("apagar");
-    const base = { host: "app.clicksign.com", rotulo: "Assinar para aprovar", destino: null, liberacoes: SEM_LIBERACOES, revisorLigado: false };
-    const classe = classificarAcao({ ferramenta: "navegador_clicar", alvo: { papel: "button", nome: "Assinar para aprovar", host: "app.clicksign.com" } });
+    const base = { host: "app.assina.exemplo.com", rotulo: "Assinar para aprovar", destino: null, liberacoes: SEM_LIBERACOES, revisorLigado: false };
+    const classe = classificarAcao({ ferramenta: "navegador_clicar", alvo: { papel: "button", nome: "Assinar para aprovar", host: "app.assina.exemplo.com" } });
     expect(decidirNoNavegador({ ...base, modo: "total", classe })).toEqual({ tipo: "passa", motivo: "modo" });
     expect(decidirNoNavegador({ ...base, modo: "manual", classe }).tipo).toBe("pede");
   });

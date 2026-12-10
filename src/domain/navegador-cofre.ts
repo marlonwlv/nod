@@ -109,8 +109,8 @@ export function cookieServeAoHost(dominioDoCookie: string, host: string): boolea
 }
 
 /**
- * XUM-82 (medido em 2026-12-09, produção): "Trazer do meu Chrome" gravou 36 cookies do Google e 34 do Clicksign, recarregou e
- * disse que trouxe a sessão; o Google seguiu em `/challenge/pwd` e o Clicksign na tela de login. Gravar cookies prova o
+ * XUM-82 (medido em 2026-12-09, produção): "Trazer do meu Chrome" gravou 36 cookies do Google e 34 do site de assinatura, recarregou e
+ * disse que trouxe a sessão; o Google seguiu em `/challenge/pwd` e o site de assinatura na tela de login. Gravar cookies prova o
  * transporte, não o login. O que a página mostra depois do recarregar decide.
  */
 export type SinaisDoLogin = {
@@ -129,7 +129,7 @@ export type LoginConferido = "entrou" | "pede_login" | "incerto";
 
 /**
  * Caminhos e hosts de login/desafio. definido em 2026-12-10: os do incidente (Google `/signin`, `/challenge/pwd`, o
- * seletor de conta; Clicksign `/login`) e os nomes comuns em português e inglês.
+ * seletor de conta; site de assinatura `/login`) e os nomes comuns em português e inglês.
  */
 const CAMINHO_DE_LOGIN = /(^|[/._-])(login|log-in|signin|sign-in|sign_in|entrar|acessar|auth|authorize|oauth2?|sso|saml|challenge|desafio|accountchooser|selectaccount|session\/new|sessions\/new|identifier|password|senha|verify|verificacao|2fa|mfa|otp)([/._?#-]|$)/u;
 const HOSTS_DE_LOGIN = /^(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|appleid\.apple\.com|auth0\.com|[a-z0-9-]+\.auth0\.com|[a-z0-9-]+\.okta\.com|login\.[a-z0-9.-]+|auth\.[a-z0-9.-]+|sso\.[a-z0-9.-]+|id\.[a-z0-9.-]+)$/u;
