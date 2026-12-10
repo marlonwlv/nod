@@ -63,6 +63,8 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
   let avisarFim: (() => void) | null = null;
   const fim = new Promise<void>((ok) => { avisarFim = ok; });
   const parar = (p: Parada) => { if (!parada) { parada = p; avisarFim?.(); } };
+  /** Lido por função: o TypeScript estreita o `let` para `null`, e quem o muda são os callbacks. */
+  const paradaAtual = (): Parada | null => parada;
 
   const falha = (tipo: ParadaDoSandbox, mensagem: string, linha?: number): ResultadoDoSandbox => ({ ok: false, parada: tipo, mensagem, ...(linha !== undefined ? { linha } : {}), logs, cpuMs: Math.round(cpuMs), chamadas });
 
@@ -73,9 +75,12 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
   rt.setMemoryLimit(limites.memoriaBytes);
   rt.setMaxStackSize(limites.pilhaBytes);
   // O QuickJS chama isto de tempos em tempos enquanto roda código; `true` lança um erro que o código não captura.
+  // Revisão XUM-73: código do bot rodando fora de um trecho medido (`naCpu`) é furo do host; falha fechado em vez de
+  // deixar um laço sem fim travar o processo.
   rt.setInterruptHandler(() => {
     if (parada) return true;
-    if (trechoDesde !== null && cpuMs + (performance.now() - trechoDesde) > limites.cpuMs) {
+    if (trechoDesde === null) return true;
+    if (cpuMs + (performance.now() - trechoDesde) > limites.cpuMs) {
       parar(new Parada("limite", `o código passou de ${limites.cpuMs} ms de CPU (laço sem fim?)`));
       return true;
     }
@@ -86,10 +91,19 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
   const prazo = setTimeout(() => parar(new Parada("limite", `o lote passou de ${Math.round(limites.prazoMs / 1000)} s`)), Math.max(0, limites.prazoMs));
   const prazoEm = agora() + limites.prazoMs;
 
-  /** Roda um trecho de QuickJS contando a CPU (o tempo esperando o Chrome fica de fora). */
+  /**
+   * Roda um trecho de QuickJS contando a CPU (o tempo esperando o Chrome fica de fora). Revisão XUM-73: TODA operação
+   * do host que pode rodar código do bot passa por aqui, não só o `evalCode` e os jobs: resolver uma Promise lê o
+   * `then` (getter no `Object.prototype`), montar o erro grava `name`/`message` (setter no `Error.prototype`), ler o
+   * resultado chama `toJSON` e `resolvePromise` chama o `Promise.resolve` do sandbox. Reentrante: o trecho de fora mede.
+   */
+  let profundidade = 0;
   const naCpu = <T>(fn: () => T): T => {
-    trechoDesde = performance.now();
-    try { return fn(); } finally { cpuMs += performance.now() - trechoDesde; trechoDesde = null; }
+    if (profundidade > 0) return fn();
+    profundidade++;
+    const desde = performance.now();
+    trechoDesde = desde;
+    try { return fn(); } finally { cpuMs += performance.now() - desde; trechoDesde = null; profundidade--; }
   };
   const bombear = () => {
     if (parada || !vm.alive) return;
@@ -102,9 +116,11 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
     });
   };
 
-  // JSON.parse de dentro do QuickJS: o conteúdo entra como valor do próprio sandbox, sem objeto do Node.
+  // JSON.parse de dentro do QuickJS: o conteúdo entra como valor do próprio sandbox, sem objeto do Node. O
+  // JSON.stringify, pego antes do código do bot rodar, lê o resultado (o bot pode trocar o `JSON` global).
   const jsonDoSandbox = vm.getProp(vm.global, "JSON");
   const parse = vm.getProp(jsonDoSandbox, "parse");
+  const stringify = vm.getProp(jsonDoSandbox, "stringify");
   jsonDoSandbox.dispose();
   const deJson = (valor: unknown): QuickJSHandle => {
     const texto = JSON.stringify(valor ?? null) ?? "null";
@@ -129,7 +145,22 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
   vm.setProp(vm.global, "console", console_);
   console_.dispose();
 
-  let falhaExterna: unknown = null;
+  let falhaExterna: { erro: unknown } | null = null;
+  const falharPorFora = (err: unknown) => {
+    if (!falhaExterna) falhaExterna = { erro: err };
+    parar(new Parada("externa", "falha ao chamar o navegador"));
+  };
+  /**
+   * Uma operação do host na VM que roda código do bot (ou aloca na memória dele). O que ela lança é do sandbox, não de
+   * quem chama: memória ou pilha estouradas, um setter que lançou. Vira parada do lote, nunca exceção no servidor.
+   */
+  const pararPeloErroDaVm = (err: unknown): void => {
+    const o = err instanceof Error ? { name: err.name, message: err.message } : err;
+    parar(new Parada(tipoDoErro(o), mensagemDe(o)));
+  };
+  const naVm = (fn: () => void): void => {
+    try { naCpu(fn); } catch (err) { pararPeloErroDaVm(err); }
+  };
   // O `nav`: uma função por ferramenta permitida. A fila garante uma chamada por vez, na ordem.
   let fila: Promise<unknown> = Promise.resolve();
   const nav = vm.newObject();
@@ -154,21 +185,26 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
       fila = fila.then(async () => {
         if (parada) return;
         if (cru === null || typeof cru !== "object" || Array.isArray(cru)) {
-          resolver(erro("TypeError", `nav.${curto} recebe um objeto de argumentos ({...})`), true);
+          naVm(() => resolver(erro("TypeError", `nav.${curto} recebe um objeto de argumentos ({...})`), true));
           return;
         }
         if (chamadas >= limites.chamadasMax) { parar(new Parada("limite", `o lote passou de ${limites.chamadasMax} chamadas ao navegador`)); return; }
         if (agora() >= prazoEm) { parar(new Parada("limite", `o lote passou de ${Math.round(limites.prazoMs / 1000)} s`)); return; }
         chamadas++;
-        const r = await e.chamar(ferramenta, cru as Record<string, unknown>);
+        let r: RespostaDaChamada;
+        try { r = await e.chamar(ferramenta, cru as Record<string, unknown>); } catch (err) {
+          // Falha de quem chama (não do código do bot): o lote para e o erro sobe a `navegadores.ts`.
+          falharPorFora(err);
+          return;
+        }
         if (r.tipo === "parar") { parar(new Parada("externa", "o portão parou o lote")); return; }
-        if (r.tipo === "ok") resolver(deJson(r.conteudo), false);
-        else resolver(erro("ErroDoNavegador", r.mensagem, r.conteudo), true);
-      }).catch((err: unknown) => {
-        // Falha de quem chama (não do código do bot): o lote para e o erro sobe a `navegadores.ts`.
-        parar(new Parada("externa", "falha ao chamar o navegador"));
-        falhaExterna = err;
-      });
+        const resposta = r;
+        naVm(() => {
+          if (parada) return;
+          if (resposta.tipo === "ok") resolver(deJson(resposta.conteudo), false);
+          else resolver(erro("ErroDoNavegador", resposta.mensagem, resposta.conteudo), true);
+        });
+      }).catch(falharPorFora);
       return d.handle;
     });
     vm.setProp(nav, curto, fn);
@@ -182,6 +218,11 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
     const m = new RegExp(`${ARQUIVO.replace(".", "\\.")}:(\\d+)`).exec(pilha);
     return m ? Math.max(1, Number(m[1]) - LINHA_DO_EMBRULHO) : undefined;
   };
+  /** Memória e pilha estouradas no QuickJS são limite do lote, não erro do código. */
+  const tipoDoErro = (dump: unknown): ParadaDoSandbox => {
+    const o = dump && typeof dump === "object" ? dump as { name?: unknown; message?: unknown } : {};
+    return o.name === "InternalError" && typeof o.message === "string" && /out of memory|stack overflow/.test(o.message) ? "limite" : "execucao";
+  };
   const mensagemDe = (dump: unknown): string => {
     if (dump && typeof dump === "object") {
       const o = dump as { name?: unknown; message?: unknown };
@@ -190,35 +231,63 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
     return String(dump).slice(0, 500);
   };
 
+  /** A parada que já aconteceu vira o resultado (o que veio depois dela, de dentro do sandbox, não vale). */
+  const daParada = (p: Parada) => falha(p.tipo, p.message);
+  /** Lê um erro do sandbox; `name`/`message`/`stack` podem ser getters do bot, então mede a CPU. */
+  const lerErro = (h: QuickJSHandle): unknown => {
+    try { return naCpu(() => vm.dump(h)); } catch (err) { return err instanceof Error ? { name: err.name, message: err.message } : String(err); } finally { h.dispose(); }
+  };
+
   try {
     const avaliado = naCpu(() => vm.evalCode(`(async () => {\n${e.codigo}\n})()`, ARQUIVO));
     if (avaliado.error) {
-      const dump = vm.dump(avaliado.error);
-      avaliado.error.dispose();
-      if (parada) return falha((parada as Parada).tipo, (parada as Parada).message);
+      const dump = lerErro(avaliado.error);
+      const p = paradaAtual();
+      if (p) return daParada(p);
       const sintaxe = dump && typeof dump === "object" && (dump as { name?: unknown }).name === "SyntaxError";
       return falha(sintaxe ? "sintaxe" : "execucao", mensagemDe(dump), linhaDoErro(dump));
     }
     const promessa = avaliado.value;
-    const settled = vm.resolvePromise(promessa);
-    promessa.dispose();
+    // `resolvePromise` chama o `Promise.resolve` e o `then` do sandbox, que o código pode ter trocado: mede a CPU, e o
+    // que ele lançar é erro do código.
+    let settled: Promise<{ r: Awaited<ReturnType<typeof vm.resolvePromise>> } | null>;
+    try {
+      settled = naCpu(() => vm.resolvePromise(promessa)).then((r) => ({ r }), (err: unknown) => { pararPeloErroDaVm(err); return null; });
+    } catch (err) {
+      pararPeloErroDaVm(err);
+      settled = Promise.resolve(null);
+    } finally { promessa.dispose(); }
     bombear();
-    const venceu = await Promise.race([settled.then((r) => ({ r })), fim.then(() => null)]);
-    if (falhaExterna) throw falhaExterna;
-    if (parada || !venceu) {
+    const venceu = await Promise.race([settled, fim.then(() => null)]);
+    if (falhaExterna) throw (falhaExterna as { erro: unknown }).erro;
+    const p = paradaAtual();
+    if (p || !venceu) {
       if (venceu) (venceu.r.error ?? venceu.r.value)?.dispose();
-      const p = parada as Parada | null;
-      return falha(p?.tipo ?? "limite", p?.message ?? "o lote parou");
+      return p ? daParada(p) : falha("limite", "o lote parou");
     }
     const r = venceu.r;
     if (r.error) {
-      const dump = vm.dump(r.error);
-      r.error.dispose();
+      const dump = lerErro(r.error);
+      const p2 = paradaAtual();
+      if (p2) return daParada(p2);
       return falha("execucao", mensagemDe(dump), linhaDoErro(dump));
     }
-    const valor = vm.dump(r.value);
+    // O resultado sai pelo JSON.stringify do próprio sandbox (pego antes do código rodar): `toJSON` e getters do bot
+    // rodam medidos, e o que não vira JSON (referência circular, BigInt) é erro do código, com o motivo.
+    let texto: ReturnType<typeof vm.callFunction> | null = null;
+    naVm(() => { texto = vm.callFunction(stringify, vm.undefined, r.value); });
     r.value.dispose();
-    const json = JSON.stringify(valor ?? null) ?? "null";
+    const t = texto as ReturnType<typeof vm.callFunction> | null;
+    const p3 = paradaAtual();
+    if (p3 || !t) { if (t) (t.error ?? t.value).dispose(); return p3 ? daParada(p3) : falha("execucao", "o resultado não pôde ser lido"); }
+    if (t.error) {
+      const dump = lerErro(t.error);
+      const p4 = paradaAtual();
+      if (p4) return daParada(p4);
+      return falha("execucao", `o resultado não vira JSON: ${mensagemDe(dump)}`);
+    }
+    const json = vm.typeof(t.value) === "string" ? vm.getString(t.value) : "null";
+    t.value.dispose();
     if (json.length > limites.resultadoMax) return falha("limite", `o resultado passa de ${limites.resultadoMax} caracteres em JSON; devolva menos (filtre, resuma ou corte)`);
     return { ok: true, resultado: JSON.parse(json) as unknown, logs, cpuMs: Math.round(cpuMs), chamadas };
   } finally {
@@ -230,6 +299,7 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
     for (const d of pendentes) { try { d.dispose(); } catch { /* já solto */ } }
     pendentes.clear();
     try { parse.dispose(); } catch { /* já solto */ }
+    try { stringify.dispose(); } catch { /* já solto */ }
     try { vm.dispose(); } catch { /* handle vivo no sandbox: o módulo inteiro vai embora com o GC */ }
     try { rt.dispose(); } catch { /* idem */ }
   }

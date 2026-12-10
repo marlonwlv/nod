@@ -144,6 +144,33 @@ describe("XUM-73: sandbox do lote", () => {
     expect(res.logs).toHaveLength(5);
   });
 
+  // Revisão XUM-73: o código do bot roda também quando o host mexe na VM (resolver a Promise, montar o erro, ler o
+  // resultado, `Promise.resolve` trocado). Fora do relógio de CPU, um laço sem fim ali travava o processo do servidor.
+  // Cada caso gasta 300 ms de relógio com teto de 50 ms: antes passava inteiro; agora para no limite de CPU.
+  const OCUPADO = "const t0 = Date.now(); while (Date.now() - t0 < 300) {}";
+  const CODIGO_FORA_DO_RELOGIO: Record<string, string> = {
+    "getter de then no Object.prototype (resolver a chamada)": `Object.defineProperty(Object.prototype, "then", { get() { ${OCUPADO}; return undefined; } }); await nav.ler(); return 1;`,
+    "setter de message no Error.prototype (montar o ErroDoNavegador)": `Object.defineProperty(Error.prototype, "message", { set(v) { ${OCUPADO} }, get() { return "x"; } }); try { await nav.clicar({ alvo: "@e1" }); } catch (e) {} return 1;`,
+    "toJSON do resultado": `return { toJSON() { ${OCUPADO}; return 1; } };`,
+    "Promise.resolve trocado": `const orig = Promise.resolve.bind(Promise); Promise.resolve = (p) => { ${OCUPADO}; return orig(p); }; return 1;`,
+    "getter no erro lançado": `throw { get message() { ${OCUPADO}; return "m"; } };`,
+  };
+  for (const [caso, codigo] of Object.entries(CODIGO_FORA_DO_RELOGIO)) {
+    it(`o código que o host dispara também conta CPU: ${caso}`, async () => {
+      const chamar = async (f: string): Promise<RespostaDaChamada> => (f === "navegador_clicar" ? { tipo: "erro", conteudo: { erro: "alvo_invalido" }, mensagem: "falhou" } : { tipo: "ok", conteudo: { a: 1 } });
+      expect(await rodar(codigo, { chamar, limites: { cpuMs: 50 } }).r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringContaining("CPU") });
+    });
+  }
+
+  it("o código que quebra o Promise.prototype.then para o lote como erro do código, sem derrubar quem chama", async () => {
+    expect(await rodar(`Promise.prototype.then = function () { throw new Error("nao"); }; return 1;`).r).toMatchObject({ ok: false, parada: "execucao" });
+  });
+
+  it("conteúdo maior que a memória do sandbox para no limite, sem derrubar quem chama", async () => {
+    const chamar = async (): Promise<RespostaDaChamada> => ({ tipo: "ok", conteudo: { t: "é".repeat(3_000_000) } });
+    expect(await rodar(`const a = await nav.ler(); return a.t.length;`, { chamar, limites: { memoriaBytes: 1024 * 1024 } }).r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringContaining("memory") });
+  });
+
   it("falha de quem chama sobe (não vira erro do código)", async () => {
     const chamar = async (): Promise<RespostaDaChamada> => { throw new Error("banco caiu"); };
     await expect(rodar(`try { await nav.ler(); } catch (e) { return "engoli"; }`, { chamar }).r).rejects.toThrow("banco caiu");
