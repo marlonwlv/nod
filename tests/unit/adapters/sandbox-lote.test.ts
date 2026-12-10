@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import { LIMITES_DO_LOTE, type LimitesDoLote } from "../../../src/domain/navegador-lote.ts";
+import { rodarNoSandbox, type RespostaDaChamada } from "../../../src/adapters/navegador/sandbox-lote.ts";
+
+const NOMES = { ler: "navegador_ler", texto: "navegador_texto", clicar: "navegador_clicar" };
+
+function rodar(codigo: string, o: { chamar?: (f: string, a: Record<string, unknown>) => Promise<RespostaDaChamada>; limites?: Partial<LimitesDoLote> } = {}) {
+  const chamadas: { f: string; a: Record<string, unknown> }[] = [];
+  const chamar = o.chamar ?? (async (f: string, a: Record<string, unknown>): Promise<RespostaDaChamada> => ({ tipo: "ok", conteudo: { ferramenta: f, args: a } }));
+  const r = rodarNoSandbox({
+    codigo,
+    nomes: NOMES,
+    limites: { ...LIMITES_DO_LOTE, ...o.limites },
+    chamar: async (f, a) => { chamadas.push({ f, a }); return chamar(f, a); },
+  });
+  return { r, chamadas };
+}
+
+describe("XUM-73: sandbox do lote", () => {
+  it("roda o código, chama o navegador pelo nav e devolve o return em JSON", async () => {
+    const { r, chamadas } = rodar(`
+      const a = await nav.ler({ so_interativos: false });
+      const b = await nav.texto();
+      console.log("li", a.ferramenta);
+      return { primeira: a.ferramenta, segunda: b.ferramenta, n: [1, 2, 3].map((x) => x * 2) };
+    `);
+    expect(await r).toMatchObject({ ok: true, resultado: { primeira: "navegador_ler", segunda: "navegador_texto", n: [2, 4, 6] }, logs: ["li navegador_ler"], chamadas: 2 });
+    expect(chamadas).toEqual([{ f: "navegador_ler", a: { so_interativos: false } }, { f: "navegador_texto", a: {} }]);
+  });
+
+  it("não tem rede, arquivo, módulo, timer nem processo", async () => {
+    const { r } = rodar(`return [typeof fetch, typeof XMLHttpRequest, typeof require, typeof process, typeof setTimeout, typeof globalThis.os, typeof globalThis.std, typeof WebAssembly];`);
+    expect(await r).toMatchObject({ ok: true, resultado: ["undefined", "undefined", "undefined", "undefined", "undefined", "undefined", "undefined", "undefined"] });
+    const imp = await rodar(`const m = await import("fs"); return 1;`).r;
+    expect(imp).toMatchObject({ ok: false, parada: "execucao" });
+  });
+
+  it("o conteúdo que entra é dado do sandbox: o construtor não chega ao Node", async () => {
+    const { r } = rodar(`
+      const v = await nav.ler();
+      try { return v.constructor.constructor("return typeof process")(); } catch (e) { return "bloqueado:" + e.name; }
+    `);
+    expect(await r).toMatchObject({ ok: true, resultado: "undefined" });
+  });
+
+  it("laço sem fim para no teto de CPU, sem o código capturar", async () => {
+    const { r } = rodar(`try { while (true) {} } catch (e) { return "capturei"; }`, { limites: { cpuMs: 50 } });
+    expect(await r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringContaining("CPU") });
+  });
+
+  it("o tempo esperando o navegador não conta como CPU", async () => {
+    const devagar = async (): Promise<RespostaDaChamada> => { await new Promise((ok) => setTimeout(ok, 60)); return { tipo: "ok", conteudo: {} }; };
+    const { r } = rodar(`await nav.ler(); await nav.ler(); return "ok";`, { chamar: devagar, limites: { cpuMs: 40 } });
+    expect(await r).toMatchObject({ ok: true, resultado: "ok" });
+  });
+
+  it("memória acima do teto falha no sandbox, e o Node segue", async () => {
+    const { r } = rodar(`const a = []; while (true) a.push({ i: a.length });`, { limites: { memoriaBytes: 4 * 1024 * 1024 } });
+    expect(await r).toMatchObject({ ok: false, parada: "execucao", mensagem: expect.stringContaining("out of memory") });
+  });
+
+  it("recursão sem fim esbarra no teto da pilha", async () => {
+    const { r } = rodar(`function f() { return f() + 1; } return f();`);
+    expect(await r).toMatchObject({ ok: false, parada: "execucao", mensagem: expect.stringMatching(/stack/i) });
+  });
+
+  it("passa do teto de chamadas: para sem rodar a chamada a mais", async () => {
+    const { r, chamadas } = rodar(`for (let i = 0; i < 10; i++) { try { await nav.ler(); } catch (e) {} } return "fim";`, { limites: { chamadasMax: 3 } });
+    expect(await r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringContaining("3 chamadas"), chamadas: 3 });
+    expect(chamadas).toHaveLength(3);
+  });
+
+  it("chamadas em paralelo são servidas uma de cada vez, na ordem", async () => {
+    let emCurso = 0;
+    let pico = 0;
+    const chamar = async (f: string, a: Record<string, unknown>): Promise<RespostaDaChamada> => {
+      emCurso++; pico = Math.max(pico, emCurso);
+      await new Promise((ok) => setTimeout(ok, 5));
+      emCurso--;
+      return { tipo: "ok", conteudo: { alvo: a.alvo } };
+    };
+    const { r, chamadas } = rodar(`const r = await Promise.all(["@e1", "@e2", "@e3"].map((alvo) => nav.clicar({ alvo }))); return r.map((x) => x.alvo);`, { chamar });
+    expect(await r).toMatchObject({ ok: true, resultado: ["@e1", "@e2", "@e3"] });
+    expect(pico).toBe(1);
+    expect(chamadas.map((c) => c.a.alvo)).toEqual(["@e1", "@e2", "@e3"]);
+  });
+
+  it("erro de ação vira exceção que o código pode tratar, com o resultado da ferramenta", async () => {
+    const chamar = async (f: string): Promise<RespostaDaChamada> => (f === "navegador_clicar" ? { tipo: "erro", conteudo: { erro: "alvo_invalido" }, mensagem: "navegador_clicar falhou (alvo_invalido)" } : { tipo: "ok", conteudo: { ok: true } });
+    const { r } = rodar(`
+      let aviso = null;
+      try { await nav.clicar({ alvo: "@e9" }); } catch (e) { aviso = e.name + "/" + e.resultado.erro; }
+      const depois = await nav.ler();
+      return { aviso, depois: depois.ok };
+    `, { chamar });
+    expect(await r).toMatchObject({ ok: true, resultado: { aviso: "ErroDoNavegador/alvo_invalido", depois: true } });
+  });
+
+  it("erro não tratado para o lote com a linha do código do bot", async () => {
+    const chamar = async (): Promise<RespostaDaChamada> => ({ tipo: "erro", conteudo: { erro: "alvo_invalido" }, mensagem: "navegador_clicar falhou (alvo_invalido)" });
+    const { r } = rodar(`const x = 1;\nawait nav.clicar({ alvo: "@e9" });\nreturn x;`, { chamar });
+    expect(await r).toMatchObject({ ok: false, parada: "execucao", mensagem: expect.stringContaining("alvo_invalido") });
+  });
+
+  it("o portão manda parar: nenhuma linha depois do await roda, nem dentro de um catch", async () => {
+    const vistos: string[] = [];
+    const chamar = async (f: string): Promise<RespostaDaChamada> => { vistos.push(f); return f === "navegador_clicar" ? { tipo: "parar" } : { tipo: "ok", conteudo: {} }; };
+    const { r } = rodar(`try { await nav.clicar({ alvo: "@e1" }); } catch (e) {} finally { await nav.ler(); } await nav.texto(); return 1;`, { chamar });
+    expect(await r).toMatchObject({ ok: false, parada: "externa" });
+    expect(vistos).toEqual(["navegador_clicar"]);
+  });
+
+  it("prazo vencido com uma chamada no Chrome: espera ela acabar e não começa outra", async () => {
+    let agora = 0;
+    let acabou = false;
+    const chamar = async (): Promise<RespostaDaChamada> => { agora += 1_000; await new Promise((ok) => setTimeout(ok, 40)); acabou = true; return { tipo: "ok", conteudo: {} }; };
+    const chamadas: string[] = [];
+    const r = await rodarNoSandbox({ codigo: `await nav.ler(); await nav.ler(); return 1;`, nomes: NOMES, limites: { ...LIMITES_DO_LOTE, prazoMs: 10 }, agora: () => agora, chamar: async (f) => { chamadas.push(f); return chamar(); } });
+    expect(r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringContaining("s") });
+    expect(acabou).toBe(true);
+    expect(chamadas).toHaveLength(1);
+  });
+
+  it("código que nem compila volta como sintaxe, sem rodar nada", async () => {
+    const { r, chamadas } = rodar(`await nav.ler();\nconst = 3;`);
+    expect(await r).toMatchObject({ ok: false, parada: "sintaxe", linha: 2 });
+    expect(chamadas).toHaveLength(0);
+  });
+
+  it("código grande demais e resultado grande demais param no limite", async () => {
+    expect(await rodar("1;".repeat(5000), { limites: { codigoMax: 100 } }).r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringContaining("100 caracteres") });
+    expect(await rodar(`return "x".repeat(500);`, { limites: { resultadoMax: 100 } }).r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringContaining("resultado") });
+  });
+
+  it("argumento que não é objeto rejeita com TypeError", async () => {
+    const { r, chamadas } = rodar(`try { await nav.clicar("@e1"); } catch (e) { return e.name; }`);
+    expect(await r).toMatchObject({ ok: true, resultado: "TypeError" });
+    expect(chamadas).toHaveLength(0);
+  });
+
+  it("console.log tem teto de linhas", async () => {
+    const { r } = rodar(`for (let i = 0; i < 100; i++) console.log("linha", i); return 0;`, { limites: { logsMax: 5 } });
+    const res = await r;
+    expect(res.logs).toHaveLength(5);
+  });
+
+  it("falha de quem chama sobe (não vira erro do código)", async () => {
+    const chamar = async (): Promise<RespostaDaChamada> => { throw new Error("banco caiu"); };
+    await expect(rodar(`try { await nav.ler(); } catch (e) { return "engoli"; }`, { chamar }).r).rejects.toThrow("banco caiu");
+  });
+});

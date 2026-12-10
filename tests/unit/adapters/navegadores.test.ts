@@ -1131,6 +1131,106 @@ describe("script", () => {
   });
 });
 
+describe("XUM-73: lote de código no sandbox, com política de efeitos e limites", () => {
+  const lote = (n: ReturnType<typeof criar>, argumentos: Record<string, unknown>) =>
+    n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_rodar_script", argumentos });
+
+  it("o código lê, decide no sandbox e devolve um resultado estruturado", async () => {
+    textoDoAlvo = "Plano Básico R$ 10\nPlano Pro R$ 30\nPlano Max R$ 90";
+    const r = corpo(await lote(criar(), { codigo: `
+      const t = await nav.texto();
+      const planos = t.texto.split("\\n").map((l) => ({ nome: l.split(" R$ ")[0], preco: Number(l.split(" R$ ")[1]) }));
+      return planos.filter((p) => p.preco < 50);
+    ` }));
+    expect(r).toMatchObject({ ok: true, efeitos: "leitura", resultado: [{ nome: "Plano Básico", preco: 10 }, { nome: "Plano Pro", preco: 30 }], passos: [{ n: 1, ferramenta: "navegador_texto", ok: true }], uso: { chamadas: 1 } });
+    expect(ops().filter((o) => o === "texto" || o === "clicar" || o === "abrir")).toEqual(["texto"]);
+  });
+
+  it("efeitos leitura (o padrão do código): um clique para o lote antes do Chrome, com o motivo", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = [];
+    const r = await lote(n, { codigo: `await nav.texto(); try { await nav.clicar({ alvo: "@e1" }); } catch (e) { return "engoli"; } return "seguiu";` });
+    expect(corpo(r)).toMatchObject({ ok: false, parou: "politica", erro: "fora_dos_efeitos", ferramenta: "navegador_clicar", detalhe: expect.stringContaining("acoes"), passos: [{ ferramenta: "navegador_texto", ok: true }] });
+    expect((r as { isError?: boolean }).isError).toBe(true);
+    expect(ops()).not.toContain("clicar");
+  });
+
+  it("efeitos navegar abre página, mas não clica", async () => {
+    const n = criar();
+    const ok = corpo(await lote(n, { efeitos: "navegar", codigo: `const a = await nav.abrir({ url: "https://loja.exemplo.com/precos" }); return a.url ?? "aberto";` }));
+    expect(ok).toMatchObject({ ok: true, efeitos: "navegar" });
+    expect(ops()).toContain("abrir");
+    const nao = corpo(await lote(n, { efeitos: "navegar", codigo: `await nav.ler(); await nav.clicar({ alvo: "@e1" });` }));
+    expect(nao).toMatchObject({ parou: "politica", erro: "fora_dos_efeitos" });
+  });
+
+  it("efeitos acoes: cada clique passa pela aprovação, e o que pede a pessoa encerra o lote", async () => {
+    const n = criar();
+    chamadas = [];
+    const r = await lote(n, { efeitos: "acoes", codigo: `await nav.ler(); await nav.clicar({ alvo: "@e5" }); await nav.clicar({ alvo: "@e1" }); await nav.clicar({ alvo: "@e5" }); return 1;` });
+    expect(r).toEqual({ aguardar: "decisao-1" });
+    expect(ops().filter((o) => o === "clicar")).toHaveLength(1);
+  });
+
+  it("falha de uma ação vira exceção que o código trata, e o resumo conta o passo que falhou", async () => {
+    falhaNoClique = new FalhaNavegador("alvo_invalido", "Unknown ref: e5");
+    const n = criar();
+    const r = corpo(await lote(n, { efeitos: "acoes", codigo: `
+      await nav.ler();
+      let banner = "fechado";
+      try { await nav.clicar({ alvo: "@e5" }); } catch (e) { banner = "não havia: " + e.resultado.erro; }
+      const t = await nav.texto();
+      return { banner, leu: typeof t.texto };
+    ` }));
+    expect(r).toMatchObject({ ok: true, resultado: { banner: "não havia: alvo_invalido", leu: "string" }, passos: [{ ok: true }, { ferramenta: "navegador_clicar", ok: false, erro: "alvo_invalido" }, { ok: true }] });
+  });
+
+  it("a pessoa assume durante uma ação: o lote para e nada mais toca o Chrome", async () => {
+    const n = criar();
+    aoClicar = () => { n.controlar(MARLON, A, "assumir"); };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = [];
+    const r = corpo(await lote(n, { efeitos: "acoes", codigo: `await nav.clicar({ alvo: "@e5" }); await nav.ler(); return 1;` }));
+    expect(r).toMatchObject({ ok: false, parou: "pessoa", estado: "pessoa_no_controle", parou_em: 1 });
+    expect(ops()).not.toContain("snapshot");
+  });
+
+  it("laço sem fim e código que não compila param com o tipo e a linha", async () => {
+    const n = criar({ limitesDoLote: { cpuMs: 30 } });
+    expect(corpo(await lote(n, { codigo: "while (true) {}" }))).toMatchObject({ ok: false, parou: "limite", erro: expect.stringContaining("CPU") });
+    expect(corpo(await lote(n, { codigo: "await nav.texto();\nreturn (;" }))).toMatchObject({ ok: false, parou: "sintaxe", linha: 2 });
+    expect(ops()).toEqual([]);
+  });
+
+  it("argumentos inválidos de uma chamada viram exceção, sem tocar o Chrome", async () => {
+    const r = corpo(await lote(criar(), { efeitos: "acoes", codigo: `try { await nav.clicar({}); } catch (e) { return e.message; }` }));
+    expect(r).toMatchObject({ ok: true, resultado: expect.stringContaining("alvo") });
+    expect(ops()).toEqual([]);
+  });
+
+  it("passos ou código, um dos dois; efeitos fora da lista recusa", async () => {
+    const n = criar();
+    expect(corpo(await lote(n, { passos: [{ ferramenta: "navegador_ler", argumentos: {} }], codigo: "return 1" }))).toMatchObject({ erro: "args_invalidos" });
+    expect(corpo(await lote(n, {}))).toMatchObject({ erro: "args_invalidos" });
+    expect(await lote(n, { codigo: "return 1", efeitos: "tudo" })).toMatchObject({ ok: false, negacao: { motivo: "args_invalidos" } });
+  });
+
+  it("os passos também respeitam os efeitos declarados", async () => {
+    const n = criar();
+    const r = corpo(await lote(n, { efeitos: "leitura", passos: [{ ferramenta: "navegador_ler", argumentos: {} }, { ferramenta: "navegador_clicar", argumentos: { alvo: "@e1" } }] }));
+    expect(r).toMatchObject({ parou_em: 2, erro: "fora_dos_efeitos", passos: [expect.objectContaining({ ferramenta: "navegador_ler" })] });
+    expect(ops()).not.toContain("clicar");
+  });
+
+  it("os passos param no prazo total do lote, antes do passo seguinte", async () => {
+    const n = criar({ limitesDoLote: { prazoMs: 2_500 } });
+    aoOperar = (op) => { if (op === "snapshot") agora += 1_000; };
+    const r = corpo(await lote(n, { passos: Array.from({ length: 6 }, () => ({ ferramenta: "navegador_ler", argumentos: {} })) }));
+    expect(r).toMatchObject({ parou_em: 4, erro: "limite", passos: [expect.anything(), expect.anything(), expect.anything()] });
+  });
+});
+
 describe("decisão aprovada → executarItens", () => {
   it("o item do navegador vai ao portão do navegador; sem serviço, falhou na execução", async () => {
     const recebidos: unknown[] = [];

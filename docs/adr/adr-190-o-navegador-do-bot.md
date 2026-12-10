@@ -564,3 +564,44 @@ do toque, "A tela mudou. Confira e tente de novo." (o leitor de tela ouve o mesm
 e quem fez sem `entradaComQuadro` (a web do XUM-62, que não manda quadro e teria toda entrada recusada em silêncio)
 seguem sem a conferência na transição; o servidor velho ignora o `quadro` e o `entradaComQuadro`. A URL não entra na chave: site que muda a
 URL a cada tecla (filtro, busca) perderia letras, e a navegação já traz quadro novo, que a tolerância pega.
+
+### Emenda de 2026-12-10 — lote de código num sandbox, com teto de efeitos e limites (XUM-73)
+
+O benchmark XUM-51 (OpenBot `run_script`) mostrou o que faltava ao `navegador_rodar_script`: ele só rodava até 20
+passos fixos, sem laço nem condição. Para cada decisão no meio do caminho, o bot gastava um turno do modelo. E o lote
+não tinha prazo total: 20 passos de 30 s passavam dos 240 s em que o cliente do executor desiste, com a ação já feita.
+
+Decisão: o `navegador_rodar_script` aceita `codigo` (JavaScript, até 8.000 caracteres) no lugar dos `passos`. O código
+roda num QuickJS em WASM (`quickjs-emscripten-core` 0.32, MIT), com um módulo novo a cada lote
+(`src/adapters/navegador/sandbox-lote.ts`). O sandbox não tem DOM, rede, arquivo, módulo, timer nem processo. O único
+caminho para fora é `await nav.<ferramenta>(args)`, servido uma chamada por vez e na ordem. Cada chamada passa pelo
+mesmo portão de uma chamada direta (`passoDoLote`): aprovação, `bloqueioDoNucleo`, CAPTCHA, segredo na página e
+`controle_mudou`. O conteúdo que volta entra como valor do próprio sandbox (`JSON.parse` lá dentro): nenhum objeto do
+Node atravessa.
+
+- **Teto de efeitos** (`src/domain/navegador-lote.ts`): o lote declara `efeitos`. Com `leitura`, ele só lê a página
+  aberta. Com `navegar`, também abre, rola, volta, troca de aba e entra em iframe. Com `acoes`, também clica, preenche,
+  envia, baixa e sobe arquivo. A chamada acima do teto para o lote antes do Chrome, com o motivo. O `codigo` começa em
+  `leitura`, e quem quer agir declara. Os `passos` começam em `acoes`, o comportamento de antes, mas também aceitam o teto.
+- **Limites** (`LIMITES_DO_LOTE`): 150 s de relógio para o lote inteiro, também nos `passos`, abaixo dos 240 s do
+  cliente e com folga para a última ação. 60 chamadas. 1 s de CPU no sandbox, sem contar a espera pelo Chrome. 16 MB de
+  memória e 256 KB de pilha. Com 512 KB, a recursão sem fim estourava a pilha do Node antes da do QuickJS; foi medido.
+  O resultado vai até 20.000 caracteres em JSON, e o `console.log` até 50 linhas.
+- **Paradas**: limite, teto de efeitos, aprovação pendente, a pessoa no controle e a recusa do portão param o lote sem
+  o código poder capturar. A Promise da chamada nunca resolve, então nenhuma linha depois do `await` roda, nem em
+  `catch` ou `finally`. Erro de ação (alvo sumiu, args inválidos) vira `ErroDoNavegador`, com `resultado`, e o código
+  pode tratar (o banner que não existe). Se o prazo vence com uma chamada no Chrome, o lote espera ela acabar antes de
+  responder, e a próxima ferramenta do bot não corre junto com ela no portão.
+- **Resultado estruturado**: `{ok, resultado, efeitos, passos: [{n, ferramenta, ok, ms, erro?}], logs?, uso: {chamadas,
+  cpu_ms, ms}}`. Na parada, vem também `parou` (`limite`, `politica`, `pessoa`, `sintaxe` ou `execucao`), `parou_em`,
+  o erro, a `linha` do código do bot quando houver e a instrução do que fazer.
+
+O sandbox roda no servidor, nunca no Mac: o app da máquina segue recebendo só as operações do motor. O `navegador_ver`
+fica fora do `codigo`, porque a imagem não tem o que fazer no sandbox. A aprovação pendente encerra o lote como antes:
+aprovada, o bot recebe o resultado daquela ação e segue fora do lote. Fica fora deste recorte o lote retomar sozinho
+depois da aprovação.
+
+O `navegador_avaliar` mantém a trava de só leitura (emenda do XUM-57). A emenda previa trocá-la pelo sandbox, mas o
+`avaliar` roda na página, com o DOM vivo, e o sandbox não substitui isso. O código do lote chama `nav.avaliar` pelo
+mesmo portão, com a mesma trava. Gatilho de reversão: se um lote real esbarrar no teto de CPU ou de chamadas lendo
+página grande, o caminho é subir o teto medido, nunca liberar rede ou DOM vivo no sandbox.

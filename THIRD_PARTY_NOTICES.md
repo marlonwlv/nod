@@ -83,3 +83,10 @@ process on the person's machine, never linked into nod.
 The external-provider RFB relay handshake (`src/adapters/computador/relay-vnc.ts`) is adapted from Bot HQ,
 Copyright (c) 2026 Bot HQ contributors, licensed under the MIT License. The adaptation keeps only the protocol
 handshake shape; Nod's authorization, origin checks, backpressure, watch filter and provider isolation remain its own.
+
+## QuickJS (browser batch sandbox)
+
+The browser batch sandbox (`navegador_rodar_script` with `codigo`, ADR-190 amendment of 2026-12-10) runs code in
+QuickJS compiled to WebAssembly through [`quickjs-emscripten-core`](https://github.com/justjake/quickjs-emscripten) and
+`@jitl/quickjs-wasmfile-release-sync`, version 0.32.0, Copyright Jake Teton-Landis and contributors, and QuickJS,
+Copyright Fabrice Bellard and Charlie Gordon, all licensed under the MIT License.

@@ -100,7 +100,7 @@ export function criarClienteNod(opcoes: OpcoesClienteNod): ClienteNod {
   const timeout = opcoes.timeoutMs ?? TIMEOUT_CLIENTE_NOD_MS;
   // O servidor só responde a ferramenta depois de ouvir o conector: esperar menos que ele é declarar
   // "servidor fora" um servidor que está trabalhando. timeoutMs explícito (testes) vale para tudo.
-  // ADR-190: o navegador do bot também espera a página (e um script de até 20 passos): o mesmo prazo do computador.
+  // ADR-190: o navegador do bot também espera a página (e um lote, que tem teto de 150 s: XUM-73): o mesmo prazo do computador.
   const prazoFerramenta = (nome: string): number => (nome.startsWith("computador_") || nome.startsWith("navegador_") ? 240_000 : opcoes.timeoutMs ?? PRAZO_FERRAMENTA_PROXY_MS);
   const agora = opcoes.agora ?? (() => Date.now());
 

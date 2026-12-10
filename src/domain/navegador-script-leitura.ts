@@ -18,7 +18,8 @@
  *    só lidos, e parâmetro ou variável não pode se chamar como uma função permitida (`String => String()`).
  * Na dúvida, recusa: uma leitura legítima tem outro jeito de ser escrita, e o motivo diz qual. Fica de fora o que é
  * código do próprio site rodando por baixo de uma leitura (getter, `toJSON`): esse o site já roda sozinho. O sandbox de
- * verdade (sem DOM vivo) é a XUM-73; até lá, esta é a trava, e o segredo na página (L3) continua valendo.
+ * verdade (sem DOM vivo) é o do lote (XUM-73, `navegador-lote.ts`), que chama `navegador_avaliar` com esta mesma trava: o
+ * avaliar roda na página, com o DOM vivo, e o segredo na página (L3) continua valendo.
  */
 
 export type VeredictoScript = { ok: true } | { ok: false; motivo: string; trecho: string };

@@ -1,0 +1,236 @@
+/**
+ * XUM-73: o sandbox do lote do navegador. Roda o `codigo` de `navegador_rodar_script` num QuickJS em WASM
+ * (quickjs-emscripten-core, MIT), um módulo novo por lote: sem DOM, rede, arquivo, módulo, timer nem processo. O único
+ * caminho para fora é `nav.<ferramenta>(args)`, que devolve uma Promise e chega a `chamar` (o portão do navegador).
+ *
+ * Contrato com quem chama (`navegadores.ts`):
+ *  - as chamadas ao `nav` são servidas uma de cada vez, na ordem (um `Promise.all` não dispara duas no Chrome);
+ *  - `chamar` responde `ok` (a Promise resolve com o conteúdo), `erro` (rejeita com `ErroDoNavegador`, que o código pode
+ *    tratar) ou `parar` (o lote acaba ali, e a Promise nunca resolve: nenhuma linha depois do `await` roda);
+ *  - limite estourado (CPU, memória, chamadas, prazo, tamanho) também para sem o código poder capturar.
+ * O conteúdo que entra é o que a ferramenta devolveu (dado da página: não confiável, como sempre); o que sai é o
+ * `return` do código, em JSON.
+ */
+import { newQuickJSWASMModuleFromVariant, type QuickJSDeferredPromise, type QuickJSHandle, type QuickJSSyncVariant } from "quickjs-emscripten-core";
+import * as pacoteDaVariante from "@jitl/quickjs-wasmfile-release-sync";
+import type { LimitesDoLote } from "../../domain/navegador-lote.ts";
+
+export type RespostaDaChamada = { tipo: "ok"; conteudo: unknown } | { tipo: "erro"; conteudo: unknown; mensagem: string } | { tipo: "parar" };
+
+export type ParadaDoSandbox = "limite" | "sintaxe" | "execucao" | "externa";
+
+export type ResultadoDoSandbox =
+  | { ok: true; resultado: unknown; logs: string[]; cpuMs: number; chamadas: number }
+  | { ok: false; parada: ParadaDoSandbox; mensagem: string; linha?: number; logs: string[]; cpuMs: number; chamadas: number };
+
+export type EntradaDoSandbox = {
+  codigo: string;
+  /** Nome curto no `nav` → ferramenta (`ler` → `navegador_ler`). */
+  nomes: Readonly<Record<string, string>>;
+  chamar: (ferramenta: string, args: Record<string, unknown>) => Promise<RespostaDaChamada>;
+  limites: LimitesDoLote;
+  /** Relógio de parede do prazo (testes injetam). A CPU usa sempre `performance.now()`. */
+  agora?: () => number;
+};
+
+/** A primeira linha do código do bot dentro do arquivo que o QuickJS vê (o embrulho `async` ocupa a linha 1). */
+const LINHA_DO_EMBRULHO = 1;
+const ARQUIVO = "lote.js";
+
+class Parada extends Error {
+  readonly tipo: ParadaDoSandbox;
+  constructor(tipo: ParadaDoSandbox, mensagem: string) { super(mensagem); this.tipo = tipo; }
+}
+
+/**
+ * O pacote da variante tem tipos de CommonJS (`export { variant as default }`) e entrega ESM em runtime: sob NodeNext o
+ * `default` tipado é o módulo inteiro. Normaliza os dois jeitos.
+ */
+const VARIANTE: QuickJSSyncVariant = (() => {
+  const m = pacoteDaVariante as unknown as { default?: QuickJSSyncVariant & { default?: QuickJSSyncVariant } };
+  return (m.default?.default ?? m.default ?? m) as QuickJSSyncVariant;
+})();
+
+export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSandbox> {
+  const agora = e.agora ?? Date.now;
+  const limites = e.limites;
+  const logs: string[] = [];
+  let logsCaracteres = 0;
+  let chamadas = 0;
+  let cpuMs = 0;
+  let trechoDesde: number | null = null;
+  let parada: Parada | null = null;
+  let avisarFim: (() => void) | null = null;
+  const fim = new Promise<void>((ok) => { avisarFim = ok; });
+  const parar = (p: Parada) => { if (!parada) { parada = p; avisarFim?.(); } };
+
+  const falha = (tipo: ParadaDoSandbox, mensagem: string, linha?: number): ResultadoDoSandbox => ({ ok: false, parada: tipo, mensagem, ...(linha !== undefined ? { linha } : {}), logs, cpuMs: Math.round(cpuMs), chamadas });
+
+  if (e.codigo.length > limites.codigoMax) return falha("limite", `o código passa de ${limites.codigoMax} caracteres`);
+
+  const modulo = await newQuickJSWASMModuleFromVariant(VARIANTE);
+  const rt = modulo.newRuntime();
+  rt.setMemoryLimit(limites.memoriaBytes);
+  rt.setMaxStackSize(limites.pilhaBytes);
+  // O QuickJS chama isto de tempos em tempos enquanto roda código; `true` lança um erro que o código não captura.
+  rt.setInterruptHandler(() => {
+    if (parada) return true;
+    if (trechoDesde !== null && cpuMs + (performance.now() - trechoDesde) > limites.cpuMs) {
+      parar(new Parada("limite", `o código passou de ${limites.cpuMs} ms de CPU (laço sem fim?)`));
+      return true;
+    }
+    return false;
+  });
+  const vm = rt.newContext();
+  const pendentes = new Set<QuickJSDeferredPromise>();
+  const prazo = setTimeout(() => parar(new Parada("limite", `o lote passou de ${Math.round(limites.prazoMs / 1000)} s`)), Math.max(0, limites.prazoMs));
+  const prazoEm = agora() + limites.prazoMs;
+
+  /** Roda um trecho de QuickJS contando a CPU (o tempo esperando o Chrome fica de fora). */
+  const naCpu = <T>(fn: () => T): T => {
+    trechoDesde = performance.now();
+    try { return fn(); } finally { cpuMs += performance.now() - trechoDesde; trechoDesde = null; }
+  };
+  const bombear = () => {
+    if (parada || !vm.alive) return;
+    naCpu(() => {
+      const r = rt.executePendingJobs();
+      if (r.error) {
+        // Um job que falhou fora da Promise principal (`.then` solto): o erro fica com quem o produziu; aqui só se solta.
+        r.error.dispose();
+      }
+    });
+  };
+
+  // JSON.parse de dentro do QuickJS: o conteúdo entra como valor do próprio sandbox, sem objeto do Node.
+  const jsonDoSandbox = vm.getProp(vm.global, "JSON");
+  const parse = vm.getProp(jsonDoSandbox, "parse");
+  jsonDoSandbox.dispose();
+  const deJson = (valor: unknown): QuickJSHandle => {
+    const texto = JSON.stringify(valor ?? null) ?? "null";
+    return vm.newString(texto).consume((s) => vm.unwrapResult(vm.callFunction(parse, vm.undefined, s)));
+  };
+
+  // console.log com teto de linhas e caracteres; o resto some (e o resumo diz que cortou).
+  const console_ = vm.newObject();
+  const log = vm.newFunction("log", (...args) => {
+    const linha = args.map((a) => { const v = vm.dump(a); return typeof v === "string" ? v : JSON.stringify(v) ?? String(v); }).join(" ");
+    if (logs.length < limites.logsMax && logsCaracteres < limites.logsCaracteresMax) {
+      const corte = linha.slice(0, limites.logsCaracteresMax - logsCaracteres);
+      logs.push(corte);
+      logsCaracteres += corte.length;
+    }
+  });
+  vm.setProp(console_, "log", log);
+  vm.setProp(console_, "info", log);
+  vm.setProp(console_, "warn", log);
+  vm.setProp(console_, "error", log);
+  log.dispose();
+  vm.setProp(vm.global, "console", console_);
+  console_.dispose();
+
+  let falhaExterna: unknown = null;
+  // O `nav`: uma função por ferramenta permitida. A fila garante uma chamada por vez, na ordem.
+  let fila: Promise<unknown> = Promise.resolve();
+  const nav = vm.newObject();
+  for (const [curto, ferramenta] of Object.entries(e.nomes)) {
+    const fn = vm.newFunction(curto, (argH) => {
+      const d = vm.newPromise();
+      pendentes.add(d);
+      const cru = argH === undefined ? {} : vm.dump(argH);
+      const resolver = (h: QuickJSHandle, rejeitar: boolean) => {
+        if (parada || !vm.alive || !d.alive) { h.dispose(); return; }
+        if (rejeitar) d.reject(h); else d.resolve(h);
+        h.dispose();
+        pendentes.delete(d);
+        d.dispose();
+        bombear();
+      };
+      const erro = (nome: string, mensagem: string, conteudo?: unknown) => {
+        const h = vm.newError({ name: nome, message: mensagem });
+        if (conteudo !== undefined) { const c = deJson(conteudo); vm.setProp(h, "resultado", c); c.dispose(); }
+        return h;
+      };
+      fila = fila.then(async () => {
+        if (parada) return;
+        if (cru === null || typeof cru !== "object" || Array.isArray(cru)) {
+          resolver(erro("TypeError", `nav.${curto} recebe um objeto de argumentos ({...})`), true);
+          return;
+        }
+        if (chamadas >= limites.chamadasMax) { parar(new Parada("limite", `o lote passou de ${limites.chamadasMax} chamadas ao navegador`)); return; }
+        if (agora() >= prazoEm) { parar(new Parada("limite", `o lote passou de ${Math.round(limites.prazoMs / 1000)} s`)); return; }
+        chamadas++;
+        const r = await e.chamar(ferramenta, cru as Record<string, unknown>);
+        if (r.tipo === "parar") { parar(new Parada("externa", "o portão parou o lote")); return; }
+        if (r.tipo === "ok") resolver(deJson(r.conteudo), false);
+        else resolver(erro("ErroDoNavegador", r.mensagem, r.conteudo), true);
+      }).catch((err: unknown) => {
+        // Falha de quem chama (não do código do bot): o lote para e o erro sobe a `navegadores.ts`.
+        parar(new Parada("externa", "falha ao chamar o navegador"));
+        falhaExterna = err;
+      });
+      return d.handle;
+    });
+    vm.setProp(nav, curto, fn);
+    fn.dispose();
+  }
+  vm.setProp(vm.global, "nav", nav);
+  nav.dispose();
+
+  const linhaDoErro = (dump: unknown): number | undefined => {
+    const pilha = dump && typeof dump === "object" && "stack" in dump ? String((dump as { stack: unknown }).stack) : "";
+    const m = new RegExp(`${ARQUIVO.replace(".", "\\.")}:(\\d+)`).exec(pilha);
+    return m ? Math.max(1, Number(m[1]) - LINHA_DO_EMBRULHO) : undefined;
+  };
+  const mensagemDe = (dump: unknown): string => {
+    if (dump && typeof dump === "object") {
+      const o = dump as { name?: unknown; message?: unknown };
+      if (typeof o.message === "string") return `${typeof o.name === "string" ? `${o.name}: ` : ""}${o.message}`.slice(0, 500);
+    }
+    return String(dump).slice(0, 500);
+  };
+
+  try {
+    const avaliado = naCpu(() => vm.evalCode(`(async () => {\n${e.codigo}\n})()`, ARQUIVO));
+    if (avaliado.error) {
+      const dump = vm.dump(avaliado.error);
+      avaliado.error.dispose();
+      if (parada) return falha((parada as Parada).tipo, (parada as Parada).message);
+      const sintaxe = dump && typeof dump === "object" && (dump as { name?: unknown }).name === "SyntaxError";
+      return falha(sintaxe ? "sintaxe" : "execucao", mensagemDe(dump), linhaDoErro(dump));
+    }
+    const promessa = avaliado.value;
+    const settled = vm.resolvePromise(promessa);
+    promessa.dispose();
+    bombear();
+    const venceu = await Promise.race([settled.then((r) => ({ r })), fim.then(() => null)]);
+    if (falhaExterna) throw falhaExterna;
+    if (parada || !venceu) {
+      if (venceu) (venceu.r.error ?? venceu.r.value)?.dispose();
+      const p = parada as Parada | null;
+      return falha(p?.tipo ?? "limite", p?.message ?? "o lote parou");
+    }
+    const r = venceu.r;
+    if (r.error) {
+      const dump = vm.dump(r.error);
+      r.error.dispose();
+      return falha("execucao", mensagemDe(dump), linhaDoErro(dump));
+    }
+    const valor = vm.dump(r.value);
+    r.value.dispose();
+    const json = JSON.stringify(valor ?? null) ?? "null";
+    if (json.length > limites.resultadoMax) return falha("limite", `o resultado passa de ${limites.resultadoMax} caracteres em JSON; devolva menos (filtre, resuma ou corte)`);
+    return { ok: true, resultado: JSON.parse(json) as unknown, logs, cpuMs: Math.round(cpuMs), chamadas };
+  } finally {
+    clearTimeout(prazo);
+    parar(new Parada("externa", "fim"));
+    // Uma chamada ainda no Chrome (o prazo venceu, ou o código não esperou a Promise): o lote só responde quando ela
+    // acaba, para a próxima ferramenta do bot não correr junto com ela no portão. As que nem começaram não começam mais.
+    await fila;
+    for (const d of pendentes) { try { d.dispose(); } catch { /* já solto */ } }
+    pendentes.clear();
+    try { parse.dispose(); } catch { /* já solto */ }
+    try { vm.dispose(); } catch { /* handle vivo no sandbox: o módulo inteiro vai embora com o GC */ }
+    try { rt.dispose(); } catch { /* idem */ }
+  }
+}

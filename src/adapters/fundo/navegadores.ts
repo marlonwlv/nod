@@ -11,6 +11,8 @@ import { modoNoTurno } from "../../domain/modo-aprovacao.ts";
 import { motorLe, tipoDoAnexo } from "../../domain/anexo.ts";
 import { alvoMaisGrave, classificarAcao, decidirNoNavegador, juntarLiberacoes, perguntaDaAcao, SEM_LIBERACOES, siteLegivel, teclaAciona, type AlvoResolvido, type LiberacoesNavegador } from "../../domain/navegador-aprovacao.ts";
 import { scriptSoLeitura } from "../../domain/navegador-script-leitura.ts";
+import { EFEITOS_DO_LOTE, efeitosValidos, INSTRUCAO_DA_PARADA, LIMITES_DO_LOTE, nomesNoSandbox, permitidaNoLote, type EfeitosDoLote, type LimitesDoLote, type ParadaDoLote, type PassoDoLote } from "../../domain/navegador-lote.ts";
+import { rodarNoSandbox, type RespostaDaChamada } from "../navegador/sandbox-lote.ts";
 import { type Assentamento, instrucaoNaoAssentou } from "../../domain/navegador-quietude.ts";
 import { jsAlvoNoPonto, jsAlvosDaBusca, jsAlvosDoSeletor, lerAlvos, type AlvoLido } from "../navegador/alvo-na-pagina.ts";
 import { aplicarDigitacao, codigoValido, destinoNaPagina, DIGITADO_DURA_MS, dominioRegistravel, ehLoginDoGoogle, googleRecusouOLogin, hostDoSite, itemCasaComHost, textosDoAparelho, type AparelhoDaPessoa, OPCOES_MAX, ordenarOpcoes, rotuloDoItem, textoDoCombinar, textoDoLembrar, type Digitado } from "../../domain/navegador-cofre.ts";
@@ -101,6 +103,8 @@ export type OpcoesNavegadores = {
   msMirar?: number;
   /** Quanto o nod espera antes de conferir de novo um CAPTCHA visto (o do Cloudflare às vezes passa sozinho; padrão MS_DESAFIO_CONFERIR, os testes passam 0). */
   msDesafio?: number;
+  /** XUM-73: os limites do lote (testes encolhem). */
+  limitesDoLote?: Partial<LimitesDoLote>;
   /** O intervalo das conferências do título depois de abrir uma página que voltou sem título (padrão 1 s; os testes passam 0). */
   msCarregar?: number;
   /** A vista de um bot mudou (estado, controle, abas, passo): o canal ao vivo manda a vista e o SSE avisa a web. */
@@ -265,8 +269,6 @@ export const RETOMADA = {
   resolver: "Resolvi o que você pediu no navegador. Leia a página de novo (navegador_ler) e continue.",
 } as const;
 const TAB_ID = /^t[1-9]\d{0,8}$/;
-/** definido em 2026-11-20 (ADR-190): `navegador_rodar_script` roda até 20 passos, parando no primeiro erro. */
-const PASSOS_MAX = 20;
 /** definido em 2026-11-20: o resultado de `navegador_avaliar` volta com até 4000 caracteres (contrato). */
 const AVALIAR_MAX = 4_000;
 /** definido em 2026-11-20: o texto da página inteira cabe no orçamento do proxy, que corta e guarda o resto (ler_mais). */
@@ -283,8 +285,6 @@ export const ROTULO_OPACO = "Clicar numa área que o nod não consegue ler";
 /** XUM-57: o que o bot lê quando `navegador_avaliar` recusa um script que não é só leitura. */
 const INSTRUCAO_SO_LEITURA = "navegador_avaliar só roda JavaScript que lê a página. Para clicar, preencher, enviar ou navegar, use navegador_clicar, navegador_preencher, navegador_tecla ou navegador_abrir (que passam pela aprovação). Para ler, reescreva com métodos de leitura (querySelectorAll, map com x => …, innerText, getAttribute) sem gravar em propriedade nem chamar função do site.";
 
-/** Ferramentas que não entram num script (nem script dentro de script). */
-const FORA_DO_SCRIPT: ReadonlySet<string> = new Set(["navegador_buscar", "navegador_usar", "navegador_rodar_script", "navegador_entrar", "navegador_pedir_ajuda", "navegador_tarefa_ensinada", "navegador_combinar"]);
 /** ADR-166: o bot em só leitura navega e lê; o que muda a página (clicar, preencher, enviar) é negado. */
 const PERMITIDAS_EM_SO_LEITURA: ReadonlySet<string> = new Set([...NAVEGADOR_SO_LEITURA, "navegador_abrir", "navegador_rolar", "navegador_historico", "navegador_abas", "navegador_usar", "navegador_entrar", "navegador_pedir_ajuda", "navegador_quadro"]);
 /** O que mostra o conteúdo da página: trava com segredo na página (L3). */
@@ -520,6 +520,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   const msMirar = o.msMirar ?? MS_MIRAR_ANTES;
   const msDesafio = o.msDesafio ?? MS_DESAFIO_CONFERIR;
   const msCarregar = o.msCarregar ?? 1_000;
+  const limitesDoLote: LimitesDoLote = { ...LIMITES_DO_LOTE, ...o.limitesDoLote };
   const max = Math.max(1, o.max ?? MAX_PADRAO);
   const manterVivoMs = Math.max(1, o.manterVivoMs ?? MANTER_VIVO_MS);
   const aprovar = o.pedirAprovacao ?? pedirAprovacaoComputador;
@@ -1735,36 +1736,127 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     return { ...resposta(d.saida.conteudo, d.saida.isError === true), ...(d.saida.imagem ? { imagem: { mimeType: "image/jpeg" as const, data: d.saida.imagem } } : {}) };
   };
 
-  /** Um script: cada passo pelo mesmo portão; para no primeiro erro ou no primeiro que pede a pessoa. */
-  async function script(c: Contexto, passos: readonly unknown[]): Promise<ResultadoChamada> {
+  /**
+   * XUM-73: um passo de lote (dos `passos` ou de uma chamada `nav.x()` do código), pelo mesmo portão de uma chamada
+   * direta. Diz se o lote segue e por quê não: o modo de lote decide o que cada desfecho vira para o bot.
+   */
+  type DesfechoDoPasso =
+    | { tipo: "ok"; saida: Saida }
+    | { tipo: "erro"; conteudo: Record<string, unknown>; doMotor: boolean }
+    | { tipo: "aguardar"; decisao: string }
+    | { tipo: "recusa"; conteudo: Record<string, unknown> }
+    | { tipo: "pessoa"; conteudo: Record<string, unknown>; saida: Saida | null };
+  async function passoDoLote(c: Contexto, nome: NomeFerramentaNavegador, args: Record<string, unknown>, saidas: number): Promise<DesfechoDoPasso> {
+    let d: Desfecho;
+    try { d = await passo(c, nome, args); } catch (e) {
+      if (!ehFalhaNavegador(e)) throw e;
+      return { tipo: "erro", conteudo: instrucaoDaFalha(e), doMotor: true };
+    }
+    if ("aguardar" in d) return { tipo: "aguardar", decisao: d.aguardar };
+    if ("recusa" in d) return { tipo: "recusa", conteudo: d.recusa };
+    // A conferência do CAPTCHA escreve o desafio tipado na saída do passo; ela vem antes de o passo entrar no resumo.
+    if (!d.saida.isError && CONFEREM_DESAFIO.has(nome)) await conferirDesafio(c, d.saida);
+    if (d.saida.isError) return { tipo: "erro", conteudo: d.saida.conteudo, doMotor: false };
+    // Um CAPTCHA descoberto no meio do lote (ou a pessoa que assumiu) já tirou o controle do bot. Nenhum passo seguinte
+    // toca o Chrome; a parada diz o mesmo que a trava do núcleo (e deixa o turno esperando por ela).
+    const comAPessoa = await bloqueioDoNucleo(c, nome);
+    if (comAPessoa) return { tipo: "pessoa", conteudo: comAPessoa.conteudo, saida: d.saida };
+    // Assumiu e devolveu durante o passo: o controle voltou, mas o resto do lote foi pensado para a página de antes.
+    if (c.est.saidasDoBot !== saidas) return { tipo: "pessoa", conteudo: CONTROLE_MUDOU, saida: d.saida };
+    return { tipo: "ok", saida: d.saida };
+  }
+
+  /** Um script: `passos` fixos (para no primeiro erro) ou `codigo` no sandbox (XUM-73), cada chamada pelo mesmo portão. */
+  async function script(c: Contexto, args: Record<string, unknown>): Promise<ResultadoChamada> {
+    const codigo = typeof args.codigo === "string" ? args.codigo : null;
+    const temPassos = Array.isArray(args.passos);
+    if ((codigo === null) === !temPassos) return resposta({ erro: "args_invalidos", instrucao: "Mande passos (lista de {ferramenta, argumentos}) ou codigo (JavaScript), um dos dois." }, true);
+    const declarado = args.efeitos;
+    if (declarado !== undefined && !efeitosValidos(declarado)) return resposta({ erro: "args_invalidos", instrucao: `efeitos é um destes: ${EFEITOS_DO_LOTE.join(", ")}.` }, true);
+    // definido em 2026-12-10: o código começa em leitura (quem quer agir declara); os passos, em ações, como antes.
+    const efeitos: EfeitosDoLote = declarado ?? (codigo !== null ? "leitura" : "acoes");
+    return codigo !== null ? scriptDeCodigo(c, codigo, efeitos) : scriptDePassos(c, args.passos as readonly unknown[], efeitos);
+  }
+
+  async function scriptDePassos(c: Contexto, passos: readonly unknown[], efeitos: EfeitosDoLote): Promise<ResultadoChamada> {
     const feitos: Record<string, unknown>[] = [];
     const saidas = c.est.saidasDoBot;
-    for (const [i, cru] of passos.slice(0, PASSOS_MAX).entries()) {
+    const prazoEm = agora() + limitesDoLote.prazoMs;
+    for (const [i, cru] of passos.slice(0, limitesDoLote.passosMax).entries()) {
       const p = obj(cru);
       const nome = typeof p.ferramenta === "string" ? p.ferramenta : "";
       const args = obj(p.argumentos);
       const schema = (FERRAMENTAS_NAVEGADOR as Record<string, JsonSchema | undefined>)[nome];
-      const erros = !schema || FORA_DO_SCRIPT.has(nome) ? [`passo ${i + 1}: ${nome || "(sem ferramenta)"} não roda num script`] : errosDoSchema(schema, args, `passo ${i + 1}`);
+      const politica = schema ? permitidaNoLote(nome, efeitos, "passos") : null;
+      const erros = !schema || politica?.ok === false && politica.erro === "fora_do_lote" ? [`passo ${i + 1}: ${nome || "(sem ferramenta)"} não roda num script`] : errosDoSchema(schema, args, `passo ${i + 1}`);
       if (erros.length) return resposta({ passos: feitos, parou_em: i + 1, erros, instrucao: "Corrija o passo e rode de novo a partir dele." }, true);
-      let d: Desfecho;
-      try { d = await passo(c, nome as NomeFerramentaNavegador, args); } catch (e) {
-        if (!ehFalhaNavegador(e)) throw e;
-        return resposta({ passos: feitos, parou_em: i + 1, ...instrucaoDaFalha(e) }, true);
+      if (politica && !politica.ok) return resposta({ passos: feitos, parou_em: i + 1, erro: politica.erro, detalhe: politica.motivo, instrucao: INSTRUCAO_DA_PARADA.politica }, true);
+      if (agora() >= prazoEm) return resposta({ passos: feitos, parou_em: i + 1, erro: "limite", detalhe: `o lote passou de ${Math.round(limitesDoLote.prazoMs / 1000)} s`, instrucao: INSTRUCAO_DA_PARADA.limite }, true);
+      const d = await passoDoLote(c, nome as NomeFerramentaNavegador, args, saidas);
+      if (d.tipo === "aguardar") return { aguardar: d.decisao };
+      if (d.tipo === "recusa") return resposta({ passos: feitos, parou_em: i + 1, ...d.conteudo }, true);
+      if (d.tipo === "erro") {
+        // A falha do motor não entra como passo feito (nada foi confirmado); a saída de erro da ferramenta, sim.
+        if (d.doMotor) return resposta({ passos: feitos, parou_em: i + 1, ...d.conteudo }, true);
+        feitos.push({ passo: i + 1, ferramenta: nome, ...d.conteudo });
+        return resposta({ passos: feitos, parou_em: i + 1 }, true);
       }
-      if ("aguardar" in d) return { aguardar: d.aguardar };
-      if ("recusa" in d) return resposta({ passos: feitos, parou_em: i + 1, ...d.recusa }, true);
-      // A conferência do CAPTCHA escreve o desafio tipado na saída do passo; ela vem antes de o passo entrar no resumo.
-      if (!d.saida.isError && CONFEREM_DESAFIO.has(nome)) await conferirDesafio(c, d.saida);
-      feitos.push({ passo: i + 1, ferramenta: nome, ...d.saida.conteudo });
-      if (d.saida.isError) return resposta({ passos: feitos, parou_em: i + 1 }, true);
-      // Um CAPTCHA descoberto no meio do lote (ou a pessoa que assumiu) já tirou o controle do bot. Nenhum passo seguinte
-      // toca o Chrome; a parada diz o mesmo que a trava do núcleo (e deixa o turno esperando por ela).
-      const comAPessoa = await bloqueioDoNucleo(c, nome as NomeFerramentaNavegador);
-      if (comAPessoa) return resposta({ passos: feitos, parou_em: i + 1, ...comAPessoa.conteudo });
-      // Assumiu e devolveu durante o passo: o controle voltou, mas o resto do lote foi pensado para a página de antes.
-      if (c.est.saidasDoBot !== saidas) return resposta({ passos: feitos, parou_em: i + 1, ...CONTROLE_MUDOU });
+      feitos.push({ passo: i + 1, ferramenta: nome, ...d.saida?.conteudo });
+      if (d.tipo === "pessoa") return resposta({ passos: feitos, parou_em: i + 1, ...d.conteudo });
     }
     return resposta({ ok: true, passos: feitos });
+  }
+
+  async function scriptDeCodigo(c: Contexto, codigo: string, efeitos: EfeitosDoLote): Promise<ResultadoChamada> {
+    const inicio = agora();
+    const saidas = c.est.saidasDoBot;
+    const feitos: PassoDoLote[] = [];
+    // O que fez o lote parar por fora do código (política, pessoa, aprovação): vira a resposta, com o que já rodou.
+    const fora: { parada: { aguardar: string } | { tipo: ParadaDoLote; conteudo: Record<string, unknown>; isError: boolean } | null } = { parada: null };
+    const r = await rodarNoSandbox({
+      codigo,
+      nomes: nomesNoSandbox(Object.keys(FERRAMENTAS_NAVEGADOR)),
+      limites: limitesDoLote,
+      agora,
+      chamar: async (ferramenta, args): Promise<RespostaDaChamada> => {
+        const n = feitos.length + 1;
+        const politica = permitidaNoLote(ferramenta, efeitos, "codigo");
+        if (!politica.ok) { fora.parada = { tipo: "politica", conteudo: { erro: politica.erro, detalhe: politica.motivo, ferramenta }, isError: true }; return { tipo: "parar" }; }
+        const schema = (FERRAMENTAS_NAVEGADOR as Record<string, JsonSchema>)[ferramenta]!;
+        const erros = errosDoSchema(schema, args, `nav.${ferramenta.slice("navegador_".length)}`);
+        if (erros.length) {
+          feitos.push({ n, ferramenta, ok: false, ms: 0, erro: "args_invalidos" });
+          return { tipo: "erro", conteudo: { erro: "args_invalidos", erros }, mensagem: erros.join("; ") };
+        }
+        const t0 = agora();
+        const d = await passoDoLote(c, ferramenta as NomeFerramentaNavegador, args, saidas);
+        const ms = Math.max(0, agora() - t0);
+        if (d.tipo === "ok") { feitos.push({ n, ferramenta, ok: true, ms }); return { tipo: "ok", conteudo: d.saida.conteudo }; }
+        if (d.tipo === "erro") {
+          const erro = typeof d.conteudo.erro === "string" ? d.conteudo.erro : "acao_falhou";
+          feitos.push({ n, ferramenta, ok: false, ms, erro });
+          const instrucao = typeof d.conteudo.instrucao === "string" ? `: ${d.conteudo.instrucao}` : "";
+          return { tipo: "erro", conteudo: d.conteudo, mensagem: `${ferramenta} falhou (${erro})${instrucao}`.slice(0, 500) };
+        }
+        if (d.tipo === "aguardar") { feitos.push({ n, ferramenta, ok: false, ms, erro: "aguardando_aprovacao" }); fora.parada = { aguardar: d.decisao }; return { tipo: "parar" }; }
+        if (d.tipo === "recusa") {
+          feitos.push({ n, ferramenta, ok: false, ms, erro: typeof d.conteudo.erro === "string" ? d.conteudo.erro : "recusada" });
+          fora.parada = { tipo: "pessoa", conteudo: d.conteudo, isError: true };
+          return { tipo: "parar" };
+        }
+        feitos.push({ n, ferramenta, ok: true, ms });
+        fora.parada = { tipo: "pessoa", conteudo: d.conteudo, isError: false };
+        return { tipo: "parar" };
+      },
+    });
+    const uso = { chamadas: r.chamadas, cpu_ms: r.cpuMs, ms: Math.max(0, agora() - inicio) };
+    const comum = { efeitos, passos: feitos, ...(r.logs.length ? { logs: r.logs } : {}), uso };
+    const p = fora.parada;
+    if (p && "aguardar" in p) return { aguardar: p.aguardar };
+    if (r.ok) return resposta({ ok: true, resultado: r.resultado, ...comum });
+    if (p) return resposta({ ok: false, parou: p.tipo, parou_em: feitos.length, ...p.conteudo, ...comum, ...(p.conteudo.instrucao ? {} : { instrucao: INSTRUCAO_DA_PARADA[p.tipo] }) }, p.isError);
+    const tipo: ParadaDoLote = r.parada === "externa" ? "limite" : r.parada;
+    return resposta({ ok: false, parou: tipo, erro: r.mensagem, ...(r.linha !== undefined ? { linha: r.linha } : {}), ...comum, instrucao: INSTRUCAO_DA_PARADA[tipo] }, true);
   }
 
   /**
@@ -2043,7 +2135,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         // O bot voltou a mexer depois de terminar (D3, 5): a vista volta ao vivo.
         if (c.est.vista.estado === "terminou") mudar(c.est, { estado: "ao_vivo", atividadeEm: agora() });
         try {
-          if (c.ferramenta === "navegador_rodar_script") return await script(c, Array.isArray(c.args.passos) ? c.args.passos : []);
+          if (c.ferramenta === "navegador_rodar_script") return await script(c, c.args);
           const desfecho = await passo(c, c.ferramenta, c.args);
           if ("saida" in desfecho && desfecho.saida.isError !== true && CONFEREM_DESAFIO.has(c.ferramenta)) await conferirDesafio(c, desfecho.saida);
           return comoResultado(desfecho);
