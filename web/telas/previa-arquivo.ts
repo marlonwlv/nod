@@ -21,7 +21,7 @@ const carregar = (f: FormatoPrevia): Promise<ModuloPrevia> => (f === "csv" ? imp
 class Sem404 extends Error {}
 
 /**
- * Prévia de PDF que não abre (10/12/2026, MIL-37): a tela carregada antes de um deploy pede `previa-pdf-<hash>.js` (e o
+ * XUM-86 (10/12/2026, visto na MIL-37), prévia de PDF que não abre: a tela carregada antes de um deploy pede `previa-pdf-<hash>.js` (e o
  * CSV e o markdown) pelo nome do build dela, e o deploy seguinte troca o nome (o pedaço importa o `index-<hash>.js`, que
  * muda a cada build) e o servidor não guarda o de antes. O `import()` dava 404 e caía no "Não dá para pré-visualizar",
  * com um PDF perfeito. Aqui a falha de import vai à recarga por versão nova (XUM-9, web/lib/versao-nova.ts, ligada pelo

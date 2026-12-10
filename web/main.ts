@@ -578,9 +578,12 @@ const recargaPorVersaoNova = criarRecargaPorVersaoNova({
   agora: () => Date.now(),
 });
 let depoisDaRecarga = lerDepoisDaRecarga(sessaoDaAba, Date.now());
-// MIL-37 (10/12/2026): a prévia de PDF/CSV/markdown de uma tela de antes do deploy recarrega pelo mesmo caminho e reabre
+// XUM-86 (10/12/2026, visto na MIL-37): a prévia de PDF/CSV/markdown de uma tela de antes do deploy recarrega pelo mesmo caminho e reabre
 // sozinha; sem versão nova, o "Não dá para pré-visualizar" com Baixar, como antes.
-aoFalharImportDaPrevia((e, anexo) => recargaPorVersaoNova(e, { tipo: "previa", anexo }));
+aoFalharImportDaPrevia((e, anexo) => {
+  const t = estado.tela;
+  return recargaPorVersaoNova(e, { tipo: "previa", anexo, ...(t.tipo === "conversa" ? { conversa: { conversaId: t.conversaId, agenteId: t.agenteId } } : {}) });
+});
 // XUM-9 (follow-up): a tela ao vivo (noVNC) que não baixou depois de um deploy recarrega pelo mesmo caminho; sem versão
 // nova, a tela cheia segue tentando e mostrando o plano B, como antes.
 aoFalharImportDoVivo((e) => { void recargaPorVersaoNova(e).catch(() => undefined); });
@@ -5164,11 +5167,16 @@ function render(): void {
   // muda de objeto quando algo que ele mostra mudou (web/react/marketplace/real.ts).
   apiDoMarketplace?.avisar();
   // XUM-9: a página recarregou porque o modal do Marketplace era de um deploy anterior; ele abre agora, na versão nova.
-  // MIL-37: a página recarregou porque o pedaço da prévia era de um deploy anterior; a prévia abre agora, na versão nova.
+  // XUM-86: a página recarregou porque o pedaço da prévia era de um deploy anterior; a prévia abre agora, na versão nova.
   if (depoisDaRecarga?.tipo === "previa" && estado.sessao && estado.frota) {
-    const { anexo } = depoisDaRecarga;
+    const { anexo, conversa } = depoisDaRecarga;
     depoisDaRecarga = null;
-    queueMicrotask(() => abrirPrevia(cardDaPreviaDepoisDaRecarga(document, anexo)));
+    queueMicrotask(() => {
+      // Volta à conversa de antes (a recarga abre outra), se o bot ainda está na frota; a prévia abre por cima.
+      const naFrota = conversa && estado.frota?.agentes.some((a) => a.id === conversa.agenteId && a.conversaId === conversa.conversaId);
+      if (naFrota && !(estado.tela.tipo === "conversa" && estado.tela.conversaId === conversa.conversaId)) navegar({ tipo: "conversa", ...conversa });
+      abrirPrevia(cardDaPreviaDepoisDaRecarga(document, anexo));
+    });
   }
   if (depoisDaRecarga?.tipo === "marketplace" && estado.sessao && estado.frota && !celular.ativo()) {
     const { inicial, conversa } = depoisDaRecarga;

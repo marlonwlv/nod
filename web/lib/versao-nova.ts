@@ -20,7 +20,7 @@ export type AnexoDaPrevia = { id: string; url: string; nome: string; mime: strin
  */
 export type DepoisDaRecarga =
   | { tipo: "marketplace"; inicial: Record<string, unknown>; conversa?: { conversaId: string; agenteId: string } }
-  | { tipo: "previa"; anexo: AnexoDaPrevia };
+  | { tipo: "previa"; anexo: AnexoDaPrevia; conversa?: { conversaId: string; agenteId: string } };
 
 type Guardado = { em: number; depois?: DepoisDaRecarga };
 
@@ -126,12 +126,18 @@ export function lerDepoisDaRecarga(storage: Armazenamento | null, agora: number)
   if (d.tipo === "previa") {
     const a = (d as { anexo?: Partial<AnexoDaPrevia> }).anexo;
     if (!a || typeof a.id !== "string" || !a.id || typeof a.nome !== "string" || typeof a.mime !== "string" || !anexoDaCasa(a.url)) return null;
-    return { tipo: "previa", anexo: { id: a.id, url: a.url, nome: a.nome, mime: a.mime } };
+    const conversa = conversaGuardada(d.conversa);
+    return { tipo: "previa", anexo: { id: a.id, url: a.url, nome: a.nome, mime: a.mime }, ...(conversa ? { conversa } : {}) };
   }
   if (d.tipo !== "marketplace" || !d.inicial || typeof d.inicial !== "object") return null;
-  const c = d.conversa;
-  const conversa = c && typeof c.conversaId === "string" && typeof c.agenteId === "string" ? { conversaId: c.conversaId, agenteId: c.agenteId } : undefined;
+  const conversa = conversaGuardada(d.conversa);
   return { tipo: "marketplace", inicial: d.inicial, ...(conversa ? { conversa } : {}) };
+}
+
+/** A conversa que estava aberta (a recarga abriria outra); torta fica de fora. */
+function conversaGuardada(c: unknown): { conversaId: string; agenteId: string } | undefined {
+  const x = c as { conversaId?: unknown; agenteId?: unknown } | null | undefined;
+  return x && typeof x.conversaId === "string" && typeof x.agenteId === "string" ? { conversaId: x.conversaId, agenteId: x.agenteId } : undefined;
 }
 
 /** A prévia só busca a rota de anexos do próprio servidor: caminho `/api/…`, nunca outra origem (`//x`) nem `javascript:`. */

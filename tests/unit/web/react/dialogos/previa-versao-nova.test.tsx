@@ -4,7 +4,7 @@ import { MSG_SEM_PREVIA } from "../../../../../web/lib/previa-html.ts";
 
 vi.mock("../../../../../web/lib/previa-pdf.ts", () => ({ desenhar: vi.fn(async () => ({ contagem: "1 página" })) }));
 
-// MIL-37 (10/12/2026): a tela aberta antes de um deploy pedia o pedaço `previa-pdf-<hash>.js` do build dela, que o
+// XUM-86 (10/12/2026, visto na MIL-37): a tela aberta antes de um deploy pedia o pedaço `previa-pdf-<hash>.js` do build dela, que o
 // servidor novo já não tem. O `import()` dava 404 e a prévia caía no "Não dá para pré-visualizar" com um PDF perfeito.
 const FALHA_DE_IMPORT = new TypeError("Failed to fetch dynamically imported module: https://app.nodbot.ai/assets/previa-pdf-B3CYJunt.js");
 const desenharPdf = vi.mocked((await import("../../../../../web/lib/previa-pdf.ts")).desenhar);
@@ -19,7 +19,7 @@ const card = (): HTMLElement => {
 const pdf = () => vi.fn(async () => { await new Promise((r) => setTimeout(r, 50)); return new Response("%PDF-1.3", { status: 200, headers: { "content-length": "8" } }); });
 afterEach(() => { vi.unstubAllGlobals(); aoFalharImportDaPrevia(null); desenharPdf.mockReset(); document.querySelector(".rx-prv-host")?.dispatchEvent(new CustomEvent("rx-fechar")); });
 
-describe("prévia de PDF de uma tela de antes do deploy (MIL-37)", () => {
+describe("prévia de PDF de uma tela de antes do deploy (XUM-86)", () => {
   it("o pedaço do PDF sumiu e o servidor tem versão nova: recarrega com o anexo guardado, sem o 'Não dá…'", async () => {
     vi.stubGlobal("fetch", pdf());
     desenharPdf.mockRejectedValue(FALHA_DE_IMPORT);
