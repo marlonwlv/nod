@@ -13,7 +13,7 @@ import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
 import { buscarContido, criarContencaoRede, type ContencaoRede } from "./contencao-rede.ts";
 import { enderecoPermitido } from "./endereco.ts";
 import { cabecaTemChavePrivada, SOBRA_MARCADOR_CHAVE, ehIdDeRecurso, trocarCaminhos, lerManifesto, mimeDoRecurso, podarRecursos, RECURSO_FATIA_BYTES, RECURSO_TTL_MS, recursoPeloNome, RECURSOS_POR_BOT as RECURSOS_MAX, recursoVale, STAGING_TTL_MS } from "../../domain/navegador-recursos.ts";
-import { criarFilaPorAba } from "./fila-por-aba.ts";
+import { criarFilaPorAba, type ObservadorFila } from "./fila-por-aba.ts";
 import { aguardarQuietude, baseDaPagina, type PortaQuietude } from "./quietude.ts";
 import { type Assentamento, TETO_ACAO_MS, TETO_ESPERA_MS } from "../../domain/navegador-quietude.ts";
 
@@ -239,6 +239,8 @@ export type OpcoesMotorAgentBrowser = {
    * Sem ela de pé o motor não sobe o Chrome (falha fechada).
    */
   rede?: () => Promise<Pick<ContencaoRede, "argsChrome">>;
+  /** XUM-70: a espera de cada operação na fila da sessão (o id do bot, ms, quantas na frente); ausente = nada. */
+  aoFila?: ObservadorFila;
   /**
    * XUM-64: depois de cada ação, esperar a página assentar (DOM e requisições da ação quietos; `quietude.ts`). Padrão:
    * ligado. Os testes de argv desligam para conferir só os comandos da ação.
@@ -749,7 +751,8 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   // os dois passos punha a senha no campo errado. A fila não é reentrante: só a borda pública passa por `naVez`; por
   // dentro, `rodar` e os ajudantes nunca a chamam de novo. A segunda chave (`cmd:`) só serializa cada comando com o
   // `portaDoStream`, que fica fora da fila da operação (a vista abre na hora, como o `assistir` na máquina).
-  const naFila = criarFilaPorAba();
+  // XUM-70: a espera de cada operação na fila da sessão vai à telemetria do portão (só no servidor; a máquina não passa).
+  const naFila = criarFilaPorAba(o.aoFila ? { observar: o.aoFila, agora } : {});
   /** O que já rodou na operação em curso: um passo com efeito torna desconhecido o prazo que acaba depois dele. */
   const passos = new WeakMap<SessaoNavegador, { efeito: boolean }>();
   function naVez<T>(s: SessaoNavegador, fn: (s: SessaoNavegador) => Promise<T>, comJanela = false): Promise<T> {
@@ -759,7 +762,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       passos.set(daVez, { efeito: false });
       if (!comJanela) await conferirJanela(daVez);
       return fn(daVez);
-    });
+    }, s.agenteId);
   }
   const serial = <A extends unknown[], R>(f: (s: SessaoNavegador, ...a: A) => Promise<R>) => (s: SessaoNavegador, ...a: A): Promise<R> => naVez(s, (daVez) => f(daVez, ...a));
   /** XUM-69: a operação que roda com a janela do site aberta (responder a ela, fechar o Chrome): não pergunta antes. */

@@ -132,3 +132,26 @@ describe("BrowserSession", () => {
     expect(s.vincular(b, 600, { leaseMs: 100 })).toBe("assumida");
   });
 });
+
+describe("causa de cada geração (XUM-70)", () => {
+  it("avisa a telemetria com a causa; o aviso que lança não impede a troca", () => {
+    const s = new BrowserSession();
+    const causas: string[] = [];
+    s.aoNovaGeracao = (c) => { causas.push(c); };
+    s.confirmar({ id: "t1", targetId: "chrome-a", url: "https://a.test/" }, "https://a.test/");
+    s.confirmarUrl("https://a.test/2");
+    s.registrarLeitura("https://a.test/3", {});
+    s.observar({ id: "t2", url: "https://b.test/" });
+    s.invalidar();
+    s.invalidar(true);
+    s.desligar();
+    const dono = donoDaBrowserSession({ tenantId: "w", agenteId: "b", conversaId: "c1" });
+    s.vincular(dono, 0);
+    s.vincular(donoDaBrowserSession({ tenantId: "w", agenteId: "b", conversaId: "c2" }), 10, { leaseMs: 5 });
+    expect(causas).toEqual(["confirmada", "navegou", "navegou", "observada", "invalidada", "tamanho", "desligada", "assumida"]);
+    const antes = s.geracao;
+    s.aoNovaGeracao = () => { throw new Error("quebrou"); };
+    expect(() => s.invalidar()).not.toThrow();
+    expect(s.geracao).toBe(antes + 1);
+  });
+});
