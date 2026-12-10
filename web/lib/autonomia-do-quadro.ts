@@ -187,6 +187,7 @@ export function criarAutonomiaDoQuadro(d: DepsDaAutonomia) {
       if (act === "au-cadencia") { const abrir = !menu; fecharMenu(); menu = abrir ? "lista" : null; d.desenhar(); d.focar(abrir ? '.au-menu-item[aria-checked="true"]' : '[data-act="au-cadencia"]'); return true; }
       if (act === "au-cadencia-lista") { fecharMenu(); menu = "lista"; d.desenhar(); d.focar('[data-act="au-personalizar"]:not([role="menuitemradio"])'); return true; }
       if (act === "au-personalizar") { const a = ligada(); fecharMenu(); menu = "personalizar"; rascunho = a ? rascunhoDe(a.cadencia) : null; d.desenhar(); d.focar('.au-seg-op[aria-checked="true"]'); return true; }
+      if (act === "au-por-tarefas") { const a = ligada(); fecharMenu(); menu = "personalizar"; rascunho = a ? (a.cadencia.tipo === "casos" ? rascunhoDe(a.cadencia) : { ...rascunhoDe(a.cadencia), tipo: "minutos", n: "20", unidade: "tarefas" }) : null; d.desenhar(); d.focar("#au-p-n"); return true; }
       if (act === "au-cad") { const p = CADENCIAS_PRONTAS.find((x) => x.id === dado.cad); if (p) trocar(p.cadencia); return true; }
       if (act === "au-aplicar") { if (rascunho) trocar(cadenciaDoRascunho(rascunho)); return true; }
       if (act.startsWith("au-p-") && rascunho) {
@@ -194,7 +195,9 @@ export function criarAutonomiaDoQuadro(d: DepsDaAutonomia) {
         const n = Number(v);
         erro = null;
         if (act === "au-p-tipo" && (v === "minutos" || v === "dia" || v === "semana" || v === "mes")) rascunho = { ...rascunho, tipo: v };
-        else if (act === "au-p-unidade" && (v === "min" || v === "h")) rascunho = { ...rascunho, unidade: v };
+        // Entrar em "tarefas" (ou sair) troca o número pelo mais comum da unidade: 30 min não vira 30 tarefas por acaso.
+        else if (act === "au-p-unidade" && (v === "min" || v === "h" || v === "tarefas")) rascunho = (v === "tarefas") === (rascunho.unidade === "tarefas") ? { ...rascunho, unidade: v } : { ...rascunho, unidade: v, n: v === "tarefas" ? "20" : v === "h" ? "1" : "30" };
+        else if (act === "au-p-atalho" && rascunho.unidade === "tarefas" && Number.isInteger(n) && n > 0) rascunho = { ...rascunho, n: String(n) };
         else if (act === "au-p-atalho" && Number.isInteger(n) && n > 0) rascunho = n % 60 === 0 ? { ...rascunho, n: String(n / 60), unidade: "h" } : { ...rascunho, n: String(n), unidade: "min" };
         else if (act === "au-p-hora" && Number.isInteger(n) && n >= 0 && n <= 23) rascunho = { ...rascunho, hora: n };
         else if (act === "au-p-dia" && Number.isInteger(n) && n >= 0 && n <= 6) rascunho = { ...rascunho, dia: n };

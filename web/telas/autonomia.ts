@@ -33,6 +33,7 @@ export function nomeDoPeriodo(c: Cadencia): string {
   if (c.tipo === "semana") return "Esta semana";
   if (c.tipo === "dia") return "Hoje";
   if (c.tipo === "hora") return "Nesta hora";
+  if (c.tipo === "casos") return `Neste bloco de ${c.n}`;
   return c.n % 60 === 0 ? `Nas últimas ${c.n / 60} h` : `Nos últimos ${c.n} min`;
 }
 
@@ -41,6 +42,7 @@ export function nomeDoPeriodoAnterior(c: Cadencia): string {
   if (c.tipo === "mes") return "No mês passado";
   if (c.tipo === "semana") return "Na semana passada";
   if (c.tipo === "dia") return "Ontem";
+  if (c.tipo === "casos") return "No bloco anterior";
   return "No período anterior";
 }
 
@@ -50,6 +52,7 @@ export function fraseDaCadencia(c: Cadencia): string {
   if (c.tipo === "semana") return `toda semana, ${c.dia === 0 || c.dia === 6 ? "no" : "na"} ${DIAS[c.dia] ?? "sexta"}`;
   if (c.tipo === "dia") return `todo dia, às ${c.hora}h`;
   if (c.tipo === "hora") return "a cada hora";
+  if (c.tipo === "casos") return `a cada ${c.n} tarefas`;
   return c.n % 60 === 0 ? `a cada ${c.n / 60} h` : `a cada ${c.n} min`;
 }
 
@@ -183,12 +186,13 @@ function peDoMenu(a: Ligada): string {
 /* ---------- Personalizar o balanço (V12-f e V12-g do Paper) ---------- */
 
 /** O que a pessoa escolhe no Personalizar antes de aplicar (fica na tela entre os redesenhos). */
-export type RascunhoDaCadencia = { tipo: "minutos" | "dia" | "semana" | "mes"; n: string; unidade: "min" | "h"; hora: number; dia: number };
+export type RascunhoDaCadencia = { tipo: "minutos" | "dia" | "semana" | "mes"; n: string; unidade: "min" | "h" | "tarefas"; hora: number; dia: number };
 
 /** O rascunho parte da cadência que vale; o que ela não diz fica no valor mais comum (30 min, 18h, sexta). */
 export function rascunhoDe(c: Cadencia): RascunhoDaCadencia {
   const base: RascunhoDaCadencia = { tipo: "semana", n: "30", unidade: "min", hora: 18, dia: 5 };
   if (c.tipo === "hora") return { ...base, tipo: "minutos", n: "1", unidade: "h" };
+  if (c.tipo === "casos") return { ...base, tipo: "minutos", n: String(c.n), unidade: "tarefas" };
   if (c.tipo === "minutos") return c.n % 60 === 0 ? { ...base, tipo: "minutos", n: String(c.n / 60), unidade: "h" } : { ...base, tipo: "minutos", n: String(c.n) };
   if (c.tipo === "dia") return { ...base, tipo: "dia", hora: c.hora };
   if (c.tipo === "semana") return { ...base, dia: c.dia };
@@ -201,11 +205,15 @@ const minutosDoRascunho = (r: RascunhoDaCadencia): number => {
   return r.unidade === "h" ? n * 60 : n;
 };
 
-/** A cadência do rascunho; null = intervalo fora de 5 minutos a 7 dias (os limites do servidor, que confere de novo). */
+/** O número inteiro do campo (NaN = não é um). */
+const numeroDoRascunho = (r: RascunhoDaCadencia): number => (/^\d+$/.test(r.n.trim()) ? Number(r.n.trim()) : Number.NaN);
+
+/** A cadência do rascunho; null = fora de 5 minutos a 7 dias, ou de 5 a 1000 tarefas (os limites do servidor, que confere de novo). */
 export function cadenciaDoRascunho(r: RascunhoDaCadencia): Cadencia | null {
   if (r.tipo === "mes") return { tipo: "mes" };
   if (r.tipo === "semana") return { tipo: "semana", dia: r.dia };
   if (r.tipo === "dia") return { tipo: "dia", hora: r.hora };
+  if (r.unidade === "tarefas") { const n = numeroDoRascunho(r); return Number.isInteger(n) && n >= 5 && n <= 1000 ? { tipo: "casos", n } : null; }
   const m = minutosDoRascunho(r);
   if (!Number.isInteger(m) || m < 5 || m > 10080) return null;
   return m === 60 ? { tipo: "hora" } : { tipo: "minutos", n: m };
@@ -225,9 +233,11 @@ function hojeNoFuso(agora: number): { ano: number; mes: number; dia: number; hor
 /** A prévia do rascunho: a frase que vira o chip e quando o próximo balanço fecha. */
 export function previaDoRascunho(r: RascunhoDaCadencia, agora: number): { titulo: string; detalhe: string; valida: boolean } {
   const c = cadenciaDoRascunho(r);
+  if (!c && r.unidade === "tarefas") return { titulo: "Escolha de 5 a 1000 tarefas", detalhe: "O bloco precisa de tarefas bastantes para a conta dizer algo.", valida: false };
   if (!c) return { titulo: "Escolha um intervalo de 5 minutos a 7 dias", detalhe: r.unidade === "h" ? "Em horas, de 1 a 168." : "Em minutos, de 5 a 10080.", valida: false };
   const titulo = `Fecha ${fraseDaCadencia(c)}`;
   const h = hojeNoFuso(agora);
+  if (c.tipo === "casos") return { titulo, detalhe: `O balanço fecha quando a ${c.n}ª tarefa do bloco termina, leve o tempo que levar. Bom para processo de volume irregular.`, valida: true };
   if (c.tipo === "minutos" || c.tipo === "hora") return { titulo, detalhe: `A régua passa a dizer “${nomeDoPeriodo(c)}”.${c.tipo === "minutos" && c.n < 60 ? " Bom para processos de minutos." : ""}`, valida: true };
   if (c.tipo === "dia") return { titulo, detalhe: `O próximo balanço fecha ${h.hora < c.hora ? "hoje" : "amanhã"}, às ${c.hora}h.`, valida: true };
   if (c.tipo === "semana") {
@@ -245,6 +255,7 @@ export function caixaDaPrevia(r: RascunhoDaCadencia, agora: number): string {
 
 const TIPOS_DO_PERSONALIZAR = [["minutos", "A cada"], ["dia", "Todo dia"], ["semana", "Toda semana"], ["mes", "Todo mês"]] as const;
 const ATALHOS_DE_INTERVALO = [[15, "15 min"], [30, "30 min"], [120, "2 h"], [240, "4 h"], [720, "12 h"]] as const;
+const ATALHOS_DE_TAREFAS = [10, 20, 50, 100] as const;
 const HORAS_A_VISTA = [8, 12, 18, 22] as const;
 const DIAS_CURTOS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"] as const;
 const radio = (classe: string, rotulo: string, marcado: boolean, attrs: string, nome = ""): string =>
@@ -255,10 +266,14 @@ export function personalizarOBalanco(r: RascunhoDaCadencia, o: { agora: number; 
   const trava = o.salvando ? " disabled" : "";
   const seg = `<div class="au-seg" role="radiogroup" aria-label="Fecha">${TIPOS_DO_PERSONALIZAR.map(([v, rot]) => radio("au-seg-op", rot, r.tipo === v, `data-act="au-p-tipo" data-v="${v}"${trava}`)).join("")}</div>`;
   const m = minutosDoRascunho(r);
+  const porTarefas = r.unidade === "tarefas";
+  const atalhos = porTarefas
+    ? ATALHOS_DE_TAREFAS.map((v) => `<button type="button" class="au-atalho" aria-pressed="${numeroDoRascunho(r) === v}" data-act="au-p-atalho" data-v="${v}"${trava}>${v}</button>`).join("")
+    : ATALHOS_DE_INTERVALO.map(([v, rot]) => `<button type="button" class="au-atalho" aria-pressed="${m === v}" data-act="au-p-atalho" data-v="${v}"${trava}>${rot}</button>`).join("");
   const escolha = r.tipo === "minutos"
     ? `<div class="au-bloco"><label class="au-rot" for="au-p-n">Intervalo</label><div class="au-p-intervalo"><input id="au-p-n" class="au-num" type="text" inputmode="numeric" autocomplete="off" maxlength="5" value="${esc(r.n)}"${trava}>` +
-      `<div class="au-seg au-seg-unidade" role="radiogroup" aria-label="Unidade">${radio("au-seg-op", "minutos", r.unidade === "min", `data-act="au-p-unidade" data-v="min"${trava}`)}${radio("au-seg-op", "horas", r.unidade === "h", `data-act="au-p-unidade" data-v="h"${trava}`)}</div></div>` +
-      `<div class="au-atalhos" role="group" aria-label="Intervalos comuns">${ATALHOS_DE_INTERVALO.map(([v, rot]) => `<button type="button" class="au-atalho" aria-pressed="${m === v}" data-act="au-p-atalho" data-v="${v}"${trava}>${rot}</button>`).join("")}</div></div>`
+      `<div class="au-seg au-seg-unidade" role="radiogroup" aria-label="Unidade">${radio("au-seg-op", "minutos", r.unidade === "min", `data-act="au-p-unidade" data-v="min"${trava}`)}${radio("au-seg-op", "horas", r.unidade === "h", `data-act="au-p-unidade" data-v="h"${trava}`)}${radio("au-seg-op", "tarefas", porTarefas, `data-act="au-p-unidade" data-v="tarefas"${trava}`)}</div></div>` +
+      `<div class="au-atalhos" role="group" aria-label="${porTarefas ? "Quantidades comuns" : "Intervalos comuns"}">${atalhos}</div></div>`
     : r.tipo === "dia"
       ? `<div class="au-bloco"><span class="au-rot" id="au-p-as">Às</span><div class="au-opcoes" role="radiogroup" aria-labelledby="au-p-as">${HORAS_A_VISTA.map((h) => radio("au-opcao", `${h}h`, r.hora === h, `data-act="au-p-hora" data-v="${h}"${trava}`)).join("")}` +
         `<select id="au-p-outra" class="au-opcao au-opcao-sel${(HORAS_A_VISTA as readonly number[]).includes(r.hora) ? "" : " au-opcao-on"}" aria-label="Outra hora"${trava}><option value=""${(HORAS_A_VISTA as readonly number[]).includes(r.hora) ? " selected" : ""}>outra</option>${Array.from({ length: 24 }, (_, h) => h).filter((h) => !(HORAS_A_VISTA as readonly number[]).includes(h)).map((h) => `<option value="${h}"${r.hora === h ? " selected" : ""}>${h}h</option>`).join("")}</select></div></div>`
@@ -281,6 +296,7 @@ export function menuDaCadencia(a: Ligada, o: { salvando?: boolean; erro?: string
   return `<div class="au-menu" id="au-menu" role="menu" aria-label="O balanço fecha"><p class="au-menu-tit">O balanço fecha</p>` +
     CADENCIAS_PRONTAS.map((p) => itemDoMenu(maiuscula(fraseDaCadencia(p.cadencia)), igual(p.cadencia, a.cadencia), `data-act="au-cad" data-cad="${p.id}"${trava}`)).join("") +
     (pronta ? "" : itemDoMenu(maiuscula(fraseDaCadencia(a.cadencia)), true, `data-act="au-personalizar"`)) +
+    `<button type="button" class="au-menu-item" role="menuitem" data-act="au-por-tarefas"${trava}><span>A cada N tarefas…</span></button>` +
     `<button type="button" class="au-menu-item" role="menuitem" data-act="au-personalizar"${trava}><span>Personalizar…</span></button>` +
     `${erro}<p class="au-menu-pe">${esc(peDoMenu(a))}</p></div>`;
 }
@@ -309,6 +325,8 @@ export function nomeDeUmPeriodo(c: Cadencia, p: { inicio: number; fim: number },
   if (c.tipo === "semana") return `${data(i)} – ${data(u)}${ano(u)}`;
   // O dia leva o nome do dia em que fecha (com a hora 0, o próprio dia).
   if (c.tipo === "dia") return `${maiuscula(DIAS_CURTOS[u.diaDaSemana] ?? "")}, ${data(u)}${ano(u)}`;
+  // O bloco de tarefas vai do primeiro ao último caso dele: num dia só, as horas; em vários, as datas.
+  if (c.tipo === "casos") return i.dia === u.dia && i.mes === u.mes && i.ano === u.ano ? `${data(i)}${ano(i)}, ${relogio(i)}–${relogio(u)}` : `${data(i)} – ${data(u)}${ano(u)}`;
   return `${data(i)}${ano(i)}, ${relogio(i)}–${relogio(f)}`;
 }
 

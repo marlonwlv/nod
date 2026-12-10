@@ -77,8 +77,8 @@ export const PROPRIEDADES_QUADRO = {
   pessoa: { type: "string", minLength: 1, maxLength: 200, description: "adicionar_pessoa/tirar_pessoa: o nome (ou o id) de alguém do time." },
   cadencia: {
     type: "object", additionalProperties: false, required: ["tipo"],
-    properties: { tipo: { type: "string", enum: ["minutos", "hora", "dia", "semana", "mes"] }, n: { type: "integer" }, hora: { type: "integer" }, dia: { type: "integer" } },
-    description: "editar_quadro (ADR-205): quando o balanço da Autonomia do quadro fecha. {tipo:'hora'}; {tipo:'dia',hora:18} (todo dia às 18h); {tipo:'semana',dia:5} (0 = domingo … 6 = sábado; 5 = sexta, o padrão); {tipo:'mes'} (no último dia); {tipo:'minutos',n:30} (de 5 a 10080). Só muda a conta que a pessoa vê; não muda o que o bot faz.",
+    properties: { tipo: { type: "string", enum: ["minutos", "hora", "dia", "semana", "mes", "casos"] }, n: { type: "integer" }, hora: { type: "integer" }, dia: { type: "integer" } },
+    description: "editar_quadro (ADR-205): quando o balanço da Autonomia do quadro fecha. {tipo:'hora'}; {tipo:'dia',hora:18} (todo dia às 18h); {tipo:'semana',dia:5} (0 = domingo … 6 = sábado; 5 = sexta, o padrão); {tipo:'mes'} (no último dia); {tipo:'minutos',n:30} (de 5 a 10080); {tipo:'casos',n:20} (a cada 20 tarefas terminadas, de 5 a 1000, sem olhar o relógio). Só muda a conta que a pessoa vê; não muda o que o bot faz.",
   },
   quem_fecha: { type: "string", enum: ["bot", "pessoa"], description: "editar_quadro (ADA-28): quem dá o Done. bot (padrão): o bot leva a tarefa a Feito. pessoa: o bot para antes (o terminei na última etapa pede o Done à pessoa) e não move para Feito; só a dona, a pedido dela na conversa." },
   modo: { type: "string", enum: [...MODOS_ESCOLHIVEIS], description: "mudar_modo (e adicionar_pessoa, opcional: o modo junto com a primeira pessoa, no mesmo lote): so_dono (só a dona conversa; quem participa comenta numa tarefa) ou individual (cada um na sua conversa; o padrão)." },

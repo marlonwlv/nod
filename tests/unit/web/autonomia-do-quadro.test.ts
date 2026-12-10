@@ -25,6 +25,9 @@ describe("ADR-205: as frases da Autonomia", () => {
     expect(nomeDoPeriodo({ tipo: "minutos", n: 120 })).toBe("Nas últimas 2 h");
     expect(nomeDoPeriodoAnterior({ tipo: "mes" })).toBe("No mês passado");
     expect(nomeDoPeriodoAnterior({ tipo: "hora" })).toBe("No período anterior");
+    expect(nomeDoPeriodo({ tipo: "casos", n: 20 })).toBe("Neste bloco de 20");
+    expect(nomeDoPeriodoAnterior({ tipo: "casos", n: 20 })).toBe("No bloco anterior");
+    expect(fraseDaCadencia({ tipo: "casos", n: 20 })).toBe("a cada 20 tarefas");
   });
 
   it("quando o balanço fecha", () => {
@@ -214,7 +217,9 @@ describe("ADR-205: o menu O balanço fecha", () => {
     expect(rascunhoDe({ tipo: "dia", hora: 9 })).toMatchObject({ tipo: "dia", hora: 9 });
     expect(rascunhoDe({ tipo: "minutos", n: 120 })).toMatchObject({ tipo: "minutos", n: "2", unidade: "h" });
     expect(rascunhoDe({ tipo: "hora" })).toMatchObject({ tipo: "minutos", n: "1", unidade: "h" });
-    for (const c of [{ tipo: "mes" }, { tipo: "hora" }, { tipo: "dia", hora: 7 }, { tipo: "semana", dia: 0 }, { tipo: "minutos", n: 45 }, { tipo: "minutos", n: 240 }] as const) expect(cadenciaDoRascunho(rascunhoDe(c))).toEqual(c);
+    expect(rascunhoDe({ tipo: "casos", n: 50 })).toMatchObject({ tipo: "minutos", n: "50", unidade: "tarefas" });
+    for (const n of ["4", "1001", "x"]) expect(cadenciaDoRascunho({ ...rascunhoDe({ tipo: "casos", n: 50 }), n })).toBeNull();
+    for (const c of [{ tipo: "mes" }, { tipo: "hora" }, { tipo: "dia", hora: 7 }, { tipo: "semana", dia: 0 }, { tipo: "minutos", n: 45 }, { tipo: "minutos", n: 240 }, { tipo: "casos", n: 20 }] as const) expect(cadenciaDoRascunho(rascunhoDe(c))).toEqual(c);
     const base = rascunhoDe({ tipo: "minutos", n: 30 });
     for (const n of ["4", "", "abc", "2.5", "10081", "-30"]) expect(cadenciaDoRascunho({ ...base, n })).toBeNull();
     expect(cadenciaDoRascunho({ ...base, n: "169", unidade: "h" })).toBeNull();
@@ -244,6 +249,16 @@ describe("ADR-205: o menu O balanço fecha", () => {
     expect(intervalo).toContain('id="au-p-n"');
     expect(intervalo).toContain('aria-pressed="true" data-act="au-p-atalho" data-v="30"');
     expect(intervalo).toContain('aria-checked="true" data-act="au-p-unidade" data-v="min"');
+    // "tarefas" é a terceira unidade do "A cada": o campo conta tarefas, os atalhos mudam e a prévia explica o bloco.
+    const tarefas = personalizarOBalanco(rascunhoDe({ tipo: "casos", n: 20 }), { agora: AGORA });
+    expect(tarefas).toContain('aria-checked="true" data-act="au-p-unidade" data-v="tarefas"');
+    expect(tarefas).toContain('aria-pressed="true" data-act="au-p-atalho" data-v="20">20</button>');
+    expect(tarefas).not.toContain("15 min");
+    expect(tarefas).toContain("Fecha a cada 20 tarefas");
+    expect(tarefas).toContain("O balanço fecha quando a 20ª tarefa do bloco termina, leve o tempo que levar.");
+    expect(personalizarOBalanco({ ...rascunhoDe({ tipo: "casos", n: 20 }), n: "2" }, { agora: AGORA })).toContain("Escolha de 5 a 1000 tarefas");
+    expect(nomeDeUmPeriodo({ tipo: "casos", n: 20 }, { inicio: Date.parse("2026-12-08T09:05:00-03:00"), fim: Date.parse("2026-12-08T16:40:00-03:00") + 1 }, AGORA)).toBe("8 dez, 09:05–16:40");
+    expect(nomeDeUmPeriodo({ tipo: "casos", n: 20 }, { inicio: Date.parse("2026-11-29T09:05:00-03:00"), fim: Date.parse("2026-12-05T16:40:00-03:00") + 1 }, AGORA)).toBe("29 nov – 5 dez");
     const dia = personalizarOBalanco(rascunhoDe({ tipo: "dia", hora: 9 }), { agora: AGORA });
     expect(dia).toContain('<option value="9" selected>9h</option>');
     expect(dia).toContain("au-opcao-on");
@@ -316,6 +331,26 @@ describe("ADR-205: o menu O balanço fecha", () => {
     expect(m.mudar).toHaveBeenCalledWith({ tipo: "minutos", n: 180 });
     await assentar();
     expect(m.a.menu()).toBeNull();
+  });
+
+  it("“A cada N tarefas…” abre o Personalizar já na unidade tarefas, com 20, e o Aplicar manda a contagem", async () => {
+    const m = await naCheia();
+    m.a.aoClicar("au-cadencia");
+    expect(m.a.cheia()).toContain('data-act="au-por-tarefas"><span>A cada N tarefas…</span>');
+    m.a.aoClicar("au-por-tarefas");
+    expect(m.a.menu()).toBe("personalizar");
+    expect(m.focar).toHaveBeenLastCalledWith("#au-p-n");
+    expect(m.a.cheia()).toContain("Fecha a cada 20 tarefas");
+    m.a.aoClicar("au-p-atalho", { v: "50" });
+    expect(m.a.cheia()).toContain("Fecha a cada 50 tarefas");
+    // Trocar de unidade não carrega o número de uma para a outra.
+    m.a.aoClicar("au-p-unidade", { v: "min" });
+    expect(m.a.cheia()).toContain("Fecha a cada 30 min");
+    m.a.aoClicar("au-p-unidade", { v: "tarefas" });
+    expect(m.a.aoDigitar("au-p-n", "3")).toMatchObject({ valida: false });
+    expect(m.a.aoDigitar("au-p-n", "100")?.previa).toContain("Fecha a cada 100 tarefas");
+    m.a.aoClicar("au-aplicar");
+    expect(m.mudar).toHaveBeenCalledWith({ tipo: "casos", n: 100 });
   });
 
   it("Cancelar volta à lista sem mandar nada, e reabrir o Personalizar parte de novo da cadência que vale", async () => {

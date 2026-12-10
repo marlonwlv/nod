@@ -65,6 +65,13 @@ export function autonomiaRepo(conn: Conn, escopo: Escopo) {
         group by b.i order by b.i`;
       return ls.map((l) => ({ sozinha: l.sozinhas, conferida: l.conferidas, corrigida: l.corrigidas, falhou: l.falharam }));
     },
+    /** Os casos mais recentes do quadro, do mais novo ao mais antigo, só com o que a conta por blocos precisa. */
+    async ultimosResultados(quadroId: string, limite: number): Promise<{ resultado: ResultadoDoCaso; terminadoEm: number }[]> {
+      if (limite <= 0) return [];
+      const ls = await conn<{ resultado: ResultadoDoCaso; terminado_em: Date }[]>`select resultado, terminado_em from autonomia_casos
+        where ${dona()} and quadro_id = ${quadroId} order by terminado_em desc, id desc limit ${limite}`;
+      return ls.map((l) => ({ resultado: l.resultado, terminadoEm: l.terminado_em.getTime() }));
+    },
     /** Quantas vezes a tarefa já terminou (a próxima sequência é esta + 1). */
     async ultimoDaTarefa(tarefaId: string): Promise<CasoDeAutonomia | null> {
       const [l] = await conn<LinhaCaso[]>`select id, quadro_id, tarefa_id, sequencia, resultado, agente_id, periodo_inicio, terminado_em, corrigido_em
