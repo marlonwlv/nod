@@ -20,6 +20,7 @@ const descrever = chrome ? describe : describe.skip;
 const PAGINAS: Record<string, string> = {
   "/local": `<!doctype html><title>Loja</title><button id="loc" onclick="navigator.geolocation.getCurrentPosition(() => document.title = 'pos', (e) => document.title = 'erro' + e.code)">Usar minha localização</button>`,
   "/codigo": `<!doctype html><title>Verificação</title><p>Enviamos um código por SMS.</p><label for="c">Código de verificação</label><input id="c" name="codigo" inputmode="numeric" maxlength="6" autocomplete="one-time-code">`,
+  "/mfa": `<!doctype html><title>Entrar</title><input type="email" name="email"><input type="password" name="password"><label for="totpmfa">Enter your MFA Code:</label><input type="text" name="totpmfa" id="totpmfa" placeholder="123456">`,
   "/cupom": `<!doctype html><title>Carrinho</title><label for="p">Cupom de desconto</label><input id="p" name="cupom" maxlength="8" inputmode="numeric">`,
 };
 
@@ -63,9 +64,12 @@ descrever("XUM-74: detecção tipada no Chromium real (agent-browser)", () => {
     expect(await motor.avaliar(s, "String(navigator.geolocation.getCurrentPosition)")).toContain("[native code]");
   }, 90_000);
 
-  it("o campo de código de uso único conta como dois_fatores; o de cupom, não", async () => {
+  it("o campo de código de uso único (e o MFA do login) conta como dois_fatores; o de cupom, não", async () => {
     await motor.abrir(s, `${base}/codigo`);
     expect(classificarDesafio({ sinais: lerSinaisDaPagina(await motor.avaliar(s, DETECTAR_DESAFIO)) })).toMatchObject({ tipo: "dois_fatores", detalhe: "campo_codigo" });
+    // O login com senha e o campo "MFA Code" sem maxlength (o da authenticationtest.com/totpChallenge) também conta.
+    await motor.abrir(s, `${base}/mfa`);
+    expect(lerSinaisDaPagina(await motor.avaliar(s, DETECTAR_DESAFIO))).toMatchObject({ codigo: true });
     await motor.abrir(s, `${base}/cupom`);
     expect(lerSinaisDaPagina(await motor.avaliar(s, DETECTAR_DESAFIO))).toEqual({ captcha: null, codigo: false, permissoes: [] });
   }, 90_000);

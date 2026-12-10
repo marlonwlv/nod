@@ -335,8 +335,8 @@ export const MS_MIRAR_ANTES = 300;
  * dispara (quadro de 40 px ou mais, visível). O texto só conta em página curta, para um artigo sobre CAPTCHA não disparar.
  *
  * XUM-74: numa avaliação só, devolve todos os sinais tipados da página: `captcha` (qual: recaptcha, hcaptcha, turnstile,
- * texto), `codigo` (um campo de código de uso único: `autocomplete=one-time-code`, as caixinhas de um dígito ou um campo
- * curto rotulado como código de verificação, sem campo de senha e fora de cupom/CEP/busca) e `permissoes` (o registro da
+ * texto), `codigo` (um campo de código de uso único: `autocomplete=one-time-code`, as caixinhas de um dígito, um rótulo
+ * forte como MFA/OTP/autenticador, ou um campo curto rotulado como código, fora de cupom/CEP/busca) e `permissoes` (o registro da
  * vigia de início de página, `vigia-permissoes.ts`). A leitura é conferida por `lerSinaisDaPagina` (domínio).
  */
 export const DETECTAR_DESAFIO = `(() => {
@@ -357,12 +357,14 @@ export const DETECTAR_DESAFIO = `(() => {
   const tipo = (e) => (e.getAttribute("type") || "text").toLowerCase();
   const rot = (e) => [e.name, e.id, e.getAttribute("aria-label"), e.getAttribute("placeholder"), e.labels && e.labels[0] ? e.labels[0].innerText : ""].join(" ").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
   const deTexto = (e) => ["text", "tel", "number", ""].includes(tipo(e));
-  const fora = /cupom|coupon|promo|desconto|discount|voucher|gift|cep|zip|postal|cpf|cnpj|search|busca/;
-  const senha = campos.some((e) => tipo(e) === "password");
+  const fora = /cupom|coupon|promo|desconto|discount|voucher|gift|presente|cep|zip|postal|cpf|cnpj|search|busca|produto|product/;
+  const forte = /\\b(otp|2fa|mfa|totp)\\b|one.?time|verification code|authenticator|autenticador|two.?factor|dois fatores|2.?step|duas etapas|codigo de (verificacao|seguranca|confirmacao|acesso)/;
+  const fraco = /token|sms|verif|security code|autentica|codigo|code/;
+  const curto = (e) => (e.maxLength >= 4 && e.maxLength <= 10) || /numeric/.test(e.inputMode || "");
   const unitarios = campos.filter((e) => deTexto(e) && e.maxLength === 1);
   const codigo = campos.some((e) => /one-time-code/.test((e.getAttribute("autocomplete") || "").toLowerCase()))
-    || (!senha && unitarios.length >= 4 && unitarios.length <= 8)
-    || (!senha && campos.some((e) => deTexto(e) && !fora.test(rot(e)) && ((e.maxLength >= 4 && e.maxLength <= 10) || /numeric/.test(e.inputMode || "")) && /\\b(otp|2fa|mfa|totp)\\b|one.?time|verification|verificacao|verify|codigo de (seguranca|acesso|verificacao|confirmacao)|security code|authenticat|autentica|token|sms/.test(rot(e))));
+    || (unitarios.length >= 4 && unitarios.length <= 8)
+    || campos.some((e) => deTexto(e) && !fora.test(rot(e)) && (forte.test(rot(e)) || (curto(e) && fraco.test(rot(e)))));
   const reg = window[Symbol.for("nod.permissoes")];
   const permissoes = Array.isArray(reg) ? reg.slice(-5).map((p) => ({ tipo: String(p && p.tipo), estado: String(p && p.estado) })) : [];
   return { captcha, codigo, permissoes };

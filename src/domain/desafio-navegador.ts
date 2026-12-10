@@ -90,7 +90,7 @@ export function recuperacaoDe(tipo: TipoDesafioNavegador, detalhe: DetalheDesafi
     case "captcha":
       return sair("pessoa_resolve", null, null, "A página mostra uma verificação de humano (CAPTCHA). O nod entrega o navegador à pessoa, com o pedido na conversa: não peça no chat nem tente resolver. Encerre o turno; ela devolve e você continua.");
     case "dois_fatores":
-      return sair("codigo_privado", "navegador_pedir_ajuda", { tipo: "dois_fatores" }, "A página pede um código de verificação (SMS, e-mail ou app autenticador). Não peça o código no chat nem tente adivinhar: chame navegador_pedir_ajuda com tipo: \"dois_fatores\". A pessoa digita num campo privado e o código vai direto para a página, sem passar por você.");
+      return sair("codigo_privado", "navegador_pedir_ajuda", { tipo: "dois_fatores" }, "A página pede um código de verificação (SMS, e-mail ou app autenticador). Se ela também pede usuário e senha, entre primeiro com navegador_entrar. Não peça o código no chat nem tente adivinhar: chame navegador_pedir_ajuda com tipo: \"dois_fatores\". A pessoa digita num campo privado e o código vai direto para a página, sem passar por você.");
     case "dialogo":
       switch (detalhe) {
         case "alerta": return sair("responder_dialogo", "navegador_dialogo", { aceitar: true }, "O site abriu um aviso (alert). Leia a mensagem em `dialogos`, feche com navegador_dialogo aceitar: true e leia a página de novo.");
