@@ -7,7 +7,7 @@
  * formulário com lista e caixa de seleção, SPA com busca que responde atrasada e rota sem recarregar, login por popup
  * (OAuth), janela de confirmação do site, relatório longo, sessão por cookie que precisa sobreviver ao Chrome fechar, e
  * uma página animada para medir o stream. O servidor guarda o que recebeu: a jornada só conta como certa quando o site
- * confirma do lado dele (o POST chegou com os valores certos), nunca pelo que o bot leu.
+ * confirma do lado dele (o POST chegou com os valores certos); nas de leitura, quando o bot achou o valor que o site serviu.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 

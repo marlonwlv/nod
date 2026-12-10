@@ -15,8 +15,9 @@ caminho inteiro de produção do navegador remoto, e fica vermelho quando alguma
 - **Sites locais por nome** (`loja.nod-bench.test`, `provedor.nod-bench.test`): o `.test` nunca resolve na internet; a
   contenção de rede é a real (XUM-56), só com o resolvedor trocado para esses nomes darem 127.0.0.1.
 - **Perfil limpo**: cada repetição de cada cenário usa um bot novo (a pasta do Chrome é por bot).
-- **Certo é o que o site confirma**: o servidor dos sites guarda os POST/DELETE; a jornada só conta como certa quando
-  chegou o pedido com os valores esperados, nunca pelo que o bot leu.
+- **Certo é o que o site confirma**: nas jornadas que mudam algo (formulário, carrinho, autorização, remoção, login), o
+  servidor dos sites guarda os POST/DELETE e a jornada só conta quando chegou o pedido com os valores esperados. Nas de
+  leitura (preço, relatório, página depois da queda), conta quando o bot achou o valor que o site serviu.
 
 Os cenários são roteiros de bot com as reações de um modelo bem comportado (ler de novo quando a busca ainda não
 respondeu, ler de novo quando a referência venceu, listar as abas quando o popup não virou a aba ativa). Assim o número
@@ -64,7 +65,7 @@ O job reprova quando:
 - o stream da vista ao vivo não foi medido (a vista não abriu ou não mandou quadro: o relatório ficaria sem o dado do
   codec).
 
-Chamada a menos, cenário novo ou melhora grande não reprovam: o resumo avisa para atualizar a base.
+Chamada a menos e cenário novo não reprovam: o resumo avisa para atualizar a base.
 
 ## Rodar e atualizar a base
 
@@ -87,7 +88,7 @@ Chamada a menos, cenário novo ou melhora grande não reprovam: o resumo avisa p
 
 ## Primeira medida e o que ela já mostra
 
-Medida no `main` em `c091ea56` (7 de dezembro de 2026, antes das PRs abertas do épico), Linux x64, Chrome for
+Medida em 10 de dezembro de 2026 sobre a `main` de então (`c091ea56`, antes das PRs abertas do épico; o commit `7d0350cd` do `base.json` é o deste branch), Linux x64, Chrome for
 Testing 156, 3 repetições. A base de `base.json` é esta mesma medida até a primeira rodada no runner do GitHub.
 
 | Cenário | Acerto | Chamadas | Bytes ao modelo (texto + imagem) | Jornada p50 / p95 | Recuperação p95 |

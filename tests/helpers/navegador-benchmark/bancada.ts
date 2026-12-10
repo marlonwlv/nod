@@ -54,7 +54,7 @@ export type Bancada = {
   ferramenta(p: PlanoTurno, nome: string, argumentos?: Record<string, unknown>): Promise<ResultadoChamada>;
   /** Mata o Chrome do bot (SIGKILL no processo principal), como um crash ou o OOM killer. Devolve quantos morreram. */
   matarChrome(agenteId: string): Promise<number>;
-  /** Fecha o Chrome do bot e tira o bot do banco. */
+  /** Fecha o Chrome do bot (as linhas do bot no banco saem todas no `fechar` da bancada). */
   descartarBot(b: BotBench): Promise<void>;
   fechar(): Promise<void>;
 };

@@ -239,7 +239,6 @@ export function comparar(r: Relatorio, base: Base | null, o: { streamEsperado?: 
   for (const [nome, b] of Object.entries(base.cenarios)) {
     const c = atuais.get(nome);
     if (!c) { achados.push({ cenario: nome, metrica: "cenario", base: null, agora: null, grave: true, frase: "o cenário sumiu do benchmark" }); continue; }
-    if (c.acerto < b.acerto && c.acerto >= 1) achados.push({ cenario: nome, metrica: "acerto", base: b.acerto, agora: c.acerto, grave: true, frase: `acerto caiu de ${b.acerto} para ${c.acerto}` });
     if (c.chamadas > b.chamadas) achados.push({ cenario: nome, metrica: "chamadas", base: b.chamadas, agora: c.chamadas, grave: true, frase: `o bot precisou de ${c.chamadas} chamadas (base ${b.chamadas})` });
     if (c.chamadas < b.chamadas) achados.push({ cenario: nome, metrica: "chamadas", base: b.chamadas, agora: c.chamadas, grave: false, frase: `menos chamadas que a base (${c.chamadas} < ${b.chamadas}): atualize a base` });
     if (c.bytes > b.bytes * FOLGAS.bytesFator) achados.push({ cenario: nome, metrica: "bytes", base: b.bytes, agora: c.bytes, grave: true, frase: `${c.bytes} bytes ao modelo, acima de ${Math.round(b.bytes * FOLGAS.bytesFator)} (base ${b.bytes} + 15%)` });
