@@ -79,7 +79,8 @@ describe.skipIf(!LIGADO)("benchmark contínuo do navegador remoto (XUM-75)", () 
     }
 
     let stream: StreamMedido | null = null;
-    if (!SO || SO.includes("stream")) {
+    const streamEsperado = !SO || SO.includes("stream");
+    if (streamEsperado) {
       const bot = await bancada.novoBot();
       stream = await comPrazo(medirStream(bancada, bot, await bancada.turno(bot)), 60_000, "stream").catch(() => null);
       await bancada.descartarBot(bot);
@@ -89,7 +90,7 @@ describe.skipIf(!LIGADO)("benchmark contínuo do navegador remoto (XUM-75)", () 
     const base = existsSync(BASE) ? JSON.parse(readFileSync(BASE, "utf8")) as Base : null;
     // Só um pedaço dos cenários (NOD_BENCH_CENARIOS) compara só o que rodou: o que não rodou não "sumiu".
     const baseDoQueRodou = base && SO ? { ...base, cenarios: Object.fromEntries(Object.entries(base.cenarios).filter(([n]) => SO.includes(n))) } : base;
-    const achados = comparar(relatorio, baseDoQueRodou);
+    const achados = comparar(relatorio, baseDoQueRodou, { streamEsperado });
     const resumo = relatorioMarkdown(relatorio, achados);
     mkdirSync(SAIDA, { recursive: true });
     writeFileSync(join(SAIDA, "relatorio.json"), `${JSON.stringify(relatorio, null, 2)}\n`);
@@ -98,8 +99,12 @@ describe.skipIf(!LIGADO)("benchmark contínuo do navegador remoto (XUM-75)", () 
     // eslint-disable-next-line no-console
     console.log(resumo);
     if (process.env.NOD_BENCH_ATUALIZAR_BASE === "1") {
+      // Regravar aceita regressão contra a base velha (é o motivo de regravar), não jornada errada nem stream que não
+      // mediu: `baseDoRelatorio` recusa a primeira, e a rodada parcial mantém os cenários que não rodaram.
+      expect(achados.filter((a) => a.grave && a.metrica === "stream")).toEqual([]);
+      const nova = baseDoRelatorio(relatorio, `${relatorio.ambiente.plataforma}, ${relatorio.ambiente.chrome ?? "Chrome ?"}, commit ${relatorio.commit ?? "?"}, ${relatorio.geradoEm.slice(0, 10)}, ${REPETICOES} repetições`, base);
       mkdirSync(join(BASE, ".."), { recursive: true });
-      writeFileSync(BASE, `${JSON.stringify(baseDoRelatorio(relatorio, `${relatorio.ambiente.plataforma}, ${relatorio.ambiente.chrome ?? "Chrome ?"}, commit ${relatorio.commit ?? "?"}, ${relatorio.geradoEm.slice(0, 10)}, ${REPETICOES} repetições`), null, 2)}\n`);
+      writeFileSync(BASE, `${JSON.stringify(nova, null, 2)}\n`);
       return;
     }
     expect(achados.filter((a) => a.grave).map((a) => `${a.cenario} (${a.metrica}): ${a.frase}`)).toEqual([]);

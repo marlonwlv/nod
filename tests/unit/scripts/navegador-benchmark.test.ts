@@ -105,6 +105,25 @@ describe("comparação com a base", () => {
   it("a base nova sai do relatório com o que se compara", () => {
     expect(baseDoRelatorio(relatorio([rodada(), queda()]), "runner X")).toEqual({ versao: 1, origem: "runner X", cenarios: { leitura: { acerto: 1, chamadas: 2, bytes: 1200, msP95: 1000, recuperacaoP95: null }, queda: { acerto: 1, chamadas: 3, bytes: 1200, msP95: 1000, recuperacaoP95: 4000 } } });
   });
+
+  it("a base nova recusa rodada com jornada errada (a base guardaria chamadas e tempo de uma falha)", () => {
+    expect(() => baseDoRelatorio(relatorio([rodada({ ok: false, motivo: "sem preço" }), queda()]), "runner X")).toThrow(/leitura/);
+  });
+
+  it("a base nova de uma rodada parcial (NOD_BENCH_CENARIOS) mantém os cenários que não rodaram", () => {
+    const nova = baseDoRelatorio(relatorio([rodada({ chamadas: [ch({ bytesTexto: 1100 })] })]), "runner Y", base);
+    expect(nova.origem).toBe("runner Y");
+    expect(nova.cenarios.leitura).toMatchObject({ chamadas: 1, bytes: 1100 });
+    expect(nova.cenarios.queda).toEqual(base.cenarios.queda);
+  });
+
+  it("stream esperado e não medido reprova (a vista ao vivo quebrou e o codec ficaria sem dado)", () => {
+    const rel = relatorio([rodada(), queda()]);
+    expect(comparar(rel, base, { streamEsperado: true }).filter((a) => a.grave).map((a) => `${a.cenario}:${a.metrica}`)).toEqual(["stream:stream"]);
+    expect(comparar(rel, base, { streamEsperado: false }).filter((a) => a.grave)).toEqual([]);
+    const comStream = { ...rel, stream: resumirStream({ segundos: 5, quadros: 100, bytes: 500_000, largura: 1280, altura: 720 }) };
+    expect(comparar(comStream, base, { streamEsperado: true }).filter((a) => a.grave)).toEqual([]);
+  });
 });
 
 describe("stream, codec e relatório", () => {

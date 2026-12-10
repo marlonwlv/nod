@@ -113,13 +113,40 @@ async function pidsDoChrome(dados: string, agenteId: string): Promise<number[]> 
   });
 }
 
+/**
+ * Desfaz na ordem inversa tudo o que a bancada subiu, sem parar no primeiro erro: um passo que falha (o servidor que não
+ * fecha) não deixa o Chrome, o proxy, os sites, as linhas da pessoa no banco nem a pasta temporária para trás.
+ */
+async function desfazer(passos: (() => unknown)[]): Promise<void> {
+  const erros: unknown[] = [];
+  for (const p of passos.splice(0).reverse()) {
+    try { await p(); } catch (e) { erros.push(e); }
+  }
+  if (erros.length) throw new AggregateError(erros, "a bancada não fechou inteira");
+}
+
 export async function subirBancada(chrome: string): Promise<Bancada> {
+  // Cada recurso entra aqui logo depois de subir: se a subida cai no meio (o servidor, a chave, o anúncio), o que já
+  // subiu é desfeito antes do erro voltar, porque o afterAll não recebe a bancada pela metade.
+  const passos: (() => unknown)[] = [];
+  try {
+    return await montarBancada(chrome, passos);
+  } catch (e) {
+    await desfazer(passos).catch(() => undefined);
+    throw e;
+  }
+}
+
+async function montarBancada(chrome: string, passos: (() => unknown)[]): Promise<Bancada> {
   const sites = await subirSitesBench();
+  passos.push(() => sites.fechar());
   const dados = mkdtempSync(join(tmpdir(), "nod-bench-nav-"));
+  passos.push(() => rmSync(dados, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
   const rede: ContencaoRede = await criarContencaoRede({
     resolver: async (host) => (host.toLowerCase().endsWith(`.${DOMINIO_BENCH}`) ? [{ address: "127.0.0.1", family: 4 }] : []),
     permitir: (ip) => ip === "127.0.0.1",
   });
+  passos.push(() => rede.fechar());
   // ubuntu 24.04 (CI): o AppArmor trava o sandbox do Chrome; o job marca NOD_CAPTURA_SEM_SANDBOX=1 só nesse caso.
   const semSandbox = process.env.NOD_CAPTURA_SEM_SANDBOX === "1" ? ["--no-sandbox"] : [];
   const real = criarMotorAgentBrowser({
@@ -131,10 +158,17 @@ export async function subirBancada(chrome: string): Promise<Bancada> {
     rede: async () => ({ argsChrome: [...rede.argsChrome, ...semSandbox] }),
   });
   const { motor, cronometro } = cronometrar(real);
+  const bots: BotBench[] = [];
+  // O Chrome de cada bot fecha antes da contenção de rede (passo de cima, desfeito depois deste).
+  passos.push(async () => { for (const b of bots) await motor.fechar({ agenteId: b.agente.id }).catch(() => undefined); });
   const srv = await servidorCompleto({
     env: { NOD_MODO: "compartilhado", NOD_NAVEGADOR_NA_MAQUINA: "1" },
     intervalos: { orquestradorMs: 3_600_000, schedulerMs: 3_600_000, expiracaoMs: 3_600_000, leaseMs: 3_600_000 },
   });
+  // Ordem do servidor completo: fechar → limpeza do chamador (as linhas da pessoa) → desligar os pools.
+  passos.push(() => srv.desligar());
+  passos.push(() => limparPessoaE2E(srv.db, srv.dbDono, srv.pessoa, { agentes: bots.map((b) => b.agente.id), conversas: bots.map((b) => b.conversa.id) }));
+  passos.push(() => srv.fechar());
 
   const { chave, dados: maq } = await srv.json<{ chave: string; dados: { id: string } }>("POST", "maquinas/chaves", { nome: "Linux benchmark" });
   const { fetchImpl, corte } = corteDoLongPoll();
@@ -142,8 +176,9 @@ export async function subirBancada(chrome: string): Promise<Bancada> {
   const anuncio = { machineId: maq.id, nome: "Linux benchmark", versaoContrato: 1, plataforma: "linux", inventario: { estado: "pronto", versao: "bench", em: 0 } } as Parameters<typeof cliente.ponte.conectar>[0];
   await cliente.ponte.conectar(anuncio);
   const anunciar = setInterval(() => { void cliente.ponte.anunciarInventario(anuncio).catch(() => undefined); }, 2_000);
+  passos.push(() => clearInterval(anunciar));
   const laco: NavegadorDaMaquina = iniciarNavegadorDaMaquina({ canal: cliente.navegador, motor: async () => motor, aleatorio: () => 0 });
-  const bots: BotBench[] = [];
+  passos.push(() => laco.parar());
 
   async function novoBot(): Promise<BotBench> {
     const b = await srv.json<BotBench>("POST", "agentes", { dono: "pessoa", interativo: true });
@@ -179,16 +214,6 @@ export async function subirBancada(chrome: string): Promise<Bancada> {
 
   return {
     srv, sites, motor, cronometro, corte, dados, novoBot, turno, ferramenta, matarChrome, descartarBot,
-    async fechar() {
-      laco.parar();
-      clearInterval(anunciar);
-      for (const b of bots) await motor.fechar({ agenteId: b.agente.id }).catch(() => undefined);
-      await rede.fechar().catch(() => undefined);
-      await sites.fechar().catch(() => undefined);
-      await srv.fechar();
-      await limparPessoaE2E(srv.db, srv.dbDono, srv.pessoa, { agentes: bots.map((b) => b.agente.id), conversas: bots.map((b) => b.conversa.id) });
-      await srv.desligar();
-      rmSync(dados, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
-    },
+    fechar: () => desfazer(passos),
   };
 }

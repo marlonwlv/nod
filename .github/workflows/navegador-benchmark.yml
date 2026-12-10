@@ -36,7 +36,9 @@ jobs:
   benchmark:
     # NOD-485: runner hospedado do GitHub (repo público, sem self-hosted). A base é medida neste mesmo runner.
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # definido em 2026-12-10: a soma dos p50 da base dá ~2,1 min por repetição dos nove cenários; as 20 repetições do Run workflow levam ~42 min
+    # mais a instalação, e o prazo do teste (60 min) tem de vencer antes do job para o resumo sair.
+    timeout-minutes: 75
     services:
       postgres:
         image: postgres:16
@@ -92,8 +94,10 @@ jobs:
       - name: Resumo
         if: ${{ !cancelled() }}
         run: if [ -f navegador-benchmark/resumo.md ]; then cat navegador-benchmark/resumo.md >> "$GITHUB_STEP_SUMMARY"; else echo "O benchmark não gravou o resumo (veja o log do passo Benchmark)." >> "$GITHUB_STEP_SUMMARY"; fi
+      # Só com o Benchmark verde: a rodada com jornada errada não regrava a base, e copiar a de antes seria entregar a
+      # base velha com o nome de nova.
       - name: Base nova no artefato
-        if: ${{ !cancelled() && inputs.atualizar_base }}
+        if: ${{ success() && inputs.atualizar_base }}
         run: cp docs/navegador-benchmark/base.json navegador-benchmark/base.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ !cancelled() }}

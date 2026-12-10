@@ -60,7 +60,9 @@ O job reprova quando:
 - o bot precisou de **uma chamada a mais** que a base (o roteiro é fixo: chamada a mais é o portão piorando);
 - os bytes ao modelo passaram de **15%** acima da base (a imagem JPEG varia uns bytes entre Chromes);
 - o p95 da jornada passou de **2× a base + 1,5 s**, ou o p95 da recuperação de **2× a base + 5 s** (o runner
-  hospedado oscila; só regressão grande de tempo reprova).
+  hospedado oscila; só regressão grande de tempo reprova);
+- o stream da vista ao vivo não foi medido (a vista não abriu ou não mandou quadro: o relatório ficaria sem o dado do
+  codec).
 
 Chamada a menos, cenário novo ou melhora grande não reprovam: o resumo avisa para atualizar a base.
 
@@ -79,8 +81,9 @@ Chamada a menos, cenário novo ou melhora grande não reprovam: o resumo avisa p
   `NOD_BENCH_REPETICOES` (1 a 20), `NOD_BENCH_CENARIOS=leitura,dialogo` (só alguns; a comparação fica só com eles),
   `NOD_BENCH_SAIDA` (a pasta do relatório) e `NOD_BENCH_DEPURAR=1` (imprime o que o modelo leu em cada chamada).
 - **Atualizar a base** quando uma melhora entrar de propósito: Run workflow com "Regravar a base" marcado; a base nova
-  vem no artefato (`base.json`) e entra num PR, revisada como código. A base deve sair do runner do GitHub, não de uma
-  máquina de desenvolvimento.
+  vem no artefato (`base.json`) e entra num PR, revisada como código. A regravação reprova sem gravar quando alguma
+  jornada sai errada ou o stream não mede, e a rodada parcial (`NOD_BENCH_CENARIOS`) só troca os cenários que rodou. A
+  base deve sair do runner do GitHub, não de uma máquina de desenvolvimento.
 
 ## Primeira medida e o que ela já mostra
 

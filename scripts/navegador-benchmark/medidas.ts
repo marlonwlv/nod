@@ -203,23 +203,34 @@ export function montarRelatorio(p: { rodadas: readonly RodadaMedida[]; stream: S
   };
 }
 
-/** A base nova a partir de um relatório (para `NOD_BENCH_ATUALIZAR_BASE=1`). */
-export function baseDoRelatorio(r: Relatorio, origem: string): Base {
+/**
+ * A base nova a partir de um relatório (para `NOD_BENCH_ATUALIZAR_BASE=1`). Recusa a rodada com jornada errada: a base
+ * guardaria as chamadas, os bytes e o tempo de uma falha, e a próxima regressão passaria por baixo dela. Com a base de
+ * antes, a rodada parcial (`NOD_BENCH_CENARIOS`) só troca os cenários que rodou e mantém os outros.
+ */
+export function baseDoRelatorio(r: Relatorio, origem: string, anterior: Base | null = null): Base {
+  const errados = r.cenarios.filter((c) => c.acerto < 1).map((c) => `${c.cenario} (${c.acertos}/${c.repeticoes})`);
+  if (errados.length) throw new Error(`a base não grava rodada com jornada errada: ${errados.join(", ")}`);
   return {
     versao: 1,
     origem,
-    cenarios: Object.fromEntries(r.cenarios.map((c) => [c.cenario, { acerto: c.acerto, chamadas: c.chamadas, bytes: c.bytes, msP95: c.msP95, recuperacaoP95: c.recuperacaoP95 }])),
+    cenarios: {
+      ...(anterior?.cenarios ?? {}),
+      ...Object.fromEntries(r.cenarios.map((c) => [c.cenario, { acerto: c.acerto, chamadas: c.chamadas, bytes: c.bytes, msP95: c.msP95, recuperacaoP95: c.recuperacaoP95 }])),
+    },
   };
 }
 
 export type Achado = { cenario: string; metrica: string; base: number | null; agora: number | null; grave: boolean; frase: string };
 
 /**
- * Compara o relatório com a base. `grave` reprova o job (acerto, chamadas, bytes, tempo e recuperação além da folga e
- * cenário que sumiu); o resto é aviso (cenário novo sem base, melhora grande que pede atualizar a base).
+ * Compara o relatório com a base. `grave` reprova o job (acerto, chamadas, bytes, tempo e recuperação além da folga,
+ * cenário que sumiu e, com `streamEsperado`, o stream que não foi medido: a vista ao vivo não abriu ou não mandou
+ * quadro, e o relatório ficaria sem o dado do codec); o resto é aviso (cenário novo sem base, menos chamadas que a base).
  */
-export function comparar(r: Relatorio, base: Base | null): Achado[] {
+export function comparar(r: Relatorio, base: Base | null, o: { streamEsperado?: boolean } = {}): Achado[] {
   const achados: Achado[] = [];
+  if (o.streamEsperado && !r.stream) achados.push({ cenario: "stream", metrica: "stream", base: null, agora: null, grave: true, frase: "o stream da vista ao vivo não foi medido (a vista não abriu ou não mandou quadro)" });
   const atuais = new Map(r.cenarios.map((c) => [c.cenario, c]));
   for (const c of r.cenarios) {
     if (c.acerto < 1) achados.push({ cenario: c.cenario, metrica: "acerto", base: base?.cenarios[c.cenario]?.acerto ?? null, agora: c.acerto, grave: true, frase: `${c.acertos}/${c.repeticoes} jornadas certas (${c.falhas.join("; ") || "sem motivo"})` });
