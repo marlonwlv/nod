@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AbaNavegador, VistaNavegador } from "../../../src/contracts/navegador-do-bot.ts";
 import {
   ariaTecla, definirTecladoDoMac, tecla, textosDoAparelhoNaWeb, avisoDaAbaFechada, barraSoComAvatares, conversaEstreita,
-  abasVisiveis, alturaDaFolha, avisoDoPedido, botNoMeio, caixaNaVista, dicaDaAbaDeLugar, duracaoDoCursor, estadoDaAbaDeLugar, estadoDaPilula, estadoDaTela, gravarLargura, htmlAbaDeLugar,
+  abasVisiveis, alturaDaFolha, avisoDaFaixa, avisoDoPedido, botNoMeio, caixaNaVista, dicaDaAbaDeLugar, duracaoDoCursor, estadoDaAbaDeLugar, estadoDaPilula, estadoDaTela, gravarLargura, htmlAbaDeLugar,
   chaveDaBarra, htmlAvisoDoSite, htmlBarraDoNavegador, htmlBotaoDoCanto, htmlEstadoDaTela, htmlLinhaDoNavegador, htmlLugares, htmlLugaresFechados, lugarFechadoAMao, htmlMenuDoNavegador, htmlPilula, imantar, larguraMaxima, larguraPadrao,
   legendaDoPasso, lerLargura, limitarLargura, linhaDoNavegadorVisivel, modoDoPainel, MS_ASSUMINDO_VISIVEL, partesDoEndereco, pontoDoLugar, pontoNoViewport, proximoEncaixe,
   retanguloDaImagem, rotuloDaAprovacao, soltarFecha, soltarFolha, textoDoLugar,
@@ -43,7 +43,7 @@ describe("a pílula (D1b A, D4, A1)", () => {
     expect(htmlPilula("Nina", "assumindo")).toContain("disabled");
     expect(htmlPilula("Nina", "precisa")).toMatch(/Precisa de você.*Já resolvi.*Assumir o controle/s);
     // Ajuda entregue explicita o controle; ajuda ainda pendente oferece Assumir.
-    const ajuda = { tipo: "ajuda" as const, decisaoId: "d", motivo: "Resolver o CAPTCHA", codigo: false };
+    const ajuda = { tipo: "ajuda" as const, decisaoId: "d", motivo: "Resolver o CAPTCHA", desafio: { tipo: "captcha" as const }, codigo: false };
     expect(estadoDaPilula(vista({ controle: "pessoa", pedido: ajuda }), null, 0)).toBe("controle");
     expect(htmlPilula("Nina", "precisa", ajuda)).toMatch(/Precisa de você.*Já resolvi/s);
     expect(htmlPilula("Nina", "precisa", ajuda)).toContain("Assumir o controle");
@@ -121,11 +121,11 @@ describe("a barra do navegador (D2, A e B)", () => {
     expect(htmlBarraDoNavegador(vista({ controle: "precisa_de_voce" }), { nome: "Nina" })).toContain("nv-aba-ponto");
   });
 
-  // XUM-66: o perfil é explícito na barra; o incógnito nunca fica escondido.
-  it("perfil: o incógnito tem o selo antes do lugar; o guardado (ou a vista de antes, sem perfil) diz no título onde os logins ficam", () => {
-    const inc = htmlBarraDoNavegador(vista({ perfil: "incognito" }), { nome: "Nina" });
-    expect(inc).toContain('<span class="nv-perfil" data-perfil="incognito"');
-    expect(inc).toContain(">Incógnito</span>");
+  // XUM-66: o perfil é explícito na barra; a aba anônima nunca fica escondida.
+  it("perfil: a aba anônima tem o selo antes do lugar; o guardado (ou a vista de antes, sem perfil) diz no título onde os logins ficam", () => {
+    const inc = htmlBarraDoNavegador(vista({ perfil: "anonima" }), { nome: "Nina" });
+    expect(inc).toContain('<span class="nv-perfil" data-perfil="anonima"');
+    expect(inc).toContain(">Aba anônima</span>");
     expect(inc).toContain("nada fica salvo quando o navegador fechar");
     expect(inc.indexOf("nv-perfil")).toBeLessThan(inc.indexOf('class="nv-lugar"'));
     for (const v of [vista({ perfil: "persistente" }), vista()]) {
@@ -134,7 +134,7 @@ describe("a barra do navegador (D2, A e B)", () => {
       expect(html).toContain('title="Perfil da Nina no nod: os logins guardados ficam neste perfil"');
     }
     // Trocar de perfil repinta a barra.
-    expect(chaveDaBarra(vista({ perfil: "incognito" }))).not.toBe(chaveDaBarra(vista()));
+    expect(chaveDaBarra(vista({ perfil: "anonima" }))).not.toBe(chaveDaBarra(vista()));
     expect(chaveDaBarra(vista({ perfil: "persistente" }))).toBe(chaveDaBarra(vista()));
   });
 });
@@ -151,6 +151,24 @@ describe("os avisos do site (D2 D, D1d)", () => {
     const tap = avisoDoPedido(vista({ controle: "precisa_de_voce", pedido: { tipo: "login", decisaoId: "d", site: "TAP", motivo: "", opcoes: [], podeTrazerDoChrome: false, etapa: "escolher", erro: null } }));
     expect(tap?.texto).toBe("Entrar na TAP");
     expect(avisoDoPedido(vista({ controle: "pessoa" }))).toBeNull();
+  });
+
+  it("XUM-65 (revisão): com o pedido de login ou ajuda aberto, a faixa diz o que falta, não a 'Janela nova' do popup", () => {
+    const janela = { tipo: "janela_nova" as const, texto: "accounts.google.com abriu numa janela nova.", acao: null, em: 0 };
+    const login = { tipo: "login" as const, decisaoId: "d", site: "google.com", motivo: "", opcoes: [], podeTrazerDoChrome: false, etapa: "escolher" as const, erro: null };
+    expect(avisoDaFaixa(vista({ controle: "pessoa", aviso: janela, pedido: login }))).toMatchObject({ tipo: "precisa_de_voce" });
+    expect(avisoDaFaixa(vista({ controle: "bot", aviso: janela }))).toMatchObject({ tipo: "janela_nova" });
+    const download = { tipo: "download" as const, texto: "fatura.pdf baixado", acao: "Abrir em Arquivos", em: 0 };
+    expect(avisoDaFaixa(vista({ controle: "pessoa", aviso: download, pedido: login }))).toMatchObject({ tipo: "download" });
+    expect(avisoDaFaixa(null)).toBeNull();
+  });
+
+  it("XUM-58: o download com arquivo vira o link Baixar para a rota autenticada (nunca um caminho); sem a URL, nada de botão", () => {
+    const aviso = { tipo: "download" as const, texto: "fatura <1>.pdf · 2 KB", acao: "Baixar", em: 0, arquivo: { id: "3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", nome: "fatura <1>.pdf", mime: "application/pdf", bytes: 2048, expiraEm: 1 } };
+    const html = htmlAvisoDoSite(aviso, (id) => `/api/t/x/agentes/b/navegador/arquivos/${id}`);
+    expect(html).toContain('<a class="nv-aviso-acao" data-nv="baixar" href="/api/t/x/agentes/b/navegador/arquivos/3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d" download="fatura &lt;1&gt;.pdf">Baixar</a>');
+    expect(html).not.toContain("<button");
+    expect(htmlAvisoDoSite(aviso)).not.toMatch(/<a |<button/);
   });
 
   it("achado 10: 'Precisa de você' fica só com o motivo, mesmo quando o servidor manda a ação", () => {

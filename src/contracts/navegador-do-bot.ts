@@ -1,7 +1,7 @@
 /**
  * O navegador do bot (ADR-190): o que a web e o servidor trocam sobre ele. Só tipos e `as const`.
  */
-
+import type { DesafioNavegador } from "./navegador-desafio.ts";
 /** Onde o Chrome do bot roda. "mac" = o computador da pessoa (app do nod); "nod" = o servidor; "maquina" = uma máquina
  * sempre ligada da pessoa (Linux, motor), pelo nome que ela deu. */
 export type LugarNavegador =
@@ -27,10 +27,10 @@ export type AbaNavegador = {
   inseguro: boolean;
 };
 
-/** Os avisos do site (D2, D): uma faixa fina entre o cabeçalho e a vista, um por vez. */
+/** Os avisos do site (D2, D): uma faixa fina, um por vez. `arquivo` (XUM-58): o do "Download"; o Baixar abre pelo id. */
 export const TIPOS_AVISO_NAVEGADOR = ["download", "pergunta", "permissao", "precisa_de_voce", "janela_nova"] as const;
 export type TipoAvisoNavegador = (typeof TIPOS_AVISO_NAVEGADOR)[number];
-export type AvisoNavegador = { tipo: TipoAvisoNavegador; texto: string; acao: string | null; em: number };
+export type AvisoNavegador = { tipo: TipoAvisoNavegador; texto: string; acao: string | null; em: number; arquivo?: import("./navegador-arquivos.ts").ArquivoDoAviso };
 
 /** O passo que o bot está dando (D2, C): desenha o anel, o cursor com o nome e a ondinha. Coordenadas da página. */
 export type PassoNavegador = {
@@ -78,7 +78,7 @@ export type PedidoDaVistaNavegador =
     /** A última tentativa falhou (frase pronta, sem dado da pessoa). `chromeSemSessao`: o Chrome não tinha a sessão (XUM-23). */
     erro: string | null; chromeSemSessao?: boolean;
   }
-  | { tipo: "ajuda"; decisaoId: string; motivo: string; codigo: boolean }
+  | { tipo: "ajuda"; decisaoId: string; motivo: string; desafio: DesafioNavegador; codigo: boolean }
   | {
     tipo: "aprovacao"; decisaoId: string; pergunta: string; botao: string;
     classe: "pagar" | "apagar" | "enviar";
@@ -138,16 +138,16 @@ export type VistaNavegador = {
   aparelho?: "mac" | "pc";
   /** 2026-11-23: o Google recusou o login aqui; `site` = o host de origem, para o "Trazer do meu Chrome". */
   googleRecusou?: { site: string } | null;
-  /** XUM-66: o perfil do Chrome de agora. Ausente = `persistente` (a vista de antes). */
+  /** XUM-66: o perfil do Chrome de agora (`anonima` = a aba anônima). Ausente = `persistente` (a vista de antes). */
   perfil?: PerfilNavegador;
 };
 
 /**
  * XUM-66: o perfil do Chrome do bot, sempre explícito. `persistente` (o padrão): o perfil do bot no lugar onde o navegador
- * roda, cifrado, com os logins guardados. `incognito`: um perfil vazio e temporário, numa sessão à parte; nada fica
- * salvo quando o Chrome fecha. Um nunca vira o outro sozinho: a troca é pedida pelo bot e fecha o Chrome do outro modo.
+ * roda, cifrado, com os logins guardados. `anonima` (a "aba anônima", como a pessoa a conhece): um perfil vazio e
+ * temporário, numa sessão à parte; nada fica salvo quando o Chrome fecha. No motor ela se chama `incognito`. Um nunca vira o outro sozinho: a troca é pedida pelo bot e fecha o Chrome do outro modo.
  */
-export const PERFIS_NAVEGADOR = ["persistente", "incognito"] as const;
+export const PERFIS_NAVEGADOR = ["persistente", "anonima"] as const;
 export type PerfilNavegador = (typeof PERFIS_NAVEGADOR)[number];
 
 /**

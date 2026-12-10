@@ -81,6 +81,8 @@ export type EstadoPilula = "assistindo" | "assumindo" | "controle" | "precisa" |
 export const MS_ASSUMINDO_VISIVEL = 300;
 /** D4, A: a dica "Assumir para mexer" perto do cursor dura isto. */
 export const MS_DICA_ASSUMIR = 2_000;
+/** XUM-63 (definido em 2026-12-08): a dica "A tela mudou" fica 2,5 s, o bastante para ler a frase inteira. */
+export const MS_DICA_TELA = 2_500;
 
 export function estadoDaPilula(v: Pick<VistaNavegador, "controle" | "pedido">, assumindoDesde: number | null, agora: number): EstadoPilula {
   if (v.pedido?.tipo === "aprovacao") return "aprovacao";
@@ -276,12 +278,12 @@ export function htmlBarraDoNavegador(v: Pick<VistaNavegador, "abas" | "controle"
   const maisAbas = mais > 0 ? `<span class="nv-aba-mais" title="${mais} ${mais === 1 ? "outra aba" : "outras abas"}">+${mais}</span>` : "";
   const ativa = v.abas.find((a) => a.ativa) ?? v.abas[0];
   const url = ativa?.url ?? "";
-  // XUM-66: o perfil sempre explícito. O incógnito ganha o selo antes do lugar; o guardado diz no título onde os logins ficam.
+  // XUM-66: o perfil sempre explícito. A aba anônima ganha o selo antes do lugar; o guardado diz no título onde os logins ficam.
   const ondeRoda = textoDoLugar(v.lugar, v.aparelho);
-  const incognito = v.perfil === "incognito";
-  const tituloLugar = incognito ? `Perfil incógnito ${ondeRoda}: começou vazio e nada fica salvo quando o navegador fechar` : `Perfil ${deNome(o.nome)} ${ondeRoda}: os logins guardados ficam neste perfil`;
-  const selo = incognito ? `<span class="nv-perfil" data-perfil="incognito" title="${esc(tituloLugar)}">Incógnito</span>` : "";
-  const lugar = `${selo}<span class="nv-lugar" data-perfil="${incognito ? "incognito" : "persistente"}" title="${esc(tituloLugar)}">${esc(ondeRoda)}</span>`;
+  const anonima = v.perfil === "anonima";
+  const tituloLugar = anonima ? `Aba anônima ${ondeRoda}: começou sem login nenhum e nada fica salvo quando o navegador fechar` : `Perfil ${deNome(o.nome)} ${ondeRoda}: os logins guardados ficam neste perfil`;
+  const selo = anonima ? `<span class="nv-perfil" data-perfil="anonima" title="${esc(tituloLugar)}">Aba anônima</span>` : "";
+  const lugar = `${selo}<span class="nv-lugar" data-perfil="${anonima ? "anonima" : "persistente"}" title="${esc(tituloLugar)}">${esc(ondeRoda)}</span>`;
   let endereco: string;
   if (noControle) {
     const valor = o.editando ?? url;
@@ -314,9 +316,11 @@ const TITULO_DO_AVISO: Readonly<Record<AvisoNavegador["tipo"], string>> = {
  * quebra em até 2 linhas (achado 2 do crítico: o motivo não some) e vai inteiro no `title`. "Precisa de você" fica só
  * com o motivo (achado 10): a ação é a da pílula, logo embaixo.
  */
-export function htmlAvisoDoSite(a: AvisoNavegador | null): string {
+export function htmlAvisoDoSite(a: AvisoNavegador | null, urlArquivo?: (id: string) => string): string {
   if (!a) return "";
-  const botao = a.acao && a.tipo !== "precisa_de_voce" ? `<button type="button" class="nv-aviso-acao" data-nv="aviso" data-tipo="${a.tipo}">${esc(aspasCurvas(a.acao))}</button>` : "";
+  // XUM-58: o download vira um link para a rota autenticada (o cookie da sessão vai junto; a resposta é sempre anexo).
+  const link = a.arquivo && urlArquivo ? `<a class="nv-aviso-acao" data-nv="baixar" href="${esc(urlArquivo(a.arquivo.id))}" download="${esc(a.arquivo.nome)}">${esc(aspasCurvas(a.acao ?? "Baixar"))}</a>` : "";
+  const botao = link ? link : a.arquivo ? "" : a.acao && a.tipo !== "precisa_de_voce" ? `<button type="button" class="nv-aviso-acao" data-nv="aviso" data-tipo="${a.tipo}">${esc(aspasCurvas(a.acao))}</button>` : "";
   const texto = aspasCurvas(a.texto);
   // O título vai na mesma linha do texto (não numa coluna à parte): no painel estreito as 2 linhas cabem o motivo inteiro.
   return `<div class="nv-aviso-site" data-tipo="${a.tipo}" role="status"><span class="nv-aviso-txt" title="${esc(texto)}"><b>${TITULO_DO_AVISO[a.tipo]}</b> ${esc(texto)}</span>${botao}</div>`;
@@ -349,6 +353,16 @@ export function avisoDoPedido(v: Pick<VistaNavegador, "pedido" | "controle">): A
   // Ponto 08 (2026-11-22): a faixa diz o motivo limpo, sem "www." e sem o "resolva e devolva" (a pílula já diz).
   if (p.tipo === "ajuda") return { tipo: "precisa_de_voce", texto: motivoDaAjuda(p.motivo) || p.motivo, acao: "", em: 0 };
   return null;
+}
+
+/**
+ * XUM-65 (revisão): a faixa da vista. O aviso do site vale mais que o do pedido, menos a "Janela nova" do popup: com o
+ * pedido de login ou de ajuda aberto (o caso comum do OAuth), a faixa diz o que falta à pessoa.
+ */
+export function avisoDaFaixa(v: Pick<VistaNavegador, "aviso" | "pedido" | "controle"> | null): AvisoNavegador | null {
+  if (!v) return null;
+  const doPedido = avisoDoPedido(v);
+  return v.aviso && !(doPedido && v.aviso.tipo === "janela_nova") ? v.aviso : doPedido;
 }
 
 // ---- o que a tela mostra (D3) --------------------------------------------------------------------------------------------

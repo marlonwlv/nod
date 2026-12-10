@@ -80,6 +80,7 @@ html.nv-arrastando, html.nv-arrastando * { cursor: col-resize !important; user-s
 .nv-aviso-acao { flex: none; height: 26px; padding: 0 8px; margin: 0; border: 0; border-radius: var(--raio-6); background: none; font: inherit; font-weight: var(--peso-medio); color: var(--ink); cursor: pointer; }
 .nv-aviso-acao:hover { background: var(--hover); }
 .nv-aviso-acao:focus-visible { outline: 2px solid var(--focus-ring); }
+a.nv-aviso-acao { display: inline-flex; align-items: center; text-decoration: none; }
 
 /* O cartão do navegador: raio 14, borda fina; no controle 2 px preta; precisa de você 2 px azul (D3, 8 e 9; D8: 180 ms). */
 .nv-moldura { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: var(--raio-14); background: var(--surface-elevated); box-shadow: 0 0 0 1px var(--line); overflow: hidden; transition: box-shadow 180ms var(--curva); }
@@ -121,7 +122,7 @@ button.nv-seta:focus-visible { outline: 2px solid var(--focus-ring); }
 .nv-endereco-campo { justify-content: stretch; padding: 0; background: none; }
 /* foco-ok: o campo só existe no controle e o foco é a borda de 2 px (no alto contraste ela vira CanvasText) */
 .nv-endereco-input { width: 100%; height: 28px; padding: 0 10px; margin: 0; box-sizing: border-box; border: 2px solid var(--action); border-radius: var(--raio-8); background: var(--surface-elevated); font: inherit; font-size: var(--fs-rotulo); color: var(--ink); outline: none; }
-/* XUM-66: o perfil incógnito, sempre à vista antes do lugar. Neutro: o modo não é alerta nem novidade. */
+/* XUM-66: a aba anônima, sempre à vista antes do lugar. Neutro: o modo não é alerta nem novidade. */
 .nv-perfil { flex: none; margin-right: 6px; padding: 1px 8px; border-radius: var(--raio-full); background: var(--hover); font-size: var(--fs-legenda); line-height: var(--lh-legenda); font-weight: 500; color: var(--ink); white-space: nowrap; }
 .nv-lugar { flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-legenda); line-height: var(--lh-legenda); color: var(--ink-2); white-space: nowrap; }
 
@@ -160,6 +161,9 @@ button.nv-seta:focus-visible { outline: 2px solid var(--focus-ring); }
 /* A dica "Assumir para mexer" perto do cursor, 2 s (D4, A). Fica no palco, não na imagem: some sozinha. */
 .nv-dica-assumir { position: absolute; z-index: 3; padding: 4px 10px; border-radius: var(--raio-full); background: var(--action); color: var(--on-action); font-size: var(--fs-rotulo); line-height: 16px; white-space: nowrap; pointer-events: none; animation: nv-sobe 150ms var(--curva) both; }
 .nv-dica-assumir[hidden] { display: none; }
+/* XUM-63: a entrada caiu numa tela que já mudou. Neutra (não é ação nem novidade): tinta sobre a superfície. */
+.nv-dica-tela { position: absolute; z-index: 3; padding: 4px 10px; border-radius: var(--raio-full); background: var(--ink); color: var(--surface); font-size: var(--fs-rotulo); line-height: 16px; white-space: nowrap; pointer-events: none; animation: nv-sobe 150ms var(--curva) both; }
+.nv-dica-tela[hidden] { display: none; }
 
 /* Os estados (D3): nunca tela preta; nunca rodinha sem texto; todo parado tem botão. */
 .nv-estado-lugar:empty { display: none; }
@@ -674,7 +678,7 @@ html.nv-solta-painel body::after { content: ""; position: fixed; top: 0; right: 
   .nv-carregando[data-fase="completo"] i { transition: transform 120ms ease-out, opacity 200ms ease-in 80ms !important; }
   .nv-pilula-sai { display: none; }
   .nv-pilula-entra, .nv-pilula-entra > * { animation: none; }
-  .nv-anel, .nv-aviso-site, .nv-menu, .nv-dica-assumir, .nvl-pop { animation-duration: 1ms; }
+  .nv-anel, .nv-aviso-site, .nv-menu, .nv-dica-assumir, .nv-dica-tela, .nvl-pop { animation-duration: 1ms; }
   /* D8 (Paper XKZ-0): a linha de atividade nasce em fade de 100 ms, sem subir. */
   .nv-linha { animation: nv-aparece 100ms linear both !important; }
   .nvl-chave, .nvl-chave span { transition: none; }

@@ -124,7 +124,7 @@ export const ehPerfil = (v: unknown): v is PerfilNavegador => typeof v === "stri
  */
 export function fraseDoPerfil(perfil: PerfilNavegador, lugar: LugarNavegador): string {
   const onde = fraseDoLugar(lugar);
-  return perfil === "incognito"
-    ? `Perfil incógnito ${onde}: começou vazio, sem os logins guardados, e nada dele fica salvo quando o navegador fechar.`
+  return perfil === "anonima"
+    ? `Aba anônima ${onde}: começou sem login nenhum, e nada dela fica salvo quando o navegador fechar.`
     : `Perfil do bot ${onde}: valem os logins guardados ${onde}; o que entrar aqui fica salvo neste perfil.`;
 }

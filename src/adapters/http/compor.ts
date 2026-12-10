@@ -1063,7 +1063,7 @@ export function comporApp(o: OpcoesCompor): App {
     aoMudar: (escopo, vista) => { vivoDoNavegador?.vistaMudou(escopo, vista); avisoNavegador.mudou(escopo, vista); },
     renovarVista: (escopo, agenteId) => vivoDoNavegador?.renovar(escopo, agenteId),
     adiantarImagem: (escopo, agenteId) => vivoDoNavegador?.adiantar(escopo, agenteId) });
-  const vivoDaMaquina = canalNavegador ? criarVivoDaMaquina({ canal: canalNavegador, maquinaDoBot: (escopo, agenteId) => maquinaDoLugar(navegadores.vistaDe(escopo, agenteId).lugar, escopo), perfilDoBot: (escopo, agenteId) => (navegadores.vistaDe(escopo, agenteId).perfil === "incognito" ? "incognito" : null) }) : null;
+  const vivoDaMaquina = canalNavegador ? criarVivoDaMaquina({ canal: canalNavegador, maquinaDoBot: (escopo, agenteId) => maquinaDoLugar(navegadores.vistaDe(escopo, agenteId).lugar, escopo), perfilDoBot: (escopo, agenteId) => (navegadores.vistaDe(escopo, agenteId).perfil === "anonima" ? "incognito" : null) }) : null;
   const vivoNavegador = criarVivoNavegador({ portao: navegadores, ...(vivoDaMaquina ? { maquina: vivoDaMaquina } : {}) });
   vivoDoNavegador = vivoNavegador;
   aoFimDoTurno = (pessoaId, turnoId) => navegadores.turnoAcabou(pessoaId, turnoId);

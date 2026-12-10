@@ -2,8 +2,9 @@ import type { LugarNavegador } from "../../contracts/navegador-do-bot.ts";
 import type { OperacaoMotorNavegador } from "../../contracts/navegador-maquina.ts";
 import type { Escopo } from "../../shared/types.ts";
 import type { CanalNavegador } from "./canal-maquina.ts";
-import { contadorDeGeracoes, FalhaNavegador, JS_IDENTIDADE_SNAPSHOT, lerIdentidadeSnapshot, snapshotCercado, type AbaMotor, type CamposDeLogin, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador, type SnapshotNavegador } from "./motor-agent-browser.ts";
+import { contadorDeGeracoes, FalhaNavegador, JS_IDENTIDADE_SNAPSHOT, lerIdentidadeSnapshot, snapshotCercado, type AbaMotor, type ArquivoEnviado, type ArquivoSalvo, type FatiaRecurso, type CamposDeLogin, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador, type SnapshotNavegador } from "./motor-agent-browser.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
+import type { Assentamento } from "../../domain/navegador-quietude.ts";
 import { lerValor } from "./operacoes-remotas.ts";
 import { criarFilaPorAba } from "./fila-por-aba.ts";
 
@@ -32,8 +33,8 @@ export function prazoDaOperacao(op: OperacaoMotorNavegador): number {
   return LONGOS.has(op) ? PRAZO_LONGO_MS : PRAZO_COMUM_MS;
 }
 
-/** XUM-66: a recusa do incógnito numa máquina com o app de antes (o bot lê; nunca abre o perfil guardado no lugar). */
-export const INCOGNITO_SEM_SUPORTE = "o app do nod nesta máquina é anterior ao perfil incógnito; nada foi aberto. Peça à pessoa para atualizar o app, ou abra com perfil persistente";
+/** XUM-66: a recusa da aba anônima numa máquina com o app de antes (o bot lê; nunca abre o perfil guardado no lugar). */
+export const INCOGNITO_SEM_SUPORTE = "o app do nod nesta máquina é anterior à aba anônima; nada foi aberto. Peça à pessoa para atualizar o app, ou abra no perfil do bot (persistente)";
 
 export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maquinaId: string; lugar: LugarNavegador }): MotorNavegador {
   // A aba ativa pertence à sessão remota. Serializar aqui impede que dois prazos comecem juntos no servidor e que o
@@ -49,6 +50,8 @@ export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maq
     });
   }
   const vazio = async (op: OperacaoMotorNavegador, s: SessaoNavegador, args: readonly unknown[]) => { await chamar(op, s, args); };
+  /** XUM-64: a ação que volta com o assentamento da página da máquina (já conferido por `lerValor`). */
+  const acao = async (op: OperacaoMotorNavegador, s: SessaoNavegador, args: readonly unknown[]) => (await chamar(op, s, args)) as Assentamento | undefined;
   /** A máquina anunciou que conhece a operação `snapshot` (XUM-53); o app de antes descarta o comando sem responder. */
   const atende = (recurso: string) => o.canal.ligadas(o.escopo).some((x) => x.maquinaId === o.maquinaId && x.recursos.includes(recurso));
   const atendeSnapshot = () => atende("snapshot");
@@ -56,7 +59,7 @@ export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maq
 
   return {
     lugar: o.lugar,
-    abrir: async (s, url, novaAba) => (await chamar("abrir", s, [url, novaAba === true])) as { url: string; titulo: string; targetId?: string },
+    abrir: async (s, url, novaAba) => (await chamar("abrir", s, [url, novaAba === true])) as { url: string; titulo: string; targetId?: string; assentamento?: Assentamento },
     ler: async (s, l) => (await chamar("ler", s, [l ?? {}])) as LeituraNavegador,
     snapshot: async (s, l) => {
       if (atendeSnapshot()) return (await chamar("snapshot", s, [l ?? {}])) as SnapshotNavegador;
@@ -69,32 +72,33 @@ export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maq
         geracao: (chave) => geracoes.proxima(s.agenteId, chave),
       });
     },
-    clicar: (s, alvo, duplo) => vazio("clicar", s, [alvo, duplo === true]),
-    preencher: (s, alvo, t) => vazio("preencher", s, [alvo, t]),
-    digitar: (s, alvo, t) => vazio("digitar", s, [alvo, t]),
-    tecla: (s, t) => vazio("tecla", s, [t]),
-    rolar: (s, r) => vazio("rolar", s, [r]),
-    esperar: (s, e) => vazio("esperar", s, [e]),
+    clicar: (s, alvo, duplo) => acao("clicar", s, [alvo, duplo === true]),
+    preencher: (s, alvo, t) => acao("preencher", s, [alvo, t]),
+    digitar: (s, alvo, t) => acao("digitar", s, [alvo, t]),
+    tecla: (s, t) => acao("tecla", s, [t]),
+    rolar: (s, r) => acao("rolar", s, [r]),
+    esperar: (s, e) => acao("esperar", s, [e]),
     print: async (s, p) => (await chamar("print", s, [p ?? {}])) as { jpeg: string },
     texto: async (s, alvo) => (await chamar("texto", s, [alvo ?? null])) as string,
     obter: (s, oQue, alvo, nome) => chamar("obter", s, [oQue, alvo ?? null, nome ?? null]),
     estilos: async (s, alvo) => (await chamar("estilos", s, [alvo])) as Record<string, string>,
-    selecionar: (s, alvo, opcoes) => vazio("selecionar", s, [alvo, [...opcoes]]),
-    marcar: (s, alvo, marcado) => vazio("marcar", s, [alvo, marcado]),
-    passarMouse: (s, alvo) => vazio("passarMouse", s, [alvo]),
-    arrastar: (s, de, para) => vazio("arrastar", s, [de, para]),
-    mouse: (s, m) => vazio("mouse", s, [m]),
-    historico: (s, acao) => vazio("historico", s, [acao]),
+    selecionar: (s, alvo, opcoes) => acao("selecionar", s, [alvo, [...opcoes]]),
+    marcar: (s, alvo, marcado) => acao("marcar", s, [alvo, marcado]),
+    passarMouse: (s, alvo) => acao("passarMouse", s, [alvo]),
+    arrastar: (s, de, para) => acao("arrastar", s, [de, para]),
+    mouse: (s, m) => acao("mouse", s, [m]),
+    historico: (s, qual) => acao("historico", s, [qual]),
     abas: async (s) => (await chamar("abas", s, [])) as AbaMotor[],
     abaNova: (s, url) => vazio("abaNova", s, [url ?? null]),
     abaTrocar: (s, id) => vazio("abaTrocar", s, [id]),
     abaFechar: (s, id) => vazio("abaFechar", s, [id ?? null]),
     quadro: (s, alvo) => vazio("quadro", s, [alvo]),
-    dialogo: (s, aceitar, t) => vazio("dialogo", s, [aceitar, t ?? null]),
-    baixar: async (s, alvo, nome) => (await chamar("baixar", s, [alvo, nome])) as { nome: string; bytes: number },
-    enviarArquivo: (s, alvo, nomes) => vazio("enviarArquivo", s, [alvo, [...nomes]]),
-    pdf: async (s, nome) => (await chamar("pdf", s, [nome])) as { nome: string; bytes: number },
-    procurar: (s, p) => vazio("procurar", s, [p]),
+    dialogo: (s, aceitar, t) => acao("dialogo", s, [aceitar, t ?? null]),
+    baixar: async (s, alvo, nome) => (await chamar("baixar", s, [alvo, nome])) as ArquivoSalvo,
+    enviarArquivo: async (s, alvo, nomes) => (await chamar("enviarArquivo", s, [alvo, [...nomes]])) as ArquivoEnviado[] | undefined,
+    pdf: async (s, nome) => (await chamar("pdf", s, [nome])) as ArquivoSalvo,
+    lerRecurso: async (s, id, inicio) => (await chamar("lerRecurso", s, [id, inicio])) as FatiaRecurso,
+    procurar: (s, p) => acao("procurar", s, [p]),
     avaliar: (s, expressao) => chamar("avaliar", s, [expressao]),
     focado: async (s) => (await chamar("focado", s, [])) as RefLida | null,
     descreverElemento: async (s, ponto) => (await chamar("descreverElemento", s, [ponto])) as ElementoNaPagina | null,
