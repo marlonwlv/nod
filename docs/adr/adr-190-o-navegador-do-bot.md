@@ -472,6 +472,99 @@ Chrome ligado, aba ativa, a mesma `chaveDaImagem` da web): mudou, inclusive pela
 sem `renovar`, ele cai em vez de sair depois do ACK. A reconexão da web segue 1, 2, 4 e 8 s, agora com
 até 20% a menos ao acaso para as abas que caíram juntas não voltarem no mesmo instante.
 
+### Emenda de 2026-12-08 — a ação volta com a página assentada (XUM-64)
+
+Antes, a ação voltava assim que o comando do agent-browser respondia; quem esperava era o modelo, com
+`navegador_esperar` de tempo fixo (1 s por padrão) ou "espere uns segundos e leia de novo", e o `abrir` dormia até
+5 × 1 s atrás do título. Agora toda ação que pode mudar a página (clicar, preencher, digitar, tecla, rolar, selecionar,
+marcar, passar o mouse, arrastar, pixel, histórico, procurar, diálogo e abrir) roda entre uma linha de base e uma
+espera de quietude, dentro do motor, na mesma operação da fila (XUM-54). Assim a espera corre na máquina onde o
+Chrome está, sem ida e volta pela ponte.
+
+Estável é DOM sem mutação há 150 ms (fora `style`, que animação mexe a cada quadro), `readyState` fora de `loading` e
+nenhuma requisição de documento, fetch ou XHR que a ação abriu ainda aberta, em duas leituras seguidas. A rede vem do
+CDP (`network requests`). Não seguram a página as requisições que já estavam no ar antes da ação, o polling (o mesmo
+caminho repetido antes dela) e os recursos de imagem, fonte, CSS, script e beacon. Fetch abortado ou recusado fica sem
+status no CDP para sempre, então quem diz que ele terminou é a página: o `PerformanceObserver` de recursos registra
+os dois (medido em 2026-12-08, Chrome 159). O observador fica num `Symbol` só enquanto a espera dura e é desligado no
+fim. A página não ganha wrapper em `fetch` nem em XHR.
+
+A espera tem teto de 5 s na ação e de 10 s no `navegador_esperar` sem argumentos, que passa a significar "espere a
+página assentar". Nos dois casos o teto respeita o `prazoEm` da fila. Passado o teto, a ação não falha: volta com
+`pagina: "carregando"` (ou `dialogo_aberto`) e a frase do que segura a página. Quando assenta, volta com
+`pagina: "estavel"`. Cada leitura da espera leva só o que sobra do teto (a página com o JS ocupado prende o `eval`),
+e o alert/confirm/prompt que abre no meio dela (o `eval` falha na hora) volta como `dialogo_aberto` na hora, também no
+`navegador_esperar` sem argumentos (revisão, medido no Chrome 159). O app da máquina de antes desta emenda não manda assentamento, e o portão responde como antes.
+Gatilho de reversão: se o teto de 5 s pesar no ritmo de sites que nunca param (SSE disfarçado de fetch, analytics
+com URL única), a saída é baixar o teto ou ignorar por tipo/host, nunca voltar ao sono fixo.
+
+### Emenda de 2026-12-08 — a janela que o site abre é aba de primeira classe (XUM-65)
+
+Medido em 2026-12-08 (agent-browser 0.43.0): `window.open('about:blank')` vira uma aba nova ativa em about:blank, que
+só depois navega para o login; o `target=_blank` vira aba ativa já no endereço; quando o popup fecha, o agent-browser
+ativa a aba que escolher. O portão tratava todo about:blank ativo como aba perdida e voltava para a primeira página
+http: no "Entrar com o Google" o alvo voltava para a loja, o popup navegava em segundo plano e nem o bot nem a pessoa o
+viam.
+
+O portão guarda em memória, por bot, as abas da última observação (motor ou stream) e as janelas novas, com a aba de
+origem e a hora (`domain/navegador-janelas.ts`). A primeira observação depois de ligar só aprende as abas. Regras:
+
+- about:blank de janela nova com menos de 15 s é transitório e continua sendo o alvo. Depois disso, e no about:blank
+  que não é janela nova (Chrome reaberto), vale a regra antiga.
+- A janela que era o alvo e fechou devolve o alvo à aba que a abriu, se ela ainda existe. A troca de aba pedida (pelo bot
+  ou pela pessoa) vale mais que essa volta.
+- A janela do site vira o aviso "Janela nova" na vista. Sem ferramenta no meio (a pessoa no controle clicou no login),
+  o alvo e o stream vão para ela na hora. O próximo resultado de ferramenta conta ao bot uma vez (`janela_nova` ou
+  `janela_fechou`, com o número da aba e a de origem), e `navegador_abas` marca `janela_do_site`. Depois de clicar,
+  apertar tecla, clicar por pixel ou `procurar … clicar`, o portão confere as abas uma vez e espera até 3 s o popup
+  sair do branco.
+- A aba que o nod abre (`navegador_abas nova`, `nova_aba`) não é janela do site.
+- A pausa não guarda as janelas do site (a URL do OAuth carrega code/state), e o registro recomeça quando o Chrome
+  fecha ou religa.
+
+O popup herda o perfil e o controle do Chrome do bot (o controle é do navegador inteiro, não da aba). Popup que o
+Chrome bloqueia não cria target e fica fora desta emenda. Gatilho de reversão: se o agent-browser passar a informar o
+`openerId` do target, a origem sai dele, e não da aba em que o bot estava.
+
+Revisão do mesmo dia (XUM-65):
+
+- A reconciliação que o stream dispara (`seguirJanela`) não corre por dentro de uma ferramenta do bot nem da ação
+  aprovada: a ferramenta espera a que já anda, e a que chega no meio fica para o fim dela. Antes, a troca de aba caía
+  entre a conferência do alvo (pixel, tecla, seletor) e o clique, que acertava o popup.
+- A ação aprovada guarda a aba em que a pessoa viu a pergunta; se o alvo foi para outra (a janela do site abriu ou fechou
+  enquanto ela decidia), nada roda e o bot recebe `aba_mudou`.
+- A volta à aba de origem também vale quando o próprio bot fecha o popup (`navegador_abas fechar`); perde para a janela
+  do site que abriu ativa na mesma observação (o consentimento seguinte, o 3DS) e para a aba que o nod ou a pessoa
+  escolheu (`nova_aba`, `abas nova`, a barra de endereço).
+- A pausa também não guarda a aba que está no OAuth na mesma aba: URL com parâmetro de credencial da política sensível
+  do XUM-55 (`code`, `state`, `#access_token`…) não volta na retomada.
+- Com o pedido de login ou de ajuda aberto, a faixa da vista mostra o pedido, não a "Janela nova". Encerrar, desligar ou
+  perder o Chrome limpa o registro e o aviso.
+
+QA do mesmo dia (XUM-65, Chromium real): o site fechou o popup depois de o bot ler, sem stream nem clique dele, e o
+clique seguinte do bot foi para o agent-browser com o target velho; ele achou a referência por papel e nome na aba que
+sobrou e o "Continuar" do popup apertou o "Continuar" da loja. Com janela do site aberta, cada passo confere as abas
+antes; se a janela do site mudou o alvo de aba, só a leitura segue. A ação não roda (`aba_mudou`) e o bot recebe
+`janela_fechou` (ou `janela_nova`) no mesmo resultado. Custa uma ida a `abas` (e `url`) por passo enquanto a janela existir.
+
+### Emenda de 2026-12-08 — a entrada vale para o quadro que a pessoa viu (XUM-63)
+
+No v1, a web abre com `{t:"resume",…,entradaComQuadro:true}` e o clique, a rolagem e a tecla da pessoa levam
+`quadro: {streamId, seq}`, o do `<img>` que já carregou (o que chegou e ainda decodifica não conta: até carregar, quem
+clica clicou no anterior). O servidor lembra os últimos 64 quadros (seq, chave da vista de quando chegou, hora) e, na
+vez da entrada na fila (não só ao chegar) e de novo depois da gravação (o `antesDaEntrada`, que no Mac é uma ida ao
+app), logo antes de ir ao site, confere em
+`src/domain/navegador-quadro-visto.ts`: recusa sem quadro, de outro stream, com seq adiante do último mandado a este
+espectador (um seq menor pulado pelo latest-frame-wins cai na tolerância, não aqui), de outra vista (lugar, Chrome ou aba ativa, a mesma chave do quadro guardado do XUM-62) ou substituído por
+um mais novo há mais de 1,5 s. A tolerância é para a página que mexe (cursor, vídeo, spinner), onde a tela está sempre
+uma ida da rede atrás; o benchmark XUM-51 (T3) usa 2 s, aqui menos porque o quadro em voo é um só. Soltar o botão cujo
+aperto passou, mover com ele apertado e soltar tecla passam sempre (nada fica preso no site); o movimento numa tela
+velha cai calado. A recusa vira `{t:"entrada_recusada",v:1,motivo}` no máximo uma vez por segundo e a web mostra, perto
+do toque, "A tela mudou. Confira e tente de novo." (o leitor de tela ouve o mesmo). Quem não fez `resume` (a web velha)
+e quem fez sem `entradaComQuadro` (a web do XUM-62, que não manda quadro e teria toda entrada recusada em silêncio)
+seguem sem a conferência na transição; o servidor velho ignora o `quadro` e o `entradaComQuadro`. A URL não entra na chave: site que muda a
+URL a cada tecla (filtro, busca) perderia letras, e a navegação já traz quadro novo, que a tolerância pega.
+
 ### Emenda de 2026-12-09 — qualidade adaptativa da imagem ao vivo (XUM-71, benchmark XUM-51)
 
 Medido em 2026-12-09 (agent-browser 0.43.0, página de texto 1280×800): o quadro a JPEG 95 tem ~371 KB. A 10 quadros

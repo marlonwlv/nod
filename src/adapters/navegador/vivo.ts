@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import WebSocket, { type RawData } from "ws";
 import { FECHAMENTOS_NAVEGADOR_VIVO, type EntradaNavegador, type MotivoFimNavegador, type VistaNavegador } from "../../contracts/navegador-do-bot.ts";
-import type { ControleStreamNavegador, MensagemVivoNavegador } from "../../contracts/navegador-stream.ts";
+import type { ControleStreamNavegador, MensagemVivoNavegador, QuadroVisto } from "../../contracts/navegador-stream.ts";
 import { serializarQuadroBinario } from "./quadro-binario.ts";
 import { comandosDaEntrada, lerEntradaNavegador } from "../../domain/navegador-entrada.ts";
+import { conferirQuadroVisto, lembrarQuadro, lerQuadroVisto, type MotivoTelaVelha, type QuadroRegistrado } from "../../domain/navegador-quadro-visto.ts";
 import { temChromeVivo } from "../../domain/navegador-vista.ts";
 import { decidirNivel, estadoInicial, fpsDoNivel, novoMedidor, pedirSonda, perfilDaFonte, QUIETO_MS, registrarAck, registrarEco, registrarEnvio, stillCabe, type EstadoNivel, type MedidorLink, type PerfilDaFonte } from "../../domain/navegador-qualidade.ts";
 import { log } from "../../obs/log.ts";
@@ -30,6 +31,11 @@ export { lerAbasDoStream, lerQuadroDoStream, relayPadrao, type StreamDoNavegador
  * resposta é a vista (a web mostra "Assumir para mexer"). O `tamanho` (a área da vista de quem assiste) vale sempre e vai
  * ao portão, que muda o tamanho do Chrome (emenda de 2026-11-20 da ADR-190, item 4). Enquanto a página tem um segredo que o nod pôs (L3), nenhum
  * quadro sai.
+ *
+ * XUM-63: na web que diz `entradaComQuadro` no `resume`, o clique, a rolagem e a tecla levam o quadro que a pessoa viu e
+ * só vão ao site se aquela tela ainda é a de agora (`conferirQuadroVisto`, na vez da fila e de novo depois da gravação,
+ * logo antes de ir ao site); senão a web recebe `entrada_recusada` e o
+ * quadro mais novo. Soltar o botão ou a tecla já apertados, e arrastar com o botão apertado, passa sempre: nada fica preso.
  */
 
 /** O lado da web: JSON por WebSocket (o `canalDeSocket` da voz serve). */
@@ -122,10 +128,18 @@ const DERIVAS_MAX = 3;
  * servidor marca o perfil como aplicado ao mandar a mensagem, e o daemon de lá troca um RTT e um stop/start depois.
  */
 export const GRACA_DERIVA_MS = 3_000;
-/** XUM-71: `medidor` e `nivel` só valem para o v1 (o ACK e o eco da sonda são a medida). */
-type Espectador = { canal: CanalVivoNavegador; ultimoQuadroEm: number; ultimaRecusaEm: number; fila: Promise<void>; naFila: number; aberto: boolean; v1: boolean; ackSeq: number; enviadoSeq: number; vistoEm: number; heartbeat: ReturnType<typeof setInterval> | null; adiado: ReturnType<typeof setTimeout> | null; medidor: MedidorLink; nivel: EstadoNivel };
+type Espectador = {
+  canal: CanalVivoNavegador; ultimoQuadroEm: number; ultimaRecusaEm: number; fila: Promise<void>; naFila: number; aberto: boolean; v1: boolean; ackSeq: number; enviadoSeq: number; vistoEm: number; heartbeat: ReturnType<typeof setInterval> | null; adiado: ReturnType<typeof setTimeout> | null;
+  /**
+   * XUM-63: a web disse no `resume` que a entrada leva o quadro (`entradaComQuadro`): só então ela é conferida. Os botões
+   * cujo aperto foi ao site (o soltar deles passa sempre) e a última `entrada_recusada`.
+   */
+  confereQuadro: boolean; apertados: Set<string>; ultimaTelaVelhaEm: number;
+  /** XUM-71: `medidor` e `nivel` só valem para o v1 (o ACK e o eco da sonda são a medida). */
+  medidor: MedidorLink; nivel: EstadoNivel;
+};
 /** O quadro guardado leva a chave da vista de quando chegou (lugar, Chrome ligado, aba ativa): só sai enquanto ela vale. */
-type EstadoStream = { streamId: string; seq: number; ultimo: { jpeg: string; w: number; h: number; chave: string; nivel: number } | null; expira: ReturnType<typeof setTimeout> | null };
+type EstadoStream = { streamId: string; seq: number; ultimo: { jpeg: string; w: number; h: number; chave: string; nivel: number } | null; expira: ReturnType<typeof setTimeout> | null; quadros: QuadroRegistrado[] };
 /**
  * XUM-71: o perfil da fonte de um bot. `aplicado` é o que o daemon tem agora (o stream conecta com o do ambiente);
  * `soFps` = o daemon não troca JPEG nem tamanho (fonte sem preparo, app antigo da máquina, deriva repetida).
@@ -469,6 +483,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     if (vista.segredoNaPagina) return;
     bot.stream.seq = bot.stream.seq >= 0xffff_ffff ? 1 : bot.stream.seq + 1;
     bot.stream.ultimo = { jpeg: q.jpeg, w: q.w, h: q.h, chave: chaveDaVista(vista), nivel };
+    lembrarQuadro(bot.stream.quadros, { seq: bot.stream.seq, chave: bot.stream.ultimo.chave, em: agora() });
     const t = agora();
     for (const e of bot.espectadores) {
       if (!e.v1 && (t - e.ultimoQuadroEm < intervalo || e.canal.pendente() > FILA_MAX_BYTES)) continue;
@@ -591,6 +606,45 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     return r && r.aba === aba ? r.q : null;
   }
 
+  /**
+   * XUM-63: a tela em que a entrada foi feita já mudou? null = vale; "calado" = cai sem aviso (o movimento do mouse numa
+   * tela velha). Soltar o que já foi apertado e arrastar com o botão apertado passam. Sem efeito: roda antes e depois da
+   * gravação; quem lembra o aperto é `lembrarAperto`, quando a entrada vai mesmo ao site.
+   */
+  function telaVelha(bot: Bot, e: Espectador, ent: EntradaNavegador, visto: QuadroVisto | null): MotivoTelaVelha | "calado" | null {
+    if (ent.t === "tecla" && ent.evento === "keyUp") return null;
+    if (ent.t === "mouse" && ent.evento === "mouseReleased" && e.apertados.has(ent.botao ?? "left")) return null;
+    if (ent.t === "mouse" && ent.evento === "mouseMoved" && e.apertados.size > 0) return null;
+    const motivo = conferirQuadroVisto({ visto, streamId: bot.stream.streamId, enviadoSeq: e.enviadoSeq, quadros: bot.stream.quadros, chaveAgora: chaveDaVista(o.portao.vistaDe(bot.escopo, bot.agenteId)), agora: agora() });
+    if (!motivo) return null;
+    return ent.t === "mouse" && (ent.evento === "mouseMoved" || ent.evento === "mouseReleased") ? "calado" : motivo;
+  }
+
+  /** XUM-63: o aperto que vai ao site fica lembrado (o soltar dele passa sempre); o soltar que vai o esquece. */
+  function lembrarAperto(e: Espectador, ent: EntradaNavegador): void {
+    if (ent.t !== "mouse") return;
+    if (ent.evento === "mousePressed") e.apertados.add(ent.botao ?? "left");
+    else if (ent.evento === "mouseReleased") e.apertados.delete(ent.botao ?? "left");
+  }
+
+  /** XUM-63: a entrada caiu numa tela velha (e a web, se não for o movimento, é avisada)? */
+  function recusada(bot: Bot, e: Espectador, ent: EntradaNavegador, visto: QuadroVisto | null): boolean {
+    if (!e.confereQuadro) return false;
+    const velha = telaVelha(bot, e, ent, visto);
+    if (velha && velha !== "calado") recusarTelaVelha(bot, e, velha);
+    return velha !== null;
+  }
+
+  /** XUM-63: no máximo uma `entrada_recusada` por segundo por espectador, e o quadro mais novo logo atrás. */
+  function recusarTelaVelha(bot: Bot, e: Espectador, motivo: MotivoTelaVelha): void {
+    if (agora() - e.ultimaTelaVelhaEm < RECUSA_A_CADA_MS) return;
+    e.ultimaTelaVelhaEm = agora();
+    log("info", "navegador_entrada_tela_velha", { agente_id: bot.agenteId, motivo });
+    enviar(e, { t: "entrada_recusada", v: 1, motivo });
+    // O quadro de agora pode já ter ido (com ACK pendente, ou ainda carregando na web): vai de novo só o que falta.
+    entregarMaisNovo(bot, e);
+  }
+
   /** Uma entrada da pessoa: conferida, só com ela no controle, na ordem em que chegou. */
   function entrada(bot: Bot, e: Espectador, texto: string): void {
     const controle = lerJson(texto) as Partial<ControleStreamNavegador> | null;
@@ -613,6 +667,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     if (controle?.v === 1 && controle.t === "resume" && inteiro(controle.seq, 0, 0xffff_ffff) && (controle.streamId === null || typeof controle.streamId === "string")) {
       if (!e.canal.enviarBinario) return;
       e.v1 = true;
+      e.confereQuadro = controle.entradaComQuadro === true;
       e.vistoEm = agora();
       const retomou = controle.streamId === bot.stream.streamId && controle.seq <= bot.stream.seq;
       e.ackSeq = retomou ? controle.seq : 0;
@@ -633,8 +688,10 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
       return;
     }
     const vista = o.portao.vistaDe(bot.escopo, bot.agenteId);
-    const ent = lerEntradaNavegador(lerJson(texto), vista.viewport);
+    const cru = lerJson(texto);
+    const ent = lerEntradaNavegador(cru, vista.viewport);
     if (!ent) return;
+    const visto = lerQuadroVisto(cru?.quadro);
     // O tamanho vale assistindo ou no controle: não mexe na página, só no tamanho do Chrome.
     if (ent.t === "tamanho") { o.portao.tamanho?.(bot.escopo, bot.agenteId, { w: ent.w, h: ent.h }); return; }
     if (vista.controle !== "pessoa") {
@@ -646,7 +703,12 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
     e.fila = e.fila.then(async () => {
       try {
         if (o.portao.vistaDe(bot.escopo, bot.agenteId).controle !== "pessoa") return;
+        if (recusada(bot, e, ent, visto)) return;
         await o.portao.antesDaEntrada(bot.escopo, bot.agenteId, ent).catch((erro: unknown) => log("aviso", "navegador_gravacao_falhou", { agente_id: bot.agenteId, erro: erro instanceof Error ? erro.name : "desconhecido" }));
+        // Revisão (XUM-63): a gravação descreve o elemento antes (no Mac, uma ida à fila do app); a tela pode mudar nesse
+        // meio, então confere de novo já na hora de ir ao site.
+        if (recusada(bot, e, ent, visto)) return;
+        lembrarAperto(e, ent);
         for (const c of comandosDaEntrada(ent)) {
           const f = bot.fonte;
           if (!f) break;
@@ -665,7 +727,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
   return {
     /** A dona abriu o canal (o upgrade já conferiu cookie, tenant e Origin): confere o bot, manda a vista e liga o stream. */
     web(escopo: Escopo, agenteId: string, canal: CanalVivoNavegador): void {
-      const e: Espectador = { canal, ultimoQuadroEm: 0, ultimaRecusaEm: 0, fila: Promise.resolve(), naFila: 0, aberto: true, v1: false, ackSeq: 0, enviadoSeq: 0, vistoEm: agora(), heartbeat: null, adiado: null, medidor: novoMedidor(), nivel: estadoInicial(agora()) };
+      const e: Espectador = { canal, ultimoQuadroEm: 0, ultimaRecusaEm: 0, fila: Promise.resolve(), naFila: 0, aberto: true, v1: false, ackSeq: 0, enviadoSeq: 0, vistoEm: agora(), heartbeat: null, adiado: null, confereQuadro: false, apertados: new Set(), ultimaTelaVelhaEm: -Infinity, medidor: novoMedidor(), nivel: estadoInicial(agora()) };
       const recebidas: string[] = [];
       let bot: Bot | null = null;
       canal.aoFechar(() => { if (bot) sair(bot, e); else e.aberto = false; });
@@ -678,7 +740,7 @@ export function criarVivoNavegador(o: OpcoesVivoNavegador) {
         if (!e.aberto) return;
         const k = chave(escopo, agenteId);
         let estado = streams.get(k);
-        if (!estado) { estado = { streamId: randomUUID(), seq: 0, ultimo: null, expira: null }; streams.set(k, estado); }
+        if (!estado) { estado = { streamId: randomUUID(), seq: 0, ultimo: null, expira: null, quadros: [] }; streams.set(k, estado); }
         if (estado.expira) { clearTimeout(estado.expira); estado.expira = null; }
         const b = bots.get(k) ?? { escopo, agenteId, espectadores: [], fonte: null, lugarDaFonte: "", conectando: false, reabrir: null, stream: estado, segredo: o.portao.vistaDe(escopo, agenteId).segredoNaPagina, printando: false, printDeNovo: false, printDaAba: null, q: novaQualidade() };
         bots.set(k, b);
