@@ -1,0 +1,105 @@
+# Benchmark contínuo do navegador remoto (XUM-75, docs/navegador-benchmark.md): os cenários de
+# tests/concurrency/navegador-benchmark-chrome.test.ts sobre o caminho real (servidor → ponte HTTP → laço da máquina →
+# agent-browser → Chromium), 3 repetições cada com perfil limpo. Mede acerto, chamadas, bytes ao modelo, latência p50/p95,
+# recuperação e o stream (a decisão do codec), compara com docs/navegador-benchmark/base.json e fica vermelho com
+# regressão. O resumo vai para a página do run e o relatório inteiro (relatorio.json, rodadas.json, resumo.md) para o
+# artefato.
+# Roda às 06:30 UTC (03:30 em Brasília, depois do fuzz noturno) e à mão (Actions → navegador-benchmark → Run workflow),
+# onde dá para escolher as repetições e regravar a base (o artefato traz a base nova para commitar num PR).
+# Actions pinadas pelos mesmos SHAs do ci.yml:
+#   actions/checkout v4.2.2   = 11bd71901bbe5b1630ceea73d27597364c9af683
+#   actions/setup-node v4.4.0 = 49933ea5288caeca8642d1e84afbd3f7d6820020
+#   actions/cache v4.2.3      = 5a3ec84eff668545956fd18022155c47e93e2684
+#   actions/upload-artifact   = ea165f8d65b6e75b540449e92b4886f43607fa02
+name: navegador-benchmark
+on:
+  schedule:
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+    inputs:
+      repeticoes:
+        description: Repetições por cenário (1 a 20)
+        default: "3"
+      atualizar_base:
+        description: Regravar a base com esta rodada (vai no artefato; não commita)
+        type: boolean
+        default: false
+
+concurrency:
+  group: navegador-benchmark
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    # NOD-485: runner hospedado do GitHub (repo público, sem self-hosted). A base é medida neste mesmo runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      NOD_NAVEGADOR_BENCH: "1"
+      NOD_BENCH_REPETICOES: ${{ inputs.repeticoes || '3' }}
+      NOD_BENCH_ATUALIZAR_BASE: ${{ inputs.atualizar_base && '1' || '0' }}
+      NOD_BENCH_SAIDA: ${{ github.workspace }}/navegador-benchmark
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.19.0"
+          cache: npm
+      - run: npm ci
+      - uses: ./.github/actions/banco-de-teste
+        with:
+          porta: ${{ job.services.postgres.ports['5432'] }}
+      # O mesmo Chromium fixado do job `navegador` do ci.yml (playwright 1.64.1, cache com a versão na chave).
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.64.1-chromium-${{ runner.os }}
+      - run: |
+          npx --yes playwright@1.64.1 install chromium
+          DIR=$(npx --yes playwright@1.64.1 install --dry-run chromium 2>/dev/null | grep -m1 'Install location' | awk '{print $NF}')
+          if [ -z "$DIR" ] || [ ! -d "$DIR" ]; then echo "::error::não achei a pasta do Chromium do playwright@1.64.1 ('$DIR')"; exit 1; fi
+          CHROME=$(ls -d "$DIR"/chrome-linux*/chrome | head -1)
+          test -x "$CHROME"
+          if ldd "$CHROME" | grep -q "not found"; then
+            sudo apt-get update -q && xargs sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq < infra/gcp/runner/libs-chromium.txt
+            if ldd "$CHROME" | grep "not found"; then echo "::error::faltam libs do Chromium mesmo depois do apt"; exit 1; fi
+          fi
+          SEM_SANDBOX=""
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = "1" ]; then
+            SEM_SANDBOX="--no-sandbox"
+            echo "NOD_CAPTURA_SEM_SANDBOX=1" >> "$GITHUB_ENV"
+          fi
+          timeout 30 "$CHROME" --headless=new $SEM_SANDBOX --dump-dom about:blank >/dev/null
+          echo "NOD_CHROME=$CHROME" >> "$GITHUB_ENV"
+      - name: Benchmark
+        run: npx vitest run --project concurrency tests/concurrency/navegador-benchmark-chrome.test.ts
+      - name: Resumo
+        if: ${{ !cancelled() }}
+        run: if [ -f navegador-benchmark/resumo.md ]; then cat navegador-benchmark/resumo.md >> "$GITHUB_STEP_SUMMARY"; else echo "O benchmark não gravou o resumo (veja o log do passo Benchmark)." >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Base nova no artefato
+        if: ${{ !cancelled() && inputs.atualizar_base }}
+        run: cp docs/navegador-benchmark/base.json navegador-benchmark/base.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        with:
+          name: navegador-benchmark-${{ github.run_id }}
+          path: navegador-benchmark/
+          if-no-files-found: warn
+          retention-days: 30
