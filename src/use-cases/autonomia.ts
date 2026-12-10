@@ -142,7 +142,10 @@ async function lerPorContagem(deps: Deps, q: { id: string; prefixo: string | nul
   const mostrado: BlocoDeCasos = visto >= 0 ? (passados[visto] as BlocoDeCasos) : atual;
   const anterior = passados[visto + 1] ?? null;
   const temCaso = somaDe(mostrado.totais) > 0;
-  const casos = temCaso ? await repo.casos(q.id, mostrado.inicio, 50, mostrado.fim) : [];
+  // A lista sai pela posição do bloco (o em curso tem os `total % n` mais novos; cada passado, `n` depois deles), não pelo
+  // horário: casos do mesmo lote têm o mesmo instante e cairiam nos dois blocos (QA-493).
+  const resto = total % cadencia.n;
+  const casos = temCaso ? await repo.casosNaPosicao(q.id, visto >= 0 ? resto + visto * cadencia.n : 0, Math.min(50, visto >= 0 ? cadencia.n : resto)) : [];
   const dto = (b: BlocoDeCasos): PeriodoDeAutonomiaDto => ({ inicio: b.inicio, fim: b.fim, totais: b.totais });
   return {
     ligada: true,

@@ -299,6 +299,30 @@ describeIntegracao("ADR-205: a Autonomia do quadro mede o que saiu sem a pessoa"
     });
   });
 
+  it("a cada N tarefas: um lote que termina várias de uma vez não mistura os casos de blocos vizinhos (QA-493)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      configurarAutonomia(() => true);
+      const m = await montar(trx);
+      await m.lote("pessoa", ["F", "G"].map((titulo): OpQuadro => ({ tipo: "criar_tarefa", titulo, status: "backlog", agente: m.bot })));
+      await m.lote("pessoa", [{ tipo: "editar_quadro", cadencia: { tipo: "casos", n: 5 } }]);
+      const todas = ["A", "B", "C", "D", "E", "F", "G"];
+      // "Mova tudo para Feito": as sete terminam no mesmo lote, no mesmo instante, sem espalhar o relógio.
+      await m.lote("bot", todas.map((tarefa): OpQuadro => ({ tipo: "mudar_tarefa", tarefa, status: "fazendo" })));
+      await m.lote("bot", todas.map((tarefa): OpQuadro => ({ tipo: "mudar_tarefa", tarefa, status: "feito" })));
+      const r = (await verAutonomiaDoQuadro(m.deps, { quadroId: m.q.id, comPeriodos: true })).data.autonomia;
+      if (!r.ligada) throw new Error("a Autonomia devia estar ligada");
+      expect(r.periodos?.map((p) => p.total)).toEqual([2, 5]);
+      expect(r.atual.totais.sozinha).toBe(2);
+      // A lista do bloco em curso tem as duas tarefas dele, não as sete do lote.
+      expect(r.casos).toHaveLength(2);
+      const passado = (await verAutonomiaDoQuadro(m.deps, { quadroId: m.q.id, em: r.periodos![1]!.inicio })).data.autonomia;
+      if (!passado.ligada) throw new Error("a Autonomia devia estar ligada");
+      expect(passado.passado).toBe(true);
+      expect(passado.atual.totais.sozinha).toBe(5);
+      expect(passado.casos).toHaveLength(5);
+    });
+  });
+
   it("a cadência fora do contrato é recusada no parse do lote", async () => {
     const { lerOp } = await import("../../src/domain/quadro.ts");
     expect(lerOp({ tipo: "editar_quadro", cadencia: { tipo: "dia", hora: 30 } })).toMatchObject({ erro: expect.stringContaining("cadencia inválida") });

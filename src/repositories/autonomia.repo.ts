@@ -72,6 +72,20 @@ export function autonomiaRepo(conn: Conn, escopo: Escopo) {
         where ${dona()} and quadro_id = ${quadroId} order by terminado_em desc, id desc limit ${limite}`;
       return ls.map((l) => ({ resultado: l.resultado, terminadoEm: l.terminado_em.getTime() }));
     },
+    /**
+     * Os casos de um bloco da cadência por contagem, pela posição na mesma ordem de `ultimosResultados` (pular `pular`,
+     * pegar `limite`). Pelo horário não dá: um lote termina várias tarefas no mesmo instante, e o bloco vizinho entraria junto.
+     */
+    async casosNaPosicao(quadroId: string, pular: number, limite: number): Promise<(CasoDeAutonomia & { titulo: string | null; numero: number | null })[]> {
+      if (limite <= 0) return [];
+      const ls = await conn<(LinhaCaso & { titulo: string | null; numero: number | null })[]>`
+        select c.id, c.quadro_id, c.tarefa_id, c.sequencia, c.resultado, c.agente_id, c.periodo_inicio, c.terminado_em, c.corrigido_em, t.titulo, t.numero
+        from autonomia_casos c
+        left join quadro_tarefas t on t.tenant_id = c.tenant_id and t.id = c.tarefa_id
+        where c.tenant_id = ${escopo.tenantId} and c.owner_id = ${escopo.pessoaId} and c.quadro_id = ${quadroId}
+        order by c.terminado_em desc, c.id desc offset ${Math.max(pular, 0)} limit ${limite}`;
+      return ls.map((l) => ({ ...paraCaso(l), titulo: l.titulo, numero: l.numero }));
+    },
     /** Quantas vezes a tarefa já terminou (a próxima sequência é esta + 1). */
     async ultimoDaTarefa(tarefaId: string): Promise<CasoDeAutonomia | null> {
       const [l] = await conn<LinhaCaso[]>`select id, quadro_id, tarefa_id, sequencia, resultado, agente_id, periodo_inicio, terminado_em, corrigido_em
