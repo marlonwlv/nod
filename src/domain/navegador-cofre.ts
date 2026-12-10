@@ -108,6 +108,68 @@ export function cookieServeAoHost(dominioDoCookie: string, host: string): boolea
   return d.split(".").length >= dominioRegistravel(h).split(".").length;
 }
 
+/**
+ * XUM-82 (medido em 2026-12-09, produção): "Trazer do meu Chrome" gravou 36 cookies do Google e 34 do Clicksign, recarregou e
+ * disse que trouxe a sessão; o Google seguiu em `/challenge/pwd` e o Clicksign na tela de login. Gravar cookies prova o
+ * transporte, não o login. O que a página mostra depois do recarregar decide.
+ */
+export type SinaisDoLogin = {
+  /** A URL da aba depois de recarregar. */
+  url: string;
+  /** Campo de senha, de código de uso único ou de usuário visível (os mesmos critérios de `camposDeLogin`). */
+  senha: boolean;
+  codigo: boolean;
+  usuario: boolean;
+  /** Um sinal de sessão visível: "Sair", "Logout", "Minha conta", o menu da conta. */
+  sessao: boolean;
+};
+
+/** entrou: dá para afirmar o login. pede_login: a página ainda pede login. incerto: nem um nem outro (não afirme). */
+export type LoginConferido = "entrou" | "pede_login" | "incerto";
+
+/**
+ * Caminhos e hosts de login/desafio. definido em 2026-12-10: os do incidente (Google `/signin`, `/challenge/pwd`, o
+ * seletor de conta; Clicksign `/login`) e os nomes comuns em português e inglês.
+ */
+const CAMINHO_DE_LOGIN = /(^|[/._-])(login|log-in|signin|sign-in|sign_in|entrar|acessar|auth|authorize|oauth2?|sso|saml|challenge|desafio|accountchooser|selectaccount|session\/new|sessions\/new|identifier|password|senha|verify|verificacao|2fa|mfa|otp)([/._?#-]|$)/u;
+const HOSTS_DE_LOGIN = /^(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|appleid\.apple\.com|auth0\.com|[a-z0-9-]+\.auth0\.com|[a-z0-9-]+\.okta\.com|login\.[a-z0-9.-]+|auth\.[a-z0-9.-]+|sso\.[a-z0-9.-]+|id\.[a-z0-9.-]+)$/u;
+
+/** A URL é de login ou de desafio, ou saiu do site pedido (foi mandada a um provedor de identidade). */
+export function urlPedeLogin(url: string, hostPedido: string): boolean {
+  const t = url.trim().toLowerCase();
+  if (!/^https?:\/\//u.test(t)) return true;
+  const host = hostDoSite(t);
+  if (!host) return true;
+  if (hostPedido && !mesmoSite(host, hostPedido)) return true;
+  if (HOSTS_DE_LOGIN.test(host) && host !== hostPedido.toLowerCase()) return true;
+  const caminho = t.replace(/^https?:\/\/[^/]+/u, "").split("#", 1)[0] ?? "";
+  return CAMINHO_DE_LOGIN.test(caminho);
+}
+
+/**
+ * XUM-82: depois de aplicar os cookies e recarregar. Senha ou código na tela, ou URL de login: pede login. Sem nada disso e
+ * com sinal de sessão: entrou. Só o campo de usuário (login em duas etapas) também pede. O resto é incerto: os cookies
+ * foram aplicados, mas o nod não afirma o login.
+ */
+export function conferirLogin(s: SinaisDoLogin, hostPedido: string): LoginConferido {
+  if (urlPedeLogin(s.url, hostPedido) || s.senha || s.codigo) return "pede_login";
+  if (s.sessao) return "entrou";
+  if (s.usuario) return "pede_login";
+  return "incerto";
+}
+
+/**
+ * XUM-82 (P1): sites cuja sessão não sai do aparelho onde nasceu. Medido em 2026-12-09: 36 cookies de
+ * accounts.google.com aplicados duas vezes, e o Google Workspace seguiu pedindo a senha. O Google prende a sessão ao
+ * navegador de origem (cookies ligados ao aparelho), então copiar cookies não reproduz o login. Para esses sites, o
+ * "Trazer do meu Chrome" não tenta: vai direto ao controle humano, uma vez, dizendo o porquê. A coleta de cookies não
+ * ganha outros domínios em silêncio.
+ */
+export function sessaoPresaAoAparelho(host: string): boolean {
+  const h = host.toLowerCase().replace(/\.$/u, "");
+  return h === "google.com" || h.endsWith(".google.com");
+}
+
 /** "marlon@exemplo.com" → "marlon@…"; um usuário sem @ fica com as 3 primeiras letras. Nunca o usuário inteiro de e-mail. */
 export function mascararUsuario(usuario: string): string {
   const u = usuario.trim();

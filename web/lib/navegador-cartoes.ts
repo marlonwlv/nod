@@ -70,8 +70,11 @@ export function linhaDaRespostaDoNavegador(texto: string): string | null {
   const usuario = /^Preenchi só o usuário no (.+?): a página não mostra o campo de senha ainda\./u.exec(texto);
   if (usuario?.[1]) return `Usuário preenchido no ${usuario[1]}`;
   if (texto.startsWith("Código enviado. A pessoa pôs o código no campo da página")) return "Código enviado";
-  const chrome = /^Trouxe do Chrome da pessoa a sessão de (.+?) \(\d+ cookies\)/u.exec(texto);
+  // XUM-82: só a frase conferida vira "trazida"; a sem confirmação diz o que aconteceu de fato.
+  const chrome = /^Apliquei \d+ cookies do Chrome da pessoa em (.+?), recarreguei e conferi/u.exec(texto);
   if (chrome?.[1]) return `Sessão de ${chrome[1]} trazida do seu Chrome`;
+  const semConfirmar = /^Apliquei \d+ cookies do Chrome da pessoa em (.+?) e recarreguei, mas/u.exec(texto);
+  if (semConfirmar?.[1]) return `Cookies de ${semConfirmar[1]} aplicados; login não confirmado`;
   if (texto.startsWith("Resolvi o que você pediu no navegador.")) return "Você resolveu no navegador";
   if (texto.startsWith("Terminei no navegador e devolvi o controle.")) return "Você devolveu o navegador";
   return null;
@@ -193,9 +196,12 @@ export function htmlLinhaDoNavegador(tipo: TipoLinha, texto: string, link = ""):
 }
 
 /** D4, D: a pessoa escolheu "Entrar eu mesmo" — o cartão fecha e a pílula assume. Na conversa fica esta linha. */
-export function htmlLinhaEntrandoEuMesmo(p: Pick<PedidoLogin, "site">, o: { agenteId: string }): string {
+export function htmlLinhaEntrandoEuMesmo(p: Pick<PedidoLogin, "site"> & { erro?: string | null }, o: { agenteId: string }): string {
   const site = nomeDoSite(p.site);
-  return htmlLinhaDoNavegador("aguarda", `Você está entrando ${noOuNa(site)} ${site} no navegador`, `<button type="button" class="bt cp-link nvc-link" data-act="navegador-ver" data-agente="${esc(o.agenteId)}">Abrir</button>`);
+  // XUM-82: quando o nod passou o login à pessoa (os cookies não bastaram, ou o Google não aceita sessão copiada), a linha
+  // diz o porquê em vez do "Você está entrando" de quem escolheu entrar sozinha.
+  const texto = p.erro?.trim() || `Você está entrando ${noOuNa(site)} ${site} no navegador`;
+  return htmlLinhaDoNavegador("aguarda", texto, `<button type="button" class="bt cp-link nvc-link" data-act="navegador-ver" data-agente="${esc(o.agenteId)}">Abrir</button>`);
 }
 
 // ---- L4: o código --------------------------------------------------------------------------------------------------------

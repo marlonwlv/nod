@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OfertaGuardarLogin, PedidoDaVistaNavegador, TarefaEnsinada } from "../../../src/contracts/navegador-do-bot.ts";
-import { CODIGO_ENVIADO, DO_CHROME, ERRO_LOGIN, FALA_DA_AJUDA, FALA_DO_CODIGO, FALA_DO_LOGIN, LOGIN_PREENCHIDO, RETOMADA, SO_USUARIO } from "../../../src/adapters/fundo/navegadores.ts";
+import { CODIGO_ENVIADO, DO_CHROME, DO_CHROME_SEM_CONFIRMAR, ERRO_LOGIN, FALA_DA_AJUDA, FALA_DO_CODIGO, FALA_DO_LOGIN, LOGIN_PREENCHIDO, RETOMADA, SO_USUARIO } from "../../../src/adapters/fundo/navegadores.ts";
 import {
   botaoFecharPedido, botoesDoLogin, ERRO_CHROME_SEM_SESSAO, htmlBarraDeGravacao, htmlLinhaDoNavegador, htmlLinhaEntrandoEuMesmo, htmlCartaoAjudaNavegador, htmlCartaoAprovacao, htmlCartaoAprovacaoSemVista, htmlCartaoCodigo, htmlCartaoPedidoSemVista, htmlCartaoCombinar, htmlCartaoLogin, htmlHabilidades, htmlLinhaGoogleRecusou, htmlLinhaGuardar,
   htmlPassosGravados, htmlSeloDoLogin, linhaDaRespostaDoNavegador, nomeDoSite, nomeSugeridoDosPassos, noOuNa, pedidoDoNavegadorNaFala, rotuloDaGravacao,
@@ -31,6 +31,7 @@ describe("as falas do portão viram o cartão do navegador (cópia conferida com
     expect(linhaDaRespostaDoNavegador(SO_USUARIO("itau.com.br"))).toBe("Usuário preenchido no itau.com.br");
     expect(linhaDaRespostaDoNavegador(CODIGO_ENVIADO)).toBe("Código enviado");
     expect(linhaDaRespostaDoNavegador(DO_CHROME("tap.pt", 12))).toBe("Sessão de tap.pt trazida do seu Chrome");
+    expect(linhaDaRespostaDoNavegador(DO_CHROME_SEM_CONFIRMAR("tap.pt", 12))).toBe("Cookies de tap.pt aplicados; login não confirmado");
     expect(linhaDaRespostaDoNavegador(RETOMADA.resolver)).toBe("Você resolveu no navegador");
     expect(linhaDaRespostaDoNavegador(RETOMADA.devolver)).toBe("Você devolveu o navegador");
     expect(linhaDaRespostaDoNavegador("Pode seguir")).toBeNull();
@@ -125,6 +126,11 @@ describe("L1, L2, M4, K3: o cartão de login", () => {
     expect(entrando).toContain('class="cp-linha cp-aguarda nvc-linha"');
     expect(entrando).toContain("Você está entrando no Itaú no navegador");
     expect(entrando).toContain('data-act="navegador-ver" data-agente="a1">Abrir</button>');
+    // XUM-82: o login que o nod passou à pessoa diz o porquê (e escapa o texto).
+    const passado = htmlLinhaEntrandoEuMesmo({ site: "Clicksign", erro: "Os cookies do seu Chrome foram aplicados, mas <b>Clicksign</b> continua pedindo login." }, { agenteId: "a1" });
+    expect(passado).toContain("continua pedindo login");
+    expect(passado).not.toContain("<b>");
+    expect(passado).not.toContain("Você está entrando");
   });
 
   it("L3: o selo diz a fonte enquanto o Mac confirma ou o segredo está na página", () => {

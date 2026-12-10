@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decidirNoNavegador, juntarLiberacoes, SEM_LIBERACOES } from "../../../src/domain/navegador-aprovacao.ts";
-import { aplicarDigitacao, codigoValido, cookieServeAoHost, destinoNaPagina, dominioRegistravel, hostDoSite, itemCasaComHost, mascararUsuario, MOTIVO_SEM_MAC, ordenarOpcoes, reais, rotuloDoItem, textoDoCombinar, type Digitado } from "../../../src/domain/navegador-cofre.ts";
+import { aplicarDigitacao, codigoValido, conferirLogin, cookieServeAoHost, sessaoPresaAoAparelho, urlPedeLogin, destinoNaPagina, dominioRegistravel, hostDoSite, itemCasaComHost, mascararUsuario, MOTIVO_SEM_MAC, ordenarOpcoes, reais, rotuloDoItem, textoDoCombinar, type Digitado } from "../../../src/domain/navegador-cofre.ts";
 import type { EntradaNavegador } from "../../../src/contracts/navegador-do-bot.ts";
 
 /** O login com os cofres e as respostas de antemão do navegador do bot (ADR-190, L e A2/A3): só regras, sem segredo. */
@@ -98,5 +98,34 @@ describe("respostas de antemão (A2, A3)", () => {
     expect(reais(378_050)).toBe("R$ 3.780,50");
     expect(textoDoCombinar({ host: "www.flytap.com", oQue: "1 passagem", ateCentavos: 400_000, destino: null })).toEqual({ titulo: "Vou comprar em flytap.com: 1 passagem, até R$ 4.000", texto: "Com isso eu pago sem perguntar de novo, se o valor ficar dentro do limite.", sim: "Pode, até R$ 4.000", nao: "Me pergunte antes de pagar" });
     expect(textoDoCombinar({ host: "web.whatsapp.com", oQue: "o relatório", ateCentavos: null, destino: "Pedro" }).sim).toBe("Pode enviar para Pedro");
+  });
+});
+
+describe("XUM-82: o login conferido depois dos cookies", () => {
+  const sem = { senha: false, codigo: false, usuario: false, sessao: false };
+  it("as URLs do incidente de 09/12 pedem login; a página da conta, não", () => {
+    expect(urlPedeLogin("https://accounts.google.com/v3/signin/challenge/pwd?TL=x", "admin.google.com")).toBe(true);
+    expect(urlPedeLogin("https://accounts.google.com/AccountChooser?continue=x", "accounts.google.com")).toBe(true);
+    expect(urlPedeLogin("https://app.clicksign.com/login", "app.clicksign.com")).toBe(true);
+    expect(urlPedeLogin("https://app.clicksign.com/accounts/123/documents", "app.clicksign.com")).toBe(false);
+    expect(urlPedeLogin("https://login.clicksign.com/x", "app.clicksign.com")).toBe(true);
+    expect(urlPedeLogin("about:blank", "app.clicksign.com")).toBe(true);
+    expect(urlPedeLogin("https://www.itau.com.br/conta/extrato", "www.itau.com.br")).toBe(false);
+    expect(urlPedeLogin("https://www.itau.com.br/author/joao", "www.itau.com.br")).toBe(false);
+  });
+
+  it("senha, código ou URL de login pedem; sinal de sessão confirma; o resto é incerto", () => {
+    const conta = "https://app.clicksign.com/inicio";
+    expect(conferirLogin({ ...sem, url: conta, sessao: true }, "app.clicksign.com")).toBe("entrou");
+    expect(conferirLogin({ ...sem, url: conta, sessao: true, senha: true }, "app.clicksign.com")).toBe("pede_login");
+    expect(conferirLogin({ ...sem, url: conta, codigo: true }, "app.clicksign.com")).toBe("pede_login");
+    expect(conferirLogin({ ...sem, url: "https://app.clicksign.com/login", sessao: true }, "app.clicksign.com")).toBe("pede_login");
+    expect(conferirLogin({ ...sem, url: conta, usuario: true }, "app.clicksign.com")).toBe("pede_login");
+    expect(conferirLogin({ ...sem, url: conta }, "app.clicksign.com")).toBe("incerto");
+  });
+
+  it("P1: a sessão do Google fica presa ao aparelho; outros sites não", () => {
+    for (const h of ["admin.google.com", "accounts.google.com", "mail.google.com", "google.com"]) expect(sessaoPresaAoAparelho(h), h).toBe(true);
+    for (const h of ["app.clicksign.com", "google.com.evil.com", "www.linkedin.com", "notgoogle.com"]) expect(sessaoPresaAoAparelho(h), h).toBe(false);
   });
 });
