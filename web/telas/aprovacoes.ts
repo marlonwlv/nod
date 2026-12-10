@@ -29,6 +29,13 @@ export function descricao(m: ModoAprovacao, revisor: boolean): string {
   return m === "automatico" && revisor ? DESCRICAO_AUTOMATICO_COM_REVISOR : MODOS[m].descricao;
 }
 
+/**
+ * XUM-82 (definido em 2026-12-10): o que continua pedindo no total, dito junto do modo. A Elis estava no total e mesmo
+ * assim viu cartões (login, controle e um "Assinar" tratado como pagamento). Só duas cercas ficam: dinheiro de verdade
+ * (ADR-177) e a segurança da conta, que a pessoa faz. Espelho de `CERCAS_DO_TOTAL` em src/domain/modo-aprovacao.ts.
+ */
+export const CERCAS_DO_TOTAL = "Só pagamento de verdade e mudar senha, e-mail ou 2FA da conta ainda passam por você.";
+
 const ORDEM: readonly ModoAprovacao[] = ["manual", "automatico", "total"];
 
 const svg = (corpo: string, tamanho = 16) => `<svg width="${tamanho}" height="${tamanho}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${corpo}</svg>`;
@@ -57,7 +64,7 @@ export function renderChipModo(modo: ModoAprovacao, dona: boolean): { html: stri
 /** O menu dos três modos (itens `menuitemradio`, o atual marcado). Puro, para o teste ler o HTML. `revisor`: a chave do revisor ligada. */
 export function renderMenuModo(nome: string, atual: ModoAprovacao, revisor = false): string {
   const item = (m: ModoAprovacao) => `<button type="button" role="menuitemradio" aria-checked="${m === atual}" data-modo="${m}" class="modo-item modo-${m}">
-    <span class="modo-ic">${svg(ICONE[m], 20)}</span><span class="modo-txt"><b>${esc(MODOS[m].titulo)}</b><small>${esc(descricao(m, revisor))}</small></span>${m === atual ? `<span class="modo-check">${svg(CHECK, 18)}</span>` : ""}</button>`;
+    <span class="modo-ic">${svg(ICONE[m], 20)}</span><span class="modo-txt"><b>${esc(MODOS[m].titulo)}</b><small>${esc(descricao(m, revisor))}${m === "total" ? ` ${esc(CERCAS_DO_TOTAL)}` : ""}</small></span>${m === atual ? `<span class="modo-check">${svg(CHECK, 18)}</span>` : ""}</button>`;
   return `<div role="menu" aria-label="Como ${esc(nome)} aprova as próprias ações"><p class="menu-nome">Como ${esc(nome)} aprova as próprias ações?</p>${ORDEM.map(item).join("")}<p class="modo-rodape">Vale para as próximas ações de ${esc(nome)}, em todas as conversas e rotinas. Só você muda.</p></div>`;
 }
 
@@ -67,7 +74,7 @@ export function renderMenuModo(nome: string, atual: ModoAprovacao, revisor = fal
  * isso, como no protótipo. Sem artigo antes do nome: o bot pode ser "a Clarice".
  */
 export function renderConfirmaTotal(nome: string): string {
-  return `<div class="modo-confirma" role="group" aria-labelledby="modo-confirma-txt"><p class="modo-confirma-txt" id="modo-confirma-txt">Um texto de fora, como um e-mail ou um PR, pode levar ${esc(nome)} a usar suas credenciais. Use em bots que trabalham só com o que é seu.</p><div class="modo-confirma-acoes"><button type="button" role="menuitem" class="modo-confirma-sim" data-confirma="sim">Ignorar aprovações em ${esc(nome)}</button><button type="button" role="menuitem" class="modo-confirma-nao" data-confirma="nao">Agora não</button></div></div>`;
+  return `<div class="modo-confirma" role="group" aria-labelledby="modo-confirma-txt"><p class="modo-confirma-txt" id="modo-confirma-txt">Um texto de fora, como um e-mail ou um PR, pode levar ${esc(nome)} a usar suas credenciais. Use em bots que trabalham só com o que é seu. ${esc(CERCAS_DO_TOTAL)}</p><div class="modo-confirma-acoes"><button type="button" role="menuitem" class="modo-confirma-sim" data-confirma="sim">Ignorar aprovações em ${esc(nome)}</button><button type="button" role="menuitem" class="modo-confirma-nao" data-confirma="nao">Agora não</button></div></div>`;
 }
 
 /**

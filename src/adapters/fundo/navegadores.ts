@@ -191,6 +191,8 @@ type Estado = {
   captura: Captura | null;
   /** A3: o último texto que o BOT preencheu e em que página (a citação do cartão de envio). Nunca o que a pessoa digita. */
   ultimoTexto: { url: string; texto: string } | null;
+  /** XUM-82: o alvo que falhou como inválido nesta URL e quantas vezes seguidas (o mesmo botão por papel e nome). */
+  falhaDoAlvo: { url: string; chave: string; vezes: number } | null;
   /**
    * O tamanho do Chrome que acompanha quem assiste (emenda de 2026-11-20, item 4): `pedido` é o último que a web pediu
    * (fica com ninguém assistindo), `aplicado` o que o Chrome de agora já tem (null = o padrão de quando ligou).
@@ -363,6 +365,8 @@ export const MS_DESAFIO_CONFERIR = 2500;
  * "espera" ao bot. O laço do app tenta de novo em segundos (backoff até 30 s); 30 s cobre o tropeço sem segurar o turno.
  */
 export const ESPERA_RECONEXAO_MS = 30_000;
+/** XUM-82: as ferramentas que agem num alvo da página (a falha repetida do mesmo alvo para na terceira). */
+const AGEM_NO_ALVO: ReadonlySet<string> = new Set(["navegador_clicar", "navegador_preencher", "navegador_digitar", "navegador_selecionar", "navegador_marcar", "navegador_passar_mouse"]);
 /** Depois destas, a página pode ter virado um CAPTCHA (ou o bot pode tê-lo visto). */
 const CONFEREM_DESAFIO: ReadonlySet<string> = new Set(["navegador_abrir", "navegador_ler", "navegador_ver", "navegador_clicar", "navegador_tecla", "navegador_procurar", "navegador_historico"]);
 export const INSTRUCAO_DO_DESAFIO = "A página mostra uma verificação de humano (CAPTCHA). O nod já passou o navegador para a pessoa, com o pedido na conversa: não peça no chat nem tente resolver. Encerre o turno; ela devolve e você continua.";
@@ -476,6 +480,13 @@ export const ERRO_LOGIN: Readonly<Record<string, string>> = {
   sem_cookies: "O seu Chrome não tem uma sessão deste site.",
   login_saiu: "Esse login saiu do cofre. Escolha outro ou entre você mesmo.",
 };
+/**
+ * XUM-82 (medido em 2026-12-09, Elis): depois de "referência inválida" no botão do Google do Clicksign, ela releu e clicou
+ * o MESMO botão de novo, depois tentou um seletor de texto, antes de ver que a aba estava em branco. Duas falhas do mesmo
+ * botão na mesma página bastam: a terceira não vai ao navegador.
+ */
+export const ALVO_FALHOU_DUAS = "Esse mesmo botão falhou duas vezes nesta página. Não tente de novo pela referência nem por seletor de texto: leia a página (navegador_ler); se ela estiver em branco, espere (navegador_esperar) e leia de novo; se o botão estiver num quadro de outro site (como o \"Entrar com o Google\"), clique com navegador_pixel no centro dele ou chame navegador_pedir_ajuda.";
+export const ALVO_REPETIDO = { erro: "alvo_repetido", instrucao: `Nada foi executado. ${ALVO_FALHOU_DUAS}` };
 /** XUM-82: o que o bot ouve quando a máquina caiu no meio da ação e voltou com as mesmas abas. */
 export const RECONECTOU = { erro: "reconectou", instrucao: "O navegador caiu por alguns segundos e voltou com as mesmas abas. A ação pode não ter acontecido: leia a página de novo (navegador_ler) antes de repetir; não afirme que ela aconteceu." };
 const PESSOA_FAZ = { erro: "a_pessoa_faz", instrucao: "Trocar senha, e-mail ou a segurança da conta é sempre a pessoa que faz. Nada foi executado. Chame navegador_pedir_ajuda com o motivo e encerre o turno." };
@@ -522,7 +533,7 @@ export const CHROME_SEM_SESSAO = (site: string) => `O seu Chrome não tem uma se
 
 function instrucaoDaFalha(e: FalhaNavegador): { erro: string; detalhe: string; instrucao: string } {
   const instrucao = {
-    alvo_invalido: "O alvo não existe, sumiu ou não aceita esta ação. Leia a página de novo (navegador_ler) e use uma referência da leitura nova.",
+    alvo_invalido: "O alvo não existe, sumiu ou não aceita esta ação. Leia a página de novo (navegador_ler) e use uma referência da leitura nova; não repita o mesmo alvo sem ler antes.",
     tempo_esgotado: "O site não respondeu a tempo. Leia a página de novo antes de repetir; não afirme que a ação aconteceu.",
     efeito_desconhecido: "A ação começou, mas o navegador perdeu a confirmação. Não repita a ação: leia a página de novo e confira se ela aconteceu.",
     acao_falhou: "A ação falhou no navegador. Leia a página de novo antes de repetir; não afirme que a ação aconteceu.",
@@ -649,7 +660,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     }
     const novo: Estado = {
       escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, sessao: new BrowserSession(), seletorArquivo: null, recursos: new Map(), urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
-      abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, loginUrl: null, cutucadoEm: agora(), siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null,
+      abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, loginUrl: null, cutucadoEm: agora(), siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null, falhaDoAlvo: null,
       tamanho: { pedido: null, aplicado: null, mudando: false }, turnoId: null, ultimoPasso: null, desafioEm: null, assumidoEm: null, entradaPessoaEm: null, turnoEsperando: null, saidasDoBot: 0,
       janelas: registroVazio(), origemProxima: "pagina", janelaPendente: null, avisoJanela: null, ferramentasEmCurso: 0, seguindo: null, seguirDepois: false,
       vista: { agenteId, estado: "desligado", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: agora(), erro: null, viewport: { w: 1280, h: 720 } },
@@ -1642,7 +1653,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         c.est.sessao.registrarLeitura(l.url, l.refs);
         if (l.url) notarUrl(c.est, l.url);
         const referencias = Object.keys(l.refs).length;
-        const vazia = referencias === 0 ? { instrucao: "Nenhum elemento lido: a página pode estar carregando. Chame navegador_esperar sem argumentos (espera a página assentar) e leia de novo; para o texto da página, leia com so_interativos=false." } : {};
+        // XUM-82: em branco (about:blank) e sem elementos, a Elis tentou um seletor de texto às cegas antes de reconhecer a
+        // aba vazia. A instrução diz o que é e o que fazer, sem clique.
+        const emBranco = referencias === 0 && (l.url || c.est.sessao.url) === "about:blank";
+        const vazia = emBranco
+          ? { instrucao: "A aba está em branco (about:blank): é uma janela que ainda carrega ou que perdeu a página. Não clique nem use seletor: chame navegador_esperar sem argumentos e leia de novo; se continuar em branco, veja as abas (navegador_abas) e volte à aba do site." }
+          : referencias === 0 ? { instrucao: "Nenhum elemento lido: a página pode estar carregando. Chame navegador_esperar sem argumentos (espera a página assentar) e leia de novo; para o texto da página, leia com so_interativos=false." } : {};
         const recusa = c.est.vista.googleRecusou ? { instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } : {};
         // XUM-60: a janela do site (alert, confirm, prompt, Basic Auth) é estado tipado da aba, não só texto da árvore.
         const dialogo = l.dialogos.length > 0 ? { desafio: desafioTipado("dialogo") } : {};
@@ -1870,6 +1886,28 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     est.sessao.invalidar();
     await reconciliarAbaAtiva(est, motor);
     log("info", "navegador_retomado_da_queda", { agente_id: est.vista.agenteId, lugar: est.vista.lugar.tipo, chrome_vivo: vivo, reabertas: vivo || vaiAbrir ? 0 : guardadas.length });
+  }
+
+  /** XUM-82: o mesmo botão (papel e nome da leitura) ou o mesmo seletor; null sem alvo. */
+  function chaveDoAlvo(est: Estado, alvo: unknown): string | null {
+    if (typeof alvo !== "string" || !alvo.trim()) return null;
+    if (!ehRef(alvo)) return `css|${alvo.trim()}`;
+    const r = est.sessao.refs?.[ref(alvo)];
+    return r ? `${r.papel}|${r.nome}` : `ref|${ref(alvo)}`;
+  }
+  /** XUM-82: o alvo já falhou duas vezes seguidas nesta página. */
+  function alvoJaFalhou(est: Estado, alvo: unknown): boolean {
+    const chave = chaveDoAlvo(est, alvo);
+    const f = est.falhaDoAlvo;
+    return chave !== null && f !== null && f.url === est.sessao.url && f.chave === chave && f.vezes >= 2;
+  }
+  /** XUM-82: conta a falha "alvo inválido" do alvo; devolve quantas seguidas nesta página. */
+  function contarFalhaDoAlvo(est: Estado, alvo: unknown): number {
+    const chave = chaveDoAlvo(est, alvo);
+    if (chave === null) return 0;
+    const f = est.falhaDoAlvo;
+    est.falhaDoAlvo = f && f.url === est.sessao.url && f.chave === chave ? { ...f, vezes: f.vezes + 1 } : { url: est.sessao.url, chave, vezes: 1 };
+    return est.falhaDoAlvo.vezes;
   }
 
   type Desfecho = { saida: Saida } | { aguardar: string } | { recusa: Record<string, unknown> };
@@ -2247,6 +2285,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (vemDeQueda) await retomarDaQueda(c.est, c.motor, c.ferramenta === "navegador_abrir").catch((e: unknown) => log("aviso", "navegador_retomar_queda_falhou", { agente_id: c.est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
       // O bot voltou a mexer depois de terminar (D3, 5): a vista volta ao vivo.
       if (c.est.vista.estado === "terminou") mudar(c.est, { estado: "ao_vivo", atividadeEm: agora() });
+      if (AGEM_NO_ALVO.has(c.ferramenta) && alvoJaFalhou(c.est, c.args.alvo)) return resposta(ALVO_REPETIDO, true);
       try {
         if (c.ferramenta === "navegador_rodar_script") return await script(c, Array.isArray(c.args.passos) ? c.args.passos : []);
         const desfecho = await passo(c, c.ferramenta, c.args);
@@ -2254,6 +2293,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         return comoResultado(desfecho);
       } catch (e) {
         if (ehFalhaNavegador(e) && e.motivo === "indisponivel" && await reconectarDepoisDaQueda(c.est, c.plano.turnoId, c.escopo)) return resposta(RECONECTOU, true);
+        if (ehFalhaNavegador(e) && e.motivo === "alvo_invalido" && AGEM_NO_ALVO.has(c.ferramenta) && contarFalhaDoAlvo(c.est, c.args.alvo) >= 2) {
+          const f = instrucaoDaFalha(e);
+          return resposta({ ...f, instrucao: ALVO_FALHOU_DUAS }, true);
+        }
         if (ehFalhaNavegador(e)) return resposta(instrucaoDaFalha(e), true);
         log("erro", "navegador_erro_inesperado", { ferramenta: c.ferramenta, erro: e instanceof Error ? e.name : "desconhecido" });
         return resposta({ erro: "acao_falhou", instrucao: "A ação falhou no navegador. Nada foi confirmado; leia a página de novo antes de repetir." }, true);

@@ -2876,3 +2876,41 @@ describe("telemetria da sessão (XUM-70)", () => {
     expect(criar().diagnostico(MARLON, A)).toMatchObject({ sessao: null, eventos: [] });
   });
 });
+
+describe("XUM-82: o bot não insiste no mesmo alvo inválido e reconhece a aba em branco", () => {
+  it("duas falhas do mesmo botão: a segunda diz o que fazer; a terceira nem vai ao navegador; outra página zera", async () => {
+    modo = "total";
+    urlAgora = "https://app.clicksign.com/entrar";
+    leitura = { url: urlAgora, arvore: '- button "Entrar com o Google" [ref=e1]', refs: { e1: { papel: "button", nome: "Entrar com o Google" } } };
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    falhaNoClique = new FalhaNavegador("alvo_invalido", "ref sumiu");
+    const r1 = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(String(r1.instrucao)).toContain("não repita o mesmo alvo sem ler antes");
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const r2 = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(String(r2.instrucao)).toContain("falhou duas vezes");
+    expect(String(r2.instrucao)).toContain("navegador_pixel");
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = [];
+    const r3 = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(r3).toMatchObject({ erro: "alvo_repetido" });
+    expect(chamadas.filter((c) => c.op === "clicar")).toEqual([]);
+    // Outra página: a conta recomeça e o clique vai ao navegador.
+    falhaNoClique = null;
+    urlAgora = "https://app.clicksign.com/inicio";
+    leitura = { ...leitura, url: urlAgora };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = [];
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    expect(chamadas.filter((c) => c.op === "clicar")).toHaveLength(1);
+  });
+
+  it("a leitura em about:blank sem elementos diz que a aba está em branco e para não clicar", async () => {
+    urlAgora = "about:blank";
+    leitura = { url: "about:blank", arvore: "", refs: {} };
+    const r = corpo(await criar().chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(String(r.instrucao)).toContain("A aba está em branco (about:blank)");
+    expect(String(r.instrucao)).toContain("Não clique nem use seletor");
+  });
+});
