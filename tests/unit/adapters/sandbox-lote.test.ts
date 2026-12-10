@@ -56,12 +56,13 @@ describe("XUM-73: sandbox do lote", () => {
 
   it("memória acima do teto falha no sandbox, e o Node segue", async () => {
     const { r } = rodar(`const a = []; while (true) a.push({ i: a.length });`, { limites: { memoriaBytes: 4 * 1024 * 1024 } });
-    expect(await r).toMatchObject({ ok: false, parada: "execucao", mensagem: expect.stringContaining("out of memory") });
+    // Revisão XUM-73: estourar a memória é limite do lote (parou: "limite"), não erro do código.
+    expect(await r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringContaining("out of memory") });
   });
 
   it("recursão sem fim esbarra no teto da pilha", async () => {
     const { r } = rodar(`function f() { return f() + 1; } return f();`);
-    expect(await r).toMatchObject({ ok: false, parada: "execucao", mensagem: expect.stringMatching(/stack/i) });
+    expect(await r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringMatching(/stack/i) });
   });
 
   it("passa do teto de chamadas: para sem rodar a chamada a mais", async () => {

@@ -590,8 +590,9 @@ Node atravessa.
   O resultado vai até 20.000 caracteres em JSON, e o `console.log` até 50 linhas.
 - **Paradas**: limite, teto de efeitos, aprovação pendente, a pessoa no controle e a recusa do portão param o lote sem
   o código poder capturar. A Promise da chamada nunca resolve, então nenhuma linha depois do `await` roda, nem em
-  `catch` ou `finally`. Erro de ação (alvo sumiu, args inválidos) vira `ErroDoNavegador`, com `resultado`, e o código
-  pode tratar (o banner que não existe). Se o prazo vence com uma chamada no Chrome, o lote espera ela acabar antes de
+  `catch` ou `finally`. Memória e pilha são a exceção: o QuickJS lança um `InternalError` que o código pode capturar, e o
+  teto continua valendo; sem captura, o lote para como `limite`, não como erro do código. Erro de ação (alvo sumiu,
+  args inválidos) vira `ErroDoNavegador`, com `resultado`, e o código pode tratar (o banner que não existe). Se o prazo vence com uma chamada no Chrome, o lote espera ela acabar antes de
   responder, e a próxima ferramenta do bot não corre junto com ela no portão.
 - **Resultado estruturado**: `{ok, resultado, efeitos, passos: [{n, ferramenta, ok, ms, erro?}], logs?, uso: {chamadas,
   cpu_ms, ms}}`. Na parada, vem também `parou` (`limite`, `politica`, `pessoa`, `sintaxe` ou `execucao`), `parou_em`,

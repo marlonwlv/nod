@@ -7,7 +7,9 @@
  *  - as chamadas ao `nav` são servidas uma de cada vez, na ordem (um `Promise.all` não dispara duas no Chrome);
  *  - `chamar` responde `ok` (a Promise resolve com o conteúdo), `erro` (rejeita com `ErroDoNavegador`, que o código pode
  *    tratar) ou `parar` (o lote acaba ali, e a Promise nunca resolve: nenhuma linha depois do `await` roda);
- *  - limite estourado (CPU, memória, chamadas, prazo, tamanho) também para sem o código poder capturar.
+ *  - limite estourado (CPU, chamadas, prazo, tamanho) também para sem o código poder capturar. Memória e pilha são do
+ *    próprio QuickJS, que lança um `InternalError` que o código pode capturar (o teto continua valendo); sem captura,
+ *    o lote para como `limite`.
  * O conteúdo que entra é o que a ferramenta devolveu (dado da página: não confiável, como sempre); o que sai é o
  * `return` do código, em JSON.
  */
@@ -245,7 +247,7 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
       const p = paradaAtual();
       if (p) return daParada(p);
       const sintaxe = dump && typeof dump === "object" && (dump as { name?: unknown }).name === "SyntaxError";
-      return falha(sintaxe ? "sintaxe" : "execucao", mensagemDe(dump), linhaDoErro(dump));
+      return falha(sintaxe ? "sintaxe" : tipoDoErro(dump), mensagemDe(dump), linhaDoErro(dump));
     }
     const promessa = avaliado.value;
     // `resolvePromise` chama o `Promise.resolve` e o `then` do sandbox, que o código pode ter trocado: mede a CPU, e o
@@ -270,7 +272,7 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
       const dump = lerErro(r.error);
       const p2 = paradaAtual();
       if (p2) return daParada(p2);
-      return falha("execucao", mensagemDe(dump), linhaDoErro(dump));
+      return falha(tipoDoErro(dump), mensagemDe(dump), linhaDoErro(dump));
     }
     // O resultado sai pelo JSON.stringify do próprio sandbox (pego antes do código rodar): `toJSON` e getters do bot
     // rodam medidos, e o que não vira JSON (referência circular, BigInt) é erro do código, com o motivo.
@@ -284,7 +286,7 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
       const dump = lerErro(t.error);
       const p4 = paradaAtual();
       if (p4) return daParada(p4);
-      return falha("execucao", `o resultado não vira JSON: ${mensagemDe(dump)}`);
+      return falha(tipoDoErro(dump), `o resultado não vira JSON: ${mensagemDe(dump)}`);
     }
     const json = vm.typeof(t.value) === "string" ? vm.getString(t.value) : "null";
     t.value.dispose();
