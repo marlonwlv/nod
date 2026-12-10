@@ -1858,8 +1858,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if (p && "aguardar" in p) return { aguardar: p.aguardar };
     // QA XUM-73: a parada do portão vale mesmo com o código já no `return`. Uma chamada sem `await` roda enquanto o
     // sandbox espera a fila esvaziar; se ela esbarrou na pessoa (ou na política), o bot tem de saber, não ouvir `ok`.
-    if (r.ok && !p) return resposta({ ok: true, resultado: r.resultado, ...comum });
     if (p) return resposta({ ok: false, parou: p.tipo, parou_em: p.n, ...p.conteudo, ...comum, ...(p.conteudo.instrucao ? {} : { instrucao: INSTRUCAO_DA_PARADA[p.tipo] }) }, p.isError);
+    if (r.ok) return resposta({ ok: true, resultado: r.resultado, ...comum });
     const tipo: ParadaDoLote = r.parada === "externa" ? "limite" : r.parada;
     return resposta({ ok: false, parou: tipo, erro: r.mensagem, ...(r.linha !== undefined ? { linha: r.linha } : {}), ...comum, instrucao: INSTRUCAO_DA_PARADA[tipo] }, true);
   }
