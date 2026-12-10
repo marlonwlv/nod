@@ -468,6 +468,8 @@ export const ERRO_LOGIN: Readonly<Record<string, string>> = {
   sem_cookies: "O seu Chrome não tem uma sessão deste site.",
   login_saiu: "Esse login saiu do cofre. Escolha outro ou entre você mesmo.",
 };
+/** XUM-82: o que o bot ouve quando a máquina caiu no meio da ação e voltou com as mesmas abas. */
+export const RECONECTOU = { erro: "reconectou", instrucao: "O navegador caiu por alguns segundos e voltou com as mesmas abas. A ação pode não ter acontecido: leia a página de novo (navegador_ler) antes de repetir; não afirme que ela aconteceu." };
 const PESSOA_FAZ = { erro: "a_pessoa_faz", instrucao: "Trocar senha, e-mail ou a segurança da conta é sempre a pessoa que faz. Nada foi executado. Chame navegador_pedir_ajuda com o motivo e encerre o turno." };
 
 /**
@@ -483,6 +485,17 @@ export function sobreAPagina(a: Assentamento | void | undefined, instrucao: stri
   if (!a) return comInstrucao(null);
   if (a.estavel) return { pagina: "estavel", ...comInstrucao(null) };
   return { pagina: a.motivo === "dialogo" ? "dialogo_aberto" : a.motivo === "sem_sinal" ? "sem_medida" : "carregando", ...comInstrucao(instrucaoNaoAssentou(a)) };
+}
+
+/**
+ * XUM-82: o motivo da queda para o log, só entre os textos fixos do canal (`canal-maquina.ts`); o detalhe do agent-browser
+ * pode trazer texto da página e não vai ao log.
+ */
+export function motivoDaQueda(detalhe: string): string {
+  if (/não está conectada/u.test(detalhe)) return "maquina_sem_presenca";
+  if (/máquina saiu/u.test(detalhe)) return "maquina_saiu";
+  if (/não está ligado|não abriu/u.test(detalhe)) return "chrome_fora";
+  return "outro";
 }
 
 /** A frase que a máquina da pessoa mandou ("instale a extensão do nod…"), para o cartão: maiúscula, ponto final, curta. */
@@ -575,6 +588,22 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     return o.aguardarAparelho(escopo, esperaReconexaoMs).catch(() => false);
   }
   const resultados = new Map<string, { pessoaId: string; cifrado: string }>();
+  /**
+   * XUM-82: a máquina do navegador (Mac, PC) caiu no meio de uma ferramenta. Uma vez por turno, espera ela voltar (NOD-502)
+   * e religa reaproveitando o Chrome que ficou lá (as mesmas abas, o mesmo popup). Nada é repetido: o bot ouve que a ação
+   * pode não ter acontecido e lê de novo. Devolve se o navegador voltou.
+   */
+  async function reconectarDepoisDaQueda(est: Estado, turnoId: string, escopo: Escopo): Promise<boolean> {
+    if (est.vista.lugar.tipo === "nod" || reconexoesEsperadas.has(turnoId)) return false;
+    reconexoesEsperadas.add(turnoId);
+    if (reconexoesEsperadas.size > 500) { const velho = reconexoesEsperadas.values().next().value; if (velho) reconexoesEsperadas.delete(velho); }
+    const voltou = await aguardarReconexao(escopo);
+    let religou = false;
+    if (voltou) religou = await ligar(est).then(() => true, () => false);
+    log("info", "navegador_reconexao_na_queda", { agente_id: est.vista.agenteId, turno_id: turnoId, voltou, religou });
+    return religou;
+  }
+
 
   const motorDe = (est: Estado): MotorNavegador | null => o.motor(est.vista.lugar, est.escopo);
   const sessao = (agenteId: string, pastaDoBot?: string): SessaoNavegador => ({ agenteId, ...(pastaDoBot ? { pastaDoBot } : {}) });
@@ -1447,21 +1476,31 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const motor = motorDe(est);
     if (!motor) throw new ErroDeDominio("estado_invalido", { cause: "indisponivel" });
     if (est.vivo && est.vista.estado !== "erro") return;
+    // XUM-82: lido antes de `vaga`, que já passa a vista para "ligando".
+    const vemDeQueda = est.vista.estado === "erro";
     if (!(await vaga(est))) throw new ErroDeDominio("estado_invalido", { cause: "na_fila" });
     const s = sessao(est.vista.agenteId);
-    const [primeira, ...outras] = est.abasGuardadas;
-    try {
-      await motor.abrir(s, primeira ?? "about:blank");
-      for (const url of outras) await motor.abaNova(s, url);
-    } catch (e) {
-      est.vivo = false;
-      mudar(est, { estado: "erro", erro: { causa: ehFalhaNavegador(e) ? e.detalhe : "o navegador não abriu", em: agora() } });
-      throw new ErroDeDominio("estado_invalido", { cause: "nao_ligou" });
+    // XUM-82: depois de uma queda (estado "erro"), o Chrome da máquina pode ter sobrevivido com a página do login ou o
+    // popup do OAuth. Ele é reaproveitado como está; abrir as guardadas (ou about:blank) por cima apagava a página viva.
+    const sobreviventes = vemDeQueda ? await motor.abas(s).catch(() => null) : null;
+    const reaproveita = sobreviventes !== null && sobreviventes.some((a) => /^https?:/iu.test(a.url));
+    if (!reaproveita) {
+      const [primeira, ...outras] = est.abasGuardadas;
+      try {
+        await motor.abrir(s, primeira ?? "about:blank");
+        for (const url of outras) await motor.abaNova(s, url);
+      } catch (e) {
+        est.vivo = false;
+        mudar(est, { estado: "erro", erro: { causa: ehFalhaNavegador(e) ? e.detalhe : "o navegador não abriu", em: agora() } });
+        throw new ErroDeDominio("estado_invalido", { cause: "nao_ligou" });
+      }
     }
     est.abasGuardadas = [];
     est.sessao.desligar();
-    // XUM-65: as abas reabertas da pausa são a linha de base, não janelas que o site abriu.
-    esquecerJanelas(est);
+    // XUM-65: as abas reabertas da pausa são a linha de base, não janelas que o site abriu. XUM-82: no Chrome reaproveitado,
+    // as janelas do site continuam (o popup do OAuth que fechar devolve o alvo à aba de origem).
+    if (!reaproveita) esquecerJanelas(est);
+    else log("info", "navegador_reaproveitado", { agente_id: est.vista.agenteId, lugar: est.vista.lugar.tipo, abas: sobreviventes.length });
     await reconciliarAbaAtiva(est, motor);
     mudar(est, { estado: "ao_vivo", erro: null, passo: null, atividadeEm: agora() });
   }
@@ -1721,11 +1760,53 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     try {
       return await fn();
     } catch (e) {
-      if (ehFalhaNavegador(e) && e.motivo === "indisponivel") { c.est.vivo = false; esquecerJanelas(c.est); mudar(c.est, { estado: "erro", erro: { causa: e.detalhe, em: agora() } }); }
+      if (ehFalhaNavegador(e) && e.motivo === "indisponivel") perdeuONavegador(c.est, ferramenta, e);
       throw e;
     } finally {
       if (c.est.vivo) mudar(c.est, { estado: "ao_vivo", passo: null, atividadeEm: agora() });
     }
+  }
+
+  /**
+   * XUM-82 (medido em 2026-12-09, produção, Elis no Clicksign → Google): a máquina do navegador saiu da presença no meio do
+   * OAuth; o passo marcava o Chrome como morto e ESQUECIA as abas e as janelas, e a ligação seguinte abria `about:blank` por
+   * cima da página que continuava viva na máquina ("Nova abertura aparece primeiro como about:blank"). Agora a queda guarda
+   * as abas e as janelas (a ligação seguinte reaproveita o Chrome que sobreviveu, `ligarAgora`) e vira UM evento com o que
+   * correlaciona: target, geração, aba ativa e o motivo.
+   */
+  function perdeuONavegador(est: Estado, ferramenta: string, e: FalhaNavegador): void {
+    const abas = abasParaGuardar(est, est.vista.abas);
+    if (abas.length) est.abasGuardadas = abas;
+    const urlAtiva = est.sessao.url;
+    log("aviso", "navegador_desconectou", {
+      agente_id: est.vista.agenteId, lugar: est.vista.lugar.tipo, ferramenta, target_id: est.sessao.targetId, aba: est.sessao.abaId,
+      geracao: est.sessao.geracao, aba_ativa_host: /^https?:/iu.test(urlAtiva) ? hostDe(urlAtiva) : urlAtiva.slice(0, 20),
+      abas: est.vista.abas.length, janelas: est.janelas.janelas.size, motivo: motivoDaQueda(e.detalhe),
+    });
+    est.vivo = false;
+    mudar(est, { estado: "erro", erro: { causa: e.detalhe, em: agora() } });
+  }
+
+  /**
+   * XUM-82: a primeira ferramenta depois de uma queda. Com o Chrome da máquina vivo (alguma aba http), segue nele, com as
+   * janelas do site lembradas. Com ele morto (só about:blank), reabre as abas guardadas na queda (sem as do OAuth, que
+   * carregam code/state), em vez de deixar o bot num Chrome em branco. `vaiAbrir`: o próprio bot vai abrir uma página.
+   */
+  async function retomarDaQueda(est: Estado, motor: MotorNavegador, vaiAbrir: boolean): Promise<void> {
+    const s = sessao(est.vista.agenteId);
+    const guardadas = est.abasGuardadas;
+    est.abasGuardadas = [];
+    const abas = await motor.abas(s).catch(() => null);
+    const vivo = abas !== null && abas.some((a) => /^https?:/iu.test(a.url));
+    if (!vivo) esquecerJanelas(est);
+    if (!vivo && !vaiAbrir && guardadas.length) {
+      const [primeira, ...outras] = guardadas;
+      await motor.abrir(s, primeira!);
+      for (const url of outras) await motor.abaNova(s, url);
+    }
+    est.sessao.invalidar();
+    await reconciliarAbaAtiva(est, motor);
+    log("info", "navegador_retomado_da_queda", { agente_id: est.vista.agenteId, lugar: est.vista.lugar.tipo, chrome_vivo: vivo, reabertas: vivo || vaiAbrir ? 0 : guardadas.length });
   }
 
   type Desfecho = { saida: Saida } | { aguardar: string } | { recusa: Record<string, unknown> };
@@ -2104,7 +2185,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (!("est" in r)) return r;
       const c = r;
       return comFerramenta(c.est, async () => {
+        const vemDeQueda = !c.est.vivo && c.est.vista.estado === "erro";
         if (!(await vaga(c.est))) return { ok: true, conteudo: JSON.stringify(NA_FILA), confianca: "confiavel" };
+        if (vemDeQueda) await retomarDaQueda(c.est, c.motor, c.ferramenta === "navegador_abrir").catch((e: unknown) => log("aviso", "navegador_retomar_queda_falhou", { agente_id: c.est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
         // O bot voltou a mexer depois de terminar (D3, 5): a vista volta ao vivo.
         if (c.est.vista.estado === "terminou") mudar(c.est, { estado: "ao_vivo", atividadeEm: agora() });
         try {
@@ -2113,6 +2196,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           if ("saida" in desfecho && desfecho.saida.isError !== true && CONFEREM_DESAFIO.has(c.ferramenta)) await conferirDesafio(c, desfecho.saida);
           return comoResultado(desfecho);
         } catch (e) {
+          if (ehFalhaNavegador(e) && e.motivo === "indisponivel") {
+            const voltou = await reconectarDepoisDaQueda(c.est, c.plano.turnoId, c.escopo);
+            if (voltou) return resposta(RECONECTOU, true);
+          }
           if (ehFalhaNavegador(e)) return resposta(instrucaoDaFalha(e), true);
           log("erro", "navegador_erro_inesperado", { ferramenta: c.ferramenta, erro: e instanceof Error ? e.name : "desconhecido" });
           return resposta({ erro: "acao_falhou", instrucao: "A ação falhou no navegador. Nada foi confirmado; leia a página de novo antes de repetir." }, true);

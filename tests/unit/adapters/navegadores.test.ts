@@ -2556,3 +2556,74 @@ describe("XUM-59: propriedade durável da sessão", () => {
     expect(chamadas).toEqual([]);
   });
 });
+
+describe("XUM-82: a máquina cai no meio do OAuth (Elis, Clicksign → Google, 09/12)", () => {
+  const MAC = { tipo: "mac" as const, nome: "seu Mac" };
+  const LOGIN = "https://app.clicksign.com/entrar";
+  const GOOGLE = "https://accounts.google.com/v3/signin/identifier?client_id=clicksign";
+  /** O Clicksign com o popup do Google já aberto e lido (o fluxo do incidente). */
+  async function noPopupDoGoogle(n: ReturnType<typeof criar>) {
+    modo = "total";
+    urlAgora = LOGIN;
+    abasFalsas = [{ id: "t1", titulo: "Clicksign", url: LOGIN, ativa: true }];
+    leitura = { url: LOGIN, arvore: '- button "Entrar com o Google" [ref=e1]', refs: { e1: { papel: "button", nome: "Entrar com o Google" } } };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoClicar = () => { for (const a of abasFalsas!) a.ativa = false; abasFalsas!.push({ id: "t2", titulo: "Google", url: GOOGLE, ativa: true }); urlAgora = GOOGLE; };
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    aoClicar = null;
+    leitura = { url: GOOGLE, arvore: '- button "daniel@exemplo.com" [ref=e1]', refs: { e1: { papel: "button", nome: "daniel@exemplo.com" } } };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+  }
+
+  it("voltou em segundos: o Chrome que ficou é reaproveitado com o popup (nada de about:blank) e o bot lê de novo", async () => {
+    let esperou = 0;
+    const n = criar({ lugarDe: async () => ({ tipo: "roda", lugar: MAC, desvio: null }), aguardarAparelho: async () => { esperou++; falhaNoClique = null; return true; } });
+    await noPopupDoGoogle(n);
+    chamadas = [];
+    falhaNoClique = new FalhaNavegador("indisponivel", "a máquina não está conectada");
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(esperou).toBe(1);
+    expect(r).toMatchObject({ erro: "reconectou" });
+    expect(String(r.instrucao)).toContain("leia a página de novo");
+    // Antes: abrir("about:blank") por cima da página viva. Agora nenhuma página é aberta nem trocada para a origem.
+    expect(chamadas.filter((c) => c.op === "abrir")).toEqual([]);
+    expect(vistas.at(-1)!.estado).toBe("ao_vivo");
+    expect(vistas.at(-1)!.abas.find((a) => a.ativa)?.url).toContain("accounts.google.com");
+    // O popup segue sendo janela do site: quando ele fechar, o alvo volta para o Clicksign.
+    abasFalsas = [{ id: "t1", titulo: "Clicksign", url: "https://app.clicksign.com/inicio", ativa: false }];
+    urlAgora = "https://app.clicksign.com/inicio";
+    leitura = { url: urlAgora, arvore: '- heading "Olá, Daniel!" [ref=e1]', refs: { e1: { papel: "heading", nome: "Olá, Daniel!" } } };
+    chamadas = [];
+    const l = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(l).toMatchObject({ janela_fechou: { voltou_para: 1 } });
+    expect(chamadas.filter((c) => c.op === "abaTrocar").map((c) => c.args[0])).toContain("t1");
+  });
+
+  it("não voltou a tempo: o bot ouve indisponível; no turno seguinte a ligação reaproveita o Chrome em vez de abrir about:blank", async () => {
+    const n = criar({ lugarDe: async () => ({ tipo: "roda", lugar: MAC, desvio: null }), aguardarAparelho: async () => false });
+    await noPopupDoGoogle(n);
+    falhaNoClique = new FalhaNavegador("indisponivel", "a máquina não está conectada");
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(r).toMatchObject({ erro: "indisponivel" });
+    expect(vistas.at(-1)!.estado).toBe("erro");
+    falhaNoClique = null;
+    chamadas = [];
+    const l = corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_ler", {}));
+    expect(chamadas.filter((c) => c.op === "abrir")).toEqual([]);
+    expect(String(l.url)).toContain("accounts.google.com");
+  });
+
+  it("sem Chrome vivo na máquina (só about:blank), a primeira ferramenta depois da queda reabre as abas guardadas, sem as do OAuth", async () => {
+    const n = criar({ lugarDe: async () => ({ tipo: "roda", lugar: MAC, desvio: null }), aguardarAparelho: async () => false });
+    await noPopupDoGoogle(n);
+    falhaNoClique = new FalhaNavegador("indisponivel", "a máquina não está conectada");
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    falhaNoClique = null;
+    abasFalsas = [{ id: "t1", titulo: "", url: "about:blank", ativa: true }];
+    urlAgora = "about:blank";
+    chamadas = [];
+    await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_ler", {});
+    // A aba do Clicksign volta; a do OAuth (com client_id/state) não é reaberta.
+    expect(chamadas.filter((c) => c.op === "abrir").map((c) => c.args[0])).toEqual([LOGIN]);
+  });
+});
