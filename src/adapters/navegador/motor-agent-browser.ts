@@ -41,6 +41,11 @@ export type SessaoNavegador = {
   pastaDoBot?: string;
   /** Prazo absoluto vindo da fila remota; o processo local é morto neste limite, inclusive depois de esperar outra ação. */
   prazoEm?: number;
+  /**
+   * XUM-66: o perfil incógnito, numa sessão do agent-browser à parte (`sessaoDoAgentBrowser`), sem perfil em disco nem
+   * chave. Ausente = o perfil guardado do bot. Os dois nunca dividem o Chrome.
+   */
+  perfil?: "incognito";
 };
 /**
  * XUM-58: o que baixar e PDF devolvem. `recurso` = o arquivo guardado no cofre privado do bot, com id, mime, hash e
@@ -538,6 +543,15 @@ export function nomeDaSessao(agenteId: string): string {
   return `nod-${createHash("sha256").update(idLimpo(agenteId)).digest("hex").slice(0, 12)}`;
 }
 
+/**
+ * XUM-66: o nome da sessão do agent-browser para o perfil pedido. O incógnito é `<sessão do bot>-i`: outro daemon e outro
+ * Chrome, que sobe sem `AGENT_BROWSER_PROFILE` (medido em 2026-12-08, agent-browser 0.43.0, Chromium 1255: o Chrome sobe
+ * com `--user-data-dir=/tmp/agent-browser-chrome-<uuid>` vazio, e o `close` apaga a pasta). O nome cabe no socket do Mac.
+ */
+export function sessaoDoAgentBrowser(s: Pick<SessaoNavegador, "agenteId" | "perfil">): string {
+  return s.perfil === "incognito" ? `${nomeDaSessao(s.agenteId)}-i` : nomeDaSessao(s.agenteId);
+}
+
 /** O sun_path do macOS tem 104 bytes com o NUL (no Linux, 108): o caminho do socket precisa caber em 103. */
 export const LIMITE_CAMINHO_SOCKET = 103;
 
@@ -771,7 +785,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   /** O que já rodou na operação em curso: um passo com efeito torna desconhecido o prazo que acaba depois dele. */
   const passos = new WeakMap<SessaoNavegador, { efeito: boolean }>();
   function naVez<T>(s: SessaoNavegador, fn: (s: SessaoNavegador) => Promise<T>, comJanela = false): Promise<T> {
-    return naFila(`op:${nomeDaSessao(s.agenteId)}`, async () => {
+    return naFila(`op:${sessaoDoAgentBrowser(s)}`, async () => {
       if (s.prazoEm !== undefined && s.prazoEm <= agora()) throw new FalhaNavegador("tempo_esgotado", "o prazo venceu na fila; nada foi executado");
       const daVez: SessaoNavegador = { ...s };
       passos.set(daVez, { efeito: false });
@@ -847,11 +861,12 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       ...(socket ? { AGENT_BROWSER_SOCKET_DIR: socket } : {}),
       PATH: process.env.PATH ?? process.env.Path ?? "/usr/bin:/bin",
       HOME: process.env.HOME ?? process.env.USERPROFILE ?? base,
-      AGENT_BROWSER_SESSION: nomeDaSessao(s.agenteId),
+      AGENT_BROWSER_SESSION: sessaoDoAgentBrowser(s),
       AGENT_BROWSER_NAMESPACE: "nod",
-      AGENT_BROWSER_PROFILE: join(base, "perfil"),
+      // XUM-66: o incógnito não aponta perfil nem chave: o agent-browser sobe um perfil temporário vazio e o apaga no
+      // `close`. Os arquivos baixados seguem na pasta do bot (são trabalho do bot, não estado do site).
+      ...(s.perfil === "incognito" ? {} : { AGENT_BROWSER_PROFILE: join(base, "perfil"), AGENT_BROWSER_ENCRYPTION_KEY: chaveDoBot(o.segredo, s.agenteId) }),
       AGENT_BROWSER_DOWNLOAD_PATH: join(base, "arquivos"),
-      AGENT_BROWSER_ENCRYPTION_KEY: chaveDoBot(o.segredo, s.agenteId),
       AGENT_BROWSER_IDLE_TIMEOUT_MS: String(ocioso),
       AGENT_BROWSER_NO_VERSION_CHECK: "1",
       AGENT_BROWSER_NO_WEBMCP: "1",
@@ -873,7 +888,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     if (!bin) throw new FalhaNavegador("indisponivel", "o agent-browser não está instalado nesta máquina");
     await mkdir(join(pasta(s), "arquivos"), { recursive: true });
     await vigiaPermissoes.garantir(pasta(s), fichaDaVigia(o.segredo, s.agenteId));
-    const r = await executor({ bin, args: [...args, "--session", nomeDaSessao(s.agenteId), "--json", "--no-webmcp"], env: ambiente(s, await identificacaoDoChrome(), await socketPronto(), await argsDaRede()), prazoMs, limiteSaida: LIMITE_SAIDA });
+    const r = await executor({ bin, args: [...args, "--session", sessaoDoAgentBrowser(s), "--json", "--no-webmcp"], env: ambiente(s, await identificacaoDoChrome(), await socketPronto(), await argsDaRede()), prazoMs, limiteSaida: LIMITE_SAIDA });
     if (r.estourou) throw efeito ? new FalhaNavegador("efeito_desconhecido", "o prazo terminou depois de a ação começar; confira a página e não repita a ação") : new FalhaNavegador("tempo_esgotado", "o navegador não respondeu a tempo");
     let d: Record<string, unknown>;
     try {
@@ -897,8 +912,8 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   async function rodar(s: SessaoNavegador, args: readonly string[], prazoMs = PRAZO_COMANDO_MS, como: { leitura?: true; limpeza?: true } = {}): Promise<Record<string, unknown>> {
     const efeito = !como.leitura && comandoPodeTerEfeito(args);
     const passo = passos.get(s);
-    return naFila(`cmd:${nomeDaSessao(s.agenteId)}`, async () => {
-      const nome = nomeDaSessao(s.agenteId);
+    return naFila(`cmd:${sessaoDoAgentBrowser(s)}`, async () => {
+      const nome = sessaoDoAgentBrowser(s);
       const perguntaDeJanela = args[0] === "dialog" && args[1] === "status";
       try {
         const r = await rodarNaVez(s, args, prazoMs, como, efeito, passo);
@@ -925,7 +940,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
    */
   const talvezJanela = new Set<string>();
   async function conferirJanela(s: SessaoNavegador): Promise<void> {
-    const nome = nomeDaSessao(s.agenteId);
+    const nome = sessaoDoAgentBrowser(s);
     if (!talvezJanela.has(nome)) return;
     const d = await rodarDireto(s, ["dialog", "status"], PRAZO_STATUS_JANELA_MS, false).catch(() => null);
     if (d?.hasDialog === true) throw falhaJanelaAberta({ tipo: str(d.type).slice(0, 40), mensagem: str(d.message).slice(0, 2_000), textoPadrao: null });

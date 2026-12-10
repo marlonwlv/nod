@@ -4,6 +4,7 @@ import type { JsonSchema } from "../../contracts/json-schema.ts";
 import type { Executor } from "../../contracts/evento.ts";
 import type { AbaNavegador, CaixaNavegador, EntradaNavegador, EscolhaLoginNavegador, FonteCofre, GravacaoNavegador, LugarNavegador, OpcaoLogin, OperacaoEnsinar, OperacaoNavegador, PassoNavegador, PedidoDaVistaNavegador, TarefaEnsinada, VistaNavegador } from "../../contracts/navegador-do-bot.ts";
 import type { RecursoArquivoNavegador } from "../../contracts/navegador-arquivos.ts";
+import type { PerfilNavegador } from "../../contracts/navegador-perfil.ts";
 import type { PlanoTurno } from "../../contracts/plano-turno.ts";
 import { TIPOS_DESAFIO_NAVEGADOR, type DesafioNavegador, type TipoDesafioNavegador } from "../../contracts/navegador-desafio.ts";
 import { classificarDesafio, lerSinaisDaPagina, tipoDoPedidoDeAjuda, type DesafioDetectado } from "../../domain/desafio-navegador.ts";
@@ -22,7 +23,7 @@ import { buscarNoCatalogo, ehDoCatalogo } from "../../domain/navegador-catalogo.
 import { cursorDe, entregaDaLeitura, lerCursor, paginarArvore, tamanhoDaPagina } from "../../domain/navegador-leitura-paginada.ts";
 import { campoEhSecreto, JS_CAMPO_PREENCHIDO, JS_SEGREDO_MARCADO, paginaSemFragmento, redigirArvore, segredoAindaNaPagina, segredoEmAlgumaAba } from "../../domain/navegador-sensivel.ts";
 import { redigirDadosSensiveis } from "../../domain/segredos.ts";
-import { botPodeAgir, deveriaPausar, fraseDoPasso, proximoControle, temChromeVivo, viewportDeQuemAssiste, viewportMudouMuito, type OperacaoControle } from "../../domain/navegador-vista.ts";
+import { botPodeAgir, deveriaPausar, ehPerfil, fraseDoPasso, fraseDoPerfil, proximoControle, temChromeVivo, viewportDeQuemAssiste, viewportMudouMuito, type OperacaoControle } from "../../domain/navegador-vista.ts";
 import { log } from "../../obs/log.ts";
 import type { Escopo } from "../../shared/types.ts";
 import { errosDoSchema, type ResultadoChamada } from "../../use-cases/chamar-ferramenta.ts";
@@ -692,7 +693,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   const zelador = o.zelador ?? criarZeladorRecursos({ agora, limites: { ...LIMITES_PADRAO, ...(o.memoriaMaxBytes ? { memoriaMaxBytes: o.memoriaMaxBytes } : {}) }, memoriaLivreDoHost: o.memoriaLivreDoHost, avisar: (evento, campos) => log("aviso", evento, campos) });
   const motorDoLugar = (lugar: LugarNavegador, escopo: Escopo): MotorNavegador | null => { const m = o.motor(lugar, escopo); return m ? zelador.envolver(m) : null; };
   const motorDe = (est: Estado): MotorNavegador | null => motorDoLugar(est.vista.lugar, est.escopo);
-  const sessao = (agenteId: string, pastaDoBot?: string): SessaoNavegador => ({ agenteId, ...(pastaDoBot ? { pastaDoBot } : {}) });
+  /** A sessão do bot no motor, no perfil de agora (XUM-66): a aba anônima é a sessão `incognito` do motor, nunca a guardada. */
+  const sessao = (agenteId: string, pastaDoBot?: string): SessaoNavegador => ({ agenteId, ...(pastaDoBot ? { pastaDoBot } : {}), ...(estados.get(agenteId)?.vista.perfil === "anonima" ? { perfil: "incognito" as const } : {}) });
 
   function estadoDe(escopo: Escopo, agenteId: string): Estado {
     const e = estados.get(agenteId);
@@ -705,7 +707,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, loginUrl: null, cutucadoEm: agora(), siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null,
       tamanho: { pedido: null, aplicado: null, mudando: false }, turnoId: null, ultimoPasso: null, desafioEm: null, assumidoEm: null, entradaPessoaEm: null, turnoEsperando: null, saidasDoBot: 0,
       janelas: registroVazio(), origemProxima: "pagina", janelaPendente: null, avisoJanela: null, ferramentasEmCurso: 0, seguindo: null, seguirDepois: false,
-      vista: { agenteId, estado: "desligado", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: agora(), erro: null, viewport: { w: 1280, h: 720 } },
+      vista: { agenteId, estado: "desligado", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: agora(), erro: null, viewport: { w: 1280, h: 720 }, perfil: "persistente" },
     };
     novo.sessao.aoNovaGeracao = (causa) => medir(agenteId, { tipo: "geracao", causa, geracao: novo.sessao.geracao, aba: novo.sessao.abaId });
     estados.set(agenteId, novo);
@@ -1617,6 +1619,30 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     await motor?.fechar(s).catch((e: unknown) => log("aviso", "navegador_trocar_lugar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
   }
 
+  /**
+   * XUM-66: o bot pediu outro perfil no `navegador_abrir`. O Chrome do perfil de agora fecha (fechar o incógnito apaga o
+   * perfil temporário dela) e nada atravessa: nem abas, nem a leitura, nem o segredo na página. O próximo comando sobe o
+   * Chrome do perfil novo do zero. Nunca acontece sozinho: só com o `perfil` explícito e diferente do de agora.
+   */
+  async function trocarPerfil(est: Estado, novo: PerfilNavegador): Promise<void> {
+    const antes = est.vista.perfil ?? "persistente";
+    if (antes === novo) return;
+    const motor = motorDe(est);
+    const s = sessao(est.vista.agenteId);
+    const vivo = est.vivo;
+    est.vivo = false;
+    est.sessao.desligar();
+    est.abasGuardadas = [];
+    est.urlDoSegredo = null;
+    est.paginasComSegredo.clear();
+    est.seletorArquivo = null;
+    est.tamanho.aplicado = null;
+    esquecerJanelas(est);
+    if (vivo) await motor?.fechar(s).catch((e: unknown) => log("aviso", "navegador_trocar_perfil_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
+    log("info", "navegador_perfil_trocado", { agente_id: est.vista.agenteId, de: antes, para: novo });
+    mudar(est, { perfil: novo, abas: [], passo: null, segredoNaPagina: false, ...(temChromeVivo(est.vista.estado) ? { estado: "desligado" } : {}) });
+  }
+
   /** Liga o Chrome (ou o reabre da pausa com as abas guardadas). */
   const ligacoesEmCurso = new WeakMap<Estado, Promise<void>>();
   async function ligar(est: Estado): Promise<void> {
@@ -1777,7 +1803,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         await abrindoPeloNod(c.est, async () => { aplicarAbas(c.est, abas, true); });
         if (/^https?:/iu.test(r.url)) c.est.ultimaPagina = r.url;
         if (novaAba) renovarVista(c.est);
-        return { conteudo: { ok: true, url: r.url, titulo, ...sobreAPagina(r.assentamento, c.est.vista.googleRecusou ? GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) : "Leia a página (navegador_ler) antes de agir.") } };
+        // XUM-66: toda abertura diz em que perfil e onde o Chrome está; o bot nunca supõe que os logins guardados valem.
+        const perfil = c.est.vista.perfil ?? "persistente";
+        return { conteudo: { ok: true, url: r.url, titulo, perfil, onde: fraseDoPerfil(perfil, c.est.vista.lugar), ...sobreAPagina(r.assentamento, c.est.vista.googleRecusou ? GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) : "Leia a página (navegador_ler) antes de agir.") } };
       }
       case "navegador_ler": {
         if (args.cursor !== undefined) return parteDaLeitura(c, args.cursor);
@@ -2328,7 +2356,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const turno = await d.repos.turnos.buscar(p.turnoId);
     const dono = donoDaBrowserSession({ tenantId: est.escopo.tenantId, agenteId: p.agenteId, conversaId: p.conversaId, trabalhoId: turno?.trabalhoId || p.trabalhoId });
     const atual = est.sessao.dono;
-    if (est.sessao.vincular(dono, agora(), { ocupada, turnoId: p.turnoId }) !== "outro_dono") return true;
+    const vinculo = est.sessao.vincular(dono, agora(), { ocupada, turnoId: p.turnoId });
+    // XUM-66: o contexto que assume depois do lease vencido não herda a aba anônima de outro; começa no padrão.
+    if (vinculo === "assumida" && est.vista.perfil === "anonima") await trocarPerfil(est, "persistente");
+    if (vinculo !== "outro_dono") return true;
     // A conversa dona cujo último turno virou esta tarefa passa o navegador a ela (mesma aba, mesma geração).
     const ultimo = est.sessao.donoTurnoId;
     if (!atual || atual.recurso !== "conversa" || dono.recurso !== "tarefa" || !ultimo) return false;
@@ -2444,6 +2475,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if (!("est" in r)) return r;
     const c = r;
     return comFerramenta(c.est, async () => {
+      // XUM-66: a troca de perfil é explícita e acontece antes de pedir a vaga (o Chrome do outro perfil fecha primeiro).
+      if (c.ferramenta === "navegador_abrir" && ehPerfil(c.args.perfil)) await trocarPerfil(c.est, c.args.perfil);
       if (!(await vaga(c.est))) return { ok: true, conteudo: JSON.stringify(NA_FILA), confianca: "confiavel" };
       // O bot voltou a mexer depois de terminar (D3, 5): a vista volta ao vivo.
       if (c.est.vista.estado === "terminou") mudar(c.est, { estado: "ao_vivo", atividadeEm: agora() });
@@ -2807,7 +2840,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         est.abasGuardadas = [];
         await motorDe(est)?.fechar(sessao(agenteId));
         est.assumidoEm = null; est.entradaPessoaEm = null; est.turnoEsperando = null;
-        mudar(est, { estado: "desligado", passo: null, abas: [], devolveEm: null, controle: est.vista.controle === "pessoa" ? "bot" : est.vista.controle });
+        // XUM-66: encerrar acaba a aba anônima; o próximo Chrome nasce no perfil padrão (o do bot).
+        mudar(est, { estado: "desligado", passo: null, abas: [], devolveEm: null, perfil: "persistente", controle: est.vista.controle === "pessoa" ? "bot" : est.vista.controle });
         return est.vista;
       }
       // Recarregar vale assistindo (D1c: "Recarregar e copiar funcionam assistindo, sem assumir"); voltar é da barra no
@@ -2959,7 +2993,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const macId = mac?.maquina(escopo) ?? null;
       if (!mac || !macId) { erroNoLogin(est, decisaoId, "indisponivel"); throw new ErroDeDominio("estado_invalido", { cause: "precisa_do_mac" }); }
       // O navegador roda neste mesmo Mac: o segredo e os cookies não saem dele.
-      const noMac = est.vista.lugar.tipo === "mac" && o.maquinaDoLugar?.(est.vista.lugar, escopo) === macId;
+      // XUM-66: na aba anônima, o cofre e os cookies vão pelo servidor para a sessão dela; o atalho do Mac preencheria
+      // a sessão do perfil guardado.
+      const noMac = est.vista.perfil !== "anonima" && est.vista.lugar.tipo === "mac" && o.maquinaDoLugar?.(est.vista.lugar, escopo) === macId;
       mudar(est, { pedido: { ...pedido, etapa: "confirme_no_mac", erro: null } });
       const tentativa = (async () => {
         let desfazer: (() => void) | undefined;
@@ -3027,7 +3063,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const mac = o.mac;
       const macId = mac?.maquina(escopo) ?? null;
       if (!mac || !macId) throw new ErroDeDominio("estado_invalido", { cause: "precisa_do_mac" });
-      const noMac = est.vista.lugar.tipo === "mac" && o.maquinaDoLugar?.(est.vista.lugar, escopo) === macId;
+      const noMac = est.vista.perfil !== "anonima" && est.vista.lugar.tipo === "mac" && o.maquinaDoLugar?.(est.vista.lugar, escopo) === macId;
       const s = sessao(agenteId);
       const nome = siteLegivel(host);
       let n = 0;

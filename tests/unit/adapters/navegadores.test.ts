@@ -32,6 +32,8 @@ let devolvidos: { turnoId: string; automatico: boolean }[] = [];
 
 let agora: number;
 let chamadas: { op: string; args: unknown[] }[];
+/** XUM-66: a sessão (com o perfil) de cada chamada ao motor do nod, na mesma ordem de `chamadas`. */
+let sessoes: { op: string; perfil: string }[];
 let leitura: { url: string; arvore: string; refs: Record<string, RefLida> };
 let urlAgora: string;
 let trilha: { kind: string; motivo?: string; ferramenta: string }[];
@@ -82,6 +84,7 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
     if (op === "lugar") return { tipo: "nod" };
     return async (...args: unknown[]) => {
       chamadas.push({ op, args: args.slice(1) });
+      sessoes.push({ op, perfil: (args[0] as { perfil?: string } | undefined)?.perfil ?? "persistente" });
       aoOperar?.(op, args.slice(1));
       switch (op) {
         case "abrir": urlAgora = String(args[1]); return { url: urlAgora, titulo: tituloAoAbrir, ...(assentamentoFalso ? { assentamento: assentamentoFalso } : {}) };
@@ -186,6 +189,7 @@ beforeEach(() => {
   tituloDepois = "";
   abasFalsas = null;
   chamadas = [];
+  sessoes = [];
   urlAgora = "https://loja.exemplo.com/carrinho";
   campoPreenchido = false;
   segredoMarcado = false;
@@ -3514,5 +3518,106 @@ describe("telemetria da sessão (XUM-70)", () => {
     const sem = await criar().chamar(MARLON, plano(A), "navegador_ler", {});
     expect(sem).toEqual(com);
     expect(criar().diagnostico(MARLON, A)).toMatchObject({ sessao: null, eventos: [] });
+  });
+});
+
+describe("XUM-66: perfis persistente e incógnito explícitos", () => {
+  const doMotor = (op: string) => sessoes.filter((x) => x.op === op).map((x) => x.perfil);
+
+  it("abrir sem perfil usa o perfil do bot e diz isso; com incognito abre na sessão incógnita e diz que nada fica salvo", async () => {
+    const n = criar();
+    const r1 = corpo(await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com" }));
+    expect(r1).toMatchObject({ ok: true, perfil: "persistente", onde: expect.stringContaining("Perfil do bot no nod") });
+    expect(n.vistaDe(MARLON, A).perfil).toBe("persistente");
+    const r2 = corpo(await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://banco.exemplo.com", perfil: "anonima" }));
+    expect(r2).toMatchObject({ ok: true, perfil: "anonima", onde: expect.stringContaining("nada dela fica salvo") });
+    expect(n.vistaDe(MARLON, A).perfil).toBe("anonima");
+    // O Chrome do perfil guardado fechou ANTES de o incógnito abrir, e o abrir novo foi na sessão incógnita.
+    const i = sessoes.findIndex((x) => x.op === "fechar");
+    expect(sessoes[i]).toEqual({ op: "fechar", perfil: "persistente" });
+    expect(sessoes.slice(i + 1).filter((x) => x.op !== "avaliar").every((x) => x.perfil === "incognito")).toBe(true);
+    expect(doMotor("abrir")).toEqual(["persistente", "incognito"]);
+  });
+
+  it("nada atravessa a troca: a aba do perfil guardado não reabre no incógnito, e a referência velha não vale", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/conta" });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = []; sessoes = [];
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://outra.exemplo.com", perfil: "anonima" });
+    expect(chamadas.filter((c) => c.op === "abrir" || c.op === "abaNova").map((c) => c.args[0])).toEqual(["https://outra.exemplo.com"]);
+    const r = await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" });
+    expect(corpo(r)).toMatchObject({ erro: "alvo_invalido" });
+  });
+
+  it("sem perfil, o de agora segue (nunca volta sozinho para o guardado); voltar é pedir persistente, que fecha o incógnito", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://b.exemplo.com" });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(doMotor("abrir")).toEqual(["incognito", "incognito"]);
+    expect(doMotor("snapshot")).toEqual(["incognito"]);
+    sessoes = [];
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://c.exemplo.com", perfil: "persistente" }));
+    expect(r.perfil).toBe("persistente");
+    expect(sessoes.find((x) => x.op === "fechar")).toEqual({ op: "fechar", perfil: "incognito" });
+    expect(doMotor("abrir")).toEqual(["persistente"]);
+  });
+
+  it("pedir o perfil que já está não fecha nada", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://b.exemplo.com", perfil: "anonima" });
+    expect(doMotor("fechar")).toEqual([]);
+  });
+
+  it("desligar fecha o Chrome do perfil de agora (o incógnito some do disco no close)", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
+    sessoes = [];
+    await n.desligar(MARLON, A);
+    expect(doMotor("fechar")).toEqual(["incognito"]);
+  });
+
+  it("o perfil é de cada bot: o incógnito de um não muda o outro", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
+    await n.chamar(MARLON, plano(B), "navegador_abrir", { url: "https://b.exemplo.com" });
+    expect(n.vistaDe(MARLON, B).perfil).toBe("persistente");
+    expect(doMotor("abrir")).toEqual(["incognito", "persistente"]);
+  });
+
+  it("Encerrar acaba o incógnito: o próximo Chrome nasce no perfil do bot", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
+    sessoes = [];
+    await n.operar(MARLON, A, "encerrar");
+    expect(doMotor("fechar")).toEqual(["incognito"]);
+    expect(n.vistaDe(MARLON, A).perfil).toBe("persistente");
+    const r = corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-2" }), "navegador_abrir", { url: "https://b.exemplo.com" }));
+    expect(r.perfil).toBe("persistente");
+    expect(doMotor("abrir")).toEqual(["persistente"]);
+  });
+
+  it("XUM-59: outro contexto que assume a sessão depois do lease vencido não herda o incógnito", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
+    agora += 16 * 60_000;
+    sessoes = [];
+    const r = corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_abrir", { url: "https://b.exemplo.com" }));
+    expect(r.perfil).toBe("persistente");
+    expect(sessoes.find((x) => x.op === "fechar")).toEqual({ op: "fechar", perfil: "incognito" });
+    expect(doMotor("abrir")).toEqual(["persistente"]);
+    // O mesmo contexto, sem pedir, segue no incógnito (o dono não mudou).
+    const n2 = criar();
+    await n2.chamar(MARLON, plano(B, { conversaId: "conversa-1" }), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
+    agora += 16 * 60_000;
+    expect(corpo(await n2.chamar(MARLON, plano(B, { conversaId: "conversa-1", turnoId: "turno-9b" }), "navegador_abrir", { url: "https://b.exemplo.com" })).perfil).toBe("anonima");
+  });
+
+  it("o esquema só aceita os dois perfis", async () => {
+    const r = await criar().chamar(MARLON, plano(A), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "privado" });
+    expect(r).toMatchObject({ ok: false, negacao: { motivo: "args_invalidos" } });
+    expect(chamadas).toEqual([]);
   });
 });

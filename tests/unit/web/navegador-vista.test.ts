@@ -120,6 +120,23 @@ describe("a barra do navegador (D2, A e B)", () => {
   it("o ponto azul na aba que precisa de você", () => {
     expect(htmlBarraDoNavegador(vista({ controle: "precisa_de_voce" }), { nome: "Nina" })).toContain("nv-aba-ponto");
   });
+
+  // XUM-66: o perfil é explícito na barra; a aba anônima nunca fica escondida.
+  it("perfil: a aba anônima tem o selo antes do lugar; o guardado (ou a vista de antes, sem perfil) diz no título onde os logins ficam", () => {
+    const inc = htmlBarraDoNavegador(vista({ perfil: "anonima" }), { nome: "Nina" });
+    expect(inc).toContain('<span class="nv-perfil" data-perfil="anonima"');
+    expect(inc).toContain(">Aba anônima</span>");
+    expect(inc).toContain("nada fica salvo quando o navegador fechar");
+    expect(inc.indexOf("nv-perfil")).toBeLessThan(inc.indexOf('class="nv-lugar"'));
+    for (const v of [vista({ perfil: "persistente" }), vista()]) {
+      const html = htmlBarraDoNavegador(v, { nome: "Nina" });
+      expect(html).not.toContain("nv-perfil");
+      expect(html).toContain('title="Perfil da Nina no nod: os logins guardados ficam neste perfil"');
+    }
+    // Trocar de perfil repinta a barra.
+    expect(chaveDaBarra(vista({ perfil: "anonima" }))).not.toBe(chaveDaBarra(vista()));
+    expect(chaveDaBarra(vista({ perfil: "persistente" }))).toBe(chaveDaBarra(vista()));
+  });
 });
 
 describe("os avisos do site (D2 D, D1d)", () => {

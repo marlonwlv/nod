@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { alvoDoMotor, ARGS_CHROME_DO_BOT, cookieVale, LIMITE_NOME_BYTES, binarioAgentBrowser, CACHES_DO_PERFIL, chaveDoBot, criarMotorAgentBrowser, type ExecutorProcesso, FalhaNavegador, identificacaoComJanela, lerAbas, SESSAO_IDENTIDADE, lerLeitura, lerResposta, nomeDaSessao, nomeDeArquivo, pastaDoBot, caminhoDoSocket, dirSocketPadrao, LIMITE_CAMINHO_SOCKET, prepararDirSocket, snapshotCercado, lerIdentidadeSnapshot, ORCAMENTO_SNAPSHOT_MS, PRAZO_PRINT_SNAPSHOT_MS, abaTravou, falhaJanelaAberta, janelaDaFalha } from "../../../src/adapters/navegador/motor-agent-browser.ts";
+import { alvoDoMotor, ARGS_CHROME_DO_BOT, cookieVale, LIMITE_NOME_BYTES, binarioAgentBrowser, CACHES_DO_PERFIL, chaveDoBot, criarMotorAgentBrowser, type ExecutorProcesso, FalhaNavegador, identificacaoComJanela, lerAbas, SESSAO_IDENTIDADE, lerLeitura, lerResposta, nomeDaSessao, sessaoDoAgentBrowser, nomeDeArquivo, pastaDoBot, caminhoDoSocket, dirSocketPadrao, LIMITE_CAMINHO_SOCKET, prepararDirSocket, snapshotCercado, lerIdentidadeSnapshot, ORCAMENTO_SNAPSHOT_MS, PRAZO_PRINT_SNAPSHOT_MS, abaTravou, falhaJanelaAberta, janelaDaFalha } from "../../../src/adapters/navegador/motor-agent-browser.ts";
 import { criarMotorRemoto } from "../../../src/adapters/navegador/motor-remoto.ts";
 
 /**
@@ -73,6 +73,48 @@ describe("argv e ambiente", () => {
       AGENT_BROWSER_IDLE_TIMEOUT_MS: "600000", AGENT_BROWSER_NO_VERSION_CHECK: "1", AGENT_BROWSER_EXECUTABLE_PATH: "/chrome",
     });
     expect(Object.values(r.env).join("\n")).not.toContain(SEGREDO.toString("hex"));
+  });
+
+  // XUM-66: o incógnito é outra sessão do agent-browser, sem o perfil guardado nem a chave dele; nunca o mesmo Chrome.
+  it("incógnito: sessão própria (-i), sem AGENT_BROWSER_PROFILE nem chave; o persistente segue com os dois", async () => {
+    const m = motor();
+    await m.abrir({ agenteId: A, perfil: "incognito" }, "https://example.com");
+    await m.abrir(s, "https://example.org");
+    const [inc, pers] = recebidos;
+    expect(sessaoDoAgentBrowser({ agenteId: A, perfil: "incognito" })).toBe(`${nomeDaSessao(A)}-i`);
+    expect(sessaoDoAgentBrowser({ agenteId: A })).toBe(nomeDaSessao(A));
+    expect(inc!.args).toEqual(["open", "https://example.com", "--session", `${nomeDaSessao(A)}-i`, "--json", "--no-webmcp"]);
+    expect(inc!.env.AGENT_BROWSER_SESSION).toBe(`${nomeDaSessao(A)}-i`);
+    expect(inc!.env).not.toHaveProperty("AGENT_BROWSER_PROFILE");
+    expect(inc!.env).not.toHaveProperty("AGENT_BROWSER_ENCRYPTION_KEY");
+    // Os arquivos que o bot baixa seguem na pasta dele; a contenção de rede vale igual.
+    expect(inc!.env.AGENT_BROWSER_DOWNLOAD_PATH).toBe(join(dados, pastaDoBot(A), "arquivos"));
+    expect(inc!.env.AGENT_BROWSER_ARGS).toContain("--proxy-server=http://127.0.0.1:");
+    expect(pers!.args).toContain(nomeDaSessao(A));
+    expect(pers!.env).toMatchObject({ AGENT_BROWSER_SESSION: nomeDaSessao(A), AGENT_BROWSER_PROFILE: join(dados, pastaDoBot(A), "perfil"), AGENT_BROWSER_ENCRYPTION_KEY: chaveDoBot(SEGREDO, A) });
+    // O nome do socket do incógnito ainda cabe no sun_path do Mac.
+    expect(caminhoDoSocket(dirSocketPadrao("darwin", 501)!, sessaoDoAgentBrowser({ agenteId: A, perfil: "incognito" })).length).toBeLessThanOrEqual(LIMITE_CAMINHO_SOCKET);
+  });
+
+  it("incógnito e persistente não se esperam na fila: são sessões diferentes", async () => {
+    let soltar!: () => void;
+    const preso = new Promise<void>((r) => { soltar = r; });
+    const vistos: string[] = [];
+    const m = criarMotorAgentBrowser({ dados, segredo: SEGREDO, binario: "/bin/x", dirSocket: null, executor: async (p) => {
+      if (p.args.includes(nomeDaSessao(SESSAO_IDENTIDADE))) return { codigo: 0, saida: ok({}), erro: "", estourou: false };
+      vistos.push(p.args[p.args.indexOf("--session") + 1]!);
+      if (p.args.includes(nomeDaSessao(A))) await preso;
+      return { codigo: 0, saida: ok({ url: "https://example.com/", title: "x" }), erro: "", estourou: false };
+    } });
+    const persistente = m.abrir(s, "https://example.com");
+    await chegouOuPrazo(() => vistos.length === 1);
+    await m.abrir({ agenteId: A, perfil: "incognito" }, "https://example.org");
+    // O abrir incógnito terminou inteiro (com os comandos de espera da página) enquanto o persistente seguia preso.
+    expect(vistos[0]).toBe(nomeDaSessao(A));
+    expect(vistos.length).toBeGreaterThan(1);
+    expect(vistos.slice(1).every((v) => v === `${nomeDaSessao(A)}-i`)).toBe(true);
+    soltar();
+    await persistente;
   });
 
   // 2026-11-22 (teste do dono): o IMDb devolvia 403 ao "HeadlessChrome"; o Chrome do bot se apresenta como ele mesmo com janela.

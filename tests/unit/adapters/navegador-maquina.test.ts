@@ -10,7 +10,7 @@ import { criarPonteHttp } from "../../../src/adapters/executor/ponte-http.ts";
 import { recursosDaPuxada } from "../../../src/adapters/http/rotas/ponte.ts";
 import { criarCanalNavegador, PRESENCA_MS } from "../../../src/adapters/navegador/canal-maquina.ts";
 import { ehFalhaNavegador, nomeDaSessao, type ExecutorProcesso, type MotorNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
-import { criarMotorRemoto, prazoDaOperacao } from "../../../src/adapters/navegador/motor-remoto.ts";
+import { criarMotorRemoto, INCOGNITO_SEM_SUPORTE, prazoDaOperacao } from "../../../src/adapters/navegador/motor-remoto.ts";
 import { lerValor, operacaoPodeTerEfeito } from "../../../src/adapters/navegador/operacoes-remotas.ts";
 import { criarVivoDaMaquina } from "../../../src/adapters/navegador/vivo-maquina.ts";
 import { anexarCanaisVoz } from "../../../src/adapters/voz/ws.ts";
@@ -637,5 +637,72 @@ describe("a vista ao vivo vinda da máquina (WebSocket de verdade, agent-browser
     expect(Date.now() - inicio).toBeLessThan(2_000);
     expect(vivo.esperando()).toBe(0);
     expect(await criarVivoDaMaquina({ canal, maquinaDoBot: () => null }).abrir(ESCOPO, BOT)).toBeNull();
+  });
+});
+
+describe("XUM-66: o perfil incógnito na máquina da pessoa", () => {
+  it("o servidor só manda o incógnito à máquina que anuncia perfil_incognito; a de antes recusa na hora, sem cair no perfil guardado", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac", recursos: ["snapshot"] });
+    const m = criarMotorRemoto({ canal, escopo: ESCOPO, maquinaId: MAQ, lugar: { tipo: "mac", nome: "seu Mac" } });
+    const e = await m.abrir({ agenteId: BOT, perfil: "incognito" }, "https://a.com").catch((x: unknown) => x);
+    expect(ehFalhaNavegador(e) && e.motivo === "indisponivel" && e.detalhe === INCOGNITO_SEM_SUPORTE).toBe(true);
+    expect(canal.temPara(ESCOPO, MAQ)).toBe(false);
+
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac", recursos: ["snapshot", "perfil_incognito"] });
+    const abrindo = m.abrir({ agenteId: BOT, perfil: "incognito" }, "https://a.com");
+    await ate(() => canal.temPara(ESCOPO, MAQ));
+    const [c] = canal.puxar(ESCOPO, MAQ);
+    expect(c).toMatchObject({ tipo: "motor", operacao: "abrir", agenteId: BOT, perfil: "incognito" });
+    canal.resultado(ESCOPO, MAQ, { id: c!.id, ok: true, valor: { url: "https://a.com/", titulo: "A" } });
+    await abrindo;
+
+    // O perfil guardado não leva o campo (o app de antes segue recebendo o comando de sempre).
+    const guardado = m.url({ agenteId: BOT });
+    await ate(() => canal.temPara(ESCOPO, MAQ));
+    const [c2] = canal.puxar(ESCOPO, MAQ);
+    expect(c2).not.toHaveProperty("perfil");
+    canal.resultado(ESCOPO, MAQ, { id: c2!.id, ok: true, valor: "https://a.com/" });
+    await guardado;
+  });
+
+  it("o servidor guarda o anúncio perfil_incognito e a máquina nova o faz a cada puxada", async () => {
+    expect(recursosDaPuxada(["perfil_incognito", "rm_rf"])).toEqual(["perfil_incognito"]);
+    let anunciados: readonly string[] | undefined;
+    const canalDaMaquina: CanalNavegadorDaMaquina = { puxar: async (recursos) => { anunciados = recursos; await esperar(5); return []; }, resultado: async () => true, vivo: async () => null };
+    paraParar.push(iniciarNavegadorDaMaquina({ canal: canalDaMaquina, motor: async () => motorFalso().motor }));
+    await ate(() => anunciados !== undefined);
+    expect(anunciados).toContain("perfil_incognito");
+  });
+
+  it("a máquina roda o comando incógnito na sessão incógnita; valor de perfil desconhecido não roda em perfil nenhum", async () => {
+    const { motor, ops, sessoes } = motorFalso();
+    const respostas: ResultadoComandoNavegador[] = [];
+    const futuro = Date.now() + 60_000;
+    const lote = [
+      { id: "00000000-0000-4000-8000-000000000021", agenteId: BOT, prazoEm: futuro, tipo: "motor", operacao: "abrir", args: ["https://a.com/", false], perfil: "incognito" },
+      { id: "00000000-0000-4000-8000-000000000022", agenteId: BOT, prazoEm: futuro, tipo: "motor", operacao: "abrir", args: ["https://b.com/", false], perfil: "privado" },
+      { id: "00000000-0000-4000-8000-000000000023", agenteId: BOT, prazoEm: futuro, tipo: "motor", operacao: "url", args: [] },
+    ];
+    let puxadas = 0;
+    const canal: CanalNavegadorDaMaquina = { puxar: async () => { await esperar(5); return puxadas++ === 0 ? lote : []; }, resultado: async (r) => { respostas.push(r); return true; }, vivo: async () => null };
+    paraParar.push(iniciarNavegadorDaMaquina({ canal, motor: async () => motor }));
+    await ate(() => respostas.length >= 2);
+    await esperar(30);
+    expect(ops.map((o) => o.op)).toEqual(["abrir", "url"]);
+    expect(sessoes).toEqual([{ agenteId: BOT, prazoEm: futuro, perfil: "incognito" }, { agenteId: BOT, prazoEm: futuro }]);
+    expect(lerComandoNavegador(lote[1])).toBeNull();
+    expect(lerComandoNavegador({ ...lote[2], tipo: "assistir", token: "a".repeat(32), perfil: "incognito" })).toMatchObject({ tipo: "assistir", perfil: "incognito" });
+  });
+
+  it("a vista ao vivo pede à máquina o stream da sessão incógnita", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac", recursos: ["snapshot", "perfil_incognito"] });
+    const vivo = criarVivoDaMaquina({ canal, maquinaDoBot: () => MAQ, perfilDoBot: () => "incognito", prazoParMs: 200 });
+    const abrindo = vivo.abrir(ESCOPO, BOT);
+    await ate(() => canal.temPara(ESCOPO, MAQ));
+    const [c] = canal.puxar(ESCOPO, MAQ);
+    expect(c).toMatchObject({ tipo: "assistir", agenteId: BOT, perfil: "incognito" });
+    expect(await abrindo).toBeNull();
   });
 });

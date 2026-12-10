@@ -33,12 +33,17 @@ export type OperacaoMotorNavegador = (typeof OPERACOES_MOTOR_NAVEGADOR)[number];
  * O que a máquina anuncia a cada puxada além das operações de sempre (ADR-197). `seu_computador`: ela controla o computador
  * da pessoa. `snapshot` (XUM-53): ela conhece a operação `snapshot`; o app de antes descarta, sem responder, o comando que
  * não conhece, e o servidor esperaria o prazo inteiro em toda leitura. Sem o anúncio, o motor remoto cerca a captura com
- * operações que o app antigo já tem.
+ * operações que o app antigo já tem. `perfil_incognito` (XUM-66): ela abre o Chrome do bot no perfil incógnito quando o
+ * comando traz `perfil: "incognito"`; o app de antes ignoraria o campo e abriria o perfil guardado, então sem o anúncio o
+ * servidor recusa o incógnito ali em vez de mandar.
  */
-export const RECURSOS_MAQUINA_NAVEGADOR = ["seu_computador", "snapshot"] as const;
+export const RECURSOS_MAQUINA_NAVEGADOR = ["seu_computador", "snapshot", "perfil_incognito"] as const;
 
-/** O que vale para todo comando: o id (a resposta volta com ele), o bot (a sessão do agent-browser) e até quando vale. */
-type BaseComando = { id: string; agenteId: string; prazoEm: number; pastaDoBot?: string };
+/**
+ * O que vale para todo comando: o id (a resposta volta com ele), o bot (a sessão do agent-browser) e até quando vale.
+ * `perfil` (XUM-66): presente só no incógnito, que roda numa sessão à parte; ausente = o perfil guardado do bot.
+ */
+type BaseComando = { id: string; agenteId: string; prazoEm: number; pastaDoBot?: string; perfil?: "incognito" };
 
 /**
  * Um cookie como o agent-browser o aceita (`cookies_set`, medido em 2026-11-20): `expires` em segundos Unix (-1 = de
