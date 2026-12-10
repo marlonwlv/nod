@@ -3,6 +3,7 @@ import { Socket } from "node:net";
 import { describe, expect, it } from "vitest";
 import { VERSAO_MINIMA_APP, type PonteInternaNod } from "../../../src/adapters/fundo/ponte-interna.ts";
 import { criarCanalComputador } from "../../../src/adapters/computador/canal.ts";
+import { criarCanalNavegador } from "../../../src/adapters/navegador/canal-maquina.ts";
 import { gerarParX25519 } from "../../../src/adapters/computador/selo.ts";
 import { criarPonteHttpServidor } from "../../../src/adapters/http/rotas/ponte.ts";
 import { anuncioComputador, estadoComputadorRelatado, resultadoComandoComputador } from "../../../src/adapters/http/rotas/ponte-validacao.ts";
@@ -92,6 +93,10 @@ describe("rotas computador/* da ponte", () => {
     expect(canal.foto(bia, "vm")).toBeNull();
     expect(reconciliados).toEqual([{ maquinaId: "vm", relato }]);
     expect((await chamar(ana, "vm", "computador/estado", { ...relato, supervisorPub: "curta" })).status).toBe(0);
+    // XUM-82: o app antigo manda um computadorId fora do formato (a máquina obsoleta levava 400 a cada ~4 s): conta como
+    // "sem computador", o "" que o contrato já aceita.
+    expect((await chamar(ana, "vm", "computador/estado", { ...relato, computadorId: "orgo-antigo-1234" })).status).toBe(200);
+    expect(canal.foto(ana, "vm")?.computadorId).toBe("");
     await chamar(ana, "vm", "desconectar");
     expect(canal.foto(ana, "vm")).toBeNull();
   });
@@ -106,5 +111,34 @@ describe("rotas computador/* da ponte", () => {
     expect(resultadoComandoComputador({ id: "c1", desfecho: "falhou", motivo: "inventado" })).toEqual({ id: "c1", desfecho: "falhou", motivo: "acao_falhou" });
     expect(() => resultadoComandoComputador({ id: "../x", desfecho: "ok" })).toThrow();
     expect(() => estadoComputadorRelatado({ computadorId: "x", ligado: true, supervisorPub: gerarParX25519().publica, telas: [] })).toThrow();
+  });
+});
+
+describe("XUM-82: o long-poll do navegador", () => {
+  it("a puxada nova substitui a que ainda estava presa (antes: 409 e backoff no meio do OAuth)", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    const ponte = { conectar: async () => undefined, puxar: async () => null, renovar: async () => ({ ativo: false, versaoMinimaApp: VERSAO_MINIMA_APP }), entregar: async () => undefined, desconectar: async () => undefined, maquinasConectadas: () => [], escopoDoTurno: () => null } as PonteInternaNod;
+    const p = criarPonteHttpServidor({ criar: () => ponte, persistir: async () => undefined, autorizar: async () => ({ ...ana, chaveId: "x" }), segredo: "s", seguro: false, agora: Date.now, delta: () => undefined, ferramenta: () => undefined, tarefas: () => undefined, longpollMs: 2_000, navegador: { canal } } as never);
+    const chamar = async (nome: string, corpo: unknown = {}) => {
+      const rota = p.rotas.find((r) => r.padrao.test(`/${nome}`));
+      let resposta: { status: number; body: unknown } | null = null;
+      const req = new IncomingMessage(new Socket());
+      req.headers = { authorization: "Bearer k", "x-nod-versao": VERSAO_MINIMA_APP };
+      try {
+        await rota!.handler({ req, res: new ServerResponse(req), escopo: ana, params: { chaveId: "mac" }, corpo: async () => corpo, json: (status, body) => { resposta = { status, body }; } });
+      } catch (e) { return { status: 0, body: (e as Error).message }; }
+      return resposta!;
+    };
+    await chamar("conectar", { versaoContrato: 1, nome: "mac", inventario: pronto });
+    const inicio = Date.now();
+    const primeira = chamar("navegador/puxar");
+    await new Promise((r) => setTimeout(r, 50));
+    const segunda = chamar("navegador/puxar");
+    // A primeira sai logo, vazia (não espera os 2 s do long-poll); a segunda segue e é ela quem leva o comando.
+    expect(await primeira).toEqual({ status: 200, body: { comandos: [] } });
+    expect(Date.now() - inicio).toBeLessThan(1_500);
+    void canal.enviar(ana, "mac", { tipo: "motor", agenteId: BOT, operacao: "url", args: [] } as never, 5_000);
+    expect(await segunda).toMatchObject({ status: 200, body: { comandos: [{ operacao: "url" }] } });
+    expect(canal.ligada(ana, "mac")).toBe(true);
   });
 });
