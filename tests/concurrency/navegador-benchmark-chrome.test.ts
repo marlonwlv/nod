@@ -9,7 +9,7 @@
 //   NOD_NAVEGADOR_BENCH=1 NOD_CHROME=<chrome> DATABASE_URL_TEST=… DATABASE_URL_DONO=… \
 //     npx vitest run --project concurrency tests/concurrency/navegador-benchmark-chrome.test.ts
 // Saída em NOD_BENCH_SAIDA (padrão: <tmp>/nod-navegador-benchmark): relatorio.json, resumo.md e rodadas.json.
-// NOD_BENCH_ATUALIZAR_BASE=1 regrava a base com esta rodada (de propósito, revisada no PR como código).
+// NOD_BENCH_QUADROS=<pasta> guarda as imagens que o modelo recebeu. NOD_BENCH_ATUALIZAR_BASE=1 regrava a base com esta rodada (de propósito, revisada no PR como código).
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,6 +25,8 @@ const SAIDA = process.env.NOD_BENCH_SAIDA ?? join(tmpdir(), "nod-navegador-bench
 const BASE = join(import.meta.dirname, "../../docs/navegador-benchmark/base.json");
 /** Uma jornada que passa disto travou: conta como errada e o benchmark segue para a próxima. */
 const PRAZO_CENARIO_MS = 120_000;
+/** NOD_BENCH_QUADROS=<pasta>: guarda ali a imagem que o modelo recebeu em cada chamada (evidência do que o bot viu). */
+const QUADROS = process.env.NOD_BENCH_QUADROS?.trim() || null;
 const SO = process.env.NOD_BENCH_CENARIOS?.split(",").map((s) => s.trim()).filter(Boolean) ?? null;
 
 function versaoDoChrome(chrome: string): string | null {
@@ -56,13 +58,14 @@ describe.skipIf(!LIGADO)("benchmark contínuo do navegador remoto (XUM-75)", () 
   it(`mede ${CENARIOS.length} cenários × ${REPETICOES} repetições e compara com a base`, async () => {
     const bancada = b!;
     const rodadas: RodadaMedida[] = [];
+    if (QUADROS) mkdirSync(QUADROS, { recursive: true });
     const cenarios = CENARIOS.filter((c) => !SO || SO.includes(c.nome));
     for (let rep = 1; rep <= REPETICOES; rep++) {
       for (const cen of cenarios) {
         bancada.sites.limpar();
         const bot = await bancada.novoBot();
         const plano = await bancada.turno(bot);
-        const { ctx, chamadas } = botMedido(bancada, bot, plano);
+        const { ctx, chamadas } = botMedido(bancada, bot, plano, QUADROS ? { dir: QUADROS, prefixo: `r${rep}-${cen.nome}` } : undefined);
         bancada.cronometro.zerar(bot.agente.id);
         const t0 = performance.now();
         let d: DesfechoCenario;

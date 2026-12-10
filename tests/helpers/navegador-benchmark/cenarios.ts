@@ -8,6 +8,8 @@
  * A jornada só conta como certa quando o site confirma do lado dele (sites.ts guarda os POST/DELETE). Os cenários de
  * falha (Chrome morto, ponte cortada) medem também quanto tempo e quantas chamadas o bot levou para voltar a funcionar.
  */
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { PlanoTurno } from "../../../src/contracts/plano-turno.ts";
 import type { ResultadoChamada } from "../../../src/use-cases/chamar-ferramenta.ts";
 import { bytesBase64, bytesUtf8, type ChamadaMedida, type StreamMedido } from "../../../scripts/navegador-benchmark/medidas.ts";
@@ -30,7 +32,7 @@ export type DesfechoCenario = { ok: boolean; motivo?: string; recuperacaoMs?: nu
 export type Cenario = { nome: string; descricao: string; rodar(c: Ctx): Promise<DesfechoCenario> };
 
 /** O bot medido de uma repetição: cada chamada vira uma `ChamadaMedida` (tempo, bytes ao modelo, erro, aprovação). */
-export function botMedido(b: Bancada, bot: BotBench, plano: PlanoTurno): { ctx: Ctx; chamadas: ChamadaMedida[] } {
+export function botMedido(b: Bancada, bot: BotBench, plano: PlanoTurno, quadros?: { dir: string; prefixo: string }): { ctx: Ctx; chamadas: ChamadaMedida[] } {
   const chamadas: ChamadaMedida[] = [];
   async function chamar(nome: string, argumentos: Record<string, unknown> = {}): Promise<Resposta> {
     const t0 = performance.now();
@@ -46,6 +48,8 @@ export function botMedido(b: Bancada, bot: BotBench, plano: PlanoTurno): { ctx: 
     const erro = falha !== null || !r || ("ok" in r && r.ok === false) || ("isError" in r && r.isError === true) || ("executarLocal" in r);
     const ferramenta = nome === "navegador_usar" && typeof argumentos.ferramenta === "string" ? argumentos.ferramenta : nome;
     chamadas.push({ ferramenta, ms, bytesTexto: bytesUtf8(texto), bytesImagem: imagem, erro, aprovacao });
+    // NOD_BENCH_QUADROS: guarda a imagem que o modelo recebeu em cada chamada (a evidência do que o bot viu).
+    if (quadros && r && "imagem" in r && r.imagem) writeFileSync(join(quadros.dir, `${quadros.prefixo}-${String(chamadas.length).padStart(2, "0")}-${ferramenta}.jpg`), Buffer.from(r.imagem.data, "base64"));
     // NOD_BENCH_DEPURAR=1: o que o modelo leu em cada chamada (até 3000 caracteres), para entender uma jornada que falhou.
     // eslint-disable-next-line no-console
     if (process.env.NOD_BENCH_DEPURAR === "1") console.log(`[benchmark] ${ferramenta} ${JSON.stringify(argumentos)} → ${Math.round(ms)} ms${erro ? " ERRO" : ""}\n${texto.slice(0, 3000)}`);
@@ -210,9 +214,11 @@ export const CENARIOS: readonly Cenario[] = [
     descricao: `acha o status de um pedido num relatório de ${ESPERADO.linhasLongo} linhas`,
     async rodar(c) {
       await c.chamar("navegador_abrir", { url: c.url("/relatorio") });
+      // Na árvore, cada célula da linha é um nó: `- cell "Pedido 1432"` e logo abaixo `- cell "Devolvido"`.
+      const naArvore = new RegExp(`cell "Pedido ${ESPERADO.pedidoLongo}"[^\\n]*\\n\\s*- cell "${ESPERADO.statusLongo}"`);
       const alvo = new RegExp(`Pedido ${ESPERADO.pedidoLongo}\\b[^\\n]*${ESPERADO.statusLongo}`);
       const r = await c.chamar("navegador_ler", { so_interativos: false });
-      if (alvo.test(arvoreDe(r))) return { ok: true };
+      if (naArvore.test(arvoreDe(r))) return { ok: true };
       // A árvore cortou antes da linha: o texto da página inteira.
       const t = await c.usar("navegador_texto", {});
       return alvo.test(String(t.corpo.texto ?? t.texto).replace(/\s+/g, " ")) ? { ok: true } : falhou("o pedido não apareceu nem no texto da página");
