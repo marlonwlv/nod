@@ -1240,6 +1240,23 @@ describe("XUM-73: lote de código no sandbox, com política de efeitos e limites
     const r = corpo(await lote(n, { passos: Array.from({ length: 6 }, () => ({ ferramenta: "navegador_ler", argumentos: {} })) }));
     expect(r).toMatchObject({ parou_em: 4, erro: "limite", passos: [expect.anything(), expect.anything(), expect.anything()] });
   });
+
+  // Regression: QA XUM-73 — chamada sem await que esbarra na pessoa voltava ok:true
+  // Found by /qa on 2026-12-10
+  it("QA: a chamada sem await que tira o controle do bot para o lote como pessoa, mesmo com o código já no return", async () => {
+    const n = criar();
+    aoClicar = () => { n.controlar(MARLON, A, "assumir"); };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const r = corpo(await lote(n, { efeitos: "acoes", codigo: `nav.clicar({ alvo: "@e5" }); return "terminei";` }));
+    expect(r).toMatchObject({ ok: false, parou: "pessoa", estado: "pessoa_no_controle", parou_em: 1 });
+    expect(r).not.toHaveProperty("resultado");
+  });
+
+  it("QA: a chamada sem await recusada pela política não some atrás de um ok", async () => {
+    const r = corpo(await lote(criar(), { codigo: `nav.clicar({ alvo: "@e1" }); return "terminei";` }));
+    expect(r).toMatchObject({ ok: false, parou: "politica", erro: "fora_dos_efeitos", ferramenta: "navegador_clicar" });
+    expect(ops()).not.toContain("clicar");
+  });
 });
 
 describe("decisão aprovada → executarItens", () => {
