@@ -1151,7 +1151,8 @@ describe("XUM-73: lote de código no sandbox, com política de efeitos e limites
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     chamadas = [];
     const r = await lote(n, { codigo: `await nav.texto(); try { await nav.clicar({ alvo: "@e1" }); } catch (e) { return "engoli"; } return "seguiu";` });
-    expect(corpo(r)).toMatchObject({ ok: false, parou: "politica", erro: "fora_dos_efeitos", ferramenta: "navegador_clicar", detalhe: expect.stringContaining("acoes"), passos: [{ ferramenta: "navegador_texto", ok: true }] });
+    // Revisão XUM-73: parou_em é a chamada recusada (a 2ª), como nos passos, não a última que rodou.
+    expect(corpo(r)).toMatchObject({ ok: false, parou: "politica", parou_em: 2, erro: "fora_dos_efeitos", ferramenta: "navegador_clicar", detalhe: expect.stringContaining("acoes"), passos: [{ ferramenta: "navegador_texto", ok: true }] });
     expect((r as { isError?: boolean }).isError).toBe(true);
     expect(ops()).not.toContain("clicar");
   });

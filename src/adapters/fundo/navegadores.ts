@@ -1812,7 +1812,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const saidas = c.est.saidasDoBot;
     const feitos: PassoDoLote[] = [];
     // O que fez o lote parar por fora do código (política, pessoa, aprovação): vira a resposta, com o que já rodou.
-    const fora: { parada: { aguardar: string } | { tipo: ParadaDoLote; conteudo: Record<string, unknown>; isError: boolean } | null } = { parada: null };
+    // `n` é a chamada em que parou (a recusada pela política não entra em `passos`, como nos passos fixos).
+    const fora: { parada: { aguardar: string } | { tipo: ParadaDoLote; n: number; conteudo: Record<string, unknown>; isError: boolean } | null } = { parada: null };
     const r = await rodarNoSandbox({
       codigo,
       nomes: nomesNoSandbox(Object.keys(FERRAMENTAS_NAVEGADOR)),
@@ -1821,7 +1822,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       chamar: async (ferramenta, args): Promise<RespostaDaChamada> => {
         const n = feitos.length + 1;
         const politica = permitidaNoLote(ferramenta, efeitos, "codigo");
-        if (!politica.ok) { fora.parada = { tipo: "politica", conteudo: { erro: politica.erro, detalhe: politica.motivo, ferramenta }, isError: true }; return { tipo: "parar" }; }
+        if (!politica.ok) { fora.parada = { tipo: "politica", n, conteudo: { erro: politica.erro, detalhe: politica.motivo, ferramenta }, isError: true }; return { tipo: "parar" }; }
         const schema = (FERRAMENTAS_NAVEGADOR as Record<string, JsonSchema>)[ferramenta]!;
         const erros = errosDoSchema(schema, args, `nav.${ferramenta.slice("navegador_".length)}`);
         if (erros.length) {
@@ -1841,11 +1842,11 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         if (d.tipo === "aguardar") { feitos.push({ n, ferramenta, ok: false, ms, erro: "aguardando_aprovacao" }); fora.parada = { aguardar: d.decisao }; return { tipo: "parar" }; }
         if (d.tipo === "recusa") {
           feitos.push({ n, ferramenta, ok: false, ms, erro: typeof d.conteudo.erro === "string" ? d.conteudo.erro : "recusada" });
-          fora.parada = { tipo: "pessoa", conteudo: d.conteudo, isError: true };
+          fora.parada = { tipo: "pessoa", n, conteudo: d.conteudo, isError: true };
           return { tipo: "parar" };
         }
         feitos.push({ n, ferramenta, ok: true, ms });
-        fora.parada = { tipo: "pessoa", conteudo: d.conteudo, isError: false };
+        fora.parada = { tipo: "pessoa", n, conteudo: d.conteudo, isError: false };
         return { tipo: "parar" };
       },
     });
@@ -1854,7 +1855,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const p = fora.parada;
     if (p && "aguardar" in p) return { aguardar: p.aguardar };
     if (r.ok) return resposta({ ok: true, resultado: r.resultado, ...comum });
-    if (p) return resposta({ ok: false, parou: p.tipo, parou_em: feitos.length, ...p.conteudo, ...comum, ...(p.conteudo.instrucao ? {} : { instrucao: INSTRUCAO_DA_PARADA[p.tipo] }) }, p.isError);
+    if (p) return resposta({ ok: false, parou: p.tipo, parou_em: p.n, ...p.conteudo, ...comum, ...(p.conteudo.instrucao ? {} : { instrucao: INSTRUCAO_DA_PARADA[p.tipo] }) }, p.isError);
     const tipo: ParadaDoLote = r.parada === "externa" ? "limite" : r.parada;
     return resposta({ ok: false, parou: tipo, erro: r.mensagem, ...(r.linha !== undefined ? { linha: r.linha } : {}), ...comum, instrucao: INSTRUCAO_DA_PARADA[tipo] }, true);
   }
