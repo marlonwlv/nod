@@ -25,7 +25,7 @@ import { perfilMudou } from "./lib/perfil-mudou.ts";
 import "./lib/mascote-elemento.ts";
 import { ligarModoDeFoco } from "./lib/modo-de-foco.ts";
 import { alternarExplicacao, detailsParaFecharComEsc } from "./lib/recomeco.ts";
-import { abrirPreviaArquivo } from "./telas/previa-arquivo.ts";
+import { abrirPreviaArquivo, aoFalharImportDaPrevia, cardDaPreviaDepoisDaRecarga } from "./telas/previa-arquivo.ts";
 import { abrirComputador, aplicarModoDevNoComputador } from "./telas/computador.ts";
 import { abrirTelaCheia } from "./telas/tela-cheia.ts";
 import { preencherMiniaturasAjuda } from "./lib/miniatura-ajuda.ts";
@@ -577,11 +577,19 @@ const recargaPorVersaoNova = criarRecargaPorVersaoNova({
   recarregar: () => window.location.reload(),
   agora: () => Date.now(),
 });
-let marketplaceDepoisDaRecarga = lerDepoisDaRecarga(sessaoDaAba, Date.now());
+let depoisDaRecarga = lerDepoisDaRecarga(sessaoDaAba, Date.now());
+// MIL-37 (10/12/2026): a prévia de PDF/CSV/markdown de uma tela de antes do deploy recarrega pelo mesmo caminho e reabre
+// sozinha; sem versão nova, o "Não dá para pré-visualizar" com Baixar, como antes.
+aoFalharImportDaPrevia((e, anexo) => recargaPorVersaoNova(e, { tipo: "previa", anexo }));
 // XUM-9 (follow-up): a tela ao vivo (noVNC) que não baixou depois de um deploy recarrega pelo mesmo caminho; sem versão
 // nova, a tela cheia segue tentando e mostrando o plano B, como antes.
 aoFalharImportDoVivo((e) => { void recargaPorVersaoNova(e).catch(() => undefined); });
 /** A falha do `import()` de uma tela: recarrega se o servidor tem versão nova; senão, o erro de sempre. */
+/** NOD-327 / ADR-179 (item 4): a prévia de CSV/PDF pelo Dialog do Base UI; sem o módulo, a sobreposição nativa. */
+function abrirPrevia(el: HTMLElement): void {
+  if (moduloDosDialogos) moduloDosDialogos.abrirPreviaNoReact(document, el);
+  else abrirPreviaArquivo(el);
+}
 function falhaAoBaixarTela(e: unknown, depois?: DepoisDaRecarga): void {
   void recargaPorVersaoNova(e, depois).then((recarregou) => { if (!recarregou) mostrarErro(e); }, () => mostrarErro(e));
 }
@@ -5156,9 +5164,15 @@ function render(): void {
   // muda de objeto quando algo que ele mostra mudou (web/react/marketplace/real.ts).
   apiDoMarketplace?.avisar();
   // XUM-9: a página recarregou porque o modal do Marketplace era de um deploy anterior; ele abre agora, na versão nova.
-  if (marketplaceDepoisDaRecarga && estado.sessao && estado.frota && !celular.ativo()) {
-    const { inicial, conversa } = marketplaceDepoisDaRecarga;
-    marketplaceDepoisDaRecarga = null;
+  // MIL-37: a página recarregou porque o pedaço da prévia era de um deploy anterior; a prévia abre agora, na versão nova.
+  if (depoisDaRecarga?.tipo === "previa" && estado.sessao && estado.frota) {
+    const { anexo } = depoisDaRecarga;
+    depoisDaRecarga = null;
+    queueMicrotask(() => abrirPrevia(cardDaPreviaDepoisDaRecarga(document, anexo)));
+  }
+  if (depoisDaRecarga?.tipo === "marketplace" && estado.sessao && estado.frota && !celular.ativo()) {
+    const { inicial, conversa } = depoisDaRecarga;
+    depoisDaRecarga = null;
     queueMicrotask(() => {
       // Volta à conversa de antes (a recarga abre outra), se o bot ainda está na frota.
       const naFrota = conversa && estado.frota?.agentes.some((a) => a.id === conversa.agenteId && a.conversaId === conversa.conversaId);
@@ -9524,7 +9538,7 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   // NOD-56: a captura da tela do bot ao fim do turno, ampliada sobre a conversa.
   // NOD-327: o card de CSV/PDF abre a prévia num modal claro sobre a conversa.
   // ADR-179 (item 4): pelo Dialog do Base UI; sem o módulo, a sobreposição nativa.
-  "previa-arquivo": (el) => { if (moduloDosDialogos) moduloDosDialogos.abrirPreviaNoReact(document, el); else abrirPreviaArquivo(el); },
+  "previa-arquivo": (el) => abrirPrevia(el),
   // NOD-96 (v2): Abrir leva à tela cheia em Assistindo (no pedido de ajuda, já no controle). Sem v2, o diálogo de antes.
   // ADA-13: o card do canvas no chat abre a página Canvas do bot, já nesse canvas.
   "abrir-canvas": (el) => {

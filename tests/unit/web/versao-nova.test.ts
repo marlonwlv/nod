@@ -118,4 +118,18 @@ describe("lerDepoisDaRecarga", () => {
     expect(lerDepoisDaRecarga(armazenamento(), 0)).toBeNull();
     expect(lerDepoisDaRecarga(null, 0)).toBeNull();
   });
+  it("MIL-37: a prévia guardada volta com o anexo; url fora da rota de anexos do servidor não abre", () => {
+    const anexo = { id: "a1", url: "/api/t/t1/agentes/b1/quadro/tarefas/k1/anexos/a1", nome: "declaracao.pdf", mime: "application/pdf" };
+    const ok = armazenamento({ [CHAVE_RECARGA]: JSON.stringify({ em: 1000, depois: { tipo: "previa", anexo } }) });
+    expect(lerDepoisDaRecarga(ok, 2000)).toEqual({ tipo: "previa", anexo });
+    expect(lerDepoisDaRecarga(ok, 2000)).toBeNull();
+    for (const url of ["https://mal.example/x.pdf", "//mal.example/x.pdf", "javascript:alert(1)", "/api\\..\\x", 7]) {
+      const torta = armazenamento({ [CHAVE_RECARGA]: JSON.stringify({ em: 1000, depois: { tipo: "previa", anexo: { ...anexo, url } } }) });
+      expect(lerDepoisDaRecarga(torta, 2000)).toBeNull();
+    }
+    const semId = armazenamento({ [CHAVE_RECARGA]: JSON.stringify({ em: 1000, depois: { tipo: "previa", anexo: { ...anexo, id: "" } } }) });
+    expect(lerDepoisDaRecarga(semId, 2000)).toBeNull();
+    const velha = armazenamento({ [CHAVE_RECARGA]: JSON.stringify({ em: 0, depois: { tipo: "previa", anexo } }) });
+    expect(lerDepoisDaRecarga(velha, INTERVALO_RECARGA_MS)).toBeNull();
+  });
 });

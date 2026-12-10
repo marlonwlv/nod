@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Dialog } from "@base-ui/react/dialog";
 import { formatoDaPrevia, type FormatoPrevia } from "../../lib/icones-arquivo.ts";
 import { MSG_SEM_PREVIA, NUVEM_DA_PREVIA, PREVIA_MAX_BYTES, PREVIA_TETO_MS, X_DA_PREVIA } from "../../lib/previa-html.ts";
-import { reencontrarCardDaPrevia, type ModuloPrevia } from "../../telas/previa-arquivo.ts";
+import { recarregouPorVersaoNova, reencontrarCardDaPrevia, type ModuloPrevia } from "../../telas/previa-arquivo.ts";
 
 /**
  * ADR-179 (item 4): a prévia de um arquivo da conversa (NOD-327; web/telas/previa-arquivo.ts, a volta com
@@ -17,7 +17,7 @@ const carregar = (f: FormatoPrevia): Promise<ModuloPrevia> => (f === "csv" ? imp
 class Sem404 extends Error {}
 type Estado = { tipo: "carregando" } | { tipo: "pronto"; contagem: string } | { tipo: "erro"; comBaixar: boolean };
 
-function Previa({ a, origem, reencontrar, sair }: { a: { nome: string; url: string; formato: FormatoPrevia }; origem: HTMLElement; reencontrar: () => HTMLElement | null; sair: () => void }) {
+function Previa({ a, origem, reencontrar, sair }: { a: { id: string; nome: string; url: string; mime: string; formato: FormatoPrevia }; origem: HTMLElement; reencontrar: () => HTMLElement | null; sair: () => void }) {
   const [estado, setEstado] = useState<Estado>({ tipo: "carregando" });
   const alvo = useRef<HTMLDivElement>(null);
   // Um controlador por execução do efeito (o StrictMode o roda duas vezes; o 2º não pode herdar o sinal abortado).
@@ -44,6 +44,9 @@ function Previa({ a, origem, reencontrar, sair }: { a: { nome: string; url: stri
         if (!sinal.aborted) setEstado({ tipo: "pronto", contagem: feito.contagem ?? "" });
       } catch (e) {
         // Fechou no meio: nada a mostrar.
+        if (sinal.aborted && (sinal.reason as DOMException | undefined)?.name === "AbortError") return;
+        // O pedaço do formato é de um deploy anterior (web/telas/previa-arquivo.ts): recarrega e a prévia reabre.
+        if (await recarregouPorVersaoNova(e, { id: a.id, url: a.url, nome: a.nome, mime: a.mime })) return;
         if (sinal.aborted && (sinal.reason as DOMException | undefined)?.name === "AbortError") return;
         setEstado({ tipo: "erro", comBaixar: !(e instanceof Sem404) });
       } finally {
@@ -94,6 +97,6 @@ export function abrirPreviaNoReact(doc: Document, origem: HTMLElement): true | n
   host.addEventListener("rx-fechar", sair, { once: true });
   // NOD-326: o mesmo anexo está no chat e na Biblioteca; o foco volta à casa de onde a prévia abriu.
   const reencontrar = (): HTMLElement | null => reencontrarCardDaPrevia(doc, origem, id);
-  raiz.render(<StrictMode><Previa a={{ nome, url, formato }} origem={origem} reencontrar={reencontrar} sair={sair} /></StrictMode>);
+  raiz.render(<StrictMode><Previa a={{ id, nome, url, mime, formato }} origem={origem} reencontrar={reencontrar} sair={sair} /></StrictMode>);
   return true;
 }

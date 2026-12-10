@@ -1,6 +1,7 @@
 import { formatoDaPrevia, type FormatoPrevia } from "../lib/icones-arquivo.ts";
 import { htmlPreviaArquivo, htmlSemPrevia, PREVIA_MAX_BYTES, PREVIA_TETO_MS, type ContextoPrevia } from "../lib/previa-html.ts";
 import { abrirSobreposicao } from "../lib/sobreposicao.ts";
+import { ehFalhaDeImport, type AnexoDaPrevia } from "../lib/versao-nova.ts";
 
 /**
  * NOD-327 (protótipo NOD-323 v3.1, j4-5 a j4-7 e j4-10): a prévia de um arquivo da conversa num modal claro, o mesmo
@@ -19,11 +20,47 @@ const carregar = (f: FormatoPrevia): Promise<ModuloPrevia> => (f === "csv" ? imp
 
 class Sem404 extends Error {}
 
+/**
+ * Prévia de PDF que não abre (10/12/2026, MIL-37): a tela carregada antes de um deploy pede `previa-pdf-<hash>.js` (e o
+ * CSV e o markdown) pelo nome do build dela, e o deploy seguinte troca o nome (o pedaço importa o `index-<hash>.js`, que
+ * muda a cada build) e o servidor não guarda o de antes. O `import()` dava 404 e caía no "Não dá para pré-visualizar",
+ * com um PDF perfeito. Aqui a falha de import vai à recarga por versão nova (XUM-9, web/lib/versao-nova.ts, ligada pelo
+ * main.ts): a página recarrega uma vez e a prévia abre sozinha na versão nova. Sem versão nova (a rede caiu, ou o
+ * arquivo do mesmo build sumiu), devolve false e a mensagem com Baixar aparece como sempre.
+ */
+let aoFalharImport: ((e: unknown, anexo: AnexoDaPrevia) => Promise<boolean>) | null = null;
+export function aoFalharImportDaPrevia(fn: ((e: unknown, anexo: AnexoDaPrevia) => Promise<boolean>) | null): void {
+  aoFalharImport = fn;
+}
+/** true = a página vai recarregar com a versão nova (fica o "Carregando…"); false = mostre o "Não dá…". */
+export async function recarregouPorVersaoNova(e: unknown, anexo: AnexoDaPrevia): Promise<boolean> {
+  if (!aoFalharImport || !ehFalhaDeImport(e)) return false;
+  try {
+    return await aoFalharImport(e, anexo);
+  } catch {
+    return false;
+  }
+}
+
 /** O card do mesmo anexo na mesma casa (o chat ou a Biblioteca, NOD-326), depois de a conversa redesenhar. */
 export function reencontrarCardDaPrevia(doc: Document, origem: HTMLElement, id: string): HTMLElement | null {
   const sel = `[data-act="previa-arquivo"][data-id="${CSS.escape(id)}"]`;
   const casa = origem.closest<HTMLElement>("[data-biblioteca]")?.dataset["biblioteca"];
   return doc.querySelector<HTMLElement>(casa !== undefined ? `[data-biblioteca="${CSS.escape(casa)}"] ${sel}` : `${sel}:not([data-biblioteca] *)`);
+}
+
+/**
+ * Depois da recarga por versão nova: o card do anexo, se a tela recarregada já o mostra (o foco volta a ele ao fechar);
+ * senão um card solto com os mesmos `data-*`, que abre a prévia do mesmo jeito.
+ */
+export function cardDaPreviaDepoisDaRecarga(doc: Document, a: AnexoDaPrevia): HTMLElement {
+  const naTela = doc.querySelector<HTMLElement>(`[data-act="previa-arquivo"][data-id="${CSS.escape(a.id)}"]`);
+  if (naTela?.dataset["url"] === a.url) return naTela;
+  const card = doc.createElement("button");
+  card.type = "button";
+  card.dataset["act"] = "previa-arquivo";
+  Object.assign(card.dataset, { id: a.id, url: a.url, nome: a.nome, mime: a.mime });
+  return card;
 }
 
 export function abrirPreviaArquivo(origem: HTMLElement): HTMLDialogElement | null {
@@ -44,11 +81,11 @@ export function abrirPreviaArquivo(origem: HTMLElement): HTMLDialogElement | nul
     aoFechar: () => ctrl.abort(new DOMException("fechou", "AbortError")),
   });
   dialog.classList.add(`previa-${formato}`);
-  void preencher(dialog, { nome, url, formato }, ctrl);
+  void preencher(dialog, { id, nome, url, mime, formato }, ctrl);
   return dialog;
 }
 
-async function preencher(dialog: HTMLDialogElement, a: { nome: string; url: string; formato: FormatoPrevia }, ctrl: AbortController): Promise<void> {
+async function preencher(dialog: HTMLDialogElement, a: AnexoDaPrevia & { formato: FormatoPrevia }, ctrl: AbortController): Promise<void> {
   const corpo = dialog.querySelector<HTMLElement>(".previa-corpo");
   const contagem = dialog.querySelector<HTMLElement>(".previa-contagem");
   if (!corpo) return;
@@ -82,6 +119,9 @@ async function preencher(dialog: HTMLDialogElement, a: { nome: string; url: stri
   } catch (e) {
     // Fechou no meio: o dialog já saiu, nada a mostrar.
     if (!dialog.isConnected || (sinal.aborted && (sinal.reason as DOMException | undefined)?.name === "AbortError")) return;
+    // O pedaço do formato é de um deploy anterior: a página recarrega e a prévia reabre na versão nova.
+    if (await recarregouPorVersaoNova(e, { id: a.id, url: a.url, nome: a.nome, mime: a.mime })) return;
+    if (!dialog.isConnected) return;
     ctrl.abort(new DOMException("falhou", "AbortError"));
     corpo.removeAttribute("aria-busy");
     corpo.innerHTML = htmlSemPrevia(a, !(e instanceof Sem404));
