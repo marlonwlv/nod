@@ -20,3 +20,20 @@ Prints: `antes-*.png`, `depois-*.png` e `antes-depois.png`; dados brutos: `app-a
 - `tests/unit/domain/desafio-navegador.test.ts`: o classificador, a lista fechada e a recuperação de todo tipo e detalhe.
 - `tests/concurrency/desafio-navegador-chrome.test.ts`: agent-browser + Chromium reais. A localização é negada e lida
   como permissão; o `one-time-code` e o "MFA Code" do login contam como 2FA; o cupom não conta.
+
+## QA-459: a vigia invisível ao site (`qa459-evidencia.mp4`, 68 s; DEPOIS gravado no SHA ba601f55)
+
+Mesmo app real (`boot.ts`, `NOD_LOGIN=stub`, Chrome + agent-browser no servidor). ANTES = este PR em b20e543f; DEPOIS =
+com a correção. O bot abre browserleaks.com/geo e roda pelo `navegador_avaliar` (o mesmo mundo da página) o que qualquer
+script do site checaria.
+
+| Checagem do site | ANTES | DEPOIS |
+|---|---|---|
+| `Symbol.for("nod.permissoes") in window` | `true` | `false` |
+| `getCurrentPosition.length` (nativo: 1) | `3` | `1` |
+| `Notification.requestPermission.name` | `""` | `"requestPermission"` |
+| detecção `permissao · localizacao · negada` | sim | sim |
+
+Prints: `qa459-antes-site-ve.png`, `qa459-depois-site-ve.png`, `qa459-antes-depois.png`, `qa459-depois-permissao.png`.
+Prova automática: `tests/concurrency/desafio-navegador-chrome.test.ts` (QA-459) no Chromium real, que falha no código
+anterior (símbolo no window, `toString`/`name`/`length` trocados, propriedade própria, ficha chutada) e passa agora.
