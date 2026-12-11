@@ -65,6 +65,11 @@ export interface Deps {
    * (a arquivada sai da lista). Desligada por padrão: a especificação só vira depois de sete dias de sombra sem divergência.
    */
   leituraNovaDasTarefas?: boolean;
+  /**
+   * XUM-45 (definido em 2026-12-09): os tenants cujos PRs vigiados o laço de fundo lê (NOD_QUADRO_GITHUB_TENANTS, com uma
+   * credencial do GitHub no servidor). Ausente ou sem o tenant = vigiar_pr fica fora do catálogo e recusa `sem_vigia`.
+   */
+  vigiaDePr?: ReadonlySet<string>;
 }
 
 /**

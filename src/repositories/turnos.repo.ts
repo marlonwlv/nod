@@ -1,4 +1,5 @@
 import type { MotivoRenovacaoNegada } from "../contracts/ponte.ts";
+import { PREFIXOS_DA_VOLTA_DA_VIGIA } from "../domain/pr-vigiado.ts";
 import { HARNESS_LEGADO, type IdHarness, type PreferenciaHarness } from "../contracts/harness.ts";
 import type { TurnoPendenteDto } from "../contracts/api.ts";
 import type { RecusasMidia } from "../contracts/anexo.ts";
@@ -802,11 +803,22 @@ export function turnosRepo(conn: Conn, escopo: Escopo) {
     },
 
     /**
+     * XUM-45 (2026-12-09): a volta que o fim de um `esperar_comando` acordou com o resultado da CI (`esperaTrouxeResultadoDeCi`)
+     * trouxe fato novo, em qualquer turno (com ou sem quadro). Só a pendente, uma vez.
+     */
+    async marcarVoltaPorFato(id: string, agora: number): Promise<boolean> {
+      const r = await conn`update turnos set acordou_por_fato_em = ${data(agora)}
+        where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and id = ${id} and estado = 'pendente'
+          and acordar_em is not null and acordou_por_fato_em is null returning id`;
+      return r.length > 0;
+    },
+    /**
      * ADA-232: traz a volta que dorme para agora (a CI terminou, ou "Acordar agora" na tela). Idempotente: só a pendente
      * que ainda não venceu; false = já acordou, já rodou ou foi cancelada.
      */
-    async acordarVolta(id: string, agora: number): Promise<boolean> {
-      const r = await conn`update turnos set acordar_em = ${data(agora)}
+    async acordarVolta(id: string, agora: number, o: { porFato?: boolean } = {}): Promise<boolean> {
+      // XUM-45: só o varredor, quando o fato aconteceu, grava acordou_por_fato_em (o alarme de voltas sem novidade o lê).
+      const r = await conn`update turnos set acordar_em = ${data(agora)}, acordou_por_fato_em = ${o.porFato ? data(agora) : null}
         where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and id = ${id} and estado = 'pendente'
           and acordar_em is not null and acordar_em > ${data(agora)} returning id`;
       return r.length > 0;
@@ -815,11 +827,12 @@ export function turnosRepo(conn: Conn, escopo: Escopo) {
     /**
      * ADR-086: quantas voltas marcadas já retomaram este turno (o teto de voltas seguidas). NOD-279 D8 (definido em
      * 2026-10-15): a volta que a cota marcou (o marcador da cota, como `por_cota` em `ultimasVoltas`) não é do bot e não conta.
+     * XUM-45 (revisão do PR #505): nem a que a vigia de PR acordou (o bot chamou vigiar_pr uma vez; o freio dela é outro).
      */
     async voltasMarcadas(retomaTurnoId: string): Promise<number> {
       const [l] = await conn<{ n: number }[]>`
         select count(*)::int as n from turnos where tenant_id = ${escopo.tenantId} and retoma_turno_id = ${retomaTurnoId} and acordar_em is not null
-          and not exists (select 1 from unnest(${[...PREFIXOS_DA_VOLTA_DO_FUNDO]}::text[]) p where starts_with(entrada_texto, p))`;
+          and not exists (select 1 from unnest(${[...PREFIXOS_DA_VOLTA_DO_FUNDO, ...PREFIXOS_DA_VOLTA_DA_VIGIA]}::text[]) p where starts_with(entrada_texto, p))`;
       return l?.n ?? 0;
     },
 
@@ -829,18 +842,20 @@ export function turnosRepo(conn: Conn, escopo: Escopo) {
      * abriu decisão e se pediu algo a um colega (mensagem `handoff` dela).
      */
     async ultimasVoltas(retomaTurnoId: string, limite: number): Promise<VoltaDaCadeia[]> {
-      const linhas = await conn<{ estado: EstadoTurno; marcou_volta: boolean; perguntou: boolean; pediu_a_colega: boolean; por_cota: boolean }[]>`
+      const linhas = await conn<{ estado: EstadoTurno; marcou_volta: boolean; perguntou: boolean; pediu_a_colega: boolean; por_cota: boolean; por_fato: boolean }[]>`
         -- ADR-099 (parte 2): deixar um comando esperando (esperar_comando) também é marcar outra volta.
         select t.estado, (t.despertar_em is not null or exists (select 1 from esperas e where e.tenant_id = t.tenant_id and e.turno_id = t.id)) as marcou_volta,
           exists (select 1 from decisoes d where d.tenant_id = t.tenant_id and d.turno_id = t.id) as perguntou,
           exists (select 1 from mensagens m where m.tenant_id = t.tenant_id and m.turno_id = t.id and m.kind = 'handoff') as pediu_a_colega,
           -- ADR-099 §7: a volta que a cota no limite marcou (não o bot) não conta como sem novidade.
           -- NOD-309: a nova tentativa e a retomada da queda também são do nod, não do bot.
-          exists (select 1 from unnest(${[...PREFIXOS_DA_VOLTA_DO_FUNDO]}::text[]) p where starts_with(t.entrada_texto, p)) as por_cota
+          exists (select 1 from unnest(${[...PREFIXOS_DA_VOLTA_DO_FUNDO]}::text[]) p where starts_with(t.entrada_texto, p)) as por_cota,
+          -- XUM-45: a volta por evento que o varredor acordou pelo fato (a CI terminou, o PR mergeou) trouxe novidade.
+          t.acordou_por_fato_em is not null as por_fato
         from turnos t
         where t.tenant_id = ${escopo.tenantId} and t.retoma_turno_id = ${retomaTurnoId} and t.acordar_em is not null
         order by t.criado_em desc, t.id desc limit ${limite}`;
-      return linhas.map((l) => ({ estado: l.estado, marcouVolta: l.marcou_volta, perguntou: l.perguntou, pediuAColega: l.pediu_a_colega, porCota: l.por_cota }));
+      return linhas.map((l) => ({ estado: l.estado, marcouVolta: l.marcou_volta, perguntou: l.perguntou, pediuAColega: l.pediu_a_colega, porCota: l.por_cota, porFato: l.por_fato }));
     },
 
     /**

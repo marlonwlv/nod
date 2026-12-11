@@ -576,6 +576,7 @@ export const emitirPlanoTurno: CasoDeUso<EntradaEmitirPlano, PlanoTurno> = async
     contas: input.contas === true,
     onboardingTexto: input.onboardingTexto === true,
     workspaces: input.workspaces === true,
+    vigiaDePr: deps.vigiaDePr?.has(deps.escopo.tenantId.toLowerCase()) === true,
     pastasAutorizadas: pastas !== null,
     // ADR-052: o kit do terminal é do Claude Code real (o driver do Codex não tem hook do nod).
     // ADR-072: a ligação não tem terminal (fala com a pessoa ao vivo; trabalho pesado vai por iniciar_tarefa).

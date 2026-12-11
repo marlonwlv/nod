@@ -64,3 +64,11 @@ compartilhado, ou um `GH_TOKEN` no ambiente, é a mesma credencial do servidor c
 - **Risco: membros do tenant podem não ser colaboradores do repo.** O token é do servidor; quem está num tenant da lista
   vê repo, número, estado, CI e conflito dos PRs que casarem com as tarefas dele, mesmo sem acesso ao repo no GitHub. Só a
   alternativa acima fecha isso; com o token global, o mitigador é listar apenas tenants em que todos são colaboradores.
+- **XUM-45 (2026-12-09, `vigiar_pr`) usa a mesma credencial e a mesma lista de tenants, e lê mais.** O laço dos PRs
+  vigiados (`src/adapters/fundo/prs-vigiados.ts`, `NOD_PRS_VIGIADOS=0` desliga) lê qualquer PR que o bot pedir, não só os
+  repos de `NOD_QUADRO_GITHUB_REPOS`, e traz o corpo dos comentários e reviews para o turno (redigido, marcado como dado,
+  a volta contaminada). Com o token fine-grained restrito aos repos da lista, o PR de fora volta `sem_acesso` e o bot usa o
+  `gh` da máquina; com o `gh` logado (desenvolvimento) ou um token mais largo, qualquer pessoa do tenant listado lê, pelo
+  bot, comentários de PRs a que talvez não tenha acesso no GitHub. O risco acima cresce de "repo, número, estado, CI" para
+  "conteúdo dos comentários". Restringir a vigia aos repos da lista ou à credencial da pessoa é decisão do 🧭, junto com
+  ligar o laço em produção.

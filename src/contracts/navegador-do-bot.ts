@@ -1,6 +1,4 @@
-/**
- * O navegador do bot (ADR-190): o que a web e o servidor trocam sobre ele. Só tipos e `as const`.
- */
+/** O navegador do bot (ADR-190): o que a web e o servidor trocam sobre ele. Só tipos e `as const`. */
 import type { DesafioNavegador } from "./navegador-desafio.ts";
 /** Onde o Chrome do bot roda. "mac" = o computador da pessoa (app do nod); "nod" = o servidor; "maquina" = uma máquina
  * sempre ligada da pessoa (Linux, motor), pelo nome que ela deu. */
@@ -23,12 +21,12 @@ export type AbaNavegador = {
   url: string;
   ativa: boolean;
   carregando: boolean;
-  /** Página sem https ("Não seguro"). */
-  inseguro: boolean;
+  inseguro: boolean; // página sem https ("Não seguro")
+  dormindo?: "congelada" | "descarregada"; // XUM-67: aba de fundo em espera (a descarregada reabre ao voltar)
 };
 
-/** Os avisos do site (D2, D): uma faixa fina, um por vez. `arquivo` (XUM-58): o do "Download"; o Baixar abre pelo id. */
-export const TIPOS_AVISO_NAVEGADOR = ["download", "pergunta", "permissao", "precisa_de_voce", "janela_nova"] as const;
+/** Os avisos do site (D2, D), um por vez. `arquivo` (XUM-58): o do Download. `recursos` (XUM-67): o watchdog pausou. */
+export const TIPOS_AVISO_NAVEGADOR = ["download", "pergunta", "permissao", "precisa_de_voce", "janela_nova", "recursos"] as const;
 export type TipoAvisoNavegador = (typeof TIPOS_AVISO_NAVEGADOR)[number];
 export type AvisoNavegador = { tipo: TipoAvisoNavegador; texto: string; acao: string | null; em: number; arquivo?: import("./navegador-arquivos.ts").ArquivoDoAviso };
 
@@ -138,6 +136,7 @@ export type VistaNavegador = {
   aparelho?: "mac" | "pc";
   /** 2026-11-23: o Google recusou o login aqui; `site` = o host de origem, para o "Trazer do meu Chrome". */
   googleRecusou?: { site: string } | null;
+  perfil?: "persistente" | "anonima"; // XUM-66: o perfil do Chrome (navegador-perfil.ts); ausente = persistente
 };
 
 /**

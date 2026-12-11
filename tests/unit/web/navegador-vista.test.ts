@@ -6,7 +6,7 @@ import {
   htmlAvisoDoSite, htmlBarraDoNavegador, htmlBotaoDoCanto, htmlEstadoDaTela, htmlLinhaDoNavegador, htmlLugares, htmlLugaresFechados, lugarFechadoAMao, htmlMenuDoNavegador, htmlPilula, imantar, larguraMaxima, larguraPadrao,
   legendaDoPasso, lerLargura, limitarLargura, linhaDoNavegadorVisivel, modoDoPainel, MS_ASSUMINDO_VISIVEL, partesDoEndereco, pontoDoLugar, pontoNoViewport, proximoEncaixe,
   retanguloDaImagem, rotuloDaAprovacao, soltarFecha, soltarFolha, textoDoLugar,
-  aoNome, aspasCurvas, causaCitaOLugar, comArtigo, deNome, quedaDaVista, subtituloDeEnsinar, fraseNoPassado,
+  aoNome, aspasCurvas, causaCitaOLugar, comArtigo, deNome, quedaDaVista, subtituloDeEnsinar, fraseNoPassado, ESPERA_DA_ABA, chaveDaBarra,
 } from "../../../web/lib/navegador-vista.ts";
 
 /**
@@ -119,6 +119,23 @@ describe("a barra do navegador (D2, A e B)", () => {
 
   it("o ponto azul na aba que precisa de você", () => {
     expect(htmlBarraDoNavegador(vista({ controle: "precisa_de_voce" }), { nome: "Nina" })).toContain("nv-aba-ponto");
+  });
+
+  // XUM-66: o perfil é explícito na barra; a aba anônima nunca fica escondida.
+  it("perfil: a aba anônima tem o selo antes do lugar; o guardado (ou a vista de antes, sem perfil) diz no título onde os logins ficam", () => {
+    const inc = htmlBarraDoNavegador(vista({ perfil: "anonima" }), { nome: "Nina" });
+    expect(inc).toContain('<span class="nv-perfil" data-perfil="anonima"');
+    expect(inc).toContain(">Aba anônima</span>");
+    expect(inc).toContain("nada fica salvo quando o navegador fechar");
+    expect(inc.indexOf("nv-perfil")).toBeLessThan(inc.indexOf('class="nv-lugar"'));
+    for (const v of [vista({ perfil: "persistente" }), vista()]) {
+      const html = htmlBarraDoNavegador(v, { nome: "Nina" });
+      expect(html).not.toContain("nv-perfil");
+      expect(html).toContain('title="Perfil da Nina no nod: os logins guardados ficam neste perfil"');
+    }
+    // Trocar de perfil repinta a barra.
+    expect(chaveDaBarra(vista({ perfil: "anonima" }))).not.toBe(chaveDaBarra(vista()));
+    expect(chaveDaBarra(vista({ perfil: "persistente" }))).toBe(chaveDaBarra(vista()));
   });
 });
 
@@ -515,5 +532,27 @@ describe("o navegador no PC (2026-11-22): os textos do aparelho", () => {
     expect(login).toContain("Confirme no seu PC");
     expect(login).toContain("Windows Hello");
     expect(login).not.toContain("Touch ID");
+  });
+});
+
+describe("XUM-67: aba em espera e aviso da pausa do watchdog", () => {
+  it("a aba de fundo que dorme fica esmaecida e diz por quê; a ativa nunca", () => {
+    const html = htmlBarraDoNavegador(vista({ abas: [aba(), aba({ id: "t2", titulo: "Notas", ativa: false, dormindo: "descarregada" })] }), { nome: "Nina" });
+    expect(html).toContain('class="nv-aba dormindo"');
+    expect(html).toContain(`title="Notas · ${ESPERA_DA_ABA}"`);
+    expect(html).toContain(`aria-label="Notas, ${ESPERA_DA_ABA}"`);
+    const ativa = htmlBarraDoNavegador(vista({ abas: [aba({ dormindo: "congelada" })] }), { nome: "Nina" });
+    expect(ativa).not.toContain("dormindo");
+  });
+
+  it("a chave da barra muda quando a aba dorme (a barra pinta de novo)", () => {
+    expect(chaveDaBarra(vista({ abas: [aba({ ativa: false, dormindo: "congelada" })] }))).not.toBe(chaveDaBarra(vista({ abas: [aba({ ativa: false })] })));
+  });
+
+  it("o aviso do watchdog sai na faixa com o título de pausa e sem botão", () => {
+    const html = htmlAvisoDoSite({ tipo: "recursos", texto: "O Chrome passou de 2 GB de memória com o bot parado. Pausei e guardei as abas.", acao: null, em: 1 });
+    expect(html).toContain('data-tipo="recursos"');
+    expect(html).toContain("<b>Navegador pausado</b>");
+    expect(html).not.toContain("<button");
   });
 });

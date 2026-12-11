@@ -9,7 +9,7 @@ import type { CamposDeLabel, LabelDto, OpLabel } from "./quadro-labels.ts";
  * Um quadro por bot anfitrião (quem o criou): ele mora na aba Quadro da conversa desse bot (NOD-429). Qualquer bot da
  * pessoa mexe nele pelas mesmas ações (ADR-135, domínio `quadro`).
  */
-import type { LinhaDeSistema, PrNaTela } from "./prs-da-tarefa.ts"; import type { OpcoesDoQuadro, Prioridade } from "./quadro-opcoes.ts";
+import type { Cadencia } from "./autonomia.ts"; import type { LinhaDeSistema, PrNaTela } from "./prs-da-tarefa.ts"; import type { OpcoesDoQuadro, Prioridade } from "./quadro-opcoes.ts";
 export type { CiPr, EstadoPr, LinhaDeSistema, PrDaTarefa, PrLido, PrNaTela, TipoLinhaTarefa } from "./prs-da-tarefa.ts";
 /**
  * As colunas padrão, na ordem (os mesmos de web/lib/quadro.ts, que a NOD-429 já desenha). Definido em 2026-11-01
@@ -171,7 +171,7 @@ export type OpQuadro =
   /** NOD-418: o trabalho da tarefa (sozinhos, sem Desfazer). Repetir abre um novo; cancelar para o vivo; o recado entra nele. */
   | { tipo: "repetir_trabalho"; tarefa: string } | { tipo: "cancelar_trabalho"; tarefa: string } | { tipo: "recado"; tarefa: string; texto: string }
   | { tipo: "acordar_trabalho"; tarefa: string } /* ADA-232: "Acordar agora", a volta marcada dispara já */
-  | { tipo: "editar_quadro"; meta?: string | null; prazo?: string | null; nome?: string | null; /** null = tira do projeto. */ projeto?: string | null; /** ADA-28 (E). */ quem_fecha?: QuemFecha } | { tipo: "desfazer"; lote?: string }
+  | { tipo: "editar_quadro"; meta?: string | null; prazo?: string | null; nome?: string | null; /** null = tira do projeto. */ projeto?: string | null; /** ADA-28 (E). */ quem_fecha?: QuemFecha; /** ADR-205: quando o balanço da Autonomia fecha. */ cadencia?: Cadencia } | { tipo: "desfazer"; lote?: string }
   /** NOD-415 (ADR-141): o bot volta a ser um agente comum. Apaga o quadro, as tarefas e o histórico; conversa e memória ficam. */
   | { tipo: "remover_quadro"; bot?: string }
   /** NOD-416 (ADR-144): para o quadro de outro bot, com o código do destino (o antigo abre), no mesmo grupo, sem acionar. `quadro` = id, nome do anfitrião ou prefixo. */

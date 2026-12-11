@@ -154,7 +154,8 @@ describe("motor: download e PDF viram recurso", () => {
     await clique;
     expect((await leitura).sha256).toBe(sha("%PDF-1.4 base"));
     await Promise.all(outras);
-    expect(vistos).toEqual(["click", "download", "pdf", "upload"]);
+    // XUM-69: a operação seguinte ao clique pergunta uma vez se ele abriu uma janela do site (`dialog status`).
+    expect(vistos).toEqual(["click", "dialog", "download", "pdf", "upload"]);
   });
 
   it("o arquivo trocado no disco depois do download não sai (tamanho diferente do manifesto)", async () => {

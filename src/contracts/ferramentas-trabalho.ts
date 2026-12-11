@@ -4,6 +4,9 @@ import { ESTADOS_ESPERADOS, QUANDO_VOLTA, type EstadoEsperado, type QuandoVolta 
 /** Os tetos do `esperar_comando` (CHECKs da 0070); moram aqui porque o schema é contrato (EMENDA 26: só `as const`). */
 export const COMANDO_ESPERA_MAX = 4_000;
 export const MOTIVO_ESPERA_MAX = 300;
+/** XUM-45 (2026-12-09): até quando a vigia de PR segura a task (o `until` do watch do T3 Code). */
+export const VIGIA_ATE = ["checks", "merge"] as const;
+export type VigiaAte = (typeof VIGIA_ATE)[number];
 
 /**
  * As ferramentas da conversa coordenadora (definido em 2026-10-07, ADR-083 §7, issue #193). Moram fora de
@@ -71,12 +74,35 @@ export const FERRAMENTAS_TRABALHO = {
   esperar_comando: {
     type: "object",
     description:
-      "Espera algo de fora terminar sem ficar acordado: o Nod roda o comando na sua máquina e na sua pasta, fora deste turno, e você volta sozinho nesta mesma sessão quando ele terminar, com o código de saída e as últimas linhas. Use para CI, deploy e processos que um comando acompanha até o fim (gh pr checks 845 --watch -R dono/repo, gh run watch 123 -R dono/repo, kubectl rollout status deploy/app). O comando segue as regras do seu terminal e não pode ser laço com sleep. Um por turno. Depois de chamar, diga em uma frase o que vai esperar e encerre o turno.",
+      "Espera algo de fora terminar sem ficar acordado: o Nod roda o comando na sua máquina e na sua pasta, fora deste turno, e você volta sozinho nesta mesma sessão quando ele terminar, com o código de saída e as últimas linhas. Use para CI, deploy e processos que um comando acompanha até o fim (gh pr checks 845 --watch -R dono/repo, gh run watch 123 -R dono/repo, kubectl rollout status deploy/app). No trabalho de uma tarefa do quadro, a CI do PR da tarefa é me_chame_as com quando \"ci\" (se mandar gh pr checks <PR da tarefa> --watch aqui, o Nod faz essa troca sozinho). O comando segue as regras do seu terminal e não pode ser laço com sleep. Um por turno. Depois de chamar, diga em uma frase o que vai esperar e encerre o turno.",
     properties: {
       comando: { type: "string", description: "Uma linha de shell que só termina quando a espera acabar (ex.: \"gh pr checks 845 --watch -R gamefik/app\").", minLength: 1, maxLength: COMANDO_ESPERA_MAX },
       motivo: { type: "string", description: "O que você está esperando, numa frase (ex.: \"a CI do PR #845\").", minLength: 1, maxLength: MOTIVO_ESPERA_MAX },
     },
     required: ["comando", "motivo"],
+    additionalProperties: false,
+  },
+  // XUM-45 (definido em 2026-12-09, o modelo do T3 Code aprovado pelo Marlon): vigiar um PR do GitHub. O Nod lê o PR fora
+  // do turno e acorda o bot na mesma sessão quando algo muda; a vigia é da task (ou da conversa) e sobrevive aos pushes.
+  vigiar_pr: {
+    type: "object",
+    description:
+      "Vigia um PR do GitHub sem ficar acordado: o Nod acompanha a CI, o conflito com a base, o merge e os reviews e comentários de outras pessoas, e você volta sozinho nesta mesma sessão quando algo mudar, com o que mudou. Vale em qualquer task ou conversa, com ou sem quadro, e continua depois de um push (não chame de novo). Use depois de abrir ou empurrar um PR que ainda espera CI ou review, no lugar de gh pr checks --watch, laço com sleep ou checar de tempos em tempos. Termine o que falta e encerre o turno. Ao devolver o trabalho à pessoa, chame parar_de_vigiar_pr.",
+    properties: {
+      pr_url: { type: "string", description: "A URL do PR (https://github.com/dono/repo/pull/N).", minLength: 1, maxLength: 300 },
+      ate: { type: "string", enum: [...VIGIA_ATE], description: "\"checks\" (padrão): a task espera enquanto a CI roda; depois, só review, comentário, conflito ou merge acordam. \"merge\": a task espera até o PR mergear ou fechar." },
+      motivo: { type: "string", description: "Para que você vigia, numa frase (ex.: \"lançar o PR #845 quando a CI passar e o review aprovar\").", minLength: 1, maxLength: MOTIVO_ESPERA_MAX },
+    },
+    required: ["pr_url", "motivo"],
+    additionalProperties: false,
+  },
+  parar_de_vigiar_pr: {
+    type: "object",
+    description: "Para de vigiar um PR (ou todos os desta task, sem pr_url). Chame ao devolver o trabalho à pessoa ou quando o PR não precisar mais de você.",
+    properties: {
+      pr_url: { type: "string", description: "A URL do PR. Sem ela, para todos os que esta task (ou conversa) vigia.", minLength: 1, maxLength: 300 },
+    },
+    required: [],
     additionalProperties: false,
   },
 } as const satisfies Record<string, JsonSchema>;
@@ -85,6 +111,13 @@ export type ArgsAbrirTask = { titulo: string; pedido: string; depois_de?: string
 export type ArgsMandarParaTask = { trabalho_id: string; texto: string };
 export type ArgsMeChameAs = { em_minutos?: number; motivo: string; quando?: QuandoVolta; tarefa?: string; estado?: EstadoEsperado };
 export type ArgsEsperarComando = { comando: string; motivo: string };
+export type ArgsVigiarPr = { pr_url: string; ate?: VigiaAte; motivo: string };
+export type ArgsPararDeVigiarPr = { pr_url?: string };
+/** XUM-45: `vigia_id` para a tela e o Raio-X; `nova` = começou agora (false = já vigiava e atualizou o motivo). */
+export type ResultadoVigiarPr =
+  | { ok: true; vigia_id: string; nova: boolean; instrucao: string }
+  | { ok: false; erro: "sem_vigia" | "pr_invalido" | "turno_parado" | "task_fechada" | "sem_acesso"; instrucao: string };
+export type ResultadoPararDeVigiarPr = { ok: true; paradas: number; instrucao: string } | { ok: false; erro: "pr_invalido"; instrucao: string };
 
 export type ResultadoAbrirTask =
   | { ok: true; trabalho_id: string; instrucao: string }
@@ -97,8 +130,12 @@ export type ResultadoMeChameAs =
   | { ok: true; volta_as: string; acordar_em: string; instrucao: string }
   | { ok: false; erro: "turno_parado" | "task_fechada" | "voltas_demais" | "ja_esperando" | "sem_pr" | "sem_tarefa" | "fora_da_faixa"; instrucao: string };
 /** ADR-099 (parte 2): `espera_id` para a tela e o Raio-X; o resto é instrução. */
+/** XUM-45: `volta: "ci"` = a CI do PR da tarefa virou a volta nativa (sem comando na máquina); `acordar_em` é o prazo máximo. */
 export type ResultadoEsperarComando =
   | { ok: true; espera_id: string; instrucao: string }
+  | { ok: true; espera_id: null; volta: "ci"; acordar_em: string; instrucao: string }
+  /** XUM-45: o gh pr checks --watch virou a vigia do PR (vigiar_pr), sem comando na máquina. */
+  | { ok: true; espera_id: null; volta: "vigia"; vigia_id: string; instrucao: string }
   | { ok: false; erro: "turno_parado" | "task_fechada" | "ja_esperando" | "sem_maquina" | "sem_terminal" | "precisa_aprovacao" | "comando_invalido" | "voltas_demais"; instrucao: string };
 
 /** Args ↔ resultado destas ferramentas, intersectado em ContratoFerramentaNod. */
@@ -107,4 +144,6 @@ export type ContratoFerramentasTrabalho = {
   mandar_para_task: { args: ArgsMandarParaTask; resultado: ResultadoMandarParaTask };
   me_chame_as: { args: ArgsMeChameAs; resultado: ResultadoMeChameAs };
   esperar_comando: { args: ArgsEsperarComando; resultado: ResultadoEsperarComando };
+  vigiar_pr: { args: ArgsVigiarPr; resultado: ResultadoVigiarPr };
+  parar_de_vigiar_pr: { args: ArgsPararDeVigiarPr; resultado: ResultadoPararDeVigiarPr };
 };

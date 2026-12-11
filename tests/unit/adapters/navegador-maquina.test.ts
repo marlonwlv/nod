@@ -1,13 +1,16 @@
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer, type WebSocket as WsSocket } from "ws";
-import { iniciarNavegadorDaMaquina, lerComandoNavegador, chromeDoLinux, chromeDoMac, agentBrowserDoLinux, type CanalNavegadorDaMaquina, type NavegadorDaMaquina } from "../../../src/adapters/executor/navegador.ts";
+import { iniciarNavegadorDaMaquina, lerComandoNavegador, chromeDoLinux, chromeDoMac, agentBrowserDoLinux, motorDaMaquina, type CanalNavegadorDaMaquina, type NavegadorDaMaquina } from "../../../src/adapters/executor/navegador.ts";
 import { criarPonteHttp } from "../../../src/adapters/executor/ponte-http.ts";
 import { recursosDaPuxada } from "../../../src/adapters/http/rotas/ponte.ts";
 import { criarCanalNavegador, PRESENCA_MS } from "../../../src/adapters/navegador/canal-maquina.ts";
-import { ehFalhaNavegador, type MotorNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
-import { criarMotorRemoto, prazoDaOperacao } from "../../../src/adapters/navegador/motor-remoto.ts";
+import { ehFalhaNavegador, nomeDaSessao, type ExecutorProcesso, type MotorNavegador } from "../../../src/adapters/navegador/motor-agent-browser.ts";
+import { criarMotorRemoto, INCOGNITO_SEM_SUPORTE, prazoDaOperacao } from "../../../src/adapters/navegador/motor-remoto.ts";
 import { lerValor, operacaoPodeTerEfeito } from "../../../src/adapters/navegador/operacoes-remotas.ts";
 import { criarVivoDaMaquina } from "../../../src/adapters/navegador/vivo-maquina.ts";
 import { anexarCanaisVoz } from "../../../src/adapters/voz/ws.ts";
@@ -375,6 +378,26 @@ describe("onde a máquina acha o Chrome e o agent-browser", () => {
     expect(agentBrowserDoLinux({}, "x64", (c) => c === "/opt/nod-motor/navegador/node_modules/@agent-browser/cli-linux-x64-gnu/bin/agent-browser")).toBe("/opt/nod-motor/navegador/node_modules/@agent-browser/cli-linux-x64-gnu/bin/agent-browser");
     expect(agentBrowserDoLinux({ PATH: "/usr/bin" }, "arm64", (c) => c === "/usr/bin/agent-browser")).toBe("/usr/bin/agent-browser");
   });
+
+  // Regression: nenhum teste provava que o motor da máquina fica atrás da sonda (tirar o comProntidao passava). /qa 2026-12-09.
+  it("XUM-68: o motor da máquina espera a sonda; o Chrome que não sobe recusa a ação com a etapa, sem rodar no perfil do bot", async () => {
+    const dados = mkdtempSync(join(tmpdir(), "nod-xum68-maq-"));
+    try {
+      const sessoes: string[] = [];
+      const executor: ExecutorProcesso = async (p) => {
+        sessoes.push(p.args[p.args.indexOf("--session") + 1] ?? "");
+        // O agent-browser com um Chrome sem a libnss3 (medido em 2026-12-09 no demo do PR: "Auto-launch failed: …").
+        return { codigo: 1, saida: JSON.stringify({ success: false, data: null, error: "Auto-launch failed: Chrome exited early (exit code: 127)\nChrome stderr:\n  chrome: error while loading shared libraries: libnss3.so" }), erro: "", estourou: false };
+      };
+      const motor = await motorDaMaquina({ dados, binario: "/bin/agent-browser-falso", chrome: () => "/chrome", executor })();
+      const e = await motor.clicar({ agenteId: BOT }, "@e1").catch((x: unknown) => x);
+      expect(e).toMatchObject({ motivo: "indisponivel", detalhe: expect.stringMatching(/^o navegador não ficou pronto: o Chrome não abriu \(chrome: error while loading shared libraries: libnss3\.so\)$/) });
+      expect(sessoes.length).toBeGreaterThan(0);
+      expect(sessoes).not.toContain(nomeDaSessao(BOT));
+    } finally {
+      rmSync(dados, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("a vista ao vivo vinda da máquina (WebSocket de verdade, agent-browser falso)", () => {
@@ -440,7 +463,22 @@ describe("a vista ao vivo vinda da máquina (WebSocket de verdade, agent-browser
     expect(noStream).toEqual([{ type: "input_mouse", eventType: "mousePressed", x: 10, y: 20, button: "left", clickCount: 1 }]);
     expect(await fonte!.relay({ action: "keyboard", subaction: "insertText", text: "olá" })).toBe(true);
     expect(await fonte!.relay({ action: "eval", script: "x" })).toBe(false);
-    expect(relays).toEqual([{ action: "keyboard", subaction: "insertText", text: "olá" }]);
+    // XUM-71: o screencast explícito sai antes de o stream conectar (é o que deixa o servidor trocar o perfil depois).
+    expect(relays).toEqual([{ action: "screencast_start", format: "jpeg", quality: 95, maxWidth: 1440, maxHeight: 2400 }, { action: "keyboard", subaction: "insertText", text: "olá" }]);
+
+    // XUM-71: o perfil da imagem desce como `{t:"qualidade"}`; a máquina confere os números e monta ela mesma o
+    // stop/start do screencast e o `config` do fps no stream local.
+    const ambiente = { jpeg: 95, maxWidth: 1440, maxHeight: 2400, fps: 10 };
+    expect(await fonte!.qualidade!(ambiente, { jpeg: 45, maxWidth: 768, maxHeight: 432, fps: 3 })).toBe(true);
+    await ate(() => relays.length === 4 && noStream.length === 2);
+    expect(relays.slice(2)).toEqual([{ action: "screencast_stop" }, { action: "screencast_start", format: "jpeg", quality: 45, maxWidth: 768, maxHeight: 432 }]);
+    expect(noStream[1]).toEqual({ type: "config", maxFps: 3 });
+    // Fora da forma (JPEG 5, fps 0): nada chega ao daemon nem ao stream.
+    await fonte!.qualidade!(ambiente, { jpeg: 5, maxWidth: 768, maxHeight: 432, fps: 3 });
+    await fonte!.qualidade!(ambiente, { jpeg: 45, maxWidth: 768, maxHeight: 432, fps: 0 });
+    await esperar(50);
+    expect(relays).toHaveLength(4);
+    expect(noStream).toHaveLength(2);
 
     // O token não serve duas vezes nem para outro bot.
     expect(vivo.anexar(BOT, "token-que-nao-existe", { enviarJson: () => {}, fechar: () => {}, aoMensagem: () => {}, aoFechar: () => {}, pendente: () => 0 })).toBe(false);
@@ -450,6 +488,8 @@ describe("a vista ao vivo vinda da máquina (WebSocket de verdade, agent-browser
     fonte!.stream.fechar();
     await fechouLocal;
     await ate(() => paraParar[0]!.vivos() === 0);
+    // XUM-71: fechada a vista, o screencast explícito para (o Chrome não fica capturando para ninguém).
+    await ate(() => relays.some((c) => (c as { action?: string }).action === "screencast_stop"));
   });
 
   it("NOD-507: o que o agent-browser manda ao conectar (status, abas, o quadro da página parada) chega ao servidor, mesmo antes de o WebSocket dele abrir", async () => {
@@ -485,6 +525,104 @@ describe("a vista ao vivo vinda da máquina (WebSocket de verdade, agent-browser
     await ate(() => paraParar[0]!.vivos() === 0);
   });
 
+  /**
+   * XUM-71 (revisão): a máquina com o stream local falso e um relay que registra chegada (`>ação`) e resposta (`<ação`);
+   * o `screencast_stop` responde `atrasoStopMs` depois (o daemon ocupado).
+   */
+  async function maquinaComDaemon(atrasoStopMs: number) {
+    stream = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    await new Promise<void>((r) => stream!.once("listening", () => r()));
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    const vivo = criarVivoDaMaquina({ canal, maquinaDoBot: () => MAQ, prazoParMs: 5_000 });
+    servidor = createServer();
+    anexarCanaisVoz(servidor, {
+      resolverEscopo: () => null, autorizarTokenTurno: () => null, ligacaoDoTurno: () => null, anexarMidia: () => null, anexarCerebro: () => null, anexarDitado: () => {},
+      navegadorVivo: { web: () => {}, maquina: (agenteId, token, c) => vivo.anexar(agenteId, token, c) },
+    });
+    await new Promise<void>((r) => servidor!.listen(0, "127.0.0.1", () => r()));
+    const ponte = criarPonteHttp({ url: `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`, chave: "chave", versao: "9.9.9" });
+    const { motor } = motorFalso({ porta: (stream.address() as AddressInfo).port });
+    const eventos: string[] = [];
+    const comandos: Record<string, unknown>[] = [];
+    paraParar.push(iniciarNavegadorDaMaquina({
+      canal: { puxar: async () => { await esperar(5); return canal.puxar(ESCOPO, MAQ); }, resultado: async (r) => canal.resultado(ESCOPO, MAQ, r), vivo: ponte.navegador.vivo },
+      motor: async () => motor,
+      relay: async (_porta, c) => {
+        const acao = String(c.action);
+        comandos.push(c);
+        eventos.push(`>${acao}`);
+        await esperar(acao === "screencast_stop" ? atrasoStopMs : 1);
+        eventos.push(`<${acao}`);
+        return true;
+      },
+    }));
+    return { vivo, eventos, comandos };
+  }
+
+  it("XUM-71 (revisão): a vista fechada no meio de uma troca de perfil para o daemon antes de a vista nova prepará-lo", async () => {
+    const { vivo, eventos } = await maquinaComDaemon(300);
+    const ambiente = { jpeg: 95, maxWidth: 1440, maxHeight: 2400, fps: 10 };
+    const fonte = await vivo.abrir(ESCOPO, BOT);
+    await ate(() => paraParar[0]!.vivos() === 1);
+    await fonte!.qualidade!(ambiente, { jpeg: 45, maxWidth: 768, maxHeight: 432, fps: 3 });
+    await ate(() => eventos.includes(">screencast_stop"));
+    // O servidor trocou a fonte (renovar): fecha a vista velha e pede outra, com o stop/start ainda a caminho.
+    fonte!.stream.fechar();
+    await ate(() => paraParar[0]!.vivos() === 0);
+    const nova = await vivo.abrir(ESCOPO, BOT);
+    expect(nova).not.toBeNull();
+    await ate(() => eventos.filter((e) => e === "<screencast_start").length === 3);
+    // O preparo novo (start 95) só depois do stop da vista velha: senão o stop dela desligaria o screencast da nova.
+    expect(eventos).toEqual([
+      ">screencast_start", "<screencast_start",
+      ">screencast_stop", "<screencast_stop", ">screencast_start", "<screencast_start",
+      ">screencast_stop", "<screencast_stop",
+      ">screencast_start", "<screencast_start",
+    ]);
+    nova!.stream.fechar();
+    await ate(() => eventos.filter((e) => e === "<screencast_stop").length === 3);
+  });
+
+  it("XUM-71 (revisão): a vista nova que troca a velha (sem stop) devolve o daemon ao perfil do ambiente, que é o que o servidor supõe", async () => {
+    const { vivo, comandos } = await maquinaComDaemon(1);
+    const ambiente = { jpeg: 95, maxWidth: 1440, maxHeight: 2400, fps: 10 };
+    const fonte = await vivo.abrir(ESCOPO, BOT);
+    await ate(() => paraParar[0]!.vivos() === 1);
+    await fonte!.qualidade!(ambiente, { jpeg: 45, maxWidth: 768, maxHeight: 432, fps: 3 });
+    await ate(() => comandos.length === 3);
+    // Outro `assistir` do mesmo bot com a vista velha ainda aberta: ela sai sem stop (o screencast explícito segue).
+    const nova = await vivo.abrir(ESCOPO, BOT);
+    expect(nova).not.toBeNull();
+    await ate(() => comandos.length >= 6);
+    expect(comandos.slice(3)).toEqual([
+      { action: "screencast_start", format: "jpeg", quality: 95, maxWidth: 1440, maxHeight: 2400 },
+      { action: "screencast_stop" },
+      { action: "screencast_start", format: "jpeg", quality: 95, maxWidth: 1440, maxHeight: 2400 },
+    ]);
+    nova!.stream.fechar();
+  });
+
+  // Regression: QA XUM-71 — a máquina preparava o daemon (screencast_start) e o stream local não conectava: ninguém
+  // mandava o stop, e o Chrome da pessoa seguia capturando para ninguém.
+  // Found by /qa on 2026-12-09
+  it("QA XUM-71: o stream local que não conecta depois do preparo não deixa o screencast explícito ligado", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
+    const vivo = criarVivoDaMaquina({ canal, maquinaDoBot: () => MAQ, prazoParMs: 5_000 });
+    const { motor } = motorFalso({ porta: 9 });
+    const comandos: Record<string, unknown>[] = [];
+    paraParar.push(iniciarNavegadorDaMaquina({
+      canal: { puxar: async () => { await esperar(5); return canal.puxar(ESCOPO, MAQ); }, resultado: async (r) => canal.resultado(ESCOPO, MAQ, r), vivo: async () => null },
+      motor: async () => motor,
+      conectarStream: async () => { throw new Error("stream_falhou"); },
+      relay: async (_porta, c) => { comandos.push(c); return true; },
+    }));
+    expect(await vivo.abrir(ESCOPO, BOT)).toBeNull();
+    await ate(() => comandos.length === 2);
+    expect(comandos).toEqual([{ action: "screencast_start", format: "jpeg", quality: 95, maxWidth: 1440, maxHeight: 2400 }, { action: "screencast_stop" }]);
+  });
+
   it("sem Chrome vivo na máquina, ela recusa e a espera solta na hora (null)", async () => {
     const canal = criarCanalNavegador({ agora: Date.now });
     canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac" });
@@ -499,5 +637,72 @@ describe("a vista ao vivo vinda da máquina (WebSocket de verdade, agent-browser
     expect(Date.now() - inicio).toBeLessThan(2_000);
     expect(vivo.esperando()).toBe(0);
     expect(await criarVivoDaMaquina({ canal, maquinaDoBot: () => null }).abrir(ESCOPO, BOT)).toBeNull();
+  });
+});
+
+describe("XUM-66: o perfil incógnito na máquina da pessoa", () => {
+  it("o servidor só manda o incógnito à máquina que anuncia perfil_incognito; a de antes recusa na hora, sem cair no perfil guardado", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac", recursos: ["snapshot"] });
+    const m = criarMotorRemoto({ canal, escopo: ESCOPO, maquinaId: MAQ, lugar: { tipo: "mac", nome: "seu Mac" } });
+    const e = await m.abrir({ agenteId: BOT, perfil: "incognito" }, "https://a.com").catch((x: unknown) => x);
+    expect(ehFalhaNavegador(e) && e.motivo === "indisponivel" && e.detalhe === INCOGNITO_SEM_SUPORTE).toBe(true);
+    expect(canal.temPara(ESCOPO, MAQ)).toBe(false);
+
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac", recursos: ["snapshot", "perfil_incognito"] });
+    const abrindo = m.abrir({ agenteId: BOT, perfil: "incognito" }, "https://a.com");
+    await ate(() => canal.temPara(ESCOPO, MAQ));
+    const [c] = canal.puxar(ESCOPO, MAQ);
+    expect(c).toMatchObject({ tipo: "motor", operacao: "abrir", agenteId: BOT, perfil: "incognito" });
+    canal.resultado(ESCOPO, MAQ, { id: c!.id, ok: true, valor: { url: "https://a.com/", titulo: "A" } });
+    await abrindo;
+
+    // O perfil guardado não leva o campo (o app de antes segue recebendo o comando de sempre).
+    const guardado = m.url({ agenteId: BOT });
+    await ate(() => canal.temPara(ESCOPO, MAQ));
+    const [c2] = canal.puxar(ESCOPO, MAQ);
+    expect(c2).not.toHaveProperty("perfil");
+    canal.resultado(ESCOPO, MAQ, { id: c2!.id, ok: true, valor: "https://a.com/" });
+    await guardado;
+  });
+
+  it("o servidor guarda o anúncio perfil_incognito e a máquina nova o faz a cada puxada", async () => {
+    expect(recursosDaPuxada(["perfil_incognito", "rm_rf"])).toEqual(["perfil_incognito"]);
+    let anunciados: readonly string[] | undefined;
+    const canalDaMaquina: CanalNavegadorDaMaquina = { puxar: async (recursos) => { anunciados = recursos; await esperar(5); return []; }, resultado: async () => true, vivo: async () => null };
+    paraParar.push(iniciarNavegadorDaMaquina({ canal: canalDaMaquina, motor: async () => motorFalso().motor }));
+    await ate(() => anunciados !== undefined);
+    expect(anunciados).toContain("perfil_incognito");
+  });
+
+  it("a máquina roda o comando incógnito na sessão incógnita; valor de perfil desconhecido não roda em perfil nenhum", async () => {
+    const { motor, ops, sessoes } = motorFalso();
+    const respostas: ResultadoComandoNavegador[] = [];
+    const futuro = Date.now() + 60_000;
+    const lote = [
+      { id: "00000000-0000-4000-8000-000000000021", agenteId: BOT, prazoEm: futuro, tipo: "motor", operacao: "abrir", args: ["https://a.com/", false], perfil: "incognito" },
+      { id: "00000000-0000-4000-8000-000000000022", agenteId: BOT, prazoEm: futuro, tipo: "motor", operacao: "abrir", args: ["https://b.com/", false], perfil: "privado" },
+      { id: "00000000-0000-4000-8000-000000000023", agenteId: BOT, prazoEm: futuro, tipo: "motor", operacao: "url", args: [] },
+    ];
+    let puxadas = 0;
+    const canal: CanalNavegadorDaMaquina = { puxar: async () => { await esperar(5); return puxadas++ === 0 ? lote : []; }, resultado: async (r) => { respostas.push(r); return true; }, vivo: async () => null };
+    paraParar.push(iniciarNavegadorDaMaquina({ canal, motor: async () => motor }));
+    await ate(() => respostas.length >= 2);
+    await esperar(30);
+    expect(ops.map((o) => o.op)).toEqual(["abrir", "url"]);
+    expect(sessoes).toEqual([{ agenteId: BOT, prazoEm: futuro, perfil: "incognito" }, { agenteId: BOT, prazoEm: futuro }]);
+    expect(lerComandoNavegador(lote[1])).toBeNull();
+    expect(lerComandoNavegador({ ...lote[2], tipo: "assistir", token: "a".repeat(32), perfil: "incognito" })).toMatchObject({ tipo: "assistir", perfil: "incognito" });
+  });
+
+  it("a vista ao vivo pede à máquina o stream da sessão incógnita", async () => {
+    const canal = criarCanalNavegador({ agora: Date.now });
+    canal.presenca(ESCOPO, MAQ, { plataforma: "darwin", nome: "Mac", recursos: ["snapshot", "perfil_incognito"] });
+    const vivo = criarVivoDaMaquina({ canal, maquinaDoBot: () => MAQ, perfilDoBot: () => "incognito", prazoParMs: 200 });
+    const abrindo = vivo.abrir(ESCOPO, BOT);
+    await ate(() => canal.temPara(ESCOPO, MAQ));
+    const [c] = canal.puxar(ESCOPO, MAQ);
+    expect(c).toMatchObject({ tipo: "assistir", agenteId: BOT, perfil: "incognito" });
+    expect(await abrindo).toBeNull();
   });
 });

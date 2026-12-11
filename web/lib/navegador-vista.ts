@@ -257,12 +257,15 @@ function htmlFavicon(a: AbaNavegador): string {
   return `<span class="nv-favicon" style="--nv-matiz:${corDoFavicon(a.url)}" aria-hidden="true">${esc(inicial)}</span>`;
 }
 
+/** XUM-67: a frase da aba de fundo em espera (congelada ou descarregada pelo zelador de recursos). */
+export const ESPERA_DA_ABA = "em espera para poupar o servidor; volta ao abrir";
+
 /**
  * A barra do navegador (D2, A e B): as abas do Chrome do bot e o endereço. Assistindo o endereço é só leitura (domínio
  * escuro, resto cinza, cadeado ou "Não seguro" em vermelho); no controle vira campo de verdade com voltar e recarregar. O
  * lugar fica baixinho no fim (N4). `precisa` (D2, A): o ponto azul na aba que precisa da pessoa (a ativa, com pedido).
  */
-export function htmlBarraDoNavegador(v: Pick<VistaNavegador, "abas" | "controle" | "lugar" | "pedido" | "aparelho">, o: { nome: string; editando?: string | null } = { nome: "o bot" }): string {
+export function htmlBarraDoNavegador(v: Pick<VistaNavegador, "abas" | "controle" | "lugar" | "pedido" | "aparelho" | "perfil">, o: { nome: string; editando?: string | null } = { nome: "o bot" }): string {
   const { aVista, mais } = abasVisiveis(v.abas);
   const noControle = v.controle === "pessoa";
   const precisa = v.controle === "precisa_de_voce" || v.pedido !== null;
@@ -270,15 +273,22 @@ export function htmlBarraDoNavegador(v: Pick<VistaNavegador, "abas" | "controle"
     const titulo = a.titulo.trim() || dominioDe(a.url) || "Nova aba";
     const ponto = a.ativa && precisa ? '<i class="nv-aba-ponto" aria-hidden="true"></i>' : "";
     const cursor = a.ativa && !noControle ? CURSORZINHO : "";
-    const rotulo = `${titulo}${a.ativa ? `, aba onde ${o.nome} está` : ""}${a.carregando ? ", carregando" : ""}`;
+    // XUM-67: a aba de fundo em espera fica esmaecida; o `title` diz por quê e que ela volta ao ser aberta.
+    const espera = a.dormindo && !a.ativa ? ESPERA_DA_ABA : "";
+    const rotulo = `${titulo}${a.ativa ? `, aba onde ${o.nome} está` : ""}${a.carregando ? ", carregando" : ""}${espera ? `, ${espera}` : ""}`;
     // Achado 6 do crítico: no painel estreito a aba inativa mostra só o favicon (o CSS esconde o título); o nome fica no
     // `title` e no `aria-label`.
-    return `<button type="button" class="nv-aba${a.ativa ? " ativa" : ""}" role="tab" aria-selected="${a.ativa}" data-nv="aba" data-aba="${esc(a.id)}"${noControle ? "" : ' aria-disabled="true"'} title="${esc(titulo)}" aria-label="${esc(rotulo)}">${htmlFavicon(a)}<span class="nv-aba-titulo">${esc(titulo)}</span>${cursor}${ponto}</button>`;
+    return `<button type="button" class="nv-aba${a.ativa ? " ativa" : ""}${espera ? " dormindo" : ""}" role="tab" aria-selected="${a.ativa}" data-nv="aba" data-aba="${esc(a.id)}"${noControle ? "" : ' aria-disabled="true"'} title="${esc(espera ? `${titulo} · ${espera}` : titulo)}" aria-label="${esc(rotulo)}">${htmlFavicon(a)}<span class="nv-aba-titulo">${esc(titulo)}</span>${cursor}${ponto}</button>`;
   }).join("");
   const maisAbas = mais > 0 ? `<span class="nv-aba-mais" title="${mais} ${mais === 1 ? "outra aba" : "outras abas"}">+${mais}</span>` : "";
   const ativa = v.abas.find((a) => a.ativa) ?? v.abas[0];
   const url = ativa?.url ?? "";
-  const lugar = `<span class="nv-lugar" title="Onde o navegador ${esc(deNome(o.nome))} roda">${esc(textoDoLugar(v.lugar, v.aparelho))}</span>`;
+  // XUM-66: o perfil sempre explícito. A aba anônima ganha o selo antes do lugar; o guardado diz no título onde os logins ficam.
+  const ondeRoda = textoDoLugar(v.lugar, v.aparelho);
+  const anonima = v.perfil === "anonima";
+  const tituloLugar = anonima ? `Aba anônima ${ondeRoda}: começou sem login nenhum e nada fica salvo quando o navegador fechar` : `Perfil ${deNome(o.nome)} ${ondeRoda}: os logins guardados ficam neste perfil`;
+  const selo = anonima ? `<span class="nv-perfil" data-perfil="anonima" title="${esc(tituloLugar)}">Aba anônima</span>` : "";
+  const lugar = `${selo}<span class="nv-lugar" data-perfil="${anonima ? "anonima" : "persistente"}" title="${esc(tituloLugar)}">${esc(ondeRoda)}</span>`;
   let endereco: string;
   if (noControle) {
     const valor = o.editando ?? url;
@@ -299,6 +309,7 @@ export function htmlBarraDoNavegador(v: Pick<VistaNavegador, "abas" | "controle"
 // ---- os avisos do site (D2, D; D1d) -------------------------------------------------------------------------------------
 
 const TITULO_DO_AVISO: Readonly<Record<AvisoNavegador["tipo"], string>> = {
+  recursos: "Navegador pausado",
   download: "Download",
   pergunta: "Pergunta do site",
   permissao: "Pedido do navegador",
@@ -878,6 +889,6 @@ export function htmlAbaDeLugar(agenteId: string, nome: string, v: Pick<VistaNave
 }
 
 /** A vista mudou de um jeito que a tela precisa redesenhar a barra (abas, controle, lugar) ou só a camada? */
-export function chaveDaBarra(v: Pick<VistaNavegador, "abas" | "controle" | "lugar" | "pedido">): string {
-  return JSON.stringify([v.abas, v.controle, v.lugar, v.pedido !== null]);
+export function chaveDaBarra(v: Pick<VistaNavegador, "abas" | "controle" | "lugar" | "pedido" | "perfil">): string {
+  return JSON.stringify([v.abas, v.controle, v.lugar, v.pedido !== null, v.perfil ?? "persistente"]);
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Agente } from "../../../src/contracts/agente.ts";
 import type { Turno } from "../../../src/contracts/turno.ts";
 import { montarPlano, type EntradaPlano } from "../../../src/domain/plano-turno.ts";
-import { PASTA_DA_TAREFA_DO_QUADRO, RESULTADO_DA_TAREFA_DO_QUADRO, secaoDaLinha } from "../../../src/domain/prompt-sistema.ts";
+import { CI_DA_TAREFA_DO_QUADRO, PASTA_DA_TAREFA_DO_QUADRO, RESULTADO_DA_TAREFA_DO_QUADRO, secaoDaLinha } from "../../../src/domain/prompt-sistema.ts";
 
 /** ADA-16 (ADR-163): o turno da tarefa do quadro roda no trabalho dela, ao mesmo tempo que as outras tarefas do bot. */
 const agora = 1_000_000;
@@ -21,11 +21,31 @@ describe("prompt da tarefa do quadro (ADA-16)", () => {
     expect(secaoDaLinha(linha)).toBe("contexto");
   });
 
+  it("XUM-45: a tarefa do quadro manda esperar a CI do PR com a volta nativa (me_chame_as quando ci)", () => {
+    const plano = montarPlano({ ...base, trabalho: { titulo: "Tela de login", origem: "quadro", trabalhoMaeId: null } });
+    expect(plano.catalogo.ferramentas.some((f) => f.nome === "me_chame_as")).toBe(true);
+    const linha = plano.promptSistemaPartes!.volatil.split("\n").find((l) => l.startsWith("Task atual:"))!;
+    expect(linha).toContain(CI_DA_TAREFA_DO_QUADRO);
+    expect(CI_DA_TAREFA_DO_QUADRO).toContain('me_chame_as com quando "ci"');
+  });
+
+  it("revisão do PR #505: com terminal, a linha geral do esperar_comando não diz que me_chame_as é só para hora marcada", () => {
+    const plano = montarPlano({ ...base, terminal: true, trabalho: { titulo: "Tela de login", origem: "quadro", trabalhoMaeId: null } });
+    expect(plano.catalogo.ferramentas.some((f) => f.nome === "esperar_comando")).toBe(true);
+    expect(plano.promptSistema).toContain(CI_DA_TAREFA_DO_QUADRO);
+    expect(plano.promptSistema).not.toContain("me_chame_as é só para hora marcada");
+    expect(plano.promptSistema).toContain('a CI do PR desta tarefa (quando "ci")');
+    // Fora da tarefa do quadro a linha geral segue a mesma.
+    const conversa = montarPlano({ ...base, modo: "conversa", terminal: true, trabalho: { titulo: "X", origem: "pessoa", trabalhoMaeId: null } });
+    expect(conversa.promptSistema).toContain("me_chame_as é só para hora marcada");
+  });
+
   it("a task da pessoa ou da rotina não ganha a frase da pasta do quadro", () => {
     for (const origem of ["pessoa", "rotina"] as const) {
       const { volatil } = montarPlano({ ...base, modo: "conversa", trabalho: { titulo: "X", origem, trabalhoMaeId: null } }).promptSistemaPartes!;
       expect(volatil).not.toContain(PASTA_DA_TAREFA_DO_QUADRO);
       expect(volatil).not.toContain(RESULTADO_DA_TAREFA_DO_QUADRO);
+      expect(volatil).not.toContain(CI_DA_TAREFA_DO_QUADRO);
     }
   });
 });

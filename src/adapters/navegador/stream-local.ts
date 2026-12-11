@@ -95,6 +95,12 @@ export const relayPadrao = async (porta: number, comando: Readonly<Record<string
   return r.ok && corpo?.success === true;
 };
 
+/**
+ * XUM-71: o agent-browser manda status, abas e o quadro de agora no instante do `open`, antes de quem conectou pôr o
+ * ouvinte (numa página parada não vem outro). Os últimos esperam o primeiro ouvinte.
+ */
+export const MENSAGENS_ANTES_DO_OUVINTE = 16;
+
 /** O construtor de WebSocket que a máquina usa (o global do Node 22+ e do Electron; o teste injeta o do `ws`). */
 export type ConstrutorWebSocket = new (url: string) => WebSocket;
 
@@ -109,17 +115,23 @@ export function conectarStreamGlobal(porta: number, WS: ConstrutorWebSocket | un
     const prazo = setTimeout(() => { ws.close(); reject(new Error("stream_sem_resposta")); }, 10_000);
     const aoMensagem: ((t: string) => void)[] = [];
     const aoFechar: (() => void)[] = [];
+    // XUM-71: o que chega junto com o `open` (status, abas, o quadro da página parada) espera o primeiro ouvinte.
+    const antes: string[] = [];
     let aberto = false;
     ws.onerror = () => { if (!aberto) { clearTimeout(prazo); reject(new Error("stream_falhou")); } };
     ws.onclose = () => { clearTimeout(prazo); if (!aberto) { reject(new Error("stream_fechou")); return; } for (const f of aoFechar) f(); };
-    ws.onmessage = (e: MessageEvent) => { if (typeof e.data === "string" && e.data.length <= QUADRO_MAX * 2) for (const f of aoMensagem) f(e.data); };
+    ws.onmessage = (e: MessageEvent) => {
+      if (typeof e.data !== "string" || e.data.length > QUADRO_MAX * 2) return;
+      if (!aoMensagem.length) { antes.push(e.data); if (antes.length > MENSAGENS_ANTES_DO_OUVINTE) antes.shift(); return; }
+      for (const f of aoMensagem) f(e.data);
+    };
     ws.onopen = () => {
       aberto = true;
       clearTimeout(prazo);
       resolve({
         enviar: (msg) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg)); },
         fechar: () => { if (ws.readyState === ws.OPEN || ws.readyState === ws.CONNECTING) ws.close(1000); },
-        aoMensagem: (fn) => { aoMensagem.push(fn); },
+        aoMensagem: (fn) => { aoMensagem.push(fn); for (const t of antes.splice(0)) fn(t); },
         aoFechar: (fn) => { aoFechar.push(fn); },
       });
     };

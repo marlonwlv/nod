@@ -60,6 +60,105 @@ export function instrucaoDaRecusa(r: RecusaEspera): string {
   }
 }
 
+/** O PR do GitHub numa URL (`https://github.com/dono/repo/pull/N`, com ou sem sufixo como `/checks`). */
+const PR_NA_URL = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/(\d+)(?:[/?#].*)?$/i;
+/** As opções do `gh pr checks` que só mudam como ele acompanha (não o que ele espera): com valor e sem valor. */
+const OPCOES_COM_VALOR = new Set(["-R", "--repo", "-i", "--interval"]);
+const OPCOES_SEM_VALOR = new Set(["--watch", "--fail-fast", "--required"]);
+
+/**
+ * XUM-45 (definido em 2026-12-07, recorte aprovado pelo Marlon): o comando do `esperar_comando` é só acompanhar a CI do
+ * PR desta tarefa? Então o Nod já tem quem acompanhe — o laço de PRs e a volta nativa `quando: "ci"` (ADA-232) —, sem
+ * máquina, sem processo e sem as saídas transitórias do `gh` (rede, `--watch` que sai cedo) que voltavam o bot sem
+ * novidade e, na terceira, viravam pergunta à pessoa.
+ *
+ * Conservadora: só `gh pr checks <n|url> --watch` puro, sem operador de shell nem redirecionamento (o que vem depois de um
+ * `&&` é trabalho que a volta nativa não faria), com o número do PR da tarefa e, quando diz o repo (`-R`, URL), o mesmo
+ * repo. Sem PR explícito (o do branch atual) ou outro comando (`gh run watch`, deploy, CI da main): fica no esperar_comando.
+ */
+export function esperaEhCiDoPr(comando: string, prUrl: string): boolean {
+  const alvo = PR_NA_URL.exec(prUrl.trim());
+  if (!alvo) return false;
+  const [, repoAlvo, numeroAlvo] = alvo;
+  const g = lerGhPrChecks(comando);
+  if (!g || !g.observa || g.numero === null || Number(g.numero) !== Number(numeroAlvo)) return false;
+  return g.repo === null || g.repo.toLowerCase() === repoAlvo!.toLowerCase();
+}
+
+/**
+ * XUM-45 (2026-12-09, o modelo do T3 Code): o `gh pr checks <n|url> --watch` que diz o PR e o repo vira a vigia do PR
+ * (vigiar_pr), em qualquer turno. Sem repo (`-R` ou URL) não dá para saber qual PR é: fica no esperar_comando.
+ */
+export function prDoGhPrChecks(comando: string): { repo: string; numero: number } | null {
+  const g = lerGhPrChecks(comando);
+  if (!g?.observa || g.numero === null || g.repo === null || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(g.repo)) return null;
+  const numero = Number(g.numero);
+  return Number.isSafeInteger(numero) && numero > 0 ? { repo: g.repo, numero } : null;
+}
+
+/**
+ * O `gh pr checks` puro (sem operador de shell nem redirecionamento, só as opções que mudam como ele acompanha): o PR
+ * (número ou URL; null = o do branch atual), o repo (-R ou URL; null = o da pasta) e se ele fica olhando (`--watch`).
+ * null = não é esse comando, ou vem com algo que a leitura não garante (opção desconhecida, dois PRs, repos diferentes).
+ */
+function lerGhPrChecks(comando: string): { numero: string | null; repo: string | null; observa: boolean } | null {
+  if (/[;&|<>`$()\\'"]/.test(comando)) return null;
+  const p = comando.trim().split(/\s+/);
+  if (p[0] !== "gh" || p[1] !== "pr" || p[2] !== "checks") return null;
+  let numero: string | null = null;
+  let repo: string | null = null;
+  let observa = false;
+  for (let i = 3; i < p.length; i++) {
+    const a = p[i]!;
+    const [nome, valorJunto] = a.startsWith("--") && a.includes("=") ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a, null];
+    if (OPCOES_SEM_VALOR.has(nome)) {
+      if (valorJunto !== null) return null;
+      if (nome === "--watch") observa = true;
+      continue;
+    }
+    if (OPCOES_COM_VALOR.has(nome)) {
+      const valor = valorJunto ?? p[++i];
+      if (valor === undefined || valor === "") return null;
+      if (nome === "-R" || nome === "--repo") {
+        const r = valor.replace(/^https:\/\/github\.com\//i, "").replace(/\/$/, "");
+        if (repo !== null && repo.toLowerCase() !== r.toLowerCase()) return null;
+        repo = r;
+      }
+      continue;
+    }
+    if (a.startsWith("-") || numero !== null) return null;
+    const naUrl = PR_NA_URL.exec(a);
+    if (naUrl) {
+      if (repo !== null && repo.toLowerCase() !== naUrl[1]!.toLowerCase()) return null;
+      repo = naUrl[1]!;
+      numero = naUrl[2]!;
+    } else if (/^#?\d+$/.test(a)) numero = a.replace(/^#/, "");
+    else return null;
+  }
+  return { numero, repo, observa };
+}
+
+/** Uma linha de check na saída do `gh pr checks` sem TTY: `nome<TAB>estado<TAB>tempo<TAB>url`. */
+const LINHA_DE_CHECK = /^([^\t\n]+)\t(pass|fail|pending|skipping|cancel)\t/gm;
+
+/**
+ * XUM-45 (definido em 2026-12-09, pergunta do Marlon: "e fora do quadro?"): a espera de `gh pr checks --watch` (de
+ * qualquer PR, em qualquer turno: conversa, task sem card ou tarefa do quadro) que terminou com o resultado da CI — o
+ * `gh` saiu com 0 (passou) ou 1 (falhou) e a saída traz os checks, todos terminados no último estado impresso. É fato novo: a volta que
+ * ela acorda quebra a sequência do alarme de três voltas sem novidade, como a volta nativa acordada pelo fato.
+ *
+ * Conservadora: a saída sem a tabela dos checks (erro de rede, GraphQL, "no checks reported" do PR em rascunho, o PR que
+ * não existe) não é fato, mesmo com código 1, e o código 8 (ainda pendente) também não. Essas seguem contando.
+ */
+export function esperaTrouxeResultadoDeCi(e: { comando: string; codigo: number | null; saida: string | null }): boolean {
+  const g = lerGhPrChecks(e.comando);
+  if (!g?.observa || (e.codigo !== 0 && e.codigo !== 1) || !e.saida) return false;
+  // Com --watch e sem TTY, o gh reimprime a tabela a cada volta, sem separador: vale o último estado de cada check.
+  const ultimo = new Map<string, string>();
+  for (const m of e.saida.matchAll(LINHA_DE_CHECK)) ultimo.set(m[1]!, m[2]!);
+  return ultimo.size > 0 && ![...ultimo.values()].includes("pending");
+}
+
 /** O texto mais recente da saída, até `max` caracteres, começando numa linha inteira quando dá. */
 export function ultimasLinhas(texto: string, max: number = SAIDA_ESPERA_MAX): string {
   const limpo = texto.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
