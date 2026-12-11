@@ -2,7 +2,7 @@
 
 Data: 2026-12-10. Base: origin/main (7c652a09a). Status: **proposta**. A fase 1 (medir e mostrar) está na [ADR-205](../adr/adr-205-autonomia-do-quadro.md), com um
 recorte mais simples do que a seção 5 descreve: o caso é a tarefa que terminou, classificada pelo histórico, sem ficha.
-As demais fases seguem como proposta. Desenho no Paper
+As demais fases seguem como proposta; as decisões de 2026-12-11 estão na seção 11 e na [ADR-206](../adr/adr-206-escada-de-autonomia.md). Desenho no Paper
 "nod · Workflows", páginas V11 (escada), V12 (acesso), J2 e J3 (jornadas de demonstração).
 
 Este plano não decide nada sozinho. Onde há escolha de produto, de segurança ou de custo, ela está na seção
@@ -286,7 +286,7 @@ Cada fase é entregável sozinha e só a seguinte depende dela. Nenhuma muda com
 | 1 | Ficha, `conferencias`, períodos, faixa e painel só de leitura. Tudo em "Sempre pergunta" | vê quanto passa por ela e onde ajusta | os números batem com uma conferência manual de um quadro interno |
 | 2 | Conteúdo, exemplos, diferença por campo, "mais ajustado", retenção | vê o que muda e por quê | retenção e retirada de exemplo testadas |
 | 3 | `degraus`, cartão de subir, amostra, "você corrigiu", trilha | a primeira etapa que anda sem ela | um quadro interno roda duas semanas sem contestação não explicada |
-| 4 | Regra sugerida e ensaio | conserta um padrão com prova | o ensaio prevê o resultado real em pelo menos 4 de 5 regras ligadas |
+| 4 | Ajustes sugeridos (seção 13): análise por balanço e proposta de ações, com ensaio quando cabe | a lista do que tiraria a próxima tarefa do caminho dela, com prova | o ensaio prevê o resultado real em pelo menos 4 de 5 ajustes ligados |
 | 5 | Balanço por cadência, "Só rascunha", regra fixa por código | acompanhamento no ritmo do processo | cadências curtas sem aumento de carga no banco |
 
 A fase 1 vale sozinha: dá a tela e, principalmente, dá os dados reais para escolher o alvo e a amostra em vez de
@@ -299,14 +299,23 @@ adivinhar.
    escada não é segura em processo com entrada de fora. Pede validação.
 3. **Onde o ensaio roda e quem paga.** Na máquina e na conta da pessoa, como os turnos, ou no servidor, como o
    revisor. Recomendação: mesma fila dos turnos, com prioridade baixa e teto de custo visível antes de rodar.
-4. **Alvo e amostra padrão.** 20 seguidas e 1 em 10 são hipóteses. Recomendação: decidir depois da fase 1, com dado.
-5. **Retenção e proteção do conteúdo.** Proposta de 90 dias; depende de validação jurídica.
+4. **Alvo e amostra padrão.** **Decidido em 2026-12-11:** 20 seguidas e 1 em 10.
+5. **Retenção e proteção do conteúdo.** **Decidido em 2026-12-11:** 90 dias como ponto de partida do código; a
+   retenção final ainda depende de validação jurídica.
 6. **Quem define a ficha e os tipos de caso.** A pessoa, o bot propondo ao criar o quadro, ou os dois.
    Recomendação: o bot propõe no cartão de criação do quadro e a pessoa confirma.
 7. **Chat.** Se uma fala da própria pessoa pode subir degrau (ADR-154 prende aprovação à fala) ou só o clique.
    Recomendação: só o clique, até haver motivo para abrir.
 8. **Particionar `conferencias` desde o início.** Recomendação: sim, porque a chave de partição não se muda depois;
    confirmar contra a ADR-006.
+9. **Fechamento do período.** **Decidido em 2026-12-11:** só o cartão (Sua vez e topo de Tarefas), sem mensagem do
+   bot no chat.
+10. **Ajustes sugeridos** (seção 13). **Decidido em 2026-12-11:** qualquer tipo de ajuste, sem lista fechada. Em
+    aberto: unidade do ganho (tarefas por mês ou horas da pessoa); se tirar uma parada pode ligar antes das 20
+    seguidas; por quanto tempo um ajuste dispensado não volta.
+11. **Mais decisões de 2026-12-11:** a unidade do degrau é o tipo de caso, proposto pelo bot e confirmado pela
+    pessoa (fecha a 6); o ensaio roda na fila dos turnos com teto de custo visível (fecha a 3; o teto pede validação
+    financeira); o degrau "Sozinha" exige ficha validada no servidor (fecha a 2).
 
 ## 12. Riscos
 
@@ -319,3 +328,63 @@ adivinhar.
 - **Regras acumulam e se contradizem.** Mitigação: teto de 20, versão, e todo ensaio roda com o conjunto inteiro.
 - **Confiança demais no número.** "Faz sem você" com amostra de 1 em 10 deixa nove sem olhar. Mitigação: trava por
   tipo de caso, descida imediata na correção e o balanço mostrando o que saiu sem conferência.
+
+## 13. Ajustes sugeridos (acréscimo de 2026-12-11)
+
+O plano tratava a sugestão como uma coisa só: a regra que nasce do ajuste repetido. Isso deixa de fora a maior parte
+do que impede uma tarefa de sair sozinha. A pergunta certa é "por que esta tarefa passou pela pessoa?", e cada
+resposta pede um ajuste diferente. Desenho no Paper: página **V13 · Ajustes sugeridos** (V13-a a lista na tela da
+Autonomia, V13-b um ajuste que não é regra, com ensaio).
+
+### 13.1 Qualquer tipo de ajuste (decidido em 2026-12-11)
+
+Não há lista fechada de tipos. O que se pede é uma análise certeira do que precisa mudar para a próxima tarefa sair
+sozinha, onde quer que a mudança esteja: instrução, rotina, quadro (colunas, paradas, tipos de caso), entrada do
+pedido, acesso a um app, quem faz o quê, e o que mais existir no produto.
+
+Para isso o ajuste não é um tipo, é uma **proposta de ações**: o diagnóstico (o motivo, as tarefas que o provam) mais
+um lote das mesmas ações que o bot já executa pelo chat (o registro de ações da paridade tela × chat, ADR-135). Ligar
+o ajuste aplica o lote, com a trilha e o Desfazer que cada ação já tem. Consequência: toda ação nova do produto passa
+a poder ser sugerida sem código novo na Autonomia. O rótulo da linha na tela ("Instrução", "Rotina nova", "Quadro",
+"Entrada do pedido"…) sai da frente a que a ação pertence.
+
+Exemplos do desenho (V13-a), só para ilustrar:
+
+| Onde mexe | O que a análise viu | O que ligar faz | Ensaio |
+|---|---|---|---|
+| Instrução | a pessoa faz o mesmo ajuste em várias tarefas | grava uma regra do bot (ADR-166) | refaz os exemplos com a regra |
+| Quadro | a pessoa aprova como estava, seguidas vezes | tira a parada de revisão daquele tipo de caso | não precisa: a prova é a sequência |
+| Entrada do pedido | o bot para e pergunta sempre a mesma coisa | acrescenta um campo à entrada | refaz os exemplos com o dado presente |
+| Rotina nova | a pessoa faz à mão um passo repetido depois da tarefa | cria a rotina | mostra as tarefas em que teria rodado |
+
+Limites: uma ação que hoje só a pessoa pode fazer (conectar um app, por exemplo) vira ajuste do tipo "você faz": o
+bot explica e leva até a tela, não executa. E ação que apaga coisa não entra em ajuste.
+
+### 13.2 De onde vem
+
+Nada de coleta nova na fase 4: o resultado de cada caso (fase 1), a diferença por campo e o motivo do ajuste (fase 2),
+a sequência por tipo de caso (fase 3) e as perguntas do bot à pessoa (`pedir_a_pessoa`, já no histórico). Um job por
+período, não por tarefa, agrupa por motivo; só vira sugestão com 5 casos ou mais do mesmo motivo. O agrupamento por
+motivo usa o modelo, então roda na mesma fila e com o mesmo teto de custo do ensaio (decisão 3).
+
+### 13.3 Como aparece
+
+- **Tela da Autonomia:** a seção "Para sair mais sem você", em ordem de ganho estimado. Cada linha tem o tipo, o que
+  muda, a evidência ("7 de 9") e um botão só. Substitui a faixa única "o que mais pede seu ajuste".
+- **Cartão "o balanço fechou":** a linha "para o próximo período" mostra o ajuste de maior ganho (era a linha que a
+  emenda 3 da ADR-205 deixou de fora por depender disto).
+- **Chat:** "o que falta para a Lia fazer mais sozinha?" devolve a mesma lista; ligar continua sendo clique (decisão 7).
+- **Dispensar** tira da lista e guarda o motivo, para o mesmo ajuste não voltar a cada período.
+
+### 13.4 Regras de segurança
+
+Nada liga sozinho. Todo ajuste ligado tem Desfazer e entra na trilha. O ganho ("+6 por mês") é estimativa feita sobre
+os exemplos guardados e a tela diz isso. "Parada que sobra" nunca passa por cima de um tipo de caso travado ("fica com
+você"). "Acesso que falta" só propõe; quem conecta é a pessoa, pelo fluxo normal de apps. Os exemplos usados seguem a
+retenção da decisão 5.
+
+### 13.5 Modelo de dados (rascunho)
+
+Uma tabela `autonomia_ajustes`: quadro, motivo (chave do agrupamento), evidência (ids dos casos), proposta
+(o lote de ações, no formato do registro), ganho estimado, estado (`sugerido`, `ligado`, `dispensado`, `desfeito`), ensaio (id, quando houver).
+Uma linha por motivo por quadro, atualizada no lugar; a trilha guarda as mudanças de estado.
