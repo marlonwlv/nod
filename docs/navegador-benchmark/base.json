@@ -1,69 +1,69 @@
 {
   "versao": 1,
-  "origem": "linux-x64, Google Chrome for Testing 156.0.8078.4, commit 1ea46491fe90, 2026-12-11, 3 repetições",
+  "origem": "runner do GitHub (Linux, run 48731101948), linux-x64, Google Chrome for Testing 156.0.8078.4, commit 61e2ff0ee5a7, 2026-12-11, 3 repetições",
   "cenarios": {
     "leitura": {
       "acerto": 1,
       "chamadas": 2,
-      "bytes": 24321,
-      "msP95": 5728,
+      "bytes": 28059,
+      "msP95": 2421,
       "recuperacaoP95": null
     },
     "formulario": {
       "acerto": 1,
       "chamadas": 7,
-      "bytes": 18533,
-      "msP95": 9996,
+      "bytes": 20939,
+      "msP95": 8845,
       "recuperacaoP95": null
     },
     "spa_busca": {
       "acerto": 1,
       "chamadas": 7,
-      "bytes": 49666,
-      "msP95": 11554,
+      "bytes": 55592,
+      "msP95": 10625,
       "recuperacaoP95": null
     },
     "popup_oauth": {
       "acerto": 1,
       "chamadas": 6,
-      "bytes": 44745,
-      "msP95": 13666,
+      "bytes": 51532,
+      "msP95": 12701,
       "recuperacaoP95": null
     },
     "dialogo": {
       "acerto": 1,
       "chamadas": 4,
-      "bytes": 16999,
-      "msP95": 5495,
+      "bytes": 18726,
+      "msP95": 5023,
       "recuperacaoP95": null
     },
     "pagina_longa": {
       "acerto": 1,
       "chamadas": 3,
-      "bytes": 182332,
-      "msP95": 4679,
+      "bytes": 203773,
+      "msP95": 3595,
       "recuperacaoP95": null
     },
     "sessao_persistente": {
       "acerto": 1,
       "chamadas": 6,
-      "bytes": 28568,
-      "msP95": 10360,
+      "bytes": 31971,
+      "msP95": 8323,
       "recuperacaoP95": null
     },
     "queda_chrome": {
       "acerto": 1,
       "chamadas": 5,
-      "bytes": 49024,
-      "msP95": 7925,
-      "recuperacaoP95": 4726
+      "bytes": 56500,
+      "msP95": 6380,
+      "recuperacaoP95": 3847
     },
     "queda_ponte": {
       "acerto": 1,
       "chamadas": 3,
-      "bytes": 48169,
-      "msP95": 6967,
-      "recuperacaoP95": 3833
+      "bytes": 55645,
+      "msP95": 6362,
+      "recuperacaoP95": 3795
     }
   }
 }
