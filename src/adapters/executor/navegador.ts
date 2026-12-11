@@ -8,7 +8,7 @@ import { ACOES_SEU_COMPUTADOR, type AcaoSeuComputador, type PedidoSeuComputador,
 import { preencherLogin } from "../navegador/preencher-login.ts";
 import { comProntidao } from "../navegador/prontidao.ts";
 import { log } from "../../obs/log.ts";
-import { ambienteDoSistema, criarMotorAgentBrowser, ehFalhaNavegador, executorPadrao, FalhaNavegador, type ExecutorProcesso, type MotorNavegador } from "../navegador/motor-agent-browser.ts";
+import { ambienteDoSistema, criarMotorAgentBrowser, ehFalhaNavegador, executorPadrao, FalhaNavegador, type ExecutorProcesso, type MotorNavegador, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
 import { ehOperacao, executarOperacao } from "../navegador/operacoes-remotas.ts";
 import { aplicarNoDaemon, lerPerfilDaFonte, PERFIL_DO_AMBIENTE, pararDaemon, prepararDaemon, type RelayDoDaemon } from "../navegador/qualidade-stream.ts";
 import type { PerfilDaFonte } from "../../domain/navegador-qualidade.ts";
@@ -137,7 +137,9 @@ export function lerComandoNavegador(v: unknown): ComandoNavegadorMaquina | null 
   if (typeof c.id !== "string" || !UUID.test(c.id) || typeof c.agenteId !== "string" || !UUID.test(c.agenteId) || typeof c.prazoEm !== "number") return null;
   const pastaDoBot = typeof c.pastaDoBot === "string" && /^[^/\\.][^/\\]{0,99}(?:[/\\][^/\\.][^/\\]{0,99})*$/u.test(c.pastaDoBot) ? c.pastaDoBot : undefined;
   if (c.pastaDoBot !== undefined && !pastaDoBot) return null;
-  const base = { id: c.id, agenteId: c.agenteId, prazoEm: c.prazoEm, ...(pastaDoBot ? { pastaDoBot } : {}) };
+  // XUM-66: só o incógnito viaja; um valor que esta versão não conhece não roda em perfil nenhum (nunca cai no guardado).
+  if (c.perfil !== undefined && c.perfil !== "incognito") return null;
+  const base = { id: c.id, agenteId: c.agenteId, prazoEm: c.prazoEm, ...(pastaDoBot ? { pastaDoBot } : {}), ...(c.perfil === "incognito" ? { perfil: "incognito" as const } : {}) };
   if (c.tipo === "motor" && ehOperacao(c.operacao) && Array.isArray(c.args) && c.args.length <= 8) return { ...base, tipo: "motor", operacao: c.operacao, args: c.args };
   if (c.tipo === "assistir" && typeof c.token === "string" && /^[A-Za-z0-9_-]{16,128}$/.test(c.token)) return { ...base, tipo: "assistir", token: c.token };
   if (c.tipo === "cofre") { const pedido = lerPedidoCofre(c.pedido); return pedido ? { ...base, tipo: "cofre", pedido } : null; }
@@ -176,11 +178,15 @@ function falha(id: string, e: unknown): ResultadoComandoNavegador {
   return { id, ok: false, motivo: "acao_falhou", detalhe: "falhou nesta máquina" };
 }
 
+/** A sessão do bot que o comando pede: o perfil incógnito só quando o comando o traz (XUM-66). */
+const sessaoDoComando = (c: ComandoNavegadorMaquina): SessaoNavegador => ({ agenteId: c.agenteId, prazoEm: c.prazoEm, ...(c.pastaDoBot ? { pastaDoBot: c.pastaDoBot } : {}), ...(c.perfil === "incognito" ? { perfil: "incognito" } : {}) });
+
 export type NavegadorDaMaquina = { parar(): void; /** Só testes: vistas abertas agora. */ vivos(): number };
 
 export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): NavegadorDaMaquina {
   // ADR-197: o que esta máquina atende além do navegador; `snapshot` (XUM-53) diz ao servidor que ela conhece a operação.
-  const RECURSOS_DA_PUXADA = o.seuComputador ? ["seu_computador", "snapshot"] : ["snapshot"];
+  // XUM-66: `perfil_incognito` diz que esta máquina abre o incógnito numa sessão à parte (sem ele, o servidor recusa).
+  const RECURSOS_DA_PUXADA = o.seuComputador ? ["seu_computador", "snapshot", "perfil_incognito"] : ["snapshot", "perfil_incognito"];
   const agora = o.agora ?? (() => Date.now());
   const dormir = o.dormir ?? ((ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); t.unref?.(); }));
   const conectarStream = o.conectarStream ?? ((porta: number) => conectarStreamGlobal(porta));
@@ -218,7 +224,7 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
 
   async function abrirVivo(c: Extract<ComandoNavegadorMaquina, { tipo: "assistir" }>): Promise<ResultadoComandoNavegador> {
     const motor = await o.motor();
-    const porta = await motor.portaDoStream({ agenteId: c.agenteId });
+    const porta = await motor.portaDoStream({ agenteId: c.agenteId, ...(c.perfil === "incognito" ? { perfil: "incognito" } : {}) });
     if (porta === null) throw new FalhaNavegador("indisponivel", "o navegador do bot não está aberto nesta máquina");
     // XUM-71: o screencast explícito antes de conectar deixa o servidor trocar JPEG e tamanho no meio (qualidade-stream.ts).
     const doDaemon: RelayDoDaemon = (comando) => relay(porta, comando);
@@ -308,7 +314,8 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
    */
   async function doMac(c: Exclude<ComandoNavegadorMaquina, { tipo: "motor" | "assistir" | "seu_computador" }>): Promise<unknown> {
     const mac = exigirMac();
-    const s = { agenteId: c.agenteId };
+    // Sem o prazo da fila (como antes): o Touch ID e o cofre do Mac esperam a pessoa. O perfil vai junto (XUM-66).
+    const s: SessaoNavegador = { agenteId: c.agenteId, ...(c.perfil === "incognito" ? { perfil: "incognito" } : {}) };
     if (c.tipo === "touch_id") {
       if (!(await mac.touchId(c.motivo))) throw new FalhaNavegador("recusado", "a pessoa não confirmou no Touch ID");
       return { confirmado: true };
@@ -343,7 +350,7 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
         const valor = await doMac(c);
         r = { id: c.id, ok: true, ...(valor === undefined ? {} : { valor }) };
       } else {
-        const valor = await executarOperacao(await o.motor(), { agenteId: c.agenteId, prazoEm: c.prazoEm, ...(c.pastaDoBot ? { pastaDoBot: c.pastaDoBot } : {}) }, c.operacao, c.args);
+        const valor = await executarOperacao(await o.motor(), sessaoDoComando(c), c.operacao, c.args);
         r = { id: c.id, ok: true, ...(valor === undefined ? {} : { valor }) };
       }
     } catch (e) {

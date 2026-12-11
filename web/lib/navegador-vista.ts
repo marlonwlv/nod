@@ -265,7 +265,7 @@ export const ESPERA_DA_ABA = "em espera para poupar o servidor; volta ao abrir";
  * escuro, resto cinza, cadeado ou "Não seguro" em vermelho); no controle vira campo de verdade com voltar e recarregar. O
  * lugar fica baixinho no fim (N4). `precisa` (D2, A): o ponto azul na aba que precisa da pessoa (a ativa, com pedido).
  */
-export function htmlBarraDoNavegador(v: Pick<VistaNavegador, "abas" | "controle" | "lugar" | "pedido" | "aparelho">, o: { nome: string; editando?: string | null } = { nome: "o bot" }): string {
+export function htmlBarraDoNavegador(v: Pick<VistaNavegador, "abas" | "controle" | "lugar" | "pedido" | "aparelho" | "perfil">, o: { nome: string; editando?: string | null } = { nome: "o bot" }): string {
   const { aVista, mais } = abasVisiveis(v.abas);
   const noControle = v.controle === "pessoa";
   const precisa = v.controle === "precisa_de_voce" || v.pedido !== null;
@@ -283,7 +283,12 @@ export function htmlBarraDoNavegador(v: Pick<VistaNavegador, "abas" | "controle"
   const maisAbas = mais > 0 ? `<span class="nv-aba-mais" title="${mais} ${mais === 1 ? "outra aba" : "outras abas"}">+${mais}</span>` : "";
   const ativa = v.abas.find((a) => a.ativa) ?? v.abas[0];
   const url = ativa?.url ?? "";
-  const lugar = `<span class="nv-lugar" title="Onde o navegador ${esc(deNome(o.nome))} roda">${esc(textoDoLugar(v.lugar, v.aparelho))}</span>`;
+  // XUM-66: o perfil sempre explícito. A aba anônima ganha o selo antes do lugar; o guardado diz no título onde os logins ficam.
+  const ondeRoda = textoDoLugar(v.lugar, v.aparelho);
+  const anonima = v.perfil === "anonima";
+  const tituloLugar = anonima ? `Aba anônima ${ondeRoda}: começou sem login nenhum e nada fica salvo quando o navegador fechar` : `Perfil ${deNome(o.nome)} ${ondeRoda}: os logins guardados ficam neste perfil`;
+  const selo = anonima ? `<span class="nv-perfil" data-perfil="anonima" title="${esc(tituloLugar)}">Aba anônima</span>` : "";
+  const lugar = `${selo}<span class="nv-lugar" data-perfil="${anonima ? "anonima" : "persistente"}" title="${esc(tituloLugar)}">${esc(ondeRoda)}</span>`;
   let endereco: string;
   if (noControle) {
     const valor = o.editando ?? url;
@@ -884,6 +889,6 @@ export function htmlAbaDeLugar(agenteId: string, nome: string, v: Pick<VistaNave
 }
 
 /** A vista mudou de um jeito que a tela precisa redesenhar a barra (abas, controle, lugar) ou só a camada? */
-export function chaveDaBarra(v: Pick<VistaNavegador, "abas" | "controle" | "lugar" | "pedido">): string {
-  return JSON.stringify([v.abas, v.controle, v.lugar, v.pedido !== null]);
+export function chaveDaBarra(v: Pick<VistaNavegador, "abas" | "controle" | "lugar" | "pedido" | "perfil">): string {
+  return JSON.stringify([v.abas, v.controle, v.lugar, v.pedido !== null, v.perfil ?? "persistente"]);
 }

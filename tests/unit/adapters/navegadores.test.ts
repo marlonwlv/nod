@@ -32,6 +32,8 @@ let devolvidos: { turnoId: string; automatico: boolean }[] = [];
 
 let agora: number;
 let chamadas: { op: string; args: unknown[] }[];
+/** XUM-66: a sessão (com o perfil) de cada chamada ao motor do nod, na mesma ordem de `chamadas`. */
+let sessoes: { op: string; perfil: string }[];
 let leitura: { url: string; arvore: string; refs: Record<string, RefLida> };
 let urlAgora: string;
 let trilha: { kind: string; motivo?: string; ferramenta: string }[];
@@ -74,17 +76,20 @@ let aoClicar: (() => void) | null;
 let dialogosNaPagina: { tipo: string; mensagem: string; textoPadrao: string | null }[];
 /** XUM-60 (revisão): o que acontece fora do bot quando o motor recebe uma operação qualquer (antes de ela responder). */
 let aoOperar: ((op: string, args: unknown[]) => void) | null;
+/** XUM-51 (P2): quantos snapshots o motor falso já tirou (o id de cada um sai daqui, como o randomUUID do motor). */
+let snapshots: number;
 
 const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
   get(_t, op: string) {
     if (op === "lugar") return { tipo: "nod" };
     return async (...args: unknown[]) => {
       chamadas.push({ op, args: args.slice(1) });
+      sessoes.push({ op, perfil: (args[0] as { perfil?: string } | undefined)?.perfil ?? "persistente" });
       aoOperar?.(op, args.slice(1));
       switch (op) {
         case "abrir": urlAgora = String(args[1]); return { url: urlAgora, titulo: tituloAoAbrir, ...(assentamentoFalso ? { assentamento: assentamentoFalso } : {}) };
         case "ler": return leitura;
-        case "snapshot": return { ...leitura, snapshotId: "00000000-0000-4000-8000-000000000001", navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: dialogosNaPagina, jpeg: "/9j/AAAA" };
+        case "snapshot": return { ...leitura, refs: { ...leitura.refs }, snapshotId: `00000000-0000-4000-8000-${String(++snapshots).padStart(12, "0")}`, navigationGeneration: 1, viewport: { w: 1280, h: 720 }, dialogos: dialogosNaPagina, jpeg: "/9j/AAAA" };
         case "url": return urlAgora;
         case "abas": return abasFalsas ?? [{ id: "t1", titulo: "Loja", url: urlAgora, ativa: true }];
         case "abaNova": {
@@ -166,22 +171,25 @@ function criar(o: Partial<OpcoesNavegadores> = {}) {
   });
 }
 
-const plano = (agenteId = A, o: { expiraEm?: number; ferramentas?: string[]; conversaId?: string; trabalhoId?: string; turnoId?: string } = {}) => ({
+const plano = (agenteId = A, o: { expiraEm?: number; ferramentas?: string[]; conversaId?: string; trabalhoId?: string; turnoId?: string; resultadoChars?: number } = {}) => ({
   tenantId: MARLON.tenantId, turnoId: o.turnoId ?? `turno-${agenteId.slice(-1)}`, agenteId, conversaId: o.conversaId ?? "conversa-1", ...(o.trabalhoId ? { trabalhoId: o.trabalhoId } : {}), expiraEm: o.expiraEm ?? Number.MAX_SAFE_INTEGER, confiancaEntrada: "confiavel",
   autoria: { conta_de_execucao: MARLON.pessoaId, sob_procuracao_de: null }, pastaDoBot: "Linkedinho/video-matchmaker",
   catalogo: { ferramentas: (o.ferramentas ?? Object.keys(FERRAMENTAS_NAVEGADOR_DIRETAS)).map((nome) => ({ nome, origem: "navegador" })) },
+  ...(o.resultadoChars ? { orcamento: { janela: 200_000, limiar: 160_000, parteFixa: 0, enxuto: false, resultadoChars: o.resultadoChars } } : {}),
 }) as never;
 
 const corpo = (r: unknown) => JSON.parse((r as { conteudo: string }).conteudo) as Record<string, unknown>;
 
 beforeEach(() => {
   agora = T0;
+  snapshots = 0;
   turnosInfo = new Map();
   devolvidos = [];
   tituloAoAbrir = "Loja";
   tituloDepois = "";
   abasFalsas = null;
   chamadas = [];
+  sessoes = [];
   urlAgora = "https://loja.exemplo.com/carrinho";
   campoPreenchido = false;
   segredoMarcado = false;
@@ -2833,6 +2841,200 @@ describe("XUM-59: propriedade durável da sessão", () => {
   });
 });
 
+describe("XUM-51 (P2): leitura em partes e incremental, sem perder a geração", () => {
+  /** Uma vitrine com `n` produtos: ~37 caracteres por linha, 3.000 linhas passam de 100 mil caracteres. */
+  function vitrine(n: number, mudar: (i: number) => string | null = () => null) {
+    const linhas: string[] = [];
+    const refs: Record<string, RefLida> = {};
+    for (let i = 1; i <= n; i++) {
+      const nome = mudar(i) ?? `Produto ${i}`;
+      linhas.push(`- link "${nome}" [ref=e${i}]`);
+      refs[`e${i}`] = { papel: "link", nome };
+    }
+    leitura = { url: urlAgora, arvore: linhas.join("\n"), refs };
+  }
+  const snapshotsTirados = () => ops().filter((o) => o === "snapshot").length;
+
+  beforeEach(() => { modo = "total"; });
+
+  it("página grande vem em partes por cursor, sem novo snapshot nem imagem; a ref da última parte vale", async () => {
+    vitrine(3_000);
+    const n = criar();
+    const r1 = await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const c1 = corpo(r1);
+    expect(r1).toMatchObject({ imagem: { data: "/9j/AAAA" } });
+    expect(c1).toMatchObject({ referencias: 3_000, pagina: { atual: 1, total: expect.any(Number), proximo_cursor: `${String(c1.snapshotId)}.2` } });
+    const total = (c1.pagina as { total: number }).total;
+    expect(total).toBeGreaterThan(4);
+    expect(String(c1.arvore).length).toBeLessThanOrEqual(20_000);
+    let arvore = String(c1.arvore);
+    let cursor = (c1.pagina as { proximo_cursor?: string }).proximo_cursor;
+    for (let p = 2; p <= total; p++) {
+      const r = await n.chamar(MARLON, plano(A), "navegador_ler", { cursor });
+      expect(r).not.toHaveProperty("imagem");
+      const c = corpo(r);
+      expect(c).toMatchObject({ snapshotId: c1.snapshotId, navigationGeneration: 1, pagina: { atual: p, total } });
+      arvore += `\n${String(c.arvore)}`;
+      cursor = (c.pagina as { proximo_cursor?: string }).proximo_cursor;
+    }
+    expect(cursor).toBeUndefined();
+    expect(arvore).toBe(leitura.arvore);
+    expect(snapshotsTirados()).toBe(1);
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e3000" }))).toMatchObject({ ok: true });
+    expect(ops()).toContain("clicar");
+  });
+
+  it("o tamanho da parte segue o teto de resultado do turno", async () => {
+    vitrine(1_000);
+    const c = corpo(await criar().chamar(MARLON, plano(A, { resultadoChars: 10_000 }), "navegador_ler", {}));
+    expect(String(c.arvore).length).toBeLessThanOrEqual(6_000);
+    expect((c.pagina as { total: number }).total).toBeGreaterThan(5);
+  });
+
+  it("cursor vence quando a página navega, quando uma ação roda ou quando há leitura mais nova", async () => {
+    vitrine(3_000);
+    const n = criar();
+    const cursorDaLeitura = async () => (corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {})).pagina as { proximo_cursor: string }).proximo_cursor;
+
+    const k1 = await cursorDaLeitura();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/outra" });
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { cursor: k1 }))).toMatchObject({ erro: "cursor_vencido", instrucao: expect.stringContaining("A página mudou") });
+
+    vitrine(3_000);
+    const k2 = await cursorDaLeitura();
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { cursor: k2 }))).toMatchObject({ erro: "cursor_vencido", instrucao: expect.stringContaining("ação") });
+
+    const k3 = await cursorDaLeitura();
+    await cursorDaLeitura();
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { cursor: k3 }))).toMatchObject({ erro: "cursor_vencido", instrucao: expect.stringContaining("última leitura") });
+
+    const antes = snapshotsTirados();
+    for (const ruim of ["qualquer", `${k3.split(".")[0]}.0`]) expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { cursor: ruim }))).toMatchObject({ erro: "cursor_invalido" });
+    const k4 = await cursorDaLeitura();
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { cursor: `${k4.split(".")[0]}.999` }))).toMatchObject({ erro: "cursor_invalido", instrucao: expect.stringContaining("parte(s)") });
+    expect(snapshotsTirados()).toBe(antes + 1);
+  });
+
+  it("a parte que traz campo protegido sai redigida", async () => {
+    vitrine(3_000, (i) => (i === 2_900 ? "x" : null));
+    leitura.arvore = leitura.arvore.replace('- link "x" [ref=e2900]', '- textbox "Senha" [ref=e2900]: hunter22');
+    const n = criar();
+    let c = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    let texto = String(c.arvore);
+    while ((c.pagina as { proximo_cursor?: string }).proximo_cursor) {
+      c = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { cursor: (c.pagina as { proximo_cursor: string }).proximo_cursor }));
+      texto += String(c.arvore);
+    }
+    expect(texto).toContain('textbox "Senha" [ref=e2900]: [campo protegido]');
+    expect(texto).not.toContain("hunter22");
+  });
+
+  it("janela do site aberta (agora ou na leitura de base) faz a leitura vir inteira, nunca 'nada mudou'", async () => {
+    vitrine(300);
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    dialogosNaPagina = [{ tipo: "confirm", mensagem: "Continuar mesmo?", textoPadrao: null }];
+    const comJanela = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(comJanela).toMatchObject({ arvore: leitura.arvore, dialogos: [{ tipo: "confirm" }] });
+    expect(comJanela).not.toHaveProperty("incremental");
+    dialogosNaPagina = [];
+    const depois = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(depois).toMatchObject({ arvore: leitura.arvore, dialogos: [] });
+    expect(depois).not.toHaveProperty("incremental");
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ incremental: { mudancas: 0 } });
+  });
+
+  it("responder a janela do site (navegador_dialogo) faz a leitura seguinte vir inteira, com as referências", async () => {
+    vitrine(300);
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_dialogo", argumentos: { aceitar: false } });
+    const depois = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(depois).toMatchObject({ arvore: leitura.arvore });
+    expect(depois).not.toHaveProperty("incremental");
+  });
+
+  it("ler de novo a mesma página no mesmo turno traz só o que mudou; as refs novas valem", async () => {
+    vitrine(300);
+    const n = criar();
+    const c1 = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(c1).not.toHaveProperty("pagina");
+    vitrine(300, (i) => (i === 42 ? "Produto 42 (no carrinho)" : null));
+    const r2 = await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const c2 = corpo(r2);
+    expect(r2).toMatchObject({ imagem: { data: "/9j/AAAA" } });
+    expect(c2).not.toHaveProperty("arvore");
+    expect(c2).toMatchObject({ referencias: 300, incremental: { base: c1.snapshotId, mudancas: 2 } });
+    expect(c2.snapshotId).not.toBe(c1.snapshotId);
+    expect(c2.alteracoes).toBe('@@ -41,3 +41,3 @@\n - link "Produto 41" [ref=e41]\n-- link "Produto 42" [ref=e42]\n+- link "Produto 42 (no carrinho)" [ref=e42]\n - link "Produto 43" [ref=e43]');
+
+    const c3 = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(c3).toMatchObject({ incremental: { base: c2.snapshotId, mudancas: 0, aviso: expect.stringContaining("Nada mudou") } });
+    expect(c3).not.toHaveProperty("alteracoes");
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e42" }))).toMatchObject({ ok: true });
+  });
+
+  it("o diff é sobre a árvore redigida: o valor do campo protegido não vaza nem conta como mudança", async () => {
+    leitura = { url: urlAgora, arvore: Array.from({ length: 200 }, (_, i) => `- link "L${i}" [ref=e${i + 1}]`).join("\n") + '\n- textbox "Senha" [ref=e201]', refs: {} };
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    leitura = { ...leitura, arvore: leitura.arvore.replace('- textbox "Senha" [ref=e201]', '- textbox "Senha" [ref=e201]: hunter22') };
+    const c = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    // O diff é entre árvores já redigidas: digitar no campo protegido nem aparece como mudança, e o valor nunca sai.
+    expect(c).toMatchObject({ incremental: { mudancas: 0 } });
+    expect(JSON.stringify(c)).not.toContain("hunter22");
+    leitura = { ...leitura, arvore: leitura.arvore.replace('- link "L0" [ref=e1]', '- link "L0 novo" [ref=e1]') };
+    const d = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(d).toMatchObject({ incremental: { mudancas: 2 } });
+    expect(JSON.stringify(d)).not.toContain("hunter22");
+  });
+
+  it("outro turno, outras opções, completa=true, navegação ou leitura em partes não vista inteira: árvore inteira", async () => {
+    vitrine(300);
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { completa: true }))).toMatchObject({ arvore: leitura.arvore });
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { so_interativos: false }))).toMatchObject({ arvore: leitura.arvore });
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { dentro: "main" }))).toMatchObject({ arvore: leitura.arvore });
+    turnosInfo.set("turno-novo", { origem: "mensagem", criadoEm: T0 });
+    expect(corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_ler", {}))).toMatchObject({ arvore: leitura.arvore });
+    await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_abrir", { url: "https://loja.exemplo.com/outra" });
+    leitura = { ...leitura, url: urlAgora };
+    expect(corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_ler", {}))).toMatchObject({ arvore: leitura.arvore });
+
+    vitrine(3_000);
+    const parcial = corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_ler", {}));
+    expect(parcial).toHaveProperty("pagina");
+    // Só a 1ª parte foi vista: o diff contra a árvore inteira citaria linhas que o bot não leu.
+    vitrine(3_000, (i) => (i === 2 ? "Mudou" : null));
+    expect(corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_ler", {}))).toMatchObject({ pagina: { atual: 1 } });
+  });
+
+  it("revisão: leitura dentro de script não serve de base ao diff (o resultado do lote pode ter sido cortado)", async () => {
+    vitrine(300);
+    const n = criar();
+    // Dois passos de leitura no mesmo lote passam do teto do turno: o proxy corta o resultado e o bot não viu a árvore.
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_usar", { ferramenta: "navegador_rodar_script", argumentos: { passos: [
+      { ferramenta: "navegador_ler", argumentos: {} },
+      { ferramenta: "navegador_ler", argumentos: {} },
+    ] } }));
+    expect(r).toMatchObject({ ok: true });
+    vitrine(300, (i) => (i === 42 ? "Produto 42 (no carrinho)" : null));
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ arvore: leitura.arvore });
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}))).toMatchObject({ incremental: { mudancas: 0 } });
+  });
+
+  it("revisão: o cursor vence quando o controle saiu do bot depois da leitura (a pessoa mexeu na página)", async () => {
+    vitrine(3_000);
+    const n = criar();
+    const k = (corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {})).pagina as { proximo_cursor: string }).proximo_cursor;
+    await n.operar(MARLON, A, "assumir");
+    await n.operar(MARLON, A, "devolver");
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_ler", { cursor: k }))).toMatchObject({ erro: "cursor_vencido", instrucao: expect.stringContaining("pessoa") });
+  });
+});
+
 describe("XUM-67: o zelador de recursos no varredor", () => {
   type Zelo = Awaited<ReturnType<ZeladorRecursos["zelar"]>>;
   const MEMORIA = { estado: "memoria", pressao: true, memoriaBytes: 2 * 1024 ** 3 } as const;
@@ -3207,6 +3409,8 @@ describe("telemetria da sessão (XUM-70)", () => {
     agora += PAUSA_APOS_MS;
     expect(await n.pausarOciosos()).toBe(1);
     chamadas = [];
+    // XUM-72: o motor falso numera os snapshots; a leitura de comparação reusa o primeiro número.
+    snapshots = 0;
     const n2 = criar();
     expect(com).toEqual(await n2.chamar(MARLON, plano(A), "navegador_ler", {}));
     expect(caiu).toMatchObject({ ok: true, isError: true });
@@ -3310,8 +3514,110 @@ describe("telemetria da sessão (XUM-70)", () => {
     expect(n.diagnostico({ ...MARLON, pessoaId: "00000000-0000-4000-8000-0000000000ff" }, A).sessao).toBeNull();
     expect(n.diagnostico(MARLON, B)).toMatchObject({ sessao: null, eventos: [], resumo: { eventos: 0 } });
     chamadas = [];
+    snapshots = 0;
     const sem = await criar().chamar(MARLON, plano(A), "navegador_ler", {});
     expect(sem).toEqual(com);
     expect(criar().diagnostico(MARLON, A)).toMatchObject({ sessao: null, eventos: [] });
+  });
+});
+
+describe("XUM-66: perfis persistente e incógnito explícitos", () => {
+  const doMotor = (op: string) => sessoes.filter((x) => x.op === op).map((x) => x.perfil);
+
+  it("abrir sem perfil usa o perfil do bot e diz isso; com incognito abre na sessão incógnita e diz que nada fica salvo", async () => {
+    const n = criar();
+    const r1 = corpo(await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com" }));
+    expect(r1).toMatchObject({ ok: true, perfil: "persistente", onde: expect.stringContaining("Perfil do bot no nod") });
+    expect(n.vistaDe(MARLON, A).perfil).toBe("persistente");
+    const r2 = corpo(await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://banco.exemplo.com", perfil: "anonima" }));
+    expect(r2).toMatchObject({ ok: true, perfil: "anonima", onde: expect.stringContaining("nada dela fica salvo") });
+    expect(n.vistaDe(MARLON, A).perfil).toBe("anonima");
+    // O Chrome do perfil guardado fechou ANTES de o incógnito abrir, e o abrir novo foi na sessão incógnita.
+    const i = sessoes.findIndex((x) => x.op === "fechar");
+    expect(sessoes[i]).toEqual({ op: "fechar", perfil: "persistente" });
+    expect(sessoes.slice(i + 1).filter((x) => x.op !== "avaliar").every((x) => x.perfil === "incognito")).toBe(true);
+    expect(doMotor("abrir")).toEqual(["persistente", "incognito"]);
+  });
+
+  it("nada atravessa a troca: a aba do perfil guardado não reabre no incógnito, e a referência velha não vale", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://loja.exemplo.com/conta" });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = []; sessoes = [];
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://outra.exemplo.com", perfil: "anonima" });
+    expect(chamadas.filter((c) => c.op === "abrir" || c.op === "abaNova").map((c) => c.args[0])).toEqual(["https://outra.exemplo.com"]);
+    const r = await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" });
+    expect(corpo(r)).toMatchObject({ erro: "alvo_invalido" });
+  });
+
+  it("sem perfil, o de agora segue (nunca volta sozinho para o guardado); voltar é pedir persistente, que fecha o incógnito", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://b.exemplo.com" });
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(doMotor("abrir")).toEqual(["incognito", "incognito"]);
+    expect(doMotor("snapshot")).toEqual(["incognito"]);
+    sessoes = [];
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://c.exemplo.com", perfil: "persistente" }));
+    expect(r.perfil).toBe("persistente");
+    expect(sessoes.find((x) => x.op === "fechar")).toEqual({ op: "fechar", perfil: "incognito" });
+    expect(doMotor("abrir")).toEqual(["persistente"]);
+  });
+
+  it("pedir o perfil que já está não fecha nada", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://b.exemplo.com", perfil: "anonima" });
+    expect(doMotor("fechar")).toEqual([]);
+  });
+
+  it("desligar fecha o Chrome do perfil de agora (o incógnito some do disco no close)", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
+    sessoes = [];
+    await n.desligar(MARLON, A);
+    expect(doMotor("fechar")).toEqual(["incognito"]);
+  });
+
+  it("o perfil é de cada bot: o incógnito de um não muda o outro", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
+    await n.chamar(MARLON, plano(B), "navegador_abrir", { url: "https://b.exemplo.com" });
+    expect(n.vistaDe(MARLON, B).perfil).toBe("persistente");
+    expect(doMotor("abrir")).toEqual(["incognito", "persistente"]);
+  });
+
+  it("Encerrar acaba o incógnito: o próximo Chrome nasce no perfil do bot", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
+    sessoes = [];
+    await n.operar(MARLON, A, "encerrar");
+    expect(doMotor("fechar")).toEqual(["incognito"]);
+    expect(n.vistaDe(MARLON, A).perfil).toBe("persistente");
+    const r = corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-2" }), "navegador_abrir", { url: "https://b.exemplo.com" }));
+    expect(r.perfil).toBe("persistente");
+    expect(doMotor("abrir")).toEqual(["persistente"]);
+  });
+
+  it("XUM-59: outro contexto que assume a sessão depois do lease vencido não herda o incógnito", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
+    agora += 16 * 60_000;
+    sessoes = [];
+    const r = corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_abrir", { url: "https://b.exemplo.com" }));
+    expect(r.perfil).toBe("persistente");
+    expect(sessoes.find((x) => x.op === "fechar")).toEqual({ op: "fechar", perfil: "incognito" });
+    expect(doMotor("abrir")).toEqual(["persistente"]);
+    // O mesmo contexto, sem pedir, segue no incógnito (o dono não mudou).
+    const n2 = criar();
+    await n2.chamar(MARLON, plano(B, { conversaId: "conversa-1" }), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
+    agora += 16 * 60_000;
+    expect(corpo(await n2.chamar(MARLON, plano(B, { conversaId: "conversa-1", turnoId: "turno-9b" }), "navegador_abrir", { url: "https://b.exemplo.com" })).perfil).toBe("anonima");
+  });
+
+  it("o esquema só aceita os dois perfis", async () => {
+    const r = await criar().chamar(MARLON, plano(A), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "privado" });
+    expect(r).toMatchObject({ ok: false, negacao: { motivo: "args_invalidos" } });
+    expect(chamadas).toEqual([]);
   });
 });

@@ -777,3 +777,33 @@ ouvinte nos dois clientes do stream, em vez de se perder.
 Gatilho de reversão: se a troca de perfil por stop/start apagar a vista (quadro preto ou parado) em uso real, ou se uma
 versão nova do agent-browser trocar JPEG e tamanho por cliente, volta ao perfil fixo e o fps por cliente fica sendo o
 único ajuste.
+
+### Emenda de 2026-12-08 — perfis persistente e aba anônima explícitos (XUM-66)
+
+O benchmark XUM-51 mostrou o T3 prometendo persistência implícita (#24686) e trocando de perfil em silêncio quando
+caía do desktop para o headless (#50177). O OpenBot só chegou a perfis estáveis tratando o perfil como recurso explícito
+(#6474). Aqui, o Chrome do bot tinha um perfil só, o guardado, e o bot não sabia em qual lugar ele estava.
+
+Decisão: o perfil do Chrome do bot tem dois modos (`PERFIS_NAVEGADOR`), sempre explícitos na vista (`vista.perfil`) e na
+resposta de todo `navegador_abrir` (`perfil` e `onde`, com o lugar):
+
+- `persistente` (o padrão): o perfil do bot no lugar onde o navegador roda, cifrado, com os logins guardados. Ele é de
+  cada lugar: o do nod não tem os logins feitos no Mac, e a resposta diz onde ele está.
+- `anonima` (a "aba anônima", nome que a pessoa conhece; no motor, `incognito`): uma sessão à parte do agent-browser (`<sessão do bot>-i`), sem `AGENT_BROWSER_PROFILE` nem chave. Medido
+  em 2026-12-08 (agent-browser 0.43.0, Chromium 1255): o Chrome sobe com `--user-data-dir=/tmp/agent-browser-chrome-<uuid>`
+  vazio, e o `close` apaga a pasta. Os arquivos que o bot baixa seguem na pasta dele; a contenção de rede vale igual.
+
+A troca só acontece com `navegador_abrir {perfil}` diferente do de agora. O Chrome do outro modo fecha, e nada passa de
+um para o outro: abas, leitura, referências e trava do segredo. Sem `perfil`, vale o de agora. O modo é do estado do bot
+na memória do processo: depois de um reinício, volta ao `persistente`, o padrão explícito. Com a propriedade da sessão
+(ADR-204), ele é do contexto dono. O "Encerrar" da pessoa acaba o incógnito. Outro contexto que assume depois do lease
+vencido começa no `persistente` e não herda o incógnito de quem saiu. A tarefa que nasce da conversa dona segue nele.
+
+Sem fallback silencioso: o comando à máquina da pessoa leva `perfil: "incognito"` só se ela anuncia `perfil_incognito`
+na puxada. O app de antes ignoraria o campo e abriria o perfil guardado. Sem o anúncio, o servidor responde
+`indisponivel` com o motivo e não manda nada. A máquina nova recusa o perfil que não conhece. No incógnito, o cofre e o
+"Trazer do meu Chrome" vão pelo servidor para a sessão incógnita, nunca pelo atalho do Mac, que preencheria a sessão
+guardada. A vista ao vivo também pede o stream da sessão incógnita. A web mostra o selo "Aba anônima" antes do lugar. Na tela e para o bot o nome é sempre "aba anônima" (pedido do dono em 2026-12-09); `incognito` só aparece no motor e no protocolo da máquina.
+
+Gatilho de reversão: perfis nomeados por identidade (um perfil por conta do Google, como no T3 #40090) substituem o
+modo único `persistente` quando entrarem. A regra fica a mesma: perfil escolhido explicitamente, nunca trocado sozinho.

@@ -324,6 +324,8 @@ export function quadroDaMeta(o: { q: QuadroDto; nome: string; /** XUM-79: a espe
   busca?: string; exibir?: ExibirDaBarra; maisAberto?: boolean; nova?: { coluna: string; estreito?: boolean; erro?: boolean } | null; podeCriar?: boolean;
   /** Quadro minimalista (2026-11-10): o estado da barra (funil, Opções, quem trabalha, o modal de Nova tarefa). Sem isto, a barra da NOD-460. */
   ui?: UiDaBarra;
+  /** ADR-205: a Autonomia do quadro já desenhada (web/telas/autonomia.ts). `cheia` entra no lugar das colunas. */
+  autonomia?: { regua?: Html | null; painel?: Html | null; cheia?: Html | null };
   /** ADA-14: o seletor de quadro (vai para dentro do cabeçalho no quadro mínimo) e se há o que trocar. */
   seletor?: Html | string; trocar?: boolean; /** Paper C: os quadros do bot para o menu do nome. */ menu?: MenuDosQuadros;
   /** ADA-18: no celular, o quadro do celular no lugar da grade e da lista estreita. Sem isto, o HTML do computador. */
@@ -462,8 +464,12 @@ export function quadroDaMeta(o: { q: QuadroDto; nome: string; /** XUM-79: a espe
     avisoDoGithub(o.q),
     barraHtml,
     ui && !cel ? topoHtml : "",
-    linhaVazia,
-    ...(o.celular ? [blocoDoCelular()] : [
+    // ADR-205: a régua da Autonomia logo abaixo da barra; a tela cheia dela toma o lugar das colunas.
+    o.autonomia?.cheia ? "" : o.autonomia?.regua ?? "",
+    o.autonomia?.painel ?? "",
+    ...(o.autonomia?.cheia ? [o.autonomia.cheia] : []),
+    o.autonomia?.cheia ? "" : linhaVazia,
+    ...(o.autonomia?.cheia ? [] : o.celular ? [blocoDoCelular()] : [
       (o.grade && !colunasResp ? o.grade : quadro)({ rotulo, classe: `qd-so-largo${compacto}`, colunas: colunasResp ?? colunas, extras: colunasResp ? [] : extras }),
       `<div class="qd-so-estreito${compacto}">${lista({ rotulo, antes: confiar(ordem), ...(o.podeCriar && !porResp ? { novaTarefa: true } : {}), grupos: porResp ? porResp.map(({ g, r, ts }) => ({ status: `resp-${g.chave}`, nome: r.nome, avatar: r.avatar, n: ts.length, linhas: cartoes(ts, true).map(linha), vazio: nada })) : vistasNaLista.map(({ c, tarefas, recolhidaNaLista }) => ({ status: c.id, nome: c.nome, icone: iconeDaColuna(c), pessoa: c.daPessoa, recolhido: recolhidaNaLista, n: tarefas.length, linhas: [...formDa(c, true), ...cartoes(tarefas, true).map(linha)], vazio: nova?.coluna === c.id && nova.estreito ? "" : vazio(c.id) })) })}` +
       `${naFolha(ed) ? folhaDasColunas(cs, ed, contagem, o.nome) : ""}</div>`]),

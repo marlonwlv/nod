@@ -33,6 +33,9 @@ export function prazoDaOperacao(op: OperacaoMotorNavegador): number {
   return LONGOS.has(op) ? PRAZO_LONGO_MS : PRAZO_COMUM_MS;
 }
 
+/** XUM-66: a recusa da aba anônima numa máquina com o app de antes (o bot lê; nunca abre o perfil guardado no lugar). */
+export const INCOGNITO_SEM_SUPORTE = "o app do nod nesta máquina é anterior à aba anônima; nada foi aberto. Peça à pessoa para atualizar o app, ou abra no perfil do bot (persistente)";
+
 export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maquinaId: string; lugar: LugarNavegador; aoFila?: ObservadorFila }): MotorNavegador {
   // A aba ativa pertence à sessão remota. Serializar aqui impede que dois prazos comecem juntos no servidor e que o
   // segundo comando seja entregue enquanto o primeiro ainda pode estar produzindo efeito na máquina.
@@ -44,7 +47,9 @@ export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maq
       // esperando a vez não vai à máquina (como o `naVez` do motor local).
       if (s.prazoEm !== undefined && s.prazoEm <= Date.now()) throw new FalhaNavegador("tempo_esgotado", "o prazo venceu na fila; nada foi executado");
       const prazo = s.prazoEm === undefined ? prazoDaOperacao(op) : Math.min(prazoDaOperacao(op), s.prazoEm - Date.now());
-      const r = await o.canal.enviar(o.escopo, o.maquinaId, { tipo: "motor", agenteId: s.agenteId, ...(s.pastaDoBot ? { pastaDoBot: s.pastaDoBot } : {}), operacao: op, args }, prazo);
+      // XUM-66: o app de antes ignoraria o `perfil` e abriria o perfil guardado do bot. Sem o anúncio, nada vai.
+      if (s.perfil === "incognito" && !atende("perfil_incognito")) throw new FalhaNavegador("indisponivel", INCOGNITO_SEM_SUPORTE);
+      const r = await o.canal.enviar(o.escopo, o.maquinaId, { tipo: "motor", agenteId: s.agenteId, ...(s.pastaDoBot ? { pastaDoBot: s.pastaDoBot } : {}), ...(s.perfil === "incognito" ? { perfil: "incognito" } : {}), operacao: op, args }, prazo);
       if (!r.ok) throw new FalhaNavegador(r.motivo, r.detalhe);
       return lerValor(op, r.valor);
     }, s.agenteId);
@@ -53,7 +58,8 @@ export function criarMotorRemoto(o: { canal: CanalNavegador; escopo: Escopo; maq
   /** XUM-64: a ação que volta com o assentamento da página da máquina (já conferido por `lerValor`). */
   const acao = async (op: OperacaoMotorNavegador, s: SessaoNavegador, args: readonly unknown[]) => (await chamar(op, s, args)) as Assentamento | undefined;
   /** A máquina anunciou que conhece a operação `snapshot` (XUM-53); o app de antes descarta o comando sem responder. */
-  const atendeSnapshot = () => o.canal.ligadas(o.escopo).some((x) => x.maquinaId === o.maquinaId && x.recursos.includes("snapshot"));
+  const atende = (recurso: string) => o.canal.ligadas(o.escopo).some((x) => x.maquinaId === o.maquinaId && x.recursos.includes(recurso));
+  const atendeSnapshot = () => atende("snapshot");
   const geracoes = contadorDeGeracoes();
 
   return {

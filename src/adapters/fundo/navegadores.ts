@@ -4,6 +4,7 @@ import type { JsonSchema } from "../../contracts/json-schema.ts";
 import type { Executor } from "../../contracts/evento.ts";
 import type { AbaNavegador, CaixaNavegador, EntradaNavegador, EscolhaLoginNavegador, FonteCofre, GravacaoNavegador, LugarNavegador, OpcaoLogin, OperacaoEnsinar, OperacaoNavegador, PassoNavegador, PedidoDaVistaNavegador, TarefaEnsinada, VistaNavegador } from "../../contracts/navegador-do-bot.ts";
 import type { RecursoArquivoNavegador } from "../../contracts/navegador-arquivos.ts";
+import type { PerfilNavegador } from "../../contracts/navegador-perfil.ts";
 import type { PlanoTurno } from "../../contracts/plano-turno.ts";
 import { TIPOS_DESAFIO_NAVEGADOR, type DesafioNavegador, type TipoDesafioNavegador } from "../../contracts/navegador-desafio.ts";
 import { classificarDesafio, lerSinaisDaPagina, tipoDoPedidoDeAjuda, type DesafioDetectado } from "../../domain/desafio-navegador.ts";
@@ -19,9 +20,10 @@ import { entradaDigita } from "../../domain/navegador-entrada.ts";
 import { ehIdDeRecurso, recursoVale, seletorVale, tamanhoLegivel, type SeletorArquivo } from "../../domain/navegador-recursos.ts";
 import { arquivoDosPassos, campoDoElemento, mensagemDoEnsinado, nomeDoArquivoDosPassos, eventoDoClique, gravar, nomeSugerido, novaGravacao, passosDaGravacao, type ElementoNaPagina, type EventoGravado, type Gravacao } from "../../domain/navegador-ensinar.ts";
 import { buscarNoCatalogo, ehDoCatalogo } from "../../domain/navegador-catalogo.ts";
+import { cursorDe, entregaDaLeitura, lerCursor, paginarArvore, tamanhoDaPagina } from "../../domain/navegador-leitura-paginada.ts";
 import { campoEhSecreto, JS_CAMPO_PREENCHIDO, JS_SEGREDO_MARCADO, paginaSemFragmento, redigirArvore, segredoAindaNaPagina, segredoEmAlgumaAba } from "../../domain/navegador-sensivel.ts";
 import { redigirDadosSensiveis } from "../../domain/segredos.ts";
-import { botPodeAgir, deveriaPausar, fraseDoPasso, proximoControle, temChromeVivo, viewportDeQuemAssiste, viewportMudouMuito, type OperacaoControle } from "../../domain/navegador-vista.ts";
+import { botPodeAgir, deveriaPausar, ehPerfil, fraseDoPasso, fraseDoPerfil, proximoControle, temChromeVivo, viewportDeQuemAssiste, viewportMudouMuito, type OperacaoControle } from "../../domain/navegador-vista.ts";
 import { log } from "../../obs/log.ts";
 import type { Escopo } from "../../shared/types.ts";
 import { errosDoSchema, type ResultadoChamada } from "../../use-cases/chamar-ferramenta.ts";
@@ -34,7 +36,7 @@ import { avisarForaDoAr, type LugarDecidido } from "../../use-cases/navegador-lu
 import { cartaoDaEspera } from "../../use-cases/navegador-mac-desligado.ts";
 import { registrarNegacao } from "../../use-cases/registrar-negacao.ts";
 import type { Deps } from "../../use-cases/tipos.ts";
-import { abaTravou, ehFalhaNavegador, FalhaNavegador, janelaDaFalha, naoChegouAPagina, type AbaMotor, type DialogoNavegador, type FatiaRecurso, type MotorNavegador, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
+import { abaTravou, ehFalhaNavegador, FalhaNavegador, janelaDaFalha, naoChegouAPagina, type AbaMotor, type DialogoNavegador, type FatiaRecurso, type MotorNavegador, type SessaoNavegador, type SnapshotNavegador } from "../navegador/motor-agent-browser.ts";
 import type { MacDaPessoa } from "../navegador/mac-da-pessoa.ts";
 import { criarZeladorRecursos, type ZeladorRecursos } from "../navegador/zelador-recursos.ts";
 import { LIMITES_PADRAO, motivoDaReciclagem, type SituacaoChrome } from "../../domain/navegador-watchdog.ts";
@@ -155,11 +157,35 @@ export type OpcoesNavegadores = {
 
 export type { LugarDecidido };
 
+/** XUM-51 (P2): a leitura guardada para o cursor e o diff (a árvore já redigida, nunca o valor de campo protegido). */
+type LeituraGuardada = {
+  snapshotId: string;
+  navigationGeneration: number;
+  url: string;
+  identidade: string;
+  geracao: number;
+  refs: BrowserSession["refs"];
+  arvore: string;
+  paginas: string[];
+  entregues: Set<number>;
+  /** Uma ação rodou depois desta leitura: as partes que faltam podem não ser mais a página de agora. */
+  acaoDepois: boolean;
+  /** `saidasDoBot` na hora da leitura: o controle saiu do bot depois dela (a pessoa mexeu) e o resto pode ter mudado. */
+  saidas: number;
+  /** A leitura tinha uma janela do site aberta (alert, confirm, prompt): a próxima vem inteira, nunca como diff. */
+  comDialogo: boolean;
+};
+
 type Estado = {
   escopo: Escopo;
   vista: VistaNavegador;
   /** Fonte única da aba, target, URL, geração e referências em que o bot opera. */
   sessao: BrowserSession;
+  /**
+   * XUM-51 (P2): a última leitura entregue ao bot, a base do diff da próxima e a fonte das partes pedidas por cursor.
+   * Vale enquanto `refs` for o mesmo objeto que a sessão guarda (geração e leitura de então) e nenhuma ação rodou depois.
+   */
+  leitura: LeituraGuardada | null;
   /** Um input de arquivo interceptado no último clique: vale nesta URL e geração da sessão, por SELETOR_ARQUIVO_TTL_MS e uma vez só (XUM-58). */
   seletorArquivo: SeletorArquivo | null;
   /**
@@ -265,9 +291,11 @@ type AcaoPendente =
 
 /** O conteúdo de uma ferramenta que rodou, antes de virar JSON. */
 type Saida = { conteudo: Record<string, unknown>; imagem?: string; isError?: boolean };
-type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "trabalhoId" | "pastaDoBot">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador;
+type Contexto = { escopo: Escopo; plano: Pick<PlanoTurno, "turnoId" | "agenteId" | "conversaId" | "trabalhoId" | "pastaDoBot" | "orcamento">; est: Estado; motor: MotorNavegador; modo: "manual" | "automatico" | "total"; liberacoes: LiberacoesNavegador;
   /** XUM-52: a reconciliação que o portão acabou de fazer; o efeito de leitura a reaproveita em vez de repetir. */
   reconciliada?: { abas: readonly AbaMotor[]; religou: boolean };
+  /** XUM-51 (P2, revisão): passo de um script; o resultado do lote pode ser cortado pelo teto do turno. */
+  emScript?: boolean;
   /** XUM-69: a sonda do clique já rodou neste passo (antes da caixa do destaque); o efeito não repete. */
   sondado?: boolean };
 
@@ -561,9 +589,10 @@ function instrucaoDaFalha(e: FalhaNavegador): Record<string, unknown> & { erro: 
  * ação aprovada). A janela do site aberta vira o desafio tipado (não é erro); a aba cujo processo caiu fica marcada na
  * sessão, e ler, ver e agir respondem `aba_travou` na hora até reabrir.
  */
-function saidaDaFalha(est: Pick<Estado, "abaTravada" | "sessao">, e: FalhaNavegador): { conteudo: Record<string, unknown>; isError: boolean } {
+function saidaDaFalha(est: Pick<Estado, "abaTravada" | "sessao" | "leitura">, e: FalhaNavegador): { conteudo: Record<string, unknown>; isError: boolean } {
   const janela = janelaDaFalha(e);
-  if (janela) return { conteudo: respostaDaJanela(janela), isError: false };
+  // XUM-72: com a janela do site no meio, a leitura de antes não serve de base ao diff: a próxima vem inteira.
+  if (janela) { est.leitura = null; return { conteudo: respostaDaJanela(janela), isError: false }; }
   if (abaTravou(e)) est.abaTravada = est.sessao.url || "about:blank";
   return { conteudo: instrucaoDaFalha(e), isError: true };
 }
@@ -664,7 +693,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   const zelador = o.zelador ?? criarZeladorRecursos({ agora, limites: { ...LIMITES_PADRAO, ...(o.memoriaMaxBytes ? { memoriaMaxBytes: o.memoriaMaxBytes } : {}) }, memoriaLivreDoHost: o.memoriaLivreDoHost, avisar: (evento, campos) => log("aviso", evento, campos) });
   const motorDoLugar = (lugar: LugarNavegador, escopo: Escopo): MotorNavegador | null => { const m = o.motor(lugar, escopo); return m ? zelador.envolver(m) : null; };
   const motorDe = (est: Estado): MotorNavegador | null => motorDoLugar(est.vista.lugar, est.escopo);
-  const sessao = (agenteId: string, pastaDoBot?: string): SessaoNavegador => ({ agenteId, ...(pastaDoBot ? { pastaDoBot } : {}) });
+  /** A sessão do bot no motor, no perfil de agora (XUM-66): a aba anônima é a sessão `incognito` do motor, nunca a guardada. */
+  const sessao = (agenteId: string, pastaDoBot?: string): SessaoNavegador => ({ agenteId, ...(pastaDoBot ? { pastaDoBot } : {}), ...(estados.get(agenteId)?.vista.perfil === "anonima" ? { perfil: "incognito" as const } : {}) });
 
   function estadoDe(escopo: Escopo, agenteId: string): Estado {
     const e = estados.get(agenteId);
@@ -673,11 +703,11 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       return e;
     }
     const novo: Estado = {
-      escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, sessao: new BrowserSession(), seletorArquivo: null, recursos: new Map(), urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
+      escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, sessao: new BrowserSession(), leitura: null, seletorArquivo: null, recursos: new Map(), urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
       abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, loginUrl: null, cutucadoEm: agora(), siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null,
       tamanho: { pedido: null, aplicado: null, mudando: false }, turnoId: null, ultimoPasso: null, desafioEm: null, assumidoEm: null, entradaPessoaEm: null, turnoEsperando: null, saidasDoBot: 0,
       janelas: registroVazio(), origemProxima: "pagina", janelaPendente: null, avisoJanela: null, ferramentasEmCurso: 0, seguindo: null, seguirDepois: false,
-      vista: { agenteId, estado: "desligado", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: agora(), erro: null, viewport: { w: 1280, h: 720 } },
+      vista: { agenteId, estado: "desligado", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: agora(), erro: null, viewport: { w: 1280, h: 720 }, perfil: "persistente" },
     };
     novo.sessao.aoNovaGeracao = (causa) => medir(agenteId, { tipo: "geracao", causa, geracao: novo.sessao.geracao, aba: novo.sessao.abaId });
     estados.set(agenteId, novo);
@@ -1589,6 +1619,30 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     await motor?.fechar(s).catch((e: unknown) => log("aviso", "navegador_trocar_lugar_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
   }
 
+  /**
+   * XUM-66: o bot pediu outro perfil no `navegador_abrir`. O Chrome do perfil de agora fecha (fechar o incógnito apaga o
+   * perfil temporário dela) e nada atravessa: nem abas, nem a leitura, nem o segredo na página. O próximo comando sobe o
+   * Chrome do perfil novo do zero. Nunca acontece sozinho: só com o `perfil` explícito e diferente do de agora.
+   */
+  async function trocarPerfil(est: Estado, novo: PerfilNavegador): Promise<void> {
+    const antes = est.vista.perfil ?? "persistente";
+    if (antes === novo) return;
+    const motor = motorDe(est);
+    const s = sessao(est.vista.agenteId);
+    const vivo = est.vivo;
+    est.vivo = false;
+    est.sessao.desligar();
+    est.abasGuardadas = [];
+    est.urlDoSegredo = null;
+    est.paginasComSegredo.clear();
+    est.seletorArquivo = null;
+    est.tamanho.aplicado = null;
+    esquecerJanelas(est);
+    if (vivo) await motor?.fechar(s).catch((e: unknown) => log("aviso", "navegador_trocar_perfil_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
+    log("info", "navegador_perfil_trocado", { agente_id: est.vista.agenteId, de: antes, para: novo });
+    mudar(est, { perfil: novo, abas: [], passo: null, segredoNaPagina: false, ...(temChromeVivo(est.vista.estado) ? { estado: "desligado" } : {}) });
+  }
+
   /** Liga o Chrome (ou o reabre da pausa com as abas guardadas). */
   const ligacoesEmCurso = new WeakMap<Estado, Promise<void>>();
   async function ligar(est: Estado): Promise<void> {
@@ -1640,6 +1694,59 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     });
   }
 
+  /**
+   * XUM-51 (P2): a árvore desta leitura, inteira em partes ou só o que mudou desde a anterior. A identidade junta turno,
+   * geração e aba da sessão, a geração do documento no motor, a URL e as opções: qualquer diferença entrega a árvore
+   * inteira. A árvore guardada já está redigida (campo protegido nunca vira texto aqui).
+   */
+  function entregarArvore(c: Contexto, l: SnapshotNavegador, args: Record<string, unknown>): Record<string, unknown> {
+    const arvore = redigirArvore(l.arvore);
+    const tamanho = tamanhoDaPagina(c.plano.orcamento?.resultadoChars);
+    const opcoes = `${args.so_interativos !== false ? "interativos" : "tudo"}|${typeof args.dentro === "string" ? args.dentro : ""}`;
+    const identidade = [c.plano.turnoId, c.est.sessao.geracao, c.est.sessao.abaId ?? "", l.navigationGeneration, l.url, opcoes].join("\n");
+    const anterior = c.est.leitura;
+    const entrega = entregaDaLeitura({
+      base: anterior ? { snapshotId: anterior.snapshotId, identidade: anterior.identidade, arvore: anterior.arvore, inteiraEntregue: anterior.entregues.size >= anterior.paginas.length } : null,
+      // XUM-72 (CI da XUM-69): janela do site aberta agora ou na leitura de base muda o que o bot pode fazer na página
+      // mesmo com a árvore igual; a leitura vem inteira, com as referências, em vez de "nada mudou".
+      identidade, arvore, completa: args.completa === true || l.dialogos.length > 0 || anterior?.comDialogo === true, tamanhoPagina: tamanho,
+    });
+    const paginas = entrega.tipo === "completa" ? entrega.paginas : paginarArvore(arvore, tamanho);
+    // No diff, quem lê já tem a árvore inteira (a base + o que mudou): todas as partes contam como entregues. Num script
+    // nada conta: vários passos somados passam do teto do turno, o proxy corta o lote e o bot pode não ter visto a árvore.
+    const entregues = new Set(c.emScript ? [] : entrega.tipo === "completa" ? [1] : paginas.map((_, i) => i + 1));
+    c.est.leitura = { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url, identidade, geracao: c.est.sessao.geracao, refs: c.est.sessao.refs, arvore, paginas, entregues, acaoDepois: false, saidas: c.est.saidasDoBot, comDialogo: l.dialogos.length > 0 };
+    if (entrega.tipo === "incremental") {
+      return {
+        incremental: { base: entrega.base, mudancas: entrega.mudancas, aviso: entrega.mudancas === 0
+          ? `Nada mudou na árvore desde a leitura ${entrega.base}: as referências são as mesmas. completa=true traz a árvore inteira.`
+          : `Só o que mudou desde a leitura ${entrega.base} (diff unificado: "-" saiu, "+" entrou; números de linha da árvore inteira). As referências desta leitura valem; completa=true traz a árvore inteira.` },
+        ...(entrega.mudancas > 0 ? { alteracoes: entrega.diff } : {}),
+      };
+    }
+    return { arvore: paginas[0], ...(paginas.length > 1 ? { pagina: parteInfo(l.snapshotId, 1, paginas.length) } : {}) };
+  }
+
+  function parteInfo(snapshotId: string, atual: number, total: number): Record<string, unknown> {
+    if (atual >= total) return { atual, total, aviso: "Esta é a última parte desta leitura." };
+    return { atual, total, proximo_cursor: cursorDe(snapshotId, atual + 1), aviso: `A árvore continua: navegador_ler com cursor=proximo_cursor traz a parte ${atual + 1} desta mesma leitura, sem ler a página de novo.` };
+  }
+
+  /** XUM-51 (P2): uma parte da última leitura, só enquanto a geração, as referências e a página dela continuam valendo. */
+  function parteDaLeitura(c: Contexto, bruto: unknown): Saida {
+    const cursor = lerCursor(bruto);
+    if (!cursor) return { conteudo: { erro: "cursor_invalido", instrucao: "Use o proximo_cursor exatamente como veio na leitura, ou leia de novo (navegador_ler, sem cursor)." }, isError: true };
+    const l = c.est.leitura;
+    const vencido = (motivo: string): Saida => ({ conteudo: { erro: "cursor_vencido", instrucao: `${motivo} Leia de novo (navegador_ler, sem cursor) e use as referências da leitura nova.` }, isError: true });
+    if (!l || l.snapshotId !== cursor.snapshotId) return vencido("Esta não é mais a última leitura desta página.");
+    if (l.refs === null || c.est.sessao.refs !== l.refs || c.est.sessao.geracao !== l.geracao) return vencido("A página mudou (navegou, trocou de aba ou de tamanho) depois desta leitura.");
+    if (l.acaoDepois) return vencido("Houve uma ação na página depois desta leitura, e o resto dela pode não ser mais a página de agora.");
+    if (c.est.saidasDoBot !== l.saidas) return vencido("O navegador passou pela pessoa depois desta leitura, e o resto dela pode não ser mais a página de agora.");
+    if (cursor.pagina > l.paginas.length) return { conteudo: { erro: "cursor_invalido", instrucao: `Esta leitura tem ${l.paginas.length} parte(s).` }, isError: true };
+    if (!c.emScript) l.entregues.add(cursor.pagina);
+    return { conteudo: { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url || c.est.sessao.url, arvore: l.paginas[cursor.pagina - 1], pagina: parteInfo(l.snapshotId, cursor.pagina, l.paginas.length) } };
+  }
+
   /** O efeito de uma ferramenta já aprovada (ou que não pede): fala com o motor e devolve o que o bot lê. */
   async function efeito(c: Contexto, ferramenta: NomeFerramentaNavegador, args: Record<string, unknown>): Promise<Saida> {
     const s = sessao(c.plano.agenteId, c.plano.pastaDoBot);
@@ -1658,6 +1765,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     c.reconciliada = undefined;
     const segredo = await bloqueioDoNucleo(c, ferramenta, true);
     if (segredo) return segredo;
+    // XUM-51 (P2): depois de uma ação, as partes que faltam da leitura anterior podem não ser mais a página de agora.
+    if (c.est.leitura && !SO_LEITURA.has(ferramenta)) c.est.leitura.acaoDepois = true;
     switch (ferramenta) {
       case "navegador_abrir": {
         const url = String(args.url);
@@ -1694,9 +1803,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         await abrindoPeloNod(c.est, async () => { aplicarAbas(c.est, abas, true); });
         if (/^https?:/iu.test(r.url)) c.est.ultimaPagina = r.url;
         if (novaAba) renovarVista(c.est);
-        return { conteudo: { ok: true, url: r.url, titulo, ...sobreAPagina(r.assentamento, c.est.vista.googleRecusou ? GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) : "Leia a página (navegador_ler) antes de agir.") } };
+        // XUM-66: toda abertura diz em que perfil e onde o Chrome está; o bot nunca supõe que os logins guardados valem.
+        const perfil = c.est.vista.perfil ?? "persistente";
+        return { conteudo: { ok: true, url: r.url, titulo, perfil, onde: fraseDoPerfil(perfil, c.est.vista.lugar), ...sobreAPagina(r.assentamento, c.est.vista.googleRecusou ? GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) : "Leia a página (navegador_ler) antes de agir.") } };
       }
       case "navegador_ler": {
+        if (args.cursor !== undefined) return parteDaLeitura(c, args.cursor);
         const alvoAtual = reconciliada ?? await reconciliarAbaAtiva(c.est, m, c.plano.pastaDoBot);
         let l = await m.snapshot(s, { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) });
         const ativaReal = alvoAtual.abas.find((a) => a.ativa && /^https?:/iu.test(a.url));
@@ -1729,7 +1841,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         // XUM-74: com o detalhe (qual janela) e o caminho de saída (navegador_dialogo, ou a pessoa no Basic Auth).
         const doMotor = classificarDesafio({ dialogos: l.dialogos });
         const dialogo = doMotor ? { desafio: doMotor } : {};
-        return { conteudo: { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url || c.est.sessao.url, viewport: l.viewport, dialogos: l.dialogos, ...dialogo, referencias, arvore: redigirArvore(l.arvore), ...vazia, ...recusa }, imagem: l.jpeg };
+        return { conteudo: { snapshotId: l.snapshotId, navigationGeneration: l.navigationGeneration, url: l.url || c.est.sessao.url, viewport: l.viewport, dialogos: l.dialogos, ...dialogo, referencias, ...entregarArvore(c, l, args), ...vazia, ...recusa }, imagem: l.jpeg };
       }
       case "navegador_clicar": {
         const travou = c.sondado ? null : await sondarClique(c);
@@ -1805,7 +1917,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         }) } };
       }
       case "navegador_quadro": await m.quadro(s, args.principal === true || !alvo ? null : alvo); break;
-      case "navegador_dialogo": assentou = await m.dialogo(s, args.aceitar === true, typeof args.texto === "string" ? args.texto : undefined); break;
+      // XUM-72: responder a janela do site muda o que a página aceita; a leitura seguinte vem inteira, não como diff.
+      case "navegador_dialogo": c.est.leitura = null; assentou = await m.dialogo(s, args.aceitar === true, typeof args.texto === "string" ? args.texto : undefined); break;
       case "navegador_baixar": {
         const r = await m.baixar(s, alvo, typeof args.nome === "string" && args.nome ? args.nome : `download-${agora()}`);
         return { conteudo: arquivoGuardado(c, r) };
@@ -2050,6 +2163,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   async function script(c: Contexto, passos: readonly unknown[]): Promise<ResultadoChamada> {
     const feitos: Record<string, unknown>[] = [];
     const saidas = c.est.saidasDoBot;
+    c.emScript = true;
     for (const [i, cru] of passos.slice(0, PASSOS_MAX).entries()) {
       const p = obj(cru);
       const nome = typeof p.ferramenta === "string" ? p.ferramenta : "";
@@ -2242,7 +2356,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const turno = await d.repos.turnos.buscar(p.turnoId);
     const dono = donoDaBrowserSession({ tenantId: est.escopo.tenantId, agenteId: p.agenteId, conversaId: p.conversaId, trabalhoId: turno?.trabalhoId || p.trabalhoId });
     const atual = est.sessao.dono;
-    if (est.sessao.vincular(dono, agora(), { ocupada, turnoId: p.turnoId }) !== "outro_dono") return true;
+    const vinculo = est.sessao.vincular(dono, agora(), { ocupada, turnoId: p.turnoId });
+    // XUM-66: o contexto que assume depois do lease vencido não herda a aba anônima de outro; começa no padrão.
+    if (vinculo === "assumida" && est.vista.perfil === "anonima") await trocarPerfil(est, "persistente");
+    if (vinculo !== "outro_dono") return true;
     // A conversa dona cujo último turno virou esta tarefa passa o navegador a ela (mesma aba, mesma geração).
     const ultimo = est.sessao.donoTurnoId;
     if (!atual || atual.recurso !== "conversa" || dono.recurso !== "tarefa" || !ultimo) return false;
@@ -2358,6 +2475,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if (!("est" in r)) return r;
     const c = r;
     return comFerramenta(c.est, async () => {
+      // XUM-66: a troca de perfil é explícita e acontece antes de pedir a vaga (o Chrome do outro perfil fecha primeiro).
+      if (c.ferramenta === "navegador_abrir" && ehPerfil(c.args.perfil)) await trocarPerfil(c.est, c.args.perfil);
       if (!(await vaga(c.est))) return { ok: true, conteudo: JSON.stringify(NA_FILA), confianca: "confiavel" };
       // O bot voltou a mexer depois de terminar (D3, 5): a vista volta ao vivo.
       if (c.est.vista.estado === "terminou") mudar(c.est, { estado: "ao_vivo", atividadeEm: agora() });
@@ -2721,7 +2840,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         est.abasGuardadas = [];
         await motorDe(est)?.fechar(sessao(agenteId));
         est.assumidoEm = null; est.entradaPessoaEm = null; est.turnoEsperando = null;
-        mudar(est, { estado: "desligado", passo: null, abas: [], devolveEm: null, controle: est.vista.controle === "pessoa" ? "bot" : est.vista.controle });
+        // XUM-66: encerrar acaba a aba anônima; o próximo Chrome nasce no perfil padrão (o do bot).
+        mudar(est, { estado: "desligado", passo: null, abas: [], devolveEm: null, perfil: "persistente", controle: est.vista.controle === "pessoa" ? "bot" : est.vista.controle });
         return est.vista;
       }
       // Recarregar vale assistindo (D1c: "Recarregar e copiar funcionam assistindo, sem assumir"); voltar é da barra no
@@ -2873,7 +2993,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const macId = mac?.maquina(escopo) ?? null;
       if (!mac || !macId) { erroNoLogin(est, decisaoId, "indisponivel"); throw new ErroDeDominio("estado_invalido", { cause: "precisa_do_mac" }); }
       // O navegador roda neste mesmo Mac: o segredo e os cookies não saem dele.
-      const noMac = est.vista.lugar.tipo === "mac" && o.maquinaDoLugar?.(est.vista.lugar, escopo) === macId;
+      // XUM-66: na aba anônima, o cofre e os cookies vão pelo servidor para a sessão dela; o atalho do Mac preencheria
+      // a sessão do perfil guardado.
+      const noMac = est.vista.perfil !== "anonima" && est.vista.lugar.tipo === "mac" && o.maquinaDoLugar?.(est.vista.lugar, escopo) === macId;
       mudar(est, { pedido: { ...pedido, etapa: "confirme_no_mac", erro: null } });
       const tentativa = (async () => {
         let desfazer: (() => void) | undefined;
@@ -2941,7 +3063,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const mac = o.mac;
       const macId = mac?.maquina(escopo) ?? null;
       if (!mac || !macId) throw new ErroDeDominio("estado_invalido", { cause: "precisa_do_mac" });
-      const noMac = est.vista.lugar.tipo === "mac" && o.maquinaDoLugar?.(est.vista.lugar, escopo) === macId;
+      const noMac = est.vista.perfil !== "anonima" && est.vista.lugar.tipo === "mac" && o.maquinaDoLugar?.(est.vista.lugar, escopo) === macId;
       const s = sessao(agenteId);
       const nome = siteLegivel(host);
       let n = 0;

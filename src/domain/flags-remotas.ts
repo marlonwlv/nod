@@ -22,6 +22,8 @@ export const FLAGS_CONHECIDAS = {
   "web.telas_novas": false,
   /** ADR-200 (ADA-318): o bot do time no Slack. Desligado até o primeiro teste real num workspace. */
   "canal.slack": false,
+  /** ADR-205: a Autonomia do quadro (a faixa, o painel e a contagem dos casos). Desligada até o primeiro quadro interno. */
+  "quadro.autonomia": false,
 } as const satisfies Record<string, ValorFlag>;
 
 const NOME = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
