@@ -804,3 +804,27 @@ describe("XUM-77: o aviso de cota diz qual provedor", () => {
     expect(c.banco.turnos.some((t) => t.mensagemOrigemId === m2!.id && t.estado === "pendente" && t.acordarEm)).toBe(true);
   });
 });
+
+// QA-342 (QA do #506, r407): o saldo do outro provedor só vale com conta dele pronta numa máquina viva da pessoa.
+describe("QA-342: saldo do outro provedor só com conta pronta", () => {
+  const deslogarClaude = async (c: Awaited<ReturnType<typeof cenario>>) =>
+    c.deps.repos.contasIa.doAnuncio(c.vm, [{ ...anuncio(1, "claude-cli", "Pessoal"), estado: "sem_login" }, anuncio(2, "codex-cli", "Pessoal"), { ...anuncio(3, "claude-cli", "Lumen"), estado: "sem_login" }], T0);
+  it("conversa: Claude sem login em toda máquina → a nota não oferece 'Responder com o Claude'", async () => {
+    const c = await cenario({ pedido: { modo: "fixa", fixa: "codex-cli" } });
+    await deslogarClaude(c);
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    await c.despachar();
+    const [nota] = notas(c) as { texto: string; payload: { contas?: { outraIa?: unknown } } }[];
+    expect(nota?.texto).toMatch(/^Sua conta do ChatGPT está no limite\. Volta .*14:50\.$/);
+    expect(nota?.payload?.contas?.outraIa ?? null).toBeNull();
+  });
+  it("tarefa: Claude sem login em toda máquina → a linha não manda trocar para o Claude Code", async () => {
+    const c = await cenario({ comTask: true, pedido: { modo: "fixa", fixa: "codex-cli" } });
+    await deslogarClaude(c);
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    await c.despachar();
+    const linhas = c.banco.mensagens.slice(c.antes).filter((m) => m.kind === "sistema").map((m) => m.texto);
+    expect(linhas).toHaveLength(1);
+    expect(linhas.join(" ")).not.toMatch(/tem saldo/);
+  });
+});

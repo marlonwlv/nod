@@ -3,7 +3,7 @@ import type { Autoria, RuntimeEvent } from "../contracts/evento.ts";
 import type { IdHarness } from "../contracts/harness.ts";
 import type { Mensagem } from "../contracts/mensagem.ts";
 import type { Turno } from "../contracts/turno.ts";
-import { alcanceDoLimite, contaDoTurno, decidirLimiteDaConta, fraseDoLimiteDaConta, outraIaComSaldo, voltaDaIa, type AlcanceDoLimite, type ContaDaPessoa, type ContaDoTurno, type DecisaoDoLimiteDaConta, type VinculoDaConta } from "../domain/contas-da-pessoa.ts";
+import { alcanceDoLimite, contaDoTurno, decidirLimiteDaConta, fraseDoLimiteDaConta, outraContaComSaldo, outraIaComSaldo, voltaDaIa, type AlcanceDoLimite, type ContaDaPessoa, type ContaDoTurno, type DecisaoDoLimiteDaConta, type VinculoDaConta } from "../domain/contas-da-pessoa.ts";
 import { contasPelaCota, cotaDasContas } from "../domain/cota-da-ia.ts";
 import { horaDaFrase, quandoDaFrase } from "../domain/erro-fornecedor.ts";
 import type { ContaGuardadaNoServidor } from "../repositories/contas-ia.repo.ts";
@@ -145,12 +145,12 @@ export function semContaParaOTurno(
 }
 
 /** O payload `contas` da nota de limite (a tela desenha os botões). */
-export function contasDaNota(de: ContaDaPessoa, d: DecisaoDoLimiteDaConta, maquina: { id: string; nome: string } | null, voltaEm: number | null, alcance: AlcanceDoLimite | null = null): ContasNoLimite {
+export function contasDaNota(de: ContaDaPessoa, d: DecisaoDoLimiteDaConta, maquina: { id: string; nome: string } | null, voltaEm: number | null, outra: Pick<ContaDaPessoa, "ia" | "apelido"> | null = null): ContasNoLimite {
   // NOD-284: na sala a troca não refaz sozinha; a conta para onde ela iria vira o botão "Seguir com" (só da mesma IA,
   // NOD-224 — a nota nunca troca a IA do bot).
   const livres = d.tipo === "perguntar" ? d.livres : d.tipo === "trocou" ? [{ id: d.para.id, apelido: d.para.apelido, ia: d.para.ia, naMaquina: true, outraMaquina: null }] : [];
   // XUM-77: o outro provedor com saldo vira "Responder com o <provedor> desta vez" (só esta fala; o bot não muda).
-  const outraIa = d.tipo === "todas_no_limite" && alcance?.tipo === "provedor" ? { ia: alcance.outra.ia, apelido: alcance.outra.apelido } : null;
+  const outraIa = d.tipo === "todas_no_limite" && outra && outra.ia !== de.ia ? { ia: outra.ia, apelido: outra.apelido } : null;
   return { de: { id: de.id, apelido: de.apelido, ia: de.ia }, livres, maquina, voltaEm, ...(outraIa ? { outraIa } : {}) };
 }
 
@@ -187,10 +187,13 @@ function mesmaCadeia(a: Turno, b: Turno): boolean {
  * XUM-77 (revisão do PR #506): o outro provedor com saldo pela mesma visão da decisão do fundo — a conta que a cota medida
  * segura (uso_do_plano_contas) não tem saldo. null = nenhum.
  */
-export async function outraComSaldoPelaCota(deps: Pick<Deps, "repos">, contas: readonly ContaDaPessoa[], ia: IaComConta, agora: number): Promise<IaComConta | null> {
+export async function outraComSaldoPelaCota(deps: Pick<Deps, "repos">, contas: readonly ContaDaPessoa[], ia: IaComConta, agora: number, prontas?: ReadonlySet<string>): Promise<IaComConta | null> {
   const medidas = contasPelaCota(contas, cotaDasContas({ usos: await deps.repos.usoDoPlano.listarPorConta(), agora }), "fundo_seguindo");
-  return outraIaComSaldo(medidas, ia, agora);
+  return outraIaComSaldo(medidas, ia, agora, prontas);
 }
+
+/** QA-342: as contas prontas numa máquina viva da pessoa (a do turno ou outra) — onde o outro provedor pode rodar. */
+export const prontasEmMaquinaViva = (c: Pick<ContasDaMaquina, "naMaquina" | "noutraMaquina">): Set<string> => new Set([...c.naMaquina, ...c.noutraMaquina.keys()]);
 
 /**
  * A última nota de limite da conversa (`mensagens` em ordem de criação) e se ela segue ABERTA: depois dela não veio fala
@@ -238,6 +241,8 @@ export async function criarNotaDeContas(deps: Pick<Deps, "repos" | "escopo">, p:
   voltaEm: number | null;
   /** XUM-77: a lista inteira da pessoa (todas as IAs), para a frase dizer o provedor quando outro ainda tem saldo. */
   todas?: readonly ContaDaPessoa[];
+  /** QA-342: as contas prontas numa máquina viva (`prontasEmMaquinaViva`); o botão "Responder com…" só para uma delas. */
+  prontas?: ReadonlySet<string>;
   /** XUM-77: false = a frase diz o provedor, mas sem "Responder com…" (o turno segurado está pendente: nada a refazer). */
   oferecerOutraIa?: boolean;
 }): Promise<RuntimeEvent[]> {
@@ -245,7 +250,7 @@ export async function criarNotaDeContas(deps: Pick<Deps, "repos" | "escopo">, p:
   const naNota = voltaDaNota(p.decisao, p.voltaEm, p.agora);
   const alcance = alcanceDaNota(p.todas, p.de, p.decisao, p.agora);
   const texto = fraseDoLimiteDaConta(p.de, p.decisao, { maquina: p.maquina?.nome ?? null, quando: (t) => horaDaFrase(t, p.agora), quandoVolta: (t) => quandoDaFrase(t, p.agora), voltaEm, origem: p.turno.origem, alcance });
-  const payload = { kind: "limite_do_plano" as const, harness: p.de.ia, voltaEm: naNota, contas: contasDaNota(p.de, p.decisao, p.maquina, voltaEm, p.oferecerOutraIa === false ? null : alcance) };
+  const payload = { kind: "limite_do_plano" as const, harness: p.de.ia, voltaEm: naNota, contas: contasDaNota(p.de, p.decisao, p.maquina, voltaEm, p.oferecerOutraIa === false || alcance?.tipo !== "provedor" || !p.todas ? null : outraContaComSaldo(p.todas, p.de.ia, p.agora, p.prontas)) };
   // XUM-77 (critério 3, "hoje saiu 4x"): a mesma nota logo acima não sai de novo — ela passa a apontar a fala nova (os
   // botões refazem a fala que está parada agora, não a que já foi refeita) e a conversa fica com uma linha só.
   const repetida = await avisoRepetido(deps, p.turno, texto);

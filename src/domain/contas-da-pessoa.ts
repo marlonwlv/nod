@@ -244,10 +244,18 @@ export function alcanceDoLimite(contas: readonly ContaDaPessoa[], ia: IaComConta
   return { tipo: "todas" };
 }
 
-/** XUM-77: o outro provedor com saldo (a IA da primeira conta livre de outra IA), ou null. */
-export function outraIaComSaldo(contas: readonly ContaDaPessoa[], ia: IaComConta, agora: EpochMs): IaComConta | null {
-  const a = alcanceDoLimite(contas, ia, agora);
-  return a.tipo === "provedor" ? a.outra.ia : null;
+/**
+ * XUM-77: a conta do outro provedor que dá para usar agora (a primeira livre de outra IA, na ordem da lista), ou null.
+ * QA-342 (QA do #506): com `prontas`, só a que está pronta numa máquina viva da pessoa — a conta sem login em toda
+ * máquina não é saída: o botão "Responder com…" recusava e a linha da tarefa mandava trocar para uma IA que não roda.
+ */
+export function outraContaComSaldo(contas: readonly ContaDaPessoa[], ia: IaComConta, agora: EpochMs, prontas?: ReadonlySet<string>): ContaDaPessoa | null {
+  return emOrdem(contas).find((c) => c.ia !== ia && livre(c, agora) && (!prontas || prontas.has(c.id))) ?? null;
+}
+
+/** XUM-77: o outro provedor com saldo (a IA de `outraContaComSaldo`), ou null. */
+export function outraIaComSaldo(contas: readonly ContaDaPessoa[], ia: IaComConta, agora: EpochMs, prontas?: ReadonlySet<string>): IaComConta | null {
+  return outraContaComSaldo(contas, ia, agora, prontas)?.ia ?? null;
 }
 
 /** A frase de "nenhuma conta serve" pelo alcance: o provedor quando outro tem saldo; "Todas" só quando todos acabaram. */

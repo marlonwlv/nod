@@ -28,7 +28,7 @@ import type { IaComConta } from "../contracts/contas-ia.ts";
 import { harnessFixado } from "../domain/harness.ts";
 import { iaDoModelo } from "../domain/ia-do-modelo.ts";
 import { temSessaoNaIa } from "../domain/troca-de-ia.ts";
-import { avisoRepetido, contasDaIaDoTurno, outraComSaldoPelaCota, criarNotaDeContas, escolherContaDoTurno, lerContasDaMaquina, type ContasDaMaquina } from "./contas-do-turno.ts";
+import { avisoRepetido, contasDaIaDoTurno, outraComSaldoPelaCota, prontasEmMaquinaViva, criarNotaDeContas, escolherContaDoTurno, lerContasDaMaquina, type ContasDaMaquina } from "./contas-do-turno.ts";
 import { avisarTrocaDeIa, contaForaDaFila, contaQueParou, lerIas, maquinaDasTasks, outraIaParaAsTasks, quandoAIaVolta } from "./trocas-de-ia.ts";
 import { adiarFala } from "./adiar-fala.ts";
 import { alvoDoBot } from "./alvo-do-bot.ts";
@@ -818,7 +818,7 @@ async function aposLimiteDaConta(
       if (!espera) return null;
       return [...espera, ...((await avisoDoBotFixo(deps, { turno, turnoId: null, ia: p.conta.ia, voltaEm: volta, alvo: a, prontosDaPessoa: p.prontos, autoria, agora })) ?? [])];
     }
-    return aposLimiteNoFundo(deps, { ...fundo, renovaEm: segue ? agora : (p.voltaDaFila ?? p.voltaEm), semSaida: decisao.tipo === "todas_no_limite", outraComSaldo: ehIaComConta(p.conta.ia) ? await outraComSaldoPelaCota(deps, p.daMaquina.contas, p.conta.ia, agora) : null, ...(decisao.tipo === "trocou" ? { seguiu: { de: p.conta, para: decisao.para, maquina: p.maquina?.nome ?? null, voltaEm: p.voltaEm } } : {}) });
+    return aposLimiteNoFundo(deps, { ...fundo, renovaEm: segue ? agora : (p.voltaDaFila ?? p.voltaEm), semSaida: decisao.tipo === "todas_no_limite", outraComSaldo: ehIaComConta(p.conta.ia) ? await outraComSaldoPelaCota(deps, p.daMaquina.contas, p.conta.ia, agora, prontasEmMaquinaViva(p.daMaquina)) : null, ...(decisao.tipo === "trocou" ? { seguiu: { de: p.conta, para: decisao.para, maquina: p.maquina?.nome ?? null, voltaEm: p.voltaEm } } : {}) });
   }
   // NOD-274: todo fundo (não só a task) espera a conta voltar — a rotina e o pedido de colega também não ganham a nota.
   // O fundo sem task nunca troca de IA (NOD-224): só a conta "na fila" da mesma IA (ADR-108) segue na hora.
@@ -846,7 +846,7 @@ async function aposLimiteDaConta(
     const fixo = a
       ? await avisoDoBotFixo(deps, { turno, turnoId: turno.id, ia: p.conta.ia, voltaEm: await voltaDoAviso(a), alvo: a, prontosDaPessoa: p.prontos, autoria, agora })
       : null;
-    events.push(...(fixo ?? (await criarNotaDeContas(deps, { turno, autoria, agora, de: p.conta, decisao, maquina: p.maquina, voltaEm: p.voltaEm, todas: p.daMaquina.contas }))));
+    events.push(...(fixo ?? (await criarNotaDeContas(deps, { turno, autoria, agora, de: p.conta, decisao, maquina: p.maquina, voltaEm: p.voltaEm, todas: p.daMaquina.contas, prontas: prontasEmMaquinaViva(p.daMaquina) }))));
     return events;
   }
   const linha = await deps.repos.mensagens.criar({
