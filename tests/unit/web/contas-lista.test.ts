@@ -282,8 +282,9 @@ describe("lista única de contas (ADR-102)", () => {
     // Paper J1-6 (B-4): uma regra de caixa só nas células; no ChatGPT, a conversa segue do resumo.
     expect(REGRAS_DA_FILA.map((r) => r.titulo)).toEqual(["A fila manda", "Na conversa", "Mesma IA", "Tarefas em andamento"]);
     expect(html).toContain("<dt>Mesma IA</dt><dd>no Claude, nada se perde; no ChatGPT, a conversa segue do resumo.</dd>");
-    expect(html).toContain("<dt>Tarefas em andamento</dt><dd>o nod diz quando a conta volta e você escolhe esperar ou seguir na próxima da fila.</dd>");
-    expect(html).toContain("o nod diz quando a conta volta e você escolhe esperar ou seguir na próxima da fila");
+    // XUM-80: a conta em uso na tarefa fica até a cota dela acabar; depois vale a fila.
+    expect(html).toContain("<dt>Tarefas em andamento</dt><dd>ficam na conta em que estão até a cota dela acabar, mesmo que uma conta antes na fila volte. Aí seguem na próxima da fila, de onde pararam.</dd>");
+    expect(html).not.toContain("você escolhe esperar ou seguir");
     // Fora da fila e livre: a linha diz isso (no lugar de "Disponível").
     const foraLivre = { ...CONTAS, contas: [PESSOAL, GPT, { ...LUMEN, noLimiteAte: null }] };
     expect(renderListaDeContas(ctx({ contas: foraLivre }))).toContain("Fora da fila");

@@ -100,6 +100,54 @@ describe("contaDoTurno", () => {
     const semPessoal = lista({ "c-pessoal": { removidaEm: AGORA - HORA } });
     expect(turno(semPessoal)!.porIa["claude-cli"]?.id).toBe("c-lumen");
   });
+
+  describe("XUM-80: a conta em uso na tarefa fica até acabar", () => {
+    // Fila: Claude A (1), ChatGPT G (2), Claude B (3), todas na fila.
+    const fila = (extra: Record<string, Partial<ContaDaPessoa>> = {}): ContaDaPessoa[] => [
+      conta("a", "claude-cli", 1, { entraNaTrocaAutomatica: true, ...extra["a"] }),
+      conta("g", "codex-cli", 2, { entraNaTrocaAutomatica: true, ...extra["g"] }),
+      conta("b", "claude-cli", 3, { entraNaTrocaAutomatica: true, ...extra["b"] }),
+    ];
+    const naMaquina = new Set(["a", "g", "b"]);
+    const de = (contas: ContaDaPessoa[], emUso: string | null) => contaDoTurno({ contas, naMaquina, escolhidas: {}, agora: AGORA, emUso });
+
+    it("a conta A volta do limite no meio da tarefa: a tarefa segue na B, que ainda tem cota", () => {
+      expect(de(fila(), "b")!.porIa["claude-cli"]?.id).toBe("b");
+      // Sem tarefa (conversa, rotina, tarefa nova), a fila manda: a A.
+      expect(de(fila(), null)!.porIa["claude-cli"]?.id).toBe("a");
+    });
+
+    it("no Automático, a IA da conta que fica vem primeiro: a A do Claude de volta não tira a tarefa do ChatGPT", () => {
+      expect(de(fila(), "g")!.ordemIas).toEqual(["codex-cli", "claude-cli"]);
+      expect(de(fila(), null)!.ordemIas).toEqual(["claude-cli", "codex-cli"]);
+    });
+
+    it("quando a conta em uso acaba, vale a fila: a primeira livre, não a seguinte à que acabou", () => {
+      const r = de(fila({ b: { noLimiteAte: AGORA + HORA } }), "b")!;
+      expect(r.porIa["claude-cli"]?.id).toBe("a");
+      expect(r.ordemIas).toEqual(["claude-cli", "codex-cli"]);
+    });
+
+    it("conta tirada da fila, removida ou fora da máquina não fica; a escolhida fora da fila fica enquanto for a escolhida", () => {
+      expect(de(fila({ b: { entraNaTrocaAutomatica: false } }), "b")!.porIa["claude-cli"]?.id).toBe("a");
+      expect(de(fila({ b: { removidaEm: AGORA - HORA } }), "b")!.porIa["claude-cli"]?.id).toBe("a");
+      expect(contaDoTurno({ contas: fila(), naMaquina: new Set(["a", "g"]), escolhidas: {}, agora: AGORA, emUso: "b" })!.porIa["claude-cli"]?.id).toBe("a");
+      const foraDaFila = fila({ b: { entraNaTrocaAutomatica: false } });
+      expect(contaDoTurno({ contas: foraDaFila, naMaquina, escolhidas: { "claude-cli": "b" }, agora: AGORA, emUso: "b" })!.porIa["claude-cli"]?.id).toBe("b");
+    });
+
+    it("sem conta da IA na fila (E4), só a primeira dela fica; a segunda fora da fila não entra sem a escolha", () => {
+      const semFila = fila({ a: { entraNaTrocaAutomatica: false }, b: { entraNaTrocaAutomatica: false } });
+      expect(de(semFila, "a")!.porIa["claude-cli"]?.id).toBe("a");
+      // A tarefa estava na B (escolhida antes); solta a escolha, a B não fica: o consentimento é por conta (ADR-101 §4).
+      expect(de(semFila, "b")!.porIa["claude-cli"]?.id).toBe("a");
+      expect(contaDoTurno({ contas: semFila, naMaquina, escolhidas: { "claude-cli": "b" }, agora: AGORA, emUso: "b" })!.porIa["claude-cli"]?.id).toBe("b");
+    });
+
+    it("a conta em uso de uma IA não mexe na conta da outra IA", () => {
+      expect(de(fila(), "b")!.porIa["codex-cli"]?.id).toBe("g");
+    });
+  });
 });
 
 describe("decidirLimiteDaConta", () => {

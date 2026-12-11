@@ -22,6 +22,9 @@ import { noNa } from "./desvios-da-conversa.ts";
  *  4. XUM-78 (07/12/2026, emenda da ADR-108): a fila é a única ordem. No limite, segue a próxima conta livre da fila, seja
  *     de qual provedor for; nenhuma preferência escondida pela mesma IA, e a ordem própria do bot não reordena as IAs por
  *     cima da fila (ela só vale sem conta anunciada na máquina, no escolherHarness).
+ *  5. XUM-80 (11/12/2026, emenda da ADR-108): a conta em uso numa tarefa fica até acabar. A conta da sessão da tarefa
+ *     (`emUso`) vem antes da fila enquanto estiver livre e ainda puder ser escolhida (na fila, a escolhida, ou a da E4);
+ *     uma conta que volta do limite mais acima na fila não a tira no meio da tarefa. Quando ela acaba, vale a fila.
  */
 
 export type ContaDaPessoa = {
@@ -60,7 +63,11 @@ const emOrdem = <T extends ContaDaPessoa>(contas: readonly T[]): T[] => contas.f
  * Sem conta da IA na fila nesta máquina, vale a primeira dela aqui (E4); com alguma, conta fora da fila só entra pela
  * escolha da pessoa (o consentimento dos termos é por conta, ADR-101 §4).
  */
-function contaEmUsoDaIa<T extends ContaDaPessoa>(daIa: readonly T[], p: { escolhida: string | null; agora: EpochMs }): T | null {
+function contaEmUsoDaIa<T extends ContaDaPessoa>(daIa: readonly T[], p: { escolhida: string | null; agora: EpochMs; emUso?: string | null }): T | null {
+  // XUM-80: a conta em uso na tarefa fica até acabar (o limite do fornecedor, ou a cota medida que a segura, já em
+  // `noLimiteAte`). Só se ela ainda pudesse ser escolhida sem a ordem: tirada da fila ou solta como escolhida, não fica.
+  const fica = p.emUso ? daIa.find((c) => c.id === p.emUso) : undefined;
+  if (fica && livre(fica, p.agora) && (naFila(fica) || fica.id === p.escolhida || (!daIa.some(naFila) && fica === daIa[0]))) return fica;
   const daFila = daIa.find((c) => naFila(c) && livre(c, p.agora));
   if (daFila) return daFila;
   const escolhida = daIa.find((c) => c.id === p.escolhida);
@@ -73,7 +80,10 @@ function contaEmUsoDaIa<T extends ContaDaPessoa>(daIa: readonly T[], p: { escolh
 export type ContaDoTurno<T extends ContaDaPessoa = ContaDaPessoa> = {
   /** A conta de cada IA que tem conta logada na máquina (null = nenhuma utilizável agora). */
   porIa: Partial<Record<IaComConta, T | null>>;
-  /** A ordem das IAs para o escolherHarness: as com conta em uso, pela posição dela na fila (XUM-78: nunca pela do bot). */
+  /**
+   * A ordem das IAs para o escolherHarness: as com conta em uso, pela posição dela na fila (XUM-78: nunca pela do bot);
+   * XUM-80: a IA da conta que fica na tarefa (`emUso`) primeiro.
+   */
   ordemIas: IdHarness[];
   /** IAs com conta nesta máquina mas nenhuma utilizável agora: entram no `noLimite` do escolherHarness. */
   iasSemConta: IaComConta[];
@@ -89,16 +99,24 @@ export function contaDoTurno<T extends ContaDaPessoa>(p: {
   naMaquina: ReadonlySet<string>;
   escolhidas: Partial<Record<IaComConta, string>>;
   agora: EpochMs;
+  /**
+   * XUM-80: a conta em uso na tarefa do turno (a da sessão dela, `trabalhos.sessao_conta_id`). Fica na frente da fila da
+   * IA dela até acabar. Ausente (conversa, rotina, tarefa sem sessão): só a fila.
+   */
+  emUso?: string | null;
 }): ContaDoTurno<T> | null {
   const lista = emOrdem(p.contas).filter((c) => p.naMaquina.has(c.id));
   if (lista.length === 0) return null;
   const porIa: Partial<Record<IaComConta, T | null>> = {};
   for (const ia of IAS_COM_CONTA) {
     const daIa = lista.filter((c) => c.ia === ia);
-    if (daIa.length > 0) porIa[ia] = contaEmUsoDaIa(daIa, { escolhida: p.escolhidas[ia] ?? null, agora: p.agora });
+    if (daIa.length > 0) porIa[ia] = contaEmUsoDaIa(daIa, { escolhida: p.escolhidas[ia] ?? null, agora: p.agora, emUso: p.emUso ?? null });
   }
   const comConta = IAS_COM_CONTA.filter((ia) => porIa[ia]);
-  const naOrdem = [...comConta].sort((a, b) => porIa[a]!.posicao - porIa[b]!.posicao);
+  // XUM-80: a IA da conta em uso na tarefa vem primeiro enquanto ela fica (no Automático, a outra IA que volta do limite
+  // mais acima na fila não leva a tarefa); as demais, pela posição da conta em uso de cada uma.
+  const fica = (ia: IaComConta) => (p.emUso && porIa[ia]?.id === p.emUso ? 0 : 1);
+  const naOrdem = [...comConta].sort((a, b) => fica(a) - fica(b) || porIa[a]!.posicao - porIa[b]!.posicao);
   const iasSemConta = IAS_COM_CONTA.filter((ia) => porIa[ia] === null);
   return { porIa, ordemIas: naOrdem, iasSemConta };
 }
