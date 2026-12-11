@@ -137,6 +137,13 @@ descrever("tarefa do quadro: as entregas do bot ficam no card (Chrome real, XUM-
     // Abre o card pela mesma ação do link nod-tarefa.
     await cdp.enviar("Page.navigate", { url: `${srv.url}/` });
     expect(await esperarAte(`!!document.querySelector(".app")`, 15_000)).toBe(true);
+    if (!ANTES) {
+      // XUM-85: a conversa continua igual. As mídias do turno também estão na fala do bot, e a capa do vídeo ali fica nos
+      // 320 px dela: a largura da capa na tarefa (`.ta-arq .msg-midia-vid`) não pode vazar para a conversa.
+      const capaDaConversa = `document.querySelector("[data-mensagem] .msg-midia-vid")`;
+      expect(await esperarAte(`!!${capaDaConversa}`, 10_000)).toBe(true);
+      expect(await avaliar<number>(cdp, `${capaDaConversa}.getBoundingClientRect().width`)).toBeCloseTo(320, 0);
+    }
     const abrirCard = `(() => { const b = document.createElement("button"); b.dataset.act = "abrir-tarefa-quadro"; b.dataset.agente = ${JSON.stringify(agenteId)}; b.dataset.tarefa = ${JSON.stringify(tarefaId)}; document.body.append(b); b.click(); b.remove(); return true; })()`;
     await avaliar(cdp, abrirCard);
     // O card abre na página Quadro do bot (a pílula Conversa | Quadro).
@@ -233,6 +240,8 @@ descrever("tarefa do quadro: as entregas do bot ficam no card (Chrome real, XUM-
     await filmar(6);
     await tecla("Escape", 27);
     expect(await esperarAte(`!document.querySelector(".luz")`, 5_000)).toBe(true);
+    // O foco volta à capa que abriu a tela cheia (o teclado continua de onde estava).
+    expect(await esperarAte(`document.activeElement === ${capa}`, 3_000)).toBe(true);
     await espera(300);
 
     // XUM-85: a linha do vídeo nas Entregas da lateral abre a mesma tela cheia, já no vídeo e com a barra.
