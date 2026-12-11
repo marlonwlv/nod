@@ -1,4 +1,4 @@
-import type { Cadencia } from "../../contracts/autonomia.ts";
+import type { Cadencia, ResultadoDoCaso, TotaisDeAutonomia } from "../../contracts/autonomia.ts";
 import { CADENCIA_PADRAO, TIPOS_DE_CADENCIA } from "../../contracts/autonomia.ts";
 
 /**
@@ -13,6 +13,11 @@ const DIA = 24 * 60 * MIN;
 /** Os limites de `minutos`: de 5 minutos a 7 dias (abaixo disso a faixa pisca; acima, use semana ou mês). */
 export const MINUTOS_DA_CADENCIA = { min: 5, max: 7 * 24 * 60 } as const;
 
+/** Os limites de `casos`: um bloco precisa de casos bastantes para a conta dizer algo, e a leitura dele é limitada. */
+export const CASOS_DA_CADENCIA = { min: 5, max: 1000 } as const;
+/** As cadências que saem do relógio (todas menos `casos`). */
+export type CadenciaDeRelogio = Exclude<Cadencia, { tipo: "casos" }>;
+
 /** Lê uma cadência de fora (JSON do banco ou do pedido); null = inválida. */
 export function lerCadencia(v: unknown): Cadencia | null {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
@@ -20,6 +25,7 @@ export function lerCadencia(v: unknown): Cadencia | null {
   if (typeof o.tipo !== "string" || !(TIPOS_DE_CADENCIA as readonly string[]).includes(o.tipo)) return null;
   const inteiro = (x: unknown, de: number, ate: number): x is number => typeof x === "number" && Number.isInteger(x) && x >= de && x <= ate;
   if (o.tipo === "minutos") return inteiro(o.n, MINUTOS_DA_CADENCIA.min, MINUTOS_DA_CADENCIA.max) ? { tipo: "minutos", n: o.n } : null;
+  if (o.tipo === "casos") return inteiro(o.n, CASOS_DA_CADENCIA.min, CASOS_DA_CADENCIA.max) ? { tipo: "casos", n: o.n } : null;
   if (o.tipo === "hora") return { tipo: "hora" };
   if (o.tipo === "dia") return inteiro(o.hora, 0, 23) ? { tipo: "dia", hora: o.hora } : null;
   if (o.tipo === "semana") return inteiro(o.dia, 0, 6) ? { tipo: "semana", dia: o.dia } : null;
@@ -27,7 +33,7 @@ export function lerCadencia(v: unknown): Cadencia | null {
 }
 
 /** A recusa de uma cadência fora do contrato (a mesma no parse do lote e na tela). */
-export const ERRO_DA_CADENCIA = "cadencia inválida: use {tipo:'hora'}, {tipo:'dia',hora:0-23}, {tipo:'semana',dia:0-6}, {tipo:'mes'} ou {tipo:'minutos',n:5-10080}";
+export const ERRO_DA_CADENCIA = "cadencia inválida: use {tipo:'hora'}, {tipo:'dia',hora:0-23}, {tipo:'semana',dia:0-6}, {tipo:'mes'}, {tipo:'minutos',n:5-10080} ou {tipo:'casos',n:5-1000}";
 
 /** Duas cadências dizem o mesmo período? */
 export const mesmaCadencia = (a: Cadencia, b: Cadencia): boolean => JSON.stringify(lerCadencia(a)) === JSON.stringify(lerCadencia(b));
@@ -77,7 +83,7 @@ function fusoValido(fuso: string): string {
 }
 
 /** O período em que `agora` cai. */
-export function periodoDe(cadencia: Cadencia, agora: number, fuso: string): Periodo {
+export function periodoDe(cadencia: CadenciaDeRelogio, agora: number, fuso: string): Periodo {
   const tz = fusoValido(fuso);
   if (cadencia.tipo === "minutos" || cadencia.tipo === "hora") {
     const passo = (cadencia.tipo === "hora" ? 60 : cadencia.n) * MIN;
@@ -102,9 +108,32 @@ export function periodoDe(cadencia: Cadencia, agora: number, fuso: string): Peri
 }
 
 /** O período imediatamente anterior a `atual` (o instante logo antes do início cai nele). */
-export function periodoAnterior(cadencia: Cadencia, atual: Periodo, fuso: string): Periodo {
+export function periodoAnterior(cadencia: CadenciaDeRelogio, atual: Periodo, fuso: string): Periodo {
   return periodoDe(cadencia, atual.inicio - 1, fuso);
 }
 
 /** Para testes e para a tela: quantos dias inteiros tem o período (arredondado). */
 export const diasDoPeriodo = (p: Periodo): number => Math.round((p.fim - p.inicio) / DIA);
+
+/** Um bloco de casos da cadência por contagem: do primeiro ao último caso dele, com as contagens. */
+export type BlocoDeCasos = Periodo & { totais: TotaisDeAutonomia };
+
+/**
+ * Os blocos da cadência `casos` (ADR-205, emenda 4). Os blocos são contados desde o primeiro caso do quadro: com `total`
+ * casos, o bloco em curso tem `total % n` (pode estar vazio) e cada bloco antes dele tem `n`. `ultimos` são os casos
+ * mais recentes, do mais novo ao mais antigo; o que não fecha um bloco inteiro no fim da lista fica de fora.
+ * Bloco vazio em curso: começa onde o anterior acabou (ou agora) e não contém nenhum instante passado.
+ */
+export function blocosDeCasos(ultimos: readonly { resultado: ResultadoDoCaso; terminadoEm: number }[], total: number, n: number, agora: number): { atual: BlocoDeCasos; passados: BlocoDeCasos[] } {
+  const bloco = (cs: readonly { resultado: ResultadoDoCaso; terminadoEm: number }[]): BlocoDeCasos => {
+    const totais: TotaisDeAutonomia = { sozinha: 0, conferida: 0, corrigida: 0, falhou: 0 };
+    for (const c of cs) totais[c.resultado]++;
+    return { inicio: (cs[cs.length - 1] as { terminadoEm: number }).terminadoEm, fim: (cs[0] as { terminadoEm: number }).terminadoEm + 1, totais };
+  };
+  const resto = total % n;
+  const passados: BlocoDeCasos[] = [];
+  for (let i = resto; i + n <= ultimos.length; i += n) passados.push(bloco(ultimos.slice(i, i + n)));
+  if (resto > 0 && ultimos.length >= resto) return { atual: bloco(ultimos.slice(0, resto)), passados };
+  const inicio = Math.max(passados[0]?.fim ?? agora, agora);
+  return { atual: { inicio, fim: inicio + 1, totais: { sozinha: 0, conferida: 0, corrigida: 0, falhou: 0 } }, passados };
+}

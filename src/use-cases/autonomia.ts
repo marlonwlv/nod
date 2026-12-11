@@ -1,7 +1,7 @@
 import { PERIODOS_NA_LISTA, type AutonomiaDoQuadroDto, type BalancoDeAutonomiaDto, type Cadencia, type PeriodoDeAutonomiaDto, type PeriodoNaListaDto } from "../contracts/autonomia.ts";
 import type { MudancaTarefa, OpQuadro } from "../contracts/quadro.ts";
 import { classificarCaso, passosDaVolta, reabriu, terminouAgora, TOTAIS_ZERADOS, type PassoDoCaso } from "../domain/autonomia/caso.ts";
-import { cadenciaOuPadrao, lerCadencia, mesmaCadencia, periodoAnterior, periodoDe, sugerirCadencia, type Periodo } from "../domain/autonomia/periodo.ts";
+import { blocosDeCasos, cadenciaOuPadrao, lerCadencia, mesmaCadencia, periodoAnterior, periodoDe, sugerirCadencia, type BlocoDeCasos, type CadenciaDeRelogio, type Periodo } from "../domain/autonomia/periodo.ts";
 import { colunasDe } from "../domain/colunas.ts";
 import { formatarCodigo } from "../domain/codigo-tarefa.ts";
 import { autonomiaLigada } from "../shared/autonomia-ligada.ts";
@@ -45,7 +45,9 @@ export async function registrarCasosDeAutonomia(deps: Deps, quadroId: string, hi
   }
 
   if (terminaram.length === 0) return;
-  const periodo = periodoDe(cadenciaOuPadrao(await repo.cadencia(quadroId)), agora, deps.fusoPadrao ?? FUSO_PADRAO);
+  // Na cadência por contagem não há linha de período: os blocos saem dos casos na leitura (o caso guarda só quando terminou).
+  const cadencia = cadenciaOuPadrao(await repo.cadencia(quadroId));
+  const periodo = cadencia.tipo === "casos" ? null : periodoDe(cadencia, agora, deps.fusoPadrao ?? FUSO_PADRAO);
   // A mesma tarefa pode terminar duas vezes no mesmo lote (vai, volta, vai): vale a última.
   const ultimas = new Map(terminaram.map((m) => [m.tarefaId, m]));
   for (const m of ultimas.values()) {
@@ -60,8 +62,8 @@ export async function registrarCasosDeAutonomia(deps: Deps, quadroId: string, hi
       decidiu: await repo.decidiuNaTarefa(m.tarefaId, anterior?.terminadoEm ?? 0),
     });
     if (!resultado) continue;
-    const gravado = await repo.registrar({ quadroId, tarefaId: m.tarefaId, sequencia: (anterior?.sequencia ?? 0) + 1, resultado, agenteId: tarefa?.agenteId ?? null, periodoInicio: periodo.inicio, terminadoEm: agora });
-    if (gravado) await repo.somar(quadroId, periodo, resultado, 1);
+    const gravado = await repo.registrar({ quadroId, tarefaId: m.tarefaId, sequencia: (anterior?.sequencia ?? 0) + 1, resultado, agenteId: tarefa?.agenteId ?? null, periodoInicio: periodo?.inicio ?? agora, terminadoEm: agora });
+    if (gravado && periodo) await repo.somar(quadroId, periodo, resultado, 1);
   }
 }
 
@@ -86,6 +88,7 @@ export async function lerAutonomiaDoQuadro(deps: Deps, q: { id: string; prefixo:
   const fuso = deps.fusoPadrao ?? FUSO_PADRAO;
   const agora = deps.agora();
   const cadencia = cadenciaOuPadrao(await repo.cadencia(q.id));
+  if (cadencia.tipo === "casos") return lerPorContagem(deps, q, cadencia, pedido);
   const emCurso = periodoDe(cadencia, agora, fuso);
   const passado = pedido.em !== undefined && Number.isFinite(pedido.em) && pedido.em >= 0 && pedido.em < emCurso.inicio;
   const atual = passado ? periodoDe(cadencia, pedido.em as number, fuso) : emCurso;
@@ -124,6 +127,35 @@ export async function lerAutonomiaDoQuadro(deps: Deps, q: { id: string; prefixo:
   };
 }
 
+/**
+ * A leitura na cadência por contagem (ADR-205, emenda 4): os blocos de `n` casos saem dos casos mais recentes, numa
+ * contagem e numa página limitada (no máximo o bloco em curso e mais um; cinco com a lista ou com um período pedido).
+ */
+async function lerPorContagem(deps: Deps, q: { id: string; prefixo: string | null }, cadencia: Extract<Cadencia, { tipo: "casos" }>, pedido: PedidoDeAutonomia): Promise<AutonomiaDoQuadroDto> {
+  const repo = deps.repos.autonomia;
+  const agora = deps.agora();
+  const total = await repo.contarDesde(q.id, 0);
+  const blocosAntes = pedido.comPeriodos || pedido.em !== undefined ? PERIODOS_NA_LISTA - 1 : 1;
+  const { atual, passados } = blocosDeCasos(await repo.ultimosResultados(q.id, (total % cadencia.n) + cadencia.n * blocosAntes), total, cadencia.n, agora);
+  const em = pedido.em;
+  const visto = em === undefined ? -1 : passados.findIndex((b) => em >= b.inicio && em < b.fim);
+  const mostrado: BlocoDeCasos = visto >= 0 ? (passados[visto] as BlocoDeCasos) : atual;
+  const anterior = passados[visto + 1] ?? null;
+  const temCaso = somaDe(mostrado.totais) > 0;
+  const casos = temCaso ? await repo.casos(q.id, mostrado.inicio, 50, mostrado.fim) : [];
+  const dto = (b: BlocoDeCasos): PeriodoDeAutonomiaDto => ({ inicio: b.inicio, fim: b.fim, totais: b.totais });
+  return {
+    ligada: true,
+    cadencia,
+    atual: dto(mostrado),
+    ...(visto >= 0 ? { passado: true } : {}),
+    anterior: anterior ? dto(anterior) : null,
+    casos: casos.map((c) => ({ id: c.id, tarefaId: c.tarefaId, codigo: c.numero !== null && q.prefixo ? formatarCodigo(q.prefixo, c.numero) : null, titulo: c.titulo, resultado: c.resultado, terminadoEm: c.terminadoEm })),
+    sugestao: null,
+    ...(pedido.comPeriodos ? { periodos: [atual, ...passados].map((b) => ({ inicio: b.inicio, fim: b.fim, total: somaDe(b.totais), sozinhas: b.totais.sozinha })) } : {}),
+  };
+}
+
 /** Até quanto tempo atrás um período pode ter fechado e ainda ser "o anterior" (o mês mais longo, com folga). */
 const JANELA_DO_BALANCO_MS = 32 * 24 * 60 * 60_000;
 
@@ -139,14 +171,15 @@ export async function balancosFechados(deps: Pick<Deps, "repos" | "escopo" | "ag
   const fuso = deps.fusoPadrao ?? FUSO_PADRAO;
   const candidatos = await repo.fechadosAVista(agora, agora - JANELA_DO_BALANCO_MS);
   // Por quadro: o período anterior de AGORA (a cadência pode ter mudado depois que uma linha fechou), lido uma vez.
-  const porQuadro = new Map<string, { cadencia: Cadencia; anterior: Periodo; nome: string; agenteId: string } | null>();
+  const porQuadro = new Map<string, { cadencia: CadenciaDeRelogio; anterior: Periodo; nome: string; agenteId: string } | null>();
   const cartoes: BalancoDeAutonomiaDto[] = [];
   for (const c of candidatos) {
     let q = porQuadro.get(c.quadroId);
     if (q === undefined) {
       const quadro = await deps.repos.quadros.buscar(c.quadroId);
       const cadencia = cadenciaOuPadrao(await repo.cadencia(c.quadroId));
-      q = quadro ? { cadencia, anterior: periodoAnterior(cadencia, periodoDe(cadencia, agora, fuso), fuso), nome: quadro.nome ?? "Tarefas", agenteId: quadro.agenteId } : null;
+      // Na cadência por contagem não há linha de período nem cartão (emenda 4): o bloco não fecha numa data.
+      q = quadro && cadencia.tipo !== "casos" ? { cadencia, anterior: periodoAnterior(cadencia, periodoDe(cadencia, agora, fuso), fuso), nome: quadro.nome ?? "Tarefas", agenteId: quadro.agenteId } : null;
       porQuadro.set(c.quadroId, q);
     }
     // Só a linha que é exatamente o período anterior vira cartão; as de outro corte (cadência antiga) ficam de fora.
@@ -180,6 +213,8 @@ export async function trocarCadenciaDoQuadro(deps: Deps, quadroId: string, nova:
   const valendo = cadenciaOuPadrao(nova);
   if (mesmaCadencia(cadenciaOuPadrao(guardada), valendo)) return undefined;
   await repo.definirCadencia(quadroId, nova);
+  // A contagem não tem linhas a refazer: os blocos saem dos casos. Voltar ao relógio refaz as linhas, como sempre.
+  if (valendo.tipo === "casos") return guardada;
   const fuso = deps.fusoPadrao ?? FUSO_PADRAO;
   const atual = periodoDe(valendo, deps.agora(), fuso);
   await repo.recontar(quadroId, periodoAnterior(valendo, atual, fuso));
