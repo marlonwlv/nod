@@ -20,7 +20,7 @@ import type { CasoDeUso, Deps } from "./tipos.ts";
 import { IAS_COM_CONTA } from "../contracts/contas-ia.ts";
 import { PRAZO_SEM_HORARIO_MS } from "../domain/contas-da-ia.ts";
 import { log } from "../obs/log.ts";
-import { contasDaMaquinaDe, criarNotaDeContas, escolherContaDoTurno, lerContas, notaIgualAberta, semContaParaOTurno, voltaDaNota, type LeituraDasContas } from "./contas-do-turno.ts";
+import { contaEmUsoNaTarefa, contasDaMaquinaDe, criarNotaDeContas, escolherContaDoTurno, lerContas, notaIgualAberta, semContaParaOTurno, voltaDaNota, type LeituraDasContas } from "./contas-do-turno.ts";
 import { esperarContaNaFrente } from "./assentar-turno.ts";
 import { fundoNaCadeia } from "./volta-do-fundo.ts";
 import { registrarRecusaDaRotina } from "./disparar-rotina.ts";
@@ -226,6 +226,8 @@ export const despacharTurno: CasoDeUso<EntradaDespacharTurno, SaidaDespacharTurn
       const trabalho = comFila.trabalhoId ? await deps.repos.trabalhos.buscar(comFila.trabalhoId) : null;
       const iaDaSessao = trabalho && temSessaoNaIa(trabalho, trabalho.sessaoHarness ?? "") ? trabalho.sessaoHarness : null;
       const deFundo = await fundoNaCadeia(deps, comFila);
+      // XUM-80: a mesma conta em uso na tarefa que o plano pôs na frente da fila; senão a revalidação a recusaria.
+      const emUso = await contaEmUsoNaTarefa(deps, trabalho);
       for (let tentativa = 0; tentativa < 2; tentativa += 1) {
         const contasFinais = await lerContas(deps);
         // Reaplica as duas guardas sobre a MESMA leitura final. Elas transformam cota concorrente em espera/cartão.
@@ -253,7 +255,7 @@ export const despacharTurno: CasoDeUso<EntradaDespacharTurno, SaidaDespacharTurn
         const c = contasDaMaquinaDe(contasFinais, input.machineId, agora);
         const visao = deFundo ? { ...c, contas: contasPelaCota(c.contas, cotaDasContas({ usos: await deps.repos.usoDoPlano.listarPorConta(), agora }), "fundo_seguindo") } : c;
         const contaPlanejada = plano.conta ? visao.contas.find((x) => x.id === plano.conta!.id) : null;
-        const contaElegivel = plano.harness && ehIaComConta(plano.harness) ? escolherContaDoTurno(visao, agora)?.porIa[plano.harness] : null;
+        const contaElegivel = plano.harness && ehIaComConta(plano.harness) ? escolherContaDoTurno(visao, agora, emUso)?.porIa[plano.harness] : null;
         const contaValida = !plano.harness || !ehIaComConta(plano.harness) || !!contaPlanejada && contaPlanejada.removidaEm === null && visao.naMaquina.has(contaPlanejada.id) && (contaPlanejada.noLimiteAte === null || contaPlanejada.noLimiteAte <= agora) && contaElegivel?.id === contaPlanejada.id;
         // No Automático, um plano de outra IA não pode descartar a sessão só porque leu uma cota que já mudou.
         const sessaoValida = !plano.harness || harnessFixado(comFila.harness, comFila.modelo) !== null || !iaDaSessao || plano.harness === iaDaSessao;

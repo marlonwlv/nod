@@ -10,6 +10,7 @@ import { ENTRADA_DA_VOLTA_DA_COTA } from "../../../src/domain/cota-da-ia.ts";
 import { anunciarContasDaMaquina, rodarDestaVezComConta, seguirComConta, tentarDeNovoComConta } from "../../../src/use-cases/contas-ia.ts";
 import { criarAgente } from "../../../src/use-cases/criar-agente.ts";
 import { despacharTurno } from "../../../src/use-cases/despachar-turno.ts";
+import { emitirPlanoTurno } from "../../../src/use-cases/emitir-plano-turno.ts";
 import { definirInteligenciaDoBot } from "../../../src/use-cases/inteligencia.ts";
 import { parar } from "../../../src/use-cases/parar.ts";
 import { depsEmMemoria, executar, MARLON } from "../../helpers/deps-l6.ts";
@@ -185,6 +186,71 @@ describe("o despacho sem conta utilizável (ADR-102)", () => {
     const c = await cenario();
     const r = await c.despachar();
     expect(r.data.plano).not.toBeNull();
+  });
+
+  describe("XUM-80: a conta em uso na tarefa fica até acabar", () => {
+    /** A fila agrupada Pessoal (Claude), Lumen (Claude), Pessoal (ChatGPT), e a sessão da tarefa numa conta. */
+    async function comSessao(o: { origem: "conversa" | "rotina"; ia: IdHarness; conta: "cLumen" | "gPessoal" }) {
+      const c = await cenario({ origem: o.origem, comTask: true });
+      await c.deps.repos.contasIa.definirTrocaAutomatica(c.contas.cLumen.id, true);
+      await c.deps.repos.contasIa.reordenar([c.contas.cPessoal.id, c.contas.cLumen.id, c.contas.gPessoal.id]);
+      const trabalhoId = c.banco.turnos.find((t) => t.id === c.turnoId)!.trabalhoId!;
+      await c.deps.repos.trabalhos.atualizarSessao(trabalhoId, "sessao-da-tarefa", o.ia, "local", c.vm);
+      await c.deps.repos.trabalhos.definirContaDaSessao(trabalhoId, c.contas[o.conta].id);
+      return { ...c, trabalhoId };
+    }
+    /**
+     * O despacho da VM com o plano de verdade (emitirPlanoTurno, as duas IAs prontas): o plano escolhe IA e conta, e o
+     * despacho o revalida com a leitura final das contas (NOD-401, rodada 7).
+     */
+    const despacharComIas = async (c: Awaited<ReturnType<typeof cenario>>) => {
+      const pronto = { estado: "pronto" as const, versao: "2.1.296", em: T0 };
+      const harnesses = { "claude-cli": pronto, "codex-cli": pronto };
+      c.deps.services.planos.emitir = async (_trx, turnoId, machineId) => (await executar(c.deps, emitirPlanoTurno, { turnoId, machineId, executor: "local", harnesses })).data;
+      const r = await executar(c.deps, despacharTurno, { machineId: c.vm, executor: "local", inventario: pronto, harnessesProntos: ["claude-cli", "codex-cli"], harnessesDaPessoa: harnesses, prontosPorMaquina: { [c.vm]: ["claude-cli", "codex-cli"] } });
+      return { ...r, turno: c.banco.turnos.find((t) => t.id === c.turnoId)! };
+    };
+
+    it("a Pessoal está livre de novo, mas a tarefa que estava na Lumen segue na Lumen", async () => {
+      const c = await comSessao({ origem: "rotina", ia: "claude-cli", conta: "cLumen" });
+      const r = await despacharComIas(c);
+      expect(r.data.plano).toMatchObject({ harness: "claude-cli", conta: { id: c.contas.cLumen.id } });
+      expect(r.turno.estado).toBe("despachando");
+    });
+
+    it("quando a Lumen acaba, a tarefa volta à fila: a Pessoal, a primeira livre", async () => {
+      const c = await comSessao({ origem: "rotina", ia: "claude-cli", conta: "cLumen" });
+      await c.deps.repos.contasIa.marcarLimite(c.contas.cLumen.id, T0 + 2 * HORA);
+      const r = await despacharComIas(c);
+      expect(r.data.plano).toMatchObject({ harness: "claude-cli", conta: { id: c.contas.cPessoal.id } });
+    });
+
+    it("sem sessão na tarefa (nada em uso), a fila manda: a Pessoal", async () => {
+      const c = await cenario({ origem: "rotina", comTask: true });
+      await c.deps.repos.contasIa.definirTrocaAutomatica(c.contas.cLumen.id, true);
+      await c.deps.repos.contasIa.reordenar([c.contas.cPessoal.id, c.contas.cLumen.id, c.contas.gPessoal.id]);
+      const r = await despacharComIas(c);
+      expect(r.data.plano).toMatchObject({ harness: "claude-cli", conta: { id: c.contas.cPessoal.id } });
+    });
+
+    it("ChatGPT: a Pessoal volta, mas a tarefa que seguiu na Reserva fica nela e não perde a sessão do Codex", async () => {
+      const c = await cenario({ origem: "rotina", comTask: true });
+      await c.deps.repos.contasIa.doAnuncio(c.vm, [anuncio(1, "claude-cli", "Pessoal"), anuncio(2, "codex-cli", "Pessoal"), anuncio(3, "claude-cli", "Lumen"), anuncio(4, "codex-cli", "Reserva")], T0);
+      const reserva = (await c.deps.repos.contasIa.listar()).contas.find((x) => x.apelido === "Reserva")!;
+      await c.deps.repos.contasIa.definirTrocaAutomatica(reserva.id, true);
+      await c.deps.repos.contasIa.reordenar([c.contas.gPessoal.id, reserva.id, c.contas.cPessoal.id, c.contas.cLumen.id]);
+      const trabalhoId = c.banco.turnos.find((t) => t.id === c.turnoId)!.trabalhoId!;
+      await c.deps.repos.trabalhos.atualizarSessao(trabalhoId, "sessao-do-codex", "codex-cli", "local", c.vm);
+      await c.deps.repos.trabalhos.definirContaDaSessao(trabalhoId, reserva.id);
+      const r = await despacharComIas(c);
+      expect(r.data.plano).toMatchObject({ harness: "codex-cli", conta: { id: reserva.id } });
+    });
+
+    it("(guarda) o recado da pessoa na tarefa que está no ChatGPT não a leva para o Claude que voltou antes na fila", async () => {
+      const c = await comSessao({ origem: "conversa", ia: "codex-cli", conta: "gPessoal" });
+      const r = await despacharComIas(c);
+      expect(r.data.plano).toMatchObject({ harness: "codex-cli", conta: { id: c.contas.gPessoal.id } });
+    });
   });
 
   it("frente (task): espera a primeira conta renovar numa retomada que acorda na hora; o turno nunca volta a 'pendente'", async () => {

@@ -92,8 +92,16 @@ export async function lerContasDaMaquina(deps: Pick<Deps, "repos" | "agora">, ma
   return contasDaMaquinaDe(await lerContas(deps), machineId, deps.agora());
 }
 
-export function escolherContaDoTurno(c: ContasDaMaquina, agora: number): ContaDoTurno<ContaGuardadaNoServidor> | null {
-  return contaDoTurno({ contas: c.contas, naMaquina: c.naMaquina, escolhidas: c.escolhidas, agora });
+export function escolherContaDoTurno(c: ContasDaMaquina, agora: number, emUso: string | null = null): ContaDoTurno<ContaGuardadaNoServidor> | null {
+  return contaDoTurno({ contas: c.contas, naMaquina: c.naMaquina, escolhidas: c.escolhidas, agora, emUso });
+}
+
+/**
+ * XUM-80 (emenda da ADR-108): a conta em uso na tarefa do turno — a da sessão do trabalho (`sessao_conta_id`, gravada a
+ * cada turno que devolve sessão). Ela fica na frente da fila até acabar. Sem trabalho ou sem sessão: null (só a fila).
+ */
+export async function contaEmUsoNaTarefa(deps: Pick<Deps, "repos">, trabalho: { id: string; sessaoCli: string | null } | null): Promise<string | null> {
+  return trabalho?.sessaoCli ? await deps.repos.trabalhos.contaDaSessao(trabalho.id) : null;
 }
 
 export const contaDoPlano = (c: Pick<ContaGuardadaNoServidor, "id" | "impressao" | "apelido">): ContaDoPlano => ({ id: c.id, impressao: c.impressao, apelido: c.apelido });

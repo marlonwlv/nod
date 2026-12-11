@@ -48,7 +48,7 @@ import type { TokenTurno } from "../services/token-turno.ts";
 import type { Services } from "./tipos.ts";
 import type { CasoDeUso, Deps } from "./tipos.ts";
 import { delegacaoDoTurno, rotinaDoTurno } from "./apoio-l7.ts";
-import { contaDoPlano, escolherContaDoTurno, lerContasDaMaquina } from "./contas-do-turno.ts";
+import { contaDoPlano, contaEmUsoNaTarefa, escolherContaDoTurno, lerContasDaMaquina } from "./contas-do-turno.ts";
 import type { IaComConta } from "../contracts/contas-ia.ts";
 import { conectorPublico } from "./registrar-conector.ts";
 import { ehColega } from "./ver-colegas.ts";
@@ -218,7 +218,9 @@ export const emitirPlanoTurno: CasoDeUso<EntradaEmitirPlano, PlanoTurno> = async
   const usosPorConta = lidas && deFundo ? await deps.repos.usoDoPlano.listarPorConta() : [];
   const daMaquina = lidas && deFundo ? { ...lidas, contas: contasPelaCota(lidas.contas, cotaDasContas({ usos: usosPorConta, agora }), "fundo_seguindo") } : lidas;
   const pelaCota = fundo ? cotaDasIasComContas({ usos: await deps.repos.usoDoPlano.listar(), usosPorConta, limites: preferencias.iasNoLimite, contas: lidas, agora }).map((c) => c.ia).filter((ia) => !temSessaoNaIa(daSessao, ia)) : [];
-  const contas = daMaquina ? escolherContaDoTurno(daMaquina, agora) : null;
+  // XUM-80: a conta em uso na tarefa fica na frente da fila até acabar (a recomposição usa a gravada, abaixo).
+  const emUso = daMaquina && !input.recompor && turno.trabalhoId ? await contaEmUsoNaTarefa(deps, daSessao ?? (await deps.repos.trabalhos.buscar(turno.trabalhoId))) : null;
+  const contas = daMaquina ? escolherContaDoTurno(daMaquina, agora, emUso) : null;
   const governadas = (ia: IdHarness) => contas !== null && ia in contas.porIa;
   // NOD-401 (definido em 2026-10-28, ADR-108 R4): a task com sessão numa IA que ainda tem conta utilizável na máquina fica
   // nessa IA — a conta em uso dela parou e a próxima da fila segue com o --resume (a sessão do Claude vale em qualquer
