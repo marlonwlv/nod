@@ -15,7 +15,7 @@ import { alvoMaisGrave, classificarAcao, decidirNoNavegador, juntarLiberacoes, p
 import { scriptSoLeitura } from "../../domain/navegador-script-leitura.ts";
 import { type Assentamento, instrucaoNaoAssentou } from "../../domain/navegador-quietude.ts";
 import { jsAlvoNoPonto, jsAlvosDaBusca, jsAlvosDoSeletor, lerAlvos, type AlvoLido } from "../navegador/alvo-na-pagina.ts";
-import { aplicarDigitacao, codigoValido, destinoNaPagina, DIGITADO_DURA_MS, dominioRegistravel, ehLoginDoGoogle, googleRecusouOLogin, hostDoSite, itemCasaComHost, textosDoAparelho, type AparelhoDaPessoa, OPCOES_MAX, ordenarOpcoes, rotuloDoItem, textoDoCombinar, textoDoLembrar, type Digitado } from "../../domain/navegador-cofre.ts";
+import { aplicarDigitacao, codigoValido, conferirLogin, destinoNaPagina, DIGITADO_DURA_MS, dominioRegistravel, ehLoginDoGoogle, googleRecusouOLogin, hostDoSite, itemCasaComHost, textosDoAparelho, type AparelhoDaPessoa, OPCOES_MAX, ordenarOpcoes, rotuloDoItem, sessaoPresaAoAparelho, textoDoCombinar, textoDoLembrar, type Digitado, type LoginConferido } from "../../domain/navegador-cofre.ts";
 import { entradaDigita } from "../../domain/navegador-entrada.ts";
 import { ehIdDeRecurso, recursoVale, seletorVale, tamanhoLegivel, type SeletorArquivo } from "../../domain/navegador-recursos.ts";
 import { arquivoDosPassos, campoDoElemento, mensagemDoEnsinado, nomeDoArquivoDosPassos, eventoDoClique, gravar, nomeSugerido, novaGravacao, passosDaGravacao, type ElementoNaPagina, type EventoGravado, type Gravacao } from "../../domain/navegador-ensinar.ts";
@@ -118,6 +118,8 @@ export type OpcoesNavegadores = {
   msDesafio?: number;
   /** O intervalo das conferências do título depois de abrir uma página que voltou sem título (padrão 1 s; os testes passam 0). */
   msCarregar?: number;
+  /** XUM-82: quanto esperar a página assentar antes de conferir o login depois dos cookies (padrão 1,5 s; testes 0). */
+  msConferirLogin?: number;
   /** A vista de um bot mudou (estado, controle, abas, passo): o canal ao vivo manda a vista e o SSE avisa a web. */
   aoMudar?(escopo: Escopo, vista: VistaNavegador): void;
   /**
@@ -235,6 +237,11 @@ type Estado = {
   captura: Captura | null;
   /** A3: o último texto que o BOT preencheu e em que página (a citação do cartão de envio). Nunca o que a pessoa digita. */
   ultimoTexto: { url: string; texto: string } | null;
+  /**
+   * XUM-82: o alvo que falhou como inválido nesta URL e quantas vezes seguidas (o mesmo botão por papel e nome). Revisão:
+   * vale só no turno em que falhou e zera quando uma ação num alvo dá certo (senão o botão ficava preso para sempre).
+   */
+  falhaDoAlvo: { url: string; chave: string; vezes: number; turnoId: string } | null;
   /**
    * O tamanho do Chrome que acompanha quem assiste (emenda de 2026-11-20, item 4): `pedido` é o último que a web pediu
    * (fica com ninguém assistindo), `aplicado` o que o Chrome de agora já tem (null = o padrão de quando ligou).
@@ -434,6 +441,8 @@ export const MS_DESAFIO_CONFERIR = 2500;
  * "espera" ao bot. O laço do app tenta de novo em segundos (backoff até 30 s); 30 s cobre o tropeço sem segurar o turno.
  */
 export const ESPERA_RECONEXAO_MS = 30_000;
+/** XUM-82: as ferramentas que agem num alvo da página (a falha repetida do mesmo alvo para na terceira). */
+const AGEM_NO_ALVO: ReadonlySet<string> = new Set(["navegador_clicar", "navegador_preencher", "navegador_digitar", "navegador_selecionar", "navegador_marcar", "navegador_passar_mouse"]);
 /** Depois destas, a página pode ter virado um CAPTCHA (ou o bot pode tê-lo visto). */
 const CONFEREM_DESAFIO: ReadonlySet<string> = new Set(["navegador_abrir", "navegador_ler", "navegador_ver", "navegador_clicar", "navegador_tecla", "navegador_procurar", "navegador_historico"]);
 export const INSTRUCAO_DO_DESAFIO = "A página mostra uma verificação de humano (CAPTCHA). O nod já passou o navegador para a pessoa, com o pedido na conversa: não peça no chat nem tente resolver. Encerre o turno; ela devolve e você continua.";
@@ -498,7 +507,31 @@ export const CODIGO_ENVIADO = "Código enviado. A pessoa pôs o código no campo
  * "Trazer do meu Chrome" do site de origem.
  */
 export const GOOGLE_RECUSOU = (site: string | null) => `O Google recusou o login neste navegador ("Esse navegador pode não ser seguro"). É regra do Google para navegadores automatizados: não tente de novo nem contorne. ${site ? `Chame navegador_pedir_ajuda dizendo que a pessoa pode tocar em "Trazer do meu Chrome" para entrar em ${site} com a sessão do Chrome dela` : "Chame navegador_pedir_ajuda dizendo que a pessoa pode tocar em \"Trazer do meu Chrome\" (menu ⋯ do navegador) no site em que quer entrar"}; quando ela trouxer, você é retomada.`;
-export const DO_CHROME = (site: string, n: number) => `Trouxe do Chrome da pessoa a sessão de ${site} (${n} cookies) e recarreguei a página. Leia a página de novo; se ainda pedir login, chame navegador_entrar.`;
+/**
+ * XUM-82: as frases do "Trazer do meu Chrome" dizem o que foi conferido. Antes, "Trouxe … a sessão" saía só porque N cookies
+ * foram gravados, com a página ainda no login (09/12, Google e um site de assinatura).
+ */
+export const DO_CHROME = (site: string, n: number) => `Apliquei ${n} cookies do Chrome da pessoa em ${site}, recarreguei e conferi: a página já mostra uma sessão aberta. Leia a página de novo antes do próximo passo.`;
+export const DO_CHROME_SEM_CONFIRMAR = (site: string, n: number) => `Apliquei ${n} cookies do Chrome da pessoa em ${site} e recarreguei, mas a página não mostra um sinal claro de sessão. Não diga que entrou: leia a página e confira; se ela pedir login, chame navegador_entrar.`;
+/** XUM-82: a frase do cartão quando os cookies não bastaram e a pessoa assume (uma vez só, na própria página do login). */
+export const CHROME_NAO_BASTOU = (site: string) => `Os cookies do seu Chrome foram aplicados, mas ${site} continua pedindo login. Entre você mesmo no navegador; o bot espera.`;
+/** XUM-82 (P1): Google e Workspace prendem a sessão ao navegador de origem; o nod não tenta copiar. */
+export const SESSAO_PRESA = (site: string) => `${site} não aceita a sessão copiada de outro navegador (o Google prende o login ao seu Chrome). Entre você mesmo no navegador, uma vez; o login fica guardado nele.`;
+/**
+ * XUM-82: o sinal de sessão na página, em JS fixo do servidor: um botão ou link visível de sair, de minha conta ou do menu
+ * da conta (rótulo, aria-label ou title). Nunca lê valor de campo nem o texto inteiro da página.
+ */
+export const JS_SINAL_DE_SESSAO = `(() => {
+  const ve = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const sinal = /\\b(sair|logout|log out|sign out|signout|desconectar|encerrar sess[aã]o|minha conta|meu perfil|my account|my profile|account menu|menu da conta|conta do google|google account|configura[cç][oõ]es da conta|account settings)\\b/i;
+  const els = [...document.querySelectorAll('a, button, [role="button"], [role="menuitem"], [role="link"], img[alt], [aria-label]')].slice(0, 3000);
+  for (const e of els) {
+    if (!ve(e)) continue;
+    const t = [e.getAttribute('aria-label'), e.getAttribute('title'), e.getAttribute('alt'), (e.innerText || '').slice(0, 80)].filter(Boolean).join(' ').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');
+    if (sinal.test(t) || sinal.test(t.normalize('NFC'))) return true;
+  }
+  return false;
+})()`;
 /**
  * As falas do bot que abrem os pedidos de login, de código e de ajuda (a mensagem `pedido_a_pessoa` da conversa). A web as
  * reconhece para trocar o cartão de pergunta pelo do navegador (web/lib/navegador-cartoes.ts, `pedidoDoNavegadorNaFala`).
@@ -524,6 +557,15 @@ export const ERRO_LOGIN: Readonly<Record<string, string>> = {
   sem_cookies: "O seu Chrome não tem uma sessão deste site.",
   login_saiu: "Esse login saiu do cofre. Escolha outro ou entre você mesmo.",
 };
+/**
+ * XUM-82 (medido em 2026-12-09, produção): depois de "referência inválida" no botão do Google do site de assinatura, o bot releu e clicou
+ * o MESMO botão de novo, depois tentou um seletor de texto, antes de ver que a aba estava em branco. Duas falhas do mesmo
+ * botão na mesma página bastam: a terceira não vai ao navegador.
+ */
+export const ALVO_FALHOU_DUAS = "Esse mesmo botão falhou duas vezes nesta página. Não tente de novo pela referência nem por seletor de texto: leia a página (navegador_ler); se ela estiver em branco, espere (navegador_esperar) e leia de novo; se o botão estiver num quadro de outro site (como o \"Entrar com o Google\"), clique com navegador_pixel no centro dele ou chame navegador_pedir_ajuda.";
+export const ALVO_REPETIDO = { erro: "alvo_repetido", instrucao: `Nada foi executado. ${ALVO_FALHOU_DUAS}` };
+/** XUM-82: o que o bot ouve quando a máquina caiu no meio da ação e voltou com as mesmas abas. */
+export const RECONECTOU = { erro: "reconectou", instrucao: "O navegador caiu por alguns segundos e voltou com as mesmas abas. A ação pode não ter acontecido: leia a página de novo (navegador_ler) antes de repetir; não afirme que ela aconteceu." };
 const PESSOA_FAZ = { erro: "a_pessoa_faz", instrucao: "Trocar senha, e-mail ou a segurança da conta é sempre a pessoa que faz. Nada foi executado. Chame navegador_pedir_ajuda com o motivo e encerre o turno." };
 
 /**
@@ -541,6 +583,30 @@ export function sobreAPagina(a: Assentamento | void | undefined, instrucao: stri
   return { pagina: a.motivo === "dialogo" ? "dialogo_aberto" : a.motivo === "sem_sinal" ? "sem_medida" : "carregando", ...comInstrucao(instrucaoNaoAssentou(a)) };
 }
 
+/**
+ * XUM-82: o motivo da queda para o log, só entre os textos fixos do canal (`canal-maquina.ts`); o detalhe do agent-browser
+ * pode trazer texto da página e não vai ao log.
+ */
+export function motivoDaQueda(detalhe: string): string {
+  if (/não está conectada/u.test(detalhe)) return "maquina_sem_presenca";
+  if (/máquina saiu/u.test(detalhe)) return "maquina_saiu";
+  if (/não está ligado|não abriu/u.test(detalhe)) return "chrome_fora";
+  return "outro";
+}
+
+/**
+ * Revisão do XUM-82: a aba ativa no log. http(s) vira só o host; o resto vira só o esquema ("about:blank" fica inteiro).
+ * Antes eram os 20 primeiros caracteres da URL, que num `file:///Users/<nome>/…` ou num `data:text/html,…` levavam o
+ * nome da pessoa ou o texto da página ao log.
+ */
+export function abaParaLog(url: string): string {
+  const u = url.trim();
+  if (/^https?:/iu.test(u)) return hostDe(u) || "http";
+  if (u.toLowerCase() === "about:blank") return "about:blank";
+  const esquema = /^([a-z][a-z0-9+.-]{0,15}):/iu.exec(u)?.[1];
+  return esquema ? `${esquema.toLowerCase()}:` : "";
+}
+
 /** A frase que a máquina da pessoa mandou ("instale a extensão do nod…"), para o cartão: maiúscula, ponto final, curta. */
 export function fraseDaMaquina(detalhe: string): string | undefined {
   const t = detalhe.replace(/[\p{Cc}]/gu, " ").trim().slice(0, 300);
@@ -551,6 +617,8 @@ export function fraseDaMaquina(detalhe: string): string | undefined {
 
 /** As frases do "Trazer do meu Chrome" solto (o ⋯ e a recusa do Google), para o aviso da web. */
 export const TROUXE_DO_CHROME = (site: string) => `Pronto: o navegador entrou em ${site} com a sessão do seu Chrome.`;
+/** XUM-82: os cookies foram aplicados, mas a página não mostra login nem sessão: o aviso não promete o que não viu. */
+export const COOKIES_APLICADOS = (site: string) => `Cookies do seu Chrome aplicados em ${site}. Confira a página: não deu para confirmar o login.`;
 export const CHROME_SEM_SESSAO = (site: string) => `O seu Chrome não tem uma sessão de ${site}. Entre nele no seu Chrome e tente de novo.`;
 
 /**
@@ -574,7 +642,7 @@ export function respostaDaJanela(d: DialogoNavegador, extra: Record<string, unkn
 function instrucaoDaFalha(e: FalhaNavegador): Record<string, unknown> & { erro: string; detalhe: string; instrucao: string } {
   if (abaTravou(e)) return { erro: "aba_travou", estado: "aba_travou", detalhe: e.detalhe, instrucao: ABA_TRAVOU_INSTRUCAO };
   const instrucao = {
-    alvo_invalido: "O alvo não existe, sumiu ou não aceita esta ação. Leia a página de novo (navegador_ler) e use uma referência da leitura nova.",
+    alvo_invalido: "O alvo não existe, sumiu ou não aceita esta ação. Leia a página de novo (navegador_ler) e use uma referência da leitura nova; não repita o mesmo alvo sem ler antes.",
     tempo_esgotado: "O site não respondeu a tempo. Leia a página de novo antes de repetir; não afirme que a ação aconteceu.",
     efeito_desconhecido: "A ação começou, mas o navegador perdeu a confirmação. Não repita a ação: leia a página de novo e confira se ela aconteceu.",
     acao_falhou: "A ação falhou no navegador. Leia a página de novo antes de repetir; não afirme que a ação aconteceu.",
@@ -634,6 +702,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   const msMirar = o.msMirar ?? MS_MIRAR_ANTES;
   const msDesafio = o.msDesafio ?? MS_DESAFIO_CONFERIR;
   const msCarregar = o.msCarregar ?? 1_000;
+  const msConferirLogin = o.msConferirLogin ?? 1_500;
   const max = Math.max(1, o.max ?? MAX_PADRAO);
   const manterVivoMs = Math.max(1, o.manterVivoMs ?? MANTER_VIVO_MS);
   const aprovar = o.pedirAprovacao ?? pedirAprovacaoComputador;
@@ -666,6 +735,22 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     return voltou;
   }
   const resultados = new Map<string, { pessoaId: string; cifrado: string }>();
+  /**
+   * XUM-82: a máquina do navegador (Mac, PC) caiu no meio de uma ferramenta. Uma vez por turno, espera ela voltar (NOD-502)
+   * e religa reaproveitando o Chrome que ficou lá (as mesmas abas, o mesmo popup). Nada é repetido: o bot ouve que a ação
+   * pode não ter acontecido e lê de novo. Devolve se o navegador voltou.
+   */
+  async function reconectarDepoisDaQueda(est: Estado, turnoId: string, escopo: Escopo): Promise<boolean> {
+    if (est.vista.lugar.tipo === "nod" || reconexoesEsperadas.has(turnoId)) return false;
+    reconexoesEsperadas.add(turnoId);
+    if (reconexoesEsperadas.size > 500) { const velho = reconexoesEsperadas.values().next().value; if (velho) reconexoesEsperadas.delete(velho); }
+    const voltou = await aguardarReconexao(escopo, est.vista.agenteId);
+    let religou = false;
+    if (voltou) religou = await ligar(est).then(() => true, () => false);
+    log("info", "navegador_reconexao_na_queda", { agente_id: est.vista.agenteId, turno_id: turnoId, voltou, religou });
+    return religou;
+  }
+
   /**
    * XUM-70: um evento da telemetria do bot; sem telemetria, nada. Revisão do XUM-70: a telemetria que lança (outra
    * implementação, um defeito) é engolida aqui, para nunca sair de um `finally` por cima do resultado da ferramenta nem
@@ -704,7 +789,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     }
     const novo: Estado = {
       escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, sessao: new BrowserSession(), leitura: null, seletorArquivo: null, recursos: new Map(), urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
-      abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, loginUrl: null, cutucadoEm: agora(), siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null,
+      abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, loginUrl: null, cutucadoEm: agora(), siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null, falhaDoAlvo: null,
       tamanho: { pedido: null, aplicado: null, mudando: false }, turnoId: null, ultimoPasso: null, desafioEm: null, assumidoEm: null, entradaPessoaEm: null, turnoEsperando: null, saidasDoBot: 0,
       janelas: registroVazio(), origemProxima: "pagina", janelaPendente: null, avisoJanela: null, ferramentasEmCurso: 0, seguindo: null, seguirDepois: false,
       vista: { agenteId, estado: "desligado", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: agora(), erro: null, viewport: { w: 1280, h: 720 }, perfil: "persistente" },
@@ -1554,6 +1639,42 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     await fecharPedido(est, decisaoId, r.senha ? LOGIN_PREENCHIDO(site) : SO_USUARIO(site));
   }
 
+  /**
+   * XUM-82: depois de aplicar os cookies e recarregar, o que a página mostra decide (`conferirLogin`): URL de login ou de
+   * desafio, campo de senha/código/usuário visível e sinal de sessão. A página pode estar assentando: espera `msConferirLogin`
+   * antes de olhar. Falha ao olhar conta como incerto (o nod nunca afirma o login sem ver).
+   */
+  async function conferirLoginNaPagina(est: Estado, motor: MotorNavegador, host: string): Promise<LoginConferido> {
+    const s = sessao(est.vista.agenteId);
+    try {
+      if (msConferirLogin > 0) await motor.esperar(s, { ms: msConferirLogin }).catch(() => undefined);
+      await reconciliarAbaAtiva(est, motor).catch(() => null);
+      const url = await motor.url(s);
+      const campos = await motor.camposDeLogin(s).catch(() => ({ usuario: false, senha: false, codigo: false }));
+      const sinal = await motor.avaliar(s, JS_SINAL_DE_SESSAO).catch(() => false);
+      const r = conferirLogin({ url, senha: campos.senha, codigo: campos.codigo, usuario: campos.usuario, sessao: sinal === true }, host);
+      log("info", "navegador_login_conferido", { agente_id: est.vista.agenteId, resultado: r, host_mudou: !itemCasaComHost(url, host) });
+      return r;
+    } catch (e) {
+      log("aviso", "navegador_login_conferir_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" });
+      return "incerto";
+    }
+  }
+
+  /**
+   * XUM-82: o controle humano do login, UMA vez, na própria página (a aba do login volta para frente, nunca um Chrome em
+   * branco). É o mesmo caminho do "Entrar eu mesmo", com a frase do porquê no cartão.
+   */
+  async function loginPassaParaPessoa(est: Estado, decisaoId: string, frase: string): Promise<void> {
+    const p = est.vista.pedido;
+    if (p?.tipo !== "login" || p.decisaoId !== decisaoId) return;
+    const motor = motorDe(est);
+    if (motor && est.vivo) await garantirPaginaDoLogin(est, motor).catch((e: unknown) => log("aviso", "navegador_login_reabrir_falhou", { agente_id: est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
+    comecarCaptura(est, est.loginHost ?? hostDoSite(p.site));
+    mudar(est, { controle: "pessoa", pedido: { ...p, etapa: "eu_mesmo", erro: frase }, atividadeEm: agora() });
+    log("info", "navegador_login_para_pessoa", { agente_id: est.vista.agenteId, decisao_id: decisaoId });
+  }
+
   /** As rotas da pessoa e o canal ao vivo: o bot tem de ser dela (o estado em memória não basta para quem chega primeiro). */
   async function conferirDona(escopo: Escopo, agenteId: string): Promise<void> {
     const agente = await o.dentro(escopo, (d) => d.repos.agentes.buscar(agenteId));
@@ -1658,25 +1779,35 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     const motor = motorDe(est);
     if (!motor) throw new ErroDeDominio("estado_invalido", { cause: "indisponivel" });
     if (est.vivo && est.vista.estado !== "erro") return;
-    // XUM-70: o Chrome volta depois de uma pausa ou de cair (o primeiro de todos não é recuperação).
+    // XUM-70: o Chrome volta depois de uma pausa ou de cair (o primeiro de todos não é recuperação). XUM-82: lido antes de
+    // `vaga`, que já passa a vista para "ligando".
     const recuperando = est.vista.estado === "pausa" || est.vista.estado === "erro";
+    const vemDeQueda = est.vista.estado === "erro";
     if (!(await vaga(est, false))) throw new ErroDeDominio("estado_invalido", { cause: "na_fila" });
     const s = sessao(est.vista.agenteId);
-    const [primeira, ...outras] = est.abasGuardadas;
     const guardadas = est.abasGuardadas.length;
-    try {
-      await motor.abrir(s, primeira ?? "about:blank");
-      for (const url of outras) await motor.abaNova(s, url);
-    } catch (e) {
-      est.vivo = false;
-      mudar(est, { estado: "erro", erro: { causa: ehFalhaNavegador(e) ? e.detalhe : "o navegador não abriu", em: agora() } });
-      medir(est.vista.agenteId, { tipo: "recuperacao", acao: "nao_religou", abas: guardadas });
-      throw new ErroDeDominio("estado_invalido", { cause: "nao_ligou" });
+    // XUM-82: depois de uma queda (estado "erro"), o Chrome da máquina pode ter sobrevivido com a página do login ou o
+    // popup do OAuth. Ele é reaproveitado como está; abrir as guardadas (ou about:blank) por cima apagava a página viva.
+    const sobreviventes = vemDeQueda ? await motor.abas(s).catch(() => null) : null;
+    const reaproveita = sobreviventes !== null && sobreviventes.some((a) => /^https?:/iu.test(a.url));
+    if (!reaproveita) {
+      const [primeira, ...outras] = est.abasGuardadas;
+      try {
+        await motor.abrir(s, primeira ?? "about:blank");
+        for (const url of outras) await motor.abaNova(s, url);
+      } catch (e) {
+        est.vivo = false;
+        mudar(est, { estado: "erro", erro: { causa: ehFalhaNavegador(e) ? e.detalhe : "o navegador não abriu", em: agora() } });
+        medir(est.vista.agenteId, { tipo: "recuperacao", acao: "nao_religou", abas: guardadas });
+        throw new ErroDeDominio("estado_invalido", { cause: "nao_ligou" });
+      }
     }
     est.abasGuardadas = [];
     est.sessao.desligar();
-    // XUM-65: as abas reabertas da pausa são a linha de base, não janelas que o site abriu.
-    esquecerChromeFechado(est);
+    // XUM-65: as abas reabertas da pausa são a linha de base, não janelas que o site abriu. XUM-82: no Chrome reaproveitado,
+    // as janelas do site continuam (o popup do OAuth que fechar devolve o alvo à aba de origem).
+    if (!reaproveita) esquecerChromeFechado(est);
+    else log("info", "navegador_reaproveitado", { agente_id: est.vista.agenteId, lugar: est.vista.lugar.tipo, abas: sobreviventes.length });
     await reconciliarAbaAtiva(est, motor);
     mudar(est, { estado: "ao_vivo", erro: null, passo: null, atividadeEm: agora() });
     if (recuperando) medir(est.vista.agenteId, { tipo: "recuperacao", acao: "religou", abas: guardadas });
@@ -1835,7 +1966,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         if (l.url) notarUrl(c.est, l.url);
         if (/^https?:/iu.test(l.url)) c.est.ultimaPagina = l.url;
         const referencias = Object.keys(l.refs).length;
-        const vazia = referencias === 0 ? { instrucao: "Nenhum elemento lido: a página pode estar carregando. Chame navegador_esperar sem argumentos (espera a página assentar) e leia de novo; para o texto da página, leia com so_interativos=false." } : {};
+        // XUM-82: em branco (about:blank) e sem elementos, o bot tentou um seletor de texto às cegas antes de reconhecer a
+        // aba vazia. A instrução diz o que é e o que fazer, sem clique.
+        const emBranco = referencias === 0 && (l.url || c.est.sessao.url) === "about:blank";
+        const vazia = emBranco
+          ? { instrucao: "A aba está em branco (about:blank): é uma janela que ainda carrega ou que perdeu a página. Não clique nem use seletor: chame navegador_esperar sem argumentos e leia de novo; se continuar em branco, veja as abas (navegador_abas) e volte à aba do site." }
+          : referencias === 0 ? { instrucao: "Nenhum elemento lido: a página pode estar carregando. Chame navegador_esperar sem argumentos (espera a página assentar) e leia de novo; para o texto da página, leia com so_interativos=false." } : {};
         const recusa = c.est.vista.googleRecusou ? { instrucao: GOOGLE_RECUSOU(siteLegivel(c.est.vista.googleRecusou.site) || null) } : {};
         // XUM-60: a janela do site (alert, confirm, prompt, Basic Auth) é estado tipado da aba, não só texto da árvore.
         // XUM-74: com o detalhe (qual janela) e o caminho de saída (navegador_dialogo, ou a pessoa no Basic Auth).
@@ -2070,15 +2206,77 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       return await fn();
     } catch (e) {
       if (ehFalhaNavegador(e) && e.motivo === "indisponivel") {
-        c.est.vivo = false;
-        esquecerJanelas(c.est);
-        mudar(c.est, { estado: "erro", erro: { causa: e.detalhe, em: agora() } });
+        perdeuONavegador(c.est, ferramenta, e);
         medir(c.est.vista.agenteId, { tipo: "recuperacao", acao: "chrome_caiu", abas: null });
       }
       throw e;
     } finally {
       if (c.est.vivo) mudar(c.est, { estado: "ao_vivo", passo: null, atividadeEm: agora() });
     }
+  }
+
+  /**
+   * XUM-82 (medido em 2026-12-09, produção, login de site de assinatura → Google): a máquina do navegador saiu da presença no meio do
+   * OAuth; o passo marcava o Chrome como morto e ESQUECIA as abas e as janelas, e a ligação seguinte abria `about:blank` por
+   * cima da página que continuava viva na máquina ("Nova abertura aparece primeiro como about:blank"). Agora a queda guarda
+   * as abas e as janelas (a ligação seguinte reaproveita o Chrome que sobreviveu, `ligarAgora`) e vira UM evento com o que
+   * correlaciona: target, geração, aba ativa e o motivo.
+   */
+  function perdeuONavegador(est: Estado, ferramenta: string, e: FalhaNavegador): void {
+    const abas = abasParaGuardar(est, est.vista.abas);
+    if (abas.length) est.abasGuardadas = abas;
+    const urlAtiva = est.sessao.url;
+    log("aviso", "navegador_desconectou", {
+      agente_id: est.vista.agenteId, lugar: est.vista.lugar.tipo, ferramenta, target_id: est.sessao.targetId, aba: est.sessao.abaId,
+      geracao: est.sessao.geracao, aba_ativa_host: abaParaLog(urlAtiva),
+      abas: est.vista.abas.length, janelas: est.janelas.janelas.size, motivo: motivoDaQueda(e.detalhe),
+    });
+    est.vivo = false;
+    mudar(est, { estado: "erro", erro: { causa: e.detalhe, em: agora() } });
+  }
+
+  /**
+   * XUM-82: a primeira ferramenta depois de uma queda. Com o Chrome da máquina vivo (alguma aba http), segue nele, com as
+   * janelas do site lembradas. Com ele morto (só about:blank), reabre as abas guardadas na queda (sem as do OAuth, que
+   * carregam code/state), em vez de deixar o bot num Chrome em branco. `vaiAbrir`: o próprio bot vai abrir uma página.
+   */
+  async function retomarDaQueda(est: Estado, motor: MotorNavegador, vaiAbrir: boolean): Promise<void> {
+    const s = sessao(est.vista.agenteId);
+    const guardadas = est.abasGuardadas;
+    est.abasGuardadas = [];
+    const abas = await motor.abas(s).catch(() => null);
+    const vivo = abas !== null && abas.some((a) => /^https?:/iu.test(a.url));
+    if (!vivo) esquecerJanelas(est);
+    if (!vivo && !vaiAbrir && guardadas.length) {
+      const [primeira, ...outras] = guardadas;
+      await motor.abrir(s, primeira!);
+      for (const url of outras) await motor.abaNova(s, url);
+    }
+    est.sessao.invalidar();
+    await reconciliarAbaAtiva(est, motor);
+    log("info", "navegador_retomado_da_queda", { agente_id: est.vista.agenteId, lugar: est.vista.lugar.tipo, chrome_vivo: vivo, reabertas: vivo || vaiAbrir ? 0 : guardadas.length });
+  }
+
+  /** XUM-82: o mesmo botão (papel e nome da leitura) ou o mesmo seletor; null sem alvo. */
+  function chaveDoAlvo(est: Estado, alvo: unknown): string | null {
+    if (typeof alvo !== "string" || !alvo.trim()) return null;
+    if (!ehRef(alvo)) return `css|${alvo.trim()}`;
+    const r = est.sessao.refs?.[ref(alvo)];
+    return r ? `${r.papel}|${r.nome}` : `ref|${ref(alvo)}`;
+  }
+  /** XUM-82: o alvo já falhou duas vezes seguidas nesta página, neste turno. */
+  function alvoJaFalhou(est: Estado, alvo: unknown, turnoId: string): boolean {
+    const chave = chaveDoAlvo(est, alvo);
+    const f = est.falhaDoAlvo;
+    return chave !== null && f !== null && f.turnoId === turnoId && f.url === est.sessao.url && f.chave === chave && f.vezes >= 2;
+  }
+  /** XUM-82: conta a falha "alvo inválido" do alvo; devolve quantas seguidas nesta página, neste turno. */
+  function contarFalhaDoAlvo(est: Estado, alvo: unknown, turnoId: string): number {
+    const chave = chaveDoAlvo(est, alvo);
+    if (chave === null) return 0;
+    const f = est.falhaDoAlvo;
+    est.falhaDoAlvo = f && f.turnoId === turnoId && f.url === est.sessao.url && f.chave === chave ? { ...f, vezes: f.vezes + 1 } : { url: est.sessao.url, chave, vezes: 1, turnoId };
+    return est.falhaDoAlvo.vezes;
   }
 
   type Desfecho = { saida: Saida } | { aguardar: string } | { recusa: Record<string, unknown> };
@@ -2475,16 +2673,21 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     if (!("est" in r)) return r;
     const c = r;
     return comFerramenta(c.est, async () => {
+      const vemDeQueda = !c.est.vivo && c.est.vista.estado === "erro";
       // XUM-66: a troca de perfil é explícita e acontece antes de pedir a vaga (o Chrome do outro perfil fecha primeiro).
       if (c.ferramenta === "navegador_abrir" && ehPerfil(c.args.perfil)) await trocarPerfil(c.est, c.args.perfil);
       if (!(await vaga(c.est))) return { ok: true, conteudo: JSON.stringify(NA_FILA), confianca: "confiavel" };
+      if (vemDeQueda) await retomarDaQueda(c.est, c.motor, c.ferramenta === "navegador_abrir").catch((e: unknown) => log("aviso", "navegador_retomar_queda_falhou", { agente_id: c.est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
       // O bot voltou a mexer depois de terminar (D3, 5): a vista volta ao vivo.
       if (c.est.vista.estado === "terminou") mudar(c.est, { estado: "ao_vivo", atividadeEm: agora() });
+      if (AGEM_NO_ALVO.has(c.ferramenta) && alvoJaFalhou(c.est, c.args.alvo, c.plano.turnoId)) return resposta(ALVO_REPETIDO, true);
       try {
         if (c.ferramenta === "navegador_rodar_script") return await script(c, Array.isArray(c.args.passos) ? c.args.passos : []);
         const travadaAntes = c.est.abaTravada;
         const abaAntes = c.est.sessao.abaId;
         const desfecho = await passo(c, c.ferramenta, c.args);
+        // Revisão do XUM-82: a ação num alvo que deu certo quebra a sequência de falhas.
+        if (AGEM_NO_ALVO.has(c.ferramenta) && "saida" in desfecho && desfecho.saida.isError !== true) c.est.falhaDoAlvo = null;
         // XUM-69: reabriu com sucesso (abrir, trocar de aba, recarregar): a página na frente do bot está viva de novo.
         // Revisão: `navegador_abas` só reabre se a aba ativa mudou (listar, ou trocar para a mesma, deixa a morta na frente).
         const reabriu = REABREM_A_ABA.has(c.ferramenta) && (c.ferramenta !== "navegador_abas" || c.est.sessao.abaId !== abaAntes);
@@ -2495,6 +2698,12 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         // XUM-68: a recusa da sonda (ou o lugar fora) chega antes do passo quando a primeira ferramenta não é abrir (a
         // leitura e a reconciliação da aba vêm primeiro): sem isto, a vista ficava em "ligando" e o Chrome contava na vaga.
         if (ehFalhaNavegador(e) && e.motivo === "indisponivel" && (c.est.vivo || c.est.vista.estado !== "erro")) { c.est.vivo = false; mudar(c.est, { estado: "erro", erro: { causa: e.detalhe, em: agora() } }); }
+        // XUM-82: a máquina caiu no meio: espera ela voltar (uma vez por turno) e segue no Chrome que ficou.
+        if (ehFalhaNavegador(e) && e.motivo === "indisponivel" && await reconectarDepoisDaQueda(c.est, c.plano.turnoId, c.escopo)) return resposta(RECONECTOU, true);
+        if (ehFalhaNavegador(e) && e.motivo === "alvo_invalido" && AGEM_NO_ALVO.has(c.ferramenta) && contarFalhaDoAlvo(c.est, c.args.alvo, c.plano.turnoId) >= 2) {
+          const f = instrucaoDaFalha(e);
+          return resposta({ ...f, instrucao: ALVO_FALHOU_DUAS }, true);
+        }
         if (ehFalhaNavegador(e)) { const f = saidaDaFalha(c.est, e); return resposta(f.conteudo, f.isError); }
         log("erro", "navegador_erro_inesperado", { ferramenta: c.ferramenta, erro: e instanceof Error ? e.name : "desconhecido" });
         return resposta({ erro: "acao_falhou", instrucao: "A ação falhou no navegador. Nada foi confirmado; leia a página de novo antes de repetir." }, true);
@@ -2989,6 +3198,11 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         await depoisDePreencher(est, decisaoId, url, r, desfazer);
         return { vista: est.vista, aviso: null };
       }
+      // XUM-82 (P1): Google e Workspace não aceitam a sessão copiada; nada é lido do Chrome, a pessoa entra uma vez.
+      if (escolha === "chrome" && sessaoPresaAoAparelho(host)) {
+        await loginPassaParaPessoa(est, decisaoId, SESSAO_PRESA(siteLegivel(host)));
+        return { vista: est.vista, aviso: null };
+      }
       const mac = o.mac;
       const macId = mac?.maquina(escopo) ?? null;
       if (!mac || !macId) { erroNoLogin(est, decisaoId, "indisponivel"); throw new ErroDeDominio("estado_invalido", { cause: "precisa_do_mac" }); }
@@ -3017,7 +3231,11 @@ export function criarNavegadores(o: OpcoesNavegadores) {
             }
             if (!n) { erroNoLogin(est, decisaoId, "sem_cookies"); return; }
             est.sessao.invalidar();
-            await fecharPedido(est, decisaoId, DO_CHROME(siteLegivel(host), n));
+            // XUM-82: gravar cookies não é entrar. Só a página depois do recarregar diz se o login valeu.
+            const conferido = await conferirLoginNaPagina(est, motor, host);
+            await conferir();
+            if (conferido === "pede_login") { await loginPassaParaPessoa(est, decisaoId, CHROME_NAO_BASTOU(siteLegivel(host))); return; }
+            await fecharPedido(est, decisaoId, conferido === "entrou" ? DO_CHROME(siteLegivel(host), n) : DO_CHROME_SEM_CONFIRMAR(siteLegivel(host), n));
             return;
           }
           const fonte = escolha.fonte === "1password" ? "1password" : "bitwarden";
@@ -3060,38 +3278,57 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       const recusa = est.vista.googleRecusou ?? null;
       const host = site ? hostDoSite(site) : recusa?.site ? hostDoSite(recusa.site) : /^https?:/iu.test(url) ? hostDe(url) : "";
       if (!host) throw new ErroDeDominio("estado_invalido", { cause: "sem_site" });
+      // XUM-82 (P1): a sessão do Google não sai do Chrome de origem; com o pedido de login aberto, a pessoa entra uma vez.
+      if (sessaoPresaAoAparelho(host)) {
+        const p = est.vista.pedido;
+        if (p?.tipo === "login") await loginPassaParaPessoa(est, p.decisaoId, SESSAO_PRESA(siteLegivel(host)));
+        return { vista: est.vista, trazidos: 0, aviso: SESSAO_PRESA(siteLegivel(host)) };
+      }
       const mac = o.mac;
       const macId = mac?.maquina(escopo) ?? null;
       if (!mac || !macId) throw new ErroDeDominio("estado_invalido", { cause: "precisa_do_mac" });
       const noMac = est.vista.perfil !== "anonima" && est.vista.lugar.tipo === "mac" && o.maquinaDoLugar?.(est.vista.lugar, escopo) === macId;
       const s = sessao(agenteId);
       const nome = siteLegivel(host);
-      let n = 0;
-      const trazer = (async () => {
-        if (noMac) { n = Number(await mac.cookies(escopo, agenteId, host, true)); return; }
-        const cookies = await mac.cookies(escopo, agenteId, host, false);
-        if (typeof cookies !== "number" && cookies.length) { await reconciliarAbaAtiva(est, motor).catch(() => null); await motor.definirCookies(s, cookies); n = cookies.length; }
+      const depoisDeTrazer = async (n: number): Promise<{ vista: VistaNavegador; trazidos: number; aviso: string }> => {
+        // Na recusa do Google (ou noutro site), a página de agora não é do site: o navegador vai a ele, já com a sessão.
+        if (!itemCasaComHost(hostDe(url), host)) await motor.abrir(s, `https://${host}/`, false).catch(() => undefined);
+        else await motor.historico(s, "recarregar").catch(() => undefined);
+        await reconciliarAbaAtiva(est, motor).catch(() => null);
+        est.sessao.invalidar();
+        await atualizarAbasDe(est, motor);
+        // XUM-82: o aviso e o pedido só dizem "entrou" depois de a página mostrar a sessão.
+        const conferido = await conferirLoginNaPagina(est, motor, host);
+        const p = est.vista.pedido;
+        if (conferido === "pede_login") {
+          if (p?.tipo === "login") await loginPassaParaPessoa(est, p.decisaoId, CHROME_NAO_BASTOU(nome));
+          return { vista: est.vista, trazidos: n, aviso: CHROME_NAO_BASTOU(nome) };
+        }
+        if (p && (p.tipo === "login" || p.tipo === "ajuda")) await fecharPedido(est, p.decisaoId, conferido === "entrou" ? DO_CHROME(nome, n) : DO_CHROME_SEM_CONFIRMAR(nome, n)).catch(() => undefined);
+        return { vista: est.vista, trazidos: n, aviso: conferido === "entrou" ? TROUXE_DO_CHROME(nome) : COOKIES_APLICADOS(nome) };
+      };
+      // Revisão do XUM-82: a trava cobre o fluxo inteiro (cookies, recarregar, conferir e passar à pessoa). Antes ela saía
+      // logo depois dos cookies, e uma segunda puxada (ou "Entrar eu mesmo") corria no meio da conferência do login.
+      const fluxo = (async (): Promise<{ vista: VistaNavegador; trazidos: number; aviso: string }> => {
+        let n = 0;
+        try {
+          if (noMac) n = Number(await mac.cookies(escopo, agenteId, host, true));
+          else {
+            const cookies = await mac.cookies(escopo, agenteId, host, false);
+            if (typeof cookies !== "number" && cookies.length) { await reconciliarAbaAtiva(est, motor).catch(() => null); await motor.definirCookies(s, cookies); n = cookies.length; }
+          }
+        } catch (e) {
+          if (!ehFalhaNavegador(e)) throw e;
+          const frase = e.motivo === "indisponivel" && mac.maquina(escopo) ? fraseDaMaquina(e.detalhe) : undefined;
+          return { vista: est.vista, trazidos: 0, aviso: frase ?? (e.motivo === "indisponivel" ? textos(escopo).aparelhoDesligado : ERRO_LOGIN[e.motivo] ?? ERRO_LOGIN.acao_falhou!) };
+        }
+        if (!n) return { vista: est.vista, trazidos: 0, aviso: CHROME_SEM_SESSAO(nome) };
+        return depoisDeTrazer(n);
       })();
-      est.loginEmCurso = trazer.catch(() => undefined);
-      try {
-        await trazer;
-      } catch (e) {
-        if (!ehFalhaNavegador(e)) throw e;
-        const frase = e.motivo === "indisponivel" && mac.maquina(escopo) ? fraseDaMaquina(e.detalhe) : undefined;
-        return { vista: est.vista, trazidos: 0, aviso: frase ?? (e.motivo === "indisponivel" ? textos(escopo).aparelhoDesligado : ERRO_LOGIN[e.motivo] ?? ERRO_LOGIN.acao_falhou!) };
-      } finally {
-        est.loginEmCurso = null;
-      }
-      if (!n) return { vista: est.vista, trazidos: 0, aviso: CHROME_SEM_SESSAO(nome) };
-      // Na recusa do Google (ou noutro site), a página de agora não é do site: o navegador vai a ele, já com a sessão.
-      if (!itemCasaComHost(hostDe(url), host)) await motor.abrir(s, `https://${host}/`, false).catch(() => undefined);
-      else await motor.historico(s, "recarregar").catch(() => undefined);
-      await reconciliarAbaAtiva(est, motor).catch(() => null);
-      est.sessao.invalidar();
-      await atualizarAbasDe(est, motor);
-      const p = est.vista.pedido;
-      if (p && (p.tipo === "login" || p.tipo === "ajuda")) await fecharPedido(est, p.decisaoId, DO_CHROME(nome, n)).catch(() => undefined);
-      return { vista: est.vista, trazidos: n, aviso: TROUXE_DO_CHROME(nome) };
+      const trava = fluxo.then(() => undefined, () => undefined);
+      est.loginEmCurso = trava;
+      try { return await fluxo; }
+      finally { if (est.loginEmCurso === trava) est.loginEmCurso = null; }
     },
     /** Só testes: espera o preenchimento em segundo plano (L2) terminar. */
     esperarLogin: async (agenteId: string): Promise<void> => { await estados.get(agenteId)?.loginEmCurso; },
