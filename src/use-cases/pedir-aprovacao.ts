@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { NivelFerramenta } from "../contracts/ajustes-aprovacao.ts";
 import { barradoDeAntemao, FRASE_BLOQUEADO, FRASE_SO_LEITURA, nivelDaFerramenta } from "../domain/ajustes-aprovacao.ts";
 import { ajustesDoBot } from "./ajustes-aprovacao.ts";
@@ -106,6 +106,31 @@ async function cardIgualAberto(deps: Deps, turnoId: string, propostas: readonly 
     if (d.tipo !== "aprovacao" || d.estado !== "pendente") continue;
     const itens = await deps.repos.itensAprovacao.listar(d.id);
     if (chaveDoLote(itens.map((i) => ({ texto: i.textoOriginal, destino: i.destino }))) === chave) return d.id;
+  }
+  return null;
+}
+
+/**
+ * QA-376 (r449): trava do lote no turno. Serializa as chamadas iguais que chegam juntas (o bot repete depois de timeout ou
+ * manda em paralelo): a segunda só olha o banco depois que a primeira commitou a decisão. A linha não é gravada; só a trava.
+ */
+async function travarLoteNoTurno(deps: Deps, turnoId: string, propostas: readonly PropostaItem[]): Promise<void> {
+  const h = createHash("sha256").update(`pedir_aprovacao:${chaveDoLote(propostas)}`).digest("hex");
+  await deps.repos.nativasIdempotencia.travar(turnoId, `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`);
+}
+
+/**
+ * QA-376 (r449): o mesmo lote que o automático já aprovou neste turno (e que rodou ou ainda está rodando) não roda de novo:
+ * devolve os desfechos dele. Se algum item falhou, a nova tentativa segue (repetir depois da falha é legítimo).
+ */
+async function loteAutomaticoIgual(deps: Deps, turnoId: string, propostas: readonly PropostaItem[]): Promise<{ estado: "decidida"; itens: { idx: number; desfecho: string }[] } | null> {
+  const chave = chaveDoLote(propostas);
+  for (const d of await deps.repos.decisoes.doTurno(turnoId)) {
+    if (d.tipo !== "aprovacao" || d.desfecho?.tipo !== "decidida_por_regra") continue;
+    const itens = await deps.repos.itensAprovacao.listar(d.id);
+    if (chaveDoLote(itens.map((i) => ({ texto: i.textoOriginal, destino: i.destino }))) !== chave) continue;
+    if (itens.some((i) => i.desfecho !== null && i.desfecho !== "executado" && i.desfecho !== "ja_executado")) continue;
+    return { estado: "decidida", itens: itens.map((i) => ({ idx: i.idx, desfecho: i.desfecho === null ? "ja_executado" : i.desfecho })) };
   }
   return null;
 }
@@ -269,6 +294,14 @@ const montarFase1 = (computador: boolean, comRevisor = false) => async (deps: De
 
   // QA-144: o bot repetir o MESMO lote no turno (retry depois de timeout, chamada duplicada) não abre outro card. Dois
   // cards iguais aprovados executavam o efeito duas vezes (o e-mail saía em dobro). Devolve o card ainda aberto.
+  // QA-376 (r449): no automático, o mesmo lote repetido no turno executava de novo (o e-mail saía 2, 3, 4 vezes, com uma
+  // fala "Fiz sem perguntar" por chamada); em paralelo, o manual abria um card por chamada. A trava serializa e a busca
+  // abaixo devolve o que já existe.
+  await travarLoteNoTurno(deps, input.turnoId, propostas);
+  if (automatico) {
+    const ja = await loteAutomaticoIgual(deps, input.turnoId, propostas);
+    if (ja) return { saida: { data: ja, events: [] } };
+  }
   if (!automatico) {
     const igual = await cardIgualAberto(deps, input.turnoId, propostas);
     if (igual) return { saida: { data: { estado: "pendente", decisao_id: igual, instrucao: "encerre o turno; a decisão retoma depois" }, events: [] } };
