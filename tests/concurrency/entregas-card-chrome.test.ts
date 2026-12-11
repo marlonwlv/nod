@@ -14,13 +14,13 @@ import { abrirChrome, avaliar, type Cdp } from "../../scripts/carga-tela/cdp.ts"
 import { describeIntegracao } from "../helpers/integracao.ts";
 import { servidorCompleto, type ServidorCompleto } from "../helpers/servidor-completo.ts";
 import { limparPessoaE2E } from "./limpeza-e2e.ts";
-import { mp4 } from "../fixtures/midia/construir.ts";
 
 /**
  * XUM-40 (2026-12-03): o que o bot entrega numa tarefa do quadro fica no card, guardado pelo nod. No Chrome real, pelo
  * caminho do bot: o turno segura, a mídia entra solta nele (como o upload do anexar_midia grava) e o bot comenta na
- * tarefa com `gerir_quadro comentar {anexos}`. A tarefa aberta tem de mostrar, nas Entregas e no comentário, o vídeo com
- * o player (Range 206 na rota do card), a miniatura que abre a tela cheia e o cartão do markdown que abre a prévia
+ * tarefa com `gerir_quadro comentar {anexos}`. A tarefa aberta tem de mostrar, nas Entregas e no comentário, o vídeo na
+ * capa da conversa que abre a mesma tela cheia (XUM-85; Range 206 na rota do card), a miniatura que abre a tela cheia e o
+ * cartão do markdown que abre a prévia
  * renderizada, sem executar o <script> do arquivo. Antes da XUM-40 as Entregas eram só links (o comentário não tinha
  * `anexos`). `NOD_EVIDENCIA_DIR` grava os quadros do vídeo de evidência (com as mídias de `NOD_EVIDENCIA_MIDIA`) e
  * `NOD_EVIDENCIA_MODO=antes` roda o cenário de antes (só links, como a main). Sem a web montada ou sem Chrome, pula.
@@ -39,11 +39,14 @@ const TITULO = "Card de exemplo · evidência visível";
 /** 1×1 PNG de verdade (decodifica: a miniatura tem largura natural). */
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
 
-/** As mídias do cenário: as reais da evidência (o vídeo toca), ou as sintéticas mínimas do fixture. */
+/**
+ * As mídias do cenário: as reais da evidência, ou as mínimas do fixture. O vídeo do fixture é um mp4 de verdade (8 s,
+ * 128×72, 17 KB): a capa precisa decodificar o 1º quadro, e um mp4 só de cabeçalho cai em "Não carregou" (XUM-85).
+ */
 function midias(): { nome: string; mime: MimeMidia; bytes: Buffer; largura?: number; altura?: number; duracaoMs?: number }[] {
   const ler = (n: string) => readFileSync(join(MIDIA, n));
   return [
-    { nome: "evidencia.mp4", mime: "video/mp4", bytes: MIDIA ? ler("evidencia.mp4") : Buffer.from(mp4(1280, 720, 8000)), largura: 1280, altura: 720, duracaoMs: 8000 },
+    { nome: "evidencia.mp4", mime: "video/mp4", bytes: MIDIA ? ler("evidencia.mp4") : readFileSync(join(process.cwd(), "tests/fixtures/midia/curto.mp4")), largura: 1280, altura: 720, duracaoMs: 8000 },
     { nome: "antes.png", mime: "image/png", bytes: MIDIA ? ler("antes.png") : PNG, largura: MIDIA ? 1200 : 1, altura: MIDIA ? 750 : 1 },
     { nome: "README.md", mime: "text/markdown", bytes: MIDIA ? ler("README.md") : Buffer.from("# Evidência\n\n- antes: só link\n- depois: no card\n\n<script>window.__xss = 1</script>\n") },
   ];
@@ -97,7 +100,7 @@ descrever("tarefa do quadro: as entregas do bot ficam no card (Chrome real, XUM-
     }
   };
 
-  it(ANTES ? "antes: o comentário do bot com links do GitHub; as Entregas só listam links" : "vídeo com player, miniatura com tela cheia e markdown renderizado nas Entregas e no comentário", async () => {
+  it(ANTES ? "antes: o comentário do bot com links do GitHub; as Entregas só listam links" : "vídeo na capa da conversa com a mesma tela cheia, miniatura e markdown renderizado nas Entregas e no comentário", async () => {
     await srv.json("POST", `agentes/${agenteId}/quadro`, {});
     const criada = await srv.json<{ quadro: { tarefas: { id: string; titulo: string }[] } }>("POST", `agentes/${agenteId}/quadro/tarefas`, { titulo: TITULO, status: "backlog" });
     const tarefaId = criada.quadro.tarefas.find((t) => t.titulo === TITULO)!.id;
@@ -134,6 +137,13 @@ descrever("tarefa do quadro: as entregas do bot ficam no card (Chrome real, XUM-
     // Abre o card pela mesma ação do link nod-tarefa.
     await cdp.enviar("Page.navigate", { url: `${srv.url}/` });
     expect(await esperarAte(`!!document.querySelector(".app")`, 15_000)).toBe(true);
+    if (!ANTES) {
+      // XUM-85: a conversa continua igual. As mídias do turno também estão na fala do bot, e a capa do vídeo ali fica nos
+      // 320 px dela: a largura da capa na tarefa (`.ta-arq .msg-midia-vid`) não pode vazar para a conversa.
+      const capaDaConversa = `document.querySelector("[data-mensagem] .msg-midia-vid")`;
+      expect(await esperarAte(`!!${capaDaConversa}`, 10_000)).toBe(true);
+      expect(await avaliar<number>(cdp, `${capaDaConversa}.getBoundingClientRect().width`)).toBeCloseTo(320, 0);
+    }
     const abrirCard = `(() => { const b = document.createElement("button"); b.dataset.act = "abrir-tarefa-quadro"; b.dataset.agente = ${JSON.stringify(agenteId)}; b.dataset.tarefa = ${JSON.stringify(tarefaId)}; document.body.append(b); b.click(); b.remove(); return true; })()`;
     await avaliar(cdp, abrirCard);
     // O card abre na página Quadro do bot (a pílula Conversa | Quadro).
@@ -166,27 +176,82 @@ descrever("tarefa do quadro: as entregas do bot ficam no card (Chrome real, XUM-
     // 2026-12-04 (T1 do Paper): na lateral cada arquivo é uma linha (nome, versão, hora) que abre a tela cheia ou a prévia;
     // o player e a miniatura moram no comentário que entregou.
     const com = `[...document.querySelectorAll(".ta-com")].find((x) => x.textContent.includes("estão aqui no card"))`;
-    const tela = await avaliar<{ video: string; img: boolean; md: boolean; noComentario: boolean; links: string[] }>(cdp, `(() => {
+    // XUM-85: no comentário, o vídeo é a capa da conversa (1º quadro, ▶ e duração), sem o player nativo nem o link
+    // "Tela cheia"; o fundo da capa é preto (nunca um quadro em branco antes do play).
+    // `?.` depois do find: com o card ainda redesenhando (no celular, logo depois de reabrir), o comentário não existe e a
+    // espera tem de continuar, não estourar `undefined.querySelector`.
+    const capa = `${com}?.querySelector('button.msg-midia-vid[data-act="midia-abrir"]')`;
+    const tela = await avaliar<{ video: string; controls: boolean; play: boolean; dur: string; cheia: boolean; fundo: string; img: boolean; md: boolean; noComentario: boolean; links: string[] }>(cdp, `(() => {
       const e = ${ent};
       const c = ${com};
-      return { video: c?.querySelector("video.ta-arq-player")?.getAttribute("src") ?? "", img: !!e.querySelector('[data-act="midia-abrir"]'), md: !!e.querySelector('[data-act="previa-arquivo"]'),
-        noComentario: !!c?.querySelector("video.ta-arq-player") && !!c?.querySelector(".ta-arq-mini img"), links: [...e.querySelectorAll(".ta-ents a")].map((a) => a.textContent) };
+      const b = ${capa};
+      return { video: b?.querySelector("video")?.getAttribute("src") ?? "", controls: !!c?.querySelector("video[controls]"), play: !!b?.querySelector(".msg-midia-play"), dur: b?.querySelector(".msg-midia-dur")?.textContent ?? "",
+        cheia: [...(c?.querySelectorAll("button, a") ?? [])].some((x) => x.textContent.trim() === "Tela cheia"), fundo: b ? getComputedStyle(b).backgroundColor : "",
+        img: !!e.querySelector('[data-act="midia-abrir"]'), md: !!e.querySelector('[data-act="previa-arquivo"]'),
+        noComentario: !!b && !!c?.querySelector(".ta-arq-mini img"), links: [...e.querySelectorAll(".ta-ents a")].map((a) => a.textContent) };
     })()`);
-    expect(tela).toMatchObject({ img: true, md: true, noComentario: true });
+    expect(tela).toMatchObject({ controls: false, play: true, dur: "0:08", cheia: false, fundo: "rgb(0, 0, 0)", img: true, md: true, noComentario: true });
     expect(tela.video).toContain(`/quadro/tarefas/${tarefaId}/anexos/`);
+    // A capa paisagem ocupa a largura do comentário; a em retrato (gravação de tela do celular, 9:16, ou uma captura longa)
+    // não passa de 320 px de altura, como o player antigo, nem fica estreita demais para o toque (o comentário vai a 520 px:
+    // sem teto, a 9:16 teria ~920 px e empurraria a linha do tempo).
+    const caixas = await avaliar<{ paisagem: number; lista: number; retrato: { w: number; h: number }[] }>(cdp, `(() => {
+      const c = ${com};
+      const lista = c.querySelector(".ta-arqs-lista");
+      const r = (ar) => { const li = document.createElement("li"); li.className = "ta-arq ta-arq-video"; li.innerHTML = '<button type="button" class="msg-midia-vid" style="--ar:' + ar + '"></button>'; lista.append(li); const b = li.firstChild.getBoundingClientRect(); li.remove(); return { w: b.width, h: b.height }; };
+      return { paisagem: ${capa}.getBoundingClientRect().width, lista: lista.getBoundingClientRect().width, retrato: [r(0.5625), r(0.27), r(0.05)] };
+    })()`);
+    expect(caixas.paisagem).toBeCloseTo(caixas.lista, 0);
+    for (const b of caixas.retrato) {
+      expect(b.h).toBeLessThanOrEqual(320.5);
+      expect(b.w).toBeGreaterThanOrEqual(44);
+    }
     expect(tela.links).toEqual(["marlonwlv/nod #1"]);
-    // O player pede faixas: a rota do card responde 206 com a fatia.
+    // A luz pede faixas: a rota do card responde 206 com a fatia.
     const faixa = await avaliar<number>(cdp, `fetch(${JSON.stringify(tela.video.split("#")[0])}, { credentials: "same-origin", headers: { range: "bytes=0-99" } }).then((r) => r.status)`);
     expect(faixa).toBe(206);
     expect(await esperarAte(`${com}.querySelector(".ta-arq-mini img").naturalWidth > 0`, 10_000)).toBe(true);
+    // A capa desenha o 1º quadro (nunca o quadro em branco) e não caiu em "Não carregou".
+    expect(await esperarAte(`${capa}.querySelector("video").readyState >= 2 && !${capa}.classList.contains("falhou")`, 10_000)).toBe(true);
+    await avaliar(cdp, `${capa}.scrollIntoView({ block: "center" })`);
+    await espera(400);
+    await filmar(10);
 
-    // O vídeo toca ali mesmo (com o vídeo real da evidência; o do fixture só tem o cabeçalho).
-    if (MIDIA) {
-      await avaliar(cdp, `(() => { const v = ${com}.querySelector("video.ta-arq-player"); v.scrollIntoView({ block: "center" }); v.muted = true; return v.play().then(() => true, () => false); })()`);
-      await filmar(18, 220);
-      expect(await esperarAte(`${com}.querySelector("video.ta-arq-player").currentTime > 1`, 10_000)).toBe(true);
-      await avaliar(cdp, `${com}.querySelector("video.ta-arq-player").pause()`);
-    }
+    // O clique na capa abre a mesma tela cheia da conversa: o vídeo com a barra (play, trilha, tempo, velocidade), e
+    // ← → passam pelas mídias do comentário (o vídeo e o print); Esc fecha.
+    const tecla = async (key: string, code: number): Promise<void> => {
+      await cdp.enviar("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode: code });
+      await cdp.enviar("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code });
+    };
+    const legenda = `(document.querySelector(".luz #luz-legenda")?.textContent ?? "")`;
+    await avaliar(cdp, `${capa}.click()`);
+    expect(await esperarAte(`!!document.querySelector('.luz [data-luz="video"]')`, 8_000)).toBe(true);
+    const barra = await avaliar<string[]>(cdp, `["play", "ir", "tempo", "vel"].filter((x) => !!document.querySelector('.luz [data-luz="' + x + '"]'))`);
+    expect(barra).toEqual(["play", "ir", "tempo", "vel"]);
+    expect(await avaliar<string>(cdp, legenda)).toContain("evidencia.mp4");
+    await filmar(MIDIA ? 18 : 8, 220);
+    await tecla("ArrowRight", 39);
+    expect(await esperarAte(`${legenda}.includes("antes.png") && !!document.querySelector(".luz img.luz-midia")`, 5_000)).toBe(true);
+    await espera(300);
+    await filmar(8);
+    await tecla("ArrowLeft", 37);
+    expect(await esperarAte(`${legenda}.includes("evidencia.mp4") && !!document.querySelector('.luz [data-luz="video"]')`, 5_000)).toBe(true);
+    await espera(300);
+    await filmar(6);
+    await tecla("Escape", 27);
+    expect(await esperarAte(`!document.querySelector(".luz")`, 5_000)).toBe(true);
+    // O foco volta à capa que abriu a tela cheia (o teclado continua de onde estava).
+    expect(await esperarAte(`document.activeElement === ${capa}`, 3_000)).toBe(true);
+    await espera(300);
+
+    // XUM-85: a linha do vídeo nas Entregas da lateral abre a mesma tela cheia, já no vídeo e com a barra.
+    await avaliar(cdp, `${ent}.querySelector('[data-act="midia-abrir"]').click()`);
+    expect(await esperarAte(`!!document.querySelector('.luz [data-luz="video"]') && !!document.querySelector('.luz [data-luz="vel"]')`, 8_000)).toBe(true);
+    await espera(400);
+    await filmar(6);
+    await tecla("Escape", 27);
+    expect(await esperarAte(`!document.querySelector(".luz")`, 5_000)).toBe(true);
+    await espera(300);
 
     // A linha da imagem na lateral abre a tela cheia (a mesma do chat).
     await avaliar(cdp, `[...${ent}.querySelectorAll('[data-act="midia-abrir"]')].at(-1).click()`);
@@ -213,5 +278,41 @@ descrever("tarefa do quadro: as entregas do bot ficam no card (Chrome real, XUM-
     await avaliar(cdp, `[...document.querySelectorAll(".ta-com")].find((x) => x.textContent.includes("estão aqui no card")).scrollIntoView({ block: "center" })`);
     await espera(500);
     await filmar(12);
+
+    // XUM-85: no celular (toque), a capa abre a mesma tela cheia e os alvos têm 44 px: a capa, a linha das Entregas (se
+    // a lateral aparece; no celular as entregas ficam no comentário) e os botões da luz.
+    await cdp.enviar("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await cdp.enviar("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    await espera(600);
+    // No celular a troca de tamanho volta à lista: o card reabre pela mesma ação do link nod-tarefa.
+    await avaliar(cdp, abrirCard);
+    expect(await esperarAte(`!!${capa}?.offsetParent`, 15_000)).toBe(true);
+    await espera(400);
+    const alvos = await avaliar<{ capa: number; linhas: number[] }>(cdp, `(() => ({ capa: ${capa}.getBoundingClientRect().height,
+      linhas: [...document.querySelectorAll(".ta-ent-bt")].filter((b) => b.offsetParent).map((b) => b.getBoundingClientRect().height) }))()`);
+    expect(alvos.capa).toBeGreaterThanOrEqual(44);
+    for (const h of alvos.linhas) expect(h).toBeGreaterThanOrEqual(44);
+    await avaliar(cdp, `${capa}.scrollIntoView({ block: "center" })`);
+    await espera(300);
+    await filmar(6);
+    await avaliar(cdp, `${capa}.click()`);
+    expect(await esperarAte(`!!document.querySelector('.luz [data-luz="video"]')`, 8_000)).toBe(true);
+    await espera(400);
+    const botoes = await avaliar<number[]>(cdp, `[...document.querySelectorAll(".luz .luz-bt")].filter((b) => b.offsetParent).map((b) => b.getBoundingClientRect().height)`);
+    expect(botoes.length).toBeGreaterThan(0);
+    for (const h of botoes) expect(h).toBeGreaterThanOrEqual(44);
+    await filmar(8);
+    await tecla("Escape", 27);
+
+    // Regression: ISSUE-001 (QA do PR #544, 2026-12-11) — a regra dos 44 px da linha das Entregas só valia no celular, onde
+    // a lateral nem aparece; no tablet (toque, lateral à vista) a linha que abre a tela cheia ficava com 30 px.
+    await cdp.enviar("Emulation.setDeviceMetricsOverride", { width: 820, height: 1180, deviceScaleFactor: 2, mobile: true });
+    await espera(600);
+    await avaliar(cdp, abrirCard);
+    const linhaDoTablet = `document.querySelector('.ta-lado-sec[data-sec="ent"] .ta-ent-bt')`;
+    expect(await esperarAte(`!!${linhaDoTablet}?.offsetParent`, 15_000)).toBe(true);
+    const linhas = await avaliar<number[]>(cdp, `[...document.querySelectorAll('.ta-lado-sec[data-sec="ent"] .ta-ent-bt')].filter((b) => b.offsetParent).map((b) => b.getBoundingClientRect().height)`);
+    expect(linhas).toHaveLength(3);
+    for (const h of linhas) expect(h).toBeGreaterThanOrEqual(44);
   }, 180_000);
 });

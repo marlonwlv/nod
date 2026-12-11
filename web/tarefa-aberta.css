@@ -168,22 +168,25 @@
 .ta-ent-de { color: var(--ink-3); }
 
 /*
- * XUM-40: os arquivos entregues no card (guardados pelo nod). Na lateral e no comentário: o vídeo com o player ali
- * mesmo, a miniatura que abre a tela cheia, o cartão do PDF/markdown (prévia) e do zip (Baixar).
+ * XUM-40: os arquivos entregues no card (guardados pelo nod). No comentário: a capa do vídeo (a mesma da conversa,
+ * XUM-85), a miniatura que abre a tela cheia, o cartão do PDF/markdown (prévia) e do zip (Baixar).
  */
 .msg-midias.ta-arqs { display: block; width: 100%; margin: 0 0 10px; }
 .ta-com-corpo .msg-midias.ta-arqs { margin: 8px 0 0; max-width: 520px; }
 .ta-arqs-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .ta-arq { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.ta-arq-player { display: block; width: 100%; aspect-ratio: var(--ar, 16 / 9); max-height: 320px; border-radius: var(--raio-10); background: var(--ink); border: 1px solid var(--line); }
+/*
+ * XUM-85: a capa do vídeo é a `.msg-midia-vid` da conversa (web/interface.css); aqui ela ocupa a largura do comentário,
+ * com o teto de 320 px de altura do player antigo: a em retrato (9:16, captura longa) estreita na proporção, nunca abaixo
+ * de 120 px de largura (o alvo do toque); além disso, o max-height corta (object-fit: cover).
+ */
+.ta-arq .msg-midia-vid { width: min(100%, max(120px, calc(var(--ar, 16 / 9) * 320px))); max-width: 100%; max-height: 320px; }
 .ta-arq audio { width: 100%; }
 .ta-arq-mini { display: block; width: 100%; aspect-ratio: var(--ar, 16 / 10); max-height: 240px; padding: 0; border: 1px solid var(--line); border-radius: var(--raio-10); background: var(--surface); overflow: hidden; cursor: zoom-in; }
 .ta-arq-mini img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .ta-arq-mini:hover { border-color: var(--line-strong); }
-.ta-arq-mini:focus-visible, .ta-arq-player:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.ta-arq-pe { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.ta-arq-mini:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .ta-arq-leg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-rotulo); color: var(--ink-3); }
-.ta-arq-cheia { flex: none; font-size: var(--fs-rotulo); }
 .ta-arq-cartao .msg-arquivo { width: 100%; max-width: 100%; align-self: stretch; }
 .ta-arq-de { padding-left: 2px; }
 .ta-arq-grande .anexo-info span { white-space: normal; }
@@ -700,6 +703,14 @@
 .ta-ents-lista { list-style: none; margin: 0; padding: 0; }
 .ta-ent-bt, .ta-ent-fora { display: flex; align-items: center; gap: 8px; width: calc(100% + 12px); height: 30px; margin-inline: -6px; padding: 0 6px; border: 0; border-radius: 8px; background: none; font: inherit; color: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 .ta-ent-bt:hover, .ta-ent-bt:focus-visible { background: var(--hover); }
+/*
+ * XUM-85: no toque, a linha da entrega que abre a tela cheia tem o alvo de 44 px. Em qualquer tamanho: no celular a lateral
+ * nem aparece (as entregas ficam no comentário); quem toca nesta linha é o tablet (QA do PR #544: limitada ao celular, a
+ * regra nunca valia onde a linha está à vista).
+ */
+@media (hover: none) and (pointer: coarse) {
+  .ta-ent-bt, .ta-ent-fora { height: 44px; }
+}
 .ta-ent-fora { cursor: default; opacity: .7; }
 .ta-ent-ic { display: flex; flex: none; justify-content: center; width: 18px; color: var(--icone-2); }
 .ta-ent-nome { flex: 1; min-width: 0; overflow: hidden; font-size: 13px; line-height: 18px; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }

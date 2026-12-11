@@ -75,7 +75,7 @@ export function duracaoHumana(ms: number | undefined): string | null {
   return h > 0 ? `${h}:${String(mm).padStart(2, "0")}:${ss}` : `${mm}:${ss}`;
 }
 
-const proporcao = (a: AnexoDaConversa, padrao: number): number => (a.largura && a.altura ? a.largura / a.altura : padrao);
+const proporcao = (a: Pick<AnexoDaConversa, "largura" | "altura">, padrao: number): number => (a.largura && a.altura ? a.largura / a.altura : padrao);
 const num = (n: number): string => String(Math.round(n * 1000) / 1000);
 
 /** A imagem única cabe em 400 × 400 na proporção real (o tamanho vem do arquivo), nunca recortada. O GIF segue assim. */
@@ -148,12 +148,19 @@ function galeria(itens: { a: AnexoDaConversa; i: number }[], o: OpcoesMidia): st
   return `<div class="msg-midia-grade" style="--k:${k}">${celulas}</div>`;
 }
 
-/** Vídeo na conversa: só a capa (o 1º quadro), o ▶ e a duração; o player aparece em tela cheia. */
-function video(a: AnexoDaConversa, o: OpcoesMidia, i: number): string {
+/**
+ * Vídeo: só a capa (o 1º quadro), o ▶ e a duração; o player aparece em tela cheia (a luz). A mesma capa na conversa e
+ * (XUM-85) no comentário e nas Entregas da tarefa: um só renderizador, sem um segundo player.
+ */
+export function capaDoVideo(a: Pick<AnexoDaConversa, "id" | "nome" | "largura" | "altura" | "duracaoMs">, url: string, i: number): string {
   const dur = duracaoHumana(a.duracaoMs);
   const rotulo = `Assistir ${a.nome}${dur ? `, ${dur}` : ""}`;
   // #t=0.1: o iOS só desenha a capa com um instante pedido.
-  return `<button type="button" class="msg-midia-vid" data-act="midia-abrir" data-anexo-id="${esc(a.id)}" data-i="${i}" aria-haspopup="dialog" aria-label="${esc(rotulo)}" style="--ar:${num(proporcao(a, 16 / 9))}"><video src="${esc(o.url(a.id))}#t=0.1" preload="metadata" muted playsinline tabindex="-1" aria-hidden="true" data-midia-img></video><span class="msg-midia-play">${PLAY}</span>${dur ? `<span class="msg-midia-dur">${esc(dur)}</span>` : ""}</button>`;
+  return `<button type="button" class="msg-midia-vid" data-act="midia-abrir" data-anexo-id="${esc(a.id)}" data-i="${i}" aria-haspopup="dialog" aria-label="${esc(rotulo)}" style="--ar:${num(proporcao(a, 16 / 9))}"><video src="${esc(url)}#t=0.1" preload="metadata" muted playsinline tabindex="-1" aria-hidden="true" data-midia-img></video><span class="msg-midia-play">${PLAY}</span>${dur ? `<span class="msg-midia-dur">${esc(dur)}</span>` : ""}</button>`;
+}
+
+function video(a: AnexoDaConversa, o: OpcoesMidia, i: number): string {
+  return capaDoVideo(a, o.url(a.id), i);
 }
 
 /** Áudio: o memo de voz (play | 1×, a trilha e o tempo), sem onda nesta PR (a onda real é da NOD-329). Toca ali mesmo. */

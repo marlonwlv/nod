@@ -3,8 +3,8 @@
  * não um link para o branch do GitHub. Dois lugares, o mesmo desenho: as Entregas da lateral (do mais novo ao mais antigo)
  * e o comentário em que o bot entregou (na ordem em que ele listou).
  *
- * - vídeo: o player ali mesmo (`<video controls>`, Range na rota do card) e "Tela cheia";
- * - imagem e gif: a miniatura que abre a tela cheia (a mesma luz do chat, com setas entre as mídias do grupo);
+ * - vídeo (XUM-85): a capa da conversa (`capaDoVideo`: 1º quadro, ▶ e duração) que abre a tela cheia do chat;
+ * - imagem e gif: a miniatura que abre a mesma tela cheia (a luz do chat, com setas entre as mídias do grupo);
  * - markdown e PDF: o cartão que abre a prévia (o markdown pelo formatador do chat, que escapa tudo; nada de HTML cru);
  * - zip e o resto: o cartão com Baixar;
  * - o que passou do limite (os bytes ficaram na máquina): o cartão "grande demais", sem nada servido.
@@ -15,7 +15,7 @@ import type { AnexoDaTarefa } from "../../src/contracts/anexo.ts";
 import { renderCardArquivo, tamanhoHumano } from "../lib/anexos.ts";
 import { esc } from "../lib/escape.ts";
 import { familiaDoArquivo, iconeDoArquivo } from "../lib/icones-arquivo.ts";
-import { duracaoHumana, familiaWeb, limiteWebDe, type ItemLuz } from "../lib/midia.ts";
+import { capaDoVideo, familiaWeb, limiteWebDe, type ItemLuz } from "../lib/midia.ts";
 
 export type OpcoesEntregas = {
   /** A URL dos bytes do anexo (a rota do card). */
@@ -58,11 +58,10 @@ export function arquivosDaEntrega(arquivos: readonly AnexoDaTarefa[], o: OpcoesE
     const fam = familiaWeb(a.mime);
     if (a.semBytes) return `<li class="ta-arq">${grandeDemais(a)}</li>`;
     if (fam === "video") {
+      // XUM-85: a mesma capa da conversa (1º quadro, ▶ e duração); o clique abre a mesma tela cheia (a luz), com a barra
+      // dela e as setas entre as mídias deste grupo. Nada de <video controls> nem de um segundo "Tela cheia".
       const i = naLuz(a);
-      const dur = duracaoHumana(a.duracaoMs);
-      // #t=0.1: o iOS só desenha o 1º quadro com um instante pedido. preload=metadata: nada de baixar 50 MB ao abrir o card.
-      return `<li class="ta-arq ta-arq-video" data-anexo="${esc(a.id)}"><video class="ta-arq-player" src="${esc(o.url(a.id))}#t=0.1" controls preload="metadata" playsinline aria-label="${esc(`Vídeo ${a.nome}`)}" style="--ar:${proporcao(a, 16 / 9).toFixed(4)}"></video>` +
-        `<span class="ta-arq-pe">${legenda(a, o, dur ? esc(dur) : "")}<button type="button" class="qd-link ta-arq-cheia" data-act="midia-abrir" data-anexo-id="${esc(a.id)}" data-i="${i}" aria-haspopup="dialog" aria-label="${esc(`Ver ${a.nome} em tela cheia`)}">Tela cheia</button></span></li>`;
+      return `<li class="ta-arq ta-arq-video" data-anexo="${esc(a.id)}">${capaDoVideo(a, o.url(a.id), i)}${legenda(a, o)}</li>`;
     }
     if (fam === "imagem" || fam === "gif") {
       const i = naLuz(a);
