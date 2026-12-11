@@ -113,7 +113,7 @@ export async function contaEmUsoNaTarefa(deps: Pick<Deps, "repos">, trabalho: { 
  */
 export const planoVePelaCota = (turno: Parameters<typeof tipoParaCota>[0]): boolean => tipoParaCota(turno, null) !== "conversa";
 
-export const contaDoPlano =(c: Pick<ContaGuardadaNoServidor, "id" | "impressao" | "apelido">): ContaDoPlano => ({ id: c.id, impressao: c.impressao, apelido: c.apelido });
+export const contaDoPlano = (c: Pick<ContaGuardadaNoServidor, "id" | "impressao" | "apelido">): ContaDoPlano => ({ id: c.id, impressao: c.impressao, apelido: c.apelido });
 
 /**
  * definido em 2026-10-15 (NOD-283, C3 = C11): a lista vista pelas IAs que podem pegar o turno (a fixa, ou as prontas na
