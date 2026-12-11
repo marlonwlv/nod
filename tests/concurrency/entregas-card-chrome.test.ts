@@ -171,7 +171,9 @@ descrever("tarefa do quadro: as entregas do bot ficam no card (Chrome real, XUM-
     const com = `[...document.querySelectorAll(".ta-com")].find((x) => x.textContent.includes("estão aqui no card"))`;
     // XUM-85: no comentário, o vídeo é a capa da conversa (1º quadro, ▶ e duração), sem o player nativo nem o link
     // "Tela cheia"; o fundo da capa é preto (nunca um quadro em branco antes do play).
-    const capa = `${com}.querySelector('button.msg-midia-vid[data-act="midia-abrir"]')`;
+    // `?.` depois do find: com o card ainda redesenhando (no celular, logo depois de reabrir), o comentário não existe e a
+    // espera tem de continuar, não estourar `undefined.querySelector`.
+    const capa = `${com}?.querySelector('button.msg-midia-vid[data-act="midia-abrir"]')`;
     const tela = await avaliar<{ video: string; controls: boolean; play: boolean; dur: string; cheia: boolean; fundo: string; img: boolean; md: boolean; noComentario: boolean; links: string[] }>(cdp, `(() => {
       const e = ${ent};
       const c = ${com};
@@ -183,6 +185,20 @@ descrever("tarefa do quadro: as entregas do bot ficam no card (Chrome real, XUM-
     })()`);
     expect(tela).toMatchObject({ controls: false, play: true, dur: "0:08", cheia: false, fundo: "rgb(0, 0, 0)", img: true, md: true, noComentario: true });
     expect(tela.video).toContain(`/quadro/tarefas/${tarefaId}/anexos/`);
+    // A capa paisagem ocupa a largura do comentário; a em retrato (gravação de tela do celular, 9:16, ou uma captura longa)
+    // não passa de 320 px de altura, como o player antigo, nem fica estreita demais para o toque (o comentário vai a 520 px:
+    // sem teto, a 9:16 teria ~920 px e empurraria a linha do tempo).
+    const caixas = await avaliar<{ paisagem: number; lista: number; retrato: { w: number; h: number }[] }>(cdp, `(() => {
+      const c = ${com};
+      const lista = c.querySelector(".ta-arqs-lista");
+      const r = (ar) => { const li = document.createElement("li"); li.className = "ta-arq ta-arq-video"; li.innerHTML = '<button type="button" class="msg-midia-vid" style="--ar:' + ar + '"></button>'; lista.append(li); const b = li.firstChild.getBoundingClientRect(); li.remove(); return { w: b.width, h: b.height }; };
+      return { paisagem: ${capa}.getBoundingClientRect().width, lista: lista.getBoundingClientRect().width, retrato: [r(0.5625), r(0.27), r(0.05)] };
+    })()`);
+    expect(caixas.paisagem).toBeCloseTo(caixas.lista, 0);
+    for (const b of caixas.retrato) {
+      expect(b.h).toBeLessThanOrEqual(320.5);
+      expect(b.w).toBeGreaterThanOrEqual(44);
+    }
     expect(tela.links).toEqual(["marlonwlv/nod #1"]);
     // A luz pede faixas: a rota do card responde 206 com a fatia.
     const faixa = await avaliar<number>(cdp, `fetch(${JSON.stringify(tela.video.split("#")[0])}, { credentials: "same-origin", headers: { range: "bytes=0-99" } }).then((r) => r.status)`);

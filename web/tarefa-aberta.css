@@ -175,8 +175,12 @@
 .ta-com-corpo .msg-midias.ta-arqs { margin: 8px 0 0; max-width: 520px; }
 .ta-arqs-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .ta-arq { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-/* XUM-85: a capa do vídeo é a `.msg-midia-vid` da conversa (web/interface.css); aqui ela só ocupa a largura do comentário. */
-.ta-arq .msg-midia-vid { width: 100%; max-width: 100%; }
+/*
+ * XUM-85: a capa do vídeo é a `.msg-midia-vid` da conversa (web/interface.css); aqui ela ocupa a largura do comentário,
+ * com o teto de 320 px de altura do player antigo: a em retrato (9:16, captura longa) estreita na proporção, nunca abaixo
+ * de 120 px de largura (o alvo do toque); além disso, o max-height corta (object-fit: cover).
+ */
+.ta-arq .msg-midia-vid { width: min(100%, max(120px, calc(var(--ar, 16 / 9) * 320px))); max-width: 100%; max-height: 320px; }
 .ta-arq audio { width: 100%; }
 .ta-arq-mini { display: block; width: 100%; aspect-ratio: var(--ar, 16 / 10); max-height: 240px; padding: 0; border: 1px solid var(--line); border-radius: var(--raio-10); background: var(--surface); overflow: hidden; cursor: zoom-in; }
 .ta-arq-mini img { display: block; width: 100%; height: 100%; object-fit: cover; }
