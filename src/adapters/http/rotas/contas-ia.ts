@@ -3,6 +3,7 @@ import type { ContasIaDto } from "../../../contracts/contas-ia.ts";
 import { ehIaComConta } from "../../../domain/contas-da-pessoa.ts";
 import { apelidoValido } from "../../../domain/contas-da-ia.ts";
 import { ErroDeDominio } from "../../../domain/erro.ts";
+import { nomeVisivel } from "../../../domain/texto-bem-formado.ts";
 import { log } from "../../../obs/log.ts";
 import { cifradoValido, PRAZO_DESCONEXAO_MS, type LoginsNaMaquina } from "../../../services/logins-na-maquina.ts";
 import type { PareamentoDispositivo } from "../../../services/pareamento-dispositivo.ts";
@@ -336,7 +337,7 @@ export function rotasContasIa(deps: DepsRotasContas): Rota[] {
       padrao: /^\/maquinas\/(?<id>[^/]+)$/,
       async handler(ctx) {
         const corpo = (await ctx.corpo()) as { nome?: unknown };
-        const nome = typeof corpo.nome === "string" ? corpo.nome.replace(/\s+/g, " ").trim() : "";
+        const nome = typeof corpo.nome === "string" ? nomeVisivel(corpo.nome) : "";
         if (nome.length === 0 || nome.length > 60) throw new ErroDeDominio("entrada_invalida", { cause: "nome da máquina" });
         const id = assertUuid(ctx.params.id, "máquina");
         if (!(await deps.dentro(ctx.escopo, (d) => d.repos.maquinaTokens.renomear(id, nome)))) throw new ErroDeDominio("nao_encontrado", { cause: "máquina" });
