@@ -1,5 +1,6 @@
 import { FRASE_SEM_CONECTOR, type CredencialLinear, type FiltroImportacao } from "../../../contracts/quadro-importacao.ts";
 import type { Escopo } from "../../../shared/types.ts";
+import type { Cadencia } from "../../../contracts/autonomia.ts";
 import { log } from "../../../obs/log.ts";
 import { ErroDaImportacao, ErroDoMover, erroDaImportacao, EXECUTORES_QUADRO } from "../../../use-cases/acoes/quadro.ts";
 import { previaAssumir } from "../../../use-cases/assumir-quadro.ts";
@@ -13,7 +14,7 @@ import { verTrabalhos } from "../../../use-cases/quadro-execucoes.ts";
 import { verPassosDoRun } from "../../../use-cases/passos-do-run.ts";
 import { historicoDaTarefa, listarQuadros, verQuadro, verTarefaPorCodigo } from "../../../use-cases/quadro.ts";
 import { previaDoMover } from "../../../use-cases/previa-do-mover.ts";
-import { muralDoQuadro, quadrosCompartilhados, verQuadroPorId } from "../../../use-cases/quadro-pessoas.ts";
+import { muralDoQuadro, quadrosCompartilhados, verAutonomiaDoQuadro, verQuadroPorId } from "../../../use-cases/quadro-pessoas.ts";
 import { TABELA_ERROS } from "../erros.ts";
 import type { Ctx, Rota } from "../roteador.ts";
 import { ehUuid } from "../../../use-cases/apoio-l7.ts";
@@ -155,7 +156,7 @@ export function rotasQuadro(d: DepsRotas): Rota[] {
     } },
     { metodo: "PATCH", acao: "quadro.editar", padrao: new RegExp(`^/agentes/${ID}/quadro$`), async handler(ctx) {
       const c = corpoObjeto(await ctx.corpo());
-      ctx.json(200, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.editar"], { ...base(ctx), meta: c.meta as string | null | undefined, prazo: c.prazo as string | null | undefined, ...nomeEProjeto(c), quem_fecha: c.quem_fecha as "bot" | "pessoa" | undefined }));
+      ctx.json(200, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.editar"], { ...base(ctx), meta: c.meta as string | null | undefined, prazo: c.prazo as string | null | undefined, ...nomeEProjeto(c), quem_fecha: c.quem_fecha as "bot" | "pessoa" | undefined, ...(c.cadencia !== undefined ? { cadencia: c.cadencia as Cadencia } : {}) }));
     } },
     { metodo: "DELETE", acao: "quadro.remover", padrao: new RegExp(`^/agentes/${ID}/quadro$`), async handler(ctx) {
       ctx.json(200, await executar(ctx.escopo, EXECUTORES_QUADRO["quadro.remover"], base(ctx)));
@@ -400,6 +401,13 @@ export function rotasQuadro(d: DepsRotas): Rota[] {
     } },
     { metodo: "GET", padrao: new RegExp(`^/quadros/${QID}$`), async handler(ctx) {
       ctx.json(200, await executar(ctx.escopo, verQuadroPorId, { quadroId: ctx.params.qid ?? "" }));
+    } },
+    // ADR-205: a Autonomia do quadro (a faixa e o painel). Só leitura; com a flag desligada, `ligada: false`.
+    // `?em=<ms>` pede o período que contém aquele instante; `?periodos=1` traz a lista dos últimos períodos.
+    { metodo: "GET", padrao: new RegExp(`^/quadros/${QID}/autonomia$`), async handler(ctx) {
+      const q = new URL(ctx.req.url ?? "/", "http://127.0.0.1").searchParams;
+      const em = q.get("em") === null ? NaN : Number(q.get("em"));
+      ctx.json(200, await executar(ctx.escopo, verAutonomiaDoQuadro, { quadroId: ctx.params.qid ?? "", ...(Number.isFinite(em) ? { em } : {}), ...(q.get("periodos") === "1" ? { comPeriodos: true } : {}) }));
     } },
     { metodo: "GET", padrao: new RegExp(`^/quadros/${QID}/atividade$`), async handler(ctx) {
       const q = new URL(ctx.req.url ?? "/", "http://127.0.0.1").searchParams;

@@ -75,6 +75,11 @@ export const PROPRIEDADES_QUADRO = {
   quadro: { type: "string", minLength: 1, maxLength: 200, description: "mover_quadro: o quadro de destino (o nome do bot anfitrião, o nome do quadro, \"Bot / Quadro\", o prefixo do código, como ZE, ou o id). abrir_quadro, definir_padrao, vincular_bot, desvincular_bot: qual quadro (o nome, \"Bot / Quadro\" ou o id)." },
   bot: { type: "string", minLength: 1, maxLength: 200, description: "remover_quadro: o nome do bot dono do quadro, como a pessoa disse (obrigatório para o bot). vincular_bot/desvincular_bot: o bot que entra ou sai do quadro. definir_padrao: de qual bot (sem ele, você)." },
   pessoa: { type: "string", minLength: 1, maxLength: 200, description: "adicionar_pessoa/tirar_pessoa: o nome (ou o id) de alguém do time." },
+  cadencia: {
+    type: "object", additionalProperties: false, required: ["tipo"],
+    properties: { tipo: { type: "string", enum: ["minutos", "hora", "dia", "semana", "mes"] }, n: { type: "integer" }, hora: { type: "integer" }, dia: { type: "integer" } },
+    description: "editar_quadro (ADR-205): quando o balanço da Autonomia do quadro fecha. {tipo:'hora'}; {tipo:'dia',hora:18} (todo dia às 18h); {tipo:'semana',dia:5} (0 = domingo … 6 = sábado; 5 = sexta, o padrão); {tipo:'mes'} (no último dia); {tipo:'minutos',n:30} (de 5 a 10080). Só muda a conta que a pessoa vê; não muda o que o bot faz.",
+  },
   quem_fecha: { type: "string", enum: ["bot", "pessoa"], description: "editar_quadro (ADA-28): quem dá o Done. bot (padrão): o bot leva a tarefa a Feito. pessoa: o bot para antes (o terminei na última etapa pede o Done à pessoa) e não move para Feito; só a dona, a pedido dela na conversa." },
   modo: { type: "string", enum: [...MODOS_ESCOLHIVEIS], description: "mudar_modo (e adicionar_pessoa, opcional: o modo junto com a primeira pessoa, no mesmo lote): so_dono (só a dona conversa; quem participa comenta numa tarefa) ou individual (cada um na sua conversa; o padrão)." },
   nome: { type: "string", description: "O nome da coluna (criar_coluna, renomear_coluna); da label (criar_label, editar_label); do quadro (criar_quadro: um nome novo cria OUTRO quadro neste bot; editar_quadro renomeia; null volta a Tarefas); ou do projeto (criar_projeto, editar_projeto).", minLength: 1, maxLength: Math.max(LIMITES_QUADRO.coluna, LIMITES_QUADROS.nome) },

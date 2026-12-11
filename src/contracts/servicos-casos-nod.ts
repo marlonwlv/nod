@@ -44,6 +44,8 @@ export interface UseCasesNod<Deps> {
   mandarParaTask: CasoNod<Deps, "mandar_para_task">;
   meChameAs: CasoNod<Deps, "me_chame_as">;
   esperarComando: CasoNod<Deps, "esperar_comando">;
+  vigiarPr: CasoNod<Deps, "vigiar_pr">;
+  pararDeVigiarPr: CasoNod<Deps, "parar_de_vigiar_pr">;
   abrirFrentes: CasoNod<Deps, "abrir_frentes">;
   mandarParaFrente: CasoNod<Deps, "mandar_para_frente">;
   devolverResumo: CasoNod<Deps, "devolver_resumo">;

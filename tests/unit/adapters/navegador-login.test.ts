@@ -223,6 +223,20 @@ describe("L1: o cartão de login monta as opções sem segredo", () => {
   });
 });
 
+
+/**
+ * XUM-69: a ordem entre a trava do segredo (a vista com segredoNaPagina) e a digitação no campo (inserirTexto). O e2e no
+ * Chromium real mostrou quadros do meio da digitação com o código na tela: a trava tem de vir ANTES.
+ */
+function ordemTravaDigita(): string[] {
+  const ordem: string[] = [];
+  const pushVista = vistas.push.bind(vistas);
+  vistas.push = (...v: VistaNavegador[]) => { for (const x of v) if (x.segredoNaPagina && !ordem.includes("trava")) ordem.push("trava"); return pushVista(...v); };
+  const pushChamada = chamadas.push.bind(chamadas);
+  chamadas.push = (...c: { op: string; args: unknown[] }[]) => { for (const x of c) if (x.op === "inserirTexto") ordem.push("digita"); return pushChamada(...c); };
+  return ordem;
+}
+
 describe("L3: preencher sem o bot ver", () => {
   it("QA-203: login apagado do cofre com o cartão aberto — a opção sai do cartão, que diz por quê; nada é digitado", async () => {
     const n = criar();
@@ -251,6 +265,15 @@ describe("L3: preencher sem o bot ver", () => {
     // O bot volta e a leitura está travada até a página mudar.
     expect(corpo(await chamar(n, "navegador_ler", {}))).toMatchObject({ erro: "segredo_na_pagina" });
     expect(tudoQueSaiu()).not.toContain(SENHA);
+  });
+
+  it("XUM-69: a página trava antes de a senha do cofre do nod tocar o campo (nenhum quadro com a senha sai)", async () => {
+    const n = criar();
+    const decisao = await noLoginDoItau(n);
+    const ordem = ordemTravaDigita();
+    await n.escolherLogin(MARLON, A, decisao, { fonte: "nod", ref: LOGIN_ID });
+    expect(ordem).toEqual(["trava", "digita"]);
+    expect(n.vista(MARLON, A)!.segredoNaPagina).toBe(true);
   });
 
   it("1Password com o navegador no servidor: o Mac lê, o servidor digita; a resposta diz 'Confirme no seu Mac'", async () => {
@@ -285,6 +308,27 @@ describe("L3: preencher sem o bot ver", () => {
     await n.esperarLogin(A);
     expect(n.vista(MARLON, A)).toMatchObject({ controle: "pessoa", pedido: { etapa: "escolher", erro: "Você não confirmou no Mac. Escolha de novo." } });
     expect(retomadas).toEqual([]);
+  });
+
+  // Regression: QA XUM-69 — a trava antes de preencher entrava antes da confirmação no Mac; recusada, a página ficava
+  // travada (vista apagada para a pessoa, leitura recusada para o bot) sem segredo nenhum nela.
+  // Found by /qa on 2026-12-09
+  it.each([["servidor", false], ["Mac", true]] as const)("QA: recusou no Mac com o navegador no %s: nada foi digitado, a página não fica travada", async (_lugar, noMac) => {
+    mac.falhaLer = new FalhaNavegador("recusado", "cancelou");
+    lugarMac = noMac;
+    const n = noMac ? criar({ lugarDe: async () => ({ tipo: "roda", lugar: { tipo: "mac", nome: "Mac" }, desvio: null }) }) : criar();
+    if (noMac) macFalso.preencher = async (...a) => { mac.chamadas.push({ op: "preencher", args: a.slice(1) }); throw mac.falhaLer!; };
+    try {
+      const decisao = await noLoginDoItau(n);
+      const r = await n.escolherLogin(MARLON, A, decisao, { fonte: "1password", ref: "op://v1/i1/password" });
+      // Esperando a confirmação no Mac, nada secreto tocou a página ainda.
+      if (!noMac) expect(r.vista.segredoNaPagina).toBe(false);
+      await n.esperarLogin(A);
+      expect(chamadas.some((c) => c.op === "inserirTexto")).toBe(false);
+      expect(n.vista(MARLON, A)).toMatchObject({ segredoNaPagina: false, pedido: { etapa: "escolher" } });
+    } finally {
+      macFalso.preencher = async (...a) => { mac.chamadas.push({ op: "preencher", args: a.slice(1) }); return { usuario: true, senha: true }; };
+    }
   });
 
   it("a página mudou de site depois do cartão: nada é preenchido; item de outro site nunca é usado", async () => {
@@ -615,7 +659,7 @@ describe("L4: o código por SMS", () => {
     const n = criar();
     await chamar(n, "navegador_abrir", { url: "https://www.itau.com.br/token" });
     await chamar(n, "navegador_pedir_ajuda", { motivo: "o banco mandou um SMS", codigo: true });
-    expect(n.vista(MARLON, A)!.pedido).toEqual({ tipo: "ajuda", decisaoId: "pedido-1", motivo: "o banco mandou um SMS", desafio: { tipo: "dois_fatores" }, codigo: true });
+    expect(n.vista(MARLON, A)!.pedido).toEqual({ tipo: "ajuda", decisaoId: "pedido-1", motivo: "o banco mandou um SMS", desafio: { tipo: "dois_fatores", detalhe: "campo_codigo", origem: "declarado" }, codigo: true });
     await expect(n.enviarCodigo(MARLON, A, "pedido-1", "12\n3")).rejects.toThrow("entrada_invalida");
     const v = await n.enviarCodigo(MARLON, A, "pedido-1", CODIGO);
     expect(chamadas.filter((c) => c.op === "inserirTexto")).toEqual([{ op: "inserirTexto", args: [SELETOR_CAMPO.codigo, CODIGO] }]);
@@ -624,6 +668,16 @@ describe("L4: o código por SMS", () => {
     respostas.push(v);
     expect(tudoQueSaiu()).not.toContain(CODIGO);
     await expect(n.enviarCodigo(MARLON, A, "pedido-1", CODIGO)).rejects.toThrow("estado_invalido");
+  });
+
+  it("XUM-69: o código trava a página antes de ser digitado; se a digitação falha, a trava fica", async () => {
+    campos = { usuario: false, senha: false, codigo: true };
+    const n = criar();
+    await chamar(n, "navegador_abrir", { url: "https://www.itau.com.br/token" });
+    await chamar(n, "navegador_pedir_ajuda", { motivo: "SMS", tipo: "dois_fatores" });
+    const ordem = ordemTravaDigita();
+    await n.enviarCodigo(MARLON, A, "pedido-1", CODIGO);
+    expect(ordem).toEqual(["trava", "digita"]);
   });
 
   it("XUM-60: um CAPTCHA aberto não aceita código; só o desafio dois_fatores digita na página", async () => {

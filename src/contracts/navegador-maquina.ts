@@ -33,12 +33,17 @@ export type OperacaoMotorNavegador = (typeof OPERACOES_MOTOR_NAVEGADOR)[number];
  * O que a máquina anuncia a cada puxada além das operações de sempre (ADR-197). `seu_computador`: ela controla o computador
  * da pessoa. `snapshot` (XUM-53): ela conhece a operação `snapshot`; o app de antes descarta, sem responder, o comando que
  * não conhece, e o servidor esperaria o prazo inteiro em toda leitura. Sem o anúncio, o motor remoto cerca a captura com
- * operações que o app antigo já tem.
+ * operações que o app antigo já tem. `perfil_incognito` (XUM-66): ela abre o Chrome do bot no perfil incógnito quando o
+ * comando traz `perfil: "incognito"`; o app de antes ignoraria o campo e abriria o perfil guardado, então sem o anúncio o
+ * servidor recusa o incógnito ali em vez de mandar.
  */
-export const RECURSOS_MAQUINA_NAVEGADOR = ["seu_computador", "snapshot"] as const;
+export const RECURSOS_MAQUINA_NAVEGADOR = ["seu_computador", "snapshot", "perfil_incognito"] as const;
 
-/** O que vale para todo comando: o id (a resposta volta com ele), o bot (a sessão do agent-browser) e até quando vale. */
-type BaseComando = { id: string; agenteId: string; prazoEm: number; pastaDoBot?: string };
+/**
+ * O que vale para todo comando: o id (a resposta volta com ele), o bot (a sessão do agent-browser) e até quando vale.
+ * `perfil` (XUM-66): presente só no incógnito, que roda numa sessão à parte; ausente = o perfil guardado do bot.
+ */
+type BaseComando = { id: string; agenteId: string; prazoEm: number; pastaDoBot?: string; perfil?: "incognito" };
 
 /**
  * Um cookie como o agent-browser o aceita (`cookies_set`, medido em 2026-11-20): `expires` em segundos Unix (-1 = de
@@ -88,11 +93,14 @@ export type ResultadoComandoNavegador =
  * Máquina → servidor: as mensagens do stream local do agent-browser como vieram (`frame`, `tabs`, `status`; a máquina
  * nunca repassa `command`, `result` nem `console`) e a resposta de um relay (`{t:"relay", id, ok}`).
  * Servidor → máquina: a entrada da pessoa já traduzida (`{t:"entrada", mensagem}`, para o stream local) ou um comando do
- * relay (`{t:"relay", id, comando}`, o `POST /api/command` do daemon).
+ * relay (`{t:"relay", id, comando}`, o `POST /api/command` do daemon). XUM-71: o perfil da imagem
+ * (`{t:"qualidade", perfil}`: fps, JPEG e tamanho máximo), que a máquina confere e aplica no daemon dela; o app antigo
+ * ignora (o servidor segue cortando o fps de quem assiste).
  */
 export type MensagemAMaquinaNavegador =
   | { t: "entrada"; mensagem: Readonly<Record<string, unknown>> }
-  | { t: "relay"; id: number; comando: Readonly<Record<string, unknown>> };
+  | { t: "relay"; id: number; comando: Readonly<Record<string, unknown>> }
+  | { t: "qualidade"; perfil: { jpeg: number; maxWidth: number; maxHeight: number; fps: number } };
 export type RespostaRelayNavegador = { t: "relay"; id: number; ok: boolean };
 
 /** Códigos de fechamento do WebSocket da máquina (4xxx da aplicação, como os da tela do computador). */

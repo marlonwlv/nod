@@ -43,6 +43,7 @@ import { fecharPedidosDeDone, gravarLinhaDaTarefa, pedirODone, responderPelaDeci
 import { situacaoDasTarefas } from "./situacao-trabalho.ts";
 import { estadoLinha, voltaNaTela } from "../domain/quadro-execucoes.ts";
 import { registrarAvisoDoQuadro, registrarHistoricoComTrilha, type TipoAvisoDoQuadro } from "./trilha-quadro.ts";
+import { cadenciaDoLote, trocarCadenciaDoQuadro } from "./autonomia.ts";
 import { aplicarOpsDeLabel, ehOpDeLabel, prepararLabels } from "./quadro-labels.ts";
 import { labelsDaTarefa } from "../domain/quadro-labels.ts";
 
@@ -834,6 +835,8 @@ async function desfazer(deps: Deps, p: PedidoLote, q: Quadro, loteId: string | u
   if (foto.quadro.nome !== undefined || foto.quadro.projetoId !== undefined) {
     await repo.renomear(q.id, { ...(foto.quadro.nome !== undefined ? { nome: foto.quadro.nome } : {}), ...(foto.quadro.projetoId !== undefined ? { projetoId: foto.quadro.projetoId } : {}) });
   }
+  // ADR-205: o lote que trocou a cadência do balanço a devolve (null = volta ao padrão).
+  if (foto.quadro.cadencia !== undefined) await trocarCadenciaDoQuadro(deps, q.id, foto.quadro.cadencia);
   // NOD-443: o lote das pessoas ou do modo volta quem estava e o modo de antes.
   const sairam = foto.pessoas ? await restaurarPessoas(deps, q.id, foto.pessoas) : [];
   await repo.marcarDesfeito(ultimo.id);
@@ -1386,6 +1389,7 @@ async function aplicarNoQuadro(deps: Deps, p: PedidoLote, qSemPrefixo: Quadro, a
   if (p.porProcuracao) {
     const fora = foraDaTarefaDoTurno(q, plano, daTarefa);
     if (fora) return falha("nao_permitido", fora);
+    if (cadenciaDoLote(p.ops) !== undefined) return falha("nao_permitido", "Quando o balanço fecha é da dona: neste turno, o bot só mexe na tarefa que foi pedida a ele.");
   }
   const alheia = quemPediu ? await pendenciaAlheia(deps, q, plano, antesPorId, quemPediu) : pendenciaDeOutraTarefa(plano, antesPorId, daTarefa);
   if (alheia) return falha("nao_permitido", alheia);
@@ -1611,14 +1615,18 @@ async function aplicarNoQuadro(deps: Deps, p: PedidoLote, qSemPrefixo: Quadro, a
   // ADA-14 (QA): o nome e o projeto do editar_quadro, no mesmo lote; a foto guarda os de antes para o Desfazer.
   const mudouNome = !!renome && ((renome.nome !== undefined && renome.nome !== q.nome) || (renome.projetoId !== undefined && renome.projetoId !== q.projetoId));
   if (mudouNome) await repo.renomear(q.id, renome!);
+  // ADR-205: quando o balanço da Autonomia fecha; a foto guarda a de antes (null = era o padrão) para o Desfazer.
+  const cadenciaPedida = cadenciaDoLote(p.ops);
+  const cadenciaDeAntes = cadenciaPedida !== undefined ? await trocarCadenciaDoQuadro(deps, q.id, cadenciaPedida) : undefined;
+  const mudouCadencia = cadenciaDeAntes !== undefined;
 
   const tarefaIds = [...plano.tocadas.map((id) => idReal.get(id) ?? id), ...plano.apagadas];
   const foto: FotoLote = {
-    quadro: nasceuAgora ? null : { meta: q.meta, prazo: q.prazo, cumpridoEm: q.cumpridoEm, resumo: q.resumo, metaDesde: q.metaDesde, colunas: q.colunas, quemFecha: q.quemFecha ?? "bot", ...(mudouNome ? { nome: q.nome, projetoId: q.projetoId } : {}) },
+    quadro: nasceuAgora ? null : { meta: q.meta, prazo: q.prazo, cumpridoEm: q.cumpridoEm, resumo: q.resumo, metaDesde: q.metaDesde, colunas: q.colunas, quemFecha: q.quemFecha ?? "bot", ...(mudouNome ? { nome: q.nome, projetoId: q.projetoId } : {}), ...(mudouCadencia ? { cadencia: cadenciaDeAntes } : {}) },
     tarefas: tarefaIds.map((id) => ({ id, antes: antesPorId.get(id) ?? null })),
   };
   const opsDoResumo: OpQuadro[] = nasceuAgora ? [{ tipo: "criar_quadro", meta: q.meta }, ...p.ops] : [...p.ops];
-  const lote = nasceuAgora || tarefaIds.length > 0 || mudouQuadro || mudouColunas || mudouNome ? await repo.inserirLote({ quadroId: q.id, autor: p.autor, resumo: resumoDoLote(opsDoResumo, plano.frasesDasColunas), antes: foto, tarefaIds, pedidoPor: registraPedido, viaNome: deQuem }) : null;
+  const lote = nasceuAgora || tarefaIds.length > 0 || mudouQuadro || mudouColunas || mudouNome || mudouCadencia ? await repo.inserirLote({ quadroId: q.id, autor: p.autor, resumo: resumoDoLote(opsDoResumo, plano.frasesDasColunas), antes: foto, tarefaIds, pedidoPor: registraPedido, viaNome: deQuem }) : null;
   // NOD-419: o histórico do lote (a tarefa nova já com o id real) e os movimentos que ele desfez.
   await repo.inserirMovimentos(q.id, lote?.id ?? null, plano.movimentos.map((m) => ({ ...m, tarefaId: idReal.get(m.tarefaId) ?? m.tarefaId })));
   await repo.marcarMovimentosDesfeitos(plano.movimentosDesfeitos);

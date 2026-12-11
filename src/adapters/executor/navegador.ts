@@ -6,9 +6,12 @@ import { FONTES_DO_MAC, MOTIVOS_FALHA_NAVEGADOR, type ComandoNavegadorMaquina, t
 import type { OpcaoLogin } from "../../contracts/navegador-do-bot.ts";
 import { ACOES_SEU_COMPUTADOR, type AcaoSeuComputador, type PedidoSeuComputador, type RespostaSeuComputador } from "../../contracts/seu-computador.ts";
 import { preencherLogin } from "../navegador/preencher-login.ts";
+import { comProntidao } from "../navegador/prontidao.ts";
 import { log } from "../../obs/log.ts";
-import { ambienteDoSistema, criarMotorAgentBrowser, ehFalhaNavegador, executorPadrao, FalhaNavegador, type ExecutorProcesso, type MotorNavegador } from "../navegador/motor-agent-browser.ts";
+import { ambienteDoSistema, criarMotorAgentBrowser, ehFalhaNavegador, executorPadrao, FalhaNavegador, type ExecutorProcesso, type MotorNavegador, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
 import { ehOperacao, executarOperacao } from "../navegador/operacoes-remotas.ts";
+import { aplicarNoDaemon, lerPerfilDaFonte, PERFIL_DO_AMBIENTE, pararDaemon, prepararDaemon, type RelayDoDaemon } from "../navegador/qualidade-stream.ts";
+import type { PerfilDaFonte } from "../../domain/navegador-qualidade.ts";
 import { conectarStreamGlobal, lerJson, relayPadrao, relayPermitido, tipoDaMensagem, TIPOS_DE_ENTRADA_DO_STREAM, TIPOS_DO_STREAM_QUE_SAEM, type StreamDoNavegador } from "../navegador/stream-local.ts";
 
 /**
@@ -134,7 +137,9 @@ export function lerComandoNavegador(v: unknown): ComandoNavegadorMaquina | null 
   if (typeof c.id !== "string" || !UUID.test(c.id) || typeof c.agenteId !== "string" || !UUID.test(c.agenteId) || typeof c.prazoEm !== "number") return null;
   const pastaDoBot = typeof c.pastaDoBot === "string" && /^[^/\\.][^/\\]{0,99}(?:[/\\][^/\\.][^/\\]{0,99})*$/u.test(c.pastaDoBot) ? c.pastaDoBot : undefined;
   if (c.pastaDoBot !== undefined && !pastaDoBot) return null;
-  const base = { id: c.id, agenteId: c.agenteId, prazoEm: c.prazoEm, ...(pastaDoBot ? { pastaDoBot } : {}) };
+  // XUM-66: só o incógnito viaja; um valor que esta versão não conhece não roda em perfil nenhum (nunca cai no guardado).
+  if (c.perfil !== undefined && c.perfil !== "incognito") return null;
+  const base = { id: c.id, agenteId: c.agenteId, prazoEm: c.prazoEm, ...(pastaDoBot ? { pastaDoBot } : {}), ...(c.perfil === "incognito" ? { perfil: "incognito" as const } : {}) };
   if (c.tipo === "motor" && ehOperacao(c.operacao) && Array.isArray(c.args) && c.args.length <= 8) return { ...base, tipo: "motor", operacao: c.operacao, args: c.args };
   if (c.tipo === "assistir" && typeof c.token === "string" && /^[A-Za-z0-9_-]{16,128}$/.test(c.token)) return { ...base, tipo: "assistir", token: c.token };
   if (c.tipo === "cofre") { const pedido = lerPedidoCofre(c.pedido); return pedido ? { ...base, tipo: "cofre", pedido } : null; }
@@ -173,11 +178,15 @@ function falha(id: string, e: unknown): ResultadoComandoNavegador {
   return { id, ok: false, motivo: "acao_falhou", detalhe: "falhou nesta máquina" };
 }
 
+/** A sessão do bot que o comando pede: o perfil incógnito só quando o comando o traz (XUM-66). */
+const sessaoDoComando = (c: ComandoNavegadorMaquina): SessaoNavegador => ({ agenteId: c.agenteId, prazoEm: c.prazoEm, ...(c.pastaDoBot ? { pastaDoBot: c.pastaDoBot } : {}), ...(c.perfil === "incognito" ? { perfil: "incognito" } : {}) });
+
 export type NavegadorDaMaquina = { parar(): void; /** Só testes: vistas abertas agora. */ vivos(): number };
 
 export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): NavegadorDaMaquina {
   // ADR-197: o que esta máquina atende além do navegador; `snapshot` (XUM-53) diz ao servidor que ela conhece a operação.
-  const RECURSOS_DA_PUXADA = o.seuComputador ? ["seu_computador", "snapshot"] : ["snapshot"];
+  // XUM-66: `perfil_incognito` diz que esta máquina abre o incógnito numa sessão à parte (sem ele, o servidor recusa).
+  const RECURSOS_DA_PUXADA = o.seuComputador ? ["seu_computador", "snapshot", "perfil_incognito"] : ["snapshot", "perfil_incognito"];
   const agora = o.agora ?? (() => Date.now());
   const dormir = o.dormir ?? ((ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); t.unref?.(); }));
   const conectarStream = o.conectarStream ?? ((porta: number) => conectarStreamGlobal(porta));
@@ -187,7 +196,22 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
   const vistos = new Set<string>();
   /** Os comandos de um bot em ordem (o agent-browser serializa a sessão; bots diferentes andam juntos). */
   const filas = new Map<string, Promise<void>>();
-  const vivos = new Map<string, { fechar(): void }>();
+  /**
+   * XUM-71: `fechar(false)` = trocado por um `assistir` novo do mesmo bot, que já preparou o daemon (não para o screencast).
+   * `perfil` é o que esta vista deixou no daemon (a nova o herda).
+   */
+  const vivos = new Map<string, { fechar(parar?: boolean): void; perfil(): PerfilDaFonte }>();
+  /**
+   * XUM-71 (revisão): os comandos ao daemon de um bot (preparo, troca de perfil, stop) em fila, entre vistas: o stop da
+   * vista velha (fechada no meio de uma troca) vai antes do preparo da nova, senão desligaria o screencast dela.
+   */
+  const daemons = new Map<string, Promise<void>>();
+  function noDaemon(agenteId: string, fn: () => Promise<unknown>): Promise<void> {
+    const p = (daemons.get(agenteId) ?? Promise.resolve()).then(fn).then(() => undefined, () => undefined);
+    daemons.set(agenteId, p);
+    void p.then(() => { if (daemons.get(agenteId) === p) daemons.delete(agenteId); });
+    return p;
+  }
 
   async function responder(r: ResultadoComandoNavegador): Promise<void> {
     if (await o.canal.resultado(r).catch(() => false)) return;
@@ -200,9 +224,16 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
 
   async function abrirVivo(c: Extract<ComandoNavegadorMaquina, { tipo: "assistir" }>): Promise<ResultadoComandoNavegador> {
     const motor = await o.motor();
-    const porta = await motor.portaDoStream({ agenteId: c.agenteId });
+    const porta = await motor.portaDoStream({ agenteId: c.agenteId, ...(c.perfil === "incognito" ? { perfil: "incognito" } : {}) });
     if (porta === null) throw new FalhaNavegador("indisponivel", "o navegador do bot não está aberto nesta máquina");
-    const local = await conectarStream(porta);
+    // XUM-71: o screencast explícito antes de conectar deixa o servidor trocar JPEG e tamanho no meio (qualidade-stream.ts).
+    const doDaemon: RelayDoDaemon = (comando) => relay(porta, comando);
+    await noDaemon(c.agenteId, () => prepararDaemon(doDaemon));
+    // QA XUM-71: o stream local não conectou depois do preparo: o screencast não fica capturando para ninguém.
+    const local = await conectarStream(porta).catch((e: unknown) => {
+      if (!vivos.has(c.agenteId)) void noDaemon(c.agenteId, () => pararDaemon(doDaemon));
+      throw e;
+    });
     // NOD-507 (revisão): o agent-browser manda status, abas e o quadro da página de agora assim que o stream conecta, e
     // numa página parada (o QR do WhatsApp) não manda outro. O WebSocket com o servidor ainda está abrindo: o último de
     // cada tipo espera aqui e sobe quando ele abre (antes, o ouvinte só entrava depois e o quadro se perdia).
@@ -217,17 +248,33 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
       ws.enviar(texto);
     });
     ws = await o.canal.vivo(c.agenteId, c.token).catch(() => null);
-    if (!ws) { local.fechar(); throw new FalhaNavegador("indisponivel", "não consegui abrir a vista com o servidor"); }
+    if (!ws) {
+      local.fechar();
+      // XUM-71: o preparo não fica capturando para ninguém (a não ser que outra vista deste bot siga aberta).
+      if (!vivos.has(c.agenteId)) void noDaemon(c.agenteId, () => pararDaemon(doDaemon));
+      throw new FalhaNavegador("indisponivel", "não consegui abrir a vista com o servidor");
+    }
     const doServidor = ws;
-    vivos.get(c.agenteId)?.fechar();
-    const fechar = () => {
+    const velha = vivos.get(c.agenteId);
+    velha?.fechar(false);
+    // Revisão: a vista velha pode ter deixado o daemon num perfil leve; o servidor abre a fonte nova supondo o do
+    // ambiente. O stream local é novo (fps do ambiente); JPEG e tamanho voltam ao do ambiente na fila.
+    let perfil: PerfilDaFonte = velha ? { ...velha.perfil(), fps: PERFIL_DO_AMBIENTE.fps } : PERFIL_DO_AMBIENTE;
+    const fechar = (parar = true) => {
       if (!aberto) return;
       aberto = false;
       if (vivos.get(c.agenteId)?.fechar === fechar) vivos.delete(c.agenteId);
       local.fechar();
       doServidor.fechar();
+      if (parar) void noDaemon(c.agenteId, () => pararDaemon(doDaemon));
     };
-    vivos.set(c.agenteId, { fechar });
+    const aplicar = (novo: PerfilDaFonte) => noDaemon(c.agenteId, async () => {
+      if (!aberto) return;
+      const anterior = perfil;
+      perfil = await aplicarNoDaemon(doDaemon, local, anterior, novo) ? novo : { ...PERFIL_DO_AMBIENTE, fps: novo.fps };
+    });
+    vivos.set(c.agenteId, { fechar, perfil: () => perfil });
+    if (velha) void aplicar(PERFIL_DO_AMBIENTE);
     for (const texto of antesDoServidor.values()) doServidor.enviar(texto);
     antesDoServidor.clear();
     doServidor.aoMensagem((texto) => {
@@ -238,14 +285,21 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
         if (typeof e.type === "string" && TIPOS_DE_ENTRADA_DO_STREAM.has(e.type)) local.enviar(e);
         return;
       }
+      if (m.t === "qualidade") {
+        // XUM-71: só números conferidos; o comando ao daemon é montado aqui, nunca vem do servidor.
+        const novo = lerPerfilDaFonte(m.perfil);
+        if (!novo) return;
+        void aplicar(novo);
+        return;
+      }
       if (m.t === "relay" && typeof m.id === "number" && Number.isSafeInteger(m.id)) {
         const id = m.id;
         const ok = relayPermitido(m.comando) ? relay(porta, m.comando).catch(() => false) : Promise.resolve(false);
         void ok.then((v) => { if (aberto) doServidor.enviar(JSON.stringify({ t: "relay", id, ok: v })); });
       }
     });
-    local.aoFechar(fechar);
-    doServidor.aoFechar(fechar);
+    local.aoFechar(() => fechar());
+    doServidor.aoFechar(() => fechar());
     return { id: c.id, ok: true };
   }
 
@@ -260,7 +314,8 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
    */
   async function doMac(c: Exclude<ComandoNavegadorMaquina, { tipo: "motor" | "assistir" | "seu_computador" }>): Promise<unknown> {
     const mac = exigirMac();
-    const s = { agenteId: c.agenteId };
+    // Sem o prazo da fila (como antes): o Touch ID e o cofre do Mac esperam a pessoa. O perfil vai junto (XUM-66).
+    const s: SessaoNavegador = { agenteId: c.agenteId, ...(c.perfil === "incognito" ? { perfil: "incognito" } : {}) };
     if (c.tipo === "touch_id") {
       if (!(await mac.touchId(c.motivo))) throw new FalhaNavegador("recusado", "a pessoa não confirmou no Touch ID");
       return { confirmado: true };
@@ -295,7 +350,7 @@ export function iniciarNavegadorDaMaquina(o: OpcoesNavegadorDaMaquina): Navegado
         const valor = await doMac(c);
         r = { id: c.id, ok: true, ...(valor === undefined ? {} : { valor }) };
       } else {
-        const valor = await executarOperacao(await o.motor(), { agenteId: c.agenteId, prazoEm: c.prazoEm, ...(c.pastaDoBot ? { pastaDoBot: c.pastaDoBot } : {}) }, c.operacao, c.args);
+        const valor = await executarOperacao(await o.motor(), sessaoDoComando(c), c.operacao, c.args);
         r = { id: c.id, ok: true, ...(valor === undefined ? {} : { valor }) };
       }
     } catch (e) {
@@ -539,7 +594,9 @@ export function motorDaMaquina(o: { dados: string; binario: string | null | (() 
       })().finally(() => { instalando = null; });
       throw new FalhaNavegador("indisponivel", "estou preparando o Chrome nesta máquina pela primeira vez (alguns minutos); tente de novo em 2 minutos");
     }
-    motor = criarMotorAgentBrowser({ dados: o.dados, segredo: await segredoDaMaquina(o.dados), binario: o.binario as string, chrome, ...(o.executor ? { executor: o.executor } : {}) });
+    // XUM-68: o `install` com código 0 não prova que o Chrome sobe. Cada operação espera a sonda real (abrir, carregar,
+    // ler e capturar) desta máquina; falhou, o bot ouve `indisponivel` com a etapa, e a sonda se repete depois de 1 min.
+    motor = comProntidao(criarMotorAgentBrowser({ dados: o.dados, segredo: await segredoDaMaquina(o.dados), binario: o.binario as string, chrome, ...(o.executor ? { executor: o.executor } : {}) })).motor;
     return motor;
   };
 }

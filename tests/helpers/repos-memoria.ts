@@ -1410,6 +1410,23 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       };
     })(),
 
+    // XUM-45 (0203): a vigia de PR é Postgres (prs-vigiados.repo.ts); em memória, nenhuma ativa e o resto não existe.
+    prsVigiados: {
+      vigiar: soNoPostgres,
+      ativasDoAlvo: async () => [],
+      semAcessoDesde: async () => false,
+      ultimoTurno: async () => null,
+      acordarVoltaComTexto: soNoPostgres,
+      ativas: async () => [],
+      buscarTravado: async () => null,
+      gravarLeitura: soNoPostgres,
+      definirNovidades: soNoPostgres,
+      encerrar: soNoPostgres,
+      pararDoAlvo: async () => [],
+      encerrarDoTrabalho: async () => 0,
+      encerrarPeloParar: async () => 0,
+    },
+
     // definido em 2026-10-15 (NOD-277): a espera da cota é leitura SQL (esperas-da-cota.repo.ts); em memória, nenhuma.
     esperasDaCota: {
       async doTrabalhos() {
@@ -1865,6 +1882,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       marcarVoltaPorEvento: soNoPostgres,
       voltasPorEventoPendentes: async () => [],
       acordarVolta: soNoPostgres,
+      marcarVoltaPorFato: soNoPostgres,
       async despertarDoTurno(id: string) {
         return despertares.get(id) ?? null;
       },
@@ -4485,6 +4503,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       definirAvisoGithub: soNoPostgres,
     },
     // ADR-203 (0199): os despertadores são do Postgres (tests/integration/tarefa-aberta-extras.test.ts).
+    autonomia: ((cad = new Map<string, unknown>()) => ({ cadencia: async (id: string) => cad.get(id) ?? null, definirCadencia: async (id: string, c: unknown) => { cad.set(id, c); }, recontar: async () => {}, contarDesde: async () => 0, totaisEntre: async (_id: string, ps: readonly unknown[]) => ps.map(() => ({ sozinha: 0, conferida: 0, corrigida: 0, falhou: 0 })), ultimoDaTarefa: async () => null, registrar: soNoPostgres, corrigir: soNoPostgres, somar: soNoPostgres, periodo: async () => null, periodoQueComecaEm: async () => null, casos: async () => [], decidiuNaTarefa: async () => false }))(),
     quadroDespertadores: { criar: soNoPostgres, daTarefa: async () => [], buscar: async () => null, vencidos: async () => [], disparou: soNoPostgres, conferiu: soNoPostgres, pausar: soNoPostgres, apagar: soNoPostgres },
     // NOD-417 (0138): os comentários das tarefas são do Postgres (tests/integration/quadro-comentarios.test.ts).
     quadroComentarios: {

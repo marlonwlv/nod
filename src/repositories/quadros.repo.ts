@@ -1,6 +1,7 @@
 import { tarefaCasaLigada } from "../shared/tarefa-casa.ts";
 import type { AutorLote, CampoHistorico, ColunaQuadro, IdColuna, LinhaDeSistema, LoteQuadro, ModoConversa, MudancaTarefa, PrDaTarefa, Quadro, QuemFecha, TarefaQuadro, TipoLinhaTarefa } from "../contracts/quadro.ts";
 import type { MovimentoTarefa, NovoMovimento } from "../contracts/freios-quadro.ts";
+import type { Cadencia } from "../contracts/autonomia.ts";
 import type { CorLabel, LabelQuadro } from "../contracts/quadro-labels.ts";
 import type { EstadoTurno } from "../contracts/turno.ts";
 import type { Trabalho } from "../contracts/trabalho.ts";
@@ -83,7 +84,7 @@ export type FotoLote = {
   /** `metaDesde` falta nas fotos de antes da 0136: o Desfazer mantém o valor atual. `colunas` ausente = foto de antes da
    *  NOD-448 (o Desfazer não mexe nas colunas). `prefixo` só na foto da importação do Linear que trocou o prefixo
    *  (NOD-422): o Desfazer o devolve. `nome`/`projetoId` só no lote que os mudou (ADA-14): o Desfazer os devolve. */
-  quadro: (Pick<Quadro, "meta" | "prazo" | "cumpridoEm" | "resumo"> & { metaDesde?: number; colunas?: ColunaQuadro[] | null; prefixo?: string | null; nome?: string | null; projetoId?: string | null; /** ADA-28: ausente na foto de antes = mantém. */ quemFecha?: QuemFecha }) | null;
+  quadro: (Pick<Quadro, "meta" | "prazo" | "cumpridoEm" | "resumo"> & { metaDesde?: number; colunas?: ColunaQuadro[] | null; prefixo?: string | null; nome?: string | null; projetoId?: string | null; /** ADA-28: ausente na foto de antes = mantém. */ quemFecha?: QuemFecha; /** ADR-205: só no lote que mudou a cadência (null = era o padrão); o Desfazer a devolve. */ cadencia?: Cadencia | null }) | null;
   tarefas: { id: string; antes: TarefaQuadro | null }[];
   /** Revisão 3 do PR #630: os códigos do time que a importação guardou em tarefas que já existiam; o Desfazer os apaga. */
   codigos?: { prefixo: string; numero: number; tarefaId: string }[];

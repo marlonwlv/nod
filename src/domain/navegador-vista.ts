@@ -1,4 +1,6 @@
-import type { ControleNavegador, EstadoNavegador, VistaNavegador } from "../contracts/navegador-do-bot.ts";
+import type { ControleNavegador, EstadoNavegador, LugarNavegador, VistaNavegador } from "../contracts/navegador-do-bot.ts";
+import { PERFIS_NAVEGADOR, type PerfilNavegador } from "../contracts/navegador-perfil.ts";
+import { fraseDoLugar } from "./navegador-lugar.ts";
 
 /**
  * As regras da vista do navegador do bot (ADR-190; D3 e D4 do Paper). Puro: `agora` por parâmetro.
@@ -111,4 +113,18 @@ export function viewportDeQuemAssiste(area: { w: number; h: number }): { w: numb
 export function viewportMudouMuito(atual: { w: number; h: number }, novo: { w: number; h: number }): boolean {
   const d = (a: number, b: number) => Math.abs(a - b) / Math.max(1, a);
   return d(atual.w, novo.w) > VIEWPORT_DIFERENCA_MIN || d(atual.h, novo.h) > VIEWPORT_DIFERENCA_MIN;
+}
+
+/** XUM-66: o `perfil` que o bot pediu no `navegador_abrir` (o esquema já conferiu; aqui o tipo). */
+export const ehPerfil = (v: unknown): v is PerfilNavegador => typeof v === "string" && (PERFIS_NAVEGADOR as readonly string[]).includes(v);
+
+/**
+ * XUM-66: a frase que volta ao bot em toda abertura, com o perfil e o lugar. O perfil guardado é de cada lugar: o do nod
+ * não tem os logins feitos no Mac, e a frase diz onde ele está para o bot não supor login que ali não existe.
+ */
+export function fraseDoPerfil(perfil: PerfilNavegador, lugar: LugarNavegador): string {
+  const onde = fraseDoLugar(lugar);
+  return perfil === "anonima"
+    ? `Aba anônima ${onde}: começou sem login nenhum, e nada dela fica salvo quando o navegador fechar.`
+    : `Perfil do bot ${onde}: valem os logins guardados ${onde}; o que entrar aqui fica salvo neste perfil.`;
 }

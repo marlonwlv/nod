@@ -28,7 +28,7 @@ export function formaEfetiva(t: { forma?: string | null; loteId?: string | null 
  * definido em 2026-10-12 (ADR-099 §5, decisão 10): a frente devolve o fato e termina; quem espera é o dono. Sem
  * `me_chame_as` nem `esperar_comando` (Parte 2) no catálogo dela — o nome que ainda não existir no catálogo não muda nada.
  */
-export const FERRAMENTAS_FORA_DA_FRENTE: readonly string[] = ["me_chame_as", "esperar_comando"];
+export const FERRAMENTAS_FORA_DA_FRENTE: readonly string[] = ["me_chame_as", "esperar_comando", "vigiar_pr", "parar_de_vigiar_pr"];
 
 /** A ferramenta só da frente. */
 export const FERRAMENTA_DA_FRENTE = "devolver_resumo" as const;

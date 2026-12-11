@@ -973,4 +973,21 @@
   .nvc-destino { min-height: 44px; }
   .nvc-lembrar { min-height: 44px; }
   .nvc-lembrar input { width: 22px; height: 22px; }
+  /* ADR-205: a Autonomia no celular. A régua quebra em duas linhas, o painel vira folha de ponta a ponta e o popover
+     ocupa a largura; o toque em tudo com 44 px. */
+  .au-regua { position: relative; flex-wrap: wrap; gap: 6px 10px; padding: 8px 8px 8px 12px; }
+  .au-regua-l { position: static; }
+  .au-regua .au-barra { order: 3; flex: 1 1 100%; }
+  .au-bt, .au-caminho { min-height: 44px; }
+  .au-ic-bt { width: 44px; height: 44px; }
+  .au-caso-bt { min-height: 44px; }
+  .au-pop { left: 0; right: 0; width: auto; max-width: none; }
+  .au-painel { top: 8px; right: 8px; bottom: 8px; left: 8px; width: auto; max-width: none; }
+  .au-chip-bt, .au-menu-item { min-height: 44px; }
+  .au-pers { width: auto; }
+  .au-seg-op, .au-opcao, .au-atalho, .au-pers .au-num, .au-pers-cancelar, .au-pers-aplicar { height: 44px; }
+  .au-pers-ic { width: 44px; height: 44px; }
+  .au-opcoes { flex-wrap: wrap; }
+  .au-tela-cab { padding: 0 12px; }
+  .au-tela-corpo { padding: 8px 16px 32px; }
 }
