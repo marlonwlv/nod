@@ -247,7 +247,12 @@ export function contasIaRepo(conn: Conn, escopo: Escopo) {
     /** "Remover de todas": some da lista na hora; cada máquina sai dela no próximo contato. */
     async remover(id: string, agora: number): Promise<boolean> {
       const r = await conn`update contas_ia set removida_em = ${data(agora)}, no_limite_ate = null where ${doDono()} and id = ${id} and removida_em is null returning id`;
-      if (r.length === 0) return false;
+      if (r.length === 0) {
+        // QA-246: remover de novo (duas abas, o MCP repetido) é sucesso, como o revogar da chave; o 404 fica para a
+        // conta que não existe ou é de outra pessoa. A primeira data fica, e os vínculos já ganharam a saída.
+        const ja = await conn`select 1 from contas_ia where ${doDono()} and id = ${id} and removida_em is not null`;
+        return ja.length > 0;
+      }
       await conn`update contas_ia_maquinas set sair_pedido_em = coalesce(sair_pedido_em, ${data(agora)}) where ${doDono()} and conta_id = ${id}`;
       return true;
     },
