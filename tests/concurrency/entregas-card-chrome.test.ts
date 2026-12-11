@@ -303,5 +303,16 @@ descrever("tarefa do quadro: as entregas do bot ficam no card (Chrome real, XUM-
     for (const h of botoes) expect(h).toBeGreaterThanOrEqual(44);
     await filmar(8);
     await tecla("Escape", 27);
+
+    // Regression: ISSUE-001 (QA do PR #544, 2026-12-11) — a regra dos 44 px da linha das Entregas só valia no celular, onde
+    // a lateral nem aparece; no tablet (toque, lateral à vista) a linha que abre a tela cheia ficava com 30 px.
+    await cdp.enviar("Emulation.setDeviceMetricsOverride", { width: 820, height: 1180, deviceScaleFactor: 2, mobile: true });
+    await espera(600);
+    await avaliar(cdp, abrirCard);
+    const linhaDoTablet = `document.querySelector('.ta-lado-sec[data-sec="ent"] .ta-ent-bt')`;
+    expect(await esperarAte(`!!${linhaDoTablet}?.offsetParent`, 15_000)).toBe(true);
+    const linhas = await avaliar<number[]>(cdp, `[...document.querySelectorAll('.ta-lado-sec[data-sec="ent"] .ta-ent-bt')].filter((b) => b.offsetParent).map((b) => b.getBoundingClientRect().height)`);
+    expect(linhas).toHaveLength(3);
+    for (const h of linhas) expect(h).toBeGreaterThanOrEqual(44);
   }, 180_000);
 });

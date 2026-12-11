@@ -703,8 +703,12 @@
 .ta-ents-lista { list-style: none; margin: 0; padding: 0; }
 .ta-ent-bt, .ta-ent-fora { display: flex; align-items: center; gap: 8px; width: calc(100% + 12px); height: 30px; margin-inline: -6px; padding: 0 6px; border: 0; border-radius: 8px; background: none; font: inherit; color: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 .ta-ent-bt:hover, .ta-ent-bt:focus-visible { background: var(--hover); }
-/* XUM-85: no toque, a linha da entrega que abre a tela cheia tem o alvo de 44 px. */
-@media (hover: none) and (pointer: coarse) and (max-width: 600px), (hover: none) and (pointer: coarse) and (max-height: 500px) {
+/*
+ * XUM-85: no toque, a linha da entrega que abre a tela cheia tem o alvo de 44 px. Em qualquer tamanho: no celular a lateral
+ * nem aparece (as entregas ficam no comentário); quem toca nesta linha é o tablet (QA do PR #544: limitada ao celular, a
+ * regra nunca valia onde a linha está à vista).
+ */
+@media (hover: none) and (pointer: coarse) {
   .ta-ent-bt, .ta-ent-fora { height: 44px; }
 }
 .ta-ent-fora { cursor: default; opacity: .7; }
