@@ -86,43 +86,46 @@ Chamada a menos e cenário novo não reprovam: o resumo avisa para atualizar a b
   jornada sai errada ou o stream não mede, e a rodada parcial (`NOD_BENCH_CENARIOS`) só troca os cenários que rodou. A
   base deve sair do runner do GitHub, não de uma máquina de desenvolvimento.
 
-## Primeira medida e o que ela já mostra
+## Medidas e o que elas já mostram
 
-Medida em 10 de dezembro de 2026 sobre a `main` de então (`c091ea56`, antes das PRs abertas do épico; o commit `7d0350cd` do `base.json` é o deste branch), Linux x64, Chrome for
-Testing 156, 3 repetições. A base de `base.json` é esta mesma medida até a primeira rodada no runner do GitHub.
+A base de `base.json` é a segunda medida abaixo até a primeira rodada no runner do GitHub. As duas: Linux x64, Chrome
+for Testing 156, 3 repetições, 27/27 jornadas certas e nenhuma aprovação no modo total.
 
-| Cenário | Acerto | Chamadas | Bytes ao modelo (texto + imagem) | Jornada p50 / p95 | Recuperação p95 |
-|---|---|---|---|---|---|
-| leitura | 3/3 | 2 | 24.166 (872 + 23.294) | 5,5 s / 9,2 s | — |
-| formulario | 3/3 | 7 | 18.378 (1.306 + 17.072) | 12,3 s / 14,2 s | — |
-| spa_busca | 3/3 | 7 | 49.511 (1.830 + 47.681) | 14,7 s / 15,0 s | — |
-| popup_oauth | 3/3 | 6 | 44.590 (2.317 + 42.273) | 15,6 s / 16,8 s | — |
-| dialogo | 3/3 | 4 | 16.361 (1.044 + 15.317) | 37,4 s / 38,1 s | — |
-| pagina_longa | 3/3 | 2 | 294.159 (188.795 + 105.364) | 7,7 s / 8,0 s | — |
-| sessao_persistente | 3/3 | 6 | 27.134 (1.387 + 25.747) | 13,8 s / 14,5 s | — |
-| queda_chrome | 3/3 | 5 | 53.775 (1.989 + 51.786) | 10,8 s / 11,4 s | 6,0 s |
-| queda_ponte | 3/3 | 3 | 48.014 (1.426 + 46.588) | 8,6 s / 8,7 s | 3,9 s |
+| Cenário | Chamadas antes → depois | Bytes ao modelo antes → depois | Jornada p95 antes → depois | Recuperação p95 antes → depois |
+|---|---|---|---|---|
+| leitura | 2 → 2 | 24.166 → 24.321 | 9,2 s → 5,7 s | — |
+| formulario | 7 → 7 | 18.378 → 18.533 | 14,2 s → 10,0 s | — |
+| spa_busca | 7 → 7 | 49.511 → 49.666 | 15,0 s → 11,6 s | — |
+| popup_oauth | 6 → 6 | 44.590 → 44.745 | 16,8 s → 13,7 s | — |
+| dialogo | 4 → 4 | 16.361 → 16.999 | **38,1 s → 5,5 s** | — |
+| pagina_longa | 2 → **3** | **294.159 → 182.332** | 8,0 s → 4,7 s | — |
+| sessao_persistente | 6 → 6 | 27.134 → 28.568 | 14,5 s → 10,4 s | — |
+| queda_chrome | 5 → 5 | 53.775 → 49.024 | 11,4 s → 7,9 s | 6,0 s → 4,7 s |
+| queda_ponte | 3 → 3 | 48.014 → 48.169 | 8,7 s → 7,0 s | 3,9 s → 3,8 s |
 
-O que já dá para ler:
+"Antes" é a `main` de 10 de dezembro de 2026 (`c091ea56`); "depois" é a de 11 de dezembro, com XUM-66 a XUM-74 já
+dentro. O que dá para ler:
 
-- **Tudo certo, nenhuma aprovação no modo total**: as 27 jornadas terminaram com o site confirmando o resultado.
-- **O `confirm` do site prende o clique por ~32 s** (`dialogo`, p95 da chamada `navegador_clicar` de 31,9 s): é o que
-  o XUM-69 (PR #531) corta para ~1,6 s. Quando ele entrar, o p95 do `dialogo` cai e a base deve ser atualizada.
-- **A imagem é o grosso dos bytes**: toda leitura traz o JPEG da mesma geração (XUM-53), e ele é 70–95% dos bytes ao
-  modelo em quase todos os cenários. Uma leitura de relatório de 1.500 linhas manda 294 kB (~190 kB de árvore e
-  ~105 kB de imagem) numa chamada só, o alvo do XUM-72 (snapshots incrementais e paginados).
-- **Recuperação**: o Chrome morto volta em ~5–6 s com 3 chamadas (ler falha → abrir → ler); a ponte cortada por 3 s
-  volta sozinha na primeira chamada, ~0,9 s depois de a rede voltar.
-- **Portão + ponte** ficam com 20–60% do tempo das chamadas; o resto é o Chrome.
+- **O `confirm` do site prendia o clique por ~32 s** (p95 de `navegador_clicar` no `dialogo`); com o XUM-69 a jornada
+  inteira caiu de 38 s para 5,5 s.
+- **O relatório longo ficou 38% mais leve e custa uma chamada a mais**: com o XUM-72 a leitura vem paginada (~77 kB de
+  texto em vez de ~189 kB), e a linha procurada não está na primeira página, então o bot pede o texto da página. É a
+  troca esperada; a base nova já tem as 3 chamadas.
+- **A imagem é o grosso dos bytes**: toda leitura traz o JPEG da mesma geração (XUM-53), 60–95% dos bytes ao modelo.
+- **Recuperação**: o Chrome morto volta em ~4–5 s com 3 chamadas (ler falha → abrir → ler); a ponte cortada por 3 s
+  volta sozinha na primeira chamada, ~0,8 s depois de a rede voltar.
+- **O texto das respostas cresceu ~150 bytes por jornada** (os campos novos de telemetria e estado da página): dentro
+  da folga, mas é o tipo de deriva que o benchmark existe para mostrar.
 
 ## Codec de vídeo no produtor
 
 O XUM-75 pediu para avaliar codec de vídeo no produtor **só se necessário**. A regra fica no código
 (`CODEC_TETO_KBPS`, 2 Mbit/s, o que um celular em 4G fraco sustenta) e a decisão sai em todo relatório.
 
-Primeira medida, na página animada (o pior caso: a página inteira muda a cada quadro), 1280×720: entre 5,5 e 11,8
-Mbit/s conforme a carga da máquina (28 a 60 quadros/s, ~24,5 kB por quadro). Pela regra, **vale avaliar** codec de
-vídeo no produtor, mas só para esse pior caso e só depois de medir com a qualidade adaptativa do XUM-71 (PR #530) na
-main: ela já baixa resolução, qualidade JPEG e quadros/s pela banda e, na evidência dele, levou a vista de 3,9 s para
-0,8 s de atraso a ~1,5 Mbit/s. Se com o XUM-71 o stream animado continuar acima do teto, o próximo passo é um card de
-codec (H.264/VP8 no produtor, sem reencodar JPEG no cliente, como o XUM-51 recomendou).
+Na página animada (o pior caso: a página inteira muda a cada quadro), 1280×720, o produtor manda entre 5,5 e 11,8
+Mbit/s conforme a carga da máquina (28 a 60 quadros/s, ~24,5 kB por quadro), antes e depois do XUM-71. Pela regra,
+**vale avaliar** codec de vídeo no produtor, mas só para esse pior caso. A medida é no produtor, sem ninguém assistindo
+por uma rede lenta, então ela ainda não passa pela qualidade adaptativa do XUM-71 (que baixa resolução, JPEG e
+quadros/s pela banda de quem assiste). O próximo passo é medir a vista por uma rede de ~1,5 Mbit/s; se mesmo com o
+XUM-71 o stream animado passar do teto, abre-se um card de codec (H.264/VP8 no produtor, sem reencodar JPEG no cliente,
+como o XUM-51 recomendou).

@@ -1,69 +1,69 @@
 {
   "versao": 1,
-  "origem": "linux-x64, Google Chrome for Testing 156.0.8078.4, commit 7d0350cdd429, 2026-12-10, 3 repetições",
+  "origem": "linux-x64, Google Chrome for Testing 156.0.8078.4, commit 1ea46491fe90, 2026-12-11, 3 repetições",
   "cenarios": {
     "leitura": {
       "acerto": 1,
       "chamadas": 2,
-      "bytes": 24166,
-      "msP95": 9188,
+      "bytes": 24321,
+      "msP95": 5728,
       "recuperacaoP95": null
     },
     "formulario": {
       "acerto": 1,
       "chamadas": 7,
-      "bytes": 18378,
-      "msP95": 14156,
+      "bytes": 18533,
+      "msP95": 9996,
       "recuperacaoP95": null
     },
     "spa_busca": {
       "acerto": 1,
       "chamadas": 7,
-      "bytes": 49511,
-      "msP95": 15002,
+      "bytes": 49666,
+      "msP95": 11554,
       "recuperacaoP95": null
     },
     "popup_oauth": {
       "acerto": 1,
       "chamadas": 6,
-      "bytes": 44590,
-      "msP95": 16767,
+      "bytes": 44745,
+      "msP95": 13666,
       "recuperacaoP95": null
     },
     "dialogo": {
       "acerto": 1,
       "chamadas": 4,
-      "bytes": 16361,
-      "msP95": 38130,
+      "bytes": 16999,
+      "msP95": 5495,
       "recuperacaoP95": null
     },
     "pagina_longa": {
       "acerto": 1,
-      "chamadas": 2,
-      "bytes": 294159,
-      "msP95": 7981,
+      "chamadas": 3,
+      "bytes": 182332,
+      "msP95": 4679,
       "recuperacaoP95": null
     },
     "sessao_persistente": {
       "acerto": 1,
       "chamadas": 6,
-      "bytes": 27134,
-      "msP95": 14536,
+      "bytes": 28568,
+      "msP95": 10360,
       "recuperacaoP95": null
     },
     "queda_chrome": {
       "acerto": 1,
       "chamadas": 5,
-      "bytes": 53775,
-      "msP95": 11371,
-      "recuperacaoP95": 6049
+      "bytes": 49024,
+      "msP95": 7925,
+      "recuperacaoP95": 4726
     },
     "queda_ponte": {
       "acerto": 1,
       "chamadas": 3,
-      "bytes": 48014,
-      "msP95": 8730,
-      "recuperacaoP95": 3882
+      "bytes": 48169,
+      "msP95": 6967,
+      "recuperacaoP95": 3833
     }
   }
 }
