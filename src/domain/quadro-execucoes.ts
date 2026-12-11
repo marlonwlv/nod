@@ -187,6 +187,30 @@ export function voltaCiPronta(pr: (Pick<PrDaTarefa, "estado" | "ci"> & { vistoEm
 }
 
 /**
+ * XUM-45 (definido em 2026-12-07): a volta por evento que acordou porque o fato aconteceu — e não pela folga da CI sem
+ * nenhum check, que só diz que nada chegou. Para ci: o PR saiu de aberto ou os checks terminaram depois que a volta nasceu
+ * (a mesma leitura do voltaCiPronta, sem a folga). Quem lê é o alarme de voltas sem novidade (a volta por fato quebra a
+ * sequência).
+ *
+ * Revisão do PR #505: o fato tem de ter acontecido depois que a volta nasceu. O PR que já estava mergeado, fechado ou com
+ * conflito (o laço só regrava o PR na transição: `vistoEm` antes de `desde`), ou a outra tarefa que já estava no estado
+ * (`mudadoEm` antes de `desde`), acordam a volta na hora sem nada novo: contar isso como fato deixava o bot que insiste em
+ * esperar o que já aconteceu voltar até o teto de 24 voltas sem o alarme das três.
+ */
+export function voltaAcordouPorFato(
+  quando: QuandoVolta,
+  o: { pr?: (Pick<PrDaTarefa, "estado" | "ci"> & { vistoEm: number; conflito?: boolean }) | null; tarefa?: { mudadoEm: number } | null },
+  desde: number,
+): boolean {
+  if (quando === "tarefa") return o.tarefa === null || (o.tarefa !== undefined && o.tarefa.mudadoEm >= desde);
+  const pr = o.pr ?? null;
+  if (!pr || pr.vistoEm < desde) return false;
+  if (pr.estado !== "aberto") return true;
+  if (quando === "ci") return pr.ci !== null && pr.ci !== "pendente";
+  return quando === "conflito" && pr.conflito === true;
+}
+
+/**
  * 2026-11-10 (os wakeups --until-pr merged/conflicts e --until-issue do Multica): a volta por evento está pronta? Mesmo
  * varredor da volta por CI. merge: o PR saiu de aberto (mergeou, ou fechou e não vai mais mergear). conflito: o PR aberto
  * ficou com conflito, ou saiu de aberto (a espera perdeu o sentido). tarefa: a outra tarefa chegou no estado esperado

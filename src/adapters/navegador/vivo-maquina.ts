@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import type { RespostaRelayNavegador } from "../../contracts/navegador-maquina.ts";
+import type { MensagemAMaquinaNavegador, RespostaRelayNavegador } from "../../contracts/navegador-maquina.ts";
 import { log } from "../../obs/log.ts";
 import type { Escopo } from "../../shared/types.ts";
 import type { CanalNavegador } from "./canal-maquina.ts";
@@ -27,7 +27,11 @@ type Esperando = { escopo: Escopo; token: string; promessa: Promise<FonteDoVivo 
 
 export type VivoDaMaquina = ReturnType<typeof criarVivoDaMaquina>;
 
-export function criarVivoDaMaquina(o: { canal: CanalNavegador; maquinaDoBot(escopo: Escopo, agenteId: string): string | null; prazoParMs?: number }) {
+export function criarVivoDaMaquina(o: {
+  canal: CanalNavegador; maquinaDoBot(escopo: Escopo, agenteId: string): string | null; prazoParMs?: number;
+  /** XUM-66: o perfil do Chrome de agora; no incógnito, a máquina liga o stream da sessão incógnita, não a do perfil guardado. */
+  perfilDoBot?(escopo: Escopo, agenteId: string): "incognito" | null;
+}) {
   const esperando = new Map<string, Esperando>();
   const chave = (escopo: Escopo, agenteId: string) => `${escopo.tenantId}:${escopo.pessoaId}:${agenteId}`;
 
@@ -66,6 +70,8 @@ export function criarVivoDaMaquina(o: { canal: CanalNavegador; maquinaDoBot(esco
         relays.set(id, (ok) => { clearTimeout(relogio); resolver(ok); });
         canal.enviarJson({ t: "relay", id, comando });
       }),
+      // XUM-71: a máquina aplica no daemon dela (o app antigo ignora; o servidor segue cortando o fps de quem assiste).
+      qualidade: (_anterior, novo) => { canal.enviarJson({ t: "qualidade", perfil: novo } satisfies MensagemAMaquinaNavegador); return Promise.resolve(true); },
     };
   }
 
@@ -91,7 +97,7 @@ export function criarVivoDaMaquina(o: { canal: CanalNavegador; maquinaDoBot(esco
       relogio.unref?.();
       esperando.set(k, { escopo, token, promessa, resolver: fim, relogio });
       // A máquina responde depois de discar; uma recusa dela (sem Chrome vivo, sem stream) solta a espera na hora.
-      void o.canal.enviar(escopo, maquinaId, { tipo: "assistir", agenteId, token }, o.prazoParMs ?? PRAZO_PAR_MS).then((r) => {
+      void o.canal.enviar(escopo, maquinaId, { tipo: "assistir", agenteId, token, ...(o.perfilDoBot?.(escopo, agenteId) === "incognito" ? { perfil: "incognito" as const } : {}) }, o.prazoParMs ?? PRAZO_PAR_MS).then((r) => {
         if (!r.ok) { log("aviso", "navegador_vivo_maquina_recusou", { agente_id: agenteId, motivo: r.motivo }); fim(null); }
       });
       return promessa;

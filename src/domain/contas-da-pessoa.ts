@@ -19,6 +19,9 @@ import { noNa } from "./desvios-da-conversa.ts";
  *  2. Entre IAs, vale a posição da conta em uso de cada uma: a lista intercalada decide quem responde. Passar de um
  *     provedor para o outro só vale no Automático (bot com IA fixa nunca troca de IA, R2).
  *  3. O limite é da conta, não da máquina.
+ *  4. XUM-78 (07/12/2026, emenda da ADR-108): a fila é a única ordem. No limite, segue a próxima conta livre da fila, seja
+ *     de qual provedor for; nenhuma preferência escondida pela mesma IA, e a ordem própria do bot não reordena as IAs por
+ *     cima da fila (ela só vale sem conta anunciada na máquina, no escolherHarness).
  */
 
 export type ContaDaPessoa = {
@@ -70,7 +73,7 @@ function contaEmUsoDaIa<T extends ContaDaPessoa>(daIa: readonly T[], p: { escolh
 export type ContaDoTurno<T extends ContaDaPessoa = ContaDaPessoa> = {
   /** A conta de cada IA que tem conta logada na máquina (null = nenhuma utilizável agora). */
   porIa: Partial<Record<IaComConta, T | null>>;
-  /** A ordem das IAs para o escolherHarness: as com conta em uso, pela posição dela (ou pela ordem do bot). */
+  /** A ordem das IAs para o escolherHarness: as com conta em uso, pela posição dela na fila (XUM-78: nunca pela do bot). */
   ordemIas: IdHarness[];
   /** IAs com conta nesta máquina mas nenhuma utilizável agora: entram no `noLimite` do escolherHarness. */
   iasSemConta: IaComConta[];
@@ -85,8 +88,6 @@ export function contaDoTurno<T extends ContaDaPessoa>(p: {
   /** Os ids das contas `pronta` na máquina do turno, sem saída pedida. */
   naMaquina: ReadonlySet<string>;
   escolhidas: Partial<Record<IaComConta, string>>;
-  /** A ordem própria do bot (2B), quando ele tem uma. */
-  ordemDoBot: readonly IdHarness[] | null;
   agora: EpochMs;
 }): ContaDoTurno<T> | null {
   const lista = emOrdem(p.contas).filter((c) => p.naMaquina.has(c.id));
@@ -97,30 +98,32 @@ export function contaDoTurno<T extends ContaDaPessoa>(p: {
     if (daIa.length > 0) porIa[ia] = contaEmUsoDaIa(daIa, { escolhida: p.escolhidas[ia] ?? null, agora: p.agora });
   }
   const comConta = IAS_COM_CONTA.filter((ia) => porIa[ia]);
-  const naOrdem = p.ordemDoBot
-    ? [...comConta].sort((a, b) => indice(p.ordemDoBot!, a) - indice(p.ordemDoBot!, b))
-    : [...comConta].sort((a, b) => porIa[a]!.posicao - porIa[b]!.posicao);
+  const naOrdem = [...comConta].sort((a, b) => porIa[a]!.posicao - porIa[b]!.posicao);
   const iasSemConta = IAS_COM_CONTA.filter((ia) => porIa[ia] === null);
   return { porIa, ordemIas: naOrdem, iasSemConta };
 }
 
-const indice = (ordem: readonly IdHarness[], ia: IdHarness) => {
-  const i = ordem.indexOf(ia);
-  return i < 0 ? ordem.length : i;
-};
-
 export type DecisaoDoLimiteDaConta =
-  | { tipo: "trocou"; para: ContaDaPessoa }
-  | { tipo: "outra_ia"; para: ContaDaPessoa }
+  /**
+   * `soDaIa` (XUM-78): a troca olhou só as contas da IA (bot em "Uma IA só", ou o fundo que não troca de IA) — a linha diz
+   * "próxima do ChatGPT na fila", não "próxima da fila".
+   */
+  | { tipo: "trocou"; para: ContaDaPessoa; soDaIa?: boolean }
+  /**
+   * XUM-78: a próxima da fila é de outra IA. `mesmaIa` = a conta livre da mesma IA que vem depois na fila, para quem não
+   * pode trocar de IA (o fundo sem task, NOD-224; a task sem a outra IA pronta na máquina dela): segue nela.
+   */
+  | { tipo: "outra_ia"; para: ContaDaPessoa; mesmaIa: ContaDaPessoa | null }
   | { tipo: "perguntar"; livres: ContaLivre[] }
   | { tipo: "todas_no_limite"; voltaEm: EpochMs | null };
 
 /**
- * A conta `contaId` bateu no limite até `ate` (o horário do fornecedor; sem ele, 1 h). ADR-108: com outra conta da MESMA
- * IA na fila (ou a escolhida) livre na máquina, segue nela, sem perguntar. Senão, no Automático, se outra IA tem conta em
- * uso na máquina: troca de IA. Com `iaFixa` (bot em "Uma IA só", R2), só as contas dela contam: nunca troca de IA. Senão
- * pergunta com as contas livres (na máquina, noutra máquina ou em nenhuma: "Entrar com ela aqui"). Nenhuma livre: todas no
- * limite, com a volta mais cedo.
+ * A conta `contaId` bateu no limite até `ate` (o horário do fornecedor; sem ele, 1 h). XUM-78 (emenda da ADR-108): segue
+ * a FILA — a conta em uso de cada IA na máquina (a primeira dela na fila livre, ou a escolhida) e, entre elas, a de menor
+ * posição: da mesma IA é "trocou", de outra é "outra_ia" (só no Automático). Antes a mesma IA vinha primeiro mesmo com
+ * outra IA antes dela na fila — a regra escondida que esta emenda tirou. Com `iaFixa` (bot em "Uma IA só", R2), só as
+ * contas dela contam, na ordem da fila: nunca troca de IA. Senão pergunta com as contas livres (na máquina, noutra máquina
+ * ou em nenhuma: "Entrar com ela aqui"). Nenhuma livre: todas no limite, com a volta mais cedo.
  */
 export function decidirLimiteDaConta(p: {
   contas: readonly ContaDaPessoa[];
@@ -128,7 +131,6 @@ export function decidirLimiteDaConta(p: {
   /** As contas `pronta` noutra máquina da pessoa (id → a máquina), para "Rodar no <nome> desta vez". */
   noutraMaquina: ReadonlyMap<string, { id: string; nome: string }>;
   escolhidas: Partial<Record<IaComConta, string>>;
-  ordemDoBot: readonly IdHarness[] | null;
   /**
    * A IA fixa do bot (R2); null/ausente = Automático. definido em 2026-10-15 (NOD-283, decisão da NOD-224): o bot tem a
    * IA fixa — nunca `outra_ia`, e só contas da mesma IA em `livres` (sem conta livre dela, espera e diz a hora). Quem
@@ -150,11 +152,12 @@ export function decidirLimiteDaConta(p: {
   // ela foi explícita e pode ser justamente a próxima conta livre fora da fila (NOD-401, revisão rodada 5).
   const escolhidas = { ...p.escolhidas };
   if (escolhidas[conta.ia] === conta.id) delete escolhidas[conta.ia];
-  const proximo = contaDoTurno({ contas, naMaquina, escolhidas, ordemDoBot: p.ordemDoBot, agora: p.agora });
-  const mesmaIa = proximo?.porIa[conta.ia];
-  if (mesmaIa && mesmaIa.id !== conta.id) return { contas, decisao: { tipo: "trocou", para: mesmaIa } };
-  const outraIa = p.iaFixa ? undefined : proximo?.ordemIas.map((ia) => proximo.porIa[ia as IaComConta]).find((c): c is ContaDaPessoa => !!c && c.ia !== conta.ia);
-  if (outraIa) return { contas, decisao: { tipo: "outra_ia", para: outraIa } };
+  const proximo = contaDoTurno({ contas, naMaquina, escolhidas, agora: p.agora });
+  // `ordemIas` já vem pela posição da conta em uso de cada IA: a primeira é a próxima da fila (a que parou não é livre).
+  const [daFila] = (proximo?.ordemIas ?? []).map((ia) => proximo!.porIa[ia as IaComConta]).filter((c): c is ContaDaPessoa => !!c && c.id !== conta.id);
+  const mesmaIa = proximo?.porIa[conta.ia] ?? null;
+  if (daFila && daFila.ia === conta.ia) return { contas, decisao: { tipo: "trocou", para: daFila, ...(p.iaFixa ? { soDaIa: true } : {}) } };
+  if (daFila) return { contas, decisao: { tipo: "outra_ia", para: daFila, mesmaIa: mesmaIa && mesmaIa.id !== conta.id ? mesmaIa : null } };
   const livres: ContaLivre[] = emOrdem(contas)
     .filter((c) => c.id !== conta.id && livre(c, p.agora) && daIaFixa(c))
     .map((c) => ({ id: c.id, apelido: c.apelido, ia: c.ia, naMaquina: naMaquina.has(c.id), outraMaquina: p.noutraMaquina.get(c.id) ?? null }));
@@ -217,6 +220,7 @@ export const apelidoPadrao = (posicao: number): string => `Conta ${posicao}`;
 
 /** "Claude" / "ChatGPT" — o provedor como a conversa o chama (o mesmo de `nomeDaConta`). */
 export const nomeDoProvedorDaConta = (ia: IaComConta): string => (ia === "claude-cli" ? "Claude" : "ChatGPT");
+const nomeDaIaDaConta = nomeDoProvedorDaConta;
 
 /** "Claude · Lumen" — como a conversa e a tela chamam a conta. */
 export const nomeDaConta = (c: { ia: IaComConta; apelido: string }): string => `${nomeDoProvedorDaConta(c.ia)} · ${c.apelido}`;
@@ -272,8 +276,8 @@ export function fraseDoAlcance(a: AlcanceDoLimite | null, voltaEm: EpochMs | nul
 
 /**
  * A frase da conversa (ADR-102 suposição 2: a conta pelo apelido). `quando` dá a hora ("14:00") e `quandoVolta` a hora
- * com a preposição ("às 14:00"). ADR-108 (R7): na mesma IA a linha é leve — "Pessoal acabou às 20:39 → seguindo no
- * Claude · Marlon 20x · mesmo modelo" (`acabouEm`, o instante do limite).
+ * com a preposição ("às 14:00"). ADR-108 (R7) e XUM-78: a troca é uma linha leve — quem acabou, de qual IA, quando
+ * (`acabouEm`, o instante do limite) e para onde seguiu pela fila.
  */
 export function fraseDoLimiteDaConta(
   de: { ia: IaComConta; apelido: string },
@@ -285,8 +289,13 @@ export function fraseDoLimiteDaConta(
   const noLimite = `${nomeDaConta(de)} no limite${onde}${p.voltaEm !== null ? ` até ${p.quando(p.voltaEm)}` : ""}.`;
   // NOD-284 (suposição da NOD-230, 2026-10-15): a sala não refaz sozinha a fala cortada — nunca "Seguindo com" ali.
   if ((d.tipo === "trocou" || d.tipo === "outra_ia") && p.origem === "sala") return `${noLimite} Fale de novo para seguir com ${nomeDaConta(d.para)}.`;
-  if (d.tipo === "trocou") return `${de.apelido} acabou${p.acabouEm !== undefined ? ` às ${p.quando(p.acabouEm)}` : ""} → seguindo no ${nomeDaConta(d.para)} · mesmo modelo`;
-  if (d.tipo === "outra_ia") return `${noLimite} Seguindo com ${nomeDaConta(d.para)}.`;
+  // XUM-78 (Paper D5, J2-1/3/4): uma linha só, na mesma IA ou noutra — quem acabou (e de qual IA), quando e para onde foi
+  // pela fila: "Pessoal (ChatGPT) acabou às 14:02 → seguindo no Claude · Marlon, próxima da fila". Olhando só as contas da IA
+  // (bot em "Uma IA só"), "próxima do ChatGPT na fila". A volta da conta que parou fica no aviso de cota.
+  if (d.tipo === "trocou" || d.tipo === "outra_ia") {
+    const proxima = d.tipo === "trocou" && d.soDaIa ? `próxima do ${nomeDaIaDaConta(d.para.ia)} na fila` : "próxima da fila";
+    return `${de.apelido} (${nomeDaIaDaConta(de.ia)}) acabou${p.acabouEm !== undefined ? ` às ${p.quando(p.acabouEm)}` : ""} → seguindo no ${nomeDaConta(d.para)}, ${proxima}`;
+  }
   if (d.tipo === "perguntar") {
     const aqui = d.livres.filter((c) => c.naMaquina);
     if (aqui.length > 0) return `${noLimite} Seguir com ${aqui.length === 1 ? nomeDaConta(aqui[0]!) : "outra conta"}?`;

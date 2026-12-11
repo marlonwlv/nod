@@ -342,6 +342,8 @@ function eventoDe(deps: Deps, t: Trabalho): RuntimeEvent {
  * abriu vira um turno da CONVERSA, que roda na sessão dela.
  */
 export const fazerAqui: CasoDeUso<{ trabalhoId: string }, { trabalho: TrabalhoDto; turnoId: string }> = async (deps, input) => {
+  // XUM-45 (revisão do PR #505): as vigias de PR primeiro, a ordem do laço (vigia → turnos → trabalho).
+  await deps.repos.prsVigiados.encerrarDoTrabalho(input.trabalhoId, deps.agora());
   // Revisão do épico (S20): turnos abertos antes do trabalho, a ordem da renovação e da entrega.
   const { turnos: abertos, ...t } = await travarTrabalhoComTurnos(deps, input.trabalhoId);
   if (trabalhoFinal(t.estado)) throw new ErroDeDominio("estado_invalido", { cause: "task já acabou" });

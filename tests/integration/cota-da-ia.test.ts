@@ -6,6 +6,8 @@ import type { Turno } from "../../src/contracts/turno.ts";
 import { cotaDasIas, cotaSegura, ENTRADA_DA_NOVA_TENTATIVA, entradaDaVoltaDaCota, portaoDaCota, situacaoDoTurno, tipoParaCota } from "../../src/domain/cota-da-ia.ts";
 import type { Tx } from "../../src/shared/types.ts";
 import { lerCustoDoDia } from "../../src/use-cases/custo-do-dia.ts";
+import { seguirTrabalhoComOutraIa } from "../../src/use-cases/contas-ia.ts";
+import { definirInteligenciaDoBot } from "../../src/use-cases/inteligencia.ts";
 import { criarTrabalho, listarTrabalhos } from "../../src/use-cases/trabalhos.ts";
 import { depsSobre } from "../helpers/deps-l7.ts";
 import { agenteComConversa } from "../helpers/fabricas.ts";
@@ -214,6 +216,107 @@ describeIntegracao("cota da IA no reivindicar (ADR-099 §7)", () => {
       const depois = (await listarTrabalhos(m.deps, {})).data;
       expect(depois.cota).toBeNull();
       expect(depois.trabalhos.some((t) => t.esperaDaCota)).toBe(false);
+    });
+  });
+});
+
+describeIntegracao("XUM-79: o aviso da cota sai de quem de fato espera", () => {
+  const usoDe = (harness: "claude-cli" | "codex-cli", utilizacao: number, medidoEm: number) => ({ harness, situacao: "normal" as const, cincoHoras: { utilizacao, renovaEm: medidoEm + 2 * HORA }, semana: { utilizacao: 0.4, renovaEm: medidoEm + 72 * HORA }, medidoEm });
+  const fixoNoChatGpt = { modo: "fixa" as const, fixa: "codex-cli" as const, ordem: null, escolhas: {} };
+
+  it("ChatGPT no limite e Claude livre: sem pílula; a task do bot fixo diz o provedor, a hora e as saídas; o relógio só nele", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const medido = Date.now();
+      await m.repos.usoDoPlano.gravar(usoDe("codex-cli", 1, medido), null);
+      await m.repos.usoDoPlano.gravar(usoDe("claude-cli", 0.2, medido), null);
+      await m.repos.agentes.atualizarPerfil(m.agenteId, { inteligencia: fixoNoChatGpt });
+      const fixa = await m.task("pessoa", "Revisar o PR");
+      await m.turno({ trabalhoId: fixa.id, origem: "retomada", harness: "codex-cli", modelo: "auto" });
+      // O outro bot, no Automático, com a task dele: segue no Claude, não espera.
+      const auto = await agenteComConversa(trx, MARLON, { nome: "Ada" });
+      const daAda = (await criarTrabalho(m.deps, { agenteId: auto.agenteId, conversaId: auto.conversaId, titulo: "Resumo", origem: "pessoa" })).trabalho;
+      await m.repos.turnos.enfileirar({ executor: "catcher", conversaId: auto.conversaId, agenteId: auto.agenteId, origem: "retomada", prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "faça", entradaConfianca: "confiavel", modelo: "auto", harness: "auto", trabalhoId: daAda.id });
+
+      const { data } = await listarTrabalhos(m.deps, {});
+      expect(data.cota).toBeNull();
+      const linha = data.trabalhos.find((t) => t.id === fixa.id);
+      expect(linha?.esperaDaCota).toBe(true);
+      expect(linha?.esperaDoProvedor).toEqual({ ia: "codex-cli", nome: "ChatGPT", voltaEm: medido + 2 * HORA, seguirCom: { ia: "claude-cli", nome: "Claude" }, automatico: true });
+      const daAdaNaTela = data.trabalhos.find((t) => t.id === daAda.id);
+      expect(daAdaNaTela?.esperaDaCota).toBeUndefined();
+      expect(daAdaNaTela?.esperaDoProvedor).toBeUndefined();
+      expect(data.relogios).toEqual([{ agenteId: m.agenteId, ia: "codex-cli", nome: "ChatGPT", voltaEm: medido + 2 * HORA, seguirCom: { ia: "claude-cli", nome: "Claude" } }]);
+
+      // Os dois no limite (caso 5 do desenho): a pílula volta, os avatares ficam sem relógio e a linha diz só a volta.
+      await m.repos.usoDoPlano.gravar(usoDe("claude-cli", 1, medido + 1), null);
+      const todos = (await listarTrabalhos(m.deps, {})).data;
+      expect(todos.cota?.situacao).toBe("limite");
+      expect(todos.relogios).toEqual([]);
+      const naPilula = todos.trabalhos.find((t) => t.id === fixa.id);
+      expect(naPilula?.esperaDoProvedor).toBeUndefined();
+      expect(naPilula?.voltaDaCota).toBe(medido + 2 * HORA);
+    });
+  });
+
+  it("\"Seguir com o Claude desta vez\" leva só os pendentes desta task, acorda a espera da cota e não muda o bot", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      await m.repos.agentes.atualizarPerfil(m.agenteId, { inteligencia: fixoNoChatGpt });
+      const esta = await m.task("pessoa", "Revisar o PR", true);
+      const outra = await m.task("pessoa", "Outra task", true);
+      const volta = await m.turno({ trabalhoId: esta.id, origem: "retomada", harness: "codex-cli", modelo: "auto", acordarEm: Date.now() + 2 * HORA });
+      await trx`update turnos set entrada_texto = ${entradaDaVoltaDaCota("Codex")} where id = ${volta.id}`;
+      const daOutra = await m.turno({ trabalhoId: outra.id, origem: "retomada", harness: "codex-cli", modelo: "auto", acordarEm: Date.now() + 2 * HORA });
+
+      await m.repos.usoDoPlano.gravar(usoDe("codex-cli", 1, Date.now()), null);
+      const r = await seguirTrabalhoComOutraIa(m.deps, { trabalhoId: esta.id, ia: "claude-cli", prontos: ["claude-cli", "codex-cli"] });
+      expect(r.data).toEqual({ turnos: 1, motivo: null });
+      // Desenho do Gil (6b): a linha de sistema na conversa da tarefa.
+      const nota = (await m.repos.mensagens.listarDaConversa(esta.conversaId, 20)).find((x) => x.payload?.kind === "aviso_da_cota");
+      // A volta é daqui a 2 h: depois das 22 h ela cai no dia seguinte e o texto traz o dia ("até 10/12 às 00:02").
+      expect(nota?.texto).toMatch(/^ChatGPT no limite até (\d\d\/\d\d às )?\d\d:\d\d → seguindo no Claude só nesta tarefa · as próximas voltam ao ChatGPT$/);
+      expect(nota?.payload).toMatchObject({ kind: "aviso_da_cota", tipo: "desta_vez", de: "codex-cli", para: "claude-cli" });
+      expect(r.events?.some((e) => e.kind === "mensagem_criada")).toBe(true);
+      // Desenho do Gil (6): a linha da tarefa diz que segue no Claude desta vez; o bot continua fixo (o relógio fica).
+      const depois = (await listarTrabalhos(m.deps, {})).data;
+      expect(depois.trabalhos.find((t) => t.id === esta.id)?.destaVezNa).toEqual({ ia: "claude-cli", nome: "Claude" });
+      expect(depois.trabalhos.find((t) => t.id === esta.id)?.esperaDoProvedor).toBeUndefined();
+      const levado = await m.repos.turnos.buscar(volta.id);
+      expect(levado?.harness).toBe("claude-cli");
+      expect(levado?.acordarEm ?? null).toBeNull();
+      expect(levado?.entradaTexto).toContain("passou este trabalho para o Claude Code");
+      const ficou = await m.repos.turnos.buscar(daOutra.id);
+      expect(ficou?.harness).toBe("codex-cli");
+      expect((await m.repos.agentes.buscar(m.agenteId))?.harness).toBe("codex-cli");
+
+      // A IA que não está pronta em nenhuma máquina não leva nada; sem pendente, "nada na fila".
+      expect((await seguirTrabalhoComOutraIa(m.deps, { trabalhoId: outra.id, ia: "claude-cli", prontos: ["codex-cli"] })).data.motivo).toBe("conta_fora_da_maquina");
+      expect((await m.repos.turnos.buscar(daOutra.id))?.harness).toBe("codex-cli");
+      const vazia = await m.task("pessoa", "Sem nada na fila", true);
+      expect((await seguirTrabalhoComOutraIa(m.deps, { trabalhoId: vazia.id, ia: "claude-cli", prontos: ["claude-cli"] })).data.motivo).toBe("nada_na_fila");
+      // Sem nada levado, sem linha nova.
+      expect((await m.repos.mensagens.listarDaConversa(esta.conversaId, 30)).filter((x) => x.payload?.kind === "aviso_da_cota")).toHaveLength(1);
+    });
+  });
+});
+
+describeIntegracao("XUM-79 v2: \"Pôr no Automático\" pelo aviso da cota (tela 7)", () => {
+  it("o bot sai de \"Uma IA só\" levando as tarefas e a conversa dele ganha a linha; sem o aviso, nenhuma linha", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      await m.repos.agentes.atualizarPerfil(m.agenteId, { inteligencia: { modo: "fixa", fixa: "codex-cli", ordem: null, escolhas: {} } });
+      const w = await m.task("pessoa", "Revisar o PR", true);
+      await m.turno({ trabalhoId: w.id, origem: "retomada", harness: "codex-cli", modelo: "auto" });
+      const r = await definirInteligenciaDoBot(m.deps, { agenteId: m.agenteId, pedido: { modo: "auto", levarTasks: true, avisoDaCota: true }, prontosPorMaquina: { [randomUUID()]: ["claude-cli"] } });
+      expect(r.data.agente.harness ?? "auto").toBe("auto");
+      const linhas = (await m.repos.mensagens.listarDaConversa(m.conversaId, 20)).filter((x) => x.payload?.kind === "aviso_da_cota");
+      expect(linhas.map((x) => x.texto)).toEqual(["Ze 1 agora no Automático → seguindo no Claude · usa a IA que tiver saldo"]);
+      // De novo para "Uma IA só" e de volta ao Automático pelo seletor (sem o aviso): nada de linha nova.
+      await m.repos.agentes.atualizarPerfil(m.agenteId, { inteligencia: { modo: "fixa", fixa: "codex-cli", ordem: null, escolhas: {} } });
+      await definirInteligenciaDoBot(m.deps, { agenteId: m.agenteId, pedido: { modo: "auto", levarTasks: true }, prontosPorMaquina: { [randomUUID()]: ["claude-cli"] } });
+      expect((await m.repos.mensagens.listarDaConversa(m.conversaId, 20)).filter((x) => x.payload?.kind === "aviso_da_cota")).toHaveLength(1);
+      await expect(definirInteligenciaDoBot(m.deps, { agenteId: m.agenteId, pedido: { modo: "auto", avisoDaCota: "sim" } })).rejects.toMatchObject({ codigo: "entrada_invalida" });
     });
   });
 });

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OperacaoNavegador, RespostaNavegador, VistaNavegador } from "../../../src/contracts/navegador-do-bot.ts";
 import { SELETOR_MODAL } from "../../../web/lib/atalhos.ts";
 import { criarNavegadorNaTela, lerAbasDeLugar, MS_RELOGIO_GRAVACAO } from "../../../web/telas/navegador.ts";
-import { ESPERAS_DO_CANAL_MS, montarVistaNavegador, MS_CRUZAR_PILULA, type SocketDaVista } from "../../../web/telas/navegador-vista.ts";
+import { ESPERAS_DO_CANAL_MS, JITTER_DO_CANAL, montarVistaNavegador, MS_CANAL_CALADO, MS_CRUZAR_PILULA, type SocketDaVista } from "../../../web/telas/navegador-vista.ts";
+import { serializarQuadroBinario } from "../../../src/adapters/navegador/quadro-binario.ts";
 
 /**
  * ADR-190 (Paper D1–D8) em happy-dom: a vista do navegador (o canal ao vivo falso, a pílula, o assumir e devolver, o mouse e
@@ -36,6 +37,7 @@ function apiFalsa(controleDepois: Partial<Record<OperacaoNavegador, VistaNavegad
     irParaNoNavegador: vi.fn(async () => ({ ok: true as const, vista: vista({ controle: "pessoa" }) })),
     trocarAbaDoNavegador: vi.fn(async () => ({ ok: true as const, vista: vista({ controle: "pessoa" }) })),
     urlVivoNavegador: (id: string) => `ws://teste/agentes/${id}/navegador/vivo`,
+    urlArquivoDoNavegador: (id: string, aid: string) => `/api/t/x/agentes/${id}/navegador/arquivos/${aid}`,
     navegador: vi.fn(async () => resposta()),
   };
   return { api, ops };
@@ -160,7 +162,7 @@ describe("a vista do navegador (D1–D4)", () => {
   });
 
   it("precisa de você: borda azul, 'Já resolvi' resolve; o pedido de login vira a faixa fina fora da imagem", async () => {
-    const { v, ops } = montar(resposta({ controle: "precisa_de_voce", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "O site quer provar que é uma pessoa (CAPTCHA)", codigo: false } }));
+    const { v, ops } = montar(resposta({ controle: "precisa_de_voce", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "O site quer provar que é uma pessoa (CAPTCHA)", desafio: { tipo: "captcha" }, codigo: false } }));
     expect(v.el.querySelector<HTMLElement>(".nv-moldura")!.dataset.controle).toBe("precisa");
     expect(v.el.querySelector(".nv-aviso-lugar")?.textContent).toContain("CAPTCHA");
     v.el.querySelector<HTMLButtonElement>('[data-nv="resolver"]')!.click();
@@ -168,7 +170,7 @@ describe("a vista do navegador (D1–D4)", () => {
   });
 
   it("ajuda ainda sem controle: oferece assumir e o toque renova o QR na página", async () => {
-    const { v, ops } = montar(resposta({ controle: "precisa_de_voce", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "Escaneie o QR", codigo: false } }));
+    const { v, ops } = montar(resposta({ controle: "precisa_de_voce", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "Escaneie o QR", desafio: { tipo: "outro" }, codigo: false } }));
     expect(v.el.querySelector('[data-nv="assumir"]')).not.toBeNull();
     sockets[0]!.chega({ t: "quadro", seq: 1, jpeg: "QUJD", w: 800, h: 1000 });
     palcoEm(v.el, 400, 500).dispatchEvent(ponteiro("pointerdown", 200, 175));
@@ -267,7 +269,7 @@ describe("a vista do navegador (D1–D4)", () => {
   it("achado 10: o pedido de ajuda vira a faixa só com o motivo; a ação é a da pílula", () => {
     // O pedido de ajuda já entrega o navegador (2026-11-21): controle "pessoa", a faixa com o motivo e a pílula
     // "Você está no controle · Já resolvi", sem "Assumir".
-    const { v } = montar(resposta({ controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "O site quer provar que é uma pessoa (CAPTCHA)", codigo: false } }));
+    const { v } = montar(resposta({ controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d", motivo: "O site quer provar que é uma pessoa (CAPTCHA)", desafio: { tipo: "captcha" }, codigo: false } }));
     const faixa = v.el.querySelector(".nv-aviso-site")!;
     expect(faixa.textContent).toContain("O site quer provar que é uma pessoa (CAPTCHA)");
     expect(faixa.querySelector("button")).toBeNull();
@@ -318,6 +320,15 @@ describe("o painel, a aba e a tela cheia (D1, D1c, D4 E, D5, D7)", () => {
   afterEach(() => navegador.destruir());
   const painel = () => document.getElementById("navegador-painel")!;
   const app = () => document.querySelector<HTMLElement>(".app")!;
+
+  it("XUM-58: o aviso do download no painel tem o link Baixar para a rota autenticada", () => {
+    const arquivo = { id: "3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", nome: "fatura.pdf", mime: "application/pdf", bytes: 2048, expiraEm: 9_999_999 };
+    navegador.sincronizar({ agenteId: "a1", navegadores: { a1: resposta({ aviso: { tipo: "download", texto: "fatura.pdf · 2 KB", acao: "Baixar", em: 1, arquivo } }) } });
+    navegador.abrirPainel("a1");
+    const link = painel().querySelector<HTMLAnchorElement>('a[data-nv="baixar"]');
+    expect(link?.getAttribute("href")).toBe(`/api/t/x/agentes/a1/navegador/arquivos/${arquivo.id}`);
+    expect(link?.getAttribute("download")).toBe("fatura.pdf");
+  });
 
   it("XUM-32: oferece o ícone antes da primeira leitura e com o motor indisponível", () => {
     expect(navegador.htmlBotaoDoCanto("novo")).toContain('data-agente="novo"');
@@ -691,7 +702,7 @@ describe("NOD-507: a imagem é da aba em que o bot está (o QR do WhatsApp que n
 
   it("o pedido de ajuda abre: o quadro de antes sai e a imagem nova é a que vale (a)", () => {
     const { v } = montar(resposta({ abas: [WHATSAPP] }));
-    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d1", motivo: "Escaneie o QR code", codigo: false } }) });
+    sockets[0]!.chega({ t: "vista", vista: vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d1", motivo: "Escaneie o QR code", desafio: { tipo: "outro" }, codigo: false } }) });
     expect(mostra(v.el)).toBeNull();
     sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
     expect(mostra(v.el)).toBe("data:image/jpeg;base64,UVI=");
@@ -707,7 +718,7 @@ describe("NOD-507: a imagem é da aba em que o bot está (o QR do WhatsApp que n
 
   it("o pedido fecha (a pessoa devolve) na página parada: o quadro fica; só um pedido que abre tira o quadro", () => {
     const { v } = montar(resposta({ abas: [WHATSAPP] }));
-    const ajuda = (decisaoId: string) => vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId, motivo: "Escaneie o QR code", codigo: false } });
+    const ajuda = (decisaoId: string) => vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId, motivo: "Escaneie o QR code", desafio: { tipo: "outro" }, codigo: false } });
     sockets[0]!.chega({ t: "vista", vista: ajuda("d1") });
     sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
     sockets[0]!.chega({ t: "vista", vista: vista({ abas: [WHATSAPP] }) });
@@ -719,7 +730,7 @@ describe("NOD-507: a imagem é da aba em que o bot está (o QR do WhatsApp que n
 
   it("a releitura por REST que chega atrasada (o SSE, a resposta de uma operação) não tira o quadro novo do pedido (a)", () => {
     const { v } = montar(resposta({ abas: [WHATSAPP] }));
-    const comPedido = vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d1", motivo: "Escaneie o QR code", codigo: false } });
+    const comPedido = vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId: "d1", motivo: "Escaneie o QR code", desafio: { tipo: "outro" }, codigo: false } });
     sockets[0]!.chega({ t: "vista", vista: comPedido });
     sockets[0]!.chega({ t: "quadro", seq: 2, jpeg: "UVI=", w: 1280, h: 800 });
     // A resposta do GET lido antes do pedido chega depois dele e do quadro novo.
@@ -752,7 +763,7 @@ describe("NOD-507: a imagem é da aba em que o bot está (o QR do WhatsApp que n
   // Found by /qa on 2026-12-01
   it("a releitura atrasada com o pedido de antes não tira o quadro do pedido de agora (a)", () => {
     const { v } = montar(resposta({ abas: [WHATSAPP] }));
-    const ajuda = (decisaoId: string) => vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId, motivo: "Escaneie o QR code", codigo: false } });
+    const ajuda = (decisaoId: string) => vista({ abas: [WHATSAPP], controle: "pessoa", pedido: { tipo: "ajuda", decisaoId, motivo: "Escaneie o QR code", desafio: { tipo: "outro" }, codigo: false } });
     sockets[0]!.chega({ t: "vista", vista: ajuda("d1") });
     sockets[0]!.chega({ t: "vista", vista: vista({ abas: [WHATSAPP] }) });
     sockets[0]!.chega({ t: "vista", vista: ajuda("d2") });
@@ -840,5 +851,307 @@ describe("NOD-507: a imagem é da aba em que o bot está (o QR do WhatsApp que n
     vi.advanceTimersByTime(60_000);
     expect(v.el.dataset.estado).toBe("terminou");
     expect(ops).toEqual([]);
+  });
+});
+
+describe("XUM-62: a vista fala o stream binário v1 (resume, ACK, heartbeat, backoff com acaso)", () => {
+  const ID = "0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6";
+  let sockets: SocketFalso[];
+  beforeEach(() => { sockets = []; document.body.innerHTML = ""; });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  function montar() {
+    const { api } = apiFalsa();
+    const v = montarVistaNavegador({ api, agenteId: "a1", nome: () => "Ada", abrirSocket: () => { const s = new SocketFalso(); sockets.push(s); return s; }, menosMovimento: () => true });
+    document.body.append(v.el);
+    v.atualizar(resposta());
+    v.ligar(true);
+    return v;
+  }
+  const binario = (seq: number, streamId = ID) => serializarQuadroBinario({ streamId, seq, w: 1280, h: 800, jpeg: new Uint8Array([0xff, 0xd8, seq, 0xff, 0xd9]) })!.slice().buffer;
+  const chegaBinario = (s: SocketFalso, seq: number, streamId = ID) => s.onmessage?.({ data: binario(seq, streamId) });
+
+  it("abre pedindo `resume` sem stream e em arraybuffer; o quadro binário pinta e é confirmado com ACK", () => {
+    const v = montar();
+    const s = sockets[0]!;
+    expect((s as SocketFalso & { binaryType?: string }).binaryType).toBe("arraybuffer");
+    s.onopen?.({});
+    expect(s.enviados[0]).toEqual({ t: "resume", v: 1, streamId: null, seq: 0, entradaComQuadro: true });
+    s.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
+    chegaBinario(s, 1);
+    expect(v.el.dataset.estado).toBe("ao_vivo");
+    expect(v.el.querySelector<HTMLImageElement>(".nv-quadro")!.getAttribute("src")).toMatch(/^blob:/);
+    expect(s.enviados.at(-1)).toEqual({ t: "ack", v: 1, streamId: ID, seq: 1 });
+  });
+
+  it("repetido ou fora de ordem não pinta de novo, mas reconfirma o mais novo; de outro stream, nada", () => {
+    const v = montar();
+    const s = sockets[0]!;
+    s.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
+    chegaBinario(s, 3);
+    const src = v.el.querySelector<HTMLImageElement>(".nv-quadro")!.getAttribute("src");
+    const antes = s.enviados.length;
+    chegaBinario(s, 2);
+    expect(v.el.querySelector<HTMLImageElement>(".nv-quadro")!.getAttribute("src")).toBe(src);
+    expect(s.enviados.at(-1)).toEqual({ t: "ack", v: 1, streamId: ID, seq: 3 });
+    chegaBinario(s, 9, "00000000-0000-4000-8000-000000000000");
+    expect(s.enviados).toHaveLength(antes + 1);
+    s.onmessage?.({ data: new Uint8Array([1, 2, 3]).buffer });
+    expect(s.enviados).toHaveLength(antes + 1);
+  });
+
+  it("heartbeat do servidor volta com o mesmo `em`", () => {
+    montar();
+    sockets[0]!.chega({ t: "heartbeat", v: 1, em: 777 });
+    expect(sockets[0]!.enviados.at(-1)).toEqual({ t: "heartbeat", v: 1, em: 777 });
+  });
+
+  it("caiu e voltou: o `resume` leva o id e o seq que tem (o servidor não repete o quadro); fechou e abriu a vista, pede de novo do zero", () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const v = montar();
+    sockets[0]!.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
+    chegaBinario(sockets[0]!, 4);
+    sockets[0]!.onclose?.({ code: 1006 });
+    vi.advanceTimersByTime(ESPERAS_DO_CANAL_MS[0]);
+    sockets[1]!.onopen?.({});
+    expect(sockets[1]!.enviados[0]).toEqual({ t: "resume", v: 1, streamId: ID, seq: 4, entradaComQuadro: true });
+    // Retomado: o quadro que ficou na tela continua e o próximo seq vale.
+    sockets[1]!.chega({ t: "stream", v: 1, streamId: ID, seq: 4, resumed: true });
+    chegaBinario(sockets[1]!, 5);
+    expect(sockets[1]!.enviados.at(-1)).toEqual({ t: "ack", v: 1, streamId: ID, seq: 5 });
+    v.ligar(false);
+    v.ligar(true);
+    sockets[2]!.onopen?.({});
+    expect(sockets[2]!.enviados[0]).toEqual({ t: "resume", v: 1, streamId: ID, seq: 0, entradaComQuadro: true });
+  });
+
+  it("stream novo (não retomado): o seq zera e o quadro 1 do stream novo pinta", () => {
+    const v = montar();
+    const s = sockets[0]!;
+    s.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
+    chegaBinario(s, 50);
+    const NOVO = "11111111-2222-4333-8444-555555555555";
+    s.chega({ t: "stream", v: 1, streamId: NOVO, seq: 0, resumed: false });
+    chegaBinario(s, 1, NOVO);
+    expect(s.enviados.at(-1)).toEqual({ t: "ack", v: 1, streamId: NOVO, seq: 1 });
+    expect(v.el.dataset.estado).toBe("ao_vivo");
+  });
+
+  it("canal v1 calado além do prazo: fecha, mostra rede fraca e religa (não fica no quadro parado); com heartbeat, segue", () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const v = montar();
+    const s = sockets[0]!;
+    s.onopen?.({});
+    s.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
+    chegaBinario(s, 1);
+    // Vivo: o heartbeat a cada 10 s mantém o canal.
+    for (let i = 0; i < 4; i++) { vi.advanceTimersByTime(10_000); s.chega({ t: "heartbeat", v: 1, em: i }); }
+    expect(s.fechado).toBe(false);
+    // Calado (rede caiu sem fechar o TCP): no prazo, fecha e religa.
+    vi.advanceTimersByTime(MS_CANAL_CALADO + MS_CANAL_CALADO / 5);
+    expect(s.fechado).toBe(true);
+    expect(v.el.dataset.estado).toBe("rede_fraca");
+    vi.advanceTimersByTime(ESPERAS_DO_CANAL_MS[0]);
+    expect(sockets).toHaveLength(2);
+    // O fechamento atrasado do socket velho não mexe no novo.
+    s.onclose?.({ code: 1006 });
+    expect(sockets).toHaveLength(2);
+    v.destruir();
+  });
+
+  it("servidor antigo (sem `stream`): o vigia não arma e o canal calado não fecha", () => {
+    vi.useFakeTimers();
+    montar();
+    const s = sockets[0]!;
+    s.onopen?.({});
+    vi.advanceTimersByTime(MS_CANAL_CALADO * 3);
+    expect(s.fechado).toBe(false);
+  });
+
+  it("o blob do quadro binário é solto ao destruir a vista e quando um quadro JSON o substitui", () => {
+    const revogar = vi.spyOn(URL, "revokeObjectURL");
+    const v = montar();
+    const s = sockets[0]!;
+    s.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
+    chegaBinario(s, 1);
+    const url1 = v.el.querySelector<HTMLImageElement>(".nv-quadro")!.getAttribute("src")!;
+    s.chega({ t: "quadro", seq: 2, jpeg: "/9j/", w: 1280, h: 800 });
+    expect(revogar).toHaveBeenCalledWith(url1);
+    chegaBinario(s, 3);
+    const url3 = v.el.querySelector<HTMLImageElement>(".nv-quadro")!.getAttribute("src")!;
+    v.destruir();
+    expect(revogar).toHaveBeenCalledWith(url3);
+  });
+
+  it("backoff com acaso: a espera nunca passa da tabela e tira no máximo 20%", () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.999);
+    montar();
+    sockets[0]!.onclose?.({ code: 1006 });
+    vi.advanceTimersByTime(Math.round(ESPERAS_DO_CANAL_MS[0] * (1 - 0.999 * JITTER_DO_CANAL)) - 1);
+    expect(sockets).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(sockets).toHaveLength(2);
+  });
+
+  // QA (mutantes): a tabela 1/2/4/8 s que só um teste do primeiro degrau não segurava, e o acaso medido contra 80%, não contra a constante.
+  it("backoff: 1, 2, 4, 8 e 8 s quando nada abre; o canal que abre volta ao primeiro degrau; o acaso nunca tira mais de 20%", () => {
+    vi.useFakeTimers();
+    const acaso = vi.spyOn(Math, "random").mockReturnValue(0);
+    montar();
+    const espera = (ms: number) => {
+      const n = sockets.length;
+      sockets.at(-1)!.onclose?.({ code: 1006 });
+      vi.advanceTimersByTime(ms - 1);
+      expect(sockets).toHaveLength(n);
+      vi.advanceTimersByTime(1);
+      expect(sockets).toHaveLength(n + 1);
+    };
+    for (const ms of [1_000, 2_000, 4_000, 8_000, 8_000]) espera(ms);
+    sockets.at(-1)!.onopen?.({});
+    espera(1_000);
+    acaso.mockReturnValue(0.999);
+    const n = sockets.length;
+    sockets.at(-1)!.onclose?.({ code: 1006 });
+    vi.advanceTimersByTime(2_000 * 0.8 - 1);
+    expect(sockets).toHaveLength(n);
+  });
+
+  it("`stream` de outra versão não arma o vigia (só o v1 promete heartbeat)", () => {
+    vi.useFakeTimers();
+    montar();
+    const s = sockets[0]!;
+    s.onopen?.({});
+    s.chega({ t: "stream", v: 2, streamId: ID, seq: 0, resumed: false });
+    vi.advanceTimersByTime(MS_CANAL_CALADO * 3);
+    expect(s.fechado).toBe(false);
+  });
+});
+
+describe("XUM-63: a entrada leva o quadro que está na tela", () => {
+  const ID = "0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6";
+  let sockets: SocketFalso[];
+  beforeEach(() => { sockets = []; document.body.innerHTML = ""; });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  function montar(controle: VistaNavegador["controle"] = "pessoa", api = apiFalsa().api) {
+    const v = montarVistaNavegador({ api, agenteId: "a1", nome: () => "Ada", abrirSocket: () => { const s = new SocketFalso(); sockets.push(s); return s; }, menosMovimento: () => true });
+    document.body.append(v.el);
+    v.atualizar(resposta({ controle }));
+    v.ligar(true);
+    sockets[0]!.chega({ t: "stream", v: 1, streamId: ID, seq: 0, resumed: false });
+    return v;
+  }
+  const binario = (seq: number) => serializarQuadroBinario({ streamId: ID, seq, w: 1280, h: 800, jpeg: new Uint8Array([0xff, 0xd8, seq, 0xff, 0xd9]) })!.slice().buffer;
+  const img = (v: { el: HTMLElement }) => v.el.querySelector<HTMLImageElement>(".nv-quadro")!;
+  /** O quadro chega; `carregou` = o <img> terminou de carregar (happy-dom não decodifica: o teste dispara o load). */
+  const chega = (v: { el: HTMLElement }, seq: number, carregou = true) => {
+    sockets[0]!.onmessage?.({ data: binario(seq) });
+    if (carregou) img(v).dispatchEvent(new Event("load"));
+  };
+  const entradas = () => sockets[0]!.enviados.filter((m) => (m as { t: string }).t === "mouse" || (m as { t: string }).t === "tecla") as Record<string, unknown>[];
+
+  it("o `resume` avisa que a entrada leva o quadro (só assim o servidor confere; a web do XUM-62 não manda quadro)", () => {
+    montar();
+    sockets[0]!.onopen?.({});
+    expect(sockets[0]!.enviados[0]).toMatchObject({ t: "resume", v: 1, entradaComQuadro: true });
+  });
+
+  it("o clique, a rolagem e a tecla levam o quadro exibido; o que chegou e ainda carrega não conta", () => {
+    const v = montar();
+    const palco = palcoEm(v.el);
+    chega(v, 1);
+    chega(v, 2, false);
+    palco.dispatchEvent(ponteiro("pointerdown", 320, 300));
+    palco.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: 10, clientY: 10, deltaY: 40 }));
+    palco.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "a", code: "KeyA" }));
+    expect(entradas().map((m) => m.quadro)).toEqual([{ streamId: ID, seq: 1 }, { streamId: ID, seq: 1 }, { streamId: ID, seq: 1 }]);
+    // O 2 carregou: daqui em diante é ele.
+    img(v).dispatchEvent(new Event("load"));
+    palco.dispatchEvent(ponteiro("pointerup", 320, 300));
+    expect(entradas().at(-1)).toMatchObject({ evento: "mouseReleased", quadro: { streamId: ID, seq: 2 } });
+  });
+
+  it("sem quadro na tela (soltou com a troca de aba), a entrada vai sem quadro e o servidor recusa", () => {
+    const v = montar();
+    const palco = palcoEm(v.el);
+    chega(v, 1);
+    sockets[0]!.chega({ t: "vista", vista: vista({ controle: "pessoa", abas: [{ id: "t2", titulo: "Outra", url: "https://b.example/", ativa: true, carregando: false, inseguro: false }] }) });
+    palco.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "a", code: "KeyA" }));
+    expect(entradas().at(-1)).not.toHaveProperty("quadro");
+  });
+
+  it("o toque que assume leva o quadro de antes de assumir, mesmo que outro chegue enquanto assume", async () => {
+    let soltar: (x: unknown) => void = () => {};
+    const { api } = apiFalsa();
+    api.operarNavegador = vi.fn(async () => { await new Promise((r) => { soltar = r; }); return { ok: true as const, vista: vista({ controle: "pessoa" }) }; });
+    const v = montar("precisa_de_voce", api);
+    const palco = palcoEm(v.el);
+    chega(v, 1);
+    palco.dispatchEvent(ponteiro("pointerdown", 320, 300));
+    chega(v, 2);
+    soltar(null);
+    await vi.waitFor(() => expect(entradas()).toHaveLength(2));
+    expect(entradas().map((m) => m.quadro)).toEqual([{ streamId: ID, seq: 1 }, { streamId: ID, seq: 1 }]);
+  });
+
+  it("`entrada_recusada`: a dica \"A tela mudou\" aparece perto do toque, o leitor de tela ouve e ela some sozinha", () => {
+    vi.useFakeTimers();
+    const v = montar();
+    const palco = palcoEm(v.el);
+    chega(v, 1);
+    palco.dispatchEvent(ponteiro("pointerdown", 100, 120));
+    const dica = v.el.querySelector<HTMLElement>(".nv-dica-tela")!;
+    expect(dica.hidden).toBe(true);
+    sockets[0]!.chega({ t: "entrada_recusada", v: 1, motivo: "tela_mudou" });
+    expect(dica.hidden).toBe(false);
+    expect(dica.textContent).toBe("A tela mudou. Confira e tente de novo.");
+    expect(dica.style.left).toBe("112px");
+    expect(dica.style.top).toBe("134px");
+    expect(v.el.querySelector(".nv-anuncio")!.textContent).toBe("A tela mudou antes do seu clique. Confira e tente de novo.");
+    vi.advanceTimersByTime(2_499);
+    expect(dica.hidden).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(dica.hidden).toBe(true);
+    v.destruir();
+  });
+
+  it("QA: a segunda recusa renova o prazo da dica (não some 1,5 s depois dela) e destruir não deixa o timer vivo", () => {
+    vi.useFakeTimers();
+    const v = montar();
+    chega(v, 1);
+    const dica = v.el.querySelector<HTMLElement>(".nv-dica-tela")!;
+    sockets[0]!.chega({ t: "entrada_recusada", v: 1, motivo: "tela_mudou" });
+    vi.advanceTimersByTime(1_000);
+    sockets[0]!.chega({ t: "entrada_recusada", v: 1, motivo: "tela_mudou" });
+    vi.advanceTimersByTime(2_000);
+    expect(dica.hidden).toBe(false);
+    vi.advanceTimersByTime(500);
+    expect(dica.hidden).toBe(true);
+    sockets[0]!.chega({ t: "entrada_recusada", v: 1, motivo: "tela_mudou" });
+    const antes = vi.getTimerCount();
+    v.destruir();
+    // O timer da dica sai junto com os outros (antes dele, a contagem incluía o da dica).
+    expect(antes).toBeGreaterThan(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("QA: a web que reconecta num servidor antigo (quadro em JSON) não manda mais o quadro do stream de antes", () => {
+    vi.useFakeTimers();
+    const v = montar();
+    const palco = palcoEm(v.el);
+    chega(v, 1);
+    sockets[0]!.onclose?.({ code: 1006 });
+    vi.advanceTimersByTime(ESPERAS_DO_CANAL_MS[0]);
+    expect(sockets).toHaveLength(2);
+    sockets[1]!.onopen?.({});
+    sockets[1]!.chega({ t: "quadro", seq: 7, jpeg: "REVG", w: 1280, h: 800 });
+    palco.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "a", code: "KeyA" }));
+    const tecla = sockets[1]!.enviados.filter((m) => (m as { t: string }).t === "tecla").at(-1);
+    expect(tecla).toMatchObject({ evento: "keyDown", tecla: "a" });
+    expect(tecla).not.toHaveProperty("quadro");
+    v.destruir();
   });
 });

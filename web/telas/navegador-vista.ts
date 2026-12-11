@@ -1,9 +1,11 @@
-import type { EntradaNavegador, OperacaoNavegador, QuadroAoVivoNavegador, RespostaNavegador, VistaNavegador } from "../../src/contracts/navegador-do-bot.ts";
+import type { EntradaNavegador, OperacaoNavegador, RespostaNavegador, VistaNavegador } from "../../src/contracts/navegador-do-bot.ts";
+import type { ControleStreamNavegador, EntradaNavegadorNoQuadro, MensagemVivoNavegador, QuadroVisto } from "../../src/contracts/navegador-stream.ts";
+import { lerQuadroBinario } from "../lib/navegador-stream.ts";
 import type { Api } from "../lib/api.ts";
 import { movimentoReduzido } from "../lib/movimento.ts";
 import {
-  aoNome, avisoDoPedido, botaoDoMouse, caixaNaVista, chaveDaBarra, chaveDaImagem, comArtigo, deNome, fraseMaiuscula, duracaoDoCursor, estadoDaPilula, estadoDaTela, htmlAvisoDoSite, htmlBarraDoNavegador, htmlEstadoDaTela,
-  htmlPilula, legendaDoPasso, MS_ASSUMINDO_VISIVEL, MS_DICA_ASSUMIR, MS_PEDIR_IMAGEM, MS_SEM_IMAGEM, modificadoresDe, pedidoDaImagem, pontoNoViewport, type EstadoDaTela, type EstadoPilula,
+  aoNome, avisoDaFaixa, botaoDoMouse, caixaNaVista, chaveDaBarra, chaveDaImagem, comArtigo, deNome, fraseMaiuscula, duracaoDoCursor, estadoDaPilula, estadoDaTela, htmlAvisoDoSite, htmlBarraDoNavegador, htmlEstadoDaTela,
+  htmlPilula, legendaDoPasso, MS_ASSUMINDO_VISIVEL, MS_DICA_ASSUMIR, MS_DICA_TELA, MS_PEDIR_IMAGEM, MS_SEM_IMAGEM, modificadoresDe, pedidoDaImagem, pontoNoViewport, type EstadoDaTela, type EstadoPilula,
 } from "../lib/navegador-vista.ts";
 import { pulsarHalo } from "./tela-cheia.ts";
 import { fonteDoLogin, htmlSeloDoLogin } from "../lib/navegador-cartoes.ts";
@@ -28,10 +30,11 @@ export type SocketDaVista = {
   send(dados: string): void;
   close(codigo?: number): void;
   readyState: number;
+  binaryType?: BinaryType;
 };
 
 export type OpcoesDaVista = {
-  api: Pick<Api, "operarNavegador" | "irParaNoNavegador" | "trocarAbaDoNavegador" | "urlVivoNavegador" | "navegador">;
+  api: Pick<Api, "operarNavegador" | "irParaNoNavegador" | "trocarAbaDoNavegador" | "urlVivoNavegador" | "urlArquivoDoNavegador" | "navegador">;
   agenteId: string;
   nome: () => string;
   /** A vista mudou por fora do REST (o canal trouxe uma nova, ou uma operação respondeu): quem hospeda redesenha. */
@@ -50,6 +53,13 @@ export type OpcoesDaVista = {
 
 /** O canal caiu: tenta de novo em 1, 2, 4 e 8 s (o último se repete), como a tela do computador. */
 export const ESPERAS_DO_CANAL_MS = [1_000, 2_000, 4_000, 8_000] as const;
+/** XUM-62: a fração máxima que o acaso tira de cada espera de reconexão (nunca passa da espera da tabela). */
+export const JITTER_DO_CANAL = 0.2;
+/**
+ * XUM-62: o canal v1 calado por este tempo está morto (o servidor manda heartbeat a cada 10 s; é o mesmo prazo de 25 s
+ * do lado de lá, PRAZO_HEARTBEAT_STREAM_MS): a vista fecha e religa em vez de ficar no quadro parado sem avisar.
+ */
+export const MS_CANAL_CALADO = 25_000;
 /** D3, 4: sem o canal, a imagem a cada 2 s (a vista relê o REST e o canal tenta de novo). */
 export const MS_IMAGEM_REDE_FRACA = 2_000;
 /** D8: a ondinha do clique e o anel (entrada). */
@@ -102,6 +112,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     + `<span class="nv-cursor" hidden><span class="nv-cursor-y"><svg width="18" height="20" viewBox="0 0 18 20" aria-hidden="true"><path d="M2 2l13 7-6 1.6L6 17 2 2z" fill="currentColor"/></svg><b class="nv-cursor-nome"></b></span></span></div>`
     + `<div class="nv-estado-lugar"></div>`
     + `<span class="nv-dica-assumir" role="status" hidden>Assumir para mexer</span>`
+    + `<span class="nv-dica-tela" hidden>A tela mudou. Confira e tente de novo.</span>`
     + `<input class="nv-teclado" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Digitar no site" tabindex="-1">`
     + `</div></div>`
     + `<div class="nv-faixa"><div class="nv-pilula-lugar"></div><div class="nv-selo-lugar"></div><button type="button" class="nv-teclado-bt" data-nv="teclado" hidden aria-label="Abrir o teclado">Teclado</button></div>`
@@ -123,11 +134,16 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
   const rolar = q(".nv-rolar");
   const estadoEl = q(".nv-estado-lugar");
   const dica = q(".nv-dica-assumir");
+  const dicaTela = q(".nv-dica-tela");
   const pilulaLugar = q(".nv-pilula-lugar");
   const seloLugar = q(".nv-selo-lugar");
   const teclado = q<HTMLInputElement>(".nv-teclado");
   const tecladoBt = q<HTMLButtonElement>(".nv-teclado-bt");
   const anuncio = q(".nv-anuncio");
+  // XUM-63: o quadro passa a ser o exibido quando o `<img>` carrega (o anterior segue na tela até lá).
+  img.addEventListener("load", () => {
+    if (aExibir && img.src === aExibir.url) { exibido = { streamId: aExibir.streamId, seq: aExibir.seq }; aExibir = null; }
+  });
 
   let r: RespostaNavegador | null = null;
   let host: Hospedeiro = "painel";
@@ -136,6 +152,8 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
   let sock: SocketDaVista | null = null;
   let tentativas = 0;
   let timerCanal = 0;
+  /** XUM-62: o vigia do canal v1 (desligado com o canal). */
+  let timerCalado = 0;
   let timerImagem = 0;
   let canalCaiu = false;
   let temQuadro = false;
@@ -171,6 +189,18 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
   /** XUM-15: o pedido calado da imagem (uma vez por aba/pedido), antes de qualquer aviso. */
   let timerPedirImagem = 0;
   let pediuImagem = false;
+  let streamId: string | null = null;
+  let streamSeq = 0;
+  /**
+   * XUM-63: o quadro que está de fato na tela (o `<img>` carregou), o que a entrada leva; e o que chegou e ainda carrega.
+   * Até carregar, quem clica clicou no anterior.
+   */
+  let exibido: QuadroVisto | null = null;
+  let aExibir: (QuadroVisto & { url: string }) | null = null;
+  /** XUM-63: onde foi o último toque, para a dica "A tela mudou" aparecer perto dele. */
+  let ultimoToque: { clientX: number; clientY: number } | null = null;
+  let timerDicaTela = 0;
+  let urlDoQuadro: string | null = null;
 
   const vista = (): VistaNavegador | null => r?.vista ?? null;
   const controla = (): boolean => vista()?.controle === "pessoa";
@@ -197,6 +227,11 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     temQuadro = false;
     tamQuadro = { w: 0, h: 0 };
     img.removeAttribute("src");
+    soltarUrlDoQuadro();
+    exibido = null;
+    aExibir = null;
+    // Sem imagem na tela, o `resume` pede o quadro mais novo de novo (o mesmo stream, a partir do zero).
+    streamSeq = 0;
   }
   function pararSemImagem(): void {
     if (timerSemImagem) { window.clearTimeout(timerSemImagem); timerSemImagem = 0; }
@@ -259,7 +294,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     legenda.textContent = host === "aba" ? legendaDoPasso(nome, v, "aba") : "";
     legenda.hidden = host !== "aba";
     // Os avisos do site (D2, D): a faixa fina entre o cabeçalho e a vista. Rede fraca também mora aqui (sem selo na imagem).
-    const avisoHtml = e === "rede_fraca" ? '<div class="nv-aviso-site" data-tipo="rede" role="status"><b>Imagem a cada 2 s</b><span class="nv-aviso-txt">A conexão está fraca; volta ao vivo sozinha.</span></div>' : htmlAvisoDoSite(v?.aviso ?? (v ? avisoDoPedido(v) : null));
+    const avisoHtml = e === "rede_fraca" ? '<div class="nv-aviso-site" data-tipo="rede" role="status"><b>Imagem a cada 2 s</b><span class="nv-aviso-txt">A conexão está fraca; volta ao vivo sozinha.</span></div>' : htmlAvisoDoSite(avisoDaFaixa(v), (id) => o.api.urlArquivoDoNavegador(o.agenteId, id));
     if (avisoHtml !== pintadoAviso) { avisoLugar.innerHTML = avisoHtml; pintadoAviso = avisoHtml; }
     // A barra: só com o navegador ligado (no desligado, na pausa e no erro, a vista é o estado).
     const comBarra = !!v && (v.abas.length > 0 || v.estado === "ao_vivo" || v.estado === "terminou" || v.estado === "rede_fraca");
@@ -404,19 +439,72 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
       s = (o.abrirSocket ?? ((url: string) => new WebSocket(url) as unknown as SocketDaVista))(o.api.urlVivoNavegador(o.agenteId));
     } catch { agendarCanal(); return; }
     sock = s;
-    s.onopen = () => { if (minha !== geracao) return; tentativas = 0; tamanhoMandado = ""; mandarTamanho(); };
+    let sinalEm = Date.now();
+    try { s.binaryType = "arraybuffer"; } catch { /* dublê ou implementação antiga */ }
+    s.onopen = () => {
+      if (minha !== geracao) return;
+      tentativas = 0;
+      tamanhoMandado = "";
+      // XUM-63: `entradaComQuadro` = o clique, a rolagem e a tecla desta web levam o quadro exibido (o servidor confere).
+      try { s.send(JSON.stringify({ t: "resume", v: 1, streamId, seq: streamSeq, entradaComQuadro: true } satisfies ControleStreamNavegador)); } catch { /* a reconexão cuida */ }
+      mandarTamanho();
+    };
     s.onmessage = (ev) => {
-      if (minha !== geracao || typeof ev.data !== "string") return;
-      let m: QuadroAoVivoNavegador;
-      try { m = JSON.parse(ev.data) as QuadroAoVivoNavegador; } catch { return; }
-      if (m.t === "quadro") {
+      if (minha !== geracao) return;
+      sinalEm = Date.now();
+      if (ev.data instanceof ArrayBuffer) {
+        const q = lerQuadroBinario(ev.data);
+        if (!q || (streamId !== null && q.streamId !== streamId)) return;
+        // Repetido ou fora de ordem: não pinta, mas confirma o mais novo que tem (sem ACK o servidor não manda o próximo).
+        if (q.seq <= streamSeq) { try { s.send(JSON.stringify({ t: "ack", v: 1, streamId: q.streamId, seq: streamSeq })); } catch { /* a reconexão cuida */ } return; }
+        streamId = q.streamId;
+        streamSeq = q.seq;
+        soltarUrlDoQuadro();
+        urlDoQuadro = URL.createObjectURL(new Blob([q.jpeg.slice().buffer], { type: "image/jpeg" }));
+        img.src = urlDoQuadro;
+        aExibir = { streamId: q.streamId, seq: q.seq, url: urlDoQuadro };
+        tamQuadro = { w: q.w, h: q.h };
+        const primeiro = !temQuadro;
+        temQuadro = true;
+        try { s.send(JSON.stringify({ t: "ack", v: 1, streamId, seq: streamSeq })); } catch { /* a reconexão cuida */ }
+        if (primeiro) { semImagem = false; pararSemImagem(); }
+        if (canalCaiu || primeiro) { canalCaiu = false; pararImagem(); pintar(); }
+        return;
+      }
+      if (typeof ev.data !== "string") return;
+      let m: MensagemVivoNavegador;
+      try { m = JSON.parse(ev.data) as MensagemVivoNavegador; } catch { return; }
+      if (m.t === "stream") {
+        if (m.v !== 1) return;
+        if (!m.resumed) streamSeq = 0;
+        streamId = m.streamId;
+        // Só o servidor v1 manda heartbeat: o vigia arma aqui (o servidor antigo nunca manda `stream`).
+        if (!timerCalado) {
+          timerCalado = window.setInterval(() => {
+            if (minha !== geracao) { pararCalado(); return; }
+            if (Date.now() - sinalEm < MS_CANAL_CALADO) return;
+            geracao++;
+            sock = null;
+            try { s.close(4000); } catch { /* já fechado */ }
+            caiuCanal();
+          }, MS_CANAL_CALADO / 5);
+        }
+      } else if (m.t === "heartbeat") {
+        try { s.send(JSON.stringify({ t: "heartbeat", v: 1, em: m.em })); } catch { /* a reconexão cuida */ }
+      } else if (m.t === "quadro") {
         if (typeof m.jpeg !== "string") return;
+        soltarUrlDoQuadro();
         img.src = `data:image/jpeg;base64,${m.jpeg}`;
+        // O servidor antigo (sem v1) não confere o quadro; o JSON não tem streamId.
+        exibido = null;
+        aExibir = null;
         tamQuadro = { w: m.w, h: m.h };
         const primeiro = !temQuadro;
         temQuadro = true;
         if (primeiro) { semImagem = false; pararSemImagem(); }
         if (canalCaiu || primeiro) { canalCaiu = false; pararImagem(); pintar(); }
+      } else if (m.t === "entrada_recusada") {
+        mostrarDicaTela();
       } else if (m.t === "vista") { vistaDoCanal = m.vista; mudouVista(m.vista); }
       else if (m.t === "fim") {
         // Outra janela pegou a vista (ou o servidor vai desligar): a próxima tentativa religa quando esta voltar à frente.
@@ -426,21 +514,35 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     s.onclose = (ev) => {
       if (minha !== geracao) return;
       sock = null;
-      vistaDoCanal = null;
-      if (destruida || !visivel) return;
       // 4403: não é a dona (não tenta de novo). 4409: outra janela abriu; tenta de novo devagar.
-      if (ev.code === 4403) return;
-      canalCaiu = true;
-      pintar();
-      armarImagem();
-      agendarCanal();
+      if (ev.code === 4403) { pararCalado(); vistaDoCanal = null; return; }
+      caiuCanal();
     };
     s.onerror = () => undefined;
   }
 
+  /** O canal caiu (fechou ou ficou calado além de MS_CANAL_CALADO): rede fraca, a imagem pelo REST e a reconexão. */
+  function caiuCanal(): void {
+    pararCalado();
+    vistaDoCanal = null;
+    if (destruida || !visivel) return;
+    canalCaiu = true;
+    pintar();
+    armarImagem();
+    agendarCanal();
+  }
+  function pararCalado(): void {
+    if (timerCalado) { window.clearInterval(timerCalado); timerCalado = 0; }
+  }
+  function soltarUrlDoQuadro(): void {
+    if (urlDoQuadro) { URL.revokeObjectURL(urlDoQuadro); urlDoQuadro = null; }
+  }
+
   function agendarCanal(): void {
     if (timerCanal || destruida || !visivel) return;
-    const ms = ESPERAS_DO_CANAL_MS[Math.min(tentativas++, ESPERAS_DO_CANAL_MS.length - 1)]!;
+    const base = ESPERAS_DO_CANAL_MS[Math.min(tentativas++, ESPERAS_DO_CANAL_MS.length - 1)]!;
+    // XUM-62: até 20% a menos, ao acaso, para as abas que caíram juntas não voltarem no mesmo instante.
+    const ms = Math.round(base * (1 - Math.random() * JITTER_DO_CANAL));
     timerCanal = window.setTimeout(() => { timerCanal = 0; ligarCanal(); }, ms);
   }
 
@@ -450,6 +552,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     sock = null;
     vistaDoCanal = null;
     if (timerCanal) { window.clearTimeout(timerCanal); timerCanal = 0; }
+    pararCalado();
     pararImagem();
     try { s?.close(1000); } catch { /* já fechado */ }
   }
@@ -486,9 +589,22 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     timerTamanho = window.setTimeout(() => { timerTamanho = 0; mandarTamanho(); }, MS_TAMANHO_PARADO);
   }
 
-  function enviar(e: EntradaNavegador): void {
+  /** XUM-63: a entrada vai com o quadro que a pessoa via quando a fez (no toque que assume, o de antes de assumir). */
+  function enviar(e: EntradaNavegador, quadro: QuadroVisto | null = exibido): void {
     if (!sock || sock.readyState !== 1 || !controla()) return;
-    try { sock.send(JSON.stringify(e)); } catch { /* o canal caiu; a reconexão cuida */ }
+    try { sock.send(JSON.stringify((quadro ? { ...e, quadro } : e) satisfies EntradaNavegadorNoQuadro)); } catch { /* o canal caiu; a reconexão cuida */ }
+  }
+
+  /** XUM-63: o servidor recusou uma entrada feita numa tela que já mudou; a dica fica perto do último toque. */
+  function mostrarDicaTela(): void {
+    const b = palco.getBoundingClientRect();
+    const p = ultimoToque ?? { clientX: b.left + b.width / 2 - 120, clientY: b.top + b.height / 2 };
+    dicaTela.style.left = `${Math.max(8, Math.min(b.width - 260, p.clientX - b.left + 12))}px`;
+    dicaTela.style.top = `${Math.max(8, Math.min(b.height - 32, p.clientY - b.top + 14))}px`;
+    dicaTela.hidden = false;
+    anuncio.textContent = "A tela mudou antes do seu clique. Confira e tente de novo.";
+    if (timerDicaTela) window.clearTimeout(timerDicaTela);
+    timerDicaTela = window.setTimeout(() => { dicaTela.hidden = true; timerDicaTela = 0; }, MS_DICA_TELA);
   }
 
   // ---- as operações da pessoa ----------------------------------------------------------------------------------------------
@@ -528,6 +644,8 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     const p = pontoDoEvento(e);
     const botao = botaoDoMouse(e.button);
     const modificadores = modificadoresDe(e);
+    // XUM-63: o toque foi nesta tela; se ela mudar enquanto assume, o servidor recusa em vez de clicar no escuro.
+    const visto = exibido;
     assumindoPeloToque = true;
     try {
       const v = vista();
@@ -540,8 +658,8 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     palco.focus({ preventScroll: true });
     anuncio.textContent = `Você está no controle. ${fraseMaiuscula(comArtigo(o.nome()))} espera.`;
     if (!p) return;
-    enviar({ t: "mouse", evento: "mousePressed", x: p.x, y: p.y, botao, cliques: 1, modificadores });
-    enviar({ t: "mouse", evento: "mouseReleased", x: p.x, y: p.y, botao, cliques: 1, modificadores });
+    enviar({ t: "mouse", evento: "mousePressed", x: p.x, y: p.y, botao, cliques: 1, modificadores }, visto);
+    enviar({ t: "mouse", evento: "mouseReleased", x: p.x, y: p.y, botao, cliques: 1, modificadores }, visto);
   }
 
   async function devolver(): Promise<void> {
@@ -628,6 +746,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
   let movePendente: PointerEvent | null = null;
   palco.addEventListener("pointerdown", (e) => {
     if ((e.target as HTMLElement).closest?.(".nv-estado-lugar button, .nv-teclado")) return;
+    ultimoToque = { clientX: e.clientX, clientY: e.clientY };
     if (!controla()) {
       if (!temQuadro || estadoAgora() === "segredo") return;
       e.preventDefault();
@@ -746,7 +865,8 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
       visivel = false;
       desligarCanal();
       ro?.disconnect();
-      for (const t of [timerAssumindo, timerDica, timerCarregou, timerTamanho, timerCruzar, timerSemImagem]) if (t) window.clearTimeout(t);
+      for (const t of [timerAssumindo, timerDica, timerDicaTela, timerCarregou, timerTamanho, timerCruzar, timerSemImagem]) if (t) window.clearTimeout(t);
+      soltarUrlDoQuadro();
       el.remove();
     },
   };

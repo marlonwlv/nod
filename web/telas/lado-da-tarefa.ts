@@ -14,7 +14,9 @@ import type { AgenteDoQuadro } from "./quadro-real.ts";
 import { anel } from "./quadro.ts";
 import type { AnexoDaTarefa } from "../../src/contracts/anexo.ts";
 import { corpoDasEntregas } from "./entregas-da-tarefa.ts";
+import { linhasDasEntregas, versoesDasEntregas } from "./tarefa-aberta-extras.ts";
 
+const SINO = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 11V7.5a4 4 0 0 1 8 0V11l1 1.5H3z"/><path d="M6.5 13.5a1.6 1.6 0 0 0 3 0"/></svg>';
 const vivo = (r: RunDaTarefa): boolean => r.estado === "fila" || r.estado === "rodando";
 const quem = (r: RunDaTarefa, agente: AgenteDoQuadro): NonNullable<ReturnType<AgenteDoQuadro>> => agente(r.agenteId) ?? { avatar: anel((r.agenteNome ?? "?").slice(0, 1), r.agenteNome ?? "Bot", false), nome: r.agenteNome ?? "Bot" };
 const NOME_DO_ESTADO: Readonly<Record<RunDaTarefa["estado"], string>> = { fila: "na fila", rodando: "trabalhando", concluido: "concluído", falhou: "falhou", cancelado: "cancelado" };
@@ -61,9 +63,10 @@ export function chipTrabalhando(runs: readonly RunDaTarefa[], agente: AgenteDoQu
 export function chipDaEspera(t: Pick<TarefaDto, "esperaPessoa" | "decide" | "estadoLinha">, runs: readonly RunDaTarefa[], agora: number): string {
   const f = fraseDaEspera(t, agora);
   if (!f) return "";
-  if (f.voce) return `<button type="button" class="ta-espera" data-act="ir-pergunta"><span aria-hidden="true">🔔</span>${esc(f.texto)}</button>`;
+  // 2026-12-04: o sino do DS (traço 1.4), não o emoji.
+  if (f.voce) return `<button type="button" class="ta-espera" data-act="ir-pergunta">${SINO}<span>${esc(f.texto)}</span></button>`;
   const r = [...runs].reverse().find((x) => x.esperando);
-  return `<button type="button" class="ta-espera ta-espera-bot"${r ? ` data-act="run-ir" data-turno="${esc(r.turnoId)}"` : ""}><span aria-hidden="true">🔔</span>${esc(f.texto)}</button>`;
+  return `<button type="button" class="ta-espera ta-espera-bot"${r ? ` data-act="run-ir" data-turno="${esc(r.turnoId)}"` : ""}>${SINO}<span>${esc(f.texto)}</span></button>`;
 }
 
 /** O gatilho da linha do Registro: "pelo comentário “…”", "pelo Repetir", "por nova tentativa". */
@@ -96,7 +99,7 @@ function linhaDoRun(r: RunDaTarefa, agente: AgenteDoQuadro, agora: number, motiv
  * quando…" estão no bloco do run e no chip): o que roda agora e os 4 mais novos, com o gatilho de cada linha, a duração e,
  * se o nod registrou, custo e tokens; "Runs no tempo" abre o diálogo. `trabalho` fica só para quem ainda o passa.
  */
-export function registroDeExecucao(o: { runs: readonly RunDaTarefa[]; agente: AgenteDoQuadro; agora: number; trabalho?: string; aberto: boolean; motivoFila?: MotivoDaFila | null; comentarios?: readonly ComentarioDto[] }): string {
+export function registroDeExecucao(o: { runs: readonly RunDaTarefa[]; agente: AgenteDoQuadro; agora: number; trabalho?: string; aberto: boolean; motivoFila?: MotivoDaFila | null; comentarios?: readonly ComentarioDto[]; /** 2026-12-04: o resumo do recolhido ("3 · rodando"). */ resumo?: string }): string {
   const vivos = o.runs.filter(vivo).reverse();
   const recentes = o.runs.filter((r) => !vivo(r)).reverse().slice(0, 4);
   const semCusto = o.runs.length > 0 && o.runs.every((r) => r.custoUsd === null && r.tokens === null);
@@ -104,23 +107,32 @@ export function registroDeExecucao(o: { runs: readonly RunDaTarefa[]; agente: Ag
     ? `<ul class="ta-regs">${[...vivos, ...recentes].map((r, i) => linhaDoRun(r, o.agente, o.agora, o.motivoFila ?? null, o.comentarios ?? [], vivo(r) || i === vivos.length)).join("")}</ul>` : `<p class="qd-lado-vazio">Nenhum run ainda</p>`;
   const nota = semCusto ? `<p class="ta-lado-nota">Sem custo registrado nestes runs: só a duração.</p>` : "";
   const todos = o.runs.length ? `<button type="button" class="qd-link ta-lado-mais" data-act="runs-abrir" aria-haspopup="dialog">Ver todas as execuções (${o.runs.length})</button>` : "";
-  return secao("Registro de execução", "reg", o.aberto, `${lista}${todos}${nota}${o.trabalho ? `<div class="ta-reg-trab">${o.trabalho}</div>` : ""}`, o.runs.length || null);
+  return secao("Registro de execução", "reg", o.aberto, `${lista}${todos}${nota}${o.trabalho ? `<div class="ta-reg-trab">${o.trabalho}</div>` : ""}`, o.runs.length || null, o.aberto ? undefined : o.resumo);
 }
 
 /**
  * As Entregas: os arquivos que o bot entregou no card (guardados pelo nod: player, miniatura, prévia e download; XUM-40) e
  * os links que os comentários do agente deixaram (o PR). Sem `arquivos`/`url`, só os links (como antes).
  */
-export function entregas(o: { comentarios: readonly ComentarioDto[]; todas: boolean; aberto: boolean; arquivos?: readonly AnexoDaTarefa[]; url?: (id: string) => string; tarefaId?: string }): string {
+export function entregas(o: { comentarios: readonly ComentarioDto[]; todas: boolean; aberto: boolean; arquivos?: readonly AnexoDaTarefa[]; url?: (id: string) => string; tarefaId?: string; /** T6 do Paper: o arquivo com a lista de versões aberta. */ versoesDe?: string | null }): string {
   const links = entregasDe(o.comentarios);
-  const { html, n } = corpoDasEntregas({ arquivos: o.url ? o.arquivos ?? [] : [], links, todas: o.todas, url: o.url ?? ((id) => id), tarefaId: o.tarefaId ?? "" });
-  return secao("Entregas", "ent", o.aberto, html, n || null);
+  const arquivos = o.url ? o.arquivos ?? [] : [];
+  // 2026-12-04 (T1 do Paper, regra 9): os arquivos em linhas, um por nome, com a versão (v3) e a hora; o mesmo nome
+  // entregue de novo é a versão nova. O player e a miniatura ficam no comentário que entregou.
+  // A versão se apresenta pelo comentário que a entregou ("com a coluna Prazo"); sem ele, por quem entregou.
+  const rotulo = (a: AnexoDaTarefa): string => { const c = a.comentarioId ? o.comentarios.find((x) => x.id === a.comentarioId) : undefined; return c ? trecho(c.texto, 40) : ""; };
+  const linhas = o.url ? linhasDasEntregas(arquivos, o.url, `ent-${o.tarefaId ?? ""}`, { versoesDe: o.versoesDe ?? null, rotulo }) : "";
+  const { html, n } = corpoDasEntregas({ arquivos: [], links: links.filter((l) => !arquivos.some((a) => a.nome === l.rotulo && /github(?:usercontent)?\.com\//.test(l.url))), todas: o.todas, url: o.url ?? ((id) => id), tarefaId: o.tarefaId ?? "" });
+  const total = versoesDasEntregas(arquivos).length + n;
+  // T1 do Paper: o título das Entregas não leva contagem (as versões já dizem quanto veio).
+  void total;
+  return secao("Entregas", "ent", o.aberto, linhas && !n ? linhas : `${linhas}${html}`, null);
 }
 
 /** Uma seção recolhível da lateral (o estado de cada uma fica na tela, por chave). */
-export function secao(titulo: string, chave: string, aberto: boolean, corpo: string, n: number | null = null): string {
+export function secao(titulo: string, chave: string, aberto: boolean, corpo: string, n: number | null = null, resumo?: string): string {
   return `<section class="qd-lado-sec ta-lado-sec" data-sec="${esc(chave)}"><h2 class="qd-rotulo"><button type="button" class="ta-sec-tg" data-act="lado-sec" data-sec="${esc(chave)}" aria-expanded="${aberto}">` +
-    `<svg class="ta-sec-seta${aberto ? "" : " ta-sec-fechada"}" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>${esc(titulo)}${n ? ` <span class="qd-n">${n}</span>` : ""}</button></h2>${aberto ? corpo : ""}</section>`;
+    `<svg class="ta-sec-seta${aberto ? "" : " ta-sec-fechada"}" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>${esc(titulo)}${resumo ? ` <span class="qd-n">${esc(resumo)}</span>` : n ? ` <span class="qd-n">${n}</span>` : ""}</button></h2>${aberto ? corpo : ""}</section>`;
 }
 
 /** O diálogo "Runs no tempo": uma barra por run na janela do primeiro ao último (ou agora) e a lista embaixo. */

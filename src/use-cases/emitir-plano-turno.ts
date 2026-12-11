@@ -218,7 +218,7 @@ export const emitirPlanoTurno: CasoDeUso<EntradaEmitirPlano, PlanoTurno> = async
   const usosPorConta = lidas && deFundo ? await deps.repos.usoDoPlano.listarPorConta() : [];
   const daMaquina = lidas && deFundo ? { ...lidas, contas: contasPelaCota(lidas.contas, cotaDasContas({ usos: usosPorConta, agora }), "fundo_seguindo") } : lidas;
   const pelaCota = fundo ? cotaDasIasComContas({ usos: await deps.repos.usoDoPlano.listar(), usosPorConta, limites: preferencias.iasNoLimite, contas: lidas, agora }).map((c) => c.ia).filter((ia) => !temSessaoNaIa(daSessao, ia)) : [];
-  const contas = daMaquina ? escolherContaDoTurno(daMaquina, inteligencia.ordem, agora) : null;
+  const contas = daMaquina ? escolherContaDoTurno(daMaquina, agora) : null;
   const governadas = (ia: IdHarness) => contas !== null && ia in contas.porIa;
   // NOD-401 (definido em 2026-10-28, ADR-108 R4): a task com sessão numa IA que ainda tem conta utilizável na máquina fica
   // nessa IA — a conta em uso dela parou e a próxima da fila segue com o --resume (a sessão do Claude vale em qualquer
@@ -576,6 +576,7 @@ export const emitirPlanoTurno: CasoDeUso<EntradaEmitirPlano, PlanoTurno> = async
     contas: input.contas === true,
     onboardingTexto: input.onboardingTexto === true,
     workspaces: input.workspaces === true,
+    vigiaDePr: deps.vigiaDePr?.has(deps.escopo.tenantId.toLowerCase()) === true,
     pastasAutorizadas: pastas !== null,
     // ADR-052: o kit do terminal é do Claude Code real (o driver do Codex não tem hook do nod).
     // ADR-072: a ligação não tem terminal (fala com a pessoa ao vivo; trabalho pesado vai por iniciar_tarefa).

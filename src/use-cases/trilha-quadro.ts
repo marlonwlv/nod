@@ -6,6 +6,7 @@ import { STATUS_TAREFA } from "../contracts/quadro.ts";
 import { MAPA_DE_ESTADOS } from "../domain/importar-linear.ts";
 import { autoriaPessoa, evento } from "./autoria-evento.ts";
 import { autoriaDoAgente } from "./registrar-negacao.ts";
+import { registrarCasosDeAutonomia } from "./autonomia.ts";
 import type { CasoDeUso, Deps } from "./tipos.ts";
 
 /**
@@ -29,6 +30,8 @@ export const colunaNaTrilha = (id: string | null): string | null => (id === null
 /** Grava o histórico do lote e, para cada mudança de coluna, a `tarefa_movida`. Substitui o registrarHistorico cru. */
 export async function registrarHistoricoComTrilha(deps: Deps, quadroId: string, historico: readonly MudancaTarefa[], loteId: string | null): Promise<void> {
   await deps.repos.quadros.registrarHistorico(quadroId, historico, loteId);
+  // ADR-205 (fase 1): a tarefa que terminou (ou que a pessoa reabriu) entra na conta da Autonomia, na mesma transação.
+  await registrarCasosDeAutonomia(deps, quadroId, historico);
   const movidas = historico.filter((m) => m.campo === "status" && m.de !== m.para);
   if (movidas.length === 0) return;
   const agora = deps.agora();
@@ -69,7 +72,7 @@ export const registrarTrilhaQuadro: CasoDeUso<{ eventos: unknown }, { gravados: 
   return { data: { gravados } };
 };
 
-export type TipoAvisoDoQuadro = "decisao" | "atraso" | "escalada" | "freio" | "risco";
+export type TipoAvisoDoQuadro = "decisao" | "atraso" | "escalada" | "freio" | "risco" | /** ADR-203: o comentário de bot, para quem segue "tudo". */ "comentario";
 
 /** Telemetria do servidor: só ids, enum e contagem (ADR-004/047), sem frame SSE. */
 export async function registrarConsultaDoQuadro(deps: Deps, quadroId: string, agenteId: string): Promise<void> {

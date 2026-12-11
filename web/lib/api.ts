@@ -55,6 +55,7 @@ import type { ExecucaoRotina } from "../../src/contracts/rotina.ts";
 import type { MembroSala, Sala } from "../../src/contracts/sala.ts";
 import type { FaixaParada, Turno } from "../../src/contracts/turno.ts";
 import type { ConversaComCursor, CursorDaConversa, RespostaMensagensDesde } from "../../src/contracts/estado-vivo.ts";
+import type { AutonomiaDoQuadroDto } from "../../src/contracts/autonomia.ts";
 import type { ComentarioDto, ComentarioTarefa, EntradaHistoricoDto, GrupoColuna, LinhaMuralDto, LoteQuadro, ModoConversa, QuadroCompartilhadoDto, QuadroDaPessoaDto, QuadroDto, StatusTarefa, TarefaPorCodigoDto } from "../../src/contracts/quadro.ts";
 import type { FiltroImportacao, ImportacaoDto, PreviaDaTela } from "../../src/contracts/quadro-importacao.ts";
 import type { CamposDeLabel, CorLabel } from "../../src/contracts/quadro-labels.ts";
@@ -328,6 +329,8 @@ export function criarApi(escopo: Escopo) {
     /** ADR-190 (T3): as habilidades do bot — as tarefas que a pessoa ensinou no navegador dele. */
     tarefasEnsinadas: (agenteId: string) => get<{ tarefas: TarefaEnsinada[]; espacoBytes?: number | null }>(`agentes/${encodeURIComponent(agenteId)}/navegador/habilidades`),
     apagarTarefaEnsinada: (agenteId: string, id: string) => del<{ ok: true }>(`agentes/${encodeURIComponent(agenteId)}/navegador/habilidades/${encodeURIComponent(id)}`),
+    /** XUM-58: o download que o bot fez no navegador (o botão Baixar do aviso): GET autenticado pelo cookie, sempre anexo. */
+    urlArquivoDoNavegador: (agenteId: string, arquivoId: string) => `${base}/agentes/${encodeURIComponent(agenteId)}/navegador/arquivos/${encodeURIComponent(arquivoId)}`,
     /** ADR-190: o WebSocket do navegador ao vivo do bot (mesma origem; o cookie da sessão vai sozinho). */
     urlVivoNavegador: (agenteId: string) => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${base}/agentes/${encodeURIComponent(agenteId)}/navegador/vivo`,
     trocarLugarDoComputador: (maquinaId: string, semLogins: boolean) => post<{ ok: true }>("computador/lugar", { maquinaId, semLogins }),
@@ -389,7 +392,7 @@ export function criarApi(escopo: Escopo) {
     quadro: (agenteId: string) => get<{ quadro: QuadroDto | null }>(`agentes/${encodeURIComponent(agenteId)}/quadro`),
     /** NOD-415 (ADR-141): meta e prazo opcionais; meta null tira (fluxo contínuo). */
     criarQuadro: (agenteId: string, campos: { meta?: string | null; prazo?: string | null; nome?: string; projeto?: string | null }) => post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro`, campos),
-    editarQuadro: (agenteId: string, campos: { meta?: string | null; prazo?: string | null; nome?: string }) => patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro`, campos),
+    editarQuadro: (agenteId: string, campos: { meta?: string | null; prazo?: string | null; nome?: string; cadencia?: import("../../src/contracts/autonomia.ts").Cadencia }) => patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro`, campos),
     removerQuadro: (agenteId: string) => del<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro`),
     mudarTarefa: (agenteId: string, tarefaId: string, campos: { status?: StatusTarefa | string; agente?: string | null; titulo?: string; descricao?: string; sem_iniciar?: boolean; parar_anterior?: boolean; prioridade?: Prioridade } & CamposDeLabel) =>
       patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}`, campos),
@@ -439,6 +442,24 @@ export function criarApi(escopo: Escopo) {
     /** 2026-11-10: `refazer` cancela o run vivo do comentário e reaciona (o mesmo texto: "Mandar como run novo", Repetir). */
     editarComentario: (agenteId: string, tarefaId: string, comentarioId: string, texto: string, refazer = false) =>
       patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/comentarios/${encodeURIComponent(comentarioId)}`, { texto, ...(refazer ? { refazer: true } : {}) }),
+    /** ADR-203 (regra 1, fase 2): criar um despertador (o popover "Novo despertador"). */
+    criarDespertador: (agenteId: string, tarefaId: string, corpo: Record<string, unknown>) =>
+      post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/despertadores`, corpo),
+    /** ADR-203 (regra 1, fase 2): retomar o despertador pausado. */
+    retomarDespertador: (agenteId: string, tarefaId: string, despertadorId: string) =>
+      post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/despertadores/${encodeURIComponent(despertadorId)}/retomar`, {}),
+    /** ADR-203 (regra 10): o nível de seguir de quem lê (null = deixar de seguir). */
+    seguirTarefa: (agenteId: string, tarefaId: string, nivel: "tudo" | "importante" | null) =>
+      post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/seguir`, { nivel: nivel ?? "nao" }),
+    /** ADR-203 (regra 3): tirar um bloqueio marcado à mão (os da etapa só saem mudando a etapa). */
+    tirarBloqueio: (agenteId: string, tarefaId: string, bloqueioId: string) =>
+      patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}`, { desbloquear: [bloqueioId] }),
+    /** ADR-203 (regra 8): "Não é duplicada" tira a marca e volta a tarefa para o Backlog (ninguém começa sozinho). */
+    naoEDuplicada: (agenteId: string, tarefaId: string) =>
+      patch<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}`, { duplicada_de: null, status: "backlog" }),
+    /** ADR-203 (regra 7): resolver ou reabrir a thread (a raiz). */
+    resolverConversa: (agenteId: string, tarefaId: string, comentarioId: string, resolvida: boolean) =>
+      post<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/comentarios/${encodeURIComponent(comentarioId)}/resolvida`, { resolvida }),
     apagarComentario: (agenteId: string, tarefaId: string, comentarioId: string) =>
       del<MutacaoQuadro>(`agentes/${encodeURIComponent(agenteId)}/quadro/tarefas/${encodeURIComponent(tarefaId)}/comentarios/${encodeURIComponent(comentarioId)}`),
     /** ADR-165: os passos persistidos de um run da tarefa (o turno raiz), a página depois do seq `depois` (null = do começo). */
@@ -474,6 +495,8 @@ export function criarApi(escopo: Escopo) {
     compartilhados: () => get<{ quadros: QuadroCompartilhadoDto[] }>("quadros/compartilhados"),
     quadroPorId: (qid: string) => get<{ quadro: QuadroDto }>(`quadros/${encodeURIComponent(qid)}`),
     atividadeDoQuadro: (qid: string) => get<{ linhas: LinhaMuralDto[] }>(`quadros/${encodeURIComponent(qid)}/atividade`),
+    // ADR-205 (fase 1): a Autonomia do quadro (a régua, o painel). Só leitura; `ligada: false` com a flag desligada.
+    autonomiaDoQuadro: (qid: string, o: { em?: number; periodos?: boolean } = {}) => get<{ autonomia: AutonomiaDoQuadroDto }>(`quadros/${encodeURIComponent(qid)}/autonomia${o.em !== undefined || o.periodos ? `?${[o.em !== undefined ? `em=${o.em}` : "", o.periodos ? "periodos=1" : ""].filter(Boolean).join("&")}` : ""}`),
     criarTarefaNoQuadro: (qid: string, campos: { titulo: string; descricao?: string }) => post<MutacaoQuadro>(`quadros/${encodeURIComponent(qid)}/tarefas`, campos),
     mudarTarefaNoQuadro: (qid: string, tarefaId: string, campos: { status?: string; titulo?: string; descricao?: string; excluir?: true } & CamposDeLabel) =>
       patch<MutacaoQuadro>(`quadros/${encodeURIComponent(qid)}/tarefas/${encodeURIComponent(tarefaId)}`, campos),
@@ -774,6 +797,9 @@ export function criarApi(escopo: Escopo) {
     // NOD-314: a task que espera uma máquina sem contato roda os turnos pendentes dela em outra, uma vez.
     rodarTrabalhoDestaVez: (trabalhoId: string, maquinaId: string) =>
       post<{ turnos: number; motivo?: "ja_refeito" | null }>(`trabalhos/${encodeURIComponent(trabalhoId)}/rodar-desta-vez`, { maquinaId }),
+    // XUM-79: "Seguir com <IA> desta vez" na task que espera um provedor no limite — só esta task, o bot não muda.
+    seguirTrabalhoComOutraIa: (trabalhoId: string, ia: string) =>
+      post<{ turnos: number }>(`trabalhos/${encodeURIComponent(trabalhoId)}/seguir-com-outra-ia`, { ia }),
     rodarDestaVez: (conversaId: string, maquinaId: string, turnoId?: string, contaId?: string) =>
       post<{ turnos: number; turnoId?: string | null; motivo?: MotivoDaNota | null }>(`conversas/${encodeURIComponent(conversaId)}/rodar-desta-vez`, { maquinaId, ...(turnoId ? { turnoId } : {}), ...(contaId ? { contaId } : {}) }),
     // Lote B (2026-11-22): "Responder com o <outra IA> desta vez" no cartão do desvio — refaz o turno uma vez na outra IA.

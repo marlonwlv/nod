@@ -26,7 +26,26 @@ export type CotaDto = { situacao: Exclude<SituacaoDaCota, "livre">; ias: IdHarne
  * Em cada `TrabalhoDto` (definido em 2026-10-12, ADR-099 §7): a cota da IA do bot segura esta task agora (o fundo novo na
  * reserva de 1%, ou todo o fundo com a IA no limite). A linha diz "esperando a cota da IA". Ausente: não espera pela cota.
  */
-export type CotaNoTrabalho = { esperaDaCota?: boolean; esperaDaConta?: EsperaDaConta | null };
+export type CotaNoTrabalho = {
+  esperaDaCota?: boolean;
+  esperaDaConta?: EsperaDaConta | null;
+  esperaDoProvedor?: EsperaDoProvedor | null;
+  /** XUM-79 (caso 5): todas as IAs no limite — a linha diz só "volta às 19:21", sem saídas. Ausente: não é esse caso. */
+  voltaDaCota?: EpochMs | null;
+  /**
+   * XUM-79 (desenho do Gil, 6): a tarefa do bot fixo roda noutra IA só desta vez ("Seguir com Claude desta vez") enquanto
+   * o provedor dele está no limite. A linha diz "↻ no Claude desta vez · <o que está fazendo>". Ausente: roda na do bot.
+   */
+  destaVezNa?: { ia: IdHarness; nome: string } | null;
+};
+
+/**
+ * XUM-79 (07/12, pedido do Marlon, opção 2): a task espera porque TODAS as contas do provedor fixo dela estão no limite. A
+ * linha diz "esperando o ChatGPT · volta às 19:21" e oferece "Seguir com <seguirCom> desta vez" (outro provedor com conta
+ * livre; null = nenhum) e "Pôr o bot no Automático" (`automatico`: o bot está em "Uma IA só"). Ausente: não espera um
+ * provedor (o bot no Automático segue noutra IA livre; a pílula do topo cobre todos no limite).
+ */
+export type EsperaDoProvedor = { ia: IdHarness; nome: string; voltaEm: EpochMs | null; seguirCom: { ia: IdHarness; nome: string } | null; automatico: boolean };
 
 /** Uma conta na linha da task: o id (o `cl-seguir` manda) e o nome da tela ("Claude · Conta 2", `nomeDaConta`). */
 export type ContaNaEspera = { id: string; nome: string };
@@ -43,7 +62,15 @@ export type EsperaDaConta = { ia: IdHarness | null; iaNome: string; conta: (Cont
  * No `TrabalhosDto`: a cota da IA segurando trabalho de fundo (null = nada segura; ausente = servidor anterior). A pílula
  * diz "a cota da IA está no fim; trabalho de fundo volta às HH:MM".
  */
-export type CotaNosTrabalhos = { cota?: CotaDto | null; pedidosNaFila?: PedidoNaFilaDaCota[] };
+export type CotaNosTrabalhos = { cota?: CotaDto | null; pedidosNaFila?: PedidoNaFilaDaCota[]; relogios?: RelogioNoBot[] };
+
+/**
+ * XUM-79 (07/12, pedido do Marlon, opção 3): o bot em "Uma IA só" cujo provedor está todo no limite — o relógio no avatar
+ * (barra lateral e topo da conversa): "Dante usa só ChatGPT / No limite até 19:21", "Pôr no Automático" e, com outro provedor
+ * livre, "Seguir com <IA> desta vez". Ausente = servidor anterior; o bot fora da lista não tem relógio (Automático, o
+ * provedor dele tem conta livre, ou todas as IAs no limite: a pílula do topo diz).
+ */
+export type RelogioNoBot = { agenteId: string; ia: IdHarness; nome: string; voltaEm: EpochMs; seguirCom: { ia: IdHarness; nome: string } | null };
 
 /**
  * definido em 2026-10-16 (NOD-302, continuação da NOD-253): o pedido de colega SEM task (a triagem `delegacao`/`peer`) que a

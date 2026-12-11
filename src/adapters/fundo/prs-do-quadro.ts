@@ -90,7 +90,7 @@ const TETO_RESPOSTA = 2 * 1024 * 1024;
  * primária acabou (`x-ratelimit-remaining: 0`) ou quando é o secondary rate limit, que vem com `retry-after` e/ou a frase
  * "secondary rate limit" no corpo. O corpo só é testado pela regex (até 4 KiB), nunca vai a log nem a erro.
  */
-async function limiteNo403(resp: Response): Promise<boolean> {
+export async function limiteNo403(resp: Response): Promise<boolean> {
   if (resp.headers.get("x-ratelimit-remaining") === "0" || resp.headers.get("retry-after") !== null) return true;
   try {
     return /rate limit/i.test((await resp.text()).slice(0, 4096));

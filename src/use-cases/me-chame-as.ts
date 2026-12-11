@@ -109,7 +109,7 @@ async function condicaoDoPedido(deps: Deps, turno: Turno, input: { quando?: Quan
 }
 
 /** ADA-232: a tarefa do quadro cujo trabalho este turno é (a raiz da cadeia); null = não é trabalho de tarefa. */
-async function tarefaDoTurno(deps: Deps, turno: Turno): Promise<TarefaQuadro | null> {
+export async function tarefaDoTurno(deps: Pick<Deps, "repos">, turno: Turno): Promise<TarefaQuadro | null> {
   const raiz = turno.retomaTurnoId ? await deps.repos.turnos.raizDaCadeia(turno.id) : turno;
   const e = raiz ? await deps.repos.quadroExecucoes.doTurnoRaiz(raiz.id) : null;
   return e ? await deps.repos.quadros.tarefa(e.tarefaId) : null;
@@ -154,11 +154,12 @@ function entradaDaVoltaPorEvento(c: CondicaoDaVolta, motivo: string): string {
  * a hora em que o comando terminou (a fila entrega na hora; a volta conta no teto de voltas seguidas como as marcadas e
  * passa pelo mesmo alarme de voltas sem novidade).
  */
-export async function enfileirarVolta(deps: DepsVolta, turno: Turno, v: { acordarEm: number; entradaTexto: string; motivo: string; daTarefa?: true }): Promise<{ volta: Turno | null; events: RuntimeEvent[] } | null> {
+export async function enfileirarVolta(deps: DepsVolta, turno: Turno, v: { acordarEm: number; entradaTexto: string; motivo: string; daTarefa?: true; daVigia?: true }): Promise<{ volta: Turno | null; events: RuntimeEvent[] } | null> {
   const trabalho = turno.trabalhoId ? await deps.repos.trabalhos.buscar(turno.trabalhoId) : null;
   // ADA-16 × ADA-232 (ADR-163): o reacionamento da tarefa (`daTarefa`) volta ao trabalho dela mesmo já terminado — ele
   // acaba quando o turno conclui, e a retomada o reabre (quem chama sincroniza). Só o parado pela pessoa não volta.
-  const reabreDaTarefa = v.daTarefa === true && trabalho?.origem === "quadro" && trabalho.estado !== "parado";
+  // XUM-45 (2026-12-09): a vigia de PR (`daVigia`) faz o mesmo em qualquer task: o PR mudou depois que ela terminou.
+  const reabreDaTarefa = (v.daVigia === true || (v.daTarefa === true && trabalho?.origem === "quadro")) && trabalho?.estado !== "parado";
   if (trabalho && !trabalhoAberto(trabalho.estado) && !reabreDaTarefa) return null;
   const agora = deps.agora();
   const retomaTurnoId = origemDaVolta(turno);

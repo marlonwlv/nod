@@ -1,3 +1,5 @@
+import { iniciarLacoDespertadores } from "../fundo/despertadores.ts";
+import { dispararDespertadores } from "../../use-cases/despertadores.ts";
 import { iniciarBackfillTarefas } from "../fundo/backfill-tarefas.ts";
 import type { DriverComputador } from "../../contracts/computador.ts";
 import type { ProvedoresVoz } from "../voz/spi.ts";
@@ -29,6 +31,8 @@ import { iniciarLacoConvites } from "../fundo/laco-convites.ts";
 import { iniciarLacoMinhaConta } from "../fundo/laco-minha-conta.ts";
 import { iniciarLacoPrsDoQuadro, planoPrsDoQuadro } from "../fundo/prs-do-quadro.ts";
 import { sincronizarPrsDoQuadro } from "../../use-cases/prs-do-quadro.ts";
+import { iniciarFaxinaPrsVigiados, iniciarLacoPrsVigiados, planoPrsVigiados } from "../fundo/prs-vigiados.ts";
+import { encerrarVigiasDesligadas, listarPrsVigiados, processarPrsVigiados } from "../../use-cases/prs-vigiados.ts";
 import { executar } from "./rotas/dentro-de-tx.ts";
 import { limiteDoAmbiente } from "../../domain/computador.ts";
 import { iniciarVarredorExpiracao } from "../fundo/varredor-expiracao.ts";
@@ -64,7 +68,7 @@ export type OpcoesBoot = {
   porta?: number;
   host?: string;
   /** Intervalos dos laços (testes encurtam). */
-  intervalos?: { orquestradorMs?: number; schedulerMs?: number; leaseMs?: number; expiracaoMs?: number; outboxMs?: number; ociosidadeMs?: number; navegadoresMs?: number; disjuntorMs?: number; prsDoQuadroMs?: number };
+  intervalos?: { orquestradorMs?: number; schedulerMs?: number; leaseMs?: number; expiracaoMs?: number; outboxMs?: number; ociosidadeMs?: number; navegadoresMs?: number; disjuntorMs?: number; prsDoQuadroMs?: number; prsVigiadosMs?: number; despertadoresMs?: number };
   listarPessoas?: () => Promise<{ tenantId: string; id: string }[]>;
   /** Drivers do registry; default: catcher (+ claude-cli/codex-cli quando NOD_EXECUTOR os pede ou é auto). */
   drivers?: (p: { urlNod: string; app: App }) => Driver[];
@@ -332,7 +336,10 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
   let lacoConvites: Laco = nada;
   let lacoDisjuntor: Laco = nada;
   let lacoPrsDoQuadro: Laco = nada;
+  let lacoPrsVigiados: Laco = nada;
+  let faxinaPrsVigiados: Laco = nada;
   let lacoBackfillTarefas: Laco = nada;
+  let lacoDespertadores: Laco = nada;
   let despachante: DespachanteOutbox | null = null;
   let lacosLigados = false;
   let ligando: Promise<void> | null = null;
@@ -409,6 +416,8 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
     // NOD-346: só com NOD_MINHA_CONTA (a exportação e, com NOD_PURGA_CONTA, a purga).
     // ADA-252: o lembrete do convite pendente (só com NOD_WORKSPACES).
     if (app.contas?.workspaces) lacoConvites = iniciarLacoConvites({ servico: app.contas.workspaces });
+    // ADR-203 (regra 1, fase 2): os despertadores da tarefa, a cada minuto, no executor vivo (o do interruptor).
+    lacoDespertadores = iniciarLacoDespertadores({ db, intervaloMs: iv.despertadoresMs, opcoes: { listarPessoas: o.listarPessoas }, disparar: (escopo) => app.dentro(escopo, (d) => executar(d, dispararDespertadores, { executor: app.executor })) });
     if (app.contas?.minhaConta) lacoMinhaConta = iniciarLacoMinhaConta({ db, servico: app.contas.minhaConta, opcoes: { listarPessoas: o.listarPessoas } });
     // NOD-374: re-sonda as falhas abertas dos apps (1, 2, 5, 15, 30 min); a confirmação depois da chamada vale nas duas cores.
     lacoDisjuntor = app.disjuntor.iniciarLaco({ intervaloMs: iv.disjuntorMs, opcoes: { listarPessoas: o.listarPessoas } });
@@ -429,6 +438,28 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
         opcoes: { listarPessoas: o.listarPessoas },
       });
     }
+    // XUM-45 (2026-12-09, o modelo do T3 Code): os PRs que os bots vigiam (vigiar_pr), a cada 30 s, na mesma trava de
+    // tenants e na mesma credencial do laço do quadro; NOD_PRS_VIGIADOS=0 desliga.
+    const planoVigia = planoPrsVigiados(env);
+    if (planoVigia) {
+      lacoPrsVigiados = iniciarLacoPrsVigiados({
+        db,
+        fonte: planoVigia.fonte,
+        tenants: planoVigia.tenants,
+        ...(iv.prsVigiadosMs ? { intervaloMs: iv.prsVigiadosMs } : {}),
+        agora,
+        listar: async (escopo) => (await app.dentro(escopo, (d) => executar(d, listarPrsVigiados, {}))),
+        processar: async (escopo, leituras, lidasEm) => { await app.dentro(escopo, (d) => executar(d, processarPrsVigiados, { leituras, lidasEm })); },
+        opcoes: { listarPessoas: o.listarPessoas },
+      });
+    }
+    // Revisão do PR #505: quem o laço não lê (desligado, tenant fora da trava) não fica com vigia presa segurando a task.
+    faxinaPrsVigiados = iniciarFaxinaPrsVigiados({
+      db,
+      tenants: planoVigia?.tenants ?? new Set(),
+      encerrar: async (escopo) => { await app.dentro(escopo, (d) => executar(d, encerrarVigiasDesligadas, {})); },
+      opcoes: { listarPessoas: o.listarPessoas },
+    });
     // ADR-192 (etapa 4): o backfill das Tarefas antigas, uma passada por boot (idempotente); NOD_TAREFAS_BACKFILL=0 desliga.
     if (env.NOD_TAREFAS_BACKFILL !== "0") lacoBackfillTarefas = iniciarBackfillTarefas(db, { listarPessoas: o.listarPessoas });
   };
@@ -443,7 +474,7 @@ export async function boot(o: OpcoesBoot = {}): Promise<ServidorNod> {
     (parandoLacos ??= (async () => {
       await ligando?.catch(() => undefined);
       const pararDespachante = o.soLigacoes ? despachante?.soLigacoes(() => app.voz.pessoasComLigacao()) : despachante?.parar();
-      await Promise.all([scheduler.parar(), varredorLease.parar(), varredorExpiracao.parar(), varredorOciosidade.parar(), varredorNavegadores.parar(), varredorMaquinas.parar(), lacoMinhaConta.parar(), lacoConvites.parar(), lacoDisjuntor.parar(), lacoPrsDoQuadro.parar(), lacoBackfillTarefas.parar(), pararDespachante]);
+      await Promise.all([scheduler.parar(), varredorLease.parar(), varredorExpiracao.parar(), varredorOciosidade.parar(), varredorNavegadores.parar(), varredorMaquinas.parar(), lacoMinhaConta.parar(), lacoConvites.parar(), lacoDisjuntor.parar(), lacoPrsDoQuadro.parar(), lacoPrsVigiados.parar(), faxinaPrsVigiados.parar(), lacoBackfillTarefas.parar(), lacoDespertadores.parar(), pararDespachante]);
       // Não religa: ligarLacos() já recusa com drenando/fechado; o estado() passa a dizer a verdade.
       lacosLigados = false;
     })());

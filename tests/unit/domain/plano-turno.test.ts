@@ -22,6 +22,11 @@ const base: EntradaPlano = { turno, agente, memorias: [], concessoes, conectores
 const nomes = (p: ReturnType<typeof montarPlano>) => p.catalogo.ferramentas.map((f) => f.nome);
 
 describe("montarPlano", () => {
+  // XUM-59: o dono durável do navegador é a tarefa quando ela existe; o turno segue só como metadado.
+  it("leva o trabalhoId da tarefa ao plano e omite sem tarefa", () => {
+    expect(montarPlano({ ...base, turno: { ...turno, trabalhoId: "w1" } })).toMatchObject({ trabalhoId: "w1", turnoId: "t1", conversaId: "c1" });
+    expect(montarPlano(base)).not.toHaveProperty("trabalhoId");
+  });
   // NOD-442: gerir_quadro é de QUALQUER bot, mas só com o experimento ligado e nos modos de trabalho.
   it("gerir_quadro só com o experimento Quadro e nos modos do quadro", () => {
     expect(nomes(montarPlano(base))).not.toContain("gerir_quadro");
@@ -430,6 +435,15 @@ describe("montarPlano: o onboarding por ligação (ADR-077)", () => {
     expect(conversa.promptSistema).not.toContain("testes, build, CI, QA");
     for (const modo of ["criacao", "rotina", "delegacao"] as const) expect(nomes(montarPlano({ ...base, modo, terminal: true }))).toContain("esperar_comando");
     for (const modo of ["sala", "ligacao", "peer"] as const) expect(nomes(montarPlano({ ...base, modo, terminal: true }))).not.toContain("esperar_comando");
+  });
+
+  it("XUM-45: vigiar_pr e parar_de_vigiar_pr entram só com a vigia ligada para a conta, nos modos do me_chame_as e com ou sem terminal; fora da frente", () => {
+    expect(nomes(montarPlano(base))).not.toContain("vigiar_pr");
+    const ligada = montarPlano({ ...base, vigiaDePr: true });
+    expect(nomes(ligada)).toEqual(expect.arrayContaining(["vigiar_pr", "parar_de_vigiar_pr"]));
+    expect(ligada.promptSistema).toContain("chame vigiar_pr com a URL do PR e encerre o turno");
+    for (const modo of ["criacao", "rotina", "delegacao"] as const) expect(nomes(montarPlano({ ...base, modo, vigiaDePr: true }))).toContain("vigiar_pr");
+    for (const modo of ["sala", "ligacao", "peer"] as const) expect(nomes(montarPlano({ ...base, modo, vigiaDePr: true }))).not.toContain("vigiar_pr");
   });
 
   it("NOD-323: anexar_midia só com pasta do bot e Bash, e o prompt manda usá-la em vez de caminho na fala", () => {

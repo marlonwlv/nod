@@ -1,6 +1,8 @@
 import type { MovimentoTarefa, NovoMovimento } from "../contracts/freios-quadro.ts";
 import type { AutorLote, ColunaQuadro, ExecucaoTarefa, GrupoColuna, IdColuna, ItemLinear, ModoConversa, OpQuadro, PelaFala, QuemFecha, TarefaQuadro } from "../contracts/quadro.ts";
 import { LIMITES_QUADRO, MODOS_ESCOLHIVEIS } from "../contracts/quadro.ts";
+import { NIVEIS_DE_SEGUIR, type NivelDeSeguir, type OpDeEtapa } from "../contracts/tarefa-aberta-extras.ts";
+import { lerOpDeEtapa, lerOpDespertador, opcoesDaPergunta } from "./tarefa-aberta-extras.ts";
 import { RECADO_MAX } from "../contracts/quadro-execucoes.ts";
 import { ANEXOS_POR_COMENTARIO } from "../contracts/anexo.ts";
 import { MODOS_ACIONAR, type ModoAcionar } from "../contracts/quadro-comentarios.ts";
@@ -18,6 +20,7 @@ import { alvoPelaResposta, alvoPeloContexto, type ContextoDaConversa } from "./c
 import { descricaoJuntada, motivoDaJuncao } from "./juntar-tarefas.ts";
 import { identificadorDaUrl } from "./importar-linear.ts";
 import { validarNomeQuadro } from "./quadros-do-bot.ts";
+import { ERRO_DA_CADENCIA, lerCadencia } from "./autonomia/periodo.ts";
 import { LIMITES_QUADROS } from "../contracts/quadros-do-bot.ts";
 import { OPS_LABEL } from "../contracts/quadro-labels.ts";
 import { aplicarLabels, lerCamposDeLabel, lerOpLabel, mexeEmLabelOuPrazo, prazoDaTarefaLegivel } from "./quadro-labels.ts";
@@ -192,9 +195,12 @@ export function lerOp(v: unknown): OpQuadro | ErroOp {
       // ADA-28 (ADR-159, escopo E): quem dá o Done.
       if (v.quem_fecha !== undefined && v.quem_fecha !== "bot" && v.quem_fecha !== "pessoa") return { erro: "quem_fecha é bot ou pessoa" };
       const quemFecha = v.quem_fecha as "bot" | "pessoa" | undefined;
+      // ADR-205: quando o balanço da Autonomia fecha.
+      const cadencia = v.cadencia === undefined ? undefined : lerCadencia(v.cadencia);
+      if (cadencia === null) return { erro: ERRO_DA_CADENCIA };
       const extra = lerNomeEProjeto(v);
       if (falhou(extra)) return extra;
-      return { tipo: "editar_quadro", ...(meta !== undefined ? { meta: meta || null } : {}), ...(prazo !== undefined ? { prazo } : {}), ...(quemFecha ? { quem_fecha: quemFecha } : {}), ...extra };
+      return { tipo: "editar_quadro", ...(meta !== undefined ? { meta: meta || null } : {}), ...(prazo !== undefined ? { prazo } : {}), ...(quemFecha ? { quem_fecha: quemFecha } : {}), ...(cadencia ? { cadencia } : {}), ...extra };
     }
     case "criar_tarefa": {
       const titulo = textoObrigatorio(v.titulo, "titulo", LIMITES_QUADRO.titulo);
@@ -208,7 +214,10 @@ export function lerOp(v: unknown): OpQuadro | ErroOp {
       if (falhou(prioridade)) return prioridade;
       const campos = lerCamposDeLabel(v);
       if (falhou(campos)) return campos;
-      return { tipo: "criar_tarefa", titulo, ...(descricao ? { descricao } : {}), ...(v.status !== undefined ? { status: (v.status as string).trim() } : {}), ...(agente !== undefined ? { agente } : {}), ...(prioridade !== undefined ? { prioridade } : {}), ...campos };
+      // ADR-203 (0196): a mãe, a etapa e os bloqueios.
+      const etapa = lerOpDeEtapa(v);
+      if (falhou(etapa)) return etapa;
+      return { tipo: "criar_tarefa", titulo, ...(descricao ? { descricao } : {}), ...(v.status !== undefined ? { status: (v.status as string).trim() } : {}), ...(agente !== undefined ? { agente } : {}), ...(prioridade !== undefined ? { prioridade } : {}), ...campos, ...etapa };
     }
     case "importar_linear": {
       if (!Array.isArray(v.itens) || v.itens.length === 0) return { erro: "itens vazio" };
@@ -260,13 +269,23 @@ export function lerOp(v: unknown): OpQuadro | ErroOp {
       if (falhou(fala)) return fala;
       const campos = lerCamposDeLabel(v);
       if (falhou(campos)) return campos;
+      // ADR-203 (regra 8): marcar como duplicada de outra (o código, o id ou o título dela); null tira a marca. Sem status, a
+      // duplicada vai para Cancelado com o motivo "duplicada de X" (o motivo que o bot já precisava dar ao cancelar).
+      const duplicadaDe = nulavel(v.duplicada_de, "duplicada_de", 200);
+      if (falhou(duplicadaDe)) return duplicadaDe;
+      const etapa = lerOpDeEtapa(v);
+      if (falhou(etapa)) return etapa;
+      // P2b (04/12): as opções vão com a pergunta (a que ela tira também tira as opções).
+      if (etapa.opcoes && (pergunta === undefined || pergunta === null)) return { erro: "opcoes só junto com a pergunta" };
+      const status = v.status !== undefined ? (v.status as string).trim() : duplicadaDe ? "cancelado" : undefined;
+      const motivoFinal = motivo || (duplicadaDe ? `duplicada de ${duplicadaDe}` : undefined);
       return {
-        tipo: "mudar_tarefa", tarefa, ...fala, ...campos,
+        tipo: "mudar_tarefa", tarefa, ...fala, ...campos, ...etapa, ...(duplicadaDe !== undefined ? { duplicada_de: duplicadaDe } : {}),
         ...(titulo !== undefined ? { titulo } : {}), ...(descricao !== undefined ? { descricao } : {}),
-        ...(v.status !== undefined ? { status: (v.status as string).trim() } : {}), ...(agente !== undefined ? { agente } : {}),
+        ...(status !== undefined ? { status } : {}), ...(agente !== undefined ? { agente } : {}),
         ...(pr !== undefined ? { pr_url: pr } : {}), ...(prioridade !== undefined ? { prioridade } : {}), ...(pergunta !== undefined ? { pergunta } : {}),
         ...(v.excluir === true ? { excluir: true } : {}), ...(v.sem_iniciar === true ? { sem_iniciar: true } : {}),
-        ...(v.parar_anterior === true ? { parar_anterior: true } : {}), ...(motivo ? { motivo } : {}),
+        ...(v.parar_anterior === true ? { parar_anterior: true } : {}), ...(motivoFinal ? { motivo: motivoFinal } : {}),
       };
     }
     case "responder": {
@@ -487,6 +506,35 @@ export function lerOp(v: unknown): OpQuadro | ErroOp {
       if (falhou(anexos)) return anexos;
       return { tipo: "comentar", texto, ...(tarefa ? { tarefa } : {}), ...(responderA ? { responder_a: responderA } : {}), ...(acionar ? { acionar } : {}), ...(anexos ? { anexos } : {}) };
     }
+    case "despertar": {
+      const tarefa = textoObrigatorio(v.tarefa, "tarefa", 200);
+      if (falhou(tarefa)) return tarefa;
+      const d = lerOpDespertador(v);
+      if (falhou(d)) return d;
+      return { tipo: "despertar", tarefa, ...d };
+    }
+    case "parar_despertador":
+    case "retomar_despertador": {
+      const tarefa = textoObrigatorio(v.tarefa, "tarefa", 200);
+      if (falhou(tarefa)) return tarefa;
+      const despertador = textoObrigatorio(v.despertador, "despertador", 100);
+      if (falhou(despertador)) return despertador;
+      return { tipo: v.tipo, tarefa, despertador };
+    }
+    case "seguir_tarefa": {
+      const tarefa = textoObrigatorio(v.tarefa, "tarefa", 200);
+      if (falhou(tarefa)) return tarefa;
+      if (!(NIVEIS_DE_SEGUIR as readonly unknown[]).includes(v.nivel)) return { erro: "nivel é tudo, importante ou nao" };
+      return { tipo: "seguir_tarefa", tarefa, nivel: v.nivel as NivelDeSeguir };
+    }
+    case "resolver_conversa": {
+      const tarefa = textoObrigatorio(v.tarefa, "tarefa", 200);
+      if (falhou(tarefa)) return tarefa;
+      const comentario = textoObrigatorio(v.comentario, "comentario", 100);
+      if (falhou(comentario)) return comentario;
+      if (v.resolvida !== undefined && typeof v.resolvida !== "boolean") return { erro: "resolvida não é booleano" };
+      return { tipo: "resolver_conversa", tarefa, comentario, resolvida: v.resolvida !== false };
+    }
     case "editar_comentario":
     case "apagar_comentario": {
       const tarefa = textoObrigatorio(v.tarefa, "tarefa", 200);
@@ -510,7 +558,7 @@ export function lerOp(v: unknown): OpQuadro | ErroOp {
 }
 
 /** NOD-443: as ações que vão sozinhas na chamada (não são lote de tarefas). */
-export const OPS_DE_PESSOAS = ["adicionar_pessoa", "tirar_pessoa", "mudar_modo", "comentar", "editar_comentario", "apagar_comentario"] as const;
+export const OPS_DE_PESSOAS = ["adicionar_pessoa", "tirar_pessoa", "mudar_modo", "comentar", "editar_comentario", "apagar_comentario", "resolver_conversa", "seguir_tarefa", "despertar", "parar_despertador", "retomar_despertador"] as const;
 
 /** A escolha de cada chip (2026-11-10): [{agente, modo}], no máximo 20, cada um com um modo conhecido. */
 function lerAcionar(v: unknown): Readonly<Record<string, ModoAcionar>> | undefined | ErroOp {
@@ -656,14 +704,18 @@ export function resumoDaMeta(q: { prazo: string | null; colunas?: readonly Colun
 
 /** O que o lote fez, numa frase (a faixa do quadro e o histórico mostram). */
 export function resumoDoLote(ops: readonly OpQuadro[], frasesDasColunas: readonly string[] = []): string {
-  const n = { quadro: 0, criadas: 0, trazidas: 0, mudadas: 0, respostas: 0, meta: 0, prazo: 0, nome: 0, projeto: 0 };
+  const n = { quadro: 0, criadas: 0, trazidas: 0, mudadas: 0, respostas: 0, meta: 0, prazo: 0, nome: 0, projeto: 0, cadencia: 0 };
+  const motivos: string[] = [];
   for (const o of ops) {
     if (o.tipo === "criar_quadro") n.quadro++;
     else if (o.tipo === "criar_tarefa") n.criadas++;
     else if (o.tipo === "importar_linear") n.trazidas += o.itens.length;
-    else if (o.tipo === "mudar_tarefa" || o.tipo === "terminei") n.mudadas++;
+    else if (o.tipo === "mudar_tarefa" || o.tipo === "terminei") {
+      n.mudadas++;
+      if ("motivo" in o && o.motivo && !motivos.includes(o.motivo)) motivos.push(o.motivo);
+    }
     else if (o.tipo === "responder") n.respostas++;
-    else if (o.tipo === "editar_quadro") { if (o.meta !== undefined) n.meta++; if (o.prazo !== undefined) n.prazo++; if (o.nome !== undefined) n.nome++; if (o.projeto !== undefined) n.projeto++; }
+    else if (o.tipo === "editar_quadro") { if (o.meta !== undefined) n.meta++; if (o.prazo !== undefined) n.prazo++; if (o.nome !== undefined) n.nome++; if (o.projeto !== undefined) n.projeto++; if (o.cadencia !== undefined) n.cadencia++; }
   }
   const plural = (k: number, s: string, p: string) => `${k} ${k === 1 ? s : p}`;
   const tarefas = [
@@ -672,13 +724,14 @@ export function resumoDoLote(ops: readonly OpQuadro[], frasesDasColunas: readonl
     n.prazo ? "mudou o prazo" : "",
     n.nome && !n.quadro ? "renomeou o quadro" : "",
     n.projeto && !n.quadro ? "mudou o projeto" : "",
+    n.cadencia ? "mudou quando o balanço fecha" : "",
     n.criadas ? `criou ${plural(n.criadas, "tarefa", "tarefas")}` : "",
     n.trazidas ? `trouxe ${plural(n.trazidas, "tarefa", "tarefas")} do Linear` : "",
     n.mudadas ? `mudou ${plural(n.mudadas, "tarefa", "tarefas")}` : "",
     n.respostas ? "respondeu" : "",
   ].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase());
   // As colunas falam a frase do protótipo ("Compras removida · 2 tarefas em Produção"), antes das tarefas.
-  return [...frasesDasColunas, ...(tarefas ? [tarefas] : [])].join(" · ") || "Nada mudou";
+  return [...frasesDasColunas, ...(tarefas ? [tarefas] : []), ...(motivos.length ? [`Motivo: ${motivos.join("; ")}`] : [])].join(" · ") || "Nada mudou";
 }
 
 /**
@@ -1031,6 +1084,8 @@ export function planejarLote(p: {
   turnoConfiavel?: boolean;
   /** O autor fala num turno da pessoa (conversa/ligação): pode começar a própria tarefa (revisão rodada 3). */
   autorNaConversa?: boolean;
+  /** true só no turno confiável aberto pelo scheduler; não amplia outros poderes do limite normal. */
+  origemRotina?: boolean;
   /** Revisão 5 do PR #623: os códigos de outro prefixo que são de tarefas deste quadro (código → id), para o resolverTarefa. */
   codigosAntigos?: ReadonlyMap<string, string>;
   /** A tarefa que o turno do autor executa: o `terminei` sem tarefa vale para ela (ADR-142). */
@@ -1328,6 +1383,40 @@ export function planejarLote(p: {
   // passagem que a pessoa configurou, e valem também pelo status direto; o resto que passa a outro agente é atribuir.
   const PASSAR_A_OUTRO = recusaDoLimite("mover a tarefa para uma coluna que a passa a outro agente fora das saídas da sua etapa (isso é atribuir; para fechar a etapa, use terminei; para pedir ajustes, devolver)", true);
   const saidaDaEtapa = (de: IdColuna, para: IdColuna, agenteDeAntes: string | null) => para === proximaDaEtapa(colunas, de, agenteDeAntes) || para === voltaDaEtapa(colunas, de, agenteDeAntes);
+  // ADR-203 (0196, regras 2 e 3): a mãe, a etapa e os bloqueios marcados à mão. Um nível só; a mãe e os bloqueios já
+  // existem (a tarefa criada neste lote ainda não tem id: o bot cria a mãe numa chamada e as subtarefas na seguinte).
+  const aplicarEtapa = (t: TarefaPlanejada, op: OpDeEtapa): string | null => {
+    const achar = (ref: string, campo: string): TarefaPlanejada | string => {
+      const x = resolverTarefa(tarefas, ref, busca());
+      if (falhou(x)) return x.erro;
+      if (x.nova) return `${campo}: a tarefa precisa existir antes (crie numa chamada e use na seguinte)`;
+      if (x.id === t.id) return `${campo}: não pode ser a própria tarefa`;
+      return x;
+    };
+    if (op.mae === null) { t.maeId = null; t.etapa = null; } else if (op.mae !== undefined) {
+      const m = achar(op.mae, "mae");
+      if (typeof m === "string") return m;
+      if (m.maeId) return "mae: uma subtarefa não tem subtarefas (um nível só)";
+      if (!t.nova && tarefas.some((x) => x.maeId === t.id)) return "mae: esta tarefa já tem subtarefas (um nível só)";
+      t.maeId = m.id;
+      t.etapa ??= 1;
+    }
+    if (op.etapa !== undefined) {
+      if (op.etapa !== null && !t.maeId) return "etapa só em subtarefa (passe mae)";
+      t.etapa = op.etapa;
+    }
+    for (const ref of op.bloquear ?? []) {
+      const b = achar(ref, "bloquear");
+      if (typeof b === "string") return b;
+      t.bloqueadaPor = [...new Set([...(t.bloqueadaPor ?? []), b.id])];
+    }
+    for (const ref of op.desbloquear ?? []) {
+      const b = resolverTarefa(tarefas, ref, busca());
+      if (falhou(b)) return b.erro;
+      t.bloqueadaPor = (t.bloqueadaPor ?? []).filter((x) => x !== b.id);
+    }
+    return null;
+  };
   const mudar = (op: Extract<OpQuadro, { tipo: "mudar_tarefa" }>, viaTerminei = false): string | null => {
     const t = resolverTarefa(tarefas, op.tarefa, busca());
     if (falhou(t)) return t.erro;
@@ -1360,12 +1449,28 @@ export function planejarLote(p: {
     }
     const agenteId = agenteDe(op.agente);
     if (falhou(agenteId)) return agenteId.erro;
-    // As duas travas (merge da NOD-417 com a NOD-430): o limite normal (só a própria tarefa) e o turno de fora (não se toma).
-    const limitado = limiteNaTarefa(t, agenteId, op.titulo !== undefined || op.descricao !== undefined || op.prioridade !== undefined || op.sem_iniciar === true || mexeEmLabelOuPrazo(op));
-    if (limitado) return limitado;
-    if (!pelaFala.has(t.id) && seToma(t.nova ? null : t.id, agenteId)) return t.nova ? ERRO_CRIAR_PARA_SI : ERRO_SE_TOMA;
-    const status = colunaDe(op.status);
+    // ADR-203 (regra 8): a duplicada sem status vai para Cancelado (o parse já faz isso; a op montada no código também).
+    const status = colunaDe(op.status ?? (op.duplicada_de ? "cancelado" : undefined));
     if (falhou(status)) return status.erro;
+    // XUM-76: o scheduler pode repetir o mesmo ciclo depois de uma falha de transporte. Se a rotina já está exatamente
+    // com a própria tarefa no destino e não pediu outra mutação, o retry é um no-op: não cria lote/atividade dizendo que
+    // moveu de novo. Reabertura, texto, PR, pergunta, labels, prazo e os demais campos continuam no caminho normal.
+    const retryDaRotina = sozinho && p.origemRotina === true && p.origemConfiavel !== false
+      && t.agenteId === p.autorAgenteId && agenteId === p.autorAgenteId && status !== undefined && status === t.status
+      && op.titulo === undefined && op.descricao === undefined && op.prioridade === undefined && op.pergunta === undefined
+      && op.pr_url === undefined && !op.excluir && !op.sem_iniciar && !op.parar_anterior && !mexeEmLabelOuPrazo(op);
+    if (retryDaRotina) return null;
+    // XUM-76: uma rotina de orquestração pode pegar trabalho disponível, mas só para si, saindo do Backlog para a
+    // primeira coluna que inicia trabalho. O motivo vai ao histórico pelo caminho comum abaixo. Repetir a chamada não
+    // pega outra vez: depois do primeiro movimento a tarefa já tem dona e já saiu do Backlog.
+    const antesDaTarefa = antes.get(t.id);
+    const pegaDoBacklog = sozinho && p.origemRotina === true && p.origemConfiavel !== false && antesDaTarefa?.agenteId === null
+      && antesDaTarefa.status === colunaDoBacklog(colunas) && agenteId === p.autorAgenteId && status !== undefined
+      && (status === colunaDeAndamento(colunas) || op.status === "afazer");
+    // As duas travas (merge da NOD-417 com a NOD-430): o limite normal (só a própria tarefa) e o turno de fora (não se toma).
+    const limitado = pegaDoBacklog ? null : limiteNaTarefa(t, agenteId, op.titulo !== undefined || op.descricao !== undefined || op.prioridade !== undefined || op.sem_iniciar === true || mexeEmLabelOuPrazo(op));
+    if (limitado) return limitado;
+    if (!pegaDoBacklog && !pelaFala.has(t.id) && seToma(t.nova ? null : t.id, agenteId)) return t.nova ? ERRO_CRIAR_PARA_SI : ERRO_SE_TOMA;
     if (status !== undefined && status !== t.status && pessoaFecha() && grupoDe(colunas, status) === "feito") return ERRO_QUEM_FECHA;
     // A proveniência anda com o conteúdo (codex, rodada 3): escrito por turno não confiável, a tarefa fica de fora.
     // Revisão 3 do PR #628 (pós-merge), achado 2: o PR também (entra no turno da resposta, entradaDaResposta), e o pedido de
@@ -1380,9 +1485,15 @@ export function planejarLote(p: {
     // 0161: as labels (ids: o caso de uso já trocou os nomes) e o prazo. Não acionam ninguém nem mudam o histórico.
     if (op.labels !== undefined || op.por_labels !== undefined || op.tirar_labels !== undefined) t.labelIds = aplicarLabels(t.labelIds ?? [], op);
     if (op.prazo_em !== undefined) t.prazoEm = op.prazo_em;
+    const etapaErro = aplicarEtapa(t, op);
+    if (etapaErro) return etapaErro;
     if (agenteId !== undefined) t.agenteId = agenteId;
+    // P2b (0202): as opções vão junto com a pergunta (a tela e o bot pelo mesmo caminho).
+    if (op.opcoes && (op.pergunta === undefined || op.pergunta === null)) return "opcoes só junto com a pergunta";
     if (op.pergunta !== undefined) {
       t.pergunta = op.pergunta;
+      // P2b (0202): as opções valem para esta pergunta; uma pergunta sem opções (ou sem pergunta) zera as de antes.
+      t.perguntaOpcoes = op.pergunta === null ? null : opcoesDaPergunta(op);
       // Uma pergunta nova pede resposta nova.
       if (op.pergunta !== null) t.resposta = null;
     }
@@ -1394,10 +1505,20 @@ export function planejarLote(p: {
       // Abriu PR = Em revisão (NOD-419), a não ser que o mesmo passo diga outro status (ou o quadro não tenha a coluna).
       if (op.pr_url !== null && status === undefined && grupoDe(colunas, t.status) !== "feito" && colunas.some((c) => c.id === "revisao")) entrarEm(t, "revisao");
     }
-    const reabre = status !== undefined && status === antes.get(t.id)?.status && podeReabrirEm(colunas, status, op.status);
-    if (reabre && !t.nova && !p.vivas?.has(t.id)) { recomeco.add(t.id); pedidoDoRecomeco.set(t.id, op.status!); }
+    // ADR-203: a duplicada sem status vem com o status implícito (Cancelado), que não reabre nem é apelido de A fazer.
+    const pedido = op.status ?? "cancelado";
+    const reabre = status !== undefined && status === antes.get(t.id)?.status && podeReabrirEm(colunas, status, pedido);
+    if (reabre && !t.nova && !p.vivas?.has(t.id)) { recomeco.add(t.id); pedidoDoRecomeco.set(t.id, pedido); }
     if (status !== undefined) entrarEm(t, status);
-    if (status !== undefined && status !== "afazer" && APELIDOS_AFAZER.has(normalizarNome(op.status!))) pediuAfazer.add(t.id); else if (status !== undefined) pediuAfazer.delete(t.id);
+    if (status !== undefined && status !== "afazer" && APELIDOS_AFAZER.has(normalizarNome(pedido))) pediuAfazer.add(t.id); else if (status !== undefined) pediuAfazer.delete(t.id);
+    // ADR-203 (regra 8): a marca de duplicada só vive em Cancelado (o grupo fechado); sair de lá a tira.
+    if (op.duplicada_de) {
+      const original = resolverTarefa(tarefas, op.duplicada_de, busca());
+      if (falhou(original)) return original.erro;
+      if (original.id === t.id) return "duplicada_de: a tarefa não é duplicada dela mesma";
+      if (grupoDe(colunas, t.status) !== "fechado") return "duplicada_de vai com o status cancelado (a duplicada fica em Cancelado)";
+      t.duplicadaDe = original.id;
+    } else if (op.duplicada_de === null || (t.duplicadaDe && grupoDe(colunas, t.status) !== "fechado")) t.duplicadaDe = null;
     const passou = passar(t, de, agenteId);
     if (passou) return passou;
     if (sozinho && !viaTerminei && !pelaFala.has(t.id) && passagens.has(t.id) && t.agenteId !== p.autorAgenteId && !saidaDaEtapa(de, t.status, maoDeAntes)) return PASSAR_A_OUTRO;
@@ -1510,6 +1631,8 @@ export function planejarLote(p: {
         if (falhou(criada)) return erro(criada.erro);
         if (op.labels !== undefined || op.por_labels !== undefined) criada.labelIds = aplicarLabels([], op);
         if (op.prazo_em !== undefined) criada.prazoEm = op.prazo_em;
+        const etapaErro = aplicarEtapa(criada, op);
+        if (etapaErro) return erro(etapaErro);
         const exige = exigenciaDoAgente(null, criada.status, null);
         if (exige) return erro(exige);
         // Revisão 7 do PR #623: sem status nunca aciona, pela mesma regra do lote (acionaNaColuna, deveComecar), sem um

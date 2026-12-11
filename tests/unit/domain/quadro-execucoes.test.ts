@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MOTIVOS_FALHA, MOTIVOS_INTERRUPCAO } from "../../../src/contracts/motivos.ts";
 import { AVISO_SEM_SAIDA, SEM_SAIDA_MAX, TENTATIVAS_AUTOMATICAS_MAX, VOLTA_CI_SEM_CHECKS_MS } from "../../../src/contracts/quadro-execucoes.ts";
 import type { DesfechoExecucao } from "../../../src/contracts/quadro-execucoes.ts";
-import { classificarFalha, decidirAposTermino, type DesfechoCadeia, entradaDoNovoTrabalho, entradaDoReacionamento, entradaDoRecado, esperandoNaCadeia, estadoDaExecucao, estadoLinha, molduraDoRecado, saidaDoTurno, tentativasAutomaticasSeguidas, voltaCiPronta, voltaNaTela, voltaPorEventoPronta } from "../../../src/domain/quadro-execucoes.ts";
+import { classificarFalha, decidirAposTermino, type DesfechoCadeia, entradaDoNovoTrabalho, entradaDoReacionamento, entradaDoRecado, esperandoNaCadeia, estadoDaExecucao, estadoLinha, molduraDoRecado, saidaDoTurno, tentativasAutomaticasSeguidas, voltaAcordouPorFato, voltaCiPronta, voltaNaTela, voltaPorEventoPronta } from "../../../src/domain/quadro-execucoes.ts";
 
 const falhou = (m: Partial<DesfechoCadeia>): DesfechoCadeia => ({ estado: "interrompido", motivoInterrupcao: null, motivoFalha: null, parado: false, ...m });
 const exec = (m: { canceladaEm?: number | null; motivo?: string | null; desfecho?: DesfechoExecucao | null } = {}) => ({ canceladaEm: null, motivo: null, desfecho: null, ...m });
@@ -267,5 +267,37 @@ describe("voltaPorEventoPronta (2026-11-10, os wakeups do Multica)", () => {
     expect(voltaPorEventoPronta("tarefa", { tarefa: t("bloqueado", "iniciado"), estado: "bloqueado", desde: 0, agora: 1 })).toBe(true);
     expect(voltaPorEventoPronta("tarefa", { tarefa: t("cancelado", "fechado"), estado: "feito", desde: 0, agora: 1 })).toBe(true);
     expect(voltaPorEventoPronta("tarefa", { tarefa: null, estado: "feito", desde: 0, agora: 1 })).toBe(true);
+  });
+});
+
+describe("XUM-45: a volta acordou pelo fato (voltaAcordouPorFato)", () => {
+  const desde = 1_000_000;
+  it("ci: checks terminados depois da volta ou PR fora de aberto são fato; pendente, antigo, sem checks e sem PR não", () => {
+    const ci = (pr: Parameters<typeof voltaAcordouPorFato>[1]["pr"]) => voltaAcordouPorFato("ci", { pr }, desde);
+    expect(ci({ estado: "aberto", ci: "ok", vistoEm: desde + 1 })).toBe(true);
+    expect(ci({ estado: "aberto", ci: "falhou", vistoEm: desde })).toBe(true);
+    expect(ci({ estado: "mergeado", ci: "pendente", vistoEm: desde + 1 })).toBe(true);
+    expect(ci({ estado: "fechado", ci: null, vistoEm: desde + 1 })).toBe(true);
+    expect(ci({ estado: "aberto", ci: "pendente", vistoEm: desde + 1 })).toBe(false);
+    expect(ci({ estado: "aberto", ci: "ok", vistoEm: desde - 1 })).toBe(false);
+    // A folga da CI sem nenhum check (PR em draft) acorda, mas não é fato.
+    expect(ci({ estado: "aberto", ci: null, vistoEm: desde + 1 })).toBe(false);
+    expect(ci(null)).toBe(false);
+  });
+  it("revisão: o PR que já tinha saído de aberto antes da volta nascer acorda na hora, mas não é fato novo", () => {
+    expect(voltaAcordouPorFato("ci", { pr: { estado: "mergeado", ci: "ok", vistoEm: desde - 1 } }, desde)).toBe(false);
+    expect(voltaAcordouPorFato("ci", { pr: { estado: "fechado", ci: null, vistoEm: desde - 1 } }, desde)).toBe(false);
+    expect(voltaAcordouPorFato("merge", { pr: { estado: "mergeado", ci: "ok", vistoEm: desde - 1 } }, desde)).toBe(false);
+    expect(voltaAcordouPorFato("conflito", { pr: { estado: "aberto", ci: "ok", conflito: true, vistoEm: desde - 1 } }, desde)).toBe(false);
+    expect(voltaAcordouPorFato("tarefa", { tarefa: { mudadoEm: desde - 1 } }, desde)).toBe(false);
+  });
+  it("merge, conflito e tarefa: o fato visto depois que a volta nasceu", () => {
+    expect(voltaAcordouPorFato("merge", { pr: { estado: "mergeado", ci: "ok", vistoEm: desde + 1 } }, desde)).toBe(true);
+    expect(voltaAcordouPorFato("merge", { pr: null }, desde)).toBe(false);
+    expect(voltaAcordouPorFato("conflito", { pr: { estado: "aberto", ci: "ok", conflito: true, vistoEm: desde } }, desde)).toBe(true);
+    expect(voltaAcordouPorFato("conflito", { pr: { estado: "fechado", ci: null, vistoEm: desde + 1 } }, desde)).toBe(true);
+    expect(voltaAcordouPorFato("tarefa", { tarefa: { mudadoEm: desde + 1 } }, desde)).toBe(true);
+    // A outra tarefa apagada: a espera perdeu o sentido (o fato é o sumiço).
+    expect(voltaAcordouPorFato("tarefa", { tarefa: null }, desde)).toBe(true);
   });
 });

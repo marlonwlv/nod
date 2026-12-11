@@ -1,5 +1,7 @@
+import type { OpDeEtapa } from "../../contracts/tarefa-aberta-extras.ts";
 import type { Executor } from "../../contracts/evento.ts";
 import type { ItemLinear, OpQuadro } from "../../contracts/quadro.ts";
+import type { Cadencia } from "../../contracts/autonomia.ts";
 import { ehOpDeTrabalho, lerOp } from "../../domain/quadro.ts";
 import type { IdAcao } from "../../domain/acoes/index.ts";
 import type { CodigoErro } from "../../domain/erro.ts";
@@ -149,16 +151,21 @@ type CamposTarefa = { titulo?: string; descricao?: string; status?: string; agen
 
 export const EXECUTORES_QUADRO = {
   "quadro.criar": umaAcao<{ meta?: string | null; prazo?: string | null; nome?: string; projeto?: string | null }>("criar_quadro"),
-  "quadro.editar": umaAcao<{ meta?: string | null; prazo?: string | null; nome?: string | null; projeto?: string | null; quem_fecha?: "bot" | "pessoa" }>("editar_quadro"),
-  "quadro.criar_tarefa": umaAcao<CamposTarefa & { titulo: string }>("criar_tarefa"),
+  "quadro.editar": umaAcao<{ meta?: string | null; prazo?: string | null; nome?: string | null; projeto?: string | null; quem_fecha?: "bot" | "pessoa"; cadencia?: Cadencia }>("editar_quadro"),
+  "quadro.criar_tarefa": umaAcao<CamposTarefa & OpDeEtapa & { titulo: string }>("criar_tarefa"),
   "quadro.importar_linear": umaAcao<{ itens: ItemLinear[] }>("importar_linear"),
   "quadro.importar_time_linear": importarTimeLinear,
   "quadro.assumir": assumirQuadro,
-  "quadro.mudar_tarefa": umaAcao<CamposTarefa & { tarefa: string; pr_url?: string | null; pergunta?: string | null; excluir?: boolean; sem_iniciar?: boolean; parar_anterior?: boolean; motivo?: string }>("mudar_tarefa"),
+  "quadro.mudar_tarefa": umaAcao<CamposTarefa & { tarefa: string; pr_url?: string | null; pergunta?: string | null; excluir?: boolean; sem_iniciar?: boolean; parar_anterior?: boolean; motivo?: string; duplicada_de?: string | null } & OpDeEtapa>("mudar_tarefa"),
   "quadro.responder": umaAcao<{ tarefa: string; resposta: string; avancar?: boolean }>("responder"),
   "quadro.comentar": umaAcao<{ texto: string; tarefa?: string; responder_a?: string; acionar?: { agente: string; modo: string }[] }>("comentar"),
   "quadro.editar_comentario": umaAcao<{ tarefa: string; comentario: string; texto: string; refazer?: boolean }>("editar_comentario"),
   "quadro.apagar_comentario": umaAcao<{ tarefa: string; comentario: string }>("apagar_comentario"),
+  "quadro.resolver_conversa": umaAcao<{ tarefa: string; comentario: string; resolvida?: boolean }>("resolver_conversa"),
+  "quadro.seguir_tarefa": umaAcao<{ tarefa: string; nivel: string }>("seguir_tarefa"),
+  "quadro.despertar": umaAcao<{ tarefa: string; pedido: string; em?: string; a_cada_min?: number; ate?: string; teto?: number; agente?: string; quando?: string; vale?: string; ao_vencer?: string }>("despertar"),
+  "quadro.parar_despertador": umaAcao<{ tarefa: string; despertador: string }>("parar_despertador"),
+  "quadro.retomar_despertador": umaAcao<{ tarefa: string; despertador: string }>("retomar_despertador"),
   "quadro.desfazer": umaAcao<{ lote?: string }>("desfazer"),
   "quadro.mover_tarefa": umaAcao<{ tarefa: string; quadro: string }>("mover_quadro"),
   "quadro.remover": umaAcao<{ bot?: string }>("remover_quadro"),

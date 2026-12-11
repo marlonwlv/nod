@@ -81,6 +81,8 @@ export type EstadoPilula = "assistindo" | "assumindo" | "controle" | "precisa" |
 export const MS_ASSUMINDO_VISIVEL = 300;
 /** D4, A: a dica "Assumir para mexer" perto do cursor dura isto. */
 export const MS_DICA_ASSUMIR = 2_000;
+/** XUM-63 (definido em 2026-12-08): a dica "A tela mudou" fica 2,5 s, o bastante para ler a frase inteira. */
+export const MS_DICA_TELA = 2_500;
 
 export function estadoDaPilula(v: Pick<VistaNavegador, "controle" | "pedido">, assumindoDesde: number | null, agora: number): EstadoPilula {
   if (v.pedido?.tipo === "aprovacao") return "aprovacao";
@@ -255,12 +257,15 @@ function htmlFavicon(a: AbaNavegador): string {
   return `<span class="nv-favicon" style="--nv-matiz:${corDoFavicon(a.url)}" aria-hidden="true">${esc(inicial)}</span>`;
 }
 
+/** XUM-67: a frase da aba de fundo em espera (congelada ou descarregada pelo zelador de recursos). */
+export const ESPERA_DA_ABA = "em espera para poupar o servidor; volta ao abrir";
+
 /**
  * A barra do navegador (D2, A e B): as abas do Chrome do bot e o endereço. Assistindo o endereço é só leitura (domínio
  * escuro, resto cinza, cadeado ou "Não seguro" em vermelho); no controle vira campo de verdade com voltar e recarregar. O
  * lugar fica baixinho no fim (N4). `precisa` (D2, A): o ponto azul na aba que precisa da pessoa (a ativa, com pedido).
  */
-export function htmlBarraDoNavegador(v: Pick<VistaNavegador, "abas" | "controle" | "lugar" | "pedido" | "aparelho">, o: { nome: string; editando?: string | null } = { nome: "o bot" }): string {
+export function htmlBarraDoNavegador(v: Pick<VistaNavegador, "abas" | "controle" | "lugar" | "pedido" | "aparelho" | "perfil">, o: { nome: string; editando?: string | null } = { nome: "o bot" }): string {
   const { aVista, mais } = abasVisiveis(v.abas);
   const noControle = v.controle === "pessoa";
   const precisa = v.controle === "precisa_de_voce" || v.pedido !== null;
@@ -268,15 +273,22 @@ export function htmlBarraDoNavegador(v: Pick<VistaNavegador, "abas" | "controle"
     const titulo = a.titulo.trim() || dominioDe(a.url) || "Nova aba";
     const ponto = a.ativa && precisa ? '<i class="nv-aba-ponto" aria-hidden="true"></i>' : "";
     const cursor = a.ativa && !noControle ? CURSORZINHO : "";
-    const rotulo = `${titulo}${a.ativa ? `, aba onde ${o.nome} está` : ""}${a.carregando ? ", carregando" : ""}`;
+    // XUM-67: a aba de fundo em espera fica esmaecida; o `title` diz por quê e que ela volta ao ser aberta.
+    const espera = a.dormindo && !a.ativa ? ESPERA_DA_ABA : "";
+    const rotulo = `${titulo}${a.ativa ? `, aba onde ${o.nome} está` : ""}${a.carregando ? ", carregando" : ""}${espera ? `, ${espera}` : ""}`;
     // Achado 6 do crítico: no painel estreito a aba inativa mostra só o favicon (o CSS esconde o título); o nome fica no
     // `title` e no `aria-label`.
-    return `<button type="button" class="nv-aba${a.ativa ? " ativa" : ""}" role="tab" aria-selected="${a.ativa}" data-nv="aba" data-aba="${esc(a.id)}"${noControle ? "" : ' aria-disabled="true"'} title="${esc(titulo)}" aria-label="${esc(rotulo)}">${htmlFavicon(a)}<span class="nv-aba-titulo">${esc(titulo)}</span>${cursor}${ponto}</button>`;
+    return `<button type="button" class="nv-aba${a.ativa ? " ativa" : ""}${espera ? " dormindo" : ""}" role="tab" aria-selected="${a.ativa}" data-nv="aba" data-aba="${esc(a.id)}"${noControle ? "" : ' aria-disabled="true"'} title="${esc(espera ? `${titulo} · ${espera}` : titulo)}" aria-label="${esc(rotulo)}">${htmlFavicon(a)}<span class="nv-aba-titulo">${esc(titulo)}</span>${cursor}${ponto}</button>`;
   }).join("");
   const maisAbas = mais > 0 ? `<span class="nv-aba-mais" title="${mais} ${mais === 1 ? "outra aba" : "outras abas"}">+${mais}</span>` : "";
   const ativa = v.abas.find((a) => a.ativa) ?? v.abas[0];
   const url = ativa?.url ?? "";
-  const lugar = `<span class="nv-lugar" title="Onde o navegador ${esc(deNome(o.nome))} roda">${esc(textoDoLugar(v.lugar, v.aparelho))}</span>`;
+  // XUM-66: o perfil sempre explícito. A aba anônima ganha o selo antes do lugar; o guardado diz no título onde os logins ficam.
+  const ondeRoda = textoDoLugar(v.lugar, v.aparelho);
+  const anonima = v.perfil === "anonima";
+  const tituloLugar = anonima ? `Aba anônima ${ondeRoda}: começou sem login nenhum e nada fica salvo quando o navegador fechar` : `Perfil ${deNome(o.nome)} ${ondeRoda}: os logins guardados ficam neste perfil`;
+  const selo = anonima ? `<span class="nv-perfil" data-perfil="anonima" title="${esc(tituloLugar)}">Aba anônima</span>` : "";
+  const lugar = `${selo}<span class="nv-lugar" data-perfil="${anonima ? "anonima" : "persistente"}" title="${esc(tituloLugar)}">${esc(ondeRoda)}</span>`;
   let endereco: string;
   if (noControle) {
     const valor = o.editando ?? url;
@@ -297,6 +309,7 @@ export function htmlBarraDoNavegador(v: Pick<VistaNavegador, "abas" | "controle"
 // ---- os avisos do site (D2, D; D1d) -------------------------------------------------------------------------------------
 
 const TITULO_DO_AVISO: Readonly<Record<AvisoNavegador["tipo"], string>> = {
+  recursos: "Navegador pausado",
   download: "Download",
   pergunta: "Pergunta do site",
   permissao: "Pedido do navegador",
@@ -309,9 +322,11 @@ const TITULO_DO_AVISO: Readonly<Record<AvisoNavegador["tipo"], string>> = {
  * quebra em até 2 linhas (achado 2 do crítico: o motivo não some) e vai inteiro no `title`. "Precisa de você" fica só
  * com o motivo (achado 10): a ação é a da pílula, logo embaixo.
  */
-export function htmlAvisoDoSite(a: AvisoNavegador | null): string {
+export function htmlAvisoDoSite(a: AvisoNavegador | null, urlArquivo?: (id: string) => string): string {
   if (!a) return "";
-  const botao = a.acao && a.tipo !== "precisa_de_voce" ? `<button type="button" class="nv-aviso-acao" data-nv="aviso" data-tipo="${a.tipo}">${esc(aspasCurvas(a.acao))}</button>` : "";
+  // XUM-58: o download vira um link para a rota autenticada (o cookie da sessão vai junto; a resposta é sempre anexo).
+  const link = a.arquivo && urlArquivo ? `<a class="nv-aviso-acao" data-nv="baixar" href="${esc(urlArquivo(a.arquivo.id))}" download="${esc(a.arquivo.nome)}">${esc(aspasCurvas(a.acao ?? "Baixar"))}</a>` : "";
+  const botao = link ? link : a.arquivo ? "" : a.acao && a.tipo !== "precisa_de_voce" ? `<button type="button" class="nv-aviso-acao" data-nv="aviso" data-tipo="${a.tipo}">${esc(aspasCurvas(a.acao))}</button>` : "";
   const texto = aspasCurvas(a.texto);
   // O título vai na mesma linha do texto (não numa coluna à parte): no painel estreito as 2 linhas cabem o motivo inteiro.
   return `<div class="nv-aviso-site" data-tipo="${a.tipo}" role="status"><span class="nv-aviso-txt" title="${esc(texto)}"><b>${TITULO_DO_AVISO[a.tipo]}</b> ${esc(texto)}</span>${botao}</div>`;
@@ -344,6 +359,16 @@ export function avisoDoPedido(v: Pick<VistaNavegador, "pedido" | "controle">): A
   // Ponto 08 (2026-11-22): a faixa diz o motivo limpo, sem "www." e sem o "resolva e devolva" (a pílula já diz).
   if (p.tipo === "ajuda") return { tipo: "precisa_de_voce", texto: motivoDaAjuda(p.motivo) || p.motivo, acao: "", em: 0 };
   return null;
+}
+
+/**
+ * XUM-65 (revisão): a faixa da vista. O aviso do site vale mais que o do pedido, menos a "Janela nova" do popup: com o
+ * pedido de login ou de ajuda aberto (o caso comum do OAuth), a faixa diz o que falta à pessoa.
+ */
+export function avisoDaFaixa(v: Pick<VistaNavegador, "aviso" | "pedido" | "controle"> | null): AvisoNavegador | null {
+  if (!v) return null;
+  const doPedido = avisoDoPedido(v);
+  return v.aviso && !(doPedido && v.aviso.tipo === "janela_nova") ? v.aviso : doPedido;
 }
 
 // ---- o que a tela mostra (D3) --------------------------------------------------------------------------------------------
@@ -864,6 +889,6 @@ export function htmlAbaDeLugar(agenteId: string, nome: string, v: Pick<VistaNave
 }
 
 /** A vista mudou de um jeito que a tela precisa redesenhar a barra (abas, controle, lugar) ou só a camada? */
-export function chaveDaBarra(v: Pick<VistaNavegador, "abas" | "controle" | "lugar" | "pedido">): string {
-  return JSON.stringify([v.abas, v.controle, v.lugar, v.pedido !== null]);
+export function chaveDaBarra(v: Pick<VistaNavegador, "abas" | "controle" | "lugar" | "pedido" | "perfil">): string {
+  return JSON.stringify([v.abas, v.controle, v.lugar, v.pedido !== null, v.perfil ?? "persistente"]);
 }

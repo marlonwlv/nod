@@ -1,7 +1,9 @@
 import { OPERACOES_MOTOR_NAVEGADOR, type OperacaoMotorNavegador } from "../../contracts/navegador-maquina.ts";
 import type { ElementoNaPagina } from "../../domain/navegador-ensinar.ts";
+import { lerAssentamento } from "../../domain/navegador-quietude.ts";
 import type { CookieNavegador } from "../../contracts/navegador-maquina.ts";
-import { FalhaNavegador, type AbaMotor, type AlvoProcurar, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador } from "./motor-agent-browser.ts";
+import { ehIdDeRecurso, lerManifesto, RECURSO_FATIA_BYTES } from "../../domain/navegador-recursos.ts";
+import { FalhaNavegador, type AbaMotor, type ArquivoEnviado, type ArquivoSalvo, type FatiaRecurso, type AlvoProcurar, type LeituraNavegador, type MotorNavegador, type RefLida, type SessaoNavegador, type SnapshotNavegador } from "./motor-agent-browser.ts";
 
 /**
  * As chamadas do `MotorNavegador` que atravessam a fila da máquina (ADR-190, decisão 5), dos dois lados:
@@ -14,6 +16,12 @@ import { FalhaNavegador, type AbaMotor, type AlvoProcurar, type LeituraNavegador
 const obj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/** Leituras podem ser refeitas depois de timeout; ações não, porque a resposta pode ter se perdido após o efeito. */
+const OPERACOES_SO_LEITURA: ReadonlySet<OperacaoMotorNavegador> = new Set([
+  "ler", "snapshot", "esperar", "print", "texto", "obter", "estilos", "abas", "focado", "descreverElemento", "url", "camposDeLogin", "lerRecurso",
+]);
+export const operacaoPodeTerEfeito = (op: OperacaoMotorNavegador): boolean => !OPERACOES_SO_LEITURA.has(op);
 
 export const ehOperacao = (v: unknown): v is OperacaoMotorNavegador => typeof v === "string" && (OPERACOES_MOTOR_NAVEGADOR as readonly string[]).includes(v);
 
@@ -73,6 +81,10 @@ export async function executarOperacao(m: MotorNavegador, s: SessaoNavegador, op
     case "ler": {
       const l = obj(a[0]);
       return m.ler(s, { ...(l.soInterativos === false ? { soInterativos: false } : {}), ...(typeof l.dentro === "string" && l.dentro ? { dentro: texto(op, l.dentro) } : {}) });
+    }
+    case "snapshot": {
+      const l = obj(a[0]);
+      return m.snapshot(s, { ...(l.soInterativos === false ? { soInterativos: false } : {}), ...(typeof l.dentro === "string" && l.dentro ? { dentro: texto(op, l.dentro) } : {}) });
     }
     case "clicar": return m.clicar(s, texto(op, a[0], false), a[1] === true);
     case "preencher": return m.preencher(s, texto(op, a[0], false), texto(op, a[1]));
@@ -136,38 +148,91 @@ export async function executarOperacao(m: MotorNavegador, s: SessaoNavegador, op
       if (!Number.isInteger(w) || !Number.isInteger(h) || w < 320 || h < 200 || w > 4096 || h > 4096) throw invalido(op);
       return m.tamanho(s, w, h);
     }
+    case "lerRecurso": {
+      const id = texto(op, a[0], false);
+      const inicio = numero(op, a[1]);
+      if (!ehIdDeRecurso(id) || !Number.isSafeInteger(inicio) || inicio < 0) throw invalido(op);
+      if (!m.lerRecurso) throw new FalhaNavegador("indisponivel", "este navegador não lê arquivos");
+      return m.lerRecurso(s, id, inicio);
+    }
   }
 }
 
+/** XUM-58: o que baixar/PDF devolvem pela ponte. O recurso torto vira null (o portão cai na frase antiga), nunca um caminho. */
+function arquivoSalvo(v: unknown): ArquivoSalvo {
+  const o = obj(v);
+  const recurso = o.recurso === undefined ? null : lerManifesto(o.recurso);
+  return { nome: str(o.nome).slice(0, 255), bytes: num(o.bytes), ...(recurso ? { recurso } : {}) };
+}
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+function fatiaRecurso(v: unknown): FatiaRecurso {
+  const o = obj(v);
+  const base64 = str(o.base64);
+  if (!Number.isSafeInteger(o.total) || Number(o.total) < 0 || typeof o.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(o.sha256)
+    || base64.length > Math.ceil(RECURSO_FATIA_BYTES / 3) * 4 || !BASE64.test(base64)) throw new FalhaNavegador("acao_falhou", "a fatia do arquivo veio inválida da máquina");
+  return { total: Number(o.total), sha256: o.sha256, base64 };
+}
+function arquivosEnviados(v: unknown): ArquivoEnviado[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  return v.slice(0, 50).map(obj).map((a) => ({ nome: str(a.nome).slice(0, 255), bytes: num(a.bytes), sha256: /^[0-9a-f]{64}$/.test(str(a.sha256)) ? str(a.sha256) : "" }));
+}
+
 const vazio = (): undefined => undefined;
+const JPEG = /^\/9j\/[A-Za-z0-9+/]*={0,2}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function refLida(v: unknown): RefLida | null {
   const r = obj(v);
   return typeof r.papel === "string" ? { papel: r.papel.slice(0, 200), nome: str(r.nome).slice(0, 500) } : null;
 }
 const LEITORES: { [K in OperacaoMotorNavegador]: (v: unknown) => unknown } = {
-  abrir: (v) => ({ url: str(obj(v).url), titulo: str(obj(v).titulo) }),
+  abrir: (v) => {
+    const assentamento = lerAssentamento(obj(v).assentamento);
+    return { url: str(obj(v).url), titulo: str(obj(v).titulo), ...(typeof obj(v).targetId === "string" && obj(v).targetId ? { targetId: str(obj(v).targetId) } : {}), ...(assentamento ? { assentamento } : {}) };
+  },
   ler: (v): LeituraNavegador => {
     const l = obj(v);
     const refs: Record<string, RefLida> = {};
     for (const [k, r] of Object.entries(obj(l.refs))) { const x = refLida(r); if (/^e\d+$/.test(k) && x) refs[k] = x; }
     return { url: str(l.url), arvore: str(l.arvore), refs };
   },
-  clicar: vazio, preencher: vazio, digitar: vazio, tecla: vazio, rolar: vazio, esperar: vazio, selecionar: vazio, marcar: vazio, passarMouse: vazio,
-  arrastar: vazio, mouse: vazio, historico: vazio, abaNova: vazio, abaTrocar: vazio, abaFechar: vazio, quadro: vazio, dialogo: vazio, enviarArquivo: vazio,
-  procurar: vazio, fechar: vazio, inserirTexto: vazio, definirCookies: vazio, tamanho: vazio,
+  snapshot: (v): SnapshotNavegador => {
+    const s = obj(v);
+    const leitura = LEITORES.ler(s) as LeituraNavegador;
+    const viewport = obj(s.viewport);
+    const jpeg = str(s.jpeg);
+    let endereco: URL | null = null;
+    try { endereco = new URL(leitura.url); } catch { /* inválida */ }
+    if (typeof s.snapshotId !== "string" || !UUID.test(s.snapshotId)
+      || !Number.isSafeInteger(s.navigationGeneration) || Number(s.navigationGeneration) < 1
+      || !Number.isInteger(viewport.w) || !Number.isInteger(viewport.h)
+      || Number(viewport.w) < 1 || Number(viewport.h) < 1 || Number(viewport.w) > 8192 || Number(viewport.h) > 8192
+      // A URL é o `location.href` do Chrome da máquina, a mesma que o motor local devolve: além de http(s) e about:, a
+      // página de erro (chrome-error://) e um PDF ou prévia em blob:. Recusar o esquema aqui fazia a leitura de uma
+      // página que não carregou falhar só fora do nod. Vale a forma (URL absoluta, com teto), não o esquema.
+      || !endereco || leitura.url.length > 8192
+      || !Array.isArray(s.dialogos) || s.dialogos.length > 4
+      || jpeg.length > 8 * 1024 * 1024 || !JPEG.test(jpeg)) throw new FalhaNavegador("acao_falhou", "o snapshot da máquina veio inválido");
+    const dialogos = s.dialogos.map(obj).map((d) => ({ tipo: str(d.tipo).slice(0, 40), mensagem: str(d.mensagem).slice(0, 2_000), textoPadrao: typeof d.textoPadrao === "string" ? d.textoPadrao.slice(0, 2_000) : null }));
+    return { ...leitura, snapshotId: s.snapshotId, navigationGeneration: Number(s.navigationGeneration), viewport: { w: Number(viewport.w), h: Number(viewport.h) }, dialogos, jpeg };
+  },
+  // XUM-64: as ações voltam com o assentamento da página; o app de antes não manda nada (undefined).
+  clicar: lerAssentamento, preencher: lerAssentamento, digitar: lerAssentamento, tecla: lerAssentamento, rolar: lerAssentamento, esperar: lerAssentamento,
+  selecionar: lerAssentamento, marcar: lerAssentamento, passarMouse: lerAssentamento, arrastar: lerAssentamento, mouse: lerAssentamento,
+  historico: lerAssentamento, dialogo: lerAssentamento, procurar: lerAssentamento,
+  abaNova: vazio, abaTrocar: vazio, abaFechar: vazio, quadro: vazio, enviarArquivo: arquivosEnviados, lerRecurso: fatiaRecurso, fechar: vazio, inserirTexto: vazio, definirCookies: vazio, tamanho: vazio,
   camposDeLogin: (v) => ({ usuario: obj(v).usuario === true, senha: obj(v).senha === true, codigo: obj(v).codigo === true }),
   print: (v) => {
     const jpeg = str(obj(v).jpeg);
-    if (!/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(jpeg)) throw new FalhaNavegador("acao_falhou", "o print da máquina veio sem imagem");
+    if (!JPEG.test(jpeg)) throw new FalhaNavegador("acao_falhou", "o print da máquina veio sem imagem");
     return { jpeg };
   },
   texto: str, url: str,
   obter: (v) => v ?? null,
   avaliar: (v) => v ?? null,
   estilos: (v) => Object.fromEntries(Object.entries(obj(v)).filter(([, x]) => typeof x === "string")),
-  abas: (v): AbaMotor[] => (Array.isArray(v) ? v.slice(0, 100).map(obj).filter((a) => typeof a.id === "string").map((a) => ({ id: str(a.id), titulo: str(a.titulo), url: str(a.url), ativa: a.ativa === true })) : []),
-  baixar: (v) => ({ nome: str(obj(v).nome), bytes: num(obj(v).bytes) }),
-  pdf: (v) => ({ nome: str(obj(v).nome), bytes: num(obj(v).bytes) }),
+  abas: (v): AbaMotor[] => (Array.isArray(v) ? v.slice(0, 100).map(obj).filter((a) => typeof a.id === "string").map((a) => ({ id: str(a.id), ...(typeof a.targetId === "string" && a.targetId ? { targetId: a.targetId } : {}), titulo: str(a.titulo), url: str(a.url), ativa: a.ativa === true })) : []),
+  baixar: arquivoSalvo,
+  pdf: arquivoSalvo,
   focado: refLida,
   descreverElemento: (v): ElementoNaPagina | null => {
     const r = obj(v);

@@ -43,4 +43,5 @@ export type OpcaoDeTarefaDto = TarefaAchadaDto & { titulo: string; doLinear: boo
 export type TarefaPorCodigoDto = TarefaAchadaDto | { ambigua: OpcaoDeTarefaDto[] };
 
 /** Um quadro da pessoa, para o "Mover para…" da tarefa aberta. */
-export type QuadroDaPessoaDto = { id: string; agenteId: string; agenteNome: string; prefixo: string | null };
+/** P3 do Paper (04/12): `nome` (o do quadro, null = "Tarefas") e `projeto` (o nome do projeto) agrupam o seletor do Quadro. */
+export type QuadroDaPessoaDto = { id: string; agenteId: string; agenteNome: string; prefixo: string | null; nome?: string | null; projeto?: string | null };

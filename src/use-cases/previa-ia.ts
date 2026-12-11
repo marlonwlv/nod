@@ -18,7 +18,7 @@ export async function previasIa(deps: Deps, prontos: Readonly<Record<string, rea
     const maquinas = alvo ? [alvo] : maquinaLocal ? [maquinaLocal] : Object.keys(prontos);
     const escolhas = maquinas.map((maquina) => {
       const visao = contasDaMaquinaDe(contas, maquina, agora);
-      const fila = escolherContaDoTurno(visao, i.ordem, agora);
+      const fila = escolherContaDoTurno(visao, agora);
       const noLimite = [...(fila?.iasSemConta ?? []), ...iasNoLimite(preferencias.iasNoLimite, agora).filter((ia) => !fila || !(ia in fila.porIa))];
       try {
         const escolha = resolverHarness({ harness: agente.harness, modelo: agente.modelo, escolhas: i.escolhas, prontos: prontos[maquina] ?? [],

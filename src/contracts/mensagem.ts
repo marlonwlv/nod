@@ -108,6 +108,7 @@ export type PayloadMensagem =
    * definido em 2026-10-12 (ADR-101 item 6): a conta em uso bateu no limite, "Trocar sozinho" estava ligado e o turno foi
    * refeito na conta `para`. Só posições; `foraDaTroca` são as contas livres que a troca pulou (NOD-308: sempre vazia; fica por compat).
    */
+  | { kind: "aviso_da_cota"; tipo: "desta_vez" | "automatico"; de: IdHarness | null; para: IdHarness | null; voltaEm: EpochMs | null } // XUM-79 (6b, 7): a linha ↻ da saída do aviso da cota
   | { kind: "conta_trocada"; harness: IdHarness; de: number; para: number; voltaEm: EpochMs | null; foraDaTroca: number[] }
   | { kind: "parada"; interrompidas: number; nadaRodando: boolean }
   /**

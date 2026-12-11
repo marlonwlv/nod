@@ -1,4 +1,4 @@
-import type { EsperaDaConta } from "../../src/contracts/cota.ts";
+import type { EsperaDaConta, EsperaDoProvedor } from "../../src/contracts/cota.ts";
 import type { LeituraDeMaquinaDto, MaquinaDoTrabalho } from "../../src/contracts/maquina.ts";
 import type { EstadoTrabalho, MotivoEsperaMac, NivelPressao, TrabalhoDto, TrabalhosDto } from "../../src/contracts/trabalho.ts";
 import type { Estado, FiltroTrabalhos, Tela } from "../estado/reducer.ts";
@@ -193,6 +193,43 @@ export function textoDaEsperaDaConta(e: EsperaDaConta, agora: number): string {
   return `esperando ${quem} · volta ${quandoVolta(e.voltaEm, agora)}`;
 }
 
+/** XUM-79: o relógio da espera da cota (neutro, `currentColor`), o mesmo da linha, do card, do avatar e da pílula. */
+export const ICONE_RELOGIO = '<svg class="ic-relogio" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="6" r="4.75"/><path d="M6 3.5V6l1.6 1.1"/></svg>';
+
+/**
+ * XUM-79 (07/12): a task que espera um provedor fixo com todas as contas no limite (o servidor decide,
+ * `esperaDoProvedor`). Só aberta e com a volta ainda no futuro (ou sem hora) — passada a hora, a linha volta ao de sempre.
+ */
+export function esperaDoProvedorDe(t: Pick<TrabalhoDto, "estado"> & Partial<Pick<TrabalhoDto, "esperaDoProvedor">>, agora: number): EsperaDoProvedor | null {
+  const e = t.esperaDoProvedor ?? null;
+  return e && aberto(t) && (e.voltaEm === null || e.voltaEm > agora) ? e : null;
+}
+
+/**
+ * XUM-79 (desenho do Gil, 07/12): "Esperando o ChatGPT · volta às 19:21"; sem a hora, "Esperando o ChatGPT · volta quando
+ * a cota renovar". Com maiúscula, como no desenho: é a frase inteira do passo, com o relógio na frente.
+ */
+export function textoDaEsperaDoProvedor(e: Pick<EsperaDoProvedor, "nome" | "voltaEm">, agora: number): string {
+  return `Esperando o ${e.nome} · volta ${e.voltaEm !== null ? quandoVolta(e.voltaEm, agora) : "quando a cota renovar"}`;
+}
+
+/** XUM-79: "até 19:21" (outro dia: "até amanhã às 19:21", "até 09/12 às 19:21"). */
+export function ateQuando(instante: number, agora: number): string {
+  const q = quandoVolta(instante, agora);
+  return `até ${q.startsWith("às ") ? q.slice(3) : q.replace(/^em /, "")}`;
+}
+
+/** XUM-79: o selo curto do card e da pílula da conversa — "ChatGPT até 19:21". */
+export function seloDaEsperaDoProvedor(e: { nome: string; voltaEm: number | null }, agora: number): string {
+  return e.voltaEm !== null ? `${e.nome} ${ateQuando(e.voltaEm, agora)}` : `${e.nome} no limite`;
+}
+
+/** XUM-79 (caso 5): todas as IAs no limite — a linha diz só "volta às 19:21", sem saídas. */
+export function voltaDaCotaDe(t: Pick<TrabalhoDto, "estado"> & Partial<Pick<TrabalhoDto, "voltaDaCota">>, agora: number): number | null {
+  const v = t.voltaDaCota ?? null;
+  return v !== null && aberto(t) && v > agora ? v : null;
+}
+
 /**
  * O que o trabalho está fazendo, em poucas palavras: o último passo, quem segura o computador, quem ele espera, ou o
  * estado. Sem o tempo (quem desenha junta o tempo quando cabe).
@@ -203,6 +240,11 @@ export function situacaoDe(t: TrabalhoDto, todos: readonly TrabalhoDto[] = [], s
   // definido em 2026-10-16 (NOD-274, C10): a cota da IA do colega acabou — diz qual e quando ele volta, com o dia
   // (`quandoVolta`: "às 14:00", "amanhã às 14:00", "em 18/10 às 14:00"; revisão do Gil no #340).
   if (colega) return colega.cota ? `esperando ${colega.nome} · ${cotaDaIa(colega.cota.ia)} acabou, volta ${quandoVolta(colega.cota.voltaEm, agora)}` : `esperando ${colega.nome}`;
+  // XUM-79: o provedor fixo inteiro no limite diz qual e quando volta (ganha da conta: nenhuma conta dele está livre).
+  const provedor = esperaDoProvedorDe(t, agora);
+  if (provedor) return textoDaEsperaDoProvedor(provedor, agora);
+  const voltaCota = voltaDaCotaDe(t, agora);
+  if (voltaCota !== null) return `volta ${quandoVolta(voltaCota, agora)}`;
   const daConta = esperaDaContaDe(t, agora);
   if (daConta) return textoDaEsperaDaConta(daConta, agora);
   // definido em 2026-10-12 (ADR-099 §7): a cota da IA segura a task (o servidor decide, a mesma regra do `reivindicar`); a
@@ -227,7 +269,8 @@ export function situacaoDe(t: TrabalhoDto, todos: readonly TrabalhoDto[] = [], s
     case "fechado_ocioso":
       return "esperando você · fechada para liberar memória";
     case "rodando":
-      return t.ultimoPasso ?? "trabalhando";
+      // XUM-79 (desenho do Gil, 6): a tarefa do bot fixo que segue noutra IA só desta vez diz qual.
+      return t.destaVezNa ? `no ${t.destaVezNa.nome} desta vez · ${t.ultimoPasso ?? "trabalhando"}` : (t.ultimoPasso ?? "trabalhando");
     case "terminado":
       return "terminou";
     case "parado":
@@ -371,24 +414,20 @@ export function pilulaMac(segurando: boolean, esperando: number, comVer = true, 
 }
 
 /**
- * A pílula da cota da IA (definido em 2026-10-12, ADR-099 §7): com a IA na reserva de 1% ou no limite, o trabalho de fundo
- * espera e a conversa com a pessoa segue. Diz quando ele volta (a renovação da janela que segura) e quantas tasks esperam.
- * Sem "Ver": não há o que a pessoa ajuste; o uso da IA está em Seu espaço › Provedores de IA. Nada segurando (ou servidor anterior): nada.
+ * A pílula da cota da IA (definido em 2026-10-12, ADR-099 §7): com as IAs na reserva de 1% ou no limite, o trabalho de
+ * fundo espera e a conversa com a pessoa segue. Diz quando elas voltam (a renovação da janela que segura); o `title` leva
+ * quantas tasks esperam. Nada segurando (ou servidor anterior): nada.
  */
-/** XUM-77: o provedor como a nota de limite o chama (ia-fora.ts, `PROVEDOR_DA_IA`). */
-const PROVEDOR_DA_COTA: Partial<Record<string, string>> = { "claude-cli": "Claude", "codex-cli": "ChatGPT" };
-
 export function pilulaDaCota(cota: TrabalhosDto["cota"], trabalhos: readonly TrabalhoDto[], agora: number, pedidosNaFila: TrabalhosDto["pedidosNaFila"] = []): string {
   if (!cota) return "";
-  // XUM-77 (07/12): com uma IA só segurando, a pílula diz qual ("A cota do ChatGPT acabou") — "a cota da IA" parecia que
-  // nenhuma IA servia, com o outro provedor ainda livre.
-  const unica = cota.ias.length === 1 ? PROVEDOR_DA_COTA[cota.ias[0]!] : undefined;
-  const qual = unica ? `do ${unica}` : "da IA";
-  const titulo = cota.situacao === "limite" ? `A cota ${qual} acabou` : `A cota ${qual} está no fim`;
-  const volta = cota.voltaEm ? `trabalho de fundo volta ${quandoVolta(cota.voltaEm, agora)}` : "trabalho de fundo volta quando ela renovar";
+  // XUM-79 (desenho do Gil, caso 5): a pílula só sai com TODAS as IAs conectadas segurando (o servidor decide) e é neutra
+  // — espera não é erro nem pede você. Só o texto: o "Ver contas ›" do desenho saiu (aprovado por Marlon, 07/12).
+  const titulo = cota.situacao === "limite" ? "Todas as IAs estão no limite" : "Todas as IAs estão no fim da cota";
+  const volta = cota.voltaEm ? `voltam ${quandoVolta(cota.voltaEm, agora)}` : "voltam quando renovarem";
   // NOD-302: o pedido de colega sem task que a cota segura também espera.
   const esperam = trabalhos.filter((t) => t.esperaDaCota === true).length + (pedidosNaFila?.length ?? 0);
-  return pilula(titulo, `${esperam > 0 ? `${esperam} ${esperam === 1 ? "espera" : "esperam"} · ` : ""}${volta} · a conversa com você segue`, null);
+  const rotulo = `${titulo} · ${volta}${esperam > 0 ? ` · ${esperam} ${esperam === 1 ? "tarefa espera" : "tarefas esperam"}` : ""} · a conversa com você segue`;
+  return `<div class="pilula-cota" role="status" title="${esc(rotulo)}">${ICONE_RELOGIO}<b>${esc(titulo)}</b><span class="pc-detalhe">· ${esc(volta)}</span></div>`;
 }
 
 /** "620 MB", "1,4 GB". */
@@ -424,9 +463,11 @@ export function agrupar(lista: readonly TrabalhoDto[], agora: number): GruposTra
   const precisa = lista.filter((t) => t.estado === "precisa_de_voce" || t.estado === "fechado_ocioso").sort(porMemoria);
   // NOD-260 (G8): o despachado para máquina sem contato espera, não trabalha.
   const esperaMaquina = (t: TrabalhoDto) => t.estado === "rodando" && esperandoMaquina(t) !== null;
-  const trabalhando = lista.filter((t) => t.estado === "rodando" && !emEspera(t)).sort(porMemoria);
-  const esperando = lista.filter((t) => foraDoMac(t) || esperaMaquina(t)).sort(porVolta);
-  const fila = lista.filter((t) => t.estado === "na_fila").sort((a, b) => a.criadoEm - b.criadoEm);
+  // XUM-79 (desenho do Gil, 1 e 5): a tarefa que espera a cota (um provedor, ou todas as IAs) vai para Esperando.
+  const esperaCota = (t: TrabalhoDto) => (t.estado === "rodando" || t.estado === "na_fila") && (esperaDoProvedorDe(t, agora) !== null || voltaDaCotaDe(t, agora) !== null);
+  const trabalhando = lista.filter((t) => t.estado === "rodando" && !emEspera(t) && !esperaCota(t)).sort(porMemoria);
+  const esperando = lista.filter((t) => foraDoMac(t) || esperaMaquina(t) || esperaCota(t)).sort(porVolta);
+  const fila = lista.filter((t) => t.estado === "na_fila" && !esperaCota(t)).sort((a, b) => a.criadoEm - b.criadoEm);
   const terminados = lista
     .filter((t) => !aberto(t) && (t.terminadoEm ?? t.criadoEm) >= hoje)
     .sort((a, b) => (b.terminadoEm ?? b.criadoEm) - (a.terminadoEm ?? a.criadoEm));

@@ -1,0 +1,66 @@
+{
+ "lote": {
+  "ok": true,
+  "passos": [
+   {
+    "passo": 1,
+    "ferramenta": "navegador_abrir",
+    "ok": true,
+    "url": "https://www.google.com/recaptcha/api2/demo",
+    "titulo": "Demonstração de ReCAPTCHA",
+    "instrucao": "Leia a página (navegador_ler) antes de agir."
+   },
+   {
+    "passo": 2,
+    "ferramenta": "navegador_ler",
+    "snapshotId": "fb11bc7c-4d34-46b4-b1cb-178ebc44e755",
+    "navigationGeneration": 1,
+    "url": "https://www.google.com/recaptcha/api2/demo",
+    "viewport": {
+     "w": 1280,
+     "h": 577
+    },
+    "dialogos": [],
+    "referencias": 8,
+    "arvore": "- textbox \"Nome\" [disabled, ref=e1]: Jane\n- textbox \"Sobrenome\" [disabled, ref=e2]: Smith\n- textbox \"E-mail\" [disabled, ref=e3]: stopallbots@gmail.com\n- radio \"Vermelho\" [checked=true, disabled, ref=e4]\n- radio \"Verde\" [checked=false, disabled, ref=e5]\n- Iframe \"reCAPTCHA\" [ref=e7]\n  - checkbox \"Não sou um robô\" [checked=false, ref=e8]\n- button \"Enviar\" [ref=e6]"
+   }
+  ]
+ },
+ "temCartao": false,
+ "controleLogo": "bot",
+ "estado": {
+  "agente": "5cc92e7c-d82f-49c0-95a7-67ab92485b26",
+  "vista": {
+   "agenteId": "5cc92e7c-d82f-49c0-95a7-67ab92485b26",
+   "estado": "ao_vivo",
+   "controle": "pessoa",
+   "lugar": {
+    "tipo": "nod"
+   },
+   "abas": [
+    {
+     "id": "t1",
+     "targetId": "357FC5A4C097A2C6EC3F5E76F3796C0A",
+     "titulo": "google.com/recaptcha/api2/demo",
+     "url": "https://www.google.com/recaptcha/api2/demo",
+     "ativa": true,
+     "carregando": false,
+     "inseguro": false
+    }
+   ],
+   "aviso": null,
+   "passo": null,
+   "pedido": null,
+   "gravacao": null,
+   "descarte": null,
+   "segredoNaPagina": false,
+   "ofertaGuardar": null,
+   "atividadeEm": 1796692809440,
+   "erro": null,
+   "viewport": {
+    "w": 651,
+    "h": 1128
+   }
+  }
+ }
+}

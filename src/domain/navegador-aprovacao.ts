@@ -11,8 +11,11 @@ import { mesmoDestino, mesmoSite } from "./navegador-cofre.ts";
 export const CLASSES_ACAO_NAVEGADOR = ["livre", "enviar", "apagar", "pagar", "seguranca"] as const;
 export type ClasseAcaoNavegador = (typeof CLASSES_ACAO_NAVEGADOR)[number];
 
-/** O alvo como o servidor o conhece: papel e nome acessível da referência, e o site (host) da aba. */
-export type AlvoResolvido = { papel: string; nome: string; host: string };
+/**
+ * O alvo como o servidor o conhece: papel e nome acessível da referência, e o site (host) da aba. `opaco`: o servidor
+ * não consegue ver o que o clique atinge (quadro de outro site sob o pixel, seletor que a página não resolve).
+ */
+export type AlvoResolvido = { papel: string; nome: string; host: string; opaco?: boolean };
 
 /**
  * Palavras do rótulo de um botão ou link que fazem dele um ponto sem volta. Comparadas sem acento e em minúsculas, como
@@ -45,20 +48,54 @@ const PAPEIS_DE_ACAO = new Set(["button", "link", "menuitem", "tab", "option", "
 
 export function classificarAlvo(alvo: AlvoResolvido | null): ClasseAcaoNavegador {
   if (!alvo) return "livre";
+  // XUM-57 (definido em 2026-12-07): o que o servidor não vê pode ser o botão de pagar de um quadro de pagamento
+  // (PayPal, carteira) — conta como o pior caso que a pessoa ainda pode aprovar: pagar, com a pergunta dizendo o que é.
+  if (alvo.opaco) return "pagar";
   if (!PAPEIS_DE_ACAO.has(alvo.papel.toLowerCase())) return "livre";
   const rotulo = semAcento(alvo.nome);
   for (const classe of ORDEM) if (PALAVRAS[classe].some((p) => contemExpressao(rotulo, semAcento(p)))) return classe;
   return "livre";
 }
 
+/** Gravidade para comparar alvos: o mais grave decide quando um seletor casa com vários elementos. */
+const GRAVIDADE: Readonly<Record<ClasseAcaoNavegador, number>> = { livre: 0, enviar: 1, apagar: 2, seguranca: 3, pagar: 4 };
+
+/**
+ * XUM-57: um seletor CSS pode casar com vários elementos e a busca por papel pega o primeiro que o motor achar; o portão
+ * classifica todos e fica com o mais grave (o clique pode cair em qualquer um). Lista vazia: null.
+ */
+export function alvoMaisGrave(alvos: readonly AlvoResolvido[]): AlvoResolvido | null {
+  let pior: AlvoResolvido | null = null;
+  let gravidade = -1;
+  for (const a of alvos) {
+    const g = GRAVIDADE[classificarAlvo(a)];
+    if (g > gravidade) { pior = a; gravidade = g; }
+  }
+  return pior;
+}
+
 /** Uma ação do navegador que chega ao servidor: a ferramenta e o alvo resolvido (quando há). */
 export type AcaoNavegador = { ferramenta: string; alvo: AlvoResolvido | null; tecla?: string };
 
-/** Só clicar (ou Enter num botão focado) dispara o que o rótulo promete. Preencher, rolar e ler nunca pedem. */
+/**
+ * A tecla aciona o elemento focado? Enter e espaço, também com modificador (Control+Enter envia no Gmail e no Slack).
+ * XUM-57: antes só "Enter" sozinho contava, e o atalho com modificador passava livre.
+ */
+export function teclaAciona(tecla: string): boolean {
+  return /^(?:(?:control|ctrl|meta|cmd|command|shift|alt|option)\+)*(?:enter|numpadenter|return|space| )$/i.test(tecla.trim() || tecla);
+}
+
+/**
+ * Só o que dispara o que o rótulo promete pede: clicar (pela referência, pelo seletor CSS, pela busca, pelo pixel ou
+ * pelo clique que baixa) e Enter/espaço no focado. Preencher, rolar e ler nunca pedem. XUM-57 (definido em 2026-12-07):
+ * a classe é a MESMA para todos os caminhos até o elemento; o que muda é só como o servidor o resolve (a referência da
+ * leitura, o elemento que o seletor acha, o elemento sob o ponto). `navegador_avaliar` não clica: só roda leitura
+ * (`navegador-script-leitura.ts`).
+ */
+const CLIQUES: ReadonlySet<string> = new Set(["navegador_clicar", "navegador_procurar", "navegador_pixel", "navegador_baixar"]);
 export function classificarAcao(acao: AcaoNavegador): ClasseAcaoNavegador {
-  if (acao.ferramenta === "navegador_clicar" || acao.ferramenta === "navegador_procurar") return classificarAlvo(acao.alvo);
-  if (acao.ferramenta === "navegador_tecla" && acao.tecla && /^(enter|space| )$/i.test(acao.tecla)) return classificarAlvo(acao.alvo);
-  if (acao.ferramenta === "navegador_pixel") return "livre";
+  if (CLIQUES.has(acao.ferramenta)) return classificarAlvo(acao.alvo);
+  if (acao.ferramenta === "navegador_tecla" && acao.tecla && teclaAciona(acao.tecla)) return classificarAlvo(acao.alvo);
   return "livre";
 }
 
