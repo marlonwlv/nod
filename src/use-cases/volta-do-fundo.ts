@@ -23,7 +23,7 @@ type DepsFundo = Pick<Deps, "repos" | "agora">;
  */
 export async function enfileirarVoltaDoFundo(
   deps: DepsFundo,
-  p: { turno: Turno; retomaTurnoId: string; entradaTexto: string; acordarEm: number; tentativasTransitorias?: number; harness?: IdHarness; agora: number },
+  p: { turno: Turno; retomaTurnoId: string; entradaTexto: string; acordarEm: number; tentativasTransitorias?: number; harness?: IdHarness | "auto"; agora: number },
 ): Promise<Turno> {
   const { turno } = p;
   const volta = await deps.repos.turnos.enfileirar({
