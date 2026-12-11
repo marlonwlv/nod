@@ -525,7 +525,8 @@ export function criarComputadores(o: Opcoes) {
    */
   async function registrarSaude(d: Deps, c: Vaga | null, etapa: string, falha: FalhaComputador | null, respondeu: boolean): Promise<boolean> {
     if (!c) return false;
-    // A saúde é do computador da pessoa (a máquina), travado depois da tela (a ordem é sempre tela → computador).
+    // A saúde é do computador da pessoa (a máquina). Quem chama já o travou ANTES da tela (travarComputadorAntes): a
+    // ordem é sempre computador → telas, a mesma do heartbeat e das operações do painel; aqui a trava é reentrante.
     if (c.telaId && !await d.repos.computadores.travarDaPessoa(c.computadorId)) return false;
     if (!falha || !CONTA_PARA_SAUDE.has(falha.motivo)) return respondeu ? d.repos.computadores.registrarSucesso(c.computadorId) : false;
     if (!c.habilitado) return false;
@@ -534,6 +535,16 @@ export function criarComputadores(o: Opcoes) {
     log("aviso", "computador_falhou", { computador_id: c.computadorId, agente_id: c.agenteId, ...(c.telaId ? { tela_id: c.telaId } : {}), motivo: falha.motivo, etapa, falhas_seguidas: r?.computador.falhasSeguidas ?? null, fora_do_ar: (r?.computador.indisponivelDesde ?? null) !== null, detalhe: resumirDetalhe(falha.detalhe), reinicios: falha.reinicios });
     if (r?.virouIndisponivel) await avisarForaDoAr(d, c.agenteId, r.computador.indisponivelDesde, falha.motivo);
     return Boolean(r?.virouIndisponivel);
+  }
+
+  /**
+   * QA-382: no computador da pessoa a ordem das travas é computador → telas (heartbeat em reconciliarComputador,
+   * Atualizar/Redefinir/Trocar). O fim da ação travava a tela e só depois o computador (registrarSaude): com um
+   * heartbeat no meio dava deadlock (40P01), a ação voltava "acao_falhou" e a reserva da tela ficava presa até cair
+   * como órfã ("computador ocupado" para o bot seguinte).
+   */
+  async function travarComputadorAntes(d: Deps, c: Vaga): Promise<void> {
+    if (c.telaId) await d.repos.computadores.travarDaPessoa(c.computadorId);
   }
 
   /** A vaga ainda é desta reserva: habilitada, o mesmo controle, a reserva viva, o bot vivo e o turno permitido. */
@@ -682,6 +693,7 @@ export function criarComputadores(o: Opcoes) {
       // 15 s; sem isto, este processo a trataria como dele até o fim (409 por 5 min).
       operacoesVivas.delete(r.operacao);
       const saude = await o.dentro(escopo, async (d) => {
+        await travarComputadorAntes(d, r.computador);
         const c = await lugar.travar(d, r.computador);
         await d.repos.computadores.concluir(r.registroId, estado, falha?.motivo ?? motivoSemFalha);
         await lugar.liberar(d, r.computador, r.operacao, d.agora());
@@ -996,6 +1008,7 @@ export function criarComputadores(o: Opcoes) {
           if (registroId) await d.repos.computadores.concluir(registroId, sucesso ? "concluida" : "falhou", falha?.motivo ?? null);
           // "Ligar" e "Tentar de novo" são o mesmo iniciar: ligou zera a saúde; não ligou conta como falha.
           if (operacao !== "iniciar" || (!ligou && !falha)) return false;
+          await travarComputadorAntes(d, c);
           return registrarSaude(d, await lugar.travar(d, c), "iniciar", ligou ? null : falha, ligou);
         });
         o.mudou(escopo, agenteId, saude);
