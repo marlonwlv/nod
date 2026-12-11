@@ -16,6 +16,7 @@ import { botAceitaTarefa } from "./nova-tarefa.ts";
 import { ANEL_FILA, ANEL_RODANDO, PONTO_PRECISA } from "./icones-da-tarefa.ts";
 import { IC_OK } from "./progresso-na-fala.ts";
 import { agente } from "./trabalhos.ts";
+import { cartaoDoBalanco } from "./autonomia.ts";
 
 export { trabalhosDaTela };
 
@@ -152,6 +153,13 @@ function topo(estado: Estado, tela: TelaTarefas, porBot: boolean, abertas: numbe
   return `<header class="tf-cab"><h1>Tarefas</h1><span class="tf-espaco"></span>${temDonos(estado) ? vista(porBot) : ""}${nova}</header>${filtros(estado, tela, abertas)}`;
 }
 
+/** ADR-205: o balanço de Autonomia que fechou, no topo das Abertas (a tela em que a pessoa vê o que espera por ela). */
+export function htmlDosBalancos(estado: Pick<Estado, "suaVez" | "agora">, tela: TelaTarefas): string {
+  if (tela.mostrar !== undefined && tela.mostrar !== "abertas") return "";
+  const cartoes = (estado.suaVez?.balancos ?? []).filter((b) => !tela.bot || b.agenteId === tela.bot);
+  return cartoes.length ? `<ul class="lista tf-balancos">${cartoes.map((b) => cartaoDoBalanco(b, estado.agora)).join("")}</ul>` : "";
+}
+
 /**
  * A tela inteira. Por estado por padrão; Por bot com o switch ligado (`vistaPorBot`; o servidor anterior ao dono só tem
  * Por estado, sem o switch).
@@ -163,8 +171,9 @@ export function renderTelaTarefas(estado: Estado, telaPedida: TelaTarefas = { ti
   const todos = trabalhosDaTela(estado).filter((t) => !tela.bot || t.agenteId === tela.bot);
   const abertas = todos.filter(aberto).length;
   const cota = pilulaDaCota(estado.trabalhos.cota, estado.trabalhos.trabalhos, estado.agora, estado.trabalhos.pedidosNaFila);
+  const balancos = htmlDosBalancos(estado, tela);
   const corpo = tela.mostrar === "arquivadas" && comArquivadas(estado) ? htmlDasArquivadas(estado, tela.bot) : porBot ? renderTarefasPorBot(estado, tela) : renderTarefasPorEstado(estado, tela);
-  return `<section class="tela-tarefas" aria-label="Tarefas" data-vista="${porBot ? "por-bot" : "por-estado"}">${topo(estado, tela, porBot, abertas)}${cota}<div class="tf-lista">${corpo}</div></section>`;
+  return `<section class="tela-tarefas" aria-label="Tarefas" data-vista="${porBot ? "por-bot" : "por-estado"}">${topo(estado, tela, porBot, abertas)}${cota}${balancos}<div class="tf-lista">${corpo}</div></section>`;
 }
 
 // ---- Por bot (Paper 5a) -----------------------------------------------------------------------------------------------

@@ -83,3 +83,19 @@ anteriores, cada um com quantas tarefas terminaram e quantas saíram sem a pesso
   períodos antigos sem perder nem duplicar caso.
 - **A régua não muda.** O período passado vale só na tela cheia; a régua e o painel seguem no em curso, e sair da tela
   cheia volta a ele. A lista só é pedida quando o menu abre: o quadro aberto não paga por ela.
+
+## Emenda de 2026-12-10 (3): o cartão "o balanço fechou"
+
+Quando o período de um quadro fecha, a pessoa vê um cartão com a conta dele (Paper V12-c): o quadro, o período, quantas
+tarefas saíram sem ela, a barra e "Abrir a Autonomia", que leva à tela cheia daquele período.
+
+- **Derivado na leitura, sem varredor.** Nada "fecha" o período: a fila (`GET /sua-vez`, campo `balancos`) devolve, para
+  cada quadro, a linha de `autonomia_periodos` que é exatamente o período anterior pela cadência de agora, se teve caso.
+  Com a flag desligada não há consulta; ligada, é uma consulta a mais na fila e duas por cartão.
+- **Tirar da tela é da pessoa.** O × e o "Abrir a Autonomia" marcam `autonomia_periodos.dispensado_em` (migração 0205,
+  só adição). A ação é `autonomia.dispensar_balanco`, sem caminho no chat por ser estado da própria tela (como
+  `preferencias.fechar_aviso`).
+- **Onde aparece.** Em Sua vez e no topo de Tarefas (Abertas), que é onde a pessoa vê hoje o que espera por ela. Não
+  conta como pedido: não entra no número da fila nem no selo.
+- **Fora.** A mensagem do bot no chat ao fechar o período (pede um laço no servidor e é uma fala não pedida: fica para
+  decisão) e a linha "para o próximo período" do desenho, que depende das regras sugeridas e dos degraus.

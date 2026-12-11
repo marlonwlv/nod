@@ -52,6 +52,8 @@ export function criarAutonomiaDoQuadro(d: DepsDaAutonomia) {
   let visto: Extract<AutonomiaDoQuadroDto, { ligada: true }> | null = null;
   const fecharMenu = () => { menu = null; erro = null; rascunho = null; };
   const esquecerPeriodos = () => { periodos = null; visto = null; };
+  /** O pedido de fora (o cartão de balanço em Sua vez): abrir a tela cheia deste quadro, naquele período. */
+  let pedida: { quadroId: string; em: number | null; ate: number } | null = null;
   const agora = () => d.agora?.() ?? Date.now();
 
   const ligada = () => {
@@ -66,6 +68,7 @@ export function criarAutonomiaDoQuadro(d: DepsDaAutonomia) {
     if (dados && dados.quadroId !== q.id) { dados = null; aberto = null; fecharMenu(); esquecerPeriodos(); }
     const assinatura = assinaturaDaConta(q);
     const chave = `${q.id}#${assinatura}`;
+    if (pedida && dados && dados.assinatura === assinatura) atenderPedida();
     if ((dados && dados.assinatura === assinatura) || pedindo === chave) return;
     const pedido = d.ler(q.id);
     if (!pedido) return;
@@ -75,6 +78,7 @@ export function criarAutonomiaDoQuadro(d: DepsDaAutonomia) {
       dados = { quadroId: q.id, assinatura, autonomia: r.autonomia };
       // A conta mudou: a lista guardada ficou velha (o período passado à vista fica; ele quase nunca muda).
       periodos = null;
+      atenderPedida();
       d.desenhar();
     }).catch(() => {
       // Sem a Autonomia o quadro segue inteiro: a régua só não aparece. A próxima mudança tenta de novo.
@@ -132,6 +136,22 @@ export function criarAutonomiaDoQuadro(d: DepsDaAutonomia) {
       d.desenhar();
       if (ok) d.focar('[data-act="au-cadencia"]');
     }, () => { salvando = false; erro = "Não consegui mudar. Tente de novo."; d.desenhar(); });
+  }
+
+  /**
+   * Atende o pedido de fora quando o quadro dele está na tela e a conta já veio. Outro quadro na tela não o desfaz (a
+   * tela ainda pode estar chegando ao quadro pedido); ele só caduca com o tempo.
+   */
+  function atenderPedida(): void {
+    const q = d.quadro(), a = ligada();
+    if (!pedida) return;
+    if (agora() > pedida.ate) { pedida = null; return; }
+    if (!q || !dados || dados.quadroId !== q.id || pedida.quadroId !== q.id) return;
+    const p = pedida;
+    pedida = null;
+    if (!a) return;
+    aberto = "cheia"; fecharMenu(); visto = null;
+    if (p.em !== null && p.em < a.atual.inicio) verPeriodo(p.em);
   }
 
   function fechar(foco?: string): void {
@@ -227,6 +247,8 @@ export function criarAutonomiaDoQuadro(d: DepsDaAutonomia) {
     },
     aoAbrirTarefa(): void { aberto = null; fecharMenu(); visto = null; },
     recarregar,
+    /** De fora do quadro: abre a tela cheia quando o quadro pedido estiver na tela (em = um instante do período; null = o em curso). */
+    pedirCheia(quadroId: string, em: number | null): void { pedida = { quadroId, em, ate: agora() + 15_000 }; },
     menu: (): MenuDaCadencia => menu,
   };
 }

@@ -264,6 +264,8 @@ export interface QuadroNaTela {
   totalDePaginas(): number;
   /** Abre a página pelo id ("tarefas", "app:<id>"): o app que acabou de chegar. */
   abrirPagina(id: string): void;
+  /** ADR-205: abre a Autonomia do quadro em tela cheia assim que ele estiver na tela (o cartão de balanço de Sua vez). */
+  abrirAutonomia(quadroId: string, em: number | null): void;
   /** O app que acabou de chegar: o ícone e o pontinho entram com uma animação curta. */
   marcarChegada(id: string): void;
   pagina(): number;
@@ -4868,7 +4870,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     return Math.max(1, indicePeloId(paginas, TAREFAS.id));
   }
 
-  return { sincronizar, trocar, irPara, andar, moverAtual, totalDePaginas, abrirPagina, marcarChegada, aoFrame, reler, abrirTarefaDe, modo: () => modo, pagina: () => pagina, abrirTarefa: abrirPeloLink, aCaminhoDoQuadro,
+  return { sincronizar, trocar, irPara, andar, moverAtual, totalDePaginas, abrirPagina, abrirAutonomia: (quadroId: string, em: number | null) => { autonomia.pedirCheia(quadroId, em); if (vista()?.firstElementChild) desenharVista(); }, marcarChegada, aoFrame, reler, abrirTarefaDe, modo: () => modo, pagina: () => pagina, abrirTarefa: abrirPeloLink, aCaminhoDoQuadro,
     atualizarPilula: atualizarBotaoDaPilula, pilula: () => (modo === "quadro" ? pilulaNaTela() : null) };
 }
 

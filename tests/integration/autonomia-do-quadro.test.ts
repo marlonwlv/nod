@@ -2,6 +2,8 @@ import { afterEach, expect, it } from "vitest";
 import type { OpQuadro } from "../../src/contracts/quadro.ts";
 import { configurarAutonomia } from "../../src/shared/autonomia-ligada.ts";
 import type { Tx } from "../../src/shared/types.ts";
+import { balancosFechados, dispensarBalanco } from "../../src/use-cases/autonomia.ts";
+import { listarSuaVez } from "../../src/use-cases/listar-sua-vez.ts";
 import { verAutonomiaDoQuadro } from "../../src/use-cases/quadro-pessoas.ts";
 import { aplicarLoteQuadro } from "../../src/use-cases/quadro.ts";
 import { depsSobre } from "../helpers/deps-l7.ts";
@@ -207,6 +209,42 @@ describeIntegracao("ADR-205: a Autonomia do quadro mede o que saiu sem a pessoa"
       await m.lote("pessoa", [{ tipo: "editar_quadro", cadencia: { tipo: "mes" } }]);
       const meses = (await ler({ comPeriodos: true })).periodos ?? [];
       expect(meses.reduce((n, p) => n + p.total, 0)).toBe(3);
+    });
+  });
+
+  it("o balanço que fechou vira um cartão em Sua vez, só do período anterior, até a pessoa tirar da tela", async () => {
+    await withRollback(MARLON, async (trx) => {
+      configurarAutonomia(() => true);
+      const m = await montar(trx);
+      await m.mover("bot", "A", "fazendo");
+      await m.mover("bot", "A", "feito");
+      await m.mover("bot", "B", "fazendo");
+      await m.mover("pessoa", "B", "feito");
+      // Período em curso não é balanço fechado.
+      expect(await balancosFechados(m.deps)).toEqual([]);
+      expect((await listarSuaVez(m.deps, { marcarVista: false })).data.balancos).toBeUndefined();
+      // O mesmo período, uma semana antes: os casos e a linha do período vão juntos (o relógio do teste não volta).
+      const atual = (await m.ler()).atual;
+      await trx`update autonomia_casos set terminado_em = terminado_em - interval '7 days', periodo_inicio = periodo_inicio - interval '7 days' where quadro_id = ${m.q.id}`;
+      await trx`update autonomia_periodos set inicio = inicio - interval '7 days', fim = fim - interval '7 days' where quadro_id = ${m.q.id}`;
+      const [cartao] = await balancosFechados(m.deps);
+      expect(cartao).toMatchObject({ quadroId: m.q.id, cadencia: { tipo: "semana", dia: 5 }, fim: atual.inicio, totais: { sozinha: 1, conferida: 1, corrigida: 0, falhou: 0 }, anterior: null });
+      expect((await listarSuaVez(m.deps, { marcarVista: false })).data.balancos).toHaveLength(1);
+      // Uma linha de outro corte que fechou depois (sobra de uma cadência antiga) não esconde o cartão.
+      await m.repos.autonomia.somar(m.q.id, { inicio: atual.inicio - 3 * 3_600_000, fim: atual.inicio - 2 * 3_600_000 + 1 }, "sozinha", 1);
+      expect(await balancosFechados(m.deps)).toHaveLength(1);
+      // A cadência mudou: aquela linha deixou de ser "o período anterior" de agora e o cartão some sem ser dispensado.
+      await m.lote("pessoa", [{ tipo: "editar_quadro", cadencia: { tipo: "dia", hora: 18 } }]);
+      expect(await balancosFechados(m.deps)).toEqual([]);
+      await m.lote("pessoa", [{ tipo: "desfazer" }]);
+      expect(await balancosFechados(m.deps)).toHaveLength(1);
+      // Tirar da tela vale uma vez; repetir não muda nada.
+      expect(await dispensarBalanco(m.deps, cartao!.id)).toEqual({ dispensado: true });
+      expect(await dispensarBalanco(m.deps, cartao!.id)).toEqual({ dispensado: false });
+      expect(await balancosFechados(m.deps)).toEqual([]);
+      // Flag desligada: nenhum cartão, nem consulta.
+      configurarAutonomia(() => false);
+      expect(await balancosFechados(m.deps)).toEqual([]);
     });
   });
 

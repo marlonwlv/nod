@@ -2,7 +2,7 @@ import type { Agente } from "./agente.ts";
 import type { Conversa, Proposta } from "./conversa.ts";
 import type { Decisao, ItemFila } from "./decisao.ts";
 import type { EpochMs, IsoUtc } from "./ids.ts";
-import type { IncidenteDto } from "./incidente.ts";
+import type { IncidenteDto } from "./incidente.ts"; import type { BalancoDeAutonomiaDto } from "./autonomia.ts";
 import type { ReacaoNaFala } from "./reacao.ts";
 import type { Inventario } from "./inventario.ts";
 import type { ItemAprovacao } from "./item-aprovacao.ts";
@@ -81,7 +81,7 @@ export type SuaVezDto = {
   itens: (ItemFila & { itensAprovacao: ItemAprovacao[]; proposta: Proposta | null; fio: FioDoItem | null; rotinaParada: ParadaDaRotina | null; nuncaPermanente?: string[]; pedido?: PedidoDoItem | null; trabalhoId?: string | null; /** NOD-402: o turno do pedido é dos bastidores. */ bastidores?: boolean; /** NOD-443 (revisão 7 do PR #628, achado 4): o nome de quem participa do quadro e pediu o turno que abriu o cartão (o bot da dona sob a procuração dela). */ aPedidoDe?: string; /** ADR-166: a regra pronta para "Salvar como regra" no cartão em que o revisor pediu. */ sugestaoDeRegra?: string })[];
   /** Avisos de infraestrutura (ADR-045): um por queda do Mac, nunca um card por turno. Não são decisões. */
   incidentes: IncidenteDto[];
-  foraDoAr: { nome: string; desde: EpochMs }[];
+  foraDoAr: { nome: string; desde: EpochMs }[]; /** ADR-205: o balanço de Autonomia que fechou em cada quadro (cartão de leitura, não decisão). Ausente = nenhum, flag desligada ou servidor antigo. */ balancos?: BalancoDeAutonomiaDto[];
   vazio: boolean;
   ultimaDecisaoEm: IsoUtc | null;
 };

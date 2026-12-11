@@ -10436,6 +10436,17 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
     journal?.esquecer(el.dataset.id ?? "");
     dispatch({ tipo: "fala-pendente-sai", conversaId: el.dataset.conversa ?? "", idEnvio: el.dataset.id ?? "" });
   },
+  // ADR-205: o cartão "o balanço fechou". O × tira da tela; "Abrir a Autonomia" também, e leva à tela cheia do período.
+  "dispensar-balanco": (el) => agir(async () => void (await api!.dispensarBalanco(el.dataset.id ?? ""), dispatch({ tipo: "invalidar", quais: ["sua-vez"] }))),
+  "abrir-balanco": (el) => {
+    const bot = botGerido(el.dataset.agente ?? "");
+    if (!bot) { dispatch({ tipo: "erro", erro: { codigo: "quadro_sem_bot", mensagem: "Esse bot não está mais na sua frota." } }); return; }
+    const id = el.dataset.id ?? "", em = Number(el.dataset.em);
+    void api?.dispensarBalanco(id).then(() => dispatch({ tipo: "invalidar", quais: ["sua-vez"] }), () => undefined);
+    navegar({ tipo: "conversa", conversaId: bot.conversaId, agenteId: bot.id });
+    quadroNaTela.abrirPagina("tarefas");
+    quadroNaTela.abrirAutonomia(el.dataset.quadro ?? "", Number.isFinite(em) ? em : null);
+  },
   "dispensar-incidente": (el) => agir(async () => void (await api!.dispensarIncidente(el.dataset.id ?? ""), dispatch({ tipo: "invalidar", quais: ["sua-vez"] }))),
   // definido em 2026-09-24 (ADR-044): o grupo (app · nível) do painel sai inteiro, com um registro só.
   "revogar-acessos": (el) => agir(async () => void (await api!.revogarAcessos(el.dataset.agente ?? "", (el.dataset.ids ?? "").split(",").filter(Boolean)), dispatch({ tipo: "invalidar", quais: [`concessoes:${el.dataset.agente ?? ""}`, "frota"] }))),

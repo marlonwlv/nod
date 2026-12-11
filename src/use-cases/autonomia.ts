@@ -1,4 +1,4 @@
-import { PERIODOS_NA_LISTA, type AutonomiaDoQuadroDto, type Cadencia, type PeriodoDeAutonomiaDto, type PeriodoNaListaDto } from "../contracts/autonomia.ts";
+import { PERIODOS_NA_LISTA, type AutonomiaDoQuadroDto, type BalancoDeAutonomiaDto, type Cadencia, type PeriodoDeAutonomiaDto, type PeriodoNaListaDto } from "../contracts/autonomia.ts";
 import type { MudancaTarefa, OpQuadro } from "../contracts/quadro.ts";
 import { classificarCaso, passosDaVolta, reabriu, terminouAgora, TOTAIS_ZERADOS, type PassoDoCaso } from "../domain/autonomia/caso.ts";
 import { cadenciaOuPadrao, lerCadencia, mesmaCadencia, periodoAnterior, periodoDe, sugerirCadencia, type Periodo } from "../domain/autonomia/periodo.ts";
@@ -122,6 +122,44 @@ export async function lerAutonomiaDoQuadro(deps: Deps, q: { id: string; prefixo:
     sugestao: sugerida && sugerida.tipo !== cadencia.tipo ? { cadencia: sugerida, casosEm30Dias: em30Dias } : null,
     ...(periodos ? { periodos } : {}),
   };
+}
+
+/** Até quanto tempo atrás um período pode ter fechado e ainda ser "o anterior" (o mês mais longo, com folga). */
+const JANELA_DO_BALANCO_MS = 32 * 24 * 60 * 60_000;
+
+/**
+ * Os cartões "o balanço fechou" de Sua vez (ADR-205, emenda 3): para cada quadro da pessoa, o período ANTERIOR ao em
+ * curso, se teve caso e ela ainda não o tirou da tela. Derivado na leitura: nada varre os quadros para "fechar" um
+ * período. Com a flag desligada, ou sem período fechado à vista, é uma consulta (ou nenhuma) e a lista vazia.
+ */
+export async function balancosFechados(deps: Pick<Deps, "repos" | "escopo" | "agora" | "fusoPadrao">): Promise<BalancoDeAutonomiaDto[]> {
+  if (!autonomiaLigada(deps.escopo)) return [];
+  const repo = deps.repos.autonomia;
+  const agora = deps.agora();
+  const fuso = deps.fusoPadrao ?? FUSO_PADRAO;
+  const candidatos = await repo.fechadosAVista(agora, agora - JANELA_DO_BALANCO_MS);
+  // Por quadro: o período anterior de AGORA (a cadência pode ter mudado depois que uma linha fechou), lido uma vez.
+  const porQuadro = new Map<string, { cadencia: Cadencia; anterior: Periodo; nome: string; agenteId: string } | null>();
+  const cartoes: BalancoDeAutonomiaDto[] = [];
+  for (const c of candidatos) {
+    let q = porQuadro.get(c.quadroId);
+    if (q === undefined) {
+      const quadro = await deps.repos.quadros.buscar(c.quadroId);
+      const cadencia = cadenciaOuPadrao(await repo.cadencia(c.quadroId));
+      q = quadro ? { cadencia, anterior: periodoAnterior(cadencia, periodoDe(cadencia, agora, fuso), fuso), nome: quadro.nome ?? "Tarefas", agenteId: quadro.agenteId } : null;
+      porQuadro.set(c.quadroId, q);
+    }
+    // Só a linha que é exatamente o período anterior vira cartão; as de outro corte (cadência antiga) ficam de fora.
+    if (!q || c.inicio !== q.anterior.inicio || c.fim !== q.anterior.fim) continue;
+    const antes = await repo.periodo(c.quadroId, periodoAnterior(q.cadencia, q.anterior, fuso).inicio);
+    cartoes.push({ id: c.id, quadroId: c.quadroId, quadro: q.nome, agenteId: q.agenteId, cadencia: q.cadencia, inicio: c.inicio, fim: c.fim, totais: c.totais, anterior: antes?.totais ?? null });
+  }
+  return cartoes;
+}
+
+/** A pessoa tirou o cartão de balanço da tela (o × e o "Abrir a Autonomia"). Repetir não muda nada. */
+export async function dispensarBalanco(deps: Pick<Deps, "repos" | "agora">, id: string): Promise<{ dispensado: boolean }> {
+  return { dispensado: await deps.repos.autonomia.dispensarBalanco(id, deps.agora()) };
 }
 
 /** A cadência que os `editar_quadro` do lote pedem (a última vale); undefined = o lote não mexe nela. */

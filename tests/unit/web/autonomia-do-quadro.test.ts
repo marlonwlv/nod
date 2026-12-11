@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AutonomiaDoQuadroDto } from "../../../src/contracts/autonomia.ts";
 import type { QuadroDto } from "../../../src/contracts/quadro.ts";
 import { assinaturaDaConta, criarAutonomiaDoQuadro, esperasDoQuadro } from "../../../web/lib/autonomia-do-quadro.ts";
-import { cadenciaDoRascunho, fraseDaCadencia, fraseDoPeriodo, menuDaCadencia, menuDosPeriodos, nomeDeUmPeriodo, nomeDoPeriodo, personalizarOBalanco, previaDoRascunho, rascunhoDe, nomeDoPeriodoAnterior, painelDaAutonomia, reguaDaAutonomia, telaDaAutonomia } from "../../../web/telas/autonomia.ts";
+import { cadenciaDoRascunho, cartaoDoBalanco, fraseDaCadencia, fraseDoPeriodo, menuDaCadencia, menuDosPeriodos, nomeDeUmPeriodo, nomeDoPeriodo, personalizarOBalanco, previaDoRascunho, rascunhoDe, nomeDoPeriodoAnterior, painelDaAutonomia, reguaDaAutonomia, telaDaAutonomia } from "../../../web/telas/autonomia.ts";
 
 /** ADR-205 (fase 1): a régua, o painel e a tela cheia da Autonomia, e o estado que decide o que aparece. */
 type Ligada = Extract<AutonomiaDoQuadroDto, { ligada: true }>;
@@ -461,5 +461,68 @@ describe("ADR-205: o menu Ver o balanço de", () => {
     m.a.aoClicar("au-periodo");
     await assentar();
     expect(m.a.cheia()).toContain("Não consegui buscar os períodos. Tente de novo.");
+  });
+});
+
+describe("ADR-205: o cartão O balanço fechou", () => {
+  const assentar = () => new Promise((r) => setTimeout(r, 0));
+  const AGORA = Date.parse("2026-12-10T15:00:00-03:00");
+  const sp = (iso: string) => Date.parse(`${iso}-03:00`);
+  const PASSADA = { inicio: sp("2026-11-28T00:00:00"), fim: sp("2026-12-05T00:00:00") };
+  const balanco = (m: Record<string, unknown> = {}) => ({ id: "p1", quadroId: "q1", quadro: "Propostas", agenteId: "a1", cadencia: { tipo: "semana", dia: 5 } as const, ...PASSADA, totais: { sozinha: 21, conferida: 15, corrigida: 3, falhou: 1 }, anterior: null, ...m });
+
+  it("diz o quadro, o período que fechou e a conta, com a barra e os dois caminhos", () => {
+    const html = cartaoDoBalanco(balanco(), AGORA);
+    expect(html).toContain('<b class="dec-quem">Propostas</b><span class="dec-tipo"> · 28 nov – 4 dez fechou</span>');
+    expect(html).toContain("21 de 40 tarefas saíram sem você.</p>");
+    expect(html.match(/au-trecho/g)).toHaveLength(4);
+    expect(html).toContain('data-act="dispensar-balanco" data-id="p1"');
+    expect(html).toContain(`data-act="abrir-balanco" data-id="p1" data-agente="a1" data-quadro="q1" data-em="${PASSADA.inicio}">Abrir a Autonomia</button>`);
+  });
+
+  it("compara com o período antes dele quando houve conta, e não diz 0 de N", () => {
+    expect(cartaoDoBalanco(balanco({ anterior: { sozinha: 0, conferida: 4, corrigida: 0, falhou: 0 } }), AGORA)).toContain("21 de 40 tarefas saíram sem você. No período anterior, nenhuma.");
+    expect(cartaoDoBalanco(balanco({ anterior: { sozinha: 3, conferida: 1, corrigida: 0, falhou: 0 } }), AGORA)).toContain("No período anterior, 3 de 4.");
+    expect(cartaoDoBalanco(balanco({ totais: { sozinha: 0, conferida: 9, corrigida: 0, falhou: 0 } }), AGORA)).toContain("Nenhuma das 9 tarefas saiu sem você.");
+    expect(cartaoDoBalanco(balanco({ totais: { sozinha: 0, conferida: 1, corrigida: 0, falhou: 0 } }), AGORA)).toContain("1 tarefa terminou, e não foi sem você.");
+    expect(cartaoDoBalanco(balanco({ quadro: "<b>x</b>" }), AGORA)).toContain("&lt;b&gt;x&lt;/b&gt;");
+  });
+
+  it("o pedido de fora abre a tela cheia do quadro certo, no período do cartão, quando a conta chega", async () => {
+    const SEMANA = { inicio: sp("2026-12-05T00:00:00"), fim: sp("2026-12-12T00:00:00") };
+    let q = quadro([{ id: "a", terminadaEm: 5 }]);
+    const base = ligada({ atual: { ...SEMANA, totais: { sozinha: 1, conferida: 0, corrigida: 0, falhou: 0 } } });
+    const ler = vi.fn((_: string, pedido?: { em?: number }) => Promise.resolve({ autonomia: (pedido?.em !== undefined ? { ...base, atual: { ...PASSADA, totais: { sozinha: 2, conferida: 0, corrigida: 0, falhou: 0 } }, passado: true } : base) as AutonomiaDoQuadroDto }));
+    let relogio = AGORA;
+    const a = criarAutonomiaDoQuadro({ quadro: () => q, ler, desenhar: vi.fn(), focar: vi.fn(), hora, nome: () => "Propostas", agora: () => relogio });
+    a.pedirCheia("q1", PASSADA.inicio);
+    expect(a.cheia()).toBeNull();
+    a.conferir();
+    await assentar();
+    await assentar();
+    expect(ler).toHaveBeenLastCalledWith("q1", { em: PASSADA.inicio });
+    expect(a.cheia()).toContain("<span>28 nov – 4 dez</span>");
+    // Já com a conta na tela, o pedido é atendido na conferência seguinte; em null = o período em curso.
+    a.aoClicar("au-voltar");
+    a.pedirCheia("q1", null);
+    a.conferir();
+    expect(a.cheia()).toContain("<span>Esta semana</span>");
+    // O pedido de outro quadro não abre nada neste; espera o quadro dele chegar à tela, e caduca se não chegar.
+    a.aoClicar("au-voltar");
+    a.pedirCheia("q9", null);
+    a.conferir();
+    expect(a.cheia()).toBeNull();
+    q = quadro([], "q9");
+    a.conferir();
+    await assentar();
+    expect(a.cheia()).toContain("au-tela");
+    a.aoClicar("au-voltar");
+    a.pedirCheia("q1", null);
+    relogio += 20_000;
+    a.conferir();
+    q = quadro([{ id: "a", terminadaEm: 5 }]);
+    a.conferir();
+    await assentar();
+    expect(a.cheia()).toBeNull();
   });
 });

@@ -3,7 +3,7 @@
  * do quadro, o popover "Como funciona", o painel lateral e a tela cheia. Só desenho por string, sem estado: quem guarda
  * o que está aberto e busca os dados é web/lib/autonomia-do-quadro.ts. Classes `au-` em web/autonomia.css.
  */
-import type { PeriodoNaListaDto, AutonomiaDoQuadroDto, Cadencia, CasoDeAutonomiaDto, ResultadoDoCaso, TotaisDeAutonomia } from "../../src/contracts/autonomia.ts";
+import type { BalancoDeAutonomiaDto, PeriodoNaListaDto, AutonomiaDoQuadroDto, Cadencia, CasoDeAutonomiaDto, ResultadoDoCaso, TotaisDeAutonomia } from "../../src/contracts/autonomia.ts";
 import { esc } from "../lib/escape.ts";
 import { confiar, type Html } from "./quadro.ts";
 
@@ -363,4 +363,27 @@ export function telaDaAutonomia(a: Ligada, o: { quadro: string; esperas: readonl
     `${barra(a.atual.totais, esperando, "au-barra-tela")}${legenda(a.atual.totais, esperando, true)}` +
     (esperando ? `<section class="au-secao"><h3 class="au-secao-tit">Precisa de você</h3><ul class="au-casos">${o.esperas.map(linhaDaEspera).join("")}</ul></section>` : "") +
     `<section class="au-secao"><h3 class="au-secao-tit">O que terminou</h3>${listaDeCasos(a, a.passado ? diaDoCaso : o.hora)}</section></div></section>`);
+}
+
+/* ---------- O balanço fechou (V12-c do Paper): o cartão de Sua vez ---------- */
+
+/**
+ * O cartão "o balanço fechou" na fila Sua vez, no molde do cartão de pedido (`dec-cartao`): o quadro e o período no
+ * cabeçalho, a conta em uma frase, a barra, e o caminho para a Autonomia daquele período. É leitura, não pedido: o × e
+ * o "Abrir a Autonomia" o tiram da tela.
+ */
+export function cartaoDoBalanco(b: BalancoDeAutonomiaDto, agora: number): string {
+  const f = fraseDoPeriodo(b.totais);
+  const total = totalDe(b.totais);
+  const conta = b.totais.sozinha === 0
+    ? (total === 1 ? "1 tarefa terminou, e não foi sem você." : `Nenhuma das ${total} tarefas saiu sem você.`)
+    : `${b.totais.sozinha} de ${total} ${plural(total, "tarefa", "tarefas")} ${f.resto}.`;
+  const antes = b.anterior ? ` No período anterior, ${fraseDoPeriodo(b.anterior).destaque}.` : "";
+  const dados = `data-id="${esc(b.id)}"`;
+  return `<li class="decisao dec-cartao au-balanco" data-decisao="balanco:${esc(b.id)}">` +
+    `<div class="aprov-cab"><span class="au-balanco-ic">${svg(IC_ESCADA, 16)}</span><span class="dec-quem-linha"><b class="dec-quem">${esc(b.quadro)}</b><span class="dec-tipo"> · ${esc(nomeDeUmPeriodo(b.cadencia, b, agora))} fechou</span></span>` +
+    `<span class="dec-cab-fim"><button type="button" class="bt aprov-fechar dec-fechar" data-act="dispensar-balanco" ${dados} title="Tirar da tela" aria-label="Tirar o balanço da tela">×</button></span></div>` +
+    `<p class="aprov-titulo dec-frase">${esc(conta + antes)}</p>` +
+    `<div class="au-balanco-conta">${barra(b.totais, 0, "au-barra-painel")}${legenda(b.totais, 0, false)}</div>` +
+    `<div class="acoes aprov-acoes"><button type="button" class="au-balanco-abrir" data-act="abrir-balanco" ${dados} data-agente="${esc(b.agenteId)}" data-quadro="${esc(b.quadroId)}" data-em="${b.inicio}">Abrir a Autonomia</button></div></li>`;
 }

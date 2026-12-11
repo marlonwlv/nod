@@ -63,4 +63,13 @@ export type AutonomiaDoQuadroDto =
       sugestao?: { cadencia: Cadencia; casosEm30Dias: number } | null;
     };
 
+/**
+ * O cartão "o balanço fechou" em Sua vez: o período anterior de um quadro, quando teve caso e a pessoa ainda não o
+ * tirou da tela. `id` é o da linha do período (o que o dispensar recebe). `anterior` = o período antes dele, se contou.
+ */
+export type BalancoDeAutonomiaDto = {
+  id: string; quadroId: string; quadro: string; agenteId: string; cadencia: Cadencia;
+  inicio: number; fim: number; totais: TotaisDeAutonomia; anterior: TotaisDeAutonomia | null;
+};
+
 export type CasoDeAutonomiaDto = { id: string; tarefaId: string; codigo: string | null; titulo: string | null; resultado: ResultadoDoCaso; terminadoEm: number };

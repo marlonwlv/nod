@@ -107,6 +107,9 @@
 .au-menu-item:hover { background: var(--hover); }
 .au-menu-item[aria-checked="true"] { background: var(--codigo-inline-fundo); font-weight: 500; }
 .au-menu-item:disabled { cursor: default; color: var(--ink-3); }
+.tf-balancos { margin: 0 0 16px; padding: 0; list-style: none; }
+.au-balanco-ic { display: inline-flex; flex: none; color: var(--ink-2); }
+.au-balanco-conta { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
 .au-menu-item-2 { min-height: 44px; }
 .au-menu-item-2 > span { display: flex; flex-direction: column; }
 .au-menu-det { font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); font-weight: 400; color: var(--ink-3); }
@@ -146,10 +149,11 @@
 .au-pers-pe .au-menu-erro { padding: 0; }
 .au-pers-nota { margin: 0; font-size: var(--fs-rotulo); line-height: var(--lh-rotulo); color: var(--ink-3); }
 .au-pers-bts { display: flex; justify-content: flex-end; gap: 8px; }
-.au-pers-cancelar, .au-pers-aplicar { height: 32px; padding: 0 14px; border: 0; border-radius: var(--raio-full); font: inherit; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); font-weight: 500; cursor: pointer; }
+.au-pers-cancelar, .au-pers-aplicar, .au-balanco-abrir { height: 32px; padding: 0 14px; border: 0; border-radius: var(--raio-full); font: inherit; font-size: var(--fs-corpo-2); line-height: var(--lh-corpo-2); font-weight: 500; cursor: pointer; }
 .au-pers-cancelar { background: none; color: var(--ink-2); }
 .au-pers-cancelar:hover { background: var(--hover); color: var(--ink); }
-.au-pers-aplicar { background: var(--ink); color: var(--surface); }
+.au-pers-aplicar, .au-balanco-abrir { background: var(--ink); color: var(--surface); }
+.au-balanco-abrir:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .au-pers-aplicar:disabled { opacity: .5; cursor: default; }
 .au-pers-ic:focus-visible, .au-seg-op:focus-visible, .au-num:focus-visible, .au-atalho:focus-visible, .au-opcao:focus-visible, .au-pers-cancelar:focus-visible, .au-pers-aplicar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (forced-colors: active) { .au-seg-op[aria-checked="true"], .au-opcao[aria-checked="true"], .au-atalho[aria-pressed="true"] { outline: 1px solid CanvasText; } }
