@@ -56,6 +56,29 @@ describeIntegracao("assunto gravado na escrita (chat limpo, PR 1)", () => {
     });
   });
 
+  it("XUM-77: atualizarSistema só preenche o turno vazio; com reapontarTurno, a nota passa a apontar a fala nova", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const { repos, agenteId, conversaId } = await agenteComConversa(trx, MARLON);
+      const turno = () => repos.turnos.enfileirar({ executor: "catcher", conversaId, agenteId, origem: "conversa", prazoEm: Date.now() + 1000, profundidade: 0, entradaTexto: "x", entradaConfianca: "confiavel", modelo: "m" });
+      const [t1, t2, t3] = [await turno(), await turno(), await turno()];
+      const payload = { kind: "limite_do_plano" as const, harness: "codex-cli" as const, voltaEm: null };
+      const turnoDa = async (id: string) => (await trx<{ turno_id: string | null }[]>`select turno_id from mensagens where id = ${id}`)[0]?.turno_id ?? null;
+      const nota = await repos.mensagens.criar({ conversaId, turnoId: t1!.id, autoria: autoriaAgente(agenteId, PESSOA_MARLON), kind: "sistema", texto: "limite", payload, confianca: "confiavel" });
+      // Sem reapontar: a que já tem turno fica com ele.
+      expect(await repos.mensagens.atualizarSistema(nota!.id, { texto: "limite", payload, turnoId: t2!.id })).toBe(true);
+      expect(await turnoDa(nota!.id)).toBe(t1!.id);
+      // Reapontar troca; reapontar sem turno não apaga o que havia.
+      expect(await repos.mensagens.atualizarSistema(nota!.id, { texto: "limite", payload, turnoId: t3!.id, reapontarTurno: true })).toBe(true);
+      expect(await turnoDa(nota!.id)).toBe(t3!.id);
+      expect(await repos.mensagens.atualizarSistema(nota!.id, { texto: "limite", payload, turnoId: null, reapontarTurno: true })).toBe(true);
+      expect(await turnoDa(nota!.id)).toBe(t3!.id);
+      // A linha sem turno ganha o turno pelo caminho de antes.
+      const solta = await repos.mensagens.criar({ conversaId, autoria: autoriaAgente(agenteId, PESSOA_MARLON), kind: "sistema", texto: "limite", payload, confianca: "confiavel" });
+      expect(await repos.mensagens.atualizarSistema(solta!.id, { texto: "limite", payload, turnoId: t2!.id })).toBe(true);
+      expect(await turnoDa(solta!.id)).toBe(t2!.id);
+    });
+  });
+
   it("produtores de verdade: a criação do bot fica no chat, o 'Anotei' vai para a Atividade, a pausa da rotina leva rotina_evento", async () => {
     await withRollback(MARLON, async (trx) => {
       const deps = depsSobreTrx(trx, MARLON);

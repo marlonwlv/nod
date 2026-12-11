@@ -7,9 +7,10 @@ import type { ResultadoTurno } from "../../../src/contracts/turno.ts";
 import { assentarTurno } from "../../../src/use-cases/assentar-turno.ts";
 import { destinoDe } from "../../../src/domain/destino-no-chat.ts";
 import { ENTRADA_DA_VOLTA_DA_COTA } from "../../../src/domain/cota-da-ia.ts";
-import { anunciarContasDaMaquina, rodarDestaVezComConta, seguirComConta, tentarDeNovoComConta } from "../../../src/use-cases/contas-ia.ts";
+import { anunciarContasDaMaquina, responderComOutraIa, rodarDestaVezComConta, seguirComConta, tentarDeNovoComConta } from "../../../src/use-cases/contas-ia.ts";
 import { criarAgente } from "../../../src/use-cases/criar-agente.ts";
 import { despacharTurno } from "../../../src/use-cases/despachar-turno.ts";
+import { emitirPlanoTurno } from "../../../src/use-cases/emitir-plano-turno.ts";
 import { definirInteligenciaDoBot } from "../../../src/use-cases/inteligencia.ts";
 import { parar } from "../../../src/use-cases/parar.ts";
 import { depsEmMemoria, executar, MARLON } from "../../helpers/deps-l6.ts";
@@ -395,7 +396,7 @@ describe("NOD-268: regressão de 15/10 (a conversa inundada de notas e reenvios)
     expect((await c.deps.repos.contasIa.modo()).escolhidas["claude-cli"] ?? null).toBeNull();
   });
 
-  it("revisão do PR #319: a fala que já esperou a conta e volta sem conta ganha a nota de novo (nunca some calada)", async () => {
+  it("revisão do PR #319 + XUM-77: a fala que já esperou e volta sem conta não some calada — a mesma nota passa a apontar ela, sem repetir", async () => {
     const c = await cenario();
     await c.deps.repos.contasIa.marcarLimite(c.contas.cPessoal.id, AS_14_50);
     await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50 + HORA);
@@ -406,7 +407,9 @@ describe("NOD-268: regressão de 15/10 (a conversa inundada de notas e reenvios)
     await c.despachar();
     expect(c.banco.turnos.find((t) => t.id === adiado.id)).toMatchObject({ estado: "interrompido" });
     expect(c.banco.turnos.filter((t) => t.estado === "pendente")).toEqual([]);
-    expect(notas(c)).toHaveLength(2);
+    // XUM-77 (critério 3): uma linha só, e os botões dela refazem a fala que está parada agora.
+    expect(notas(c)).toHaveLength(1);
+    expect(notas(c)[0]).toMatchObject({ turnoId: adiado.id });
   });
 
   // Regression: ISSUE-001 — rotina sem task escrevia a mesma nota de contas a cada execução
@@ -735,5 +738,119 @@ describe("bot preso a uma IA com a conta dela no limite (NOD-253)", () => {
     const outros = c.banco.turnos.filter((t) => t.id !== c.turnoId);
     expect(outros.every((t) => t.harness === "codex-cli")).toBe(true);
     for (const m of c.banco.mensagens.slice(c.antes)) expect(m.texto).not.toMatch(/Claude/);
+  });
+});
+
+describe("XUM-77: o aviso de cota diz qual provedor", () => {
+  it("bot preso ao ChatGPT, a conta dele no limite e o Claude livre: a nota diz o ChatGPT e oferece responder com o Claude desta vez", async () => {
+    const c = await cenario({ pedido: { modo: "fixa", fixa: "codex-cli" } });
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    const r = await c.despachar();
+    expect(r.data).toMatchObject({ plano: null, motivo: "executor_indisponivel" });
+    const [nota] = notas(c) as { texto: string; payload: unknown }[];
+    expect(nota?.texto).toMatch(/^Sua conta do ChatGPT está no limite\. Volta .*14:50\.$/);
+    expect(nota?.texto).not.toContain("Todas as suas contas");
+    expect(nota?.payload).toMatchObject({ kind: "limite_do_plano", contas: { de: { id: c.contas.gPessoal.id, ia: "codex-cli" }, outraIa: { ia: "claude-cli", apelido: "Pessoal" } } });
+  });
+
+  // QA do PR #506: o botão da nota (data-act="responder-com-outra-ia", data-turno = o turno da nota) vai à mesma rota do
+  // cartão do desvio. O turno parado sem conta (sem_conta) é aceito e a fala sai no Claude, uma vez; o bot segue no ChatGPT.
+  it("o clique em 'Responder com o Claude desta vez' refaz a fala parada sem conta no Claude (o bot não muda)", async () => {
+    const c = await cenario({ pedido: { modo: "fixa", fixa: "codex-cli" } });
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    await c.despachar();
+    const [nota] = notas(c) as { turnoId: string | null; payload: { contas?: { outraIa?: { ia: IdHarness } } } }[];
+    expect(c.banco.turnos.find((t) => t.id === nota!.turnoId)).toMatchObject({ estado: "interrompido", motivoFalha: "sem_conta" });
+    const r = await executar(c.deps, responderComOutraIa, { conversaId: c.conversaId, turnoId: nota!.turnoId!, ia: nota!.payload.contas!.outraIa!.ia, prontos: ["claude-cli", "codex-cli"] });
+    expect(r.data.motivo).toBeNull();
+    const novo = c.banco.turnos.find((t) => t.id === r.data.turnoId)!;
+    expect(novo).toMatchObject({ estado: "pendente", harness: "claude-cli", entradaTexto: "revisa o #861" });
+    // A cópia adiada à espera da conta do ChatGPT sai da fila: só a fala refeita fica pendente.
+    expect(c.banco.turnos.filter((t) => t.estado === "pendente").map((t) => t.id)).toEqual([novo.id]);
+    const pronto = { estado: "pronto" as const, versao: "2.1.296", em: T0 };
+    // O plano de verdade (não o dublê catcher): diz a IA e a conta em que a fala sai.
+    c.deps.services.planos.emitir = async (_trx, turnoId, machineId) => (await executar(c.deps, emitirPlanoTurno, { turnoId, machineId, executor: "local", harnesses: { "claude-cli": pronto, "codex-cli": pronto } })).data;
+    const d = await executar(c.deps, despacharTurno, { machineId: c.vm, executor: "local", inventario: pronto, harnessesProntos: ["claude-cli", "codex-cli"], harnessesDaPessoa: { "claude-cli": pronto, "codex-cli": pronto } });
+    expect(d.data.plano).toMatchObject({ turnoId: novo.id, harness: "claude-cli", conta: { id: c.contas.cPessoal.id } });
+    expect((await c.deps.repos.agentes.buscar(c.agenteId))?.harness).toBe("codex-cli");
+    // O 2º clique (outra aba) não refaz de novo.
+    expect((await executar(c.deps, responderComOutraIa, { conversaId: c.conversaId, turnoId: nota!.turnoId!, ia: "claude-cli", prontos: ["claude-cli", "codex-cli"] })).data.motivo).toBe("ja_refeito");
+  });
+
+  it("todos os provedores no limite: aí sim 'Todas as suas contas', sem oferecer outro provedor", async () => {
+    const c = await cenario({ pedido: { modo: "fixa", fixa: "codex-cli" } });
+    for (const x of [c.contas.gPessoal, c.contas.cPessoal, c.contas.cLumen]) await c.deps.repos.contasIa.marcarLimite(x.id, AS_14_50);
+    await c.despachar();
+    const [nota] = notas(c) as { texto: string; payload: { contas?: { outraIa?: unknown } } }[];
+    expect(nota?.texto).toMatch(/^Todas as suas contas estão no limite\. A primeira volta .*14:50\.$/);
+    expect(nota?.payload.contas?.outraIa).toBeUndefined();
+  });
+
+  it("a tarefa do bot preso ao ChatGPT não diz 'nem outra IA livre' quando o Claude tem saldo — e a batida seguinte com a mesma hora não repete a linha", async () => {
+    const c = await cenario({ origem: "rotina", comTask: true, pedido: { modo: "fixa", fixa: "codex-cli" } });
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    await c.despachar();
+    const linhas = () => c.banco.mensagens.slice(c.antes).filter((m) => m.kind === "sistema" && /chegou ao limite/.test(m.texto)).map((m) => m.texto);
+    expect(linhas()).toHaveLength(1);
+    expect(linhas()[0]).toMatch(/^A cota do Codex chegou ao limite e não há outra conta do Codex livre agora\. .* O Claude Code tem saldo: para seguir antes, troque a IA no seletor da tarefa\.$/);
+    expect(linhas()[0]).not.toContain("nem outra IA");
+    // A volta da cota acorda e bate de novo na mesma hora: a mesma linha não sai outra vez logo abaixo.
+    const volta = c.banco.turnos.find((t) => t.estado === "pendente" && t.origem === "retomada")!;
+    volta.acordarEm = T0 - 1;
+    await c.despachar();
+    expect(linhas()).toHaveLength(1);
+  });
+
+  // Revisão do PR #506: o "não repetir" vale para a MESMA fala (ou a mesma task), não para o mesmo texto de outra.
+  it("duas tarefas do mesmo bot que param com a mesma hora: cada uma fica com a linha dela (a da 2ª não some por ser igual à da 1ª)", async () => {
+    const c = await cenario({ origem: "rotina", comTask: true, pedido: { modo: "fixa", fixa: "codex-cli" } });
+    const t1 = c.banco.turnos.find((t) => t.id === c.turnoId)!;
+    const task2 = await c.deps.repos.trabalhos.criar({ agenteId: c.agenteId, conversaId: c.conversaId, titulo: "Revisar o #862", origem: "rotina", rotinaId: null, forma: "frente" });
+    await c.deps.repos.turnos.enfileirar({ conversaId: c.conversaId, agenteId: c.agenteId, origem: "rotina", prazoEm: T0 + 86_400_000, profundidade: 0, entradaTexto: "revisa o #862", mensagemOrigemId: null, entradaConfianca: "confiavel", modelo: t1.modelo, harness: t1.harness, executor: "local", trabalhoId: task2!.id });
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    await c.despachar();
+    await c.despachar();
+    const linhas = c.banco.mensagens.slice(c.antes).filter((m) => m.kind === "sistema" && /chegou ao limite/.test(m.texto));
+    const tarefaDa = (turnoId: string | null) => c.banco.turnos.find((t) => t.id === turnoId)?.trabalhoId;
+    expect(new Set(linhas.map((m) => tarefaDa(m.turnoId)))).toEqual(new Set([t1.trabalhoId, task2!.id]));
+  });
+
+  it("duas falas diferentes do bot paradas sem conta: a nota da 1ª não passa a apontar a 2ª (a 2ª espera calada, NOD-268)", async () => {
+    const c = await cenario({ pedido: { modo: "fixa", fixa: "codex-cli" } });
+    const t1 = c.banco.turnos.find((t) => t.id === c.turnoId)!;
+    const m2 = await c.deps.repos.mensagens.criar({ conversaId: c.conversaId, autoria: { autor_tipo: "pessoa", autor_id: MARLON.pessoaId, sob_procuracao_de: null, conta_de_execucao: MARLON.pessoaId, executor: "local", locality: "local", locality_reason: "tudo_local_nesta_rodada", machine_id: null, decidido_por: "pessoa", regra_versao: 1 }, kind: "texto", texto: "e o #862?", confianca: "confiavel" });
+    const t2 = (await c.deps.repos.turnos.enfileirar({ conversaId: c.conversaId, agenteId: c.agenteId, origem: "conversa", prazoEm: T0 + 86_400_000, profundidade: 0, entradaTexto: "e o #862?", mensagemOrigemId: m2!.id, entradaConfianca: "confiavel", modelo: t1.modelo, harness: t1.harness, executor: "local" }))!;
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    await c.despachar();
+    await c.despachar();
+    expect(c.banco.turnos.find((t) => t.id === t2.id)?.estado).toBe("interrompido");
+    // NOD-268 (antes deste PR): a nota igual e aberta não se repete — a 2ª fala espera a conta voltar numa cópia adiada.
+    // XUM-77: e o "não repetir" não reaponta a nota da 1ª fala para a 2ª (os botões dela seguem refazendo a 1ª).
+    expect(notas(c).map((m) => (m as { turnoId: string | null }).turnoId)).toEqual([t1.id]);
+    expect(c.banco.turnos.some((t) => t.mensagemOrigemId === m2!.id && t.estado === "pendente" && t.acordarEm)).toBe(true);
+  });
+});
+
+// QA-342 (QA do #506, r407): o saldo do outro provedor só vale com conta dele pronta numa máquina viva da pessoa.
+describe("QA-342: saldo do outro provedor só com conta pronta", () => {
+  const deslogarClaude = async (c: Awaited<ReturnType<typeof cenario>>) =>
+    c.deps.repos.contasIa.doAnuncio(c.vm, [{ ...anuncio(1, "claude-cli", "Pessoal"), estado: "sem_login" }, anuncio(2, "codex-cli", "Pessoal"), { ...anuncio(3, "claude-cli", "Lumen"), estado: "sem_login" }], T0);
+  it("conversa: Claude sem login em toda máquina → a nota não oferece 'Responder com o Claude'", async () => {
+    const c = await cenario({ pedido: { modo: "fixa", fixa: "codex-cli" } });
+    await deslogarClaude(c);
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    await c.despachar();
+    const [nota] = notas(c) as { texto: string; payload: { contas?: { outraIa?: unknown } } }[];
+    expect(nota?.texto).toMatch(/^Sua conta do ChatGPT está no limite\. Volta .*14:50\.$/);
+    expect(nota?.payload?.contas?.outraIa ?? null).toBeNull();
+  });
+  it("tarefa: Claude sem login em toda máquina → a linha não manda trocar para o Claude Code", async () => {
+    const c = await cenario({ comTask: true, pedido: { modo: "fixa", fixa: "codex-cli" } });
+    await deslogarClaude(c);
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    await c.despachar();
+    const linhas = c.banco.mensagens.slice(c.antes).filter((m) => m.kind === "sistema").map((m) => m.texto);
+    expect(linhas).toHaveLength(1);
+    expect(linhas.join(" ")).not.toMatch(/tem saldo/);
   });
 });

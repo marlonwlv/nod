@@ -281,6 +281,30 @@ describe("a conversa no limite de uma conta da lista (ADR-102, CMD-1)", () => {
     expect(html).toContain("Tentar de novo com Pessoal");
   });
 
+  it("XUM-77: as contas do ChatGPT acabaram e o Claude tem saldo — a nota oferece responder com ele desta vez, além de esperar", () => {
+    const gpt = msg("Suas contas do ChatGPT estão no limite. A primeira volta às 19:21.", {
+      kind: "limite_do_plano", harness: "codex-cli", voltaEm: AGORA + HORA,
+      contas: { de: { id: "g1", apelido: "Conta 1", ia: "codex-cli" }, livres: [], maquina: null, voltaEm: AGORA + HORA, outraIa: { ia: "claude-cli", apelido: "Pessoal" } },
+    });
+    const html = linhaLimiteSemOutra(gpt, p(ui())) ?? "";
+    expect(html).toContain("Suas contas do ChatGPT estão no limite. A primeira volta às 19:21.");
+    expect(html).toContain('data-act="responder-com-outra-ia" data-conversa="c1" data-turno="t1" data-ia="claude-cli">Responder com o Claude desta vez</button>');
+    expect(html).toContain("Tentar de novo com Conta 1");
+    expect(html).toMatch(/ou esperar até \d\d:\d\d/);
+    // A oferta vem antes do "Tentar de novo" (é a saída que funciona agora).
+    expect(html.indexOf("Responder com o Claude")).toBeLessThan(html.indexOf("Tentar de novo"));
+  });
+
+  it("XUM-77: sem outro provedor com saldo (ou sem o turno da nota), nada de 'Responder com'", () => {
+    const todas = msg("Todas as suas contas estão no limite.", {
+      kind: "limite_do_plano", harness: "codex-cli", voltaEm: null,
+      contas: { de: { id: "g1", apelido: "Conta 1", ia: "codex-cli" }, livres: [], maquina: null, voltaEm: null },
+    });
+    expect(linhaLimiteSemOutra(todas, p(ui())) ?? "").not.toContain("responder-com-outra-ia");
+    const semTurno = { ...msg("Suas contas do ChatGPT estão no limite.", { kind: "limite_do_plano", harness: "codex-cli", voltaEm: null, contas: { de: { id: "g1", apelido: "Conta 1", ia: "codex-cli" }, livres: [], maquina: null, voltaEm: null, outraIa: { ia: "claude-cli", apelido: "Pessoal" } } }), turnoId: null };
+    expect(linhaLimiteSemOutra(semTurno, p(ui())) ?? "").not.toContain("responder-com-outra-ia");
+  });
+
   it("NOD-280: sem conta livre e sem prazo, a nota ainda oferece 'Tentar de novo'", () => {
     const so = msg("Claude · Pessoal no limite.", {
       kind: "limite_do_plano", harness: "claude-cli", voltaEm: null,
