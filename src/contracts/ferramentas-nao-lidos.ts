@@ -30,7 +30,7 @@ export const FERRAMENTAS_NAO_LIDOS = {
   nao_lidos: {
     type: "object",
     description:
-      "As conversas com fala nova para a pessoa (a tela Não lidos), pela conversa. Use quando ela perguntar o que tem de novo, quem falou com ela, ou pedir para marcar como lido. Ações: listar (põe no chat o card com a lista; você recebe nome, quantas novas e a hora de cada uma, sem o texto); marcar {conversas} ou {todas: true} (marca como lidas e põe no chat um recibo de uma linha com Desfazer — não mande card de confirmação); marcar_nao_lida {conversas} (a última fala volta a ser nova); desfazer (desfaz a última marcação desta conversa). Falas entre bots não entram. Responda numa frase curta; o card e o recibo já mostram o resto.",
+      "As conversas com fala nova para a pessoa (a tela Não lidos), pela conversa. Use quando ela perguntar o que tem de novo, quem falou com ela, ou pedir para marcar como lido. Ações: listar (põe no chat o card com a lista; você recebe nome, quantas novas e a hora de cada uma, sem o texto); marcar {conversas} ou {todas: true} (marca como lidas e põe no chat um recibo de uma linha com Desfazer — não mande card de confirmação); marcar_nao_lida {conversas} (a última fala volta a ser nova; não vale para esta conversa, que está aberta); desfazer (desfaz a última marcação desta conversa). Falas entre bots não entram. Responda numa frase curta; o card e o recibo já mostram o resto.",
     properties: {
       acao: { type: "string", enum: [...ACOES_NAO_LIDOS] },
       ...PROPRIEDADES_NAO_LIDOS,
@@ -45,7 +45,7 @@ export type ArgsNaoLidos = { acao: AcaoNaoLidos; conversas?: string[]; todas?: b
 /** Uma conversa com fala nova, do jeito que o bot a recebe: sem o texto (só metadados). */
 export type NaoLidaParaBot = { conversa_id: string; nome: string; tipo: "bot" | "sala"; novas: number; ultima_em: string };
 
-export type ErroNaoLidos = "fora_da_conversa" | "nao_encontrado" | "entrada_invalida" | "nada_para_desfazer" | "turno_nao_limpo";
+export type ErroNaoLidos = "fora_da_conversa" | "nao_encontrado" | "entrada_invalida" | "nada_para_desfazer" | "turno_nao_limpo" | "conversa_aberta";
 
 export type ResultadoNaoLidos =
   | { ok: true; conversas: NaoLidaParaBot[]; instrucao: string }
