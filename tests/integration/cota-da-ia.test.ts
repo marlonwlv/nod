@@ -23,9 +23,9 @@ import { withRollback } from "../helpers/with-rollback.ts";
 const MARLON = { tenantId: TENANT_PADRAO, pessoaId: PESSOA_MARLON };
 const HORA = 3_600_000;
 
-async function montar(trx: Tx) {
+async function montar(trx: Tx, opcoes: { agora?: () => number } = {}) {
   const base = await agenteComConversa(trx, MARLON, { nome: "Ze 1" });
-  const { deps, repos } = depsSobre(trx, MARLON);
+  const { deps, repos } = depsSobre(trx, MARLON, opcoes);
   const turno = async (o: { trabalhoId?: string | null; origem?: Turno["origem"]; harness?: PreferenciaHarness; modelo?: string; acordarEm?: number; pessoaEsperando?: boolean }) => {
     const t = await repos.turnos.enfileirar({ executor: "catcher", conversaId: base.conversaId, agenteId: base.agenteId, origem: o.origem ?? "conversa", prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "faça", entradaConfianca: "confiavel", modelo: o.modelo ?? "sonnet", harness: o.harness ?? "claude-cli", trabalhoId: o.trabalhoId ?? null, ...(o.acordarEm ? { acordarEm: o.acordarEm } : {}), ...(o.pessoaEsperando ? { pessoaEsperando: true } : {}) });
     if (!t) throw new Error("turno");
@@ -259,9 +259,15 @@ describeIntegracao("XUM-79: o aviso da cota sai de quem de fato espera", () => {
     });
   });
 
-  it("\"Seguir com o Claude desta vez\" leva só os pendentes desta task, acorda a espera da cota e não muda o bot", async () => {
+  // Relógio fixo (a frase sai no fuso de São Paulo): às 14:00 a volta das 16:00 é no mesmo dia; às 23:30 ela cai no dia
+  // seguinte e o texto traz o dia. Antes, com o relógio da máquina, o teste quebrava depois das 22 h (integração dos PRs
+  // #529 e #530 em 10/12 ~01:30 UTC).
+  it.each([
+    { quando: "no meio do dia", agora: Date.parse("2026-12-10T17:00:00Z"), ate: "até 16:00" },
+    { quando: "perto da meia-noite (a volta cai no dia seguinte)", agora: Date.parse("2026-12-11T02:30:00Z"), ate: "até 11/12 às 01:30" },
+  ])("\"Seguir com o Claude desta vez\" leva só os pendentes desta task, acorda a espera da cota e não muda o bot ($quando)", async ({ agora, ate }) => {
     await withRollback(MARLON, async (trx) => {
-      const m = await montar(trx);
+      const m = await montar(trx, { agora: () => agora });
       await m.repos.agentes.atualizarPerfil(m.agenteId, { inteligencia: fixoNoChatGpt });
       const esta = await m.task("pessoa", "Revisar o PR", true);
       const outra = await m.task("pessoa", "Outra task", true);
@@ -269,14 +275,13 @@ describeIntegracao("XUM-79: o aviso da cota sai de quem de fato espera", () => {
       await trx`update turnos set entrada_texto = ${entradaDaVoltaDaCota("Codex")} where id = ${volta.id}`;
       const daOutra = await m.turno({ trabalhoId: outra.id, origem: "retomada", harness: "codex-cli", modelo: "auto", acordarEm: Date.now() + 2 * HORA });
 
-      await m.repos.usoDoPlano.gravar(usoDe("codex-cli", 1, Date.now()), null);
+      await m.repos.usoDoPlano.gravar(usoDe("codex-cli", 1, agora), null);
       const r = await seguirTrabalhoComOutraIa(m.deps, { trabalhoId: esta.id, ia: "claude-cli", prontos: ["claude-cli", "codex-cli"] });
       expect(r.data).toEqual({ turnos: 1, motivo: null });
       // Desenho do Gil (6b): a linha de sistema na conversa da tarefa.
       const nota = (await m.repos.mensagens.listarDaConversa(esta.conversaId, 20)).find((x) => x.payload?.kind === "aviso_da_cota");
-      // A volta é daqui a 2 h: depois das 22 h ela cai no dia seguinte e o texto traz o dia ("até 10/12 às 00:02").
-      expect(nota?.texto).toMatch(/^ChatGPT no limite até (\d\d\/\d\d às )?\d\d:\d\d → seguindo no Claude só nesta tarefa · as próximas voltam ao ChatGPT$/);
-      expect(nota?.payload).toMatchObject({ kind: "aviso_da_cota", tipo: "desta_vez", de: "codex-cli", para: "claude-cli" });
+      expect(nota?.texto).toBe(`ChatGPT no limite ${ate} → seguindo no Claude só nesta tarefa · as próximas voltam ao ChatGPT`);
+      expect(nota?.payload).toMatchObject({ kind: "aviso_da_cota", tipo: "desta_vez", de: "codex-cli", para: "claude-cli", voltaEm: agora + 2 * HORA });
       expect(r.events?.some((e) => e.kind === "mensagem_criada")).toBe(true);
       // Desenho do Gil (6): a linha da tarefa diz que segue no Claude desta vez; o bot continua fixo (o relógio fica).
       const depois = (await listarTrabalhos(m.deps, {})).data;
