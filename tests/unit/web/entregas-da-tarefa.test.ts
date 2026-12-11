@@ -62,7 +62,9 @@ describe("arquivos entregues no card (XUM-40)", () => {
   });
 
   it("nome de fora é escapado em todo lugar (legenda, alt, rótulo, download)", () => {
-    const h = arquivosDaEntrega([arq("x1", "image/png", { nome: MAL }), arq("x2", "application/zip", { nome: MAL })], { url, casa: "ent-t1" });
+    // XUM-85: o vídeo também (a capa da conversa leva o nome no aria-label e a legenda ao lado).
+    const h = arquivosDaEntrega([arq("x1", "image/png", { nome: MAL }), arq("x2", "application/zip", { nome: MAL }), arq("x3", "video/mp4", { nome: MAL, duracaoMs: 1000 })], { url, casa: "ent-t1" });
+    expect(h).toContain(`aria-label="Assistir &lt;img src=x onerror=&quot;alert(1)&quot;&gt;.png, 0:01"`);
     expect(h).not.toContain("<img src=x");
     expect(h).toContain("&lt;img src=x onerror=");
   });
