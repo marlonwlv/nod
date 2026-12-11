@@ -44,7 +44,14 @@ export const fecharComResposta: CasoDeUso<{ decisaoId: string; texto: string }, 
   }
   const agora = deps.agora();
   const decisao = await deps.repos.decisoes.decidir(atual.id, { por: deps.escopo.pessoaId, agora });
-  if (!decisao) throw new ErroDeDominio("nao_permitido", { cause: "nem dona nem decisora" });
+  if (!decisao) {
+    // QA r245 (família do QA-239): o `update` condicional (estado in pendente/reaberta) também volta vazio quando outra
+    // transação fechou o pedido entre a leitura e a escrita (Enter duplo, duas abas, o × junto, o responder_pedido do MCP
+    // junto com a tela). Isso é "já respondido" (409), não falta de permissão (403).
+    const agoraNoBanco = await deps.repos.decisoes.buscar(atual.id);
+    if (agoraNoBanco && agoraNoBanco.estado !== atual.estado) throw new ErroDeDominio("estado_invalido", { cause: `decisão ${agoraNoBanco.tipo} já saiu de ${atual.estado}` });
+    throw new ErroDeDominio("nao_permitido", { cause: "nem dona nem decisora" });
+  }
   const autoria = autoriaPessoa(deps.escopo);
   return {
     data: { decisao },
