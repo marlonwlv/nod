@@ -354,6 +354,10 @@ export function rotasContasIa(deps: DepsRotasContas): Rota[] {
         const id = assertUuid(ctx.params.id, "máquina");
         const viva = deps.maquinaViva(ctx.escopo, id);
         const r = await deps.dentro(ctx.escopo, async (d) => {
+          // QA-249: desconectar de novo (outra aba, o MCP repetido) é sucesso, como revogar a chave; o 404 fica para a
+          // máquina que não existe ou é de outra pessoa (a lista vem pela RLS da dona).
+          const ja = (await d.repos.maquinaTokens.listar()).find((c) => c.id === id);
+          if (ja && ja.revogadaEm !== null) return null;
           const m = await exigirMaquina(d, id);
           // Com "Sair também das contas" e a máquina no ar, ela recebe o pedido na próxima puxada, sai das contas e para;
           // a chave é revogada quando ela confirma e, de todo jeito, vence em PRAZO_DESCONEXAO_MS (revisão do PR #306:
@@ -363,6 +367,7 @@ export function rotasContasIa(deps: DepsRotasContas): Rota[] {
           else await d.repos.maquinaTokens.vencerEm(m.id, d.agora() + PRAZO_DESCONEXAO_MS);
           return { maquina: m, contas };
         });
+        if (r === null) { ctx.json(202, { ok: true, contas: 0, aguardandoMaquina: false }); return; }
         if (sair && viva) deps.logins.pedirDesconexao(ctx.escopo, id);
         log("info", "maquina_desconectada", { pessoa_id: ctx.escopo.pessoaId, maquina_id: id, sair_das_contas: sair, no_ar: viva, contas: r.contas });
         deps.avisar(ctx.escopo, "maquina");
