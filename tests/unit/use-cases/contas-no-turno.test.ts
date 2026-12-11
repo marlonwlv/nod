@@ -10,8 +10,7 @@ import { ENTRADA_DA_VOLTA_DA_COTA } from "../../../src/domain/cota-da-ia.ts";
 import { anunciarContasDaMaquina, rodarDestaVezComConta, seguirComConta, tentarDeNovoComConta } from "../../../src/use-cases/contas-ia.ts";
 import { criarAgente } from "../../../src/use-cases/criar-agente.ts";
 import { despacharTurno } from "../../../src/use-cases/despachar-turno.ts";
-import { emitirPlanoTurno } from "../../../src/use-cases/emitir-plano-turno.ts";
-import { definirInteligenciaDoBot } from "../../../src/use-cases/inteligencia.ts";
+import { emitirPlanoTurno } from "../../../src/use-cases/emitir-plano-turno.ts";import { definirInteligenciaDoBot } from "../../../src/use-cases/inteligencia.ts";
 import { parar } from "../../../src/use-cases/parar.ts";
 import { depsEmMemoria, executar, MARLON } from "../../helpers/deps-l6.ts";
 
@@ -225,6 +224,32 @@ describe("o despacho sem conta utilizável (ADR-102)", () => {
       expect(r.data.plano).toMatchObject({ harness: "claude-cli", conta: { id: c.contas.cPessoal.id } });
     });
 
+    it("acabar também é a cota medida que segura a Lumen (100%): a tarefa volta à fila; na reserva (99,5%) ela fica", async () => {
+      const medir = (c: Awaited<ReturnType<typeof comSessao>>, utilizacao: number) =>
+        c.deps.repos.usoDoPlano.gravar({ harness: "claude-cli", situacao: "normal", cincoHoras: { utilizacao, renovaEm: T0 + 3 * HORA }, semana: null, medidoEm: T0 - 60_000 }, c.vm, c.contas.cLumen.id);
+      const cheia = await comSessao({ origem: "rotina", ia: "claude-cli", conta: "cLumen" });
+      await medir(cheia, 1);
+      const r = await despacharComIas(cheia);
+      expect(r.data.plano).toMatchObject({ harness: "claude-cli", conta: { id: cheia.contas.cPessoal.id } });
+      expect(r.turno.estado).toBe("despachando");
+      const naReserva = await comSessao({ origem: "rotina", ia: "claude-cli", conta: "cLumen" });
+      await medir(naReserva, 0.995);
+      const s = await despacharComIas(naReserva);
+      expect(s.data.plano).toMatchObject({ harness: "claude-cli", conta: { id: naReserva.contas.cLumen.id } });
+      expect(s.turno.estado).toBe("despachando");
+    });
+
+    it("(revisão) com a pessoa olhando a tarefa, a cota medida não segura a Lumen: o plano fica nela e o despacho não o recusa", async () => {
+      const c = await comSessao({ origem: "rotina", ia: "claude-cli", conta: "cLumen" });
+      // NOD-272: "Testar agora"/"Permitir e rodar agora" — o turno é da pessoa olhando (tipoParaCota = conversa).
+      c.banco.turnos.find((t) => t.id === c.turnoId)!.pessoaEsperando = true;
+      await c.deps.repos.usoDoPlano.gravar({ harness: "claude-cli", situacao: "normal", cincoHoras: { utilizacao: 1, renovaEm: T0 + 3 * HORA }, semana: null, medidoEm: T0 - 60_000 }, c.vm, c.contas.cLumen.id);
+      const r = await despacharComIas(c);
+      // A revalidação lia as contas pela cota do fundo (a Lumen segurada) e recusava o plano duas vezes: o turno caía.
+      expect(r.data.plano).toMatchObject({ harness: "claude-cli", conta: { id: c.contas.cLumen.id } });
+      expect(r.turno.estado).toBe("despachando");
+    });
+
     it("sem sessão na tarefa (nada em uso), a fila manda: a Pessoal", async () => {
       const c = await cenario({ origem: "rotina", comTask: true });
       await c.deps.repos.contasIa.definirTrocaAutomatica(c.contas.cLumen.id, true);
@@ -244,6 +269,8 @@ describe("o despacho sem conta utilizável (ADR-102)", () => {
       await c.deps.repos.trabalhos.definirContaDaSessao(trabalhoId, reserva.id);
       const r = await despacharComIas(c);
       expect(r.data.plano).toMatchObject({ harness: "codex-cli", conta: { id: reserva.id } });
+      // O critério 2: a sessão do Codex, que mora na pasta da Reserva, segue no --resume.
+      expect(r.data.plano?.entrada.sessaoCli).toBe("sessao-do-codex");
     });
 
     it("(guarda) o recado da pessoa na tarefa que está no ChatGPT não a leva para o Claude que voltou antes na fila", async () => {

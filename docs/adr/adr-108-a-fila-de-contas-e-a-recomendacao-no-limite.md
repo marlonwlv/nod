@@ -297,8 +297,10 @@ Codex, que mora na pasta da conta: a tarefa que seguiu na 2ª conta recomeçava 
 - **Quando ela acaba, vale a fila** (`decidirLimiteDaConta` não recebe `emUso`): a primeira livre, não a seguinte à que
   acabou.
 - **Nos demais casos, a fila de sempre:** conversa, rotina e pedido sem tarefa, e a tarefa sem sessão (a primeira vez).
-- **O plano e o despacho leem a mesma conta em uso** (`contaEmUsoNaTarefa`): sem isso, a revalidação do despacho
-  (NOD-401, rodada 7) recusaria o plano.
+- **O plano e o despacho leem a mesma conta em uso** (`contaEmUsoNaTarefa`) **e a mesma visão da cota**
+  (`planoVePelaCota`): sem isso, a revalidação do despacho (NOD-401, rodada 7) recusaria o plano. A revalidação lia pela
+  regra da guarda (`fundoNaCadeia`), que conta como fundo a tarefa com a pessoa olhando (NOD-272); a conta em uso segurada
+  só pela leitura ficava no plano e o turno caía (revisão do PR #546).
 - **Provedores:** a linha "Tarefas em andamento" passa a dizer a regra. A frase antiga ("você escolhe esperar ou seguir")
   era de antes da XUM-42.
 

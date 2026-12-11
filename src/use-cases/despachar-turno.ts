@@ -20,7 +20,7 @@ import type { CasoDeUso, Deps } from "./tipos.ts";
 import { IAS_COM_CONTA } from "../contracts/contas-ia.ts";
 import { PRAZO_SEM_HORARIO_MS } from "../domain/contas-da-ia.ts";
 import { log } from "../obs/log.ts";
-import { contaEmUsoNaTarefa, contasDaMaquinaDe, criarNotaDeContas, escolherContaDoTurno, lerContas, notaIgualAberta, semContaParaOTurno, voltaDaNota, type LeituraDasContas } from "./contas-do-turno.ts";
+import { contaEmUsoNaTarefa, contasDaMaquinaDe, criarNotaDeContas, escolherContaDoTurno, lerContas, notaIgualAberta, planoVePelaCota, semContaParaOTurno, voltaDaNota, type LeituraDasContas } from "./contas-do-turno.ts";
 import { esperarContaNaFrente } from "./assentar-turno.ts";
 import { fundoNaCadeia } from "./volta-do-fundo.ts";
 import { registrarRecusaDaRotina } from "./disparar-rotina.ts";
@@ -225,7 +225,9 @@ export const despacharTurno: CasoDeUso<EntradaDespacharTurno, SaidaDespacharTurn
     if (executor !== "catcher" && comFila.origem !== "ligacao" && contasDaGuarda) {
       const trabalho = comFila.trabalhoId ? await deps.repos.trabalhos.buscar(comFila.trabalhoId) : null;
       const iaDaSessao = trabalho && temSessaoNaIa(trabalho, trabalho.sessaoHarness ?? "") ? trabalho.sessaoHarness : null;
-      const deFundo = await fundoNaCadeia(deps, comFila);
+      // A mesma visão das contas do plano (planoVePelaCota), não a da guarda (fundoNaCadeia): a tarefa com a pessoa olhando
+      // não é segurada pela leitura da cota, e o plano que ficou na conta em uso dela não pode ser recusado por isso.
+      const deFundo = planoVePelaCota(comFila);
       // XUM-80: a mesma conta em uso na tarefa que o plano pôs na frente da fila; senão a revalidação a recusaria.
       const emUso = await contaEmUsoNaTarefa(deps, trabalho);
       for (let tentativa = 0; tentativa < 2; tentativa += 1) {

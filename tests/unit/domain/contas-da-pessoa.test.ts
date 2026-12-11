@@ -136,6 +136,14 @@ describe("contaDoTurno", () => {
       expect(contaDoTurno({ contas: foraDaFila, naMaquina, escolhidas: { "claude-cli": "b" }, agora: AGORA, emUso: "b" })!.porIa["claude-cli"]?.id).toBe("b");
     });
 
+    it("sem conta da IA na fila (E4), só a primeira dela fica; a segunda fora da fila não entra sem a escolha", () => {
+      const semFila = fila({ a: { entraNaTrocaAutomatica: false }, b: { entraNaTrocaAutomatica: false } });
+      expect(de(semFila, "a")!.porIa["claude-cli"]?.id).toBe("a");
+      // A tarefa estava na B (escolhida antes); solta a escolha, a B não fica: o consentimento é por conta (ADR-101 §4).
+      expect(de(semFila, "b")!.porIa["claude-cli"]?.id).toBe("a");
+      expect(contaDoTurno({ contas: semFila, naMaquina, escolhidas: { "claude-cli": "b" }, agora: AGORA, emUso: "b" })!.porIa["claude-cli"]?.id).toBe("b");
+    });
+
     it("a conta em uso de uma IA não mexe na conta da outra IA", () => {
       expect(de(fila(), "b")!.porIa["codex-cli"]?.id).toBe("g");
     });

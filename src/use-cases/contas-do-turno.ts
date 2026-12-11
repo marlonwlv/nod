@@ -3,6 +3,7 @@ import type { Autoria, RuntimeEvent } from "../contracts/evento.ts";
 import type { Mensagem } from "../contracts/mensagem.ts";
 import type { Turno } from "../contracts/turno.ts";
 import { contaDoTurno, decidirLimiteDaConta, fraseDoLimiteDaConta, voltaDaIa, type ContaDaPessoa, type ContaDoTurno, type DecisaoDoLimiteDaConta, type VinculoDaConta } from "../domain/contas-da-pessoa.ts";
+import { tipoParaCota } from "../domain/cota-da-ia.ts";
 import { horaDaFrase, quandoDaFrase } from "../domain/erro-fornecedor.ts";
 import type { ContaGuardadaNoServidor } from "../repositories/contas-ia.repo.ts";
 import { evento } from "./autoria-evento.ts";
@@ -104,7 +105,15 @@ export async function contaEmUsoNaTarefa(deps: Pick<Deps, "repos">, trabalho: { 
   return trabalho?.sessaoCli ? await deps.repos.trabalhos.contaDaSessao(trabalho.id) : null;
 }
 
-export const contaDoPlano = (c: Pick<ContaGuardadaNoServidor, "id" | "impressao" | "apelido">): ContaDoPlano => ({ id: c.id, impressao: c.impressao, apelido: c.apelido });
+/**
+ * NOD-253/NOD-401: o plano vê as contas pela cota do fundo (a conta que a leitura dela segura conta como no limite)? Uma
+ * regra só para o plano e a revalidação do despacho. Revisão do PR #546 (XUM-80): a revalidação usava `fundoNaCadeia`, que
+ * trata como fundo a tarefa com a pessoa olhando (NOD-272); com a conta em uso que fica na tarefa segurada só pela leitura,
+ * o plano ficava nela e o despacho o recusava duas vezes.
+ */
+export const planoVePelaCota = (turno: Parameters<typeof tipoParaCota>[0]): boolean => tipoParaCota(turno, null) !== "conversa";
+
+export const contaDoPlano =(c: Pick<ContaGuardadaNoServidor, "id" | "impressao" | "apelido">): ContaDoPlano => ({ id: c.id, impressao: c.impressao, apelido: c.apelido });
 
 /**
  * definido em 2026-10-15 (NOD-283, C3 = C11): a lista vista pelas IAs que podem pegar o turno (a fixa, ou as prontas na
