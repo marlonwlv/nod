@@ -168,19 +168,21 @@
 .ta-ent-de { color: var(--ink-3); }
 
 /*
- * XUM-40: os arquivos entregues no card (guardados pelo nod). No comentário: a capa do vídeo (a mesma da conversa,
- * XUM-85), a miniatura que abre a tela cheia, o cartão do PDF/markdown (prévia) e do zip (Baixar).
+ * XUM-40: os arquivos entregues no card (guardados pelo nod). No comentário: o vídeo que toca ali mesmo (XUM-85), a
+ * miniatura que abre a tela cheia, o cartão do PDF/markdown (prévia) e do zip (Baixar).
  */
 .msg-midias.ta-arqs { display: block; width: 100%; margin: 0 0 10px; }
 .ta-com-corpo .msg-midias.ta-arqs { margin: 8px 0 0; max-width: 520px; }
 .ta-arqs-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .ta-arq { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 /*
- * XUM-85: a capa do vídeo é a `.msg-midia-vid` da conversa (web/interface.css); aqui ela ocupa a largura do comentário,
- * com o teto de 320 px de altura do player antigo: a em retrato (9:16, captura longa) estreita na proporção, nunca abaixo
- * de 120 px de largura (o alvo do toque); além disso, o max-height corta (object-fit: cover).
+ * XUM-85: o player do vídeo toca no card, até 320 px de altura (o em retrato fica com faixas, nunca cortado). O fundo
+ * preto cobre o instante antes do 1º quadro: nunca um retângulo em branco.
  */
-.ta-arq .msg-midia-vid { width: min(100%, max(120px, calc(var(--ar, 16 / 9) * 320px))); max-width: 100%; max-height: 320px; }
+.ta-arq-player { display: block; width: 100%; aspect-ratio: var(--ar, 16 / 9); max-height: 320px; border-radius: var(--raio-10); background: #000; border: 1px solid var(--line); object-fit: contain; } /* cor-fixa: fundo de vídeo */
+.ta-arq-player:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Nas Entregas da lateral, o vídeo da linha clicada toca logo abaixo dela. */
+.ta-ent-tocando { display: block; margin: 4px 0 8px; }
 .ta-arq audio { width: 100%; }
 .ta-arq-mini { display: block; width: 100%; aspect-ratio: var(--ar, 16 / 10); max-height: 240px; padding: 0; border: 1px solid var(--line); border-radius: var(--raio-10); background: var(--surface); overflow: hidden; cursor: zoom-in; }
 .ta-arq-mini img { display: block; width: 100%; height: 100%; object-fit: cover; }

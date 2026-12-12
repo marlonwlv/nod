@@ -3,7 +3,8 @@
  * não um link para o branch do GitHub. Dois lugares, o mesmo desenho: as Entregas da lateral (do mais novo ao mais antigo)
  * e o comentário em que o bot entregou (na ordem em que ele listou).
  *
- * - vídeo (XUM-85): a capa da conversa (`capaDoVideo`: 1º quadro, ▶ e duração) que abre a tela cheia do chat;
+ * - vídeo (XUM-85): o player ali mesmo (`playerDoVideo`): o ▶ toca no card e só o ⛶ do próprio player vai para a tela
+ *   cheia (sem o menu ⋮ e sem um segundo "Tela cheia"); o 1º quadro é a capa;
  * - imagem e gif: a miniatura que abre a mesma tela cheia (a luz do chat, com setas entre as mídias do grupo);
  * - markdown e PDF: o cartão que abre a prévia (o markdown pelo formatador do chat, que escapa tudo; nada de HTML cru);
  * - zip e o resto: o cartão com Baixar;
@@ -15,7 +16,7 @@ import type { AnexoDaTarefa } from "../../src/contracts/anexo.ts";
 import { renderCardArquivo, tamanhoHumano } from "../lib/anexos.ts";
 import { esc } from "../lib/escape.ts";
 import { familiaDoArquivo, iconeDoArquivo } from "../lib/icones-arquivo.ts";
-import { capaDoVideo, familiaWeb, limiteWebDe, type ItemLuz } from "../lib/midia.ts";
+import { duracaoHumana, familiaWeb, limiteWebDe, type ItemLuz } from "../lib/midia.ts";
 
 export type OpcoesEntregas = {
   /** A URL dos bytes do anexo (a rota do card). */
@@ -46,6 +47,17 @@ function grandeDemais(a: AnexoDaTarefa): string {
     `<span>${esc(tamanhoHumano(a.tamanho))} · passa do limite de ${Math.round(limite / MIB)} MB e ficou na pasta do bot${onde}.</span></span></div></div>`;
 }
 
+/**
+ * XUM-85: o player do vídeo entregue, o mesmo no comentário e nas Entregas da lateral. Toca ali mesmo (playsinline); o
+ * ⛶ do próprio player é a única ida à tela cheia: sem download, velocidade, transmitir nem picture-in-picture, o Chrome
+ * nem mostra o menu ⋮. `#t=0.1` + preload=metadata: o 1º quadro vira a capa (o iOS só desenha com um instante pedido) sem
+ * baixar o vídeo inteiro; o fundo preto cobre o instante antes dele.
+ */
+export function playerDoVideo(a: Pick<AnexoDaTarefa, "nome" | "largura" | "altura">, url: string, o: { chave: string; tocar?: boolean }): string {
+  // `data-video`: a chave com que o desenho devolve o mesmo nó (tocando, em pausa) depois de regravar a tarefa (video-vivo.ts).
+  return `<video class="ta-arq-player" data-video="${esc(o.chave)}" src="${esc(url)}#t=0.1" controls preload="metadata" playsinline controlslist="nodownload noplaybackrate noremoteplayback" disablepictureinpicture${o.tocar ? " autoplay" : ""} aria-label="${esc(`Vídeo ${a.nome}`)}" style="--ar:${proporcao(a, 16 / 9).toFixed(4)}"></video>`;
+}
+
 /** Os arquivos de uma entrega (a lateral ou um comentário). Vazio sem arquivos. */
 export function arquivosDaEntrega(arquivos: readonly AnexoDaTarefa[], o: OpcoesEntregas): string {
   if (arquivos.length === 0) return "";
@@ -58,10 +70,9 @@ export function arquivosDaEntrega(arquivos: readonly AnexoDaTarefa[], o: OpcoesE
     const fam = familiaWeb(a.mime);
     if (a.semBytes) return `<li class="ta-arq">${grandeDemais(a)}</li>`;
     if (fam === "video") {
-      // XUM-85: a mesma capa da conversa (1º quadro, ▶ e duração); o clique abre a mesma tela cheia (a luz), com a barra
-      // dela e as setas entre as mídias deste grupo. Nada de <video controls> nem de um segundo "Tela cheia".
-      const i = naLuz(a);
-      return `<li class="ta-arq ta-arq-video" data-anexo="${esc(a.id)}">${capaDoVideo(a, o.url(a.id), i)}${legenda(a, o)}</li>`;
+      // XUM-85: o vídeo toca ali mesmo; não entra na lista da tela cheia das imagens (a luz).
+      const dur = duracaoHumana(a.duracaoMs);
+      return `<li class="ta-arq ta-arq-video" data-anexo="${esc(a.id)}">${playerDoVideo(a, o.url(a.id), { chave: `${o.casa}:${a.id}` })}${legenda(a, o, dur ? esc(dur) : "")}</li>`;
     }
     if (fam === "imagem" || fam === "gif") {
       const i = naLuz(a);

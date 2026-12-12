@@ -52,11 +52,11 @@ type Interface = {
   /** 2026-11-10: o run cujo Parar pede confirmação, os runs com todos os passos, o popover do chip e a transcrição aberta. */
   parando: string | null; todosPassos: Set<string>; chipAberto: boolean; transcricao: string | null; busca: string;
   /** 2026-12-04: o menu do Seguir aberto e o arquivo com as versões abertas (T6). */
-  seguirAberto: boolean; versoesDe: string | null;
+  seguirAberto: boolean; versoesDe: string | null; /** XUM-85: o vídeo das Entregas que toca na lateral. */ tocando: string | null;
   /** O popover "Novo despertador" aberto, com o que a pessoa preencheu (null = fechado). */
   novoDesp: FormDoDespertador | null;
 } & Lateral;
-const interfaceNova = (): Interface => ({ fechouPergunta: false, respondendo: null, editando: null, apagando: null, abertos: new Set(), previas: new Map(), alternadas: new Set(), entregasTodas: false, parando: null, todosPassos: new Set(), chipAberto: false, transcricao: null, busca: "", seguirAberto: false, versoesDe: null, novoDesp: null, ...lateralNova() });
+const interfaceNova = (): Interface => ({ fechouPergunta: false, respondendo: null, editando: null, apagando: null, abertos: new Set(), previas: new Map(), alternadas: new Set(), entregasTodas: false, parando: null, todosPassos: new Set(), chipAberto: false, transcricao: null, busca: "", seguirAberto: false, versoesDe: null, tocando: null, novoDesp: null, ...lateralNova() });
 /**
  * 2026-11-10 (a lateral e o topo como os do Multica), só local na tela: as propriedades trazidas pelo "+ Propriedade", o
  * menu dele, o ⋯ do topo (e o submenu do status), a nota "vai começar" de cada select e os blocos de atividade abertos.
@@ -288,7 +288,7 @@ export function criarComentariosNaTela(o: {
         topo: chipDosBloqueios(extras.bloqueios) + chipDaEspera(t, runs, agora) + chipTrabalhando(runs, o2.agente, { aberto: ui.chipAberto, parando: ui.parando, agora }),
         // O bloco antigo de Execuções não entra mais no Registro (um lugar só para os runs).
         registro: registroDeExecucao({ runs, agente: o2.agente, agora, motivoFila: t.motivoFila ?? null, comentarios: e?.lista ?? [], aberto: !recolhidas.has("reg"), resumo: resumoDoRegistro(runs) }),
-        entregas: entregas({ comentarios: e?.lista ?? [], todas: ui.entregasTodas, aberto: !recolhidas.has("ent"), arquivos: e?.entregas ?? [], ...(urlEntrega ? { url: urlEntrega } : {}), tarefaId: t.id, versoesDe: ui.versoesDe }),
+        entregas: entregas({ comentarios: e?.lista ?? [], todas: ui.entregasTodas, aberto: !recolhidas.has("ent"), arquivos: e?.entregas ?? [], ...(urlEntrega ? { url: urlEntrega } : {}), tarefaId: t.id, versoesDe: ui.versoesDe, tocando: ui.tocando }),
         dialogo: dialogoDosRuns({ runs, agente: o2.agente, agora }) + dialogoDaTranscricao(transcricao(t, o2.agente, o2.passos, agora, o2.maquina ?? null)),
         recolhidas,
         // Rodada 4 (tela 18b do Paper): o "Pedida por … pela <bot>" da lateral.
@@ -425,6 +425,8 @@ export function criarComentariosNaTela(o: {
       if (act === "ir-bloqueios") { const b = doc.getElementById("ta-bloqueios"); b?.scrollIntoView({ block: "center", behavior: "smooth" }); b?.querySelector<HTMLElement>(".ta-sub-bt")?.focus({ preventScroll: true }); return true; }
       if (act === "bloqueio-tirar") { void chamar((a, e) => a.tirarBloqueio?.(e.agenteId, e.tarefaId, d["id"] ?? "")); return true; }
       if (act === "nao-duplicada") { void chamar((a, e) => a.naoEDuplicada?.(e.agenteId, e.tarefaId)); return true; }
+      // XUM-85: a linha do vídeo nas Entregas abre (e fecha) o player logo abaixo dela; ele já começa tocando.
+      if (act === "entrega-tocar") { const k = d["anexoId"] ?? null; ui.tocando = ui.tocando === k ? null : k; o.redesenhar(); return true; }
       if (act === "entrega-versoes") { const k = d["nome"] ?? null; ui.versoesDe = ui.versoesDe === k ? null : k; o.redesenhar(); if (ui.versoesDe) doc.querySelector<HTMLElement>(".qd-tarefa .ta-versoes .ta-ver")?.focus(); return true; }
       if (act === "entrega-copiar") {
         const b = el as unknown as HTMLElement;

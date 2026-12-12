@@ -114,14 +114,14 @@ export function registroDeExecucao(o: { runs: readonly RunDaTarefa[]; agente: Ag
  * As Entregas: os arquivos que o bot entregou no card (guardados pelo nod: player, miniatura, prévia e download; XUM-40) e
  * os links que os comentários do agente deixaram (o PR). Sem `arquivos`/`url`, só os links (como antes).
  */
-export function entregas(o: { comentarios: readonly ComentarioDto[]; todas: boolean; aberto: boolean; arquivos?: readonly AnexoDaTarefa[]; url?: (id: string) => string; tarefaId?: string; /** T6 do Paper: o arquivo com a lista de versões aberta. */ versoesDe?: string | null }): string {
+export function entregas(o: { comentarios: readonly ComentarioDto[]; todas: boolean; aberto: boolean; arquivos?: readonly AnexoDaTarefa[]; url?: (id: string) => string; tarefaId?: string; /** T6 do Paper: o arquivo com a lista de versões aberta. */ versoesDe?: string | null; /** XUM-85: o vídeo que toca na lateral. */ tocando?: string | null }): string {
   const links = entregasDe(o.comentarios);
   const arquivos = o.url ? o.arquivos ?? [] : [];
   // 2026-12-04 (T1 do Paper, regra 9): os arquivos em linhas, um por nome, com a versão (v3) e a hora; o mesmo nome
   // entregue de novo é a versão nova. O player e a miniatura ficam no comentário que entregou.
   // A versão se apresenta pelo comentário que a entregou ("com a coluna Prazo"); sem ele, por quem entregou.
   const rotulo = (a: AnexoDaTarefa): string => { const c = a.comentarioId ? o.comentarios.find((x) => x.id === a.comentarioId) : undefined; return c ? trecho(c.texto, 40) : ""; };
-  const linhas = o.url ? linhasDasEntregas(arquivos, o.url, `ent-${o.tarefaId ?? ""}`, { versoesDe: o.versoesDe ?? null, rotulo }) : "";
+  const linhas = o.url ? linhasDasEntregas(arquivos, o.url, `ent-${o.tarefaId ?? ""}`, { versoesDe: o.versoesDe ?? null, rotulo, tocando: o.tocando ?? null }) : "";
   const { html, n } = corpoDasEntregas({ arquivos: [], links: links.filter((l) => !arquivos.some((a) => a.nome === l.rotulo && /github(?:usercontent)?\.com\//.test(l.url))), todas: o.todas, url: o.url ?? ((id) => id), tarefaId: o.tarefaId ?? "" });
   const total = versoesDasEntregas(arquivos).length + n;
   // T1 do Paper: o título das Entregas não leva contagem (as versões já dizem quanto veio).

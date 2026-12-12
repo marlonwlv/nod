@@ -89,6 +89,7 @@ import { ligarCitar, textoDaCitacao } from "./citar-na-tela.ts";
 import { criarToqueLongo } from "./toque-longo.ts";
 import { TOQUE_LONGO_DA_LINHA_MS } from "./celular-do-quadro.ts";
 import { PRAZO_DO_ENVIO_MS, comPrazo } from "./com-prazo.ts";
+import { devolverVideos, emTelaCheia, guardarVideos } from "./video-vivo.ts";
 
 /** Revisão 11 do #646: a janela de reenvio da mesma fala com a mesma chave (depois dela, o mesmo texto é pedido novo). */
 const VALIDADE_DA_CHAVE_MS = 2 * 60_000;
@@ -854,6 +855,21 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
   /** Q2: o HTML da última grade escrita e se o próximo desenho (de dados) pode ser pulado quando sai igual. */
   let htmlDesenhado: string | null = null;
   let pularSeIgual = false;
+  /** XUM-85: o desenho adiado pela tela cheia de um vídeo da tarefa roda quando ela fecha (Esc ou o ⛶ de novo). */
+  let esperaTelaCheia = false;
+  function desenharAoSairDaTelaCheia(): void {
+    if (esperaTelaCheia) return;
+    esperaTelaCheia = true;
+    const sair = (): void => {
+      if (doc.fullscreenElement) return;
+      doc.removeEventListener("fullscreenchange", sair);
+      doc.removeEventListener("webkitfullscreenchange", sair);
+      esperaTelaCheia = false;
+      desenharVista();
+    };
+    doc.addEventListener("fullscreenchange", sair);
+    doc.addEventListener("webkitfullscreenchange", sair);
+  }
   function desenharVista(): void {
     const vivo = aoVivo;
     aoVivo = false;
@@ -911,6 +927,8 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
       dd.composer?.aoCriarPilula?.();
     }
     if (!conteudo) return;
+    // XUM-85: com um vídeo da tarefa em tela cheia, regravar o tiraria dela; o desenho fica para quando a pessoa voltar.
+    if (emTelaCheia(conteudo, doc)) { desenharAoSairDaTelaCheia(); return; }
     const rascunhos = new Map<string, string>();
     // NOD-448: o nome que a pessoa digita numa coluna (renomear, nova) sobrevive ao frame que regrava o quadro.
     for (const c of conteudo.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>("textarea[id], input.qd-col-in[id], input.qd-nova-in[id]")) if (c.value) rascunhos.set(c.id, c.value);
@@ -974,8 +992,11 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     const movimentosAbertos = mesmaVista && conteudo.querySelector<HTMLDetailsElement>("details.qd-hist")?.open === true;
     // ADR-180: com a grade em React, o desenho grava em volta dela (o mesmo nó fica no documento; só o que mudou é
     // redesenhado). Fase 5 da ADR-179: tirá-la e pô-la de volta recalculava o estilo da grade inteira a cada frame.
+    // XUM-85: o vídeo que toca (ou parou no meio) segue o mesmo nó depois de regravar.
+    const videos = guardarVideos(conteudo);
     if (gradeRx) gradeRx.escrever(conteudo, html);
     else conteudo.innerHTML = html;
+    devolverVideos(conteudo, videos);
     htmlDesenhado = html;
     marcarEstadoDaPagina(doc);
     // ADA-302: a folha da tarefa no celular sobe (qd-sobe, 24 px) só quando abre. O innerHTML recria o article e, sem isto,
