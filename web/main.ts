@@ -131,7 +131,7 @@ import { deveLembrar, htmlLembrete, jaFalou, marcarFalou } from "./telas/lembret
 import type { EstadoContaDto } from "../src/contracts/conta.ts";
 import { alternarTexto, versaoDosTextos } from "./lib/textos-abertos.ts";
 import { criarLeituraDeNovo } from "./lib/leitura-de-novo.ts";
-import { caminhoDoScript, criarRecargaPorVersaoNova, lerDepoisDaRecarga, type DepoisDaRecarga } from "./lib/versao-nova.ts";
+import { caminhoDoScript, criarRecargaPorVersaoNova, TETO_INDEX_MS, lerDepoisDaRecarga, type DepoisDaRecarga } from "./lib/versao-nova.ts";
 import { aoFalharImportDoVivo } from "./lib/tela-vivo.ts";
 import { acaoDoErro, criarRegistroDeErros, detalhesDoErro, ehErroDeRede, erroDaAcao, erroDe as traduzirErro, erroParaRelatar, type ErroNaTela } from "./lib/erro-da-tela.ts";
 import { criarSondaDeRede } from "./lib/sonda-de-rede.ts";
@@ -565,7 +565,7 @@ let apiDoMarketplace: ReturnType<(typeof import("./react/marketplace/regiao.tsx"
 const sessaoDaAba = ((): Storage | null => { try { return window.sessionStorage; } catch { return null; } })();
 const recargaPorVersaoNova = criarRecargaPorVersaoNova({
   buscarIndex: async () => {
-    const r = await fetch("/", { cache: "no-store", credentials: "same-origin" });
+    const r = await fetch("/", { cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(TETO_INDEX_MS) });
     if (!r.ok) throw new Error(`index ${r.status}`);
     return r.text();
   },
@@ -580,9 +580,9 @@ const recargaPorVersaoNova = criarRecargaPorVersaoNova({
 let depoisDaRecarga = lerDepoisDaRecarga(sessaoDaAba, Date.now());
 // XUM-86 (10/12/2026, visto na MIL-37): a prévia de PDF/CSV/markdown de uma tela de antes do deploy recarrega pelo mesmo caminho e reabre
 // sozinha; sem versão nova, o "Não dá para pré-visualizar" com Baixar, como antes.
-aoFalharImportDaPrevia((e, anexo) => {
+aoFalharImportDaPrevia((e, anexo, cancelado) => {
   const t = estado.tela;
-  return recargaPorVersaoNova(e, { tipo: "previa", anexo, ...(t.tipo === "conversa" ? { conversa: { conversaId: t.conversaId, agenteId: t.agenteId } } : {}) });
+  return recargaPorVersaoNova(e, { tipo: "previa", anexo, ...(t.tipo === "conversa" ? { conversa: { conversaId: t.conversaId, agenteId: t.agenteId } } : {}) }, cancelado);
 });
 // XUM-9 (follow-up): a tela ao vivo (noVNC) que não baixou depois de um deploy recarrega pelo mesmo caminho; sem versão
 // nova, a tela cheia segue tentando e mostrando o plano B, como antes.
