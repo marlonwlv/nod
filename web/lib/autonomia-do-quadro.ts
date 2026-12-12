@@ -52,6 +52,8 @@ export function criarAutonomiaDoQuadro(d: DepsDaAutonomia) {
   let visto: Extract<AutonomiaDoQuadroDto, { ligada: true }> | null = null;
   const fecharMenu = () => { menu = null; erro = null; rascunho = null; };
   const esquecerPeriodos = () => { periodos = null; visto = null; };
+  /** O pedido de fora (o cartão de balanço em Sua vez): abrir a tela cheia deste quadro, naquele período. */
+  let pedida: { quadroId: string; em: number | null; ate: number } | null = null;
   const agora = () => d.agora?.() ?? Date.now();
 
   const ligada = () => {
@@ -66,6 +68,7 @@ export function criarAutonomiaDoQuadro(d: DepsDaAutonomia) {
     if (dados && dados.quadroId !== q.id) { dados = null; aberto = null; fecharMenu(); esquecerPeriodos(); }
     const assinatura = assinaturaDaConta(q);
     const chave = `${q.id}#${assinatura}`;
+    if (pedida && dados && dados.assinatura === assinatura) atenderPedida();
     if ((dados && dados.assinatura === assinatura) || pedindo === chave) return;
     const pedido = d.ler(q.id);
     if (!pedido) return;
@@ -75,6 +78,7 @@ export function criarAutonomiaDoQuadro(d: DepsDaAutonomia) {
       dados = { quadroId: q.id, assinatura, autonomia: r.autonomia };
       // A conta mudou: a lista guardada ficou velha (o período passado à vista fica; ele quase nunca muda).
       periodos = null;
+      atenderPedida();
       d.desenhar();
     }).catch(() => {
       // Sem a Autonomia o quadro segue inteiro: a régua só não aparece. A próxima mudança tenta de novo.
@@ -134,6 +138,22 @@ export function criarAutonomiaDoQuadro(d: DepsDaAutonomia) {
     }, () => { salvando = false; erro = "Não consegui mudar. Tente de novo."; d.desenhar(); });
   }
 
+  /**
+   * Atende o pedido de fora quando o quadro dele está na tela e a conta já veio. Outro quadro na tela não o desfaz (a
+   * tela ainda pode estar chegando ao quadro pedido); ele só caduca com o tempo.
+   */
+  function atenderPedida(): void {
+    const q = d.quadro(), a = ligada();
+    if (!pedida) return;
+    if (agora() > pedida.ate) { pedida = null; return; }
+    if (!q || !dados || dados.quadroId !== q.id || pedida.quadroId !== q.id) return;
+    const p = pedida;
+    pedida = null;
+    if (!a) return;
+    aberto = "cheia"; fecharMenu(); visto = null;
+    if (p.em !== null && p.em < a.atual.inicio) verPeriodo(p.em);
+  }
+
   function fechar(foco?: string): void {
     aberto = null; fecharMenu(); visto = null;
     d.desenhar();
@@ -167,6 +187,7 @@ export function criarAutonomiaDoQuadro(d: DepsDaAutonomia) {
       if (act === "au-cadencia") { const abrir = !menu; fecharMenu(); menu = abrir ? "lista" : null; d.desenhar(); d.focar(abrir ? '.au-menu-item[aria-checked="true"]' : '[data-act="au-cadencia"]'); return true; }
       if (act === "au-cadencia-lista") { fecharMenu(); menu = "lista"; d.desenhar(); d.focar('[data-act="au-personalizar"]:not([role="menuitemradio"])'); return true; }
       if (act === "au-personalizar") { const a = ligada(); fecharMenu(); menu = "personalizar"; rascunho = a ? rascunhoDe(a.cadencia) : null; d.desenhar(); d.focar('.au-seg-op[aria-checked="true"]'); return true; }
+      if (act === "au-por-tarefas") { const a = ligada(); fecharMenu(); menu = "personalizar"; rascunho = a ? (a.cadencia.tipo === "casos" ? rascunhoDe(a.cadencia) : { ...rascunhoDe(a.cadencia), tipo: "minutos", n: "20", unidade: "tarefas" }) : null; d.desenhar(); d.focar("#au-p-n"); return true; }
       if (act === "au-cad") { const p = CADENCIAS_PRONTAS.find((x) => x.id === dado.cad); if (p) trocar(p.cadencia); return true; }
       if (act === "au-aplicar") { if (rascunho) trocar(cadenciaDoRascunho(rascunho)); return true; }
       if (act.startsWith("au-p-") && rascunho) {
@@ -174,7 +195,9 @@ export function criarAutonomiaDoQuadro(d: DepsDaAutonomia) {
         const n = Number(v);
         erro = null;
         if (act === "au-p-tipo" && (v === "minutos" || v === "dia" || v === "semana" || v === "mes")) rascunho = { ...rascunho, tipo: v };
-        else if (act === "au-p-unidade" && (v === "min" || v === "h")) rascunho = { ...rascunho, unidade: v };
+        // Entrar em "tarefas" (ou sair) troca o número pelo mais comum da unidade: 30 min não vira 30 tarefas por acaso.
+        else if (act === "au-p-unidade" && (v === "min" || v === "h" || v === "tarefas")) rascunho = (v === "tarefas") === (rascunho.unidade === "tarefas") ? { ...rascunho, unidade: v } : { ...rascunho, unidade: v, n: v === "tarefas" ? "20" : v === "h" ? "1" : "30" };
+        else if (act === "au-p-atalho" && rascunho.unidade === "tarefas" && Number.isInteger(n) && n > 0) rascunho = { ...rascunho, n: String(n) };
         else if (act === "au-p-atalho" && Number.isInteger(n) && n > 0) rascunho = n % 60 === 0 ? { ...rascunho, n: String(n / 60), unidade: "h" } : { ...rascunho, n: String(n), unidade: "min" };
         else if (act === "au-p-hora" && Number.isInteger(n) && n >= 0 && n <= 23) rascunho = { ...rascunho, hora: n };
         else if (act === "au-p-dia" && Number.isInteger(n) && n >= 0 && n <= 6) rascunho = { ...rascunho, dia: n };
@@ -227,6 +250,8 @@ export function criarAutonomiaDoQuadro(d: DepsDaAutonomia) {
     },
     aoAbrirTarefa(): void { aberto = null; fecharMenu(); visto = null; },
     recarregar,
+    /** De fora do quadro: abre a tela cheia quando o quadro pedido estiver na tela (em = um instante do período; null = o em curso). */
+    pedirCheia(quadroId: string, em: number | null): void { pedida = { quadroId, em, ate: agora() + 15_000 }; },
     menu: (): MenuDaCadencia => menu,
   };
 }

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { Estado } from "../../estado/reducer.ts";
 import { contarFios } from "../../lib/perguntas.ts";
 import { foraDoArDesde, nadaEsperando } from "../../lib/relogio.ts";
-import { dispensavel, renderComIguais, renderItem, resumoDosVencidos } from "../../telas/sua-vez.ts";
+import { dispensavel, renderBalancos, renderComIguais, renderItem, resumoDosVencidos } from "../../telas/sua-vez.ts";
 import { useFocoQueNaoCai } from "../use-foco-que-nao-cai.ts";
 import { criarConversor, type ConversorDeHtml } from "../html/html-em-react.tsx";
 import type { Loja } from "../loja.ts";
@@ -41,6 +41,7 @@ export function TelaSuaVez({ loja, acoes }: { loja: Loja<Estado>; acoes: AcoesDe
       {sv.vazio && sv.foraDoAr.length === 0 && <p className="vazio">{nadaEsperando(sv.ultimaDecisaoEm, estado.agora)}</p>}
       <ul className="lista">
         {sv.foraDoAr.map((f) => <li key={`fora-${f.nome}`} className="decisao dec-fora"><span className="tag tag-cinza">fora do ar</span>{` ${foraDoArDesde(f.nome, f.desde)}`}</li>)}
+        {html(renderBalancos(sv, estado.agora))}
         {html(renderComIguais(abertos, estado, false))}
       </ul>
       {vencidos.length > 0 && (

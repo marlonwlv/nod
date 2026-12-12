@@ -19,15 +19,17 @@ export type ResultadoDoCaso = (typeof RESULTADOS_DO_CASO)[number];
 /**
  * De quanto em quanto tempo o balanço fecha. O período é uma conta pura sobre o relógio e o fuso (sem agendamento por
  * quadro): `minutos` e `hora` alinham no relógio; `dia` fecha na `hora` local; `semana` fecha no fim do `dia` da semana
- * (0 = domingo); `mes` fecha no fim do último dia.
+ * (0 = domingo); `mes` fecha no fim do último dia. `casos` é a única que não olha o relógio: o balanço fecha a cada `n`
+ * tarefas terminadas (blocos contados desde a primeira do quadro), leve o tempo que levar.
  */
 export type Cadencia =
   | { tipo: "minutos"; n: number }
   | { tipo: "hora" }
   | { tipo: "dia"; hora: number }
   | { tipo: "semana"; dia: number }
-  | { tipo: "mes" };
-export const TIPOS_DE_CADENCIA = ["minutos", "hora", "dia", "semana", "mes"] as const;
+  | { tipo: "mes" }
+  | { tipo: "casos"; n: number };
+export const TIPOS_DE_CADENCIA = ["minutos", "hora", "dia", "semana", "mes", "casos"] as const;
 
 /** O padrão enquanto a pessoa não escolhe: toda semana, na sexta. */
 export const CADENCIA_PADRAO: Cadencia = { tipo: "semana", dia: 5 };
@@ -62,5 +64,14 @@ export type AutonomiaDoQuadroDto =
       /** A cadência que o volume dos últimos 30 dias sugere, quando difere da atual; null/ausente = sem sugestão. */
       sugestao?: { cadencia: Cadencia; casosEm30Dias: number } | null;
     };
+
+/**
+ * O cartão "o balanço fechou" em Sua vez: o período anterior de um quadro, quando teve caso e a pessoa ainda não o
+ * tirou da tela. `id` é o da linha do período (o que o dispensar recebe). `anterior` = o período antes dele, se contou.
+ */
+export type BalancoDeAutonomiaDto = {
+  id: string; quadroId: string; quadro: string; agenteId: string; cadencia: Cadencia;
+  inicio: number; fim: number; totais: TotaisDeAutonomia; anterior: TotaisDeAutonomia | null;
+};
 
 export type CasoDeAutonomiaDto = { id: string; tarefaId: string; codigo: string | null; titulo: string | null; resultado: ResultadoDoCaso; terminadoEm: number };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MODOS_APROVACAO } from "../../../src/contracts/agente.ts";
-import { DESCRICAO_AUTOMATICO_COM_REVISOR as DESCRICAO_REVISOR_DOMINIO, DESCRICAO_MODO, descricaoDoModo, ROTULO_MODO } from "../../../src/domain/modo-aprovacao.ts";
-import { DESCRICAO_AUTOMATICO_COM_REVISOR, MODOS, PRAZO_CLIQUE_NA_CONFIRMACAO_MS, reagirMenuModo, renderChipModo, renderConfirmaTotal, renderMenuModo } from "../../../web/telas/aprovacoes.ts";
+import { CERCAS_DO_TOTAL as CERCAS_DO_TOTAL_DOMINIO, DESCRICAO_AUTOMATICO_COM_REVISOR as DESCRICAO_REVISOR_DOMINIO, DESCRICAO_MODO, descricaoDoModo, ROTULO_MODO } from "../../../src/domain/modo-aprovacao.ts";
+import { CERCAS_DO_TOTAL, DESCRICAO_AUTOMATICO_COM_REVISOR, MODOS, PRAZO_CLIQUE_NA_CONFIRMACAO_MS, reagirMenuModo, renderChipModo, renderConfirmaTotal, renderMenuModo } from "../../../web/telas/aprovacoes.ts";
 import { htmlComposer } from "../../../web/telas/conversa.ts";
 import { porqueDaPausa } from "../../../web/telas/sua-vez.ts";
 
@@ -82,6 +82,13 @@ describe("o botão de aprovações no campo (ADR-059; Fase 4, PR 2)", () => {
   it("PR 6: o terceiro modo diz o texto do protótipo — até as credenciais, e o que fez fica na Atividade", () => {
     expect(MODOS.total.descricao).toBe("Faz tudo sem perguntar, até comandos com as credenciais do seu Mac. O que ele fez fica na Atividade.");
     expect(renderMenuModo("Ze", "automatico")).toContain("até comandos com as credenciais do seu Mac");
+  });
+
+  it("XUM-82: o total diz as duas cercas que ficam (pagamento real e segurança da conta), no menu e na confirmação", () => {
+    expect(CERCAS_DO_TOTAL).toBe(CERCAS_DO_TOTAL_DOMINIO);
+    expect(renderMenuModo("Zé", "total")).toContain("Só pagamento de verdade e mudar senha, e-mail ou 2FA da conta ainda passam por você.");
+    expect(renderMenuModo("Zé", "manual").split("modo-item").filter((x) => x.includes("Só pagamento de verdade"))).toHaveLength(1);
+    expect(renderConfirmaTotal("Zé")).toContain(CERCAS_DO_TOTAL);
   });
 
   it("a confirmação do total (PR 6): o aviso fala das credenciais, os dois botões e o nome escapado", () => {

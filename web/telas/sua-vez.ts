@@ -17,6 +17,7 @@ import { chaveDoItem, contarFios, ehPergunta, estadoDaPergunta, PEDIDO_FECHADO }
 import { motivoDoPedidoDeTela } from "../lib/computador.ts";
 import type { Mensagem } from "../../src/contracts/mensagem.ts";
 import { botao, esc, hora, iconeAgente } from "../lib/render.ts";
+import { cartaoDoBalanco } from "./autonomia.ts";
 import { ICONE_RELOGIO_LINHA, resumoRecolhivel } from "../lib/icones.ts";
 import { renderCartaoPergunta } from "./cartao-pergunta.ts";
 import { emQuanto, foraDoArDesde, haQuanto, nadaEsperando } from "../lib/relogio.ts";
@@ -1253,6 +1254,11 @@ export function renderComIguais(itens: readonly Item[], estado: Estado, naConver
  * reabrir e nunca suprimida — recolhida no fim desde 2026-09-24; "Nada esperando por você · última
  * decisão …" quando vazia; motor fora do ar entra como item ESCRITO (E3.3).
  */
+/** ADR-205: os cartões "o balanço fechou", no topo da fila (leitura, não pedido: não entram na contagem do título). */
+export function renderBalancos(sv: Pick<SuaVezDto, "balancos">, agora: number): string {
+  return (sv.balancos ?? []).map((b) => cartaoDoBalanco(b, agora)).join("");
+}
+
 export function renderSuaVez(estado: Estado): string {
   const sv = estado.suaVez;
   if (!sv) return `<section class="tela"><header class="tela-cab"><h1>Sua vez</h1></header><p class="mudo">carregando…</p></section>`;
@@ -1263,7 +1269,7 @@ export function renderSuaVez(estado: Estado): string {
   return `<section class="tela tela-sua-vez">
     <header class="tela-cab"><h1>Sua vez${esperando ? ` · ${esperando}` : ""}</h1><span class="chip">mais antiga no topo · vencidas recolhidas no fim</span></header>
     ${sv.vazio && sv.foraDoAr.length === 0 ? `<p class="vazio">${esc(nadaEsperando(sv.ultimaDecisaoEm, estado.agora))}</p>` : ""}
-    <ul class="lista">${fora}${renderComIguais(abertos, estado, false)}</ul>
+    <ul class="lista">${fora}${renderBalancos(sv, estado.agora)}${renderComIguais(abertos, estado, false)}</ul>
     ${renderVencidos(sv.itens.filter((i) => i.estadoColuna === "vencido"), estado, false, "sua-vez")}
   </section>`;
 }

@@ -2,6 +2,8 @@ import { afterEach, expect, it } from "vitest";
 import type { OpQuadro } from "../../src/contracts/quadro.ts";
 import { configurarAutonomia } from "../../src/shared/autonomia-ligada.ts";
 import type { Tx } from "../../src/shared/types.ts";
+import { balancosFechados, dispensarBalanco } from "../../src/use-cases/autonomia.ts";
+import { listarSuaVez } from "../../src/use-cases/listar-sua-vez.ts";
 import { verAutonomiaDoQuadro } from "../../src/use-cases/quadro-pessoas.ts";
 import { aplicarLoteQuadro } from "../../src/use-cases/quadro.ts";
 import { depsSobre } from "../helpers/deps-l7.ts";
@@ -35,7 +37,7 @@ async function montar(trx: Tx) {
     if (!a.ligada) throw new Error("a Autonomia devia estar ligada");
     return a;
   };
-  return { deps, repos, q, lote, mover, ler };
+  return { deps, repos, q, lote, mover, ler, bot: `Lia ${sufixo}` };
 }
 
 describeIntegracao("ADR-205: a Autonomia do quadro mede o que saiu sem a pessoa", () => {
@@ -207,6 +209,93 @@ describeIntegracao("ADR-205: a Autonomia do quadro mede o que saiu sem a pessoa"
       await m.lote("pessoa", [{ tipo: "editar_quadro", cadencia: { tipo: "mes" } }]);
       const meses = (await ler({ comPeriodos: true })).periodos ?? [];
       expect(meses.reduce((n, p) => n + p.total, 0)).toBe(3);
+    });
+  });
+
+  it("o balanço que fechou vira um cartão em Sua vez, só do período anterior, até a pessoa tirar da tela", async () => {
+    await withRollback(MARLON, async (trx) => {
+      configurarAutonomia(() => true);
+      const m = await montar(trx);
+      await m.mover("bot", "A", "fazendo");
+      await m.mover("bot", "A", "feito");
+      await m.mover("bot", "B", "fazendo");
+      await m.mover("pessoa", "B", "feito");
+      // Período em curso não é balanço fechado.
+      expect(await balancosFechados(m.deps)).toEqual([]);
+      expect((await listarSuaVez(m.deps, { marcarVista: false })).data.balancos).toBeUndefined();
+      // O mesmo período, uma semana antes: os casos e a linha do período vão juntos (o relógio do teste não volta).
+      const atual = (await m.ler()).atual;
+      await trx`update autonomia_casos set terminado_em = terminado_em - interval '7 days', periodo_inicio = periodo_inicio - interval '7 days' where quadro_id = ${m.q.id}`;
+      await trx`update autonomia_periodos set inicio = inicio - interval '7 days', fim = fim - interval '7 days' where quadro_id = ${m.q.id}`;
+      const [cartao] = await balancosFechados(m.deps);
+      expect(cartao).toMatchObject({ quadroId: m.q.id, cadencia: { tipo: "semana", dia: 5 }, fim: atual.inicio, totais: { sozinha: 1, conferida: 1, corrigida: 0, falhou: 0 }, anterior: null });
+      expect((await listarSuaVez(m.deps, { marcarVista: false })).data.balancos).toHaveLength(1);
+      // Uma linha de outro corte que fechou depois (sobra de uma cadência antiga) não esconde o cartão.
+      await m.repos.autonomia.somar(m.q.id, { inicio: atual.inicio - 3 * 3_600_000, fim: atual.inicio - 2 * 3_600_000 + 1 }, "sozinha", 1);
+      expect(await balancosFechados(m.deps)).toHaveLength(1);
+      // A cadência mudou: aquela linha deixou de ser "o período anterior" de agora e o cartão some sem ser dispensado.
+      await m.lote("pessoa", [{ tipo: "editar_quadro", cadencia: { tipo: "dia", hora: 18 } }]);
+      expect(await balancosFechados(m.deps)).toEqual([]);
+      await m.lote("pessoa", [{ tipo: "desfazer" }]);
+      expect(await balancosFechados(m.deps)).toHaveLength(1);
+      // Tirar da tela vale uma vez; repetir não muda nada.
+      expect(await dispensarBalanco(m.deps, cartao!.id)).toEqual({ dispensado: true });
+      expect(await dispensarBalanco(m.deps, cartao!.id)).toEqual({ dispensado: false });
+      expect(await balancosFechados(m.deps)).toEqual([]);
+      // Flag desligada: nenhum cartão, nem consulta.
+      configurarAutonomia(() => false);
+      expect(await balancosFechados(m.deps)).toEqual([]);
+    });
+  });
+
+  it("a cada N tarefas: o balanço fecha pela contagem, sem linha de período, e os blocos passados saem dos casos", async () => {
+    await withRollback(MARLON, async (trx) => {
+      configurarAutonomia(() => true);
+      const m = await montar(trx);
+      await m.lote("pessoa", ["F", "G"].map((titulo): OpQuadro => ({ tipo: "criar_tarefa", titulo, status: "backlog", agente: m.bot })));
+      await m.lote("pessoa", [{ tipo: "editar_quadro", cadencia: { tipo: "casos", n: 5 } }]);
+      const terminar = async (t: string, quem: "pessoa" | "bot" = "bot") => { await m.mover("bot", t, "fazendo"); await m.mover(quem, t, "feito"); };
+      for (const t of ["A", "B", "C"]) await terminar(t);
+      const tres = await m.ler();
+      expect(tres.cadencia).toEqual({ tipo: "casos", n: 5 });
+      expect(tres.atual.totais).toEqual({ sozinha: 3, conferida: 0, corrigida: 0, falhou: 0 });
+      expect(tres.casos).toHaveLength(3);
+      expect(tres.anterior).toBeNull();
+      expect(tres.sugestao).toBeNull();
+      // Nenhuma linha de período nasce na contagem: a conta vem dos casos.
+      expect(await trx`select 1 from autonomia_periodos where quadro_id = ${m.q.id}`).toHaveLength(0);
+      // Os casos ganham instantes distintos e em ordem (o relógio do teste pode dar o mesmo milissegundo a dois).
+      const espalhar = () => trx`update autonomia_casos c set terminado_em = o.quando from (select id, now() - interval '1 hour' + (row_number() over (order by terminado_em, id)) * interval '1 minute' as quando from autonomia_casos where quadro_id = ${m.q.id}) o where c.id = o.id`;
+      await terminar("D", "pessoa");
+      await terminar("E");
+      await espalhar();
+      // A quinta fechou o bloco: o em curso zera e o anterior é o bloco fechado.
+      const fechou = await m.ler();
+      expect(fechou.atual.totais).toEqual({ sozinha: 0, conferida: 0, corrigida: 0, falhou: 0 });
+      expect(fechou.casos).toEqual([]);
+      expect(fechou.anterior?.totais).toEqual({ sozinha: 4, conferida: 1, corrigida: 0, falhou: 0 });
+      await terminar("F");
+      await terminar("G");
+      await espalhar();
+      const ler = async (pedido: { em?: number; comPeriodos?: boolean }) => {
+        const r = (await verAutonomiaDoQuadro(m.deps, { quadroId: m.q.id, ...pedido })).data.autonomia;
+        if (!r.ligada) throw new Error("a Autonomia devia estar ligada");
+        return r;
+      };
+      const sete = await ler({ comPeriodos: true });
+      expect(sete.atual.totais.sozinha).toBe(2);
+      expect(sete.casos.map((c) => c.titulo).sort()).toEqual(["F", "G"]);
+      expect(sete.periodos?.map((p) => [p.total, p.sozinhas])).toEqual([[2, 2], [5, 4]]);
+      // O bloco passado abre pelo início dele, com os cinco casos e sem bloco antes.
+      const passado = await ler({ em: sete.periodos![1]!.inicio });
+      expect(passado.passado).toBe(true);
+      expect(passado.casos.map((c) => c.titulo).sort()).toEqual(["A", "B", "C", "D", "E"]);
+      expect(passado.anterior).toBeNull();
+      // A contagem não vira cartão de balanço; voltar ao relógio refaz as linhas com os sete casos.
+      expect(await balancosFechados(m.deps)).toEqual([]);
+      await m.lote("pessoa", [{ tipo: "editar_quadro", cadencia: { tipo: "mes" } }]);
+      const mes = await ler({ comPeriodos: true });
+      expect(mes.periodos?.reduce((n, p) => n + p.total, 0)).toBe(7);
     });
   });
 

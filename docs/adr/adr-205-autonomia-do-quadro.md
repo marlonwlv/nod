@@ -83,3 +83,40 @@ anteriores, cada um com quantas tarefas terminaram e quantas saíram sem a pesso
   períodos antigos sem perder nem duplicar caso.
 - **A régua não muda.** O período passado vale só na tela cheia; a régua e o painel seguem no em curso, e sair da tela
   cheia volta a ele. A lista só é pedida quando o menu abre: o quadro aberto não paga por ela.
+
+## Emenda de 2026-12-10 (3): o cartão "o balanço fechou"
+
+Quando o período de um quadro fecha, a pessoa vê um cartão com a conta dele (Paper V12-c): o quadro, o período, quantas
+tarefas saíram sem ela, a barra e "Abrir a Autonomia", que leva à tela cheia daquele período.
+
+- **Derivado na leitura, sem varredor.** Nada "fecha" o período: a fila (`GET /sua-vez`, campo `balancos`) devolve, para
+  cada quadro, a linha de `autonomia_periodos` que é exatamente o período anterior pela cadência de agora, se teve caso.
+  Com a flag desligada não há consulta; ligada, é uma consulta a mais na fila e duas por cartão.
+- **Tirar da tela é da pessoa.** O × e o "Abrir a Autonomia" marcam `autonomia_periodos.dispensado_em` (migração 0205,
+  só adição). A ação é `autonomia.dispensar_balanco`, sem caminho no chat por ser estado da própria tela (como
+  `preferencias.fechar_aviso`).
+- **Onde aparece.** Em Sua vez e no topo de Tarefas (Abertas), que é onde a pessoa vê hoje o que espera por ela. Não
+  conta como pedido: não entra no número da fila nem no selo.
+- **Fora.** A mensagem do bot no chat ao fechar o período (pede um laço no servidor e é uma fala não pedida: fica para
+  decisão) e a linha "para o próximo período" do desenho, que depende das regras sugeridas e dos degraus.
+
+## Emenda de 2026-12-10 (4): o balanço que fecha a cada N tarefas
+
+Processo de volume irregular não cabe em relógio: numa semana passam 3 tarefas, na outra 200. A cadência ganha um tipo
+que não olha a hora, `{ tipo: "casos", n }` (de 5 a 1000): o balanço fecha quando a n-ésima tarefa do bloco termina
+(Paper V12-g, estado "A cada · tarefas"; na tela é a terceira unidade do "A cada", ao lado de minutos e horas).
+
+- **Derivado dos casos, sem linha de período.** Os blocos são contados desde o primeiro caso do quadro: com `total`
+  casos, o bloco em curso tem `total % n` e cada bloco antes dele tem `n`. A leitura é uma contagem e uma página dos
+  casos mais recentes (o resto mais um bloco; até cinco blocos na lista de períodos). `autonomia_periodos` não é
+  escrita nesse modo, então não há contador para manter em dia quando um caso é corrigido.
+- **Trocar não perde nada.** Ir para a contagem só grava a cadência. Voltar para o relógio refaz as linhas do período
+  em curso e do anterior a partir dos casos, como em qualquer troca.
+- **O nome do bloco é o intervalo dele.** Um bloco passado aparece pelo primeiro e pelo último caso ("29 nov – 5 dez";
+  no mesmo dia, as horas). Dois casos no mesmo milissegundo na fronteira de dois blocos entram na contagem do bloco
+  certo, mas a lista de tarefas do bloco pode trazer os dois; aceito, porque a conta é a que vale.
+- **Fora.** O cartão "o balanço fechou" (emenda 3) não existe na contagem: ele parte de uma linha de período. A
+  sugestão de cadência pelo volume também não, porque quem escolheu contar já respondeu a ela. Reabrir uma tarefa de
+  um bloco fechado muda o resultado do caso, e a conta do bloco muda junto, na leitura seguinte.
+- **Gatilho de reversão.** Se a leitura dos blocos pesar (quadro com n alto e a lista de períodos aberta), a contagem
+  passa a gravar o fechamento de cada bloco numa linha, como o relógio faz.

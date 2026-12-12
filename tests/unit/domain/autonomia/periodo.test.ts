@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CADENCIA_PADRAO } from "../../../../src/contracts/autonomia.ts";
-import { cadenciaOuPadrao, diasDoPeriodo, lerCadencia, mesmaCadencia, periodoAnterior, periodoDe, sugerirCadencia } from "../../../../src/domain/autonomia/periodo.ts";
+import { blocosDeCasos, cadenciaOuPadrao, diasDoPeriodo, lerCadencia, mesmaCadencia, periodoAnterior, periodoDe, sugerirCadencia } from "../../../../src/domain/autonomia/periodo.ts";
 
 const SP = "America/Sao_Paulo";
 /** São Paulo está em UTC-3 o ano todo desde 2019. */
@@ -77,5 +77,33 @@ describe("ADR-205: o período do balanço de Autonomia", () => {
     expect(mesmaCadencia({ tipo: "semana", dia: 5 }, CADENCIA_PADRAO)).toBe(true);
     expect(mesmaCadencia({ tipo: "semana", dia: 4 }, CADENCIA_PADRAO)).toBe(false);
     expect(mesmaCadencia({ tipo: "mes" }, { tipo: "hora" })).toBe(false);
+  });
+
+  it("a cadência por contagem é lida de 5 a 1000 tarefas", () => {
+    expect(lerCadencia({ tipo: "casos", n: 20, extra: 1 })).toEqual({ tipo: "casos", n: 20 });
+    for (const ruim of [{ tipo: "casos" }, { tipo: "casos", n: 4 }, { tipo: "casos", n: 1001 }, { tipo: "casos", n: 7.5 }]) expect(lerCadencia(ruim)).toBeNull();
+    expect(mesmaCadencia({ tipo: "casos", n: 20 }, { tipo: "casos", n: 20 })).toBe(true);
+    expect(mesmaCadencia({ tipo: "casos", n: 20 }, { tipo: "casos", n: 50 })).toBe(false);
+  });
+
+  it("os blocos de casos são contados desde o primeiro caso: o em curso tem o resto, os de antes têm n", () => {
+    // 13 casos, do mais novo (t=13) ao mais antigo (t=1); o 7 foi corrigido e o 2 falhou.
+    const casos = Array.from({ length: 13 }, (_, i) => ({ terminadoEm: 13 - i, resultado: 13 - i === 7 ? "corrigida" as const : 13 - i === 2 ? "falhou" as const : "sozinha" as const }));
+    const { atual, passados } = blocosDeCasos(casos, 13, 5, 100);
+    expect(atual).toEqual({ inicio: 11, fim: 14, totais: { sozinha: 3, conferida: 0, corrigida: 0, falhou: 0 } });
+    expect(passados).toEqual([
+      { inicio: 6, fim: 11, totais: { sozinha: 4, conferida: 0, corrigida: 1, falhou: 0 } },
+      { inicio: 1, fim: 6, totais: { sozinha: 4, conferida: 0, corrigida: 0, falhou: 1 } },
+    ]);
+    // Com a página curta, o bloco que não veio inteiro fica de fora.
+    expect(blocosDeCasos(casos.slice(0, 9), 13, 5, 100).passados).toHaveLength(1);
+  });
+
+  it("bloco recém-fechado: o em curso está vazio, começa agora e o anterior é o que fechou", () => {
+    const casos = Array.from({ length: 10 }, (_, i) => ({ terminadoEm: 10 - i, resultado: "sozinha" as const }));
+    const { atual, passados } = blocosDeCasos(casos, 10, 5, 100);
+    expect(atual).toEqual({ inicio: 100, fim: 101, totais: { sozinha: 0, conferida: 0, corrigida: 0, falhou: 0 } });
+    expect(passados.map((b) => [b.inicio, b.fim])).toEqual([[6, 11], [1, 6]]);
+    expect(blocosDeCasos([], 0, 5, 100)).toEqual({ atual: { inicio: 100, fim: 101, totais: { sozinha: 0, conferida: 0, corrigida: 0, falhou: 0 } }, passados: [] });
   });
 });

@@ -57,6 +57,13 @@ export const DESCRICAO_MODO: Readonly<Record<ModoAprovacao, string>> = {
 };
 
 /**
+ * XUM-82 (definido em 2026-12-10): as duas cercas que o total mantém, ditas na tela junto do modo (web/telas/aprovacoes.ts
+ * repete a frase; o teste confere). Fica fora de `DESCRICAO_MODO.total`, que é a frase gravada na troca de modo e que o
+ * aviso das credenciais procura para não repetir.
+ */
+export const CERCAS_DO_TOTAL = "Só pagamento de verdade e mudar senha, e-mail ou 2FA da conta ainda passam por você.";
+
+/**
  * O Automático com o revisor ligado (definido em 2026-10-26, plano dos modos de aprovação, PR 4; tela "Main" do
  * protótipo). Sem "na sua IA" nem "na sua conta": desde 25/10 o revisor roda no servidor do nod (ADR-115, "Revisor no
  * servidor"). Com a chave desligada vale `DESCRICAO_MODO.automatico`, que é o que acontece de fato.

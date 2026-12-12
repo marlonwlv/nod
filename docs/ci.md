@@ -56,6 +56,8 @@ quando importa, e a `main` cobre o resto.
 - À mão: Actions → `ci` → Run workflow (qualquer branch). Roda sempre a suíte inteira e não faz deploy.
 - Toda noite, às 05:30 UTC, a suíte inteira roda na `main` (também sem deploy) e pega o que só aparece com o tempo.
 - O `fuzz-noturno` segue às 06:00 UTC.
+- O `navegador-benchmark` (XUM-75) roda às 06:30 UTC: mede o navegador remoto contra a base e fica vermelho com regressão
+  ([navegador-benchmark.md](navegador-benchmark.md)). Não bloqueia PR nem deploy.
 
 ## Testes instáveis: quarentena
 

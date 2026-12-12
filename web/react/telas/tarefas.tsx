@@ -8,7 +8,7 @@ import { hora, iconeAgente } from "../../lib/render.ts";
 import { aberto, agrupar, filtrar, meiaNoiteDe, naFilaDaCota, pilulaDaCota, textoNaFilaDaCota, tituloCurto } from "../../lib/trabalhos.ts";
 import { quemPediu } from "../../lib/dono.ts";
 import { agente } from "../../telas/trabalhos.ts";
-import {
+import { htmlDosBalancos,
   botsDaNovaTarefa, contasDoBot, esperasDaConversa, GRUPOS_DO_BOT, GRUPOS_DO_ESTADO, ICONE_DO_GRUPO, iconeDaTarefa, linhasDosBots, origemNaTela,
   comArquivadas, htmlDasArquivadas, passoDaTarefa, plural, prontas, semBotQueSaiu, trabalhosDaTela, vistaPorBot, ID_DO_ROTULO_POR_BOT, ROTULO_DO_SWITCH_POR_BOT, SETA_CIMA, SETA_DIREITA, SETA_MENU, TAREFAS_A_VISTA, tarefasDoBot, tempoDaTarefa, tempoDoBot, tituloDoBot, type LinhaDoBot, type TelaTarefas,
 } from "../../telas/tela-tarefas.ts";
@@ -77,6 +77,7 @@ export function TelaTarefas({ loja, acoes }: { loja: Loja<Estado>; acoes: AcoesD
         <button type="button" className="tf-chip tf-chip-bots" aria-haspopup="menu" aria-pressed={!!bot} onClick={(e) => acoes.menuDeBots(e.currentTarget)}>{bot?.nome ?? "Todos os bots"}{html(SETA_MENU)}</button>
       </div>
       {html(pilulaDaCota(estado.trabalhos.cota, estado.trabalhos.trabalhos, estado.agora, estado.trabalhos.pedidosNaFila))}
+      {html(htmlDosBalancos(estado, tela))}
       <div className="tf-lista">{mostrar === "arquivadas" && comArquivadas(estado) ? html(htmlDasArquivadas(estado, tela.bot)) : porBot ? <PorBot estado={estado} tela={tela} acoes={acoes} html={html} /> : <PorEstado estado={estado} tela={tela} acoes={acoes} html={html} />}</div>
     </section>
   );

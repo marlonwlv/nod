@@ -8,6 +8,7 @@ import { nuncaPermanente as ehNuncaPermanente } from "../domain/aprovacao-perman
 import { montarFila } from "../domain/fila-frota.ts";
 import { rascunhoDoItem } from "../domain/rascunho.ts";
 import { aPedidoDeOutraPessoa } from "../domain/modo-aprovacao.ts";
+import { balancosFechados } from "./autonomia.ts";
 import { incidentesVisiveis } from "./dispensar-incidente.ts";
 import { fiosDosItens } from "./fios-da-pergunta.ts";
 import { fraseDoItem, type ConectoresDaLeitura } from "./frase-da-acao.ts";
@@ -167,7 +168,10 @@ export async function listarSuaVez(deps: DepsSuaVez, input: EntradaSuaVez = {}):
   // Avisos de infraestrutura (ADR-045): a queda do Mac é um aviso com começo e fim, não uma decisão.
   const incidentes = await incidentesVisiveis(repos, agora);
 
-  return { data: { itens, incidentes, foraDoAr, vazio: fila.vazio, ultimaDecisaoEm: fila.ultimaDecisaoEm } };
+  // ADR-205: o balanço que fechou em cada quadro. Não conta em `vazio`: é leitura, não espera da pessoa.
+  const balancos = await balancosFechados(deps);
+
+  return { data: { itens, incidentes, foraDoAr, ...(balancos.length > 0 ? { balancos } : {}), vazio: fila.vazio, ultimaDecisaoEm: fila.ultimaDecisaoEm } };
 }
 
 /** Prova de que a assinatura cabe no contrato CasoDeUso (Deps completo é um DepsSuaVez). */

@@ -2841,6 +2841,77 @@ describe("XUM-59: propriedade durável da sessão", () => {
   });
 });
 
+describe("XUM-82: a máquina cai no meio do OAuth (site de assinatura → Google, 09/12)", () => {
+  const MAC = { tipo: "mac" as const, nome: "seu Mac" };
+  const LOGIN = "https://app.assina.exemplo.com/entrar";
+  const GOOGLE = "https://accounts.google.com/v3/signin/identifier?client_id=assina";
+  /** O site de assinatura com o popup do Google já aberto e lido (o fluxo do incidente). */
+  async function noPopupDoGoogle(n: ReturnType<typeof criar>) {
+    modo = "total";
+    urlAgora = LOGIN;
+    abasFalsas = [{ id: "t1", titulo: "Assina", url: LOGIN, ativa: true }];
+    leitura = { url: LOGIN, arvore: '- button "Entrar com o Google" [ref=e1]', refs: { e1: { papel: "button", nome: "Entrar com o Google" } } };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    aoClicar = () => { for (const a of abasFalsas!) a.ativa = false; abasFalsas!.push({ id: "t2", titulo: "Google", url: GOOGLE, ativa: true }); urlAgora = GOOGLE; };
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    aoClicar = null;
+    leitura = { url: GOOGLE, arvore: '- button "pessoa@exemplo.com" [ref=e1]', refs: { e1: { papel: "button", nome: "pessoa@exemplo.com" } } };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+  }
+
+  it("voltou em segundos: o Chrome que ficou é reaproveitado com o popup (nada de about:blank) e o bot lê de novo", async () => {
+    let esperou = 0;
+    const n = criar({ lugarDe: async () => ({ tipo: "roda", lugar: MAC, desvio: null }), aguardarAparelho: async () => { esperou++; falhaNoClique = null; return true; } });
+    await noPopupDoGoogle(n);
+    chamadas = [];
+    falhaNoClique = new FalhaNavegador("indisponivel", "a máquina não está conectada");
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(esperou).toBe(1);
+    expect(r).toMatchObject({ erro: "reconectou" });
+    expect(String(r.instrucao)).toContain("leia a página de novo");
+    // Antes: abrir("about:blank") por cima da página viva. Agora nenhuma página é aberta nem trocada para a origem.
+    expect(chamadas.filter((c) => c.op === "abrir")).toEqual([]);
+    expect(vistas.at(-1)!.estado).toBe("ao_vivo");
+    expect(vistas.at(-1)!.abas.find((a) => a.ativa)?.url).toContain("accounts.google.com");
+    // O popup segue sendo janela do site: quando ele fechar, o alvo volta para o site de assinatura.
+    abasFalsas = [{ id: "t1", titulo: "Assina", url: "https://app.assina.exemplo.com/inicio", ativa: false }];
+    urlAgora = "https://app.assina.exemplo.com/inicio";
+    leitura = { url: urlAgora, arvore: '- heading "Olá, Ana!" [ref=e1]', refs: { e1: { papel: "heading", nome: "Olá, Ana!" } } };
+    chamadas = [];
+    const l = corpo(await n.chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(l).toMatchObject({ janela_fechou: { voltou_para: 1 } });
+    expect(chamadas.filter((c) => c.op === "abaTrocar").map((c) => c.args[0])).toContain("t1");
+  });
+
+  it("não voltou a tempo: o bot ouve indisponível; no turno seguinte a ligação reaproveita o Chrome em vez de abrir about:blank", async () => {
+    const n = criar({ lugarDe: async () => ({ tipo: "roda", lugar: MAC, desvio: null }), aguardarAparelho: async () => false });
+    await noPopupDoGoogle(n);
+    falhaNoClique = new FalhaNavegador("indisponivel", "a máquina não está conectada");
+    const r = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(r).toMatchObject({ erro: "indisponivel" });
+    expect(vistas.at(-1)!.estado).toBe("erro");
+    falhaNoClique = null;
+    chamadas = [];
+    const l = corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_ler", {}));
+    expect(chamadas.filter((c) => c.op === "abrir")).toEqual([]);
+    expect(String(l.url)).toContain("accounts.google.com");
+  });
+
+  it("sem Chrome vivo na máquina (só about:blank), a primeira ferramenta depois da queda reabre as abas guardadas, sem as do OAuth", async () => {
+    const n = criar({ lugarDe: async () => ({ tipo: "roda", lugar: MAC, desvio: null }), aguardarAparelho: async () => false });
+    await noPopupDoGoogle(n);
+    falhaNoClique = new FalhaNavegador("indisponivel", "a máquina não está conectada");
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    falhaNoClique = null;
+    abasFalsas = [{ id: "t1", titulo: "", url: "about:blank", ativa: true }];
+    urlAgora = "about:blank";
+    chamadas = [];
+    await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_ler", {});
+    // A aba do site de assinatura volta; a do OAuth (com client_id/state) não é reaberta.
+    expect(chamadas.filter((c) => c.op === "abrir").map((c) => c.args[0])).toEqual([LOGIN]);
+  });
+});
+
 describe("XUM-51 (P2): leitura em partes e incremental, sem perder a geração", () => {
   /** Uma vitrine com `n` produtos: ~37 caracteres por linha, 3.000 linhas passam de 100 mil caracteres. */
   function vitrine(n: number, mudar: (i: number) => string | null = () => null) {
@@ -3518,6 +3589,71 @@ describe("telemetria da sessão (XUM-70)", () => {
     const sem = await criar().chamar(MARLON, plano(A), "navegador_ler", {});
     expect(sem).toEqual(com);
     expect(criar().diagnostico(MARLON, A)).toMatchObject({ sessao: null, eventos: [] });
+  });
+});
+
+describe("XUM-82: o bot não insiste no mesmo alvo inválido e reconhece a aba em branco", () => {
+  it("duas falhas do mesmo botão: a segunda diz o que fazer; a terceira nem vai ao navegador; outra página zera", async () => {
+    modo = "total";
+    urlAgora = "https://app.assina.exemplo.com/entrar";
+    leitura = { url: urlAgora, arvore: '- button "Entrar com o Google" [ref=e1]', refs: { e1: { papel: "button", nome: "Entrar com o Google" } } };
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    falhaNoClique = new FalhaNavegador("alvo_invalido", "ref sumiu");
+    const r1 = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(String(r1.instrucao)).toContain("não repita o mesmo alvo sem ler antes");
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const r2 = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(String(r2.instrucao)).toContain("falhou duas vezes");
+    expect(String(r2.instrucao)).toContain("navegador_pixel");
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = [];
+    const r3 = corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }));
+    expect(r3).toMatchObject({ erro: "alvo_repetido" });
+    expect(chamadas.filter((c) => c.op === "clicar")).toEqual([]);
+    // Outra página: a conta recomeça e o clique vai ao navegador.
+    falhaNoClique = null;
+    urlAgora = "https://app.assina.exemplo.com/inicio";
+    leitura = { ...leitura, url: urlAgora };
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    chamadas = [];
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" });
+    expect(chamadas.filter((c) => c.op === "clicar")).toHaveLength(1);
+  });
+
+  it("revisão: a conta é de falhas SEGUIDAS no turno; uma ação que deu certo ou um turno novo recomeçam (o botão não fica preso para sempre)", async () => {
+    modo = "total";
+    urlAgora = "https://app.assina.exemplo.com/entrar";
+    leitura = { url: urlAgora, arvore: '- button "Entrar com o Google" [ref=e1]\n- button "Aceitar cookies" [ref=e2]', refs: { e1: { papel: "button", nome: "Entrar com o Google" }, e2: { papel: "button", nome: "Aceitar cookies" } } };
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    const duasFalhas = async (p: ReturnType<typeof plano>) => {
+      falhaNoClique = new FalhaNavegador("alvo_invalido", "ref sumiu");
+      await n.chamar(MARLON, p, "navegador_clicar", { alvo: "@e1" });
+      await n.chamar(MARLON, p, "navegador_ler", {});
+      expect(String(corpo(await n.chamar(MARLON, p, "navegador_clicar", { alvo: "@e1" })).instrucao)).toContain("falhou duas vezes");
+      falhaNoClique = null;
+      await n.chamar(MARLON, p, "navegador_ler", {});
+    };
+    // Outra ação que deu certo no meio (o banner de cookies saiu e o botão passou a responder).
+    await duasFalhas(plano(A));
+    await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e2" });
+    chamadas = [];
+    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" }))).not.toMatchObject({ erro: "alvo_repetido" });
+    expect(chamadas.filter((c) => c.op === "clicar")).toHaveLength(1);
+    // Um turno novo (outra mensagem, outro dia) não herda a trava do turno de antes.
+    await duasFalhas(plano(A));
+    chamadas = [];
+    expect(corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-novo" }), "navegador_clicar", { alvo: "@e1" }))).not.toMatchObject({ erro: "alvo_repetido" });
+    expect(chamadas.filter((c) => c.op === "clicar")).toHaveLength(1);
+  });
+
+  it("a leitura em about:blank sem elementos diz que a aba está em branco e para não clicar", async () => {
+    urlAgora = "about:blank";
+    leitura = { url: "about:blank", arvore: "", refs: {} };
+    const r = corpo(await criar().chamar(MARLON, plano(A), "navegador_ler", {}));
+    expect(String(r.instrucao)).toContain("A aba está em branco (about:blank)");
+    expect(String(r.instrucao)).toContain("Não clique nem use seletor");
   });
 });
 

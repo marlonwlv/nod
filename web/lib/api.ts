@@ -772,6 +772,8 @@ export function criarApi(escopo: Escopo) {
     retomar: (id: string, texto?: string) => post<RespostaMutacao>(`decisoes/${id}/retomar`, texto ? { texto } : {}),
     reabrir: (id: string) => post<RespostaMutacao>(`decisoes/${id}/reabrir`),
     dispensar: (id: string) => post<RespostaMutacao>(`decisoes/${id}/dispensar`),
+    /** ADR-205: tira da tela o cartão "o balanço fechou". */
+    dispensarBalanco: (id: string) => post<RespostaMutacao>(`autonomia/balancos/${encodeURIComponent(id)}/dispensar`),
     trilha: (q: string) => get<{ linhas: unknown[] }>(`trilha${q ? `?${q}` : ""}`),
     devCatcher: () => get<{ executor: string; registros: RegistroCatcher[] }>("dev/catcher"),
     chaves: () => get<{ chaves: ChaveMaquinaDto[] }>("maquinas/chaves"),
