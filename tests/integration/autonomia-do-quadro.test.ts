@@ -323,9 +323,21 @@ describeIntegracao("ADR-205: a Autonomia do quadro mede o que saiu sem a pessoa"
     });
   });
 
+  it("QA-490: com a Autonomia desligada, a cadência é recusada e nada é gravado", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      await expect(m.lote("pessoa", [{ tipo: "editar_quadro", cadencia: { tipo: "hora" } }])).rejects.toThrow(/Autonomia/);
+      expect(await m.repos.autonomia.cadencia(m.q.id)).toBeNull();
+    });
+  });
+
   it("a cadência fora do contrato é recusada no parse do lote", async () => {
     const { lerOp } = await import("../../src/domain/quadro.ts");
     expect(lerOp({ tipo: "editar_quadro", cadencia: { tipo: "dia", hora: 30 } })).toMatchObject({ erro: expect.stringContaining("cadencia inválida") });
     expect(lerOp({ tipo: "editar_quadro", cadencia: { tipo: "semana", dia: 1 } })).toEqual({ tipo: "editar_quadro", cadencia: { tipo: "semana", dia: 1 } });
+    // QA-490: campo que não é do tipo não some calado (a cada 2 horas, todo dia 5, sexta às 18h).
+    for (const c of [{ tipo: "hora", n: 2 }, { tipo: "mes", dia: 5 }, { tipo: "semana", dia: 5, hora: 18 }, { tipo: "dia", hora: 18, n: 3 }]) {
+      expect(lerOp({ tipo: "editar_quadro", cadencia: c })).toMatchObject({ erro: expect.stringContaining("cadencia") });
+    }
   });
 });

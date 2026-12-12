@@ -44,6 +44,7 @@ import { situacaoDasTarefas } from "./situacao-trabalho.ts";
 import { estadoLinha, voltaNaTela } from "../domain/quadro-execucoes.ts";
 import { registrarAvisoDoQuadro, registrarHistoricoComTrilha, type TipoAvisoDoQuadro } from "./trilha-quadro.ts";
 import { cadenciaDoLote, trocarCadenciaDoQuadro } from "./autonomia.ts";
+import { autonomiaLigada } from "../shared/autonomia-ligada.ts";
 import { aplicarOpsDeLabel, ehOpDeLabel, prepararLabels } from "./quadro-labels.ts";
 import { labelsDaTarefa } from "../domain/quadro-labels.ts";
 
@@ -1391,6 +1392,8 @@ async function aplicarNoQuadro(deps: Deps, p: PedidoLote, qSemPrefixo: Quadro, a
     if (fora) return falha("nao_permitido", fora);
     if (cadenciaDoLote(p.ops) !== undefined) return falha("nao_permitido", "Quando o balanço fecha é da dona: neste turno, o bot só mexe na tarefa que foi pedida a ele.");
   }
+  // QA-490: com a flag desligada não há balanço; a cadência não é gravada nem o bot diz que mudou.
+  if (cadenciaDoLote(p.ops) !== undefined && !autonomiaLigada(deps.escopo)) return falha("nao_permitido", "a Autonomia do quadro não está ligada nesta conta: não há balanço para mudar quando fecha. Não diga à pessoa que mudou.");
   const alheia = quemPediu ? await pendenciaAlheia(deps, q, plano, antesPorId, quemPediu) : pendenciaDeOutraTarefa(plano, antesPorId, daTarefa);
   if (alheia) return falha("nao_permitido", alheia);
   const deOutra = p.pedidoPor ? tarefaDeOutraPessoa(plano, antesPorId, p.pedidoPor, p.porProcuracao === true) : null;
