@@ -66,11 +66,17 @@ abrir() { # abrir <rótulo> <comando...>
   # O botão "Entrar com Google" (desktop/setup.html) é a primeira faixa escura com 30 px ou mais de altura numa coluna
   # perto da borda direita da janela (lá não há logo, e linha de texto tem menos de 20 px). A altura muda com a fonte do
   # sistema (o título quebra ou não), então o y sai do print, não de uma constante.
+  # O print é da própria janela (import -window), então a coluna e o y são relativos a ela: a geometria do xdotool no
+  # runner pode cair fora da tela inteira (borda/decoração), e um -crop fora da imagem deixa o convert sem nada a gravar.
   eval "$(xdotool getwindowgeometry --shell "$janela")"
-  local coluna=$((X + WIDTH - 70)) botao
-  botao=$(convert "$PRINTS/$rotulo-1-entrada.png" -crop "1x${HEIGHT}+${coluna}+${Y}" +repage -colorspace gray -depth 8 txt:- \
+  echo "$rotulo: janela ${WIDTH}x${HEIGHT} em ${X},${Y}"
+  import -window "$janela" "$TMP/$rotulo-janela.png"
+  local LARG ALT coluna botao
+  read -r LARG ALT < <(identify -format '%w %h' "$TMP/$rotulo-janela.png")
+  coluna=$((LARG > 70 ? LARG - 70 : LARG / 2))
+  botao=$(convert "$TMP/$rotulo-janela.png" -crop "1x${ALT}+${coluna}+0" +repage -colorspace gray -depth 8 txt:- \
     | awk -F'[,:() ]+' 'NR > 1 { y = $2; v = $3 + 0; if (v < 80) { if (n == 0) ini = y; n++ } else { if (n >= 30) { print ini + int(n / 2); exit } n = 0 } }')
-  echo "$rotulo: janela ${WIDTH}x${HEIGHT} em ${X},${Y}; botão em y=${botao:-?}"
+  echo "$rotulo: print da janela ${LARG}x${ALT}; botão em y=${botao:-?}"
   if [ -z "$botao" ]; then echo "::error::$rotulo: não achei o botão Entrar no print"; kill -- -"$app" 2>/dev/null || true; kill "$xvfb" 2>/dev/null || true; return 1; fi
   xdotool mousemove $((X + WIDTH / 2)) $((Y + botao)) click 1
   for _ in $(seq 1 15); do sleep 1; [ -s "$TMP/links.log" ] && break; done
