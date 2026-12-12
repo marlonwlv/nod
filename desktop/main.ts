@@ -232,7 +232,8 @@ function binarioDoNavegador(): string | null {
  */
 async function confirmarNoMac(motivo: string): Promise<boolean> {
   const texto = motivo.slice(0, 200);
-  if (systemPreferences.canPromptTouchID()) return systemPreferences.promptTouchID(texto).then(() => true, () => false);
+  // App do Linux: canPromptTouchID só existe no macOS (fora dele a chamada é TypeError); lá vale o diálogo.
+  if (process.platform === "darwin" && systemPreferences.canPromptTouchID()) return systemPreferences.promptTouchID(texto).then(() => true, () => false);
   const r = await dialog.showMessageBox({ type: "question", message: texto, detail: textoDaPlataforma("O navegador do bot pede a sua confirmação neste Mac.", process.platform), buttons: ["Confirmar", "Cancelar"], defaultId: 1, cancelId: 1 });
   return r.response === 0;
 }
@@ -1801,10 +1802,14 @@ else {
     // ADR-197: as duas permissões do macOS para o bot usar os apps (S1: o painel diz qual falta e abre o Ajuste certo).
     ipcMain.handle(CANAIS_MAC.seuComputadorPermissoes, (e) => {
       validarRemetenteWeb(e);
+      // App do Linux: isTrustedAccessibilityClient só existe no macOS (o job linux pegou o TypeError); sem o cua-driver
+      // não há permissão a mostrar, e a web trata null como "nada a mostrar".
+      if (process.platform !== "darwin") return null;
       return { acessibilidade: systemPreferences.isTrustedAccessibilityClient(false), gravacaoDeTela: systemPreferences.getMediaAccessStatus("screen") === "granted" };
     });
     ipcMain.handle(CANAIS_MAC.seuComputadorPedirPermissao, async (e, qual: unknown) => {
       validarRemetenteWeb(e);
+      if (process.platform !== "darwin") throw new Error("entrada_invalida");
       if (qual === "acessibilidade") {
         // Mostra o pedido do sistema (só na primeira vez) e abre o Ajuste, onde a pessoa liga o nod.
         systemPreferences.isTrustedAccessibilityClient(true);

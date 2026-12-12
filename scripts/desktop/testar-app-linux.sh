@@ -42,7 +42,8 @@ abrir() { # abrir <rótulo> <comando...>
   local xvfb=$!
   sleep 2
   # setsid: o app, o dbus-daemon e o keyring num grupo só, que o fim do teste derruba inteiro (kill -- -pid).
-  HOME=$home PATH="$TMP/bin:$PATH" setsid "$TMP/bin/com-chaveiro" "$@" > "$TMP/app-$rotulo.log" 2>&1 &
+  # O runner define XDG_CONFIG_HOME (/home/runner/.config): sem trocar, o app ignorava a marca e pedia o provisório.
+  HOME=$home XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" XDG_CACHE_HOME="$home/.cache" PATH="$TMP/bin:$PATH" setsid "$TMP/bin/com-chaveiro" "$@" > "$TMP/app-$rotulo.log" 2>&1 &
   local app=$!
   local vivo=0 janela="" area=0 w
   # Espera o log "app_iniciado" e a janela de entrada (a maior janela do app; o Chromium cria outras pequenas).
@@ -77,6 +78,13 @@ abrir() { # abrir <rótulo> <comando...>
     echo "::error::$rotulo: o pareamento não abriu em $ESPERADO (veio: ${link:-nada})"; tail -50 "$TMP/app-$rotulo.log"; return 1
   fi
   if [ -z "$link" ]; then echo "::warning::$rotulo: sem NOD_SERVIDOR_PADRAO e sem link de pareamento"; fi
+  # API só do macOS chamada sem guarda vira "Error occurred in handler" ou TypeError no log: reprova.
+  if grep -E "Error occurred in handler|TypeError|Uncaught Exception" "$TMP/app-$rotulo.log"; then
+    echo "::error::$rotulo: erro no processo principal (acima)"; return 1
+  fi
+  if grep -q '"evento":"espaco_provisorio_no_app"' "$TMP/app-$rotulo.log"; then
+    echo "::error::$rotulo: o teste pediu um espaço provisório ao servidor (a marca equipe não valeu)"; return 1
+  fi
 }
 
 # NOD_TESTE_ARGS só para rodar o teste num chroot como root (lá o sandbox do Chromium não existe: --no-sandbox). No
