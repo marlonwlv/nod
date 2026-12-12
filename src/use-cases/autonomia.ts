@@ -1,7 +1,7 @@
 import { PERIODOS_NA_LISTA, type AutonomiaDoQuadroDto, type BalancoDeAutonomiaDto, type Cadencia, type PeriodoDeAutonomiaDto, type PeriodoNaListaDto } from "../contracts/autonomia.ts";
 import type { MudancaTarefa, OpQuadro } from "../contracts/quadro.ts";
 import { classificarCaso, passosDaVolta, reabriu, terminouAgora, TOTAIS_ZERADOS, type PassoDoCaso } from "../domain/autonomia/caso.ts";
-import { blocosDeCasos, cadenciaOuPadrao, lerCadencia, mesmaCadencia, periodoAnterior, periodoDe, sugerirCadencia, type BlocoDeCasos, type CadenciaDeRelogio, type Periodo } from "../domain/autonomia/periodo.ts";
+import { blocosDeCasos, cadenciaOuPadrao, lerCadencia, mesmaCadencia, periodoAnterior, periodoDe, sugerirCadencia, type BlocoDeCasos, type Periodo } from "../domain/autonomia/periodo.ts";
 import { colunasDe } from "../domain/colunas.ts";
 import { formatarCodigo } from "../domain/codigo-tarefa.ts";
 import { autonomiaLigada } from "../shared/autonomia-ligada.ts";
@@ -172,24 +172,22 @@ export async function balancosFechados(deps: Pick<Deps, "repos" | "escopo" | "ag
   const repo = deps.repos.autonomia;
   const agora = deps.agora();
   const fuso = deps.fusoPadrao ?? FUSO_PADRAO;
-  const candidatos = await repo.fechadosAVista(agora, agora - JANELA_DO_BALANCO_MS);
-  // Por quadro: o período anterior de AGORA (a cadência pode ter mudado depois que uma linha fechou), lido uma vez.
-  const porQuadro = new Map<string, { cadencia: CadenciaDeRelogio; anterior: Periodo; nome: string; agenteId: string } | null>();
+  // Um a um por quadro (QA-492): o período anterior de AGORA pela cadência de agora (ela pode ter mudado depois que
+  // uma linha fechou), e só a linha exatamente dele vira cartão; as de outro corte (cadência antiga) ficam de fora.
   const cartoes: BalancoDeAutonomiaDto[] = [];
-  for (const c of candidatos) {
-    let q = porQuadro.get(c.quadroId);
-    if (q === undefined) {
-      const quadro = await deps.repos.quadros.buscar(c.quadroId);
-      const cadencia = cadenciaOuPadrao(await repo.cadencia(c.quadroId));
-      // Na cadência por contagem não há linha de período nem cartão (emenda 4): o bloco não fecha numa data.
-      q = quadro && cadencia.tipo !== "casos" ? { cadencia, anterior: periodoAnterior(cadencia, periodoDe(cadencia, agora, fuso), fuso), nome: quadro.nome ?? "Tarefas", agenteId: quadro.agenteId } : null;
-      porQuadro.set(c.quadroId, q);
-    }
-    // Só a linha que é exatamente o período anterior vira cartão; as de outro corte (cadência antiga) ficam de fora.
-    if (!q || c.inicio !== q.anterior.inicio || c.fim !== q.anterior.fim) continue;
-    const antes = await repo.periodo(c.quadroId, periodoAnterior(q.cadencia, q.anterior, fuso).inicio);
-    cartoes.push({ id: c.id, quadroId: c.quadroId, quadro: q.nome, agenteId: q.agenteId, cadencia: q.cadencia, inicio: c.inicio, fim: c.fim, totais: c.totais, anterior: antes?.totais ?? null });
+  for (const quadroId of await repo.quadrosComFechadoAVista(agora, agora - JANELA_DO_BALANCO_MS)) {
+    const quadro = await deps.repos.quadros.buscar(quadroId);
+    if (!quadro) continue;
+    const cadencia = cadenciaOuPadrao(await repo.cadencia(quadroId));
+    // Na cadência por contagem não há linha de período nem cartão (emenda 4): o bloco não fecha numa data.
+    if (cadencia.tipo === "casos") continue;
+    const anterior = periodoAnterior(cadencia, periodoDe(cadencia, agora, fuso), fuso);
+    const c = await repo.fechadoAVista(quadroId, anterior);
+    if (!c) continue;
+    const antes = await repo.periodo(quadroId, periodoAnterior(cadencia, anterior, fuso).inicio);
+    cartoes.push({ id: c.id, quadroId, quadro: quadro.nome ?? "Tarefas", agenteId: quadro.agenteId, cadencia, inicio: c.inicio, fim: c.fim, totais: c.totais, anterior: antes?.totais ?? null });
   }
+  cartoes.sort((x, y) => y.fim - x.fim);
   return cartoes;
 }
 

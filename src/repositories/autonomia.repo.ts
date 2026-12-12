@@ -122,14 +122,19 @@ export function autonomiaRepo(conn: Conn, escopo: Escopo) {
       return l ? { inicio: l.inicio.getTime(), fim: l.fim.getTime(), totais: { sozinha: l.sozinhas, conferida: l.conferidas, corrigida: l.corrigidas, falhou: l.falharam } } : null;
     },
     /**
-     * Os períodos que já fecharam desde `desde`, com caso e sem dispensa: os candidatos ao cartão de balanço (quem lê
-     * confere se é mesmo o período anterior pela cadência de agora). Do que fechou por último ao mais antigo.
+     * Os quadros com algum período fechado desde `desde`, com caso e sem dispensa: os candidatos ao cartão de balanço.
+     * Um por quadro (QA-492): um quadro de cadência curta, com centenas de linhas fechadas, não empurra os outros para fora.
      */
-    async fechadosAVista(agora: number, desde: number, limite = 100): Promise<{ id: string; quadroId: string; inicio: number; fim: number; totais: TotaisDeAutonomia }[]> {
-      const ls = await conn<(LinhaPeriodo & { id: string; quadro_id: string })[]>`select id, quadro_id, inicio, fim, sozinhas, conferidas, corrigidas, falharam from autonomia_periodos
-        where ${dona()} and fim <= ${new Date(agora)} and fim > ${new Date(desde)} and dispensado_em is null and sozinhas + conferidas + corrigidas + falharam > 0
-        order by fim desc limit ${limite}`;
-      return ls.map((l) => ({ id: l.id, quadroId: l.quadro_id, inicio: l.inicio.getTime(), fim: l.fim.getTime(), totais: { sozinha: l.sozinhas, conferida: l.conferidas, corrigida: l.corrigidas, falhou: l.falharam } }));
+    async quadrosComFechadoAVista(agora: number, desde: number): Promise<string[]> {
+      const ls = await conn<{ quadro_id: string }[]>`select distinct quadro_id from autonomia_periodos
+        where ${dona()} and fim <= ${new Date(agora)} and fim > ${new Date(desde)} and dispensado_em is null and sozinhas + conferidas + corrigidas + falharam > 0`;
+      return ls.map((l) => l.quadro_id);
+    },
+    /** A linha exata de um período fechado, se teve caso e não foi dispensada (o cartão de balanço daquele quadro). */
+    async fechadoAVista(quadroId: string, p: { inicio: number; fim: number }): Promise<{ id: string; inicio: number; fim: number; totais: TotaisDeAutonomia } | null> {
+      const [l] = await conn<(LinhaPeriodo & { id: string })[]>`select id, inicio, fim, sozinhas, conferidas, corrigidas, falharam from autonomia_periodos
+        where ${dona()} and quadro_id = ${quadroId} and inicio = ${new Date(p.inicio)} and fim = ${new Date(p.fim)} and dispensado_em is null and sozinhas + conferidas + corrigidas + falharam > 0`;
+      return l ? { id: l.id, inicio: l.inicio.getTime(), fim: l.fim.getTime(), totais: { sozinha: l.sozinhas, conferida: l.conferidas, corrigida: l.corrigidas, falhou: l.falharam } } : null;
     },
     /** A pessoa tirou o cartão de balanço da tela. False = não é dela, não existe ou já estava dispensado. */
     async dispensarBalanco(id: string, agora: number): Promise<boolean> {
