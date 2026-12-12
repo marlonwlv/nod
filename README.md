@@ -17,7 +17,7 @@ O nod é um servidor Node (TypeScript) com Postgres, uma web em TypeScript puro 
 
 ## Instalar o app
 
-O jeito mais rápido de usar é o app: baixe em [nodbot.ai](https://nodbot.ai) (macOS e Windows, beta). Este repositório é para quem quer rodar o servidor, estudar o código ou contribuir.
+O jeito mais rápido de usar é o app: baixe em [nodbot.ai](https://nodbot.ai) (macOS e Windows, beta; Ubuntu pela release, veja [docs/instalar-linux.md](docs/instalar-linux.md)). Este repositório é para quem quer rodar o servidor, estudar o código ou contribuir.
 
 ## Rodar local
 

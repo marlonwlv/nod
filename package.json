@@ -49,6 +49,7 @@
     "desktop:dev": "npm run desktop:build && electron .",
     "desktop:mac": "node scripts/desktop/release-preflight.mjs && npm run desktop:build && electron-builder --mac --publish never --config.forceCodeSigning=true",
     "desktop:windows": "npm run desktop:build -- --windows && electron-builder --win --x64 --publish never --config electron-builder-windows.yml",
+    "desktop:linux": "npm run desktop:build -- --linux && electron-builder --linux deb AppImage --x64 --publish never --config electron-builder-linux.yml",
     "desktop:pack": "npm run desktop:build && electron-builder --mac --dir --publish never",
     "computador:build": "node scripts/computador/build.ts",
     "computador:shell": "node scripts/computador/shell-visual.ts",

@@ -32,6 +32,19 @@ chegou ao site por isso. A versão agora entra pelo `_redirects`, sem tocar em o
   Macs e no Windows, ou por decisão explícita de quem responde pela release (a rc.9 entrou no site antes do aceite, a
   pedido, em 2026-11-19).
 
+### Linux (.deb e AppImage)
+
+- O job `linux` do `desktop-release.yml` (runner `ubuntu-24.04`, sem secret nem assinatura) gera
+  `nod-<versão>-linux-x64.deb`, `nod-<versão>-linux-x64.AppImage` e `SHA256-linux-x64.txt`. Antes de subir, instala o
+  `.deb` no runner, abre o app num Xvfb, confere a tela de entrada e o link do pareamento no servidor embutido, roda o
+  AppImage e desinstala (`scripts/desktop/testar-app-linux.sh`, prints no artefato `prints-linux-app`). O rascunho só
+  sai com o `linux` verde.
+- Os três arquivos entram no rascunho e, com o job `downloads`, na mesma pasta `gs://nodbot-downloads/v<versão>/`.
+- **Sem alias no site ainda**: não há `/download/linux` no `site/_redirects`. Quem usa Ubuntu baixa da release ou da
+  pasta da versão; instruções em [instalar-linux.md](instalar-linux.md).
+- Para montar à mão numa máquina Linux: `NOD_SERVIDOR_PADRAO=https://app.nodbot.ai npm run desktop:linux` (precisa do
+  `ar` do binutils para o `.deb`).
+
 ## Passo a passo
 
 1. Conferir que a pasta da versão tem os arquivos e que os hashes batem com a release. Cole o bloco inteiro com `V`

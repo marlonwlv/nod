@@ -20,7 +20,7 @@ describe("workflows do repo público (NOD-485)", () => {
     expect(yml).not.toMatch(/pull_request_target/);
     expect(yml).not.toMatch(/self-hosted/);
     expect(yml).not.toMatch(/blacksmith/);
-    for (const m of yml.matchAll(/runs-on:\s*(.+)/g)) expect(m[1]!.trim()).toMatch(/^(ubuntu-latest|macos-15|windows-latest|\$\{\{ matrix\.runner \}\})$/);
+    for (const m of yml.matchAll(/runs-on:\s*(.+)/g)) expect(m[1]!.trim()).toMatch(/^(ubuntu-latest|ubuntu-24\.04|macos-15|windows-latest|\$\{\{ matrix\.runner \}\})$/);
     // A matriz só escolhe entre runners hospedados do GitHub (as arquiteturas nativas do release desktop).
     for (const m of yml.matchAll(/^\s+runner:\s*(.+)$/gm)) expect(m[1]!.trim()).toMatch(/^(ubuntu-latest|ubuntu-24\.04|ubuntu-24\.04-arm|macos-15|macos-15-intel|windows-latest)$/);
   });
@@ -102,7 +102,7 @@ describe("desktop-release.yml e release-pendente.yml no repo público (portados 
 
   it("desktop-release: todo job tem a guarda do repo e permissões próprias", () => {
     const js = jobs(release.slice(release.indexOf("\njobs:")));
-    expect(js.map((j) => j.nome)).toEqual(["verify", "mac", "vm-local", "windows", "draft", "downloads"]);
+    expect(js.map((j) => j.nome)).toEqual(["verify", "mac", "vm-local", "windows", "linux", "draft", "downloads"]);
     for (const j of js) {
       expect(j.corpo, j.nome).toContain("github.repository == 'marlonwlv/nod'");
       expect(j.corpo, j.nome).toMatch(/^ {4}permissions:\n/m);
@@ -117,8 +117,25 @@ describe("desktop-release.yml e release-pendente.yml no repo público (portados 
     expect(windows).toContain("github.repository == 'marlonwlv/nod'");
     expect(windows).toMatch(/^ {4}environment: release$/m);
     expect(windows).toMatch(/^ {4}runs-on: windows-latest$/m);
-    expect(draft).toContain("needs: [mac, windows, vm-local]");
+    expect(draft).toContain("needs: [mac, windows, linux, vm-local]");
     expect(draft).toContain("needs.windows.result == 'success'");
+  });
+
+  it("desktop-release: o Linux roda no ubuntu-24.04 hospedado, sem secret nem environment, testa o .deb e segura o rascunho", () => {
+    const js = jobs(release.slice(release.indexOf("\njobs:")));
+    const linux = js.find((j) => j.nome === "linux")?.corpo ?? "";
+    const draft = js.find((j) => j.nome === "draft")?.corpo ?? "";
+    const downloads = js.find((j) => j.nome === "downloads")?.corpo ?? "";
+    expect(linux).toMatch(/^ {4}needs: verify$/m);
+    expect(linux).toMatch(/^ {4}runs-on: ubuntu-24\.04$/m);
+    expect(linux).not.toMatch(/environment:|secrets\./);
+    expect(linux).toMatch(/^ {6}contents: read$/m);
+    expect(linux).toContain("npm run desktop:linux");
+    expect(linux).toContain("scripts/desktop/testar-app-linux.sh");
+    expect(linux).toContain("SHA256-linux-x64.txt");
+    expect(draft).toContain("needs.linux.result == 'success'");
+    for (const corpo of [draft, downloads]) expect(corpo).toContain("release/nod-*-linux-x64.deb release/nod-*-linux-x64.AppImage");
+    expect(downloads).toContain("sha256sum -c SHA256-linux-x64.txt");
   });
 
   it("desktop-release: segredo e WIF só nos jobs do environment release; o rascunho só publicando numa tag", () => {

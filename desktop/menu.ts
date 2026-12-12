@@ -6,10 +6,12 @@
  */
 import type { MenuItemConstructorOptions } from "electron";
 import { TEXTOS_ATUALIZACAO, type EstadoAtualizacaoApp } from "./atualizacao.ts";
+import { textoDaPlataforma } from "./textos-plataforma.ts";
 
 export type AcaoDeBusca = "abrir" | "proxima" | "anterior";
 export type AcoesDoMenu = { conexao: () => void; definirAvisos: (ligado: boolean) => void; exportarDiagnostico: () => void; buscar?: (acao: AcaoDeBusca) => void; procurarAtualizacao?: () => void; reiniciarParaAtualizar?: () => void };
-export type OpcoesDoMenu = { avisos: boolean; empacotado: boolean; atualizacao?: EstadoAtualizacaoApp };
+/** plataforma: o process.platform (sem ela, o Mac). Fora do macOS (o app do Linux) o item dos avisos não fala em Mac. */
+export type OpcoesDoMenu = { avisos: boolean; empacotado: boolean; atualizacao?: EstadoAtualizacaoApp; plataforma?: string };
 
 /** NOD-132: o item da atualização do app no menu nod, conforme o estado (desligada mostra o motivo, desabilitado). */
 export function itensDaAtualizacao(estado: EstadoAtualizacaoApp | undefined, acoes: AcoesDoMenu): MenuItemConstructorOptions[] {
@@ -47,7 +49,7 @@ export function templateDoMenu(opcoes: OpcoesDoMenu, acoes: AcoesDoMenu): MenuIt
         { label: "Exportar diagnóstico…", click: () => acoes.exportarDiagnostico() },
         ...itensDaAtualizacao(opcoes.atualizacao, acoes),
         { type: "separator" },
-        { label: "Avisos no Mac", type: "checkbox", checked: opcoes.avisos, click: (item) => acoes.definirAvisos(item.checked) },
+        { label: textoDaPlataforma("Avisos no Mac", opcoes.plataforma ?? "darwin"), type: "checkbox", checked: opcoes.avisos, click: (item) => acoes.definirAvisos(item.checked) },
         { type: "separator" },
         { label: "Sair do nod", role: "quit" },
       ],

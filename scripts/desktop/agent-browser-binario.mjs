@@ -9,17 +9,21 @@
 // arquitetura que falta fica sem o binário e o app dela diz "atualize o app" ao bot — o build não cai.
 //
 // Uso: node scripts/desktop/agent-browser-binario.mjs [arm64] [x64]   (sem argumentos, as duas)
+//      node scripts/desktop/agent-browser-binario.mjs --linux [x64]     (app do Linux: o binário linux-<arch>-gnu, só x64)
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const versao = JSON.parse(readFileSync("node_modules/agent-browser/package.json", "utf8")).version;
+const linux = process.argv.includes("--linux");
 const pedidas = process.argv.slice(2).filter((a) => a === "arm64" || a === "x64");
-const archs = pedidas.length ? pedidas : ["arm64", "x64"];
+// Linux (definido em 2026-12-12): o app sai só para x64 (Ubuntu 22.04/24.04, glibc), então só o pacote -gnu do x64.
+const archs = pedidas.length ? pedidas : linux ? ["x64"] : ["arm64", "x64"];
+const plataforma = linux ? "linux" : "darwin";
 
 for (const arch of archs) {
-  const pacote = `@agent-browser/cli-darwin-${arch}`;
+  const pacote = linux ? `@agent-browser/cli-linux-${arch}-gnu` : `@agent-browser/cli-darwin-${arch}`;
   const destino = join("dist", "agent-browser", arch);
   mkdirSync(destino, { recursive: true });
   let origem = join("node_modules", pacote, "bin", "agent-browser");
@@ -31,7 +35,7 @@ for (const arch of archs) {
     const x = tgz ? spawnSync("tar", ["-xzf", join(temporario, tgz), "-C", temporario], { encoding: "utf8" }) : null;
     origem = join(temporario, "package", "bin", "agent-browser");
     if (!x || x.status !== 0 || !existsSync(origem)) {
-      process.stderr.write(`agent-browser ${versao} para darwin-${arch} não veio (sem rede?): o app dessa arquitetura sai sem o navegador do bot.\n`);
+      process.stderr.write(`agent-browser ${versao} para ${plataforma}-${arch} não veio (sem rede?): o app dessa arquitetura sai sem o navegador do bot.\n`);
       rmSync(temporario, { recursive: true, force: true });
       continue;
     }
@@ -39,5 +43,5 @@ for (const arch of archs) {
   copyFileSync(origem, join(destino, "agent-browser"));
   chmodSync(join(destino, "agent-browser"), 0o755);
   if (temporario) rmSync(temporario, { recursive: true, force: true });
-  process.stdout.write(`agent-browser ${versao} darwin-${arch} → ${destino}/agent-browser\n`);
+  process.stdout.write(`agent-browser ${versao} ${plataforma}-${arch} → ${destino}/agent-browser\n`);
 }
