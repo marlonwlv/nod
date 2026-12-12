@@ -1,4 +1,4 @@
-# Release do app desktop (Mac arm64/x64 e Windows x64). Portado do gamefik/nod em 2026-11-11 (NOD-485, ADR-161).
+# Release do app desktop (Mac arm64/x64, Windows x64 e Linux x64). Portado do gamefik/nod em 2026-11-11 (NOD-485, ADR-161).
 # Repo público, então:
 #   - Só roda por tag v* empurrada aqui ou por workflow_dispatch; nenhum gatilho de PR (nem pull_request_target).
 #     Todo job exige github.repository == 'marlonwlv/nod' (um fork que copie a tag não roda nada).
@@ -9,6 +9,7 @@
 #     Apple estiverem no environment, e não cria rascunho nem sobe nada no bucket. publicar=true só publica numa tag v*.
 #   - O bucket dos downloads (job `downloads`) só recebe a pasta da versão (v<versão>/), nunca os nomes estáveis da
 #     raiz que o site serve (/download/mac, /download/windows): esses mudam à mão depois do aceite nos dois Macs.
+#     O .deb e o AppImage do Linux entram na mesma pasta da versão; o site ainda não tem alias /download/linux.
 # Actions pinadas por SHA imutável (as mesmas do ci.yml e do deploy.yml):
 #   actions/checkout v4.2.2                    = 11bd71901bbe5b1630ceea73d27597364c9af683
 #   actions/setup-node v4.4.0                  = 49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -433,11 +434,60 @@ jobs:
             release/nod-*-win-x64.exe
             release/SHA256-win-x64.txt
           if-no-files-found: error
+  # App do Linux (definido em 2026-12-12): Ubuntu 22.04 e 24.04, x64, em .deb e AppImage, com o processo principal do Mac
+  # (electron-builder-linux.yml). Sem assinatura nem secret: não usa o environment `release`. Antes de subir, instala o
+  # .deb neste runner (o Ubuntu 24.04 com o AppArmor restringindo user namespaces, o sandbox do Chromium de verdade), abre
+  # o app num Xvfb, confere a tela de entrada e o pareamento no servidor embutido, roda o AppImage e desinstala o .deb.
+  linux:
+    needs: verify
+    if: github.repository == 'marlonwlv/nod'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NOD_SERVIDOR_PADRAO: ${{ vars.NOD_SERVIDOR_PADRAO }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.19.0'
+          cache: npm
+      - run: npm ci
+      - name: Montar o .deb e o AppImage
+        run: |
+          set -euo pipefail
+          npm run desktop:linux
+          V=$(node -p "require('./package.json').version")
+          test -f "release/nod-$V-linux-x64.deb" && test -f "release/nod-$V-linux-x64.AppImage"
+          echo "V=$V" >> "$GITHUB_ENV"
+      - name: Testar o app (instalar, abrir, entrar, AppImage, desinstalar)
+        timeout-minutes: 10
+        run: scripts/desktop/testar-app-linux.sh "release/nod-$V-linux-x64.deb" "release/nod-$V-linux-x64.AppImage" "$RUNNER_TEMP/prints-linux"
+      - if: success() || failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: prints-linux-app
+          path: ${{ runner.temp }}/prints-linux/*.png
+          if-no-files-found: warn
+      - name: SHA-256 do .deb e do AppImage
+        run: (cd release && sha256sum "nod-$V-linux-x64.deb" "nod-$V-linux-x64.AppImage" > SHA256-linux-x64.txt && cat SHA256-linux-x64.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nod-linux-x64
+          path: |
+            release/nod-*-linux-x64.deb
+            release/nod-*-linux-x64.AppImage
+            release/SHA256-linux-x64.txt
+          if-no-files-found: error
+          compression-level: 0
   draft:
     # O vm-local pulado (sem NOD_VM_LOCAL) não segura o rascunho; falho, segura.
     # Só publica: tag empurrada aqui, ou dispatch numa tag com publicar=true. O modo seco para antes.
-    if: ${{ !cancelled() && github.repository == 'marlonwlv/nod' && (github.event_name == 'push' || inputs.publicar == true) && startsWith(github.ref, 'refs/tags/v') && needs.mac.result == 'success' && needs.windows.result == 'success' && (needs.vm-local.result == 'success' || needs.vm-local.result == 'skipped') }}
-    needs: [mac, windows, vm-local]
+    if: ${{ !cancelled() && github.repository == 'marlonwlv/nod' && (github.event_name == 'push' || inputs.publicar == true) && startsWith(github.ref, 'refs/tags/v') && needs.mac.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' && (needs.vm-local.result == 'success' || needs.vm-local.result == 'skipped') }}
+    needs: [mac, windows, linux, vm-local]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -457,7 +507,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          arquivos=(release/*.dmg release/nod-*-mac-*.zip release/SHA256-*.txt release/nod-vm-*.img.zst release/nod-vm-*.img.zst.sha256 release/nod-windows-x64.exe release/nod-windows-x64.exe.sha256 release/nod-*-win-x64.exe)
+          arquivos=(release/*.dmg release/nod-*-mac-*.zip release/SHA256-*.txt release/nod-vm-*.img.zst release/nod-vm-*.img.zst.sha256 release/nod-windows-x64.exe release/nod-windows-x64.exe.sha256 release/nod-*-win-x64.exe release/nod-*-linux-x64.deb release/nod-*-linux-x64.AppImage)
           gh release create "$TAG" "${arquivos[@]}" --verify-tag --draft --title "nod $TAG" --notes-file desktop/release-notes.md
   # O bucket público dos downloads (vars.NOD_DOWNLOADS_BUCKET), pela Workload Identity Federation: nenhuma chave da GCP
   # mora no GitHub. Atrás de vars.NOD_RELEASE_BUCKET == '1' (sem ela, os arquivos sobem à mão como antes). Só a pasta da
@@ -493,6 +543,7 @@ jobs:
           shopt -s nullglob
           for f in release/SHA256-arm64.txt release/SHA256-x64.txt; do sha256sum -c "$f"; done
           (cd release && tr -d '\r' < SHA256-win-x64.txt | sha256sum -c && tr -d '\r' < nod-windows-x64.exe.sha256 | sha256sum -c)
+          (cd release && sha256sum -c SHA256-linux-x64.txt)
           for f in release/nod-vm-*.img.zst.sha256; do (cd release && sha256sum -c "$(basename "$f")"); done
           ls -la release
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -504,6 +555,6 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          arquivos=(release/*.dmg release/nod-*-mac-*.zip release/SHA256-*.txt release/nod-vm-*.img.zst release/nod-vm-*.img.zst.sha256 release/nod-windows-x64.exe release/nod-windows-x64.exe.sha256 release/nod-*-win-x64.exe)
+          arquivos=(release/*.dmg release/nod-*-mac-*.zip release/SHA256-*.txt release/nod-vm-*.img.zst release/nod-vm-*.img.zst.sha256 release/nod-windows-x64.exe release/nod-windows-x64.exe.sha256 release/nod-*-win-x64.exe release/nod-*-linux-x64.deb release/nod-*-linux-x64.AppImage)
           gcloud storage cp --no-clobber "${arquivos[@]}" "gs://$BUCKET/$TAG/"
           gcloud storage ls -l "gs://$BUCKET/$TAG/"

@@ -5,6 +5,9 @@ const parear = document.querySelector('#parear');
 const conectar = document.querySelector('#conectar');
 const avancado = document.querySelector('#avancado');
 const botoes = [parear, conectar];
+// App do Linux (2026-12-12): a mesma tela do Mac; fora do macOS, "este Mac" vira "este computador". O passo do servidor
+// ("Conectar este Mac", o botão do diálogo da web) fica como está.
+if (!/Macintosh/.test(window.navigator.userAgent)) for (const el of document.querySelectorAll('h1, main > p, form .ajuda, footer')) el.textContent = el.textContent.replace(/\b(neste|deste|este) Mac\b/g, '$1 computador');
 const ocupar = (sim) => { for (const b of botoes) b.disabled = sim; };
 // NOD-132: a linha da atualização do app e o botão de reiniciar quando a versão nova está pronta.
 const atualizacao = document.querySelector('#atualizacao');

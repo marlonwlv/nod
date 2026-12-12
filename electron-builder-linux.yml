@@ -1,0 +1,90 @@
+# App do Linux (definido em 2026-12-12): Ubuntu 22.04 e 24.04, x64, em .deb e AppImage. O processo principal é o do Mac
+# (desktop/main.ts): as partes só do macOS (VM local, cua-driver, Touch ID, Keychain da conta de IA, atualização pelo
+# Squirrel, avatares na mesa) já se desligam por process.platform. Config própria porque a do Mac leva a VM local e o
+# cua-driver (só macOS) e a do Windows troca o processo principal.
+# Sem assinatura: o .deb e o AppImage saem com o SHA256-linux-x64.txt da release.
+appId: app.nod.desktop
+productName: nod
+copyright: Copyright © 2026 nod
+directories:
+  output: release
+  buildResources: desktop/resources
+files:
+  - dist/desktop/**
+  - package.json
+  - '!node_modules/**'
+extraMetadata:
+  main: dist/desktop/main.mjs
+  # O WM_CLASS da janela casa com o nod.desktop (ícone certo na dock do Ubuntu).
+  desktopName: nod.desktop
+  # O .deb exige mantenedor e página; o electron-builder lê do package.json, que não os tem.
+  homepage: https://github.com/marlonwlv/nod
+  author:
+    name: nod
+    email: noreply@nod.app
+asar: true
+asarUnpack:
+  - dist/desktop/proxy.mjs
+  - dist/desktop/hook-nativas.mjs
+# O npm que instala o Claude Code e o Codex com o Node do próprio app (desktop/instalar-ia.ts), como no Mac.
+extraResources:
+  - from: node_modules/npm
+    to: npm
+    filter:
+      - '**/*'
+  - from: node_modules/npm/node_modules
+    to: npm/node_modules
+    filter:
+      - '**/*'
+  # ADR-190: o agent-browser linux-x64 (o navegador do bot), montado por `npm run desktop:build -- --linux`.
+  - from: dist/agent-browser/${arch}
+    to: agent-browser
+    filter:
+      - '**/*'
+npmRebuild: false
+linux:
+  icon: desktop/resources/icon.png
+  executableName: nod
+  category: Office
+  synopsis: Agentes preparam decisões e uma pessoa decide.
+  description: Um lugar onde agentes preparam decisões e uma pessoa decide.
+  # O link nod:// (desktop/deep-link.ts): vira MimeType=x-scheme-handler/nod no .desktop; no .deb o after-install roda
+  # o update-desktop-database, e o app frio recebe o link no argv (deepLinkDoArgv).
+  protocols:
+    - name: nod
+      schemes: [nod]
+  desktop:
+    entry:
+      Name: nod
+      StartupWMClass: nod
+      Keywords: agentes;bots;ia;decisões;
+  # Os dois com `x64` no nome (o padrão do electron-builder seria amd64 no .deb e x86_64 no AppImage).
+  artifactName: nod-${version}-linux-x64.${ext}
+  target:
+    - target: deb
+      arch: [x64]
+    - target: AppImage
+      arch: [x64]
+deb:
+  # As do Electron (o padrão do electron-builder) mais o libsecret, que o safeStorage usa para guardar a conexão no
+  # chaveiro do GNOME/KDE. O after-install padrão cuida do chrome-sandbox (SUID só sem user namespaces) e instala o
+  # perfil do AppArmor no Ubuntu 24.04, que restringe user namespaces sem perfil.
+  # A variante t64 vem PRIMEIRO (24.04): medido em 2026-12-12, com `libasound2 | libasound2t64` o apt do 24.04 satisfez o
+  # libasound2 virtual com o liboss4-salsa-asound2 e o app caía ao abrir (undefined symbol snd_device_name_get_hint).
+  # No 22.04 o t64 não existe e vale a segunda opção.
+  depends:
+    - libgtk-3-0t64 | libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0t64 | libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+    - libasound2t64 | libasound2
+    - libgbm1
+  recommends:
+    - gnome-keyring
+  priority: optional
+publish: null

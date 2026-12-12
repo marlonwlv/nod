@@ -20,6 +20,13 @@ describe("templateDoMenu", () => {
     }
   });
 
+  it("no app do Linux o item dos avisos não fala em Mac; no Mac (e sem plataforma) segue igual", () => {
+    const avisos = (plataforma?: string) => itens(templateDoMenu({ avisos: true, empacotado: true, ...(plataforma ? { plataforma } : {}) }, nada)).find((i) => i.type === "checkbox")?.label;
+    expect(avisos("linux")).toBe("Avisos no computador");
+    expect(avisos("darwin")).toBe("Avisos no Mac");
+    expect(avisos()).toBe("Avisos no Mac");
+  });
+
   it("os rótulos são os da spec, em pt-BR", () => {
     expect(rotulos(true)).toEqual([
       "nod", "Conexão / verificar conta de IA", "Exportar diagnóstico…", "Avisos no Mac", "Sair do nod",
