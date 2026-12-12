@@ -116,8 +116,16 @@ describe("ISSUE-001: a cola do download aplica a detecção nos botões da pági
     for (const b of botoes) expect(b.href).toBe("/download/mac-intel");
   });
 
-  it("Linux: classe dl-nenhum (que o CSS usa para esconder o botão principal) e hrefs intocados", async () => {
+  it("Linux x64: todos os botões vão para /download/linux (.deb), 'Baixar para Linux', sem o ícone da Apple", async () => {
     const { classes, botoes } = await rodar({ userAgent: UA.linux, platform: "Linux x86_64", userAgentData: uad("Linux", "x86") });
+    expect(classes).toEqual(["dl-linux"]);
+    expect(html).toContain(".dl-linux [data-dl] .apl{display:none}");
+    for (const b of botoes) expect(b.href).toBe("/download/linux");
+    for (const b of rotulos(botoes)) expect(b.texto).toBe("Baixar para Linux");
+  });
+
+  it("sem sistema detectado (Linux ARM): classe dl-nenhum (que o CSS usa para esconder o botão principal) e hrefs intocados", async () => {
+    const { classes, botoes } = await rodar({ userAgent: "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36", platform: "Linux aarch64" });
     expect(classes).toEqual(["dl-nenhum"]);
     expect(html).toContain('.dl-nenhum [data-dl="rotulo"]{display:none}');
     for (const b of botoes) expect(b.href).toBe("/download/mac");

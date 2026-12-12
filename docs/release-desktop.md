@@ -40,8 +40,11 @@ chegou ao site por isso. A versão agora entra pelo `_redirects`, sem tocar em o
   AppImage e desinstala (`scripts/desktop/testar-app-linux.sh`, prints no artefato `prints-linux-app`). O rascunho só
   sai com o `linux` verde.
 - Os três arquivos entram no rascunho e, com o job `downloads`, na mesma pasta `gs://nodbot-downloads/v<versão>/`.
-- **Sem alias no site ainda**: não há `/download/linux` no `site/_redirects`. Quem usa Ubuntu baixa da release ou da
-  pasta da versão; instruções em [instalar-linux.md](instalar-linux.md).
+- **Aliases no site**: `/download/linux` → `gs://nodbot-downloads/v$V/nod-$V-linux-x64.deb` e `/download/linux-appimage` →
+  `nod-$V-linux-x64.AppImage`, no `site/_redirects`. O botão principal detecta Linux x64 (não ARM nem Chromebook) e
+  baixa o `.deb`. Como o Linux não tem atualização automática nem aceite nos Macs, as duas linhas podem estar numa
+  versão diferente das do Mac/Windows (o `tests/unit/site/cta-final.test.ts` só exige as duas na mesma versão entre
+  si). Instruções em [instalar-linux.md](instalar-linux.md).
 - Para montar à mão numa máquina Linux: `NOD_SERVIDOR_PADRAO=https://app.nodbot.ai npm run desktop:linux` (precisa do
   `ar` do binutils para o `.deb`).
 

@@ -11,7 +11,7 @@ const html = readFileSync(join(import.meta.dirname, "../../../site/index.html"),
 const trecho = /\/\* dl:inicio \*\/([\s\S]*?)\/\* dl:fim \*\//.exec(html)?.[1] ?? "";
 type Escolha = { rotulo: string; href: string } | null;
 const fns = new Function(`${trecho}; return { dlSistema, dlArqPorUA, dlArqPorGpu, dlEscolha };`)() as {
-  dlSistema: (nav: object) => "mac" | "windows" | null;
+  dlSistema: (nav: object) => "mac" | "windows" | "linux" | null;
   dlArqPorUA: (v: unknown) => "arm64" | "x64" | null;
   dlArqPorGpu: (r: unknown) => "arm64" | "x64" | null;
   dlEscolha: (so: string | null, arq: string | null) => Escolha;
@@ -37,8 +37,16 @@ describe("ADA-226: detecção do sistema para o botão de download", () => {
     expect(fns.dlSistema({ userAgent: "", userAgentData: { platform: "macOS", mobile: false } })).toBe("mac");
   });
 
-  it("Linux, celular e iPad (que se diz Macintosh) não têm detecção: fica só o menu", () => {
-    expect(fns.dlSistema({ userAgent: UA.linux, platform: "Linux x86_64" })).toBeNull();
+  it("Linux x64 baixa o .deb; Linux ARM e Chromebook ficam só com o menu", () => {
+    expect(fns.dlSistema({ userAgent: UA.linux, platform: "Linux x86_64" })).toBe("linux");
+    expect(fns.dlSistema({ userAgent: "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0", platform: "Linux x86_64" })).toBe("linux");
+    expect(fns.dlSistema({ userAgent: "", userAgentData: { platform: "Linux", mobile: false } })).toBe("linux");
+    expect(fns.dlSistema({ userAgent: "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36", platform: "Linux aarch64" })).toBeNull();
+    expect(fns.dlSistema({ userAgent: "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36", platform: "Linux x86_64" })).toBeNull();
+    expect(fns.dlEscolha("linux", null)).toEqual({ rotulo: "Baixar para Linux", href: "/download/linux" });
+  });
+
+  it("celular e iPad (que se diz Macintosh) não têm detecção: fica só o menu", () => {
     expect(fns.dlSistema({ userAgent: UA.android, platform: "Linux armv8l" })).toBeNull();
     expect(fns.dlSistema({ userAgent: UA.iphone, platform: "iPhone" })).toBeNull();
     expect(fns.dlSistema({ userAgent: UA.mac, platform: "MacIntel", maxTouchPoints: 5 })).toBeNull();

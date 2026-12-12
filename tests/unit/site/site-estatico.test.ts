@@ -117,7 +117,7 @@ describe("site estático (site/)", () => {
     expect(ignorados).toEqual(expect.arrayContaining(["wrangler.jsonc", "worker.ts", "README.md", ".wrangler"]));
   });
 
-  it("8. todo link /download/* da página tem redirect 302 para um .dmg (ou o .exe do Windows, ADA-226) em https no _redirects", () => {
+  it("8. todo link /download/* da página tem redirect 302 para um .dmg (ou o .exe do Windows, ADA-226, ou o .deb/AppImage do Linux, ADR-207) em https no _redirects", () => {
     const destinos = new Map(
       ler("_redirects")
         .split("\n")
@@ -127,11 +127,16 @@ describe("site estático (site/)", () => {
         .map(([origem, destino, status]) => [origem!, { destino: destino!, status: status ?? "302" }]),
     );
     const caminhos = [...new Set([...html.matchAll(/href="(\/download\/[^"]*)"/g)].map((m) => m[1]!))];
-    expect(caminhos).toEqual(expect.arrayContaining(["/download/mac", "/download/mac-intel", "/download/windows"]));
+    expect(caminhos).toEqual(expect.arrayContaining(["/download/mac", "/download/mac-intel", "/download/windows", "/download/linux", "/download/linux-appimage"]));
     for (const caminho of caminhos) {
       expect(destinos.get(caminho), caminho).toBeDefined();
       expect(destinos.get(caminho)!.status, caminho).toBe("302");
-      expect(destinos.get(caminho)!.destino, caminho).toMatch(caminho === "/download/windows" ? /^https:\/\/[^/]+\/.+\.exe$/ : /^https:\/\/[^/]+\/.+\.dmg$/);
+      expect(destinos.get(caminho)!.destino, caminho).toMatch(
+        caminho === "/download/windows" ? /^https:\/\/[^/]+\/.+\.exe$/
+        : caminho === "/download/linux" ? /^https:\/\/[^/]+\/.+-linux-x64\.deb$/
+        : caminho === "/download/linux-appimage" ? /^https:\/\/[^/]+\/.+-linux-x64\.AppImage$/
+        : /^https:\/\/[^/]+\/.+\.dmg$/,
+      );
     }
   });
 

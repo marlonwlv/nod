@@ -2,7 +2,8 @@
 
 O app do Linux sai para **x64**, testado no **Ubuntu 24.04 e 22.04**, em dois formatos: `.deb` (recomendado) e
 AppImage. Os dois vêm anexados à release do GitHub (`marlonwlv/nod`, a partir da primeira tag com o job `linux`) e na
-pasta da versão do bucket de downloads, com o `SHA256-linux-x64.txt`. Ainda não há botão no site (`/download/linux`).
+pasta da versão do bucket de downloads, com o `SHA256-linux-x64.txt`. No site, o botão de download já detecta o Linux: [nodbot.ai/download/linux](https://nodbot.ai/download/linux) baixa o `.deb` e
+[nodbot.ai/download/linux-appimage](https://nodbot.ai/download/linux-appimage) o AppImage (também em "Todas as versões").
 
 ## .deb (recomendado)
 

@@ -9,7 +9,7 @@
 #     Apple estiverem no environment, e não cria rascunho nem sobe nada no bucket. publicar=true só publica numa tag v*.
 #   - O bucket dos downloads (job `downloads`) só recebe a pasta da versão (v<versão>/), nunca os nomes estáveis da
 #     raiz que o site serve (/download/mac, /download/windows): esses mudam à mão depois do aceite nos dois Macs.
-#     O .deb e o AppImage do Linux entram na mesma pasta da versão; o site ainda não tem alias /download/linux.
+#     O .deb e o AppImage do Linux entram na mesma pasta da versão; os aliases /download/linux e /download/linux-appimage do site mudam à mão.
 # Actions pinadas por SHA imutável (as mesmas do ci.yml e do deploy.yml):
 #   actions/checkout v4.2.2                    = 11bd71901bbe5b1630ceea73d27597364c9af683
 #   actions/setup-node v4.4.0                  = 49933ea5288caeca8642d1e84afbd3f7d6820020

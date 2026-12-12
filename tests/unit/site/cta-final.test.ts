@@ -60,6 +60,15 @@ describe("NOD-322: CTAs reais e indexação liberada", () => {
     expect(URL_DO_EXE_WINDOWS).toBe(redirects.get("/download/windows")!.destino);
   });
 
+  it("os aliases do Linux (ADR-207) vão (302) para o .deb e o AppImage da mesma pasta de versão no bucket", () => {
+    // O Linux não tem aceite em Mac nem atualização automática: pode estar numa versão diferente da do Mac/Windows.
+    const deb = /^v(\d+\.\d+\.\d+(?:-rc\.\d+)?)\/nod-\1-linux-x64\.deb$/.exec(redirects.get("/download/linux")!.destino.slice(BUCKET.length));
+    expect(deb, "/download/linux").not.toBeNull();
+    const v = deb![1]!;
+    expect(redirects.get("/download/linux")!.status).toBe("302");
+    expect(redirects.get("/download/linux-appimage")).toEqual({ destino: `${BUCKET}v${v}/nod-${v}-linux-x64.AppImage`, status: "302" });
+  });
+
   it("sem JS, o CTA principal já diz 'Baixar para macOS' e baixa o .dmg do Apple Silicon", () => {
     const principais = [...html.matchAll(/<a\b[^>]*data-dl="rotulo"[^>]*>[\s\S]*?<\/a>/g)].map((m) => m[0]);
     expect(principais.length).toBeGreaterThanOrEqual(2);
