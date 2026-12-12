@@ -52,7 +52,7 @@ describe("aprovação no ponto sem volta (quadro A)", () => {
 
   it("XUM-82: assinar documento segue o modo (total passa); assinatura comercial com preço ou plano continua pagar", () => {
     expect(classificarAlvo({ papel: "button", nome: "Assinar para aprovar", host: "app.assina.exemplo.com" })).toBe("enviar");
-    expect(classificarAlvo(botao("Assinar"))).toBe("enviar");
+    expect(classificarAlvo({ papel: "button", nome: "Assinar", host: "app.clicksign.com" })).toBe("enviar");
     expect(classificarAlvo(botao("Assinar documento"))).toBe("enviar");
     expect(classificarAlvo(botao("Assine aqui"))).toBe("enviar");
     expect(classificarAlvo(botao("Assinar por R$ 29,90/mês"))).toBe("pagar");
@@ -63,6 +63,18 @@ describe("aprovação no ponto sem volta (quadro A)", () => {
     const classe = classificarAcao({ ferramenta: "navegador_clicar", alvo: { papel: "button", nome: "Assinar para aprovar", host: "app.assina.exemplo.com" } });
     expect(decidirNoNavegador({ ...base, modo: "total", classe })).toEqual({ tipo: "passa", motivo: "modo" });
     expect(decidirNoNavegador({ ...base, modo: "manual", classe }).tipo).toBe("pede");
+  });
+
+  it("QA-457: o botão final do checkout de assinatura sem preço no rótulo continua pagar (pede até no total)", () => {
+    const loja = (nome: string) => ({ papel: "button", nome, host: "globoplay.globo.com" });
+    for (const nome of ["Assinar", "Assinar agora", "Assine já", "Assinar anual", "Assinar com cartão", "Confirmar assinatura", "Começar assinatura", "Start subscription"]) {
+      const classe = classificarAlvo(loja(nome));
+      expect(classe, nome).toBe("pagar");
+      expect(decidirNoNavegador({ modo: "total", classe, host: "globoplay.globo.com", rotulo: nome, destino: null, liberacoes: SEM_LIBERACOES, revisorLigado: false }).tipo, nome).toBe("pede");
+    }
+    expect(classificarAlvo(loja("Cancelar assinatura"))).toBe("apagar");
+    expect(classificarAlvo(loja("Assinar contrato"))).toBe("enviar");
+    expect(classificarAlvo({ papel: "button", nome: "Confirmar assinatura", host: "app.zapsign.com.br" })).toBe("livre");
   });
 
   it("revisão do XUM-82: \"Sign in\", \"Sign out\" e \"Sign up\" são entrar/sair da conta, não assinar documento", () => {
