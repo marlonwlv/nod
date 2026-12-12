@@ -394,7 +394,8 @@ export function criarComentariosNaTela(o: {
         return true;
       }
       if (act === "ativ-abrir") { const k = d["bloco"] ?? ""; if (ui.atividadesAbertas.has(k)) ui.atividadesAbertas.delete(k); else ui.atividadesAbertas.add(k); o.redesenhar(); return true; }
-      if (act === "lado-sec") { const k = d["sec"] ?? ""; if (ui.alternadas.has(k)) ui.alternadas.delete(k); else ui.alternadas.add(k); o.redesenhar(); return true; }
+      // XUM-85: recolher (ou abrir) as Entregas fecha o player da lateral; reabertas, nada volta a tocar sozinho.
+      if (act === "lado-sec") { const k = d["sec"] ?? ""; if (ui.alternadas.has(k)) ui.alternadas.delete(k); else ui.alternadas.add(k); if (k === "ent") ui.tocando = null; o.redesenhar(); return true; }
       if (act === "entregas-todas") { ui.entregasTodas = !ui.entregasTodas; o.redesenhar(); return true; }
       // 2026-12-04 (REA do Multica): o Seguir, as ações rápidas, as subtarefas e os despertadores.
       if (act === "seguir-menu") { ui.seguirAberto = !ui.seguirAberto; o.redesenhar(); if (ui.seguirAberto) doc.querySelector<HTMLElement>('.qd-tarefa .ta-seguir-op[aria-checked="true"], .qd-tarefa .ta-seguir-op')?.focus(); return true; }
@@ -426,6 +427,7 @@ export function criarComentariosNaTela(o: {
       if (act === "bloqueio-tirar") { void chamar((a, e) => a.tirarBloqueio?.(e.agenteId, e.tarefaId, d["id"] ?? "")); return true; }
       if (act === "nao-duplicada") { void chamar((a, e) => a.naoEDuplicada?.(e.agenteId, e.tarefaId)); return true; }
       // XUM-85: a linha do vídeo nas Entregas abre (e fecha) o player logo abaixo dela; ele já começa tocando.
+      // A linha recriada pelo desenho volta a ter o foco no próprio desenho (seletorDaLinhaDoVideo, no quadro).
       if (act === "entrega-tocar") { const k = d["anexoId"] ?? null; ui.tocando = ui.tocando === k ? null : k; o.redesenhar(); return true; }
       if (act === "entrega-versoes") { const k = d["nome"] ?? null; ui.versoesDe = ui.versoesDe === k ? null : k; o.redesenhar(); if (ui.versoesDe) doc.querySelector<HTMLElement>(".qd-tarefa .ta-versoes .ta-ver")?.focus(); return true; }
       if (act === "entrega-copiar") {

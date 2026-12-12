@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { AnexoDaTarefa } from "../../../src/contracts/anexo.ts";
+import type { TarefaDto } from "../../../src/contracts/quadro.ts";
 import { citacaoDoNo, textoDaCitacao } from "../../../web/lib/citar-na-tela.ts";
 import { criarComentariosNaTela } from "../../../web/lib/comentarios-na-tela.ts";
 
@@ -68,3 +70,26 @@ describe("o estado local da lateral (comentarios-na-tela)", () => {
   });
 });
 
+describe("o vídeo das Entregas que toca na lateral (XUM-85)", () => {
+  const video: AnexoDaTarefa = { id: "a1b2c3d4-0000-4000-8000-000000000001", nome: "evidencia.mp4", mime: "video/mp4", tamanho: 2048, origem: "bot", comentarioId: null, entregueEm: 1, autorNome: "Bot Dev" };
+  const tarefa = { id: "t1", quadroId: "q", titulo: "T", descricao: "", status: "fazendo", agenteId: null, movimentos: [], linhas: [] } as never as TarefaDto;
+  const montar = async () => {
+    const coms = criarComentariosNaTela({ api: () => ({ comentariosDaTarefa: async () => ({ comentarios: [], entregas: [video] }), urlEntrega: (_a: string, _t: string, id: string) => `/anexos/${id}` }), redesenhar: () => {} });
+    coms.abrir("a", "t1");
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    const lado = (): string => coms.partes(tarefa, { colunas: [], agente: () => null, nomes: [], passos: () => null })!.entregas;
+    return { coms, lado };
+  };
+
+  it("recolher e reabrir as Entregas não volta a tocar o vídeo sozinho (com som)", async () => {
+    const { coms, lado } = await montar();
+    const doc = { querySelector: () => null, getElementById: () => null } as never as Document;
+    expect(lado()).not.toContain("<video");
+    coms.aoClicar("entrega-tocar", { dataset: { anexoId: video.id } }, doc);
+    expect(lado()).toContain(" autoplay ");
+    coms.aoClicar("lado-sec", { dataset: { sec: "ent" } }, doc);
+    coms.aoClicar("lado-sec", { dataset: { sec: "ent" } }, doc);
+    expect(lado()).not.toContain("<video");
+    expect(lado()).toContain('aria-expanded="false"');
+  });
+});
