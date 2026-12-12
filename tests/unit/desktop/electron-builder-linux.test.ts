@@ -17,6 +17,10 @@ describe("electron-builder-linux.yml", () => {
     expect(config).toMatch(/- target: AppImage\n {6}arch: \[x64\]/);
   });
 
+  it("o .desktop do AppImage não força --no-sandbox: o AppRun decide pelo user namespace (QA-498)", () => {
+    expect(config).toMatch(/^appImage:\n {2}executableArgs: \[\]$/m);
+  });
+
   it("registra o nod:// (vira MimeType=x-scheme-handler/nod no .desktop)", () => {
     expect(config).toMatch(/protocols:\n {4}- name: nod\n {6}schemes: \[nod\]/);
   });
