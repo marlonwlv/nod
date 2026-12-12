@@ -243,12 +243,14 @@ descrever("tarefa do quadro: as entregas do bot ficam no card (Chrome real, XUM-
     await filmar(MIDIA ? 14 : 6, 220);
 
     // O quadro regrava a tarefa (um comentário novo chega): o vídeo segue o mesmo nó, tocando, sem voltar ao começo.
-    await avaliar(cdp, `(${vid}).__xum85 = 1`);
+    // Revisão do PR #544: com o foco no player (teclado: espaço pausa), o redesenho não o joga no body.
+    await avaliar(cdp, `(() => { const v = ${vid}; v.__xum85 = 1; v.focus({ preventScroll: true }); return document.activeElement === v; })()`);
     const antesDoComentario = await avaliar<number>(cdp, `${vid}.currentTime`);
     await srv.json("POST", `agentes/${agenteId}/quadro/tarefas/${tarefaId}/comentarios`, { texto: "Comentário que chega com o vídeo tocando." });
     expect(await esperarAte(`[...document.querySelectorAll(".ta-com")].some((x) => x.textContent.includes("chega com o vídeo tocando"))`, 10_000)).toBe(true);
     expect(await avaliar<{ mesmo: boolean; tocando: boolean; t: number }>(cdp, `(() => { const v = ${vid}; return { mesmo: v.__xum85 === 1, tocando: !v.paused, t: v.currentTime }; })()`)).toMatchObject({ mesmo: true, tocando: true });
     expect(await avaliar<number>(cdp, `${vid}.currentTime`)).toBeGreaterThan(antesDoComentario);
+    expect(await avaliar<boolean>(cdp, `document.activeElement === ${vid}`)).toBe(true);
 
     // O ⛶ do player vai para a tela cheia; um redesenho no meio espera (não tira dela); o mesmo ⛶ volta.
     const c2 = await nativos(chaveCom);
@@ -277,7 +279,8 @@ descrever("tarefa do quadro: as entregas do bot ficam no card (Chrome real, XUM-
     await clicar(caixaLinha);
     const vidLado = `${ent}.querySelector('.ta-ent-tocando video.ta-arq-player')`;
     expect(await esperarAte(`!!${vidLado} && !${vidLado}.paused && ${vidLado}.currentTime > 0.4`, 10_000)).toBe(true);
-    expect(await avaliar<{ expandida: string | null; luz: boolean; cheia: boolean }>(cdp, `({ expandida: ${linhaVid}.getAttribute("aria-expanded"), luz: !!document.querySelector(".luz"), cheia: !!document.fullscreenElement })`)).toEqual({ expandida: "true", luz: false, cheia: false });
+    // A linha recriada pelo desenho fica com o foco (revisão do PR #544: caía no body).
+    expect(await avaliar<{ expandida: string | null; luz: boolean; cheia: boolean; foco: boolean }>(cdp, `({ expandida: ${linhaVid}.getAttribute("aria-expanded"), luz: !!document.querySelector(".luz"), cheia: !!document.fullscreenElement, foco: document.activeElement === ${linhaVid} })`)).toEqual({ expandida: "true", luz: false, cheia: false, foco: true });
     const lado = await nativos(await avaliar<string>(cdp, `${vidLado}.dataset.video`));
     expect(lado.cheia).toBeDefined();
     expect(lado.menu).toBeUndefined();

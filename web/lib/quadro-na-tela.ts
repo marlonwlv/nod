@@ -89,7 +89,7 @@ import { ligarCitar, textoDaCitacao } from "./citar-na-tela.ts";
 import { criarToqueLongo } from "./toque-longo.ts";
 import { TOQUE_LONGO_DA_LINHA_MS } from "./celular-do-quadro.ts";
 import { PRAZO_DO_ENVIO_MS, comPrazo } from "./com-prazo.ts";
-import { devolverVideos, emTelaCheia, guardarVideos } from "./video-vivo.ts";
+import { aoSairDaTelaCheia, devolverVideos, emTelaCheia, guardarVideos, seletorDaLinhaDoVideo, videoFocado } from "./video-vivo.ts";
 
 /** Revisão 11 do #646: a janela de reenvio da mesma fala com a mesma chave (depois dela, o mesmo texto é pedido novo). */
 const VALIDADE_DA_CHAVE_MS = 2 * 60_000;
@@ -857,20 +857,16 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
   /** Q2: o HTML da última grade escrita e se o próximo desenho (de dados) pode ser pulado quando sai igual. */
   let htmlDesenhado: string | null = null;
   let pularSeIgual = false;
-  /** XUM-85: o desenho adiado pela tela cheia de um vídeo da tarefa roda quando ela fecha (Esc ou o ⛶ de novo). */
+  /**
+   * XUM-85: o desenho adiado pela tela cheia de um vídeo da tarefa roda quando ela fecha (Esc ou o ⛶ de novo). Qualquer
+   * troca de tela cheia redesenha: se outro vídeo da tarefa ficou nela, o desenho volta a esperar (nunca fica preso
+   * esperando a tela cheia de algo fora do quadro).
+   */
   let esperaTelaCheia = false;
   function desenharAoSairDaTelaCheia(): void {
     if (esperaTelaCheia) return;
     esperaTelaCheia = true;
-    const sair = (): void => {
-      if (doc.fullscreenElement) return;
-      doc.removeEventListener("fullscreenchange", sair);
-      doc.removeEventListener("webkitfullscreenchange", sair);
-      esperaTelaCheia = false;
-      desenharVista();
-    };
-    doc.addEventListener("fullscreenchange", sair);
-    doc.addEventListener("webkitfullscreenchange", sair);
+    aoSairDaTelaCheia(doc, () => { esperaTelaCheia = false; desenharVista(); });
   }
   function desenharVista(): void {
     const vivo = aoVivo;
@@ -938,9 +934,11 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     for (const c of conteudo.querySelectorAll<HTMLTextAreaElement>(CAMPOS_COM_RASCUNHO)) guardarRascunho(c);
     const ativo = doc.activeElement;
     const focoId = ativo instanceof HTMLElement && conteudo.contains(ativo) && ativo.id ? ativo.id : null;
-    const focoColuna = ativo instanceof HTMLElement && conteudo.contains(ativo) && !ativo.id ? seletorDoFocoDaColuna(ativo) ?? seletorDoFocoDoCard(ativo) : null;
+    const focoColuna = ativo instanceof HTMLElement && conteudo.contains(ativo) && !ativo.id ? seletorDoFocoDaColuna(ativo) ?? seletorDoFocoDoCard(ativo) ?? seletorDaLinhaDoVideo(ativo) : null;
     // QA do PR #700: o item focado da folha do celular volta a ter o foco no desenho (senão cai no body, fora da folha).
-    const focoFolha = ativo instanceof HTMLElement && conteudo.contains(ativo) && !ativo.id ? seletorDoFocoDaFolha(ativo) : null;
+    // XUM-85: o player focado volta a ter o foco pelo devolverVideos; a folha não o toma dele.
+    const videos = guardarVideos(conteudo);
+    const focoFolha = ativo instanceof HTMLElement && conteudo.contains(ativo) && !ativo.id && !videoFocado(videos) ? seletorDoFocoDaFolha(ativo) : null;
     const sel = (ativo instanceof HTMLInputElement || ativo instanceof HTMLTextAreaElement) && focoId ? [ativo.selectionStart, ativo.selectionEnd] as const : null;
     // ADA-7: a mesma vista (página, tarefa e forma) regravada pelo frame fica onde a pessoa rolou; trocar de vista
     // (abrir a tarefa, voltar ao quadro, outra página) segue com quem a trocou (abrirTarefa e irPara levam ao topo).
@@ -994,8 +992,7 @@ export function criarQuadroNaTela(doc: Document, o: { busca?: BuscaDaPilula; men
     const movimentosAbertos = mesmaVista && conteudo.querySelector<HTMLDetailsElement>("details.qd-hist")?.open === true;
     // ADR-180: com a grade em React, o desenho grava em volta dela (o mesmo nó fica no documento; só o que mudou é
     // redesenhado). Fase 5 da ADR-179: tirá-la e pô-la de volta recalculava o estilo da grade inteira a cada frame.
-    // XUM-85: o vídeo que toca (ou parou no meio) segue o mesmo nó depois de regravar.
-    const videos = guardarVideos(conteudo);
+    // XUM-85: o vídeo que toca (ou parou no meio) segue o mesmo nó depois de regravar (`videos`, guardados acima).
     if (gradeRx) gradeRx.escrever(conteudo, html);
     else conteudo.innerHTML = html;
     devolverVideos(conteudo, videos);
