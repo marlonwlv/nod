@@ -1,6 +1,6 @@
 {
   "name": "nod",
-  "version": "1.0.0-rc.17",
+  "version": "1.0.0-rc.18",
   "description": "Um lugar onde agentes preparam decisões e uma pessoa decide.",
   "type": "module",
   "engines": {
