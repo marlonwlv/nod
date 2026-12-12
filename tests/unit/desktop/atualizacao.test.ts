@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { linhaDaAtualizacao, linkDownloadMac, aoRecusarVersao, confirmarReinicio, criarAtualizacaoDoApp, PRAZO_DOWNLOAD_MS, sairAoFecharJanelas, VIGIA_INSTALACAO_MS, servidorDeAtualizacao, type UpdaterDoApp, ESPERA_PRIMEIRA_PROCURA_MS, INTERVALO_PROCURA_MS, PRAZO_ATUALIZACAO_MS, redigir, TETO_EM_VOO_MS, TEXTOS_ATUALIZACAO, type DepsAtualizacao, type EstadoAtualizacaoApp } from "../../../desktop/atualizacao.ts";
+import { linhaDaAtualizacao, linkDownloadDoApp, linkDownloadMac, aoRecusarVersao, confirmarReinicio, criarAtualizacaoDoApp, PRAZO_DOWNLOAD_MS, sairAoFecharJanelas, VIGIA_INSTALACAO_MS, servidorDeAtualizacao, type UpdaterDoApp, ESPERA_PRIMEIRA_PROCURA_MS, INTERVALO_PROCURA_MS, PRAZO_ATUALIZACAO_MS, redigir, TETO_EM_VOO_MS, TEXTOS_ATUALIZACAO, type DepsAtualizacao, type EstadoAtualizacaoApp } from "../../../desktop/atualizacao.ts";
 
 /** NOD-132: o coordenador da atualização do app com o autoUpdater, os timers e as perguntas falsos. */
 function montar(o: Partial<DepsAtualizacao> & { naApps?: boolean; instalarLanca?: boolean; feedComErro?: () => boolean } = {}) {
@@ -252,7 +252,7 @@ describe("NOD-132: ligação no processo principal (desktop/main.ts)", () => {
     // ADR-182: a janela nasce antes do executor e a carga é aguardada no fim do conectar; o ciclo arma depois dela.
     expect(main).toContain(`await carregamento;\n  atualizacaoApp?.conectado();`);
     expect(main).toContain(`anterior?.close(); mensagem = "Conectado.";`);
-    expect(main).toContain("atualize_app: TEXTOS_ATUALIZACAO.atualizeApp(linkDownloadMac(process.arch)),");
+    expect(main).toContain("atualize_app: TEXTOS_ATUALIZACAO.atualizeApp(linkDownloadDoApp(process.arch, process.platform)),");
     expect(TEXTOS_ATUALIZACAO.atualizeApp("https://nodbot.ai/download/mac")).toContain("https://nodbot.ai/download/mac");
   });
   it("o reinício da atualização não corre com o Squirrel: sem app.quit no window-all-closed, sem a pergunta da ligação ao sair", () => {
@@ -473,6 +473,21 @@ describe("NOD-132: rodada 5 da revisão", () => {
     expect(linhaDaAtualizacao({ fase: "desligada", motivo: TEXTOS_ATUALIZACAO.foraDeAplicativos })).toBe(TEXTOS_ATUALIZACAO.foraDeAplicativos);
     expect(linhaDaAtualizacao({ fase: "desligada", motivo: TEXTOS_ATUALIZACAO.semPacote })).toBe("");
     expect(linhaDaAtualizacao({ fase: "erro", mensagem: TEXTOS_ATUALIZACAO.erro }, "x64")).toContain("/download/mac-intel");
+  });
+});
+
+describe("QA-496: o app do Linux não aponta o DMG do Mac", () => {
+  it("o 426 e a linha da atualização no Linux levam à release (.deb e AppImage), não ao /download/mac-intel", () => {
+    expect(linkDownloadDoApp("x64", "linux")).toBe("https://github.com/marlonwlv/nod/releases");
+    expect(TEXTOS_ATUALIZACAO.atualizeApp(linkDownloadDoApp("x64", "linux"))).not.toContain("/download/mac");
+    expect(linhaDaAtualizacao({ fase: "erro", mensagem: "x" }, "x64", "linux")).toContain("https://github.com/marlonwlv/nod/releases");
+    expect(linkDownloadDoApp("x64", "darwin")).toBe("https://nodbot.ai/download/mac-intel");
+    expect(linkDownloadDoApp("x64", "win32")).toBe("https://nodbot.ai/download/windows");
+  });
+  it("o processo principal passa a plataforma ao montar o 426 e a linha da tela de conexão", () => {
+    const main = readFileSync("desktop/main.ts", "utf8");
+    expect(main).not.toContain("linkDownloadMac(process.arch)");
+    expect(main).not.toMatch(/linhaDaAtualizacao\([^)]*process\.arch\)/);
   });
 });
 

@@ -81,7 +81,7 @@ import { criarGoogleNoApp } from "./google-conta.ts";
 import { criarSlackNoApp } from "./slack-no-app.ts";
 import { esteComputadorEm } from "./este-computador.ts";
 import { IDIOMA_DO_APP, templateDoMenu } from "./menu.ts";
-import { aoRecusarVersao, confirmarReinicio, sairAoFecharJanelas, criarAtualizacaoDoApp, servidorDeAtualizacao, linhaDaAtualizacao, linkDownloadMac, type CaixaReinicio, TEXTOS_ATUALIZACAO, type AtualizacaoDoApp, type EstadoAtualizacaoApp } from "./atualizacao.ts";
+import { aoRecusarVersao, confirmarReinicio, sairAoFecharJanelas, criarAtualizacaoDoApp, servidorDeAtualizacao, linhaDaAtualizacao, linkDownloadDoApp, type CaixaReinicio, TEXTOS_ATUALIZACAO, type AtualizacaoDoApp, type EstadoAtualizacaoApp } from "./atualizacao.ts";
 import { criarArquivoDeLog, escreverDiagnostico, instalarOuvintesDeQueda, lerCaudaDoLog, MAX_BYTES_LOG } from "./diagnostico.ts";
 import { montarVmLocal, type VmLocalDoApp } from "./vm-local/ligar.ts";
 import { avisoDeChaveiro, textoDaPlataforma } from "./textos-plataforma.ts";
@@ -294,7 +294,7 @@ function vigiarItensGithub(c: ReturnType<typeof criarPonteHttp>) {
 const mensagens: Record<string, string> = {
   servidor_fora: "O servidor não respondeu. Confira sua conexão; o app tentará novamente.",
   chave_invalida: "Esta chave não é mais válida. Gere uma nova em Chaves no navegador.",
-  atualize_app: TEXTOS_ATUALIZACAO.atualizeApp(linkDownloadMac(process.arch)),
+  atualize_app: TEXTOS_ATUALIZACAO.atualizeApp(linkDownloadDoApp(process.arch, process.platform)),
   reconectar: "Reconectando ao servidor…",
   resposta_invalida: "Confira o endereço HTTPS do servidor do seu time.",
   sem_resposta: "O navegador não confirmou a tempo. Clique em Entrar com Google de novo.",
@@ -494,7 +494,7 @@ function aoMudarAtualizacao(e: EstadoAtualizacaoApp) {
   if (e.fase !== "pronta" && esperandoLivre) armarEsperaLivre(false);
   enviarAtualizacaoParaWeb();
   const w = janela;
-  if (w && !w.isDestroyed() && w !== janelaWeb()) w.webContents.send("nod:atualizacao", linhaDaAtualizacao(e, process.arch));
+  if (w && !w.isDestroyed() && w !== janelaWeb()) w.webContents.send("nod:atualizacao", linhaDaAtualizacao(e, process.arch, process.platform));
   if (e.fase === "pronta" && !avisoDaAtualizacao && preferencias.avisos && Notification.isSupported()) {
     const n = new Notification({ title: TEXTOS_ATUALIZACAO.avisoTitulo, body: TEXTOS_ATUALIZACAO.pronta(e.versao), silent: !preferencias.som });
     avisoDaAtualizacao = n; // referência viva: sem ela o coletor leva o objeto e o clique se perde
@@ -2006,7 +2006,7 @@ else {
     ipcMain.handle(CANAIS_DESKTOP.contasRenomear, (e, ia: unknown, posicao: unknown, apelido: unknown) => contasDoApp.renomear(iaDasContasDoPedido(e, ia), posicao, apelido));
     ipcMain.handle(CANAIS_DESKTOP.contasDefinirModo, (e, ia: unknown, modo: unknown) => contasDoApp.definirModo(iaDasContasDoPedido(e, ia), modo));
     ipcMain.handle(CANAIS_DESKTOP.contasDefinirTroca, (e, ia: unknown, posicao: unknown, ligado: unknown) => contasDoApp.definirTrocaAutomatica(iaDasContasDoPedido(e, ia), posicao, ligado));
-    ipcMain.handle("nod:estado", (e) => { validarRemetente(e); return { url: configuracao?.url ?? SERVIDOR_PADRAO, mensagem, atualizacao: atualizacaoApp ? linhaDaAtualizacao(atualizacaoApp.estado(), process.arch) : "", prontaParaReiniciar: atualizacaoApp?.estado().fase === "pronta" }; });
+    ipcMain.handle("nod:estado", (e) => { validarRemetente(e); return { url: configuracao?.url ?? SERVIDOR_PADRAO, mensagem, atualizacao: atualizacaoApp ? linhaDaAtualizacao(atualizacaoApp.estado(), process.arch, process.platform) : "", prontaParaReiniciar: atualizacaoApp?.estado().fase === "pronta" }; });
     // NOD-132: o botão "Reiniciar para atualizar" da tela de conexão.
     ipcMain.handle("nod:reiniciarParaAtualizar", (e) => { validarRemetente(e); return atualizacaoApp?.reiniciar() ?? false; });
     // ADR-069: entrar pelo navegador e voltar com a chave, sem copiar nada. A invocação dura até a pessoa confirmar (ou o prazo vencer).
