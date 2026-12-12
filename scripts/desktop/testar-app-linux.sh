@@ -63,10 +63,16 @@ abrir() { # abrir <rótulo> <comando...>
     echo "::error::$rotulo: o app não subiu (log=$vivo, janela=$area px)"; tail -50 "$TMP/app-$rotulo.log"; kill -- -"$app" 2>/dev/null || true; kill "$xvfb" 2>/dev/null || true; return 1
   fi
   import -window root "$PRINTS/$rotulo-1-entrada.png"
-  # O botão "Entrar com Google" fica 389 px abaixo do topo da janela de entrada (desktop/setup.html), no meio dela.
+  # O botão "Entrar com Google" (desktop/setup.html) é a primeira faixa escura com 30 px ou mais de altura numa coluna
+  # perto da borda direita da janela (lá não há logo, e linha de texto tem menos de 20 px). A altura muda com a fonte do
+  # sistema (o título quebra ou não), então o y sai do print, não de uma constante.
   eval "$(xdotool getwindowgeometry --shell "$janela")"
-  echo "$rotulo: janela ${WIDTH}x${HEIGHT} em ${X},${Y}"
-  xdotool mousemove $((X + WIDTH / 2)) $((Y + 389)) click 1
+  local coluna=$((X + WIDTH - 70)) botao
+  botao=$(convert "$PRINTS/$rotulo-1-entrada.png" -crop "1x${HEIGHT}+${coluna}+${Y}" +repage -colorspace gray -depth 8 txt:- \
+    | awk -F'[,:() ]+' 'NR > 1 { y = $2; v = $3 + 0; if (v < 80) { if (n == 0) ini = y; n++ } else { if (n >= 30) { print ini + int(n / 2); exit } n = 0 } }')
+  echo "$rotulo: janela ${WIDTH}x${HEIGHT} em ${X},${Y}; botão em y=${botao:-?}"
+  if [ -z "$botao" ]; then echo "::error::$rotulo: não achei o botão Entrar no print"; kill -- -"$app" 2>/dev/null || true; kill "$xvfb" 2>/dev/null || true; return 1; fi
+  xdotool mousemove $((X + WIDTH / 2)) $((Y + botao)) click 1
   for _ in $(seq 1 15); do sleep 1; [ -s "$TMP/links.log" ] && break; done
   sleep 2
   import -window root "$PRINTS/$rotulo-2-entrar.png"
