@@ -240,6 +240,11 @@ describe("XUM-88: os arquivos da frente vão no retorno e presos à fala do chat
     expect(json.map((f) => f.anexos)).toEqual([[{ nome: "oficio.pdf", tipo: "pdf" }], undefined]);
     expect(entradaDoRetorno({ frentes: [sem], faltam: 0, total: 1 })).not.toContain(ANEXOS_NO_RETORNO);
     expect(entradaDoRetorno({ frentes: [frente("c", { anexos: [] })], faltam: 0, total: 1 })).not.toContain("anexos");
+    // O próprio turno que virou tarefa (jaNaConversa) com arquivo: nada de "ficou como está acima".
+    const rede = entradaDoRetorno({ frentes: [com], faltam: 0, total: 1, jaNaConversa: true });
+    expect(rede).not.toContain(INSTRUCAO_JA_NA_CONVERSA);
+    expect(rede).toContain(INSTRUCAO_DO_RETORNO);
+    expect(entradaDoRetorno({ frentes: [sem], faltam: 0, total: 1, jaNaConversa: true })).toContain(INSTRUCAO_JA_NA_CONVERSA);
     expect(entradaComplementar(com)).toContain(ANEXOS_NO_RETORNO);
     expect(entradaComplementar(sem)).not.toContain(ANEXOS_NO_RETORNO);
   });

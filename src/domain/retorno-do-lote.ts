@@ -208,7 +208,9 @@ export function entradaDoRetorno(p: { frentes: readonly FrenteNoFecho[]; faltam:
       : `As ${p.frentes.length} frentes que você abriu para este pedido terminaram.`;
   const cuidado = p.frentes.some((f) => f.deFora) ? ` ${CUIDADO_NO_RETORNO}` : "";
   const pergunta = `${p.frentes.some(caiuDeVez) ? ` ${PERGUNTA_DA_QUEDA}` : ""}${p.frentes.some(recusouDeVez) ? ` ${PERGUNTA_DA_RECONEXAO}` : ""}`;
-  const instrucao = p.jaNaConversa ? INSTRUCAO_JA_NA_CONVERSA : INSTRUCAO_DO_RETORNO;
+  // XUM-88: com arquivos, a fala do retorno é a que os leva ao chat — "ficou como está acima" seria falso (a fala da
+  // tarefa, com o arquivo, mora na tela dela). O bot responde por inteiro e diz que os arquivos seguem nesta mensagem.
+  const instrucao = p.jaNaConversa && !comAnexos(p.frentes) ? INSTRUCAO_JA_NA_CONVERSA : INSTRUCAO_DO_RETORNO;
   const entrega = p.comObjetivo ? ` ${ENTREGA_NO_RETORNO}` : "";
   const anexos = comAnexos(p.frentes) ? ` ${ANEXOS_NO_RETORNO}` : "";
   return `[nod] ${cabeca} ${instrucao}${entrega}${anexos}${cuidado}${pergunta}\n${JSON.stringify(p.frentes.map(frenteNoRetorno))}`;
