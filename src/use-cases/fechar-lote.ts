@@ -147,11 +147,11 @@ async function retornoComplementar(deps: DepsFecho, lote: LoteDeFrentes, frente:
   });
   if (!retorno) return [];
   if (f.deFora || (await deps.repos.turnos.contaminado(abertoPor.id))) await deps.repos.turnos.contaminar(retorno.id, agora);
+  if (resultado) await deps.repos.anexos.marcarParaORetorno(resultado.anexos, retorno.id);
   const autoria = autoriaAgente({ agenteId: abertoPor.agenteId, contaDeExecucao: deps.escopo.pessoaId, executor: "catcher", decididoPor: "regra:frentes" });
   return [
     evento(deps.escopo, { kind: "turno_criado", autoria, agora, conversaId: abertoPor.conversaId, turnoId: retorno.id, dados: { origem: retorno.origem, agente_id: abertoPor.agenteId, lote_id: lote.id } }),
     ...(await linhaFrentesTerminadas(deps, { lote, conversaId: abertoPor.conversaId, turnoId: retorno.id, agenteId: abertoPor.agenteId, frentes: [f] })),
-    ...(resultado ? await levarResultadoAoRetorno(deps, { resultado, retornoId: retorno.id, conversaId: abertoPor.conversaId, agenteId: abertoPor.agenteId }) : []),
   ];
 }
 
@@ -176,7 +176,7 @@ async function devolverAoDono(deps: DepsFecho, p: { lote: LoteDeFrentes; abertoP
   // NOD-258: o retorno roda na IA ATUAL do bot (a do turno que abriu o lote pode ter sido trocada depois, ou estar no
   // limite) e leva a marca do retorno do lote — o portão da cota o trata como fundo e ele espera a cota em vez de cair.
   const agente = await deps.repos.agentes.buscar(abertoPor.agenteId);
-  // XUM-88: o pedido veio do chat — os arquivos e artefatos das frentes vão com o retorno, na fala que fecha o pedido.
+  // XUM-88: o pedido veio do chat — os arquivos das frentes vão com o retorno, na fala que fecha o pedido.
   const resultado = await resultadoParaOChat(deps, { loteId: p.lote.id, abertoPor, frentes: p.frentes, trabalhoDoRetorno: p.trabalhoDoRetorno });
   const frentes = resultado ? p.frentes.map((f) => (resultado.porFrente.get(f.id)?.length ? { ...f, anexos: resultado.porFrente.get(f.id)! } : f)) : p.frentes;
   const retorno = await deps.repos.turnos.enfileirar({
@@ -201,11 +201,11 @@ async function devolverAoDono(deps: DepsFecho, p: { lote: LoteDeFrentes; abertoP
   if (p.cuidado || (await deps.repos.turnos.contaminado(abertoPor.id))) await deps.repos.turnos.contaminar(retorno.id, agora);
   // O UNIQUE de retorno_turno_id e o `devolvido_em is null` garantem um retorno por lote (o lote já está travado aqui).
   if (p.fechaLote) await deps.repos.frentes.marcarDevolvido(p.lote.id, retorno.id, agora);
+  if (resultado) await deps.repos.anexos.marcarParaORetorno(resultado.anexos, retorno.id);
   const autoria = autoriaAgente({ agenteId: abertoPor.agenteId, contaDeExecucao: deps.escopo.pessoaId, executor: "catcher", decididoPor: "regra:frentes" });
   return [
     evento(deps.escopo, { kind: "turno_criado", autoria, agora, conversaId: abertoPor.conversaId, turnoId: retorno.id, dados: { origem: retorno.origem, agente_id: abertoPor.agenteId, lote_id: p.lote.id } }),
     ...(await linhaFrentesTerminadas(deps, { lote: p.lote, conversaId: abertoPor.conversaId, turnoId: retorno.id, agenteId: abertoPor.agenteId, frentes: p.frentes })),
-    ...(resultado ? await levarResultadoAoRetorno(deps, { resultado, retornoId: retorno.id, conversaId: abertoPor.conversaId, agenteId: abertoPor.agenteId }) : []),
   ];
 }
 
@@ -215,12 +215,14 @@ async function devolverAoDono(deps: DepsFecho, p: { lote: LoteDeFrentes; abertoP
  * "está anexado acima", sem anexo. Agora o fecho junta o que as frentes entregaram e o retorno leva ao chat:
  * - os arquivos (a mídia do bot dos turnos delas): a lista vai no JSON do retorno e os mesmos anexos, sem copiar os
  *   bytes, ficam marcados para o turno do retorno, que os prende à fala que fecha o pedido (assentar-turno.ts). O que
- *   já foi a um retorno não volta, e os mesmos bytes de duas frentes aparecem uma vez;
- * - os artefatos: a última versão de cada um ganha no chat a mesma linha `artefato` (só ids), no turno do retorno.
+ *   já foi a um retorno não volta, e os mesmos bytes de duas frentes aparecem uma vez.
+ * O artefato que a frente publica não entra aqui: a linha `artefato` dela já tem destino `chat` (destinoDaLinha só manda
+ * para a tela da frente a fala de texto) e aparece no chat principal. QA do #559: repeti-la no turno do retorno mostrava
+ * o mesmo artefato duas vezes no chat (visto no Chrome real).
  * Só quando o pedido é do chat: o retorno que vai para o trabalho de uma rotina (`trabalhoDoRetorno`) ou o lote aberto
  * por uma rotina não mudam. Tarefa aberta pelo quadro não tem lote e não passa por aqui.
  */
-type ResultadoParaOChat = { porFrente: Map<string, ArquivoNoRetorno[]>; anexos: string[]; artefatos: Awaited<ReturnType<DepsFecho["repos"]["mensagens"]["artefatosDasFrentes"]>> };
+type ResultadoParaOChat = { porFrente: Map<string, ArquivoNoRetorno[]>; anexos: string[] };
 
 async function resultadoParaOChat(deps: DepsFecho, p: { loteId: string; abertoPor: Turno; frentes: readonly FrenteNoFecho[]; trabalhoDoRetorno: string | null }): Promise<ResultadoParaOChat | null> {
   if (p.trabalhoDoRetorno !== null || p.abertoPor.origem === "rotina" || p.frentes.length === 0) return null;
@@ -228,7 +230,7 @@ async function resultadoParaOChat(deps: DepsFecho, p: { loteId: string; abertoPo
   // Revisão do #559: os arquivos de TODAS as frentes do pedido — com `avisar a cada uma` (ou o complementar) cada frente
   // volta num retorno seu, e os bytes que outra frente do mesmo pedido já levou ao chat não aparecem de novo.
   const doLote = [...new Set([...ids, ...(await deps.repos.frentes.frentesDoLote(p.loteId)).map((f) => f.id)])];
-  const [todos, artefatos] = await Promise.all([deps.repos.anexos.dasFrentes(doLote), deps.repos.mensagens.artefatosDasFrentes(p.abertoPor.conversaId, ids)]);
+  const todos = await deps.repos.anexos.dasFrentes(doLote);
   const porFrente = new Map<string, ArquivoNoRetorno[]>();
   const anexos: string[] = [];
   const vistos = new Set<string>(todos.flatMap((a) => (a.jaNoRetorno && a.sha256 && a.conversaId === p.abertoPor.conversaId ? [a.sha256] : [])));
@@ -242,29 +244,7 @@ async function resultadoParaOChat(deps: DepsFecho, p: { loteId: string; abertoPo
     anexos.push(a.id);
     porFrente.set(a.trabalhoId, [...(porFrente.get(a.trabalhoId) ?? []), { nome: a.nome, tipo: familiaDaMidia(a.mime) ?? "arquivo" }]);
   }
-  const novos = artefatos.filter((a) => !a.jaNoChat);
-  return anexos.length === 0 && novos.length === 0 ? null : { porFrente, anexos, artefatos: novos };
-}
-
-async function levarResultadoAoRetorno(deps: DepsFecho, p: { resultado: ResultadoParaOChat; retornoId: string; conversaId: string; agenteId: string }): Promise<RuntimeEvent[]> {
-  await deps.repos.anexos.marcarParaORetorno(p.resultado.anexos, p.retornoId);
-  const agora = deps.agora();
-  const autoria = autoriaAgente({ agenteId: p.agenteId, contaDeExecucao: deps.escopo.pessoaId, executor: "catcher", decididoPor: "regra:frentes" });
-  const events: RuntimeEvent[] = [];
-  for (const a of p.resultado.artefatos) {
-    const m = await deps.repos.mensagens.criar({
-      conversaId: p.conversaId,
-      turnoId: p.retornoId,
-      autoria,
-      kind: "artefato",
-      texto: a.texto,
-      payload: { kind: "artefato", artefatoId: a.artefatoId, versao: a.versao, titulo: a.titulo },
-      // A marca de confiança é do conteúdo (ADR-026): a mesma da fala que publicou na tarefa.
-      confianca: a.confianca,
-    });
-    if (m) events.push(evento(deps.escopo, { kind: "mensagem_criada", autoria, agora, conversaId: p.conversaId, turnoId: p.retornoId, dados: { mensagem_id: m.id, kind: "artefato", artefato_id: a.artefatoId, versao: a.versao } }));
-  }
-  return events;
+  return anexos.length === 0 ? null : { porFrente, anexos };
 }
 
 /**

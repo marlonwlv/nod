@@ -73,7 +73,7 @@ async function montar(trx: Trx, origem: "conversa" | "rotina" = "conversa") {
 }
 
 describeIntegracao("XUM-88: o resultado da tarefa aberta pelo chat volta ao chat", () => {
-  it("o PDF, a imagem e o artefato das tarefas chegam à fala que fecha o pedido: os mesmos anexos, uma vez cada, abrindo na conversa", async () => {
+  it("o PDF e a imagem das tarefas chegam à fala que fecha o pedido: os mesmos anexos, uma vez cada, abrindo na conversa; o artefato fica no chat uma vez", async () => {
     await withRollback(MARLON, async (trx) => {
       const m = await montar(trx);
       const [oficio, capa] = await m.abrir(["Ofício ilustrado", "Capa"]);
@@ -96,10 +96,13 @@ describeIntegracao("XUM-88: o resultado da tarefa aberta pelo chat volta ao chat
         ["Ofício ilustrado", [{ nome: "oficio-ilustrado.pdf", tipo: "pdf" }]],
         ["Capa", [{ nome: "capa.png", tipo: "imagem" }]],
       ]);
-      // O artefato da tarefa ganha a linha no chat, no turno do retorno (fora da tarefa), com o mesmo payload.
+      // Regression: ISSUE-001 — o artefato da tarefa aparecia DUAS vezes no chat principal (a linha da tarefa já é `chat`
+      // e o fecho repetia outra no turno do retorno). Found by /qa on 2026-12-13 (QA do #559, visto no Chrome real).
+      // O artefato que a tarefa publicou já está no chat principal (destino `chat`), uma linha só.
       const linhasDoArtefato = (await m.repos.mensagens.listarDaConversa(m.ada.conversaId, 500)).filter((x) => x.kind === "artefato");
-      expect(linhasDoArtefato.map((x) => x.turnoId)).toEqual([tCapa.id, retorno!.id]);
-      expect(linhasDoArtefato[1]!.payload).toEqual(linhasDoArtefato[0]!.payload);
+      expect(linhasDoArtefato.map((x) => x.turnoId)).toEqual([tCapa.id]);
+      const noChat = (await lerConversa(m.deps, { conversaId: m.ada.conversaId })).data.mensagens.filter((x) => x.kind === "artefato");
+      expect(noChat.map((x) => [x.id, x.destino])).toEqual([[linhasDoArtefato[0]!.id, "chat"]]);
 
       // O bot do chat anexa de novo o mesmo PDF: recebe o id que já vai na fala dele, sem guardar os bytes de novo.
       await m.despachar(retorno!.id);
@@ -140,6 +143,24 @@ describeIntegracao("XUM-88: o resultado da tarefa aberta pelo chat volta ao chat
       const { data } = await m.assentar(retorno!, "");
       expect(data.mensagem).toMatchObject({ kind: "texto", texto: "", turnoId: retorno!.id });
       expect(data.mensagem?.anexos?.map((a) => a.id)).toEqual([pdf]);
+    });
+  });
+
+  it("QA do #559: a fala do retorno que já traz os mesmos bytes não repete o arquivo; o anexo marcado para um retorno não troca de retorno", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const [oficio] = await m.abrir(["Ofício ilustrado"]);
+      const pdf = await m.anexarNaFrente(oficio!, "oficio.pdf", PDF, "application/pdf");
+      await m.terminar(oficio!, "Pronto");
+      const [retorno] = await m.retornoDe();
+      // A marca vale uma vez: outro turno não toma o anexo que já tem o seu retorno.
+      expect(await m.repos.anexos.marcarParaORetorno([pdf], m.dono.id)).toEqual([]);
+      expect(await m.repos.anexos.contarDoRetorno(retorno!.id)).toBe(1);
+      // O turno do retorno já tem os mesmos bytes como mídia própria (gravada direto, sem passar pelo doBotPorSha).
+      await m.despachar(retorno!.id);
+      const proprio = (await m.repos.anexos.criarDoBot({ conversaId: m.ada.conversaId, turnoId: retorno!.id, machineId: null, nome: "oficio-de-novo.pdf", mime: "application/pdf", conteudo: PDF, tamanho: PDF.length, semBytes: false, caminhoRelativo: "Ada/oficio-de-novo.pdf", sha256: sha(PDF) }))!.anexo.id;
+      const { data } = await m.assentar(retorno!, "Segue o ofício.");
+      expect(data.mensagem?.anexos?.map((a) => a.id)).toEqual([proprio]);
     });
   });
 

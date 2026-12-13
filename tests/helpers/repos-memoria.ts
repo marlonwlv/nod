@@ -1258,24 +1258,6 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
         x.payload = payload;
         return true;
       },
-      // XUM-88: o espelho do Postgres (a última versão de cada artefato das frentes e se já está fora delas).
-      async artefatosDasFrentes(conversaId, trabalhoIds) {
-        const doTrabalho = (turnoId: string | null) => doTenant(b.turnos).find((t) => t.id === turnoId)?.trabalhoId ?? null;
-        const artefatos = doTenant(b.mensagens).filter((m) => m.conversaId === conversaId && m.kind === "artefato" && m.payload?.kind === "artefato");
-        const dasFrentes = artefatos.filter((m) => { const t = doTrabalho(m.turnoId); return !!t && trabalhoIds.includes(t); });
-        const ultima = new Map<string, Mensagem>();
-        for (const m of dasFrentes) {
-          if (m.payload?.kind !== "artefato") continue;
-          const atual = ultima.get(m.payload.artefatoId);
-          if (!atual || (atual.payload?.kind === "artefato" && atual.payload.versao < m.payload.versao)) ultima.set(m.payload.artefatoId, m);
-        }
-        return [...ultima.values()].flatMap((m) => {
-          if (m.payload?.kind !== "artefato") return [];
-          const { artefatoId, versao, titulo } = m.payload;
-          const jaNoChat = artefatos.some((o) => o.payload?.kind === "artefato" && o.payload.artefatoId === artefatoId && o.payload.versao === versao && !trabalhoIds.includes(doTrabalho(o.turnoId) ?? ""));
-          return [{ artefatoId, versao, titulo, texto: m.texto, confianca: m.confianca, jaNoChat }];
-        }).sort((x, y) => (x.artefatoId < y.artefatoId ? -1 : 1));
-      },
       async ultimaFalaDoTurno(turnoId, agenteId) {
         return doTenant(b.mensagens).filter((m) => m.turnoId === turnoId && m.autoria.autor_tipo === "agente" && m.autoria.autor_id === agenteId && m.kind === "texto").sort((p, q) => p.criadoEm - q.criadoEm).at(-1)?.id ?? null;
       },
