@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
-import type { ResultadoTurno } from "../../src/contracts/harness.ts";
-import type { Turno } from "../../src/contracts/turno.ts";
+import type { ResultadoTurno, Turno } from "../../src/contracts/turno.ts";
 import { ANEXOS_NO_RETORNO } from "../../src/domain/retorno-do-lote.ts";
 import { lerAnexo } from "../../src/use-cases/anexos.ts";
 import { publicarArtefato } from "../../src/use-cases/artefatos.ts";
@@ -136,6 +135,22 @@ describeIntegracao("XUM-88: o resultado da tarefa aberta pelo chat volta ao chat
       const { data } = await m.assentar(retorno!, "");
       expect(data.mensagem).toMatchObject({ kind: "texto", texto: "", turnoId: retorno!.id });
       expect(data.mensagem?.anexos?.map((a) => a.id)).toEqual([pdf]);
+    });
+  });
+
+  it("o anexo de outra conversa (o pedido feito numa sala abre as frentes na conversa do bot) não vai ao retorno", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const outra = await agenteComConversa(trx, MARLON, { nome: "Tuca" });
+      const [oficio] = await m.abrir(["Ofício ilustrado"]);
+      const t = await m.turnoDa(oficio!);
+      await m.repos.anexos.criarDoBot({ conversaId: outra.conversaId, turnoId: t.id, machineId: null, nome: "fora.pdf", mime: "application/pdf", conteudo: PDF, tamanho: PDF.length, semBytes: false, caminhoRelativo: "Ada/fora.pdf", sha256: sha(PDF) });
+      const fala = await m.repos.mensagens.criar({ conversaId: outra.conversaId, turnoId: t.id, autoria: autoriaAgente(m.ada.agenteId, PESSOA_MARLON), kind: "texto", texto: "fora", confianca: "confiavel" });
+      await m.repos.anexos.prenderDoTurno(t.id, fala!.id);
+      await m.terminar(oficio!, "Pronto");
+      const [retorno] = await m.retornoDe();
+      expect(retorno!.entradaTexto).not.toContain("fora.pdf");
+      expect(await m.repos.anexos.contarDoRetorno(retorno!.id)).toBe(0);
     });
   });
 

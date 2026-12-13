@@ -985,7 +985,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
           .filter((x) => x.origem === "bot" && (x.mensagemId !== null || !!x.quadroTarefaId))
           .flatMap((x) => {
             const t = doTenant(b.turnos).find((y) => y.id === x.turnoId);
-            return t?.trabalhoId && trabalhoIds.includes(t.trabalhoId) ? [{ id: x.id, nome: x.nome, mime: x.mime as string, sha256: x.sha256 ?? null, trabalhoId: t.trabalhoId, jaNoRetorno: !!x.retornoTurnoId, criadoEm: x.criadoEm }] : [];
+            return t?.trabalhoId && trabalhoIds.includes(t.trabalhoId) ? [{ id: x.id, nome: x.nome, mime: x.mime as string, sha256: x.sha256 ?? null, trabalhoId: t.trabalhoId, conversaId: x.conversaId, jaNoRetorno: !!x.retornoTurnoId, criadoEm: x.criadoEm }] : [];
           })
           .sort((x, y) => x.criadoEm - y.criadoEm)
           .map(({ criadoEm: _c, ...a }) => a);

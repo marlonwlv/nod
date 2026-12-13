@@ -230,7 +230,9 @@ async function resultadoParaOChat(deps: DepsFecho, p: { abertoPor: Turno; frente
   const anexos: string[] = [];
   const vistos = new Set<string>();
   for (const a of arquivos) {
-    if (a.jaNoRetorno || vistos.has(a.id) || (a.sha256 && vistos.has(a.sha256))) continue;
+    // Só o anexo da conversa onde o retorno fala: o pedido feito numa sala abre as frentes na conversa do bot, e os bytes
+    // saem pela rota da conversa do anexo — na sala o cartão não abriria.
+    if (a.conversaId !== p.abertoPor.conversaId || a.jaNoRetorno || vistos.has(a.id) || (a.sha256 && vistos.has(a.sha256))) continue;
     vistos.add(a.id);
     if (a.sha256) vistos.add(a.sha256);
     anexos.push(a.id);

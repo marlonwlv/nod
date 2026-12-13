@@ -57,7 +57,7 @@ const daConversa = (l: LinhaCompleta): AnexoDaConversa => ({
 });
 
 /** XUM-88: um arquivo que uma tarefa (frente) entregou, como o fecho do lote o vê. */
-export type AnexoDaFrente = { id: string; nome: string; mime: string; sha256: string | null; trabalhoId: string; jaNoRetorno: boolean };
+export type AnexoDaFrente = { id: string; nome: string; mime: string; sha256: string | null; trabalhoId: string; conversaId: string; jaNoRetorno: boolean };
 
 export type NovaMidiaDoBot = {
   conversaId: string;
@@ -172,13 +172,13 @@ export function anexosRepo(conn: Conn, escopo: Escopo) {
      */
     async dasFrentes(trabalhoIds: readonly string[]): Promise<AnexoDaFrente[]> {
       if (trabalhoIds.length === 0) return [];
-      const linhas = await conn<{ id: string; nome: string; mime: string; sha256: string | null; trabalho_id: string; retorno_turno_id: string | null }[]>`
-        select a.id, a.nome, a.mime, a.sha256, t.trabalho_id, a.retorno_turno_id from anexos a
+      const linhas = await conn<{ id: string; nome: string; mime: string; sha256: string | null; trabalho_id: string; conversa_id: string; retorno_turno_id: string | null }[]>`
+        select a.id, a.nome, a.mime, a.sha256, t.trabalho_id, a.conversa_id, a.retorno_turno_id from anexos a
         join turnos t on t.tenant_id = a.tenant_id and t.id = a.turno_id
         where a.tenant_id = ${escopo.tenantId} and a.origem = 'bot' and t.trabalho_id = any(${trabalhoIds as string[]}::uuid[])
           and (a.mensagem_id is not null or a.quadro_tarefa_id is not null)
         order by a.criado_em, a.id`;
-      return linhas.map((l) => ({ id: l.id, nome: l.nome, mime: l.mime, sha256: l.sha256, trabalhoId: l.trabalho_id, jaNoRetorno: l.retorno_turno_id !== null }));
+      return linhas.map((l) => ({ id: l.id, nome: l.nome, mime: l.mime, sha256: l.sha256, trabalhoId: l.trabalho_id, conversaId: l.conversa_id, jaNoRetorno: l.retorno_turno_id !== null }));
     },
 
     /**
