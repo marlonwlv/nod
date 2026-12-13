@@ -64,6 +64,9 @@ export interface LinhaAchada {
  * XUM-24: `respondeA` = a mensagem que a fala citou (o "Responder" da barra), com o texto inteiro, quando ela passa no
  * mesmo corte das falas do contexto (da pessoa dona, ou deste bot num turno dela sem nada de fora). Fora disso, null.
  */
+/** XUM-88: a última versão de um artefato publicado numa tarefa (frente), e se ela já aparece fora da tarefa. */
+export type ArtefatoDaFrente = { artefatoId: string; versao: number; titulo: string; texto: string; confianca: Confianca; jaNoChat: boolean };
+
 export type FalaDaPessoa = { id: string; conversaId: string; texto: string; criadoEm: number; respondeA?: { mensagemId: string; texto: string } | null };
 
 export const COLUNAS_MENSAGEM =
@@ -921,6 +924,30 @@ export function mensagensRepo(conn: Conn, escopo: Escopo) {
           and autor_tipo = 'agente' and autor_id = ${agenteId} and kind = 'texto' and assunto is null
         order by criado_em desc, id desc limit 1`;
       return l?.id ?? null;
+    },
+
+    /**
+     * XUM-88: os artefatos que as tarefas (frentes) publicaram — a última versão de cada um, com a fala que a publicou — e
+     * se essa versão já está fora da tarefa nesta conversa (publicada ou repetida por um turno que não é de nenhuma delas).
+     * O fecho do lote repete no chat a que ainda não está, com o mesmo payload (só ids: o HTML fica na versão).
+     */
+    async artefatosDasFrentes(conversaId: string, trabalhoIds: readonly string[]): Promise<ArtefatoDaFrente[]> {
+      if (trabalhoIds.length === 0) return [];
+      const ids = trabalhoIds as string[];
+      const linhas = await conn<{ artefato_id: string; versao: number; titulo: string; texto: string; confianca: Confianca; ja_no_chat: boolean }[]>`
+        select distinct on (m.payload->>'artefatoId') m.payload->>'artefatoId' as artefato_id, (m.payload->>'versao')::int as versao,
+          m.payload->>'titulo' as titulo, m.texto, m.confianca,
+          exists (
+            select 1 from mensagens o left join turnos ot on ot.tenant_id = o.tenant_id and ot.id = o.turno_id
+            where o.tenant_id = m.tenant_id and o.conversa_id = m.conversa_id and o.kind = 'artefato'
+              and o.payload->>'artefatoId' = m.payload->>'artefatoId' and o.payload->>'versao' = m.payload->>'versao'
+              and (ot.trabalho_id is null or ot.trabalho_id <> all(${ids}::uuid[]))
+          ) as ja_no_chat
+        from turnos t
+        join mensagens m on m.tenant_id = t.tenant_id and m.turno_id = t.id
+        where t.tenant_id = ${escopo.tenantId} and t.trabalho_id = any(${ids}::uuid[]) and m.conversa_id = ${conversaId} and m.kind = 'artefato'
+        order by m.payload->>'artefatoId', (m.payload->>'versao')::int desc, m.criado_em desc`;
+      return linhas.map((l) => ({ artefatoId: l.artefato_id, versao: l.versao, titulo: l.titulo, texto: l.texto, confianca: l.confianca, jaNoChat: l.ja_no_chat }));
     },
 
     /** Turno interrompido no meio do streaming: a fala já gravada fica marcada como parcial (ADR-010). */

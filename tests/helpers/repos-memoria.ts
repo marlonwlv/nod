@@ -102,6 +102,8 @@ export type BancoMemoria = {
     origem?: "bot"; turnoId?: string | null; sha256?: string; semBytes?: boolean; caminhoRelativo?: string; machineId?: string | null; tamanho?: number; largura?: number; altura?: number; duracaoMs?: number;
     // XUM-40: a entrega no card.
     quadroTarefaId?: string | null; quadroComentarioId?: string | null; entregueEm?: number;
+    // XUM-88: o retorno do lote que leva o arquivo da tarefa ao chat.
+    retornoTurnoId?: string | null; retornoMensagemId?: string | null;
   }[];
   midiaRecusas: Map<string, { motivo: string; n: number }[]>;
   /** ADR-051 (0031): artefato, versões e o estado por pessoa (UNIQUE tenant+artefato+owner reproduzido). */
@@ -974,7 +976,38 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
         return l?.caminhoRelativo && l.machineId ? { conversaId: l.conversaId, caminhoRelativo: l.caminhoRelativo, machineId: l.machineId } : null;
       },
       async doBotPorSha(turnoId, sha256) {
-        return doTenant(b.anexos).find((x) => x.origem === "bot" && x.turnoId === turnoId && x.sha256 === sha256)?.id ?? null;
+        const doBot = doTenant(b.anexos).filter((x) => x.origem === "bot" && x.sha256 === sha256);
+        return (doBot.find((x) => x.turnoId === turnoId) ?? doBot.find((x) => x.retornoTurnoId === turnoId))?.id ?? null;
+      },
+      // XUM-88: o espelho do Postgres.
+      async dasFrentes(trabalhoIds) {
+        return doTenant(b.anexos)
+          .filter((x) => x.origem === "bot" && (x.mensagemId !== null || !!x.quadroTarefaId))
+          .flatMap((x) => {
+            const t = doTenant(b.turnos).find((y) => y.id === x.turnoId);
+            return t?.trabalhoId && trabalhoIds.includes(t.trabalhoId) ? [{ id: x.id, nome: x.nome, mime: x.mime as string, sha256: x.sha256 ?? null, trabalhoId: t.trabalhoId, jaNoRetorno: !!x.retornoTurnoId, criadoEm: x.criadoEm }] : [];
+          })
+          .sort((x, y) => x.criadoEm - y.criadoEm)
+          .map(({ criadoEm: _c, ...a }) => a);
+      },
+      async marcarParaORetorno(ids, retornoTurnoId) {
+        const alvo = doTenant(b.anexos).filter((x) => x.origem === "bot" && !x.retornoTurnoId && ids.includes(x.id));
+        for (const l of alvo) l.retornoTurnoId = retornoTurnoId;
+        return alvo.map((l) => l.id);
+      },
+      async trocarTurnoDoRetorno(de, para) {
+        const alvo = doTenant(b.anexos).filter((x) => x.retornoTurnoId === de && !x.retornoMensagemId);
+        for (const l of alvo) l.retornoTurnoId = para;
+        return alvo.length;
+      },
+      async contarDoRetorno(turnoId) {
+        return doTenant(b.anexos).filter((x) => x.retornoTurnoId === turnoId && !x.retornoMensagemId).length;
+      },
+      async prenderDoRetorno(turnoId, mensagemId) {
+        const naFala = new Set(doTenant(b.anexos).filter((x) => x.mensagemId === mensagemId && x.sha256).map((x) => x.sha256));
+        const alvo = doTenant(b.anexos).filter((x) => x.retornoTurnoId === turnoId && !x.retornoMensagemId && !(x.sha256 && naFala.has(x.sha256)));
+        for (const l of alvo) l.retornoMensagemId = mensagemId;
+        return alvo.map((l) => l.id);
       },
       async contarDoTurno(turnoId) {
         return doTenant(b.anexos).filter((x) => x.origem === "bot" && x.turnoId === turnoId).length;
@@ -987,7 +1020,8 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       async daConversa(ids) {
         const saida = new Map<string, AnexoDaConversa[]>();
         for (const l of doTenant(b.anexos)) {
-          if (!l.mensagemId || !ids.includes(l.mensagemId)) continue;
+          const nas = [...new Set([l.mensagemId, l.retornoMensagemId])].filter((id): id is string => !!id && ids.includes(id));
+          if (nas.length === 0) continue;
           const a: AnexoDaConversa = {
             id: l.id, nome: l.nome, mime: l.mime, tamanho: l.tamanho ?? l.bytes.byteLength,
             ...(l.origem ? { origem: l.origem } : {}),
@@ -996,7 +1030,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
             ...(l.duracaoMs !== undefined ? { duracaoMs: l.duracaoMs } : {}),
             ...(l.semBytes ? { semBytes: true as const } : {}),
           };
-          saida.set(l.mensagemId, [...(saida.get(l.mensagemId) ?? []), a]);
+          for (const id of nas) saida.set(id, [...(saida.get(id) ?? []), a]);
         }
         return saida;
       },
@@ -1223,6 +1257,24 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
         if (!x || x.payload) return false;
         x.payload = payload;
         return true;
+      },
+      // XUM-88: o espelho do Postgres (a última versão de cada artefato das frentes e se já está fora delas).
+      async artefatosDasFrentes(conversaId, trabalhoIds) {
+        const doTrabalho = (turnoId: string | null) => doTenant(b.turnos).find((t) => t.id === turnoId)?.trabalhoId ?? null;
+        const artefatos = doTenant(b.mensagens).filter((m) => m.conversaId === conversaId && m.kind === "artefato" && m.payload?.kind === "artefato");
+        const dasFrentes = artefatos.filter((m) => { const t = doTrabalho(m.turnoId); return !!t && trabalhoIds.includes(t); });
+        const ultima = new Map<string, Mensagem>();
+        for (const m of dasFrentes) {
+          if (m.payload?.kind !== "artefato") continue;
+          const atual = ultima.get(m.payload.artefatoId);
+          if (!atual || (atual.payload?.kind === "artefato" && atual.payload.versao < m.payload.versao)) ultima.set(m.payload.artefatoId, m);
+        }
+        return [...ultima.values()].flatMap((m) => {
+          if (m.payload?.kind !== "artefato") return [];
+          const { artefatoId, versao, titulo } = m.payload;
+          const jaNoChat = artefatos.some((o) => o.payload?.kind === "artefato" && o.payload.artefatoId === artefatoId && o.payload.versao === versao && !trabalhoIds.includes(doTrabalho(o.turnoId) ?? ""));
+          return [{ artefatoId, versao, titulo, texto: m.texto, confianca: m.confianca, jaNoChat }];
+        }).sort((x, y) => (x.artefatoId < y.artefatoId ? -1 : 1));
       },
       async ultimaFalaDoTurno(turnoId, agenteId) {
         return doTenant(b.mensagens).filter((m) => m.turnoId === turnoId && m.autoria.autor_tipo === "agente" && m.autoria.autor_id === agenteId && m.kind === "texto").sort((p, q) => p.criadoEm - q.criadoEm).at(-1)?.id ?? null;

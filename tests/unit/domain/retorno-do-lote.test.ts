@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { RESPOSTA_NA_TROCA_MAX } from "../../../src/contracts/troca-entre-bots.ts";
 import * as fechar from "../../../src/use-cases/fechar-lote.ts";
-import { caiuDeVez, decidirFecho, destinoDoLote, entradaComplementar, entradaDoRetorno, INSTRUCAO_DO_RETORNO, INSTRUCAO_JA_NA_CONVERSA, ENTREGA_NO_RETORNO, motivoDaFrente, PERGUNTA_DA_QUEDA, PERGUNTA_DA_RECONEXAO, recusouDeVez, respostaAoColega, respostaComplementarAoColega, resumoMudou, respostaNaTroca, textoFrentesTerminadas, textoPedidoRespondido, type FrenteNoFecho } from "../../../src/domain/retorno-do-lote.ts";
+import { ANEXOS_NO_RETORNO, caiuDeVez, decidirFecho, destinoDoLote, entradaComplementar, entradaDoRetorno, INSTRUCAO_DO_RETORNO, INSTRUCAO_JA_NA_CONVERSA, ENTREGA_NO_RETORNO, motivoDaFrente, PERGUNTA_DA_QUEDA, PERGUNTA_DA_RECONEXAO, recusouDeVez, respostaAoColega, respostaComplementarAoColega, resumoMudou, respostaNaTroca, textoFrentesTerminadas, textoPedidoRespondido, type FrenteNoFecho } from "../../../src/domain/retorno-do-lote.ts";
 
 const frente = (id: string, extra: Partial<FrenteNoFecho> = {}): FrenteNoFecho => ({ id, titulo: `Frente ${id}`, estado: "terminado", resumo: { feito: `fiz ${id}` }, deFora: false, motivoInterrupcao: null, ...extra });
 
@@ -227,5 +227,20 @@ describe("emenda 5 do ADR-192: o retorno da frente com Tarefa fala em entrega", 
     expect(entradaDoRetorno({ frentes: [f], faltam: 0, total: 1 })).not.toContain(ENTREGA_NO_RETORNO);
     expect(entradaComplementar(f, true)).toContain(ENTREGA_NO_RETORNO);
     expect(entradaComplementar(f)).not.toContain(ENTREGA_NO_RETORNO);
+  });
+});
+
+describe("XUM-88: os arquivos da frente vão no retorno e presos à fala do chat", () => {
+  it("a frente com arquivos leva a lista no JSON e a instrução de não dizer \"acima\"; sem arquivos, nada muda", () => {
+    const com = frente("a", { anexos: [{ nome: "oficio.pdf", tipo: "pdf" }] });
+    const sem = frente("b");
+    const entrada = entradaDoRetorno({ frentes: [com, sem], faltam: 0, total: 2 });
+    expect(entrada).toContain(ANEXOS_NO_RETORNO);
+    const json = JSON.parse(entrada.split("\n")[1]!) as { anexos?: unknown }[];
+    expect(json.map((f) => f.anexos)).toEqual([[{ nome: "oficio.pdf", tipo: "pdf" }], undefined]);
+    expect(entradaDoRetorno({ frentes: [sem], faltam: 0, total: 1 })).not.toContain(ANEXOS_NO_RETORNO);
+    expect(entradaDoRetorno({ frentes: [frente("c", { anexos: [] })], faltam: 0, total: 1 })).not.toContain("anexos");
+    expect(entradaComplementar(com)).toContain(ANEXOS_NO_RETORNO);
+    expect(entradaComplementar(sem)).not.toContain(ANEXOS_NO_RETORNO);
   });
 });
