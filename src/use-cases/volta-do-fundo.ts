@@ -56,6 +56,9 @@ export async function enfileirarVoltaDoFundo(
   if (turno.decididoPor === RETORNO_DO_LOTE) {
     const lote = await deps.repos.frentes.loteDoRetorno(turno.id);
     if (lote) await deps.repos.frentes.trocarRetorno(lote.id, volta.id);
+    // XUM-88 (revisão do #559): os arquivos das tarefas que esperavam a fala do retorno vão com a volta (cota, erro
+    // transitório, queda). Sem isto ficavam presos ao turno que caiu, e a volta dizia "seguem nesta mensagem" sem eles.
+    await deps.repos.anexos.trocarTurnoDoRetorno(turno.id, volta.id);
   }
   // A entrada de fora também marca a volta, como na volta marcada (me-chame-as.ts).
   if (turno.entradaConfianca !== "confiavel") await deps.repos.turnos.contaminar(volta.id, p.agora);

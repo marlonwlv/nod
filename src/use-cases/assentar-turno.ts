@@ -307,8 +307,10 @@ export const assentarTurno: CasoDeUso<EntradaAssentarTurno, SaidaAssentarTurno> 
   // NOD-323 (ADR-126): o bot anexou mídia e não escreveu nada — a fala entra vazia, só para levar a mídia.
   const podeFalar = entrega.fala.tipo === "texto" && !resultado.causaSemIa && !silencioso && !rotinaCaida && !bastidorParado && turno.origem !== "sala" && comandoDoTurno !== "compactar";
   // XUM-88: o retorno do lote que traz arquivos das tarefas também ganha a fala vazia, mesmo silencioso: o resultado
-  // da tarefa aberta pelo chat tem de chegar ao chat.
-  const levaArquivoDaTarefa = !mensagem && entrega.fala.tipo === "texto" && !resultado.causaSemIa && !rotinaCaida && !bastidorParado && turno.origem !== "sala"
+  // da tarefa aberta pelo chat tem de chegar ao chat. Revisão do #559: não no retorno interrompido (limite, erro
+  // transitório, queda) — os arquivos esperam a volta ou a cópia (trocarTurnoDoRetorno) e vão na fala final dela, não
+  // numa fala vazia "parcial" do turno que caiu, com a volta dizendo depois "seguem nesta mensagem" sem eles.
+  const levaArquivoDaTarefa = !mensagem && !interrompido && entrega.fala.tipo === "texto" && !resultado.causaSemIa && !rotinaCaida && !bastidorParado && turno.origem !== "sala"
     && (await deps.repos.anexos.contarDoRetorno(turno.id)) > 0;
   if (!mensagem && (levaArquivoDaTarefa || (podeFalar && (await deps.repos.anexos.contarDoTurno(turno.id)) > 0))) {
     mensagem = await deps.repos.mensagens.criar({ conversaId: turno.conversaId, turnoId: turno.id, autoria, kind: "texto", texto: "", payload: acoes, confianca: turno.entradaConfianca, parcial: interrompido });

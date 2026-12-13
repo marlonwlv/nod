@@ -14,6 +14,7 @@ import { contexto, depsSobre } from "../helpers/deps-l7.ts";
 import { agenteComConversa, autoriaAgente } from "../helpers/fabricas.ts";
 import { PESSOA_MARLON, TENANT_PADRAO } from "../helpers/ids.ts";
 import { describeIntegracao } from "../helpers/integracao.ts";
+import { depsSobre as depsL5, servicosDeTeste } from "../helpers/l5.ts";
 import { withRollback } from "../helpers/with-rollback.ts";
 
 /**
@@ -25,6 +26,10 @@ import { withRollback } from "../helpers/with-rollback.ts";
 const MARLON = { tenantId: TENANT_PADRAO, pessoaId: PESSOA_MARLON };
 const SINAIS = { attempted: true, rejected: false, promptSubmitted: true, producedOutput: true };
 const sucesso: ResultadoTurno = { desfecho: "sucesso", texto: "ok", sessaoCli: null, sinais: SINAIS, custoUsd: 0, tokens: { entrada: 1, saida: 1, cacheLeitura: 0, cacheCriacao: 0 }, ferramentasChamadas: [], negacoesPermissao: [] };
+const limite = (voltaEm: number): ResultadoTurno => ({
+  desfecho: "falha", motivoFalha: "limite_do_plano", limiteVoltaEm: voltaEm, erroCru: "Claude AI usage limit reached", texto: "", sessaoCli: null, custoUsd: 0, sinais: { ...SINAIS, producedOutput: false },
+  tokens: { entrada: 0, saida: 0, cacheLeitura: 0, cacheCriacao: 0 }, ferramentasChamadas: [], negacoesPermissao: [],
+});
 const PDF = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
 const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a5c00000000049454e44ae426082", "hex");
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
@@ -35,8 +40,8 @@ async function montar(trx: Trx, origem: "conversa" | "rotina" = "conversa") {
   const { deps, repos } = depsSobre(trx, MARLON);
   const maquina = randomUUID();
   const dono = (await repos.turnos.enfileirar({ executor: "catcher", conversaId: ada.conversaId, agenteId: ada.agenteId, origem, prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "faça o ofício ilustrado e a capa", entradaConfianca: "confiavel", modelo: "sonnet", harness: "claude-cli" }))!;
-  const abrir = async (titulos: string[]) => {
-    const r = await abrirFrentes(deps, { ...contexto(dono.agenteId, dono.conversaId, dono.id), frentes: titulos.map((titulo) => ({ titulo, pedido: `Faça: ${titulo}` })), avisar_a_cada_uma: false });
+  const abrir = async (titulos: string[], avisarACadaUma = false) => {
+    const r = await abrirFrentes(deps, { ...contexto(dono.agenteId, dono.conversaId, dono.id), frentes: titulos.map((titulo) => ({ titulo, pedido: `Faça: ${titulo}` })), avisar_a_cada_uma: avisarACadaUma });
     if (!r.data.ok) throw new Error(`deveria abrir: ${r.data.instrucao}`);
     await repos.turnos.assentar(dono.id, { estado: "concluido" });
     return r.data.frentes.map((f) => f.trabalho_id);
@@ -151,6 +156,55 @@ describeIntegracao("XUM-88: o resultado da tarefa aberta pelo chat volta ao chat
       const [retorno] = await m.retornoDe();
       expect(retorno!.entradaTexto).not.toContain("fora.pdf");
       expect(await m.repos.anexos.contarDoRetorno(retorno!.id)).toBe(0);
+    });
+  });
+
+  it("revisão: o retorno que bate no limite vira volta e os arquivos vão com ela (não ficam presos ao turno que caiu)", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      await trx`update agentes set harness = 'claude-cli', modelo = 'sonnet' where id = ${m.ada.agenteId}`;
+      const l5 = depsL5(m.repos, MARLON, { services: servicosDeTeste({}), trx });
+      const [oficio] = await m.abrir(["Ofício ilustrado"]);
+      const pdf = await m.anexarNaFrente(oficio!, "oficio.pdf", PDF, "application/pdf");
+      await m.terminar(oficio!, "Pronto");
+      const [retorno] = await m.retornoDe();
+      const lote = (await m.repos.frentes.loteDoRetorno(retorno!.id))!;
+      // O retorno roda e bate no limite do Claude: o caminho do assentamento de verdade (aposLimiteNoFundo).
+      await m.despachar(retorno!.id);
+      const voltaEm = Date.now() + 3_600_000;
+      const r = await assentarTurno(l5, { turnoId: retorno!.id, machineId: m.maquina, seqLocal: 1, fala: { tipo: "texto", texto: "" }, resultado: limite(voltaEm), executor: "local", harness: "claude-cli", prontosDaPessoa: ["claude-cli"] });
+      expect(r.data.esperaDaCota).toBe("espera");
+      // O turno que caiu não ganha uma fala vazia "parcial" só para levar o PDF.
+      expect((await m.repos.mensagens.listarDaConversa(m.ada.conversaId, 500)).filter((x) => x.turnoId === retorno!.id && x.kind === "texto")).toEqual([]);
+      const voltaId = (await m.repos.frentes.buscarLote(lote.id))!.retornoTurnoId!;
+      expect(voltaId).not.toBe(retorno!.id);
+      expect(await m.repos.anexos.contarDoRetorno(retorno!.id)).toBe(0);
+      expect(await m.repos.anexos.contarDoRetorno(voltaId)).toBe(1);
+      // A volta acorda, fala, e o PDF vai preso à fala dela.
+      expect((await m.repos.turnos.reivindicar({ machineId: m.maquina, agora: voltaEm + 1 }))?.id).toBe(voltaId);
+      const { data } = await m.assentar((await m.repos.turnos.buscar(voltaId))!, "Segue o ofício.");
+      expect(data.mensagem?.anexos?.map((a) => a.id)).toEqual([pdf]);
+    });
+  });
+
+  it("revisão: com avisar a cada uma, o mesmo arquivo de duas tarefas do pedido aparece uma vez só", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const [oficio, capa] = await m.abrir(["Ofício ilustrado", "Capa"], true);
+      const pdf = await m.anexarNaFrente(oficio!, "oficio.pdf", PDF, "application/pdf");
+      await m.anexarNaFrente(capa!, "copia.pdf", PDF, "application/pdf");
+      const png = await m.anexarNaFrente(capa!, "capa.png", PNG, "image/png");
+      await m.terminar(oficio!, "Ofício pronto");
+      const [primeiro] = await m.retornoDe();
+      expect(await m.repos.anexos.contarDoRetorno(primeiro!.id)).toBe(1);
+      await m.terminar(capa!, "Capa pronta");
+      const segundo = (await m.retornoDe()).find((t) => t.id !== primeiro!.id)!;
+      expect(segundo).toBeTruthy();
+      const json = JSON.parse(segundo.entradaTexto.split("\n")[1]!) as { anexos?: unknown }[];
+      expect(json.map((f) => f.anexos)).toEqual([[{ nome: "capa.png", tipo: "imagem" }]]);
+      expect(await m.repos.anexos.contarDoRetorno(segundo.id)).toBe(1);
+      const ids = (await trx<{ id: string; retorno_turno_id: string | null }[]>`select id, retorno_turno_id from anexos where retorno_turno_id is not null order by criado_em, id`).map((l) => [l.id, l.retorno_turno_id]);
+      expect(ids).toEqual([[pdf, primeiro!.id], [png, segundo.id]]);
     });
   });
 

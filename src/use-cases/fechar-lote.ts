@@ -127,7 +127,7 @@ async function retornoComplementar(deps: DepsFecho, lote: LoteDeFrentes, frente:
   if (donoParado) return linhaFrentesTerminadas(deps, { lote, conversaId: abertoPor.conversaId, turnoId: null, agenteId: abertoPor.agenteId, frentes: [f] });
   const agente = await deps.repos.agentes.buscar(abertoPor.agenteId);
   // XUM-88: o que a frente reaberta entregou de novo também vai ao chat (o que já foi num retorno não repete).
-  const resultado = await resultadoParaOChat(deps, { abertoPor, frentes: [f], trabalhoDoRetorno: trabalhoDoRetorno(lote, [f]) });
+  const resultado = await resultadoParaOChat(deps, { loteId: lote.id, abertoPor, frentes: [f], trabalhoDoRetorno: trabalhoDoRetorno(lote, [f]) });
   const arquivos = resultado?.porFrente.get(f.id);
   const retorno = await deps.repos.turnos.enfileirar({
     conversaId: abertoPor.conversaId,
@@ -177,7 +177,7 @@ async function devolverAoDono(deps: DepsFecho, p: { lote: LoteDeFrentes; abertoP
   // limite) e leva a marca do retorno do lote — o portão da cota o trata como fundo e ele espera a cota em vez de cair.
   const agente = await deps.repos.agentes.buscar(abertoPor.agenteId);
   // XUM-88: o pedido veio do chat — os arquivos e artefatos das frentes vão com o retorno, na fala que fecha o pedido.
-  const resultado = await resultadoParaOChat(deps, { abertoPor, frentes: p.frentes, trabalhoDoRetorno: p.trabalhoDoRetorno });
+  const resultado = await resultadoParaOChat(deps, { loteId: p.lote.id, abertoPor, frentes: p.frentes, trabalhoDoRetorno: p.trabalhoDoRetorno });
   const frentes = resultado ? p.frentes.map((f) => (resultado.porFrente.get(f.id)?.length ? { ...f, anexos: resultado.porFrente.get(f.id)! } : f)) : p.frentes;
   const retorno = await deps.repos.turnos.enfileirar({
     conversaId: abertoPor.conversaId,
@@ -222,13 +222,17 @@ async function devolverAoDono(deps: DepsFecho, p: { lote: LoteDeFrentes; abertoP
  */
 type ResultadoParaOChat = { porFrente: Map<string, ArquivoNoRetorno[]>; anexos: string[]; artefatos: Awaited<ReturnType<DepsFecho["repos"]["mensagens"]["artefatosDasFrentes"]>> };
 
-async function resultadoParaOChat(deps: DepsFecho, p: { abertoPor: Turno; frentes: readonly FrenteNoFecho[]; trabalhoDoRetorno: string | null }): Promise<ResultadoParaOChat | null> {
+async function resultadoParaOChat(deps: DepsFecho, p: { loteId: string; abertoPor: Turno; frentes: readonly FrenteNoFecho[]; trabalhoDoRetorno: string | null }): Promise<ResultadoParaOChat | null> {
   if (p.trabalhoDoRetorno !== null || p.abertoPor.origem === "rotina" || p.frentes.length === 0) return null;
   const ids = p.frentes.map((f) => f.id);
-  const [arquivos, artefatos] = await Promise.all([deps.repos.anexos.dasFrentes(ids), deps.repos.mensagens.artefatosDasFrentes(p.abertoPor.conversaId, ids)]);
+  // Revisão do #559: os arquivos de TODAS as frentes do pedido — com `avisar a cada uma` (ou o complementar) cada frente
+  // volta num retorno seu, e os bytes que outra frente do mesmo pedido já levou ao chat não aparecem de novo.
+  const doLote = [...new Set([...ids, ...(await deps.repos.frentes.frentesDoLote(p.loteId)).map((f) => f.id)])];
+  const [todos, artefatos] = await Promise.all([deps.repos.anexos.dasFrentes(doLote), deps.repos.mensagens.artefatosDasFrentes(p.abertoPor.conversaId, ids)]);
   const porFrente = new Map<string, ArquivoNoRetorno[]>();
   const anexos: string[] = [];
-  const vistos = new Set<string>();
+  const vistos = new Set<string>(todos.flatMap((a) => (a.jaNoRetorno && a.sha256 && a.conversaId === p.abertoPor.conversaId ? [a.sha256] : [])));
+  const arquivos = todos.filter((a) => ids.includes(a.trabalhoId));
   for (const a of arquivos) {
     // Só o anexo da conversa onde o retorno fala: o pedido feito numa sala abre as frentes na conversa do bot, e os bytes
     // saem pela rota da conversa do anexo — na sala o cartão não abriria.
