@@ -84,7 +84,7 @@ function pronomeDoSujeito(bot: string): string {
 /** "no nod", "na vm-sp", "no seu Mac": o fim da linha que diz onde (N, item 4). */
 export function fraseDoLugar(lugar: LugarNavegador): string {
   if (lugar.tipo === "nod") return "no nod";
-  if (lugar.tipo === "mac") return `no ${lugar.nome}`;
+  if (lugar.tipo === "mac" || lugar.tipo === "chrome") return `no ${lugar.nome}`;
   return `na ${lugar.nome}`;
 }
 

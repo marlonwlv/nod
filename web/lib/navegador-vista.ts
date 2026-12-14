@@ -232,6 +232,8 @@ export function dominioDe(url: string): string {
 /** N4: o lugar baixinho no fim da barra ("no nod", "na vm-sp", "no seu Mac"). Nunca "servidor", "VM" ou "nuvem". */
 export function textoDoLugar(l: LugarNavegador, aparelho?: "mac" | "pc"): string {
   if (l.tipo === "nod") return "no nod";
+  // ADR-208: o Chrome da própria pessoa, pela extensão.
+  if (l.tipo === "chrome") return "no seu Chrome";
   // 2026-11-22: no PC, "no seu PC" (o nome da máquina do Windows, "DESKTOP-4F2K", não diz nada à pessoa).
   if (l.tipo === "mac") return aparelho === "pc" ? "no seu PC" : /mac/i.test(l.nome) ? "no seu Mac" : `no ${l.nome}`;
   return `na ${l.nome}`;

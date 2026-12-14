@@ -71,6 +71,8 @@ export default tseslint.config(
     ignores: ["dist/**", "release/**", "node_modules/**", "prototypes/**", "docs/**", "web/public/**", ".claude/**", "**/.wrangler/**"],
   },
   { files: ["desktop/setup.js", "desktop/windows/setup-windows.js"], languageOptions: { globals: { window: "readonly", document: "readonly" } } },
+  // A extensão do Chrome (ADR-208) é JS puro, sem build: roda no service worker e nas páginas da própria extensão.
+  { files: ["extensao-chrome/**/*.js"], languageOptions: { globals: { fetch: "readonly", AbortSignal: "readonly", AbortController: "readonly", setTimeout: "readonly", clearTimeout: "readonly", setInterval: "readonly", clearInterval: "readonly", document: "readonly", window: "readonly", getSelection: "readonly", getComputedStyle: "readonly", HTMLTextAreaElement: "readonly", HTMLSelectElement: "readonly", HTMLInputElement: "readonly", Event: "readonly", crypto: "readonly", URL: "readonly", navigator: "readonly", location: "readonly", console: "readonly", TextEncoder: "readonly", btoa: "readonly", atob: "readonly", self: "readonly", Element: "readonly", Node: "readonly", MouseEvent: "readonly", KeyboardEvent: "readonly", InputEvent: "readonly" } } },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

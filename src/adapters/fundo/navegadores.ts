@@ -76,7 +76,8 @@ export type OpcoesNavegadores = {
    * Onde o navegador de cada bot roda agora (ADR-190, decisão 5; `navegador-lugar` nos use-cases): decidido a cada chamada
    * do bot e a cada "ligar" da pessoa, dentro da transação dela. Ausente = sempre o nod.
    */
-  lugarDe?(d: Deps, escopo: Escopo, agenteId: string): Promise<LugarDecidido>;
+  /** `turnoId` (ADR-208): o turno que pede, ou null (a pessoa abriu o painel): o Chrome da pessoa só vale num turno dela. */
+  lugarDe?(d: Deps, escopo: Escopo, agenteId: string, turnoId: string | null): Promise<LugarDecidido>;
   /**
    * NOD-502: o lugar espera o aparelho que está só reconectando (`aparelho_reconectando`): o portão sai da transação,
    * espera até `esperaReconexaoMs` o Mac/PC voltar a puxar o navegador (true = voltou) e refaz a chamada uma vez. Ausente =
@@ -1701,7 +1702,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
    */
   async function decidirLugar(d: Deps, est: Estado): Promise<LugarDecidido> {
     const agenteId = est.vista.agenteId;
-    const decidido: LugarDecidido = o.lugarDe ? await o.lugarDe(d, est.escopo, agenteId) : { tipo: "roda", lugar: { tipo: "nod" }, desvio: null };
+    const decidido: LugarDecidido = o.lugarDe ? await o.lugarDe(d, est.escopo, agenteId, est.turnoId) : { tipo: "roda", lugar: { tipo: "nod" }, desvio: null };
     if (decidido.tipo === "espera") {
       if (est.vista.controle === "pessoa" && est.vivo) return decidido;
       await soltarChrome(est);

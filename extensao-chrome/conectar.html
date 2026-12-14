@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Conectar o Chrome ao nod</title>
+  <link rel="icon" href="icones/32.png">
+  <link rel="stylesheet" href="nod.css">
+  <style>
+    body { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 32px 16px; }
+    main { width: 100%; max-width: 480px; display: flex; flex-direction: column; gap: 20px; }
+    .codigo { font: 600 28px/36px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.08em; }
+    .acoes { display: flex; gap: 8px; justify-content: flex-end; }
+    .acoes button { height: 36px; padding: 0 16px; }
+    input { font: inherit; height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); flex: 1; text-transform: uppercase; }
+    .campo { display: flex; gap: 8px; }
+    .linha { align-items: flex-start; }
+    .linha .meio p { white-space: normal; }
+    .n { width: 20px; color: var(--ink-3); flex-shrink: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="marca"><img src="icones/48.png" alt="">nod</div>
+
+    <section id="pedido" hidden>
+      <h1>Conectar este Chrome ao nod?</h1>
+      <p class="fraco" style="margin-top: 6px">Confira se o código é o mesmo que aparece no nod.</p>
+      <p class="codigo" id="codigo" style="margin-top: 16px"></p>
+      <p class="pequeno" id="servidor"></p>
+    </section>
+
+    <section id="manual" hidden>
+      <h1>Conectar este Chrome ao nod</h1>
+      <p class="fraco" style="margin: 6px 0 16px">No nod, abra Configurações › Seu Chrome e toque em Conectar. Se o código não chegar sozinho, digite aqui.</p>
+      <div class="campo"><input id="digitado" placeholder="ABCD-EFGH" maxlength="12" autocomplete="off" spellcheck="false" aria-label="Código do nod"><button id="usarCodigo">Continuar</button></div>
+    </section>
+
+    <section id="feito" hidden>
+      <h1>Chrome conectado</h1>
+      <p class="fraco" style="margin-top: 6px">Pode fechar esta aba e voltar ao nod. Quando um bot usar o seu Chrome, as abas dele aparecem num grupo chamado nod.</p>
+    </section>
+
+    <section id="oQueMuda">
+      <h2>O que muda</h2>
+      <div class="lista">
+        <div class="linha"><span class="n">1</span><div class="meio"><p>Os bots abrem as próprias abas, num grupo chamado nod.</p><p class="pequeno">Eles não tocam nas abas que você abriu nem leem o que está nelas.</p></div></div>
+        <div class="linha"><span class="n">2</span><div class="meio"><p>Nessas abas, eles usam os logins que você já tem neste Chrome.</p><p class="pequeno">Leem a página, clicam e digitam como você faria. Nenhuma senha sai do seu Chrome.</p></div></div>
+        <div class="linha"><span class="n">3</span><div class="meio"><p>Banco, corretora, cofre de senhas, conta e governo ficam bloqueados.</p><p class="pequeno">Um bot só entra num desses sites se você liberar o site no menu da extensão.</p></div></div>
+        <div class="linha"><span class="n">4</span><div class="meio"><p>Você para tudo quando quiser.</p><p class="pequeno">Pelo menu da extensão, pelo atalho Alt+Shift+K ou pelo Cancelar da faixa que o Chrome mostra enquanto um bot age.</p></div></div>
+      </div>
+    </section>
+
+    <p class="erro" id="erro" role="alert"></p>
+    <div class="acoes" id="acoes" hidden>
+      <button id="recusar">Agora não</button>
+      <button class="principal" id="confirmar">Conectar</button>
+    </div>
+  </main>
+  <script type="module" src="conectar.js"></script>
+</body>
+</html>

@@ -712,7 +712,7 @@ const POR: Readonly<Record<string, string>> = { papel: "role", texto: "text", ro
 const ACAO_PROCURAR: Readonly<Record<string, string>> = { clicar: "click", preencher: "fill", passar_mouse: "hover" };
 
 /** O elemento focado (e, num campo de formulário, o botão que o Enter dispara), em JS de página fixo do servidor. */
-const JS_FOCADO = `(() => { const e = document.activeElement; if (!e || e === document.body) return null;
+export const JS_FOCADO = `(() => { const e = document.activeElement; if (!e || e === document.body) return null;
   const nomeDe = (x) => (x.getAttribute('aria-label') || x.innerText || x.value || x.getAttribute('title') || '').trim().slice(0, 200);
   const tag = e.tagName.toLowerCase(); const tipo = (e.getAttribute('type') || '').toLowerCase();
   if (e.form && tag === 'input' && tipo !== 'submit' && tipo !== 'button') { const b = e.form.querySelector('[type=submit], button:not([type])'); if (b) return { papel: 'button', nome: nomeDe(b) }; return { papel: 'textbox', nome: nomeDe(e) }; }

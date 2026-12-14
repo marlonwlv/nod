@@ -1,4 +1,5 @@
 import type { Agente, CorAgente, FormaAgente } from "../../src/contracts/agente.ts";
+import type { RespostaSeuChrome } from "../../src/contracts/seu-chrome.ts";
 import type { RespostaSeuComputadorTela } from "../../src/contracts/seu-computador.ts";
 import type { MotivoRecomeco } from "../../src/contracts/turno.ts";
 import { ehMotivoRecomeco } from "../lib/recomeco.ts";
@@ -345,7 +346,7 @@ export type EscolhaComposer = { outroAssunto: boolean; alvoId: string | null };
  */
 export type CitacaoNoCampo = { mensagemId: string; trecho: string };
 
-export type Invalidacao = "onboarding" | "ligacao" | "trabalhos" | `trabalho:${string}` | `disponibilidade:${string}` | "gestao" | "frota" | "sua-vez" | "nao-lidos" | "rotinas" | "conectores" | "inventario" | "executor" | "ias" | "uso-plano" | "salas" | "chaves" | "mcp-tokens" | "maquinas" | "nuvem" | "contas" | "relatos" | "agenda" | `conversa:${string}` | `vivos:${string}` | `memoria:${string}` | `diario:${string}` | `concessoes:${string}` | `execucoes:${string}` | `atividade:${string}` | `atividade-hoje:${string}` | `decisoes:${string}` | `biblioteca:${string}` | `navegador:${string}` | `lugar-navegador:${string}` | "seu-computador" | `seu-computador:${string}`;
+export type Invalidacao = "onboarding" | "ligacao" | "trabalhos" | `trabalho:${string}` | `disponibilidade:${string}` | "gestao" | "frota" | "sua-vez" | "nao-lidos" | "rotinas" | "conectores" | "inventario" | "executor" | "ias" | "uso-plano" | "salas" | "chaves" | "mcp-tokens" | "maquinas" | "nuvem" | "contas" | "relatos" | "agenda" | `conversa:${string}` | `vivos:${string}` | `memoria:${string}` | `diario:${string}` | `concessoes:${string}` | `execucoes:${string}` | `atividade:${string}` | `atividade-hoje:${string}` | `decisoes:${string}` | `biblioteca:${string}` | `navegador:${string}` | `lugar-navegador:${string}` | "seu-computador" | `seu-computador:${string}` | "seu-chrome";
 
 export type Estado = {
   sessao: Escopo | null;
@@ -516,6 +517,8 @@ export type Estado = {
   chaves: ChaveMaquinaDto[] | null;
   /** ADR-197: Ajustes › Seu Mac — o aparelho que atende e os apps de cada bot; null = ainda não leu. */
   seuComputador: RespostaSeuComputadorTela | null;
+  /** ADR-208: os Chromes da pessoa conectados pela extensão do nod (Configurações › Computadores › Seu Chrome). */
+  seuChrome: RespostaSeuChrome | null;
   /** Servidor MCP do Nod (0173): os tokens e o endpoint, na seção Geral; null = ainda não carregou. */
   mcpTokens: TokensMcpDto | null;
   /** ADR-090: as máquinas da pessoa (chaves vivas + o que as conectadas anunciaram) e o padrão de onde os bots trabalham. */
@@ -720,6 +723,7 @@ export type Acao =
   | { tipo: "hidratar-salas"; salas: { sala: Sala; membros: MembroSala[] }[] }
   | { tipo: "hidratar-chaves"; chaves: ChaveMaquinaDto[] }
   | { tipo: "hidratar-seu-computador"; dados: RespostaSeuComputadorTela }
+  | { tipo: "hidratar-seu-chrome"; dados: RespostaSeuChrome }
   | { tipo: "hidratar-mcp-tokens"; tokens: TokensMcpDto }
   | { tipo: "hidratar-maquinas"; maquinas: MaquinasDto }
   | { tipo: "esta-maquina"; maquina: EstaMaquina | null }
@@ -842,6 +846,7 @@ export const estadoInicial: Estado = {
   statusMemoria: "",
   chaves: null,
   seuComputador: null,
+  seuChrome: null,
   mcpTokens: null,
   maquinas: null,
   estaMaquina: null,
@@ -1673,6 +1678,8 @@ const POR_FRAME: Record<TipoFrame, Handler> = {
     const agenteId = texto(f.dados.agenteId);
     return agenteId ? invalidar(e, `seu-computador:${agenteId}`, "seu-computador") : e;
   },
+  // ADR-208: um Chrome conectou, desconectou, ligou ou desligou; a seção relê, e o lugar do navegador de cada bot também.
+  "seu_chrome.mudou": (e) => invalidar(e, "seu-chrome", ...Object.keys(e.lugaresNavegador).map((id): Invalidacao => `lugar-navegador:${id}`)),
   "contas.mudou": (e) => invalidar(e, "contas", "maquinas", usoPlano(e)),
   "agente.mudou": (e, f) => {
     const agenteId = texto(f.dados.agente_id) ?? texto(f.dados.agenteId);
@@ -2217,6 +2224,8 @@ export function reduzir(estado: Estado, acao: Acao): Estado {
       return { ...estado, novasDesde: { ...estado.novasDesde, [acao.conversaId]: { mensagemId: acao.mensagemId, em: acao.em, total: acao.total } } };
     case "hidratar-seu-computador":
       return { ...estado, seuComputador: acao.dados };
+    case "hidratar-seu-chrome":
+      return { ...estado, seuChrome: acao.dados };
     case "hidratar-chaves":
       return { ...estado, chaves: acao.chaves };
     case "hidratar-mcp-tokens":
@@ -2575,6 +2584,7 @@ export function invalidacoesDaTela(estado: Estado): Invalidacao[] {
   if (t.tipo === "linha" && !estado.conversas[t.conversaId]) faltas.push(`conversa:${t.conversaId}`);
   if (secao === "maquinas" && !estado.chaves) faltas.push("chaves");
   if (estado.sessao && secao === "maquinas" && !estado.seuComputador) faltas.push("seu-computador");
+  if (estado.sessao && secao === "maquinas" && !estado.seuChrome) faltas.push("seu-chrome");
   if (estado.sessao && secao === "geral" && !estado.mcpTokens) faltas.push("mcp-tokens");
   // ADR-090: a seção Máquinas e a conversa (a mensagem na fila diz quando a máquina do bot está fora do ar).
   // QA do NOD-314: a tela da task também lê a frota ("Rodar em <outra> desta vez" e a linha do turno preso).

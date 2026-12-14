@@ -1,0 +1,39 @@
+/* As páginas da extensão do nod (menu e conexão). As cores e medidas são as do design system do nod (web/tokens.css). */
+:root {
+  color-scheme: light dark;
+  --surface: #fcfcfc; --surface-raised: #f1f1f1; --line: #e4e4e4; --ink: #1c1c1c; --ink-2: #1c1c1cad; --ink-3: #1c1c1c8f;
+  --action: #1c1c1c; --on-action: #ffffff; --danger: #c42b1c; --success: #177040; --warning: #7a4e08; --warning-soft: #fdf5e6;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --surface: #121212; --surface-raised: #1f1f1f; --line: #2c2c2c; --ink: #f5f5f5; --ink-2: #f5f5f5ad; --ink-3: #f5f5f58f;
+    --action: #f5f5f5; --on-action: #121212; --danger: #ff6b5e; --success: #4ecb8a; --warning: #f0b429; --warning-soft: #2a2416; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface); color: var(--ink); font: 14px/20px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+h1 { font-size: 20px; line-height: 26px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--ink-3); margin: 0 0 6px; }
+p { margin: 0; }
+.fraco { color: var(--ink-2); }
+.pequeno { font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.marca { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.marca img { width: 20px; height: 20px; border-radius: 5px; }
+button { font: inherit; font-weight: 500; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+button:hover { background: var(--surface-raised); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--ink-3); outline-offset: 2px; }
+button.principal { background: var(--action); color: var(--on-action); border-color: var(--action); }
+button.principal:hover { opacity: 0.9; background: var(--action); }
+button.perigo { color: var(--danger); }
+button.texto { border: 0; padding: 0 4px; height: 24px; color: var(--ink-2); background: none; }
+button:disabled { opacity: 0.5; cursor: default; }
+.lista { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.linha { display: flex; align-items: center; gap: 12px; padding: 10px 12px; min-height: 44px; }
+.linha + .linha { border-top: 1px solid var(--line); }
+.linha .meio { flex: 1; min-width: 0; }
+.linha .meio p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); flex-shrink: 0; }
+.ponto.ok { background: var(--success); }
+.ponto.alerta { background: var(--warning); }
+.ponto.parado { background: var(--danger); }
+.aviso { background: var(--warning-soft); color: var(--warning); border-radius: 8px; padding: 8px 12px; font-size: 12px; line-height: 16px; }
+.erro { color: var(--danger); font-size: 12px; line-height: 16px; min-height: 16px; }
+[hidden] { display: none !important; }
