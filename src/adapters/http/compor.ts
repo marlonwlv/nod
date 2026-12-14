@@ -1084,7 +1084,10 @@ export function comporApp(o: OpcoesCompor): App {
     ...(canalNavegador || seuChrome ? { lugarDe: async (d: Deps, escopo: Escopo, agenteId: string, turnoId: string | null): Promise<LugarDecidido> => {
       // ADR-208: com um Chrome da pessoa ligado e liberado, o turno que ela mesma abriu na conversa roda nele.
       const chrome = seuChrome?.emUso(escopo) ?? null;
-      if (chrome && turnoId && turnoUsaSeuChrome(await d.repos.turnos.buscar(turnoId), agenteId)) return { tipo: "roda", lugar: { tipo: "chrome", nome: NOME_SEU_CHROME }, desvio: null };
+      const turno = chrome && turnoId ? await d.repos.turnos.buscar(turnoId) : null;
+      // QA-500: a retomada da fala dela (resposta, aprovação, queda) segue no Chrome dela; a cadeia diz de onde veio.
+      const raiz = turno?.origem === "retomada" && turnoId ? await d.repos.turnos.raizDaCadeia(turnoId) : null;
+      if (chrome && turnoUsaSeuChrome(turno, agenteId, raiz)) return { tipo: "roda", lugar: { tipo: "chrome", nome: NOME_SEU_CHROME }, desvio: null };
       if (!canalNavegador) return { tipo: "roda", lugar: { tipo: "nod" }, desvio: null };
       return decidirLugarDoNavegador(d, agenteId, {
         ligadas: canalNavegador.ligadas(escopo),
