@@ -1,3 +1,4 @@
+import { cunharChaveMaquina } from "../../src/services/token-maquina.ts";
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -450,7 +451,15 @@ for (const [ordem, config] of CONFIGURACOES.entries()) {
         const login = await d.repos.cofreLogins.criar({ site: "exemplo.invalid", usuario: "fuzz@exemplo.invalid", senhaCifrada: "v1:ZnV6eg==:ZnV6eg==:ZnV6eg==" });
         const habilidade = await d.repos.navegadorTarefas.criar({ agenteId: meu.agente.id, nome: "Tarefa do fuzz", passos: ["Abriu exemplo.invalid"] });
         if (!habilidade) throw new Error("habilidade do fuzz");
-        return { decisoes, decisaoRetomar: decisaoRetomar.id, propostas, turnos, incidentes: [incidente.id], trabalhos, tarefas, memorias, diarios, contas, chaves, nuvem, logins: [login.id], habilidades: [habilidade.id] };
+        // ADR-208 (CI do PR #561, semente 3482843532): Chromes conectados da pessoa para o `:id` de `seu_chrome.usar` e
+        // `seu_chrome.desconectar` (sem eles a busca só devolvia 404). Vários: desconectar consome o que acha.
+        const chromes: string[] = [];
+        for (let i = 0; i < 6; i++) {
+          const chrome = await d.repos.seuChrome.criar({ nome: `Chrome do fuzz ${i}`, plataforma: "darwin", versao: "1.1.0", hash: cunharChaveMaquina({ tenantId: sessao.tenantId, pessoaId: sessao.pessoaId }).hash }, agora);
+          if (!chrome) throw new Error("chrome do fuzz");
+          chromes.push(chrome.id);
+        }
+        return { decisoes, decisaoRetomar: decisaoRetomar.id, propostas, turnos, incidentes: [incidente.id], trabalhos, tarefas, memorias, diarios, contas, chaves, nuvem, logins: [login.id], habilidades: [habilidade.id], chromes };
       });
       const salaDoFuzz = (await srv.json<{ ids: { salaId: string } }>("POST", "salas", { nome: "Sala do fuzz", agenteIds: [meu.agente.id, segundo.agente.id] })).ids.salaId;
       // ADR-195 (Entrega 3): uma chave do cofre (de "outro app", sem teste) para `cofre.trocar_chave`, `cofre.mudar_acesso`
@@ -508,6 +517,7 @@ for (const [ordem, config] of CONFIGURACOES.entries()) {
             maquinas: { daPessoa: [...sementes.chaves, ...sementes.nuvem], deOutraPessoa: [] },
             logins: { daPessoa: sementes.logins, deOutraPessoa: [] },
             habilidades: { daPessoa: sementes.habilidades, deOutraPessoa: [] },
+            "seu-chrome": { daPessoa: sementes.chromes, deOutraPessoa: [] },
             itens: { daPessoa: [chaveDoCofre], deOutraPessoa: [] },
           },
         },
