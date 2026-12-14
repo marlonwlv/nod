@@ -8,7 +8,7 @@ pasta da versão do bucket de downloads, com o `SHA256-linux-x64.txt`. No site, 
 ## .deb (recomendado)
 
 ```sh
-V=1.0.0-rc.18   # a versão da release
+V=1.0.0-rc.19   # a versão da release
 # baixe nod-$V-linux-x64.deb e SHA256-linux-x64.txt da release, e confira:
 sha256sum -c --ignore-missing SHA256-linux-x64.txt
 sudo apt install ./nod-$V-linux-x64.deb
