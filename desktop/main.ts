@@ -220,7 +220,7 @@ function seuComputador(): SeuComputadorLocal | null {
 }
 let motorDoNavegador: (() => Promise<MotorNavegador>) | null = null;
 /**
- * ADR-208 (definido em 2026-12-14): com o computador ligado, as abas do bot são views deste app (a página de verdade),
+ * ADR-209 (definido em 2026-12-14): com o computador ligado, as abas do bot são views deste app (a página de verdade),
  * não um Chrome sem janela com a imagem transmitida. `NOD_NAVEGADOR_NATIVO=0` volta ao Chrome sem janela (o gatilho de
  * reversão da ADR); o motor é criado uma vez por processo, então a escolha vale até o app fechar.
  */
@@ -720,7 +720,7 @@ async function parar() {
   desfazeresDoMac = null;
   navegadorDoMac?.parar();
   navegadorDoMac = null;
-  // ADR-208: sem conexão, as abas dos bots fecham (os logins ficam na sessão de cada bot).
+  // ADR-209: sem conexão, as abas dos bots fecham (os logins ficam na sessão de cada bot).
   navegadorNativo?.parar();
   vigiaIas?.parar();
   vigiaIas = null;
@@ -819,7 +819,7 @@ function abrirJanelaWeb(c: Config): Promise<void> {
     e.preventDefault();
     void confirmarFecharEmLigacao(nova).then((sim) => { if (sim) { definirEmLigacao(false); nova.close(); } });
   });
-  // ADR-208: a janela oculta das abas dos bots sai junto, senão a última janela nunca fecha e o app não sai.
+  // ADR-209: a janela oculta das abas dos bots sai junto, senão a última janela nunca fecha e o app não sai.
   nova.on("closed", () => { cancelarEstado(); if (janela === nova) { janela = null; definirEmLigacao(false); quickChat?.destruir(); quickChat = null; fecharAvatares(); navegadorNativo?.parar(); } });
   nova.webContents.on("did-fail-load", (_e, code, _description, _url, main) => { if (main && code !== -3) { mensagem = mensagens.servidor_fora!; void mostrarSetup(); } });
   return nova.loadURL(c.url).then(() => { anterior?.close(); mensagem = "Conectado."; }, () => undefined);
@@ -1832,7 +1832,7 @@ else {
       } else throw new Error("entrada_invalida");
       return true;
     });
-    // ADR-208: só a janela principal posiciona a view (o Quick Chat e os avatares não têm a vista do navegador).
+    // ADR-209: só a janela principal posiciona a view (o Quick Chat e os avatares não têm a vista do navegador).
     ipcMain.handle(CANAIS_NAVEGADOR_NATIVO.colocar, (e, cru: unknown): RespostaVistaNativa => {
       validarRemetenteWeb(e);
       const pedido = lerPedidoVistaNativa(cru);

@@ -3,7 +3,7 @@ import type { VistaNavegador } from "../../../src/contracts/navegador-do-bot.ts"
 import type { EventoVistaNativa, PonteNavegadorNativo } from "../../../src/contracts/navegador-nativo.ts";
 import { areaCoberta, assinarNavegadorNativo, destaqueDaVista, pedidoDaVista, pontosDeAmostra, retanguloDoSite, vistaMostraOSite } from "../../../web/lib/navegador-nativo.ts";
 
-/** ADR-208: quando o site de verdade aparece na vista do navegador (no app), em que retângulo, e quando ele sai. */
+/** ADR-209: quando o site de verdade aparece na vista do navegador (no app), em que retângulo, e quando ele sai. */
 const vista = (x: Partial<VistaNavegador> = {}): VistaNavegador => ({
   agenteId: "a1", estado: "ao_vivo", controle: "bot", lugar: { tipo: "mac", nome: "Mac" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null,
   segredoNaPagina: false, ofertaGuardar: null, atividadeEm: 1_000, erro: null, viewport: { w: 1280, h: 800 }, ...x,

@@ -155,7 +155,7 @@ const ponte: NodDesktop = {
   seuComputadorPermissoes: () => ipcRenderer.invoke(CANAIS_MAC.seuComputadorPermissoes),
   seuComputadorPedirPermissao: (qual: "acessibilidade" | "gravacao_de_tela") => ipcRenderer.invoke(CANAIS_MAC.seuComputadorPedirPermissao, qual),
   seuComputadorParar: () => ipcRenderer.invoke(CANAIS_MAC.seuComputadorParar),
-  // ADR-208: a página diz onde a view do navegador do bot fica; o processo principal confere o remetente e os números.
+  // ADR-209: a página diz onde a view do navegador do bot fica; o processo principal confere o remetente e os números.
   navegadorNativoColocar: (pedido: PedidoVistaNativa) => ipcRenderer.invoke(CANAIS_NAVEGADOR_NATIVO.colocar, pedido),
   aoNavegadorNativo: (fn: (evento: EventoVistaNativa) => void) => {
     ipcRenderer.removeAllListeners(CANAIS_NAVEGADOR_NATIVO.evento);

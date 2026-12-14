@@ -404,7 +404,7 @@ jobs:
       - name: Smoke da janela
         timeout-minutes: 5
         run: npx electron scripts/desktop/smoke-window.mjs
-      # ADR-208: o navegador nativo com o Electron e o agent-browser de verdade, contra páginas de um servidor local
+      # ADR-209: o navegador nativo com o Electron e o agent-browser de verdade, contra páginas de um servidor local
       # (sem rede): abrir, ler, clicar, a view na janela, a entrada da pessoa barrada sem controle, abas, download.
       - name: Navegador nativo (Electron + agent-browser)
         timeout-minutes: 6

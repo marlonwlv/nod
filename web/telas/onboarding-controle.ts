@@ -11,7 +11,7 @@ import { criarEsteComputador } from "./este-computador.ts";
 import { htmlConversaTexto, LINHA_PULOU, SO_OLHAR, type PassoTexto } from "./conversa-texto.ts";
 import { destinoAoFimDoOla, htmlGuia, notaForaDoApp, ORDEM_IAS, textoComoLiberar, type AvisoOnboarding, type EstadoTelaOnboarding, type FaseTela, type VistaOnboarding } from "./onboarding.ts";
 import { nesteMac } from "../lib/plataforma-da-tela.ts";
-import { APPS, andar, apresentacaoInicial, emailDoGoogle, nomeDoBot, passoAtual, PASSOS, type EstadoApresentacao } from "./apresentacao.ts";
+import { APPS, andar, apresentacaoInicial, emailDoGoogle, nomeDoBot, passoAtual, PASSOS, type ChromeNaApresentacao, type EstadoApresentacao } from "./apresentacao.ts";
 import { COMEMORA_MS, etapasDoBot, type DepsCriarBot } from "./criar-bot.ts";
 import { ErroDoPreparo, novoPreparo, rodarPreparo, tique } from "../lib/preparo.ts";
 
@@ -82,6 +82,11 @@ export type DepsOnboarding = {
    * a tela mostra o botão; `entrar` abre o cartão de conta (a camada já fechou). Ausente = sem saída, como antes.
    */
   entrarNaConta?: { disponivel: () => boolean; entrar: () => void };
+  /**
+   * ADR-208: o Chrome da pessoa no passo dos apps. `ler` diz em que pé está (null = este navegador não é um Chrome, ou o
+   * servidor não tem o recurso: a linha não aparece); `conectar` pede o código e o entrega à extensão (false = não deu).
+   */
+  seuChrome?: { ler: () => Promise<ChromeNaApresentacao | null>; conectar: () => Promise<boolean> };
 };
 
 export type TelaOnboarding = ReturnType<typeof criarTelaOnboarding>;
@@ -511,7 +516,29 @@ export function criarTelaOnboarding(deps: DepsOnboarding) {
   /** Um passo novo: o título dele recebe o foco no componente (web/react/onboarding/apresentacao.tsx). */
   function mudarApres(novo: EstadoApresentacao): void {
     apres = novo;
+    vigiarChrome();
     deps.aoMudar();
+  }
+
+  /**
+   * ADR-208: no passo dos apps, a linha "Seu Chrome" relê a cada 2 s (a pessoa instala a extensão noutra aba e confirma
+   * nela): a linha anda sozinha de Instalar para Conectar e de Conectando para Conectado. Fora do passo, o relógio para.
+   */
+  let relogioChrome: number | null = null;
+  let confirmandoChromeAte = 0;
+  async function lerChrome(): Promise<void> {
+    const lido = await deps.seuChrome?.ler().catch(() => null) ?? null;
+    // Enquanto a pessoa confirma na extensão (até 2 min), "conectar" na leitura ainda é "confirmar" na tela.
+    const chrome: ChromeNaApresentacao | null = lido && lido.fase === "conectar" && Date.now() < confirmandoChromeAte ? { ...lido, fase: "confirmar" } : lido;
+    if (chrome?.fase === "conectado") confirmandoChromeAte = 0;
+    if ((apres.chrome ?? null)?.fase === chrome?.fase && (apres.chrome ?? null)?.loja === chrome?.loja) return;
+    apres = { ...apres, chrome };
+    deps.aoMudar();
+  }
+  function vigiarChrome(): void {
+    const noPasso = !!deps.seuChrome && passoAtual(apres) === "apps" && deps.aberto();
+    if (noPasso && relogioChrome === null) { void lerChrome(); relogioChrome = window.setInterval(() => { if (passoAtual(apres) !== "apps" || !deps.aberto()) vigiarChrome(); else void lerChrome(); }, 2_000); }
+    if (!noPasso && relogioChrome !== null) { window.clearInterval(relogioChrome); relogioChrome = null; }
   }
 
   function guardarRespostas(): void {
@@ -601,6 +628,16 @@ export function criarTelaOnboarding(deps: DepsOnboarding) {
     "apres-digitar": (d) => {
       if (d.campo === "nome") apres = { ...apres, nome: d.valor ?? "" };
       else if (d.campo === "primeira") apres = { ...apres, primeira: d.valor ?? "" };
+    },
+    // ADR-208: o link abre a loja numa aba; a linha relê sozinha (vigiarChrome). Conectar pede o código e o entrega à extensão.
+    "apres-chrome-instalar": () => vigiarChrome(),
+    "apres-chrome-conectar": async () => {
+      if (!deps.seuChrome || !apres.chrome) return;
+      apres = { ...apres, chrome: { ...apres.chrome, fase: "confirmar" } };
+      deps.aoMudar();
+      // definido em 2026-12-14: o código vale dois minutos; depois disso a linha volta a oferecer Conectar.
+      confirmandoChromeAte = (await deps.seuChrome.conectar().catch(() => false)) ? Date.now() + 2 * 60_000 : 0;
+      await lerChrome();
     },
     // O login do app abre DENTRO do clique (o navegador bloqueia a janela fora dele); o acesso do bot sai no preparo.
     "apres-conectar": (d) => {
@@ -814,6 +851,7 @@ export function criarTelaOnboarding(deps: DepsOnboarding) {
       if (relogioPreparo) window.clearInterval(relogioPreparo);
       relogioPreparo = 0;
       computador.descartar();
+      if (relogioChrome !== null) { window.clearInterval(relogioChrome); relogioChrome = null; }
       teste.descartar();
     },
   };

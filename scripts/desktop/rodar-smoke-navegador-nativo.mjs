@@ -1,4 +1,4 @@
-// ADR-208 (definido em 2026-12-14): empacota o teste de fumaça do navegador nativo e roda no Electron do projeto.
+// ADR-209 (definido em 2026-12-14): empacota o teste de fumaça do navegador nativo e roda no Electron do projeto.
 // Fica fora do `npm run check` porque precisa de tela (macOS, ou Linux com xvfb) e do binário do agent-browser.
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";

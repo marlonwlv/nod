@@ -49,7 +49,7 @@ export type OpcoesDaVista = {
   entrarEuMesmo?: (agenteId: string, decisaoId: string) => Promise<VistaNavegador | null>;
   /** Os testes passam um socket falso e o relógio; o padrão é o WebSocket do navegador. */
   abrirSocket?: (url: string) => SocketDaVista;
-  /** ADR-208: a ponte do app que põe o site de verdade na área da imagem (padrão: `window.nodDesktop`; null = sem). */
+  /** ADR-209: a ponte do app que põe o site de verdade na área da imagem (padrão: `window.nodDesktop`; null = sem). */
   nativo?: PonteNavegadorNativo | null;
   agora?: () => number;
   menosMovimento?: () => boolean;
@@ -425,7 +425,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     ultimoPasso = passo.em;
   }
 
-  // ---- o site de verdade, no app (ADR-208) ----------------------------------------------------------------------------------
+  // ---- o site de verdade, no app (ADR-209) ----------------------------------------------------------------------------------
 
   const ponteNativa: PonteNavegadorNativo | null = o.nativo !== undefined ? o.nativo : (typeof window !== "undefined" ? window.nodDesktop ?? null : null);
   let nativoMandado = "";

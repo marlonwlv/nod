@@ -10,7 +10,7 @@ import { log } from "../src/obs/log.ts";
 import { agenteSemElectron, criarRelayCdp, destinoPermitido, proxyDosArgs, type AbaDoRelay, type RelayCdp } from "./navegador-nativo-relay.ts";
 
 /**
- * ADR-208 (definido em 2026-12-14): o navegador do bot dentro do app. Cada aba do bot é uma `WebContentsView` (a página
+ * ADR-209 (definido em 2026-12-14): o navegador do bot dentro do app. Cada aba do bot é uma `WebContentsView` (a página
  * de verdade, não uma imagem), com a sessão própria do bot (cookies e logins dele, nunca os do app nem os de outro bot).
  * O agent-browser de sempre a dirige pelo relay (navegador-nativo-relay.ts), que fala com o depurador de cada aba; a
  * janela do nod só decide ONDE a aba aparece (`colocar`, pedido pela página do bot).

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { agenteSemElectron, criarRelayCdp, destinoPermitido, pontoNaEscala, proxyDosArgs, type AbaDoRelay, type CasaDoRelay } from "../../../desktop/navegador-nativo-relay.ts";
 
 /**
- * ADR-208: o relay que faz as abas do app parecerem um navegador para o agent-browser (`--cdp`). A casa aqui é falsa; o
+ * ADR-209: o relay que faz as abas do app parecerem um navegador para o agent-browser (`--cdp`). A casa aqui é falsa; o
  * teste de fumaça (scripts/desktop/smoke-navegador-nativo.ts) roda o mesmo relay com o Electron e o agent-browser reais.
  */
 type Chamada = { aba: string; metodo: string; params: Record<string, unknown>; filha?: string };
@@ -39,7 +39,7 @@ function montar(o: { escala?: number } = {}) {
   return { relay, casa, nova, pedir, anexar, chamadas, saidas, ativadas, metricas, downloads, abas };
 }
 
-describe("o relay CDP do navegador nativo (ADR-208)", () => {
+describe("o relay CDP do navegador nativo (ADR-209)", () => {
   it("responde como um navegador: versão, abas e o contexto único", async () => {
     const t = montar();
     t.nova("a1");

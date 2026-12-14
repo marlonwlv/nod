@@ -128,6 +128,7 @@ const TIPOS: Record<TipoFrame, true> = {
   "computador.estado": true,
   "navegador.mudou": true,
   "seu_computador.mudou": true,
+  "seu_chrome.mudou": true,
   resumed: true,
 };
 

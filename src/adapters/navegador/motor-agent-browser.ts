@@ -58,7 +58,7 @@ export type ArquivoEnviado = { nome: string; bytes: number; sha256: string };
 export type FatiaRecurso = { total: number; sha256: string; base64: string };
 
 /**
- * ADR-208: o que o motor pede ao app que hospeda as abas do bot (desktop/navegador-nativo.ts). O endereço é o relay CDP
+ * ADR-209: o que o motor pede ao app que hospeda as abas do bot (desktop/navegador-nativo.ts). O endereço é o relay CDP
  * do app em 127.0.0.1, com a senha no cabeçalho (nunca no argv); a identificação é a do site visto por aquelas abas.
  */
 export type NavegadorNativoDoMotor = {
@@ -279,7 +279,7 @@ export type OpcoesMotorAgentBrowser = {
   /** XUM-67: o CDP do perfil de um bot (padrão: `criarCdpDoPerfil`); o teste troca por um falso. */
   cdp?: (perfil: string) => CdpDoPerfil;
   /**
-   * ADR-208: o navegador nativo desta máquina (o app, com a janela dele). Presente, o agent-browser não sobe Chrome
+   * ADR-209: o navegador nativo desta máquina (o app, com a janela dele). Presente, o agent-browser não sobe Chrome
    * nenhum: conecta-se (`--cdp`) às abas que o app hospeda. Ausente = o Chrome sem janela de sempre (servidor e motor).
    */
   nativo?: NavegadorNativoDoMotor;
@@ -578,7 +578,7 @@ export function sessaoDoAgentBrowser(s: Pick<SessaoNavegador, "agenteId" | "perf
 }
 
 /**
- * ADR-208: a sessão do agent-browser no navegador nativo é outra (`…-n`): o daemon do Chrome sem janela que ainda
+ * ADR-209: a sessão do agent-browser no navegador nativo é outra (`…-n`): o daemon do Chrome sem janela que ainda
  * estiver de pé (de antes da atualização do app) não é reaproveitado, porque um daemon vivo ignora o `--cdp` novo
  * (medido em 2026-12-14, 0.43.0: `settings.changes[{option:"cdp", applied:false, effect:"relaunch"}]`).
  */
@@ -746,7 +746,7 @@ const POR: Readonly<Record<string, string>> = { papel: "role", texto: "text", ro
 const ACAO_PROCURAR: Readonly<Record<string, string>> = { clicar: "click", preencher: "fill", passar_mouse: "hover" };
 
 /** O elemento focado (e, num campo de formulário, o botão que o Enter dispara), em JS de página fixo do servidor. */
-const JS_FOCADO = `(() => { const e = document.activeElement; if (!e || e === document.body) return null;
+export const JS_FOCADO = `(() => { const e = document.activeElement; if (!e || e === document.body) return null;
   const nomeDe = (x) => (x.getAttribute('aria-label') || x.innerText || x.value || x.getAttribute('title') || '').trim().slice(0, 200);
   const tag = e.tagName.toLowerCase(); const tipo = (e.getAttribute('type') || '').toLowerCase();
   if (e.form && tag === 'input' && tipo !== 'submit' && tipo !== 'button') { const b = e.form.querySelector('[type=submit], button:not([type])'); if (b) return { papel: 'button', nome: nomeDe(b) }; return { papel: 'textbox', nome: nomeDe(e) }; }
@@ -899,7 +899,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       AGENT_BROWSER_NAMESPACE: "nod",
       // XUM-66: o incógnito não aponta perfil nem chave: o agent-browser sobe um perfil temporário vazio e o apaga no
       // `close`. Os arquivos baixados seguem na pasta do bot (são trabalho do bot, não estado do site).
-      // ADR-208: no navegador nativo o perfil é a sessão do bot no app (o agent-browser só se conecta), e a senha do
+      // ADR-209: no navegador nativo o perfil é a sessão do bot no app (o agent-browser só se conecta), e a senha do
       // relay vai no cabeçalho do WebSocket, pelo ambiente (nunca no argv, que outro processo lê).
       ...(cdp ? { AGENT_BROWSER_CDP_HEADERS: JSON.stringify(cdp) } : s.perfil === "incognito" ? {} : { AGENT_BROWSER_PROFILE: join(base, "perfil"), AGENT_BROWSER_ENCRYPTION_KEY: chaveDoBot(o.segredo, s.agenteId) }),
       AGENT_BROWSER_DOWNLOAD_PATH: join(base, "arquivos"),
@@ -923,7 +923,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
   }
 
   /**
-   * ADR-208: a primeira vez que um bot usa o navegador nativo, os cookies do perfil antigo dele (o do Chrome sem janela,
+   * ADR-209: a primeira vez que um bot usa o navegador nativo, os cookies do perfil antigo dele (o do Chrome sem janela,
    * nesta mesma máquina) vão para a sessão do app: quem já estava logado nos sites continua. Uma vez por bot (a marca
    * `nativo-migrado` na pasta dele); o que não é cookie (localStorage, IndexedDB) não vem. Falhou: a marca não é gravada
    * e a próxima abertura do app tenta de novo; o comando do bot nunca espera além desta tentativa.
@@ -964,7 +964,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     await mkdir(join(pasta(s), "arquivos"), { recursive: true });
     await vigiaPermissoes.garantir(pasta(s), fichaDaVigia(o.segredo, s.agenteId));
     const contido = await argsDaRede();
-    // ADR-208: com o app hospedando as abas, o comando leva o endereço do relay; sem ele, o Chrome sem janela de sempre.
+    // ADR-209: com o app hospedando as abas, o comando leva o endereço do relay; sem ele, o Chrome sem janela de sempre.
     if (o.nativo) await trazerDoPerfilAntigo(s, contido);
     const nativo = o.nativo ? await o.nativo.endereco(s, contido) : null;
     const r = await executor({
@@ -1106,7 +1106,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     const base = str(d.origin) || str((await rodar(s, ["get", "url"])).url);
     try { return new URL(href, base || undefined).toString(); } catch { return null; }
   }
-  /** ADR-208: no app, a sessão do bot recebe o arquivo do clique; o prazo cancela o download (sem fechar aba nenhuma). */
+  /** ADR-209: no app, a sessão do bot recebe o arquivo do clique; o prazo cancela o download (sem fechar aba nenhuma). */
   async function baixarPeloClique(s: SessaoNavegador, nativo: NavegadorNativoDoMotor, alvo: string, caminho: string): Promise<void> {
     const espera = nativo.esperarDownload(s, caminho);
     let relogio: ReturnType<typeof setTimeout> | undefined;
@@ -1510,7 +1510,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     abaNova: serial(async (s, url) => { await rodar(s, ["tab", "new", ...(url ? [url] : [])], PRAZO_ABRIR_MS); await reselecionarAtiva(s); }),
     abaTrocar: serial(async (s, id) => { await rodar(s, ["tab", id]); }),
     // XUM-67: pelo CDP do perfil, na vez da sessão (não cruza com um comando do bot no meio).
-    // ADR-208: no app não há perfil de Chrome para medir nem congelar (as abas são do processo do app); "não sei" e
+    // ADR-209: no app não há perfil de Chrome para medir nem congelar (as abas são do processo do app); "não sei" e
     // "não fiz" são as respostas que o zelador já trata.
     recursos: serial(async (s) => (o.nativo ? null : cdpDe(s).recursos())),
     congelarAba: serial(async (s, targetId, congelar) => (o.nativo ? false : cdpDe(s).ciclo(targetId, congelar ? "frozen" : "active"))),

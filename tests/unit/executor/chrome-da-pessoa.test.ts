@@ -18,8 +18,9 @@ describe("a extensão e o host", () => {
     expect(manifesto.key).toBe(CHAVE_DA_EXTENSAO);
     expect(ID_DA_EXTENSAO).toMatch(/^[a-p]{32}$/u);
     expect(idDaExtensao(manifesto.key)).toBe(ID_DA_EXTENSAO);
-    // Só o que precisa: ler cookies e falar com o host (o alarme religa o service worker).
-    expect(manifesto.permissions.sort()).toEqual(["alarms", "cookies", "nativeMessaging"]);
+    // Ler cookies e falar com o host (o alarme religa o service worker); o resto é do "Seu Chrome" (ADR-208), conferido em
+    // tests/unit/extensao-chrome/extensao.test.ts.
+    for (const p of ["alarms", "cookies", "nativeMessaging"]) expect(manifesto.permissions).toContain(p);
     expect(manifestoDoHost("C:\\nod\\navegador-host.cmd")).toEqual({ name: NOME_DO_HOST, description: expect.any(String), path: "C:\\nod\\navegador-host.cmd", type: "stdio", allowed_origins: [`chrome-extension://${ID_DA_EXTENSAO}/`] });
   });
 

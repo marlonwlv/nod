@@ -1,6 +1,6 @@
 import type { DestaqueNativo, PedidoVistaNativa, RetanguloNativo } from "../src/contracts/navegador-nativo.ts";
 /**
- * ADR-208 (definido em 2026-12-14): o relay CDP do navegador nativo. O agent-browser de sempre (o mesmo motor do Chrome
+ * ADR-209 (definido em 2026-12-14): o relay CDP do navegador nativo. O agent-browser de sempre (o mesmo motor do Chrome
  * sem janela) se conecta aqui com `--cdp` e acha que fala com um Chrome inteiro; por trás, cada aba é uma view do app e
  * cada comando vai ao depurador dela (`webContents.debugger`), sem porta de depuração aberta no Electron. É o desenho do
  * T3 Code (CdpRelay, com o Playwright no lugar do agent-browser) e do app do Claude (view + depurador de dentro).

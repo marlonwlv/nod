@@ -124,6 +124,8 @@ export const ehPerfil = (v: unknown): v is PerfilNavegador => typeof v === "stri
  */
 export function fraseDoPerfil(perfil: PerfilNavegador, lugar: LugarNavegador): string {
   const onde = fraseDoLugar(lugar);
+  // ADR-208: no Chrome da pessoa não há perfil do bot; as contas são as dela, e o bot age só no que a tarefa pede.
+  if (lugar.tipo === "chrome") return "Chrome da própria pessoa, pela extensão do nod: valem as contas em que ela já entrou. As abas abrem num grupo do nod, sem tirar o foco dela. Faça só o que a tarefa pede e feche as abas que abriu quando terminar.";
   return perfil === "anonima"
     ? `Aba anônima ${onde}: começou sem login nenhum, e nada dela fica salvo quando o navegador fechar.`
     : `Perfil do bot ${onde}: valem os logins guardados ${onde}; o que entrar aqui fica salvo neste perfil.`;

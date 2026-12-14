@@ -1199,7 +1199,7 @@ describe("XUM-64: a ação volta com a página assentada", () => {
   });
 });
 
-describe("o navegador nativo do app (ADR-208)", () => {
+describe("o navegador nativo do app (ADR-209)", () => {
   type Nativo = NonNullable<Parameters<typeof criarMotorAgentBrowser>[0]["nativo"]>;
   const montarNativo = (x: Partial<Nativo> = {}) => {
     const importados: { agenteId: string; cookies: readonly { name: string }[] }[] = [];

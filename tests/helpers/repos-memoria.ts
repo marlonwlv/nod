@@ -4664,6 +4664,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
     },
     // ADR-197 (0187): os apps do computador da pessoa por bot, num Map por banco de mentira.
     seuComputadorApps: seuComputadorEmMemoria(b, escopo),
+    seuChrome: reposSoNoPostgres("seuChrome"),
     // ADR-200 (0189): o app do Slack de cada bot, as threads, o dedupe e o acesso.
     slack: slackEmMemoria(b, escopo),
   } satisfies Repos;
@@ -4698,7 +4699,7 @@ function seuComputadorEmMemoria(b: object, escopo: Escopo): Repos["seuComputador
 /** ADR-166: Ajustes > Aprovações em memória, um conjunto por banco de mentira. */
 const AJUSTES_EM_MEMORIA = new WeakMap<object, { regras: RegraRevisor[]; niveis: (NivelDeFerramenta & { ownerId: string })[]; tetos: { ownerId: string; teto: TetoModo }[] }>();
 /** Repo que só existe no Postgres: qualquer chamada em memória é erro do teste, nunca um vazio silencioso. */
-function reposSoNoPostgres<K extends "vmsDoNod" | "vezNaSala" | "memoriaDeTime" | "passkeys" | "cofreLogins" | "cofre">(nome: K): Repos[K] {
+function reposSoNoPostgres<K extends "vmsDoNod" | "vezNaSala" | "memoriaDeTime" | "passkeys" | "cofreLogins" | "cofre" | "seuChrome">(nome: K): Repos[K] {
   return new Proxy({}, { get: (_, m) => () => { throw new Error(`${nome}.${String(m)} só existe no Postgres`); } }) as Repos[K];
 }
 

@@ -3,7 +3,7 @@ import type { DestaqueNativo, EventoVistaNativa, PedidoVistaNativa, PonteNavegad
 import { retanguloDaImagem } from "./navegador-vista.ts";
 
 /**
- * ADR-208 (definido em 2026-12-14): o lado da página do navegador nativo. No app, com o navegador do bot no computador
+ * ADR-209 (definido em 2026-12-14): o lado da página do navegador nativo. No app, com o navegador do bot no computador
  * da pessoa, o site aparece como uma view de verdade por cima da área da imagem. Aqui mora a conta pura: quando o site
  * aparece, em que retângulo, e quando algo da tela do nod está por cima (aí a view sai e a imagem transmitida, que
  * continua chegando por baixo, aparece no lugar).

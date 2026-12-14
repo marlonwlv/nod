@@ -52,7 +52,15 @@ export type EstadoApresentacao = {
   preparo: EstadoPreparo | null;
   /** O slug do app cujo login está aberto agora. */
   conectando: string | null;
+  /** ADR-208: a linha "Seu Chrome" do passo dos apps; null/ausente = não aparece (não é um Chrome, ou o servidor não tem). */
+  chrome?: ChromeNaApresentacao | null;
 };
+
+/**
+ * ADR-208: o Chrome da pessoa no onboarding. `instalar`: falta a extensão; `conectar`: ela está aqui; `confirmar`: a
+ * extensão abriu a página de confirmação (a pessoa toca em Conectar lá); `conectado`: os bots já podem usar.
+ */
+export type ChromeNaApresentacao = { fase: "instalar" | "conectar" | "confirmar" | "conectado"; loja: string };
 
 export function apresentacaoInicial(): EstadoApresentacao {
   return { passo: 0, funcao: null, origem: null, apps: [], nome: "", forma: FORMA_PADRAO, cor: COR_PADRAO, primeira: "", preparo: null, conectando: null };

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>nod</title>
+  <link rel="stylesheet" href="nod.css">
+  <style>
+    body { width: 340px; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+    .topo { display: flex; align-items: center; justify-content: space-between; }
+    .acoes { display: flex; gap: 8px; }
+    .acoes button { flex: 1; }
+  </style>
+</head>
+<body>
+  <div class="topo">
+    <div class="marca"><img src="icones/48.png" alt="">nod</div>
+    <span class="pequeno" id="versao"></span>
+  </div>
+
+  <section id="desconectado" hidden>
+    <p>Este Chrome ainda não está conectado ao nod.</p>
+    <p class="fraco" style="margin: 6px 0 12px">Conectado, seus bots usam abas daqui, num grupo só deles, com os logins que você já tem.</p>
+    <button class="principal" id="conectar" style="width: 100%">Conectar ao nod</button>
+  </section>
+
+  <section id="conectado" hidden>
+    <div class="lista">
+      <div class="linha">
+        <span class="ponto" id="ponto"></span>
+        <div class="meio"><p id="situacao"></p><p class="pequeno" id="detalhe"></p></div>
+      </div>
+    </div>
+    <p class="aviso" id="avisoUsar" hidden style="margin-top: 10px">Os bots estão desligados para este Chrome. Ligue de novo no nod, em Configurações › Seu Chrome.</p>
+    <div class="acoes" style="margin-top: 12px">
+      <button class="perigo" id="parar">Parar tudo</button>
+      <button class="principal" id="retomar" hidden>Retomar</button>
+    </div>
+    <p class="pequeno" style="margin-top: 6px">Atalho para parar: Alt+Shift+K. O Cancelar da faixa do Chrome também para.</p>
+  </section>
+
+  <section id="blocoBloqueios" hidden>
+    <h2>Sites protegidos que um bot tentou abrir</h2>
+    <div class="lista" id="bloqueios"></div>
+  </section>
+
+  <section id="blocoLiberados" hidden>
+    <h2>Sites protegidos que você liberou</h2>
+    <div class="lista" id="liberados"></div>
+  </section>
+
+  <section id="rodape" hidden>
+    <button class="texto" id="desconectar">Desconectar este Chrome</button>
+  </section>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

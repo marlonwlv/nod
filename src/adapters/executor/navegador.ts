@@ -569,7 +569,7 @@ const PRAZO_INSTALAR_MS = 10 * 60_000;
  * `agent-browser install` em segundo plano e responde `indisponivel` com a frase para o bot ("tente em 2 min") até
  * terminar; a marca `chrome-instalado` na pasta evita repetir nas próximas aberturas.
  */
-export function motorDaMaquina(o: { dados: string; binario: string | null | (() => Promise<string | null>); chrome: () => string | null; executor?: ExecutorProcesso; env?: Readonly<Record<string, string | undefined>>; plataforma?: string; /** ADR-208: o app hospeda as abas (sem Chrome à parte). */ nativo?: NavegadorNativoDoMotor }): () => Promise<MotorNavegador> {
+export function motorDaMaquina(o: { dados: string; binario: string | null | (() => Promise<string | null>); chrome: () => string | null; executor?: ExecutorProcesso; env?: Readonly<Record<string, string | undefined>>; plataforma?: string; /** ADR-209: o app hospeda as abas (sem Chrome à parte). */ nativo?: NavegadorNativoDoMotor }): () => Promise<MotorNavegador> {
   let motor: MotorNavegador | null = null;
   let instalando: Promise<boolean> | null = null;
   let falhouAInstalar = false;
@@ -582,7 +582,7 @@ export function motorDaMaquina(o: { dados: string; binario: string | null | (() 
     if (!o.binario) throw new FalhaNavegador("indisponivel", "o agent-browser não está instalado nesta máquina (atualize o app do nod)");
     const chrome = o.chrome();
     if (o.nativo) {
-      // ADR-208: as abas são do app; não há Chrome a instalar nem a sondar (a sonda de prontidão é do Chrome sem janela).
+      // ADR-209: as abas são do app; não há Chrome a instalar nem a sondar (a sonda de prontidão é do Chrome sem janela).
       // O Chrome do sistema, quando existe, só serve à leitura única do perfil antigo (os cookies de quem já usava).
       motor = criarMotorAgentBrowser({ dados: o.dados, segredo: await segredoDaMaquina(o.dados), binario: o.binario as string, chrome, nativo: o.nativo, ...(o.executor ? { executor: o.executor } : {}) });
       return motor;

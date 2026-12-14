@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { lerPedidoVistaNativa } from "../../../desktop/navegador-nativo-relay.ts";
 
-/** ADR-208: o pedido da página ao processo principal é conferido campo a campo (a página é remota; o app não confia). */
+/** ADR-209: o pedido da página ao processo principal é conferido campo a campo (a página é remota; o app não confia). */
 const ID = "3f0c2a52-6f0e-4d53-9d0e-0f1d2c3b4a59";
 const ret = { x: 10, y: 20, w: 640, h: 400 };
 

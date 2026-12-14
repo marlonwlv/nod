@@ -1,5 +1,5 @@
 /**
- * ADR-208 (definido em 2026-12-14): o teste de fumaça do navegador nativo. Sobe o Electron de verdade, o módulo
+ * ADR-209 (definido em 2026-12-14): o teste de fumaça do navegador nativo. Sobe o Electron de verdade, o módulo
  * `desktop/navegador-nativo.ts` de verdade e o agent-browser de verdade (pelo motor do nod), contra páginas servidas
  * por um servidor local deste script. Nada aqui é falso além da contenção de rede (as páginas são de 127.0.0.1).
  *

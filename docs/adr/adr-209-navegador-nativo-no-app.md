@@ -1,4 +1,4 @@
-# ADR-208 — O navegador do bot dentro do app: a página de verdade na janela do nod, com o computador ligado
+# ADR-209 — O navegador do bot dentro do app: a página de verdade na janela do nod, com o computador ligado
 
 Status: aceita (2026-12-14, pedido do dono: "um navegador não-headless, nativo, embutido no próprio app, como o T3 e o
 Claude; a opção número um quando o computador estiver ligado") · Frente "Navegador, computador e seu Mac" · Emenda a

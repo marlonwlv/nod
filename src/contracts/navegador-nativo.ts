@@ -1,5 +1,5 @@
 /**
- * ADR-208 (definido em 2026-12-14): o navegador nativo do bot no app. Com o computador da pessoa ligado, a página do
+ * ADR-209 (definido em 2026-12-14): o navegador nativo do bot no app. Com o computador da pessoa ligado, a página do
  * bot é uma view de verdade dentro da janela do nod (como o T3 Code e o app do Claude), e não uma imagem transmitida.
  * Aqui mora só o que a janela web e o processo principal combinam: onde a view fica e o que ela avisa de volta.
  *
