@@ -84,6 +84,16 @@ describe("sites protegidos", () => {
     expect(siteProtegido(hostDe("https://naoitau.com.br/"))).toBeNull();
   });
 
+  it("bancos com domínio de topo próprio e o login da Apple também são protegidos", async () => {
+    const { siteProtegido, hostDe } = await modulo<Sites>("sites-protegidos.js");
+    // O internet banking do Bradesco mora em banco.bradesco e o Next em next.bradesco (QA-502).
+    expect(siteProtegido(hostDe("https://banco.bradesco/html/classic/index.shtm"))).toBe("banco");
+    expect(siteProtegido(hostDe("https://next.bradesco/"))).toBe("banco");
+    expect(siteProtegido(hostDe("https://nic.itau/"))).toBe("banco");
+    expect(siteProtegido(hostDe("https://idmsa.apple.com/appleauth/auth/signin"))).toBe("conta");
+    expect(siteProtegido(hostDe("https://bradesco.exemplo.com/"))).toBeNull();
+  });
+
   it("a pessoa libera um site por vez; página que não é da web nunca abre", async () => {
     const { recusaDoSite } = await modulo<Sites>("sites-protegidos.js");
     expect(recusaDoSite("https://www.itau.com.br/", [])).toMatchObject({ host: "www.itau.com.br", tipo: "banco" });
