@@ -93,6 +93,8 @@ export type TipoFrame =
   | "navegador.mudou"
   /** ADR-197 (2026-11-26): o bot agiu no computador da pessoa: {agenteId}. A web relê GET /agentes/:id/seu-computador. */
   | "seu_computador.mudou"
+  /** ADR-208 (2026-12-14): um Chrome da pessoa conectou, saiu ou mudou o "usar": {}. A web relê GET /seu-chrome. */
+  | "seu_chrome.mudou"
   | "resumed";
 
 /**

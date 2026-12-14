@@ -7,6 +7,7 @@ import { CANAIS_MIDIA, type PonteMidia } from "../src/contracts/midia-desktop.ts
 import { CANAIS_MICROFONE } from "../src/contracts/desktop-microfone.ts";
 import { CANAIS_REMOVER, type OpcoesRemover } from "../src/contracts/remover-computador.ts";
 import { CANAIS_MAC, type FamiliaMac } from "../src/contracts/desktop-mac.ts";
+import { CANAIS_NAVEGADOR_NATIVO, type EventoVistaNativa, type PedidoVistaNativa } from "../src/contracts/navegador-nativo.ts";
 import { CANAIS_ATUALIZACAO, type AtualizacaoNaTela, type PedidoReinicio, type PonteAtualizacaoApp } from "../src/contracts/desktop-atualizacao.ts";
 
 /**
@@ -154,6 +155,12 @@ const ponte: NodDesktop = {
   seuComputadorPermissoes: () => ipcRenderer.invoke(CANAIS_MAC.seuComputadorPermissoes),
   seuComputadorPedirPermissao: (qual: "acessibilidade" | "gravacao_de_tela") => ipcRenderer.invoke(CANAIS_MAC.seuComputadorPedirPermissao, qual),
   seuComputadorParar: () => ipcRenderer.invoke(CANAIS_MAC.seuComputadorParar),
+  // ADR-209: a página diz onde a view do navegador do bot fica; o processo principal confere o remetente e os números.
+  navegadorNativoColocar: (pedido: PedidoVistaNativa) => ipcRenderer.invoke(CANAIS_NAVEGADOR_NATIVO.colocar, pedido),
+  aoNavegadorNativo: (fn: (evento: EventoVistaNativa) => void) => {
+    ipcRenderer.removeAllListeners(CANAIS_NAVEGADOR_NATIVO.evento);
+    ipcRenderer.on(CANAIS_NAVEGADOR_NATIVO.evento, (_evento, e: EventoVistaNativa) => fn(e));
+  },
   aoAbrir: (fn: (alvo: AlvoAviso) => void) => {
     // Um ouvinte só (a página registra uma vez; recarregar recria o preload). O evento do IPC não vai à página.
     ipcRenderer.removeAllListeners(CANAIS_DESKTOP.abrir);

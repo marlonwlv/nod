@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OperacaoNavegador, RespostaNavegador, VistaNavegador } from "../../../src/contracts/navegador-do-bot.ts";
 import { SELETOR_MODAL } from "../../../web/lib/atalhos.ts";
 import { criarNavegadorNaTela, lerAbasDeLugar, MS_RELOGIO_GRAVACAO } from "../../../web/telas/navegador.ts";
+import type { EventoVistaNativa, PedidoVistaNativa, PonteNavegadorNativo } from "../../../src/contracts/navegador-nativo.ts";
 import { ESPERAS_DO_CANAL_MS, JITTER_DO_CANAL, montarVistaNavegador, MS_CANAL_CALADO, MS_CRUZAR_PILULA, type SocketDaVista } from "../../../web/telas/navegador-vista.ts";
 import { serializarQuadroBinario } from "../../../src/adapters/navegador/quadro-binario.ts";
 
@@ -1153,5 +1154,111 @@ describe("XUM-63: a entrada leva o quadro que está na tela", () => {
     expect(tecla).toMatchObject({ evento: "keyDown", tecla: "a" });
     expect(tecla).not.toHaveProperty("quadro");
     v.destruir();
+  });
+});
+
+describe("o site de verdade no app (ADR-209)", () => {
+  let sockets: SocketFalso[];
+  let elementoNoPonto: Element | null;
+  const original = document.elementFromPoint;
+  beforeEach(() => { sockets = []; document.body.innerHTML = ""; vi.useFakeTimers(); document.elementFromPoint = () => elementoNoPonto; });
+  afterEach(() => { vi.useRealTimers(); document.elementFromPoint = original; });
+
+  const noMac = (x: Partial<VistaNavegador> = {}) => resposta(vista({ lugar: { tipo: "mac", nome: "Mac" }, ...x }));
+  function montar(r: RespostaNavegador, mostrando = true, extra: { entrarEuMesmo?: (a: string, d: string) => Promise<VistaNavegador | null> } = {}) {
+    const pedidos: PedidoVistaNativa[] = [];
+    let avisar: (e: EventoVistaNativa) => void = () => undefined;
+    const nativo: PonteNavegadorNativo = {
+      navegadorNativoColocar: async (p) => { pedidos.push(p); return { mostrando: mostrando && p.retangulo !== null }; },
+      aoNavegadorNativo: (fn) => { avisar = fn; },
+    };
+    const { api, ops } = apiFalsa();
+    const v = montarVistaNavegador({ api, agenteId: "a1", nome: () => "Ada", abrirSocket: () => { const s = new SocketFalso(); sockets.push(s); return s; }, menosMovimento: () => true, nativo, ...extra });
+    document.body.append(v.el);
+    const palco = palcoEm(v.el, 1280, 800);
+    elementoNoPonto = palco;
+    v.atualizar(r);
+    v.ligar(true);
+    return { v, pedidos, ops, palco, avisar: (e: EventoVistaNativa) => avisar(e) };
+  }
+
+  it("com o navegador no computador da pessoa, a vista pede a view na área da imagem e marca que o site é o de verdade", async () => {
+    const { v, pedidos } = montar(noMac());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pedidos.at(-1)).toEqual({ agenteId: "a1", retangulo: { x: 0, y: 0, w: 1280, h: 800 }, controle: false, destaque: null });
+    expect(v.el.dataset.nativo).toBe("sim");
+    v.destruir();
+    expect(pedidos.at(-1)?.retangulo).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("navegador no servidor: a vista não pede nada (vale a imagem de sempre)", async () => {
+    const { v, pedidos } = montar(resposta(vista({ lugar: { tipo: "nod" } })));
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(pedidos).toEqual([]);
+    expect(v.el.dataset.nativo ?? "").toBe("");
+    v.destruir();
+  });
+
+  it("um menu do nod por cima da vista guarda a view; saiu o menu, ela volta", async () => {
+    const { v, pedidos } = montar(noMac());
+    await vi.advanceTimersByTimeAsync(0);
+    elementoNoPonto = document.body;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(pedidos.at(-1)?.retangulo).toBeNull();
+    expect(v.el.dataset.nativo).toBe("");
+    elementoNoPonto = v.el.querySelector(".nv-palco");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(pedidos.at(-1)?.retangulo).toEqual({ x: 0, y: 0, w: 1280, h: 800 });
+    expect(v.el.dataset.nativo).toBe("sim");
+    v.destruir();
+  });
+
+  it("fechar o painel guarda a view (o bot segue trabalhando nela)", async () => {
+    const { v, pedidos } = montar(noMac());
+    await vi.advanceTimersByTimeAsync(0);
+    v.ligar(false);
+    expect(pedidos.at(-1)).toMatchObject({ agenteId: "a1", retangulo: null });
+    const quantos = pedidos.length;
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(pedidos).toHaveLength(quantos);
+    v.destruir();
+  });
+
+  it("a pessoa no controle e o botão da aprovação vão no pedido", async () => {
+    const caixa = { x: 10, y: 20, w: 100, h: 40 };
+    const { v, pedidos } = montar(noMac({ controle: "pessoa" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pedidos.at(-1)?.controle).toBe(true);
+    v.atualizar(noMac({ controle: "precisa_de_voce", pedido: { tipo: "aprovacao", decisaoId: "d1", pergunta: "Pagar?", botao: "pagar", classe: "pagar", touchId: true, avisoTouchId: null, caixa, lembrar: null } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pedidos.at(-1)).toMatchObject({ controle: false, destaque: { tipo: "aprovacao", caixa } });
+    v.destruir();
+  });
+
+  it("o app que não tem o navegador deste bot responde que não mostra: a vista segue na imagem", async () => {
+    const { v } = montar(noMac(), false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(v.el.dataset.nativo).toBe("");
+    v.destruir();
+  });
+
+  it("tocar no site sem controle pede para assumir; ⌘⇧A no site devolve; com o bot esperando a pessoa, o toque assume", async () => {
+    const assistindo = montar(noMac());
+    await vi.advanceTimersByTimeAsync(0);
+    assistindo.avisar({ agenteId: "a1", tipo: "toque", x: 5, y: 5 });
+    expect(assistindo.v.el.querySelector<HTMLElement>(".nv-dica-assumir")!.hidden).toBe(false);
+    expect(assistindo.ops).toEqual([]);
+    assistindo.v.destruir();
+
+    const esperando = montar(noMac({ controle: "precisa_de_voce" }));
+    await vi.advanceTimersByTimeAsync(0);
+    esperando.avisar({ agenteId: "a1", tipo: "toque", x: 5, y: 5 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(esperando.ops).toEqual(["assumir"]);
+    esperando.avisar({ agenteId: "a1", tipo: "devolver" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(esperando.ops).toEqual(["assumir", "devolver"]);
+    esperando.v.destruir();
   });
 });

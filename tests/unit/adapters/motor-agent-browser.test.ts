@@ -1198,3 +1198,104 @@ describe("XUM-64: a ação volta com a página assentada", () => {
     expect(r).toMatchObject({ titulo: "Filmes de 2024", assentamento: { estavel: true } });
   });
 });
+
+describe("o navegador nativo do app (ADR-209)", () => {
+  type Nativo = NonNullable<Parameters<typeof criarMotorAgentBrowser>[0]["nativo"]>;
+  const montarNativo = (x: Partial<Nativo> = {}) => {
+    const importados: { agenteId: string; cookies: readonly { name: string }[] }[] = [];
+    const esperas: { caminho: string; ok: (bytes: number) => void; falhar: (e: Error) => void; cancelado: boolean }[] = [];
+    const nativo: Nativo = {
+      agente: "Mozilla/5.0 Chrome/142.0.0.0 Safari/537.36",
+      endereco: async () => ({ url: "ws://127.0.0.1:4321/ficha", cabecalhos: { Authorization: "Bearer senha-do-relay" } }),
+      importarCookies: async (quem, cookies) => { importados.push({ agenteId: quem.agenteId, cookies }); return cookies.length; },
+      limparCache: async () => undefined,
+      apagar: async () => undefined,
+      esperarDownload: (_quem, caminho) => {
+        let ok: (bytes: number) => void = () => undefined;
+        let falhar: (e: Error) => void = () => undefined;
+        const fim = new Promise<number>((a, b) => { ok = a; falhar = b; });
+        const espera = { caminho, ok, falhar, cancelado: false };
+        esperas.push(espera);
+        return { fim, cancelar: () => { espera.cancelado = true; falhar(new Error("cancelado")); } };
+      },
+      ...x,
+    };
+    const m = criarMotorAgentBrowser({ quietude: false, dados, segredo: SEGREDO, binario: "/bin/agent-browser-falso", executor, chrome: "/chrome", dirSocket: null, nativo });
+    return { m, importados, esperas };
+  };
+
+  it("o agent-browser se conecta às abas do app: --cdp, a sessão à parte e a senha só no ambiente", async () => {
+    const { m } = montarNativo();
+    respostas.push(() => ({ codigo: 0, saida: ok({ title: "Example Domain", url: "https://example.com/" }) }));
+    await m.abrir(s, "https://example.com");
+    const r = recebidos[0]!;
+    expect(r.args).toEqual(["open", "https://example.com", "--cdp", "ws://127.0.0.1:4321/ficha", "--session", `${sessaoDoAgentBrowser(s)}-n`, "--json", "--no-webmcp"]);
+    expect(r.args.join(" ")).not.toContain("senha-do-relay");
+    expect(JSON.parse(r.env.AGENT_BROWSER_CDP_HEADERS!)).toEqual({ Authorization: "Bearer senha-do-relay" });
+    // Sem Chrome próprio: nem perfil em disco, nem chave, nem executável, nem a pergunta de identidade ao Chrome sem janela.
+    for (const k of ["AGENT_BROWSER_PROFILE", "AGENT_BROWSER_ENCRYPTION_KEY", "AGENT_BROWSER_EXECUTABLE_PATH", "AGENT_BROWSER_ARGS", "AGENT_BROWSER_USER_AGENT"]) expect(r.env, k).not.toHaveProperty(k);
+    expect(identidades).toEqual([]);
+  });
+
+  it("quem já usava traz os cookies do perfil antigo uma vez só; sem perfil antigo, não há o que trazer", async () => {
+    const semPerfil = montarNativo();
+    respostas.push(() => ({ codigo: 0, saida: ok({ title: "t", url: "https://example.com/" }) }));
+    await semPerfil.m.abrir(s, "https://example.com");
+    expect(semPerfil.importados).toEqual([]);
+    expect(recebidos).toHaveLength(1);
+
+    recebidos = [];
+    await mkdir(join(dados, pastaDoBot(A), "perfil"), { recursive: true });
+    const comPerfil = montarNativo();
+    respostas.push(
+      () => ({ codigo: 0, saida: ok({ cookies: [{ name: "sid", value: "1", domain: ".exemplo.test", path: "/", expires: 1900000000, secure: true, httpOnly: true, sameSite: "None" }, { name: "sem-valor", domain: "x" }] }) }),
+      () => ({ codigo: 0, saida: ok({}) }),
+      () => ({ codigo: 0, saida: ok({ title: "t", url: "https://example.com/" }) }),
+      () => ({ codigo: 0, saida: ok({ url: "https://example.com/" }) }),
+    );
+    await comPerfil.m.abrir(s, "https://example.com");
+    await comPerfil.m.url(s);
+    // A leitura acontece antes do primeiro comando, e uma vez só neste processo (o segundo comando não repete).
+    const comandos = recebidos.map((r) => r.args[0]);
+    expect(comandos.slice(0, 3)).toEqual(["cookies", "close", "open"]);
+    expect(comandos.filter((c) => c === "cookies" || c === "close")).toEqual(["cookies", "close"]);
+    expect(comandos).toContain("get");
+    // A leitura do perfil antigo usa a sessão antiga (com perfil e chave), nunca a do app.
+    expect(recebidos[0]!.args).toContain(sessaoDoAgentBrowser(s));
+    expect(recebidos[0]!.args).not.toContain("--cdp");
+    expect(recebidos[0]!.env).toHaveProperty("AGENT_BROWSER_PROFILE");
+    expect(comPerfil.importados).toEqual([{ agenteId: A, cookies: [{ name: "sid", value: "1", domain: ".exemplo.test", path: "/", expires: 1900000000, secure: true, httpOnly: true, sameSite: "None" }] }]);
+    expect(existsSync(join(dados, pastaDoBot(A), "nativo-migrado"))).toBe(true);
+
+    // Outro processo (o app reabriu): a marca no disco impede a segunda leitura.
+    recebidos = [];
+    const depois = montarNativo();
+    respostas.push(() => ({ codigo: 0, saida: ok({ title: "t", url: "https://example.com/" }) }));
+    await depois.m.abrir(s, "https://example.com");
+    expect(recebidos.map((r) => r.args[0])).toEqual(["open"]);
+    expect(depois.importados).toEqual([]);
+  });
+
+  it("baixar: o app recebe o arquivo do clique (o `download` do agent-browser não serve a um navegador que ele não abriu)", async () => {
+    const { m, esperas } = montarNativo();
+    respostas.push(() => {
+      const e = esperas.at(-1)!;
+      void writeFile(e.caminho, "%PDF-1.7 conteudo").then(() => e.ok(17));
+      return { codigo: 0, saida: ok({}) };
+    });
+    const salvo = await m.baixar(s, "e5", "fatura.pdf");
+    expect(recebidos[0]!.args.slice(0, 2)).toEqual(["click", "@e5"]);
+    expect(recebidos.some((r) => r.args[0] === "download")).toBe(false);
+    expect(salvo).toMatchObject({ nome: "fatura.pdf", bytes: 17 });
+    expect(esperas[0]!.cancelado).toBe(false);
+  });
+
+  it("baixar que falha desarma a espera, não fecha as abas e não deixa o nome reservado na pasta", async () => {
+    const { m, esperas } = montarNativo();
+    respostas.push(() => ({ codigo: 1, saida: JSON.stringify({ success: false, data: null, error: "Element not found" }) }), () => ({ codigo: 0, saida: ok({}) }));
+    await expect(m.baixar(s, "e5", "fatura.pdf")).rejects.toBeInstanceOf(FalhaNavegador);
+    expect(esperas[0]!.cancelado).toBe(true);
+    expect(recebidos.some((r) => r.args[0] === "close")).toBe(false);
+    expect(await readdir(join(dados, pastaDoBot(A), "arquivos"))).toEqual([]);
+  });
+});

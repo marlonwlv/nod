@@ -4,6 +4,7 @@ import { criarSugestoesDaNovaConversa } from "./lib/sugestao-nova-conversa.ts";
 import { htmlPainelSeuComputador } from "./lib/seu-computador-painel.ts";
 import type { RespostaVistaSeuComputador } from "../src/contracts/seu-computador.ts";
 import type { PermissoesDoMac } from "./telas/ajustes-seu-computador.ts";
+import { entregarCodigo, perguntarExtensao, TELA_SEU_CHROME_INICIAL, type TelaSeuChrome } from "./lib/seu-chrome.ts";
 import { comFraseDoTeto, FRASE_TETO_ROTINAS, FRASE_TETO_TOKENS_MCP } from "./lib/frase-do-teto.ts";
 import { criarFilaOffline, falhouPorRede, MOTIVO_OFFLINE } from "./lib/fila-offline.ts";
 import { abrirDialogoDeHandoff } from "./telas/dialogo-handoff.ts";
@@ -487,9 +488,9 @@ function extrasDoDs(): { balaoCor: boolean; sons: ReturnType<typeof lerSons>; bu
 }
 /** O que as Configurações ganharam na frente nova: o visual (ADR-167), Aprovações (ADR-166) e o Mac (ADR-173). Num só
  * extra para o render() de Seu espaço caber na guarda da NOD-370. */
-function extrasDasConfiguracoes(): ReturnType<typeof extrasDoDs> & { aprovacoes: () => string; cofre: () => string; mac: AjustesMac | null; permissoesSeuComputador: PermissoesDoMac | null; sobre: () => string; workspaceTime: { workspace: () => string; pessoas: () => string } | null } {
+function extrasDasConfiguracoes(): ReturnType<typeof extrasDoDs> & { aprovacoes: () => string; cofre: () => string; mac: AjustesMac | null; permissoesSeuComputador: PermissoesDoMac | null; seuChrome: TelaSeuChrome; sobre: () => string; workspaceTime: { workspace: () => string; pessoas: () => string } | null } {
   return {
-    ...extrasDoDs(), aprovacoes: htmlAprovacoes, cofre: () => renderCofre(telaCofre.estado(), estado.agora || Date.now(), fusoLocal(), botsDoCofre()), mac: ajustesMac, permissoesSeuComputador, sobre: () => renderSobre(atualizacaoNaWeb.tela(), atualizacaoNaWeb.temPonte(), Date.now()),
+    ...extrasDoDs(), seuChrome: telaSeuChrome, aprovacoes: htmlAprovacoes, cofre: () => renderCofre(telaCofre.estado(), estado.agora || Date.now(), fusoLocal(), botsDoCofre()), mac: ajustesMac, permissoesSeuComputador, sobre: () => renderSobre(atualizacaoNaWeb.tela(), atualizacaoNaWeb.temPonte(), Date.now()),
     // ADA-252: Workspace e Pessoas, só com a flag e fora do Pessoal.
     workspaceTime: temSecoesDoWorkspace() ? { workspace: () => renderWorkspace(telaPessoas.estado()), pessoas: () => renderPessoas(telaPessoas.estado(), Date.now()) } : null,
   };
@@ -2001,6 +2002,22 @@ const telaOnboarding = criarTelaOnboarding({
   // ADR-174: o onboarding em 10 passos cria o bot com cor e forma (o mesmo preparo do "Criar novo bot").
   criarBot: () => depsCriarBot(),
   email: () => quemEsta()?.email ?? null,
+  // ADR-208: a linha "Seu Chrome" do passo dos apps (só num Chrome, e com o recurso ligado no servidor).
+  seuChrome: {
+    ler: async () => {
+      if (!api) return null;
+      const dados = await api.seuChrome().catch(() => null);
+      if (!dados || dados.extensaoId === "") return null;
+      const r = await perguntarExtensao(dados.extensaoId);
+      if (r.extensao === "sem_chrome") return null;
+      return { loja: dados.loja, fase: r.esteConectado && dados.chromes.length > 0 ? "conectado" : r.extensao === "instalada" ? "conectar" : "instalar" };
+    },
+    conectar: async () => {
+      if (!api) return false;
+      const dados = await api.seuChrome();
+      return entregarCodigo(dados.extensaoId, (await api.parearSeuChrome()).codigo);
+    },
+  },
   dados: () => estado.onboarding,
   aberto: () => estado.onboardingAberto,
   hidratar: (o) => dispatch({ tipo: "hidratar-onboarding", onboarding: o }),
@@ -3232,6 +3249,7 @@ async function buscar(q: Invalidacao): Promise<Acao | null> {
   if (q === "chaves") return { tipo: "hidratar-chaves", chaves: (await api.chaves()).chaves };
   // ADR-197: servidor sem a rota (404, versão anterior) = sem aparelho e sem apps.
   if (q === "seu-computador") return { tipo: "hidratar-seu-computador", dados: await api.seuComputador().catch((e: unknown) => { if (e instanceof ErroApi && e.status === 404) return { aparelho: null, apps: [] }; throw e; }) };
+  if (q === "seu-chrome") return lerSeuChrome();
   if (q === "mcp-tokens") return { tipo: "hidratar-mcp-tokens", tokens: await api.mcpTokens() };
   // ADR-090: servidor sem a rota (404, versão anterior) fica sem máquinas; nenhum erro sobe.
   if (q === "maquinas") {
@@ -3525,6 +3543,7 @@ function relevante(q: Invalidacao): boolean {
   if (q === "conectores") return t.tipo === "conectores" || t.tipo === "conversa" || t.tipo === "sala" || modalDoMarketplace !== null;
   if (q === "chaves") return secao === "maquinas";
   if (q === "seu-computador") return secao === "maquinas";
+  if (q === "seu-chrome") return secao === "maquinas";
   if (q.startsWith("seu-computador:")) return (t.tipo === "conversa" && t.agenteId === q.slice(15)) || navegadorNaTela.lugarAtivo(q.slice(15)) !== null;
   if (q === "mcp-tokens") return secao === "geral";
   if (q === "maquinas") return secao === "maquinas" || secao === "agentes" || secao === "conexao" || t.tipo === "conversa" || t.tipo === "trabalho";
@@ -7564,6 +7583,37 @@ async function carregarPermissoesSeuComputador(): Promise<void> {
   permissoesSeuComputador = p;
   if (mudou) render();
 }
+/**
+ * ADR-208: a extensão do nod neste navegador e o código de pareamento em curso (Configurações › Computadores › Seu
+ * Chrome). Fora do reducer: é deste navegador, e não do servidor.
+ */
+let telaSeuChrome: TelaSeuChrome = TELA_SEU_CHROME_INICIAL;
+let relogioDoPareamento: ReturnType<typeof setTimeout> | null = null;
+function mudarTelaSeuChrome(m: Partial<TelaSeuChrome>): void {
+  telaSeuChrome = { ...telaSeuChrome, ...m };
+  render();
+}
+async function verificarExtensaoDoChrome(): Promise<void> {
+  const id = estado.seuChrome?.extensaoId;
+  if (!id) return;
+  const r = await perguntarExtensao(id);
+  if (r.extensao !== telaSeuChrome.extensao || r.esteConectado !== telaSeuChrome.esteConectado) mudarTelaSeuChrome(r);
+}
+/** O código vale dois minutos: some sozinho da tela, e some antes se o Chrome conectou. */
+function guardarPareamentoDoChrome(pareamento: TelaSeuChrome["pareamento"], entregue: boolean): void {
+  if (relogioDoPareamento) clearTimeout(relogioDoPareamento);
+  relogioDoPareamento = pareamento ? setTimeout(() => { relogioDoPareamento = null; if (telaSeuChrome.pareamento) mudarTelaSeuChrome({ pareamento: null, entregue: false }); }, Math.max(0, pareamento.expiraEm - Date.now())) : null;
+  mudarTelaSeuChrome({ pareamento, entregue, erro: null });
+}
+async function lerSeuChrome(): Promise<Acao> {
+  const antes = estado.seuChrome?.chromes.length ?? 0;
+  // Servidor sem a rota (404, versão anterior ou recurso desligado) = o bloco nem aparece.
+  const dados = await api!.seuChrome().catch((e: unknown) => { if (e instanceof ErroApi && e.status === 404) return null; throw e; });
+  if (!dados) return { tipo: "hidratar-seu-chrome", dados: { chromes: [], extensaoId: "", loja: "" } };
+  if (dados.chromes.length > antes && telaSeuChrome.pareamento) guardarPareamentoDoChrome(null, false);
+  queueMicrotask(() => { void verificarExtensaoDoChrome(); });
+  return { tipo: "hidratar-seu-chrome", dados };
+}
 /** ADR-173: os ajustes do Mac (Configurações › Máquinas); null fora do app do Mac. */
 let ajustesMac: AjustesMac | null = null;
 async function carregarAjustesMac(): Promise<void> {
@@ -10236,6 +10286,23 @@ const ACOES: Record<string, (el: HTMLElement) => Promise<void> | void> = {
   "sc-tirar-tudo": () => agir(async () => {
     const r = await api!.tirarDoSeuComputador({});
     dispatch({ tipo: "hidratar-seu-computador", dados: { aparelho: r.aparelho, apps: r.apps } });
+  }),
+  // ADR-208: Configurações › Seu Chrome — conectar (o código que a extensão confirma), ligar/desligar e desconectar.
+  "chrome-conectar": () => agir(async () => {
+    const id = estado.seuChrome?.extensaoId ?? "";
+    const pareamento = await api!.parearSeuChrome();
+    const entregue = id !== "" && telaSeuChrome.extensao !== "sem_chrome" ? await entregarCodigo(id, pareamento.codigo) : false;
+    guardarPareamentoDoChrome(pareamento, entregue);
+    if (entregue && telaSeuChrome.extensao !== "instalada") mudarTelaSeuChrome({ extensao: "instalada" });
+  }),
+  // O link abre a loja numa aba; ao voltar a esta janela a tela pergunta de novo se a extensão chegou.
+  "chrome-instalar": () => { window.addEventListener("focus", () => { void verificarExtensaoDoChrome(); }, { once: true }); },
+  "chrome-usar": (el) => agir(async () => {
+    dispatch({ tipo: "hidratar-seu-chrome", dados: await api!.usarSeuChrome(el.dataset.chrome ?? "", el.dataset.usar === "1") });
+  }),
+  "chrome-desconectar": (el) => agir(async () => {
+    dispatch({ tipo: "hidratar-seu-chrome", dados: await api!.desconectarSeuChrome(el.dataset.chrome ?? "") });
+    void verificarExtensaoDoChrome();
   }),
   // ADR-197: o cartão "A {bot} quer usar seu Mac" — Permitir desta vez, Sempre no {app} (o `sempre` da decisão) ou Agora não.
   "sc-decidir": (el) => agir(async () => {

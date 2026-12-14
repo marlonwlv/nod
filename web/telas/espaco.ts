@@ -1,5 +1,7 @@
 import type { Estado, SecaoEspaco } from "../estado/reducer.ts";
+import { htmlAjustesSeuChrome } from "./ajustes-seu-chrome.ts";
 import { htmlAjustesSeuComputador, type PermissoesDoMac } from "./ajustes-seu-computador.ts";
+import { TELA_SEU_CHROME_INICIAL, type TelaSeuChrome } from "../lib/seu-chrome.ts";
 import { htmlAjustesDoMac, type AjustesMac } from "./ajustes-mac.ts";
 import type { EstadoAvisos } from "../lib/avisos.ts";
 import { ehCelular } from "../lib/celular.ts";
@@ -122,6 +124,8 @@ export type ExtrasEspaco = {
   mac?: AjustesMac | null;
   /** ADR-197: as permissões do macOS para o bot usar os apps (só no app do Mac). */
   permissoesSeuComputador?: PermissoesDoMac | null;
+  /** ADR-208: a extensão neste navegador e o código de pareamento em curso. */
+  seuChrome?: TelaSeuChrome;
   /** ADR-188: Configurações › Sobre o nod (a versão e a atualização do app). */
   sobre?: () => string;
   /**
@@ -259,7 +263,7 @@ function conteudo(estado: Estado, secao: SecaoEspaco, avisos: EstadoAvisos, extr
     case "conexao":
       return renderProvedores(estado);
     case "maquinas":
-      return `${renderSecaoMaquinas(estado)}${htmlAjustesSeuComputador({ dados: estado.seuComputador, permissoes: extras.permissoesSeuComputador ?? null, bots: (estado.frota?.agentes ?? []).filter((a) => a.ownerId === estado.sessao?.pessoaId).map((a) => ({ id: a.id, nome: a.nome })) })}${extras.mac ? htmlAjustesDoMac(extras.mac) : ""}`;
+      return `${renderSecaoMaquinas(estado)}${htmlAjustesSeuComputador({ dados: estado.seuComputador, permissoes: extras.permissoesSeuComputador ?? null, bots: (estado.frota?.agentes ?? []).filter((a) => a.ownerId === estado.sessao?.pessoaId).map((a) => ({ id: a.id, nome: a.nome })) })}${htmlAjustesSeuChrome({ dados: estado.seuChrome, tela: extras.seuChrome ?? TELA_SEU_CHROME_INICIAL })}${extras.mac ? htmlAjustesDoMac(extras.mac) : ""}`;
     case "computador":
       return renderSecaoComputador(estado, avisoRecriadoDispensado());
     case "agentes":

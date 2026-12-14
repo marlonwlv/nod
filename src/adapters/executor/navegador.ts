@@ -8,7 +8,7 @@ import { ACOES_SEU_COMPUTADOR, type AcaoSeuComputador, type PedidoSeuComputador,
 import { preencherLogin } from "../navegador/preencher-login.ts";
 import { comProntidao } from "../navegador/prontidao.ts";
 import { log } from "../../obs/log.ts";
-import { ambienteDoSistema, criarMotorAgentBrowser, ehFalhaNavegador, executorPadrao, FalhaNavegador, type ExecutorProcesso, type MotorNavegador, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
+import { ambienteDoSistema, criarMotorAgentBrowser, ehFalhaNavegador, executorPadrao, FalhaNavegador, type ExecutorProcesso, type MotorNavegador, type NavegadorNativoDoMotor, type SessaoNavegador } from "../navegador/motor-agent-browser.ts";
 import { ehOperacao, executarOperacao } from "../navegador/operacoes-remotas.ts";
 import { aplicarNoDaemon, lerPerfilDaFonte, PERFIL_DO_AMBIENTE, pararDaemon, prepararDaemon, type RelayDoDaemon } from "../navegador/qualidade-stream.ts";
 import type { PerfilDaFonte } from "../../domain/navegador-qualidade.ts";
@@ -569,7 +569,7 @@ const PRAZO_INSTALAR_MS = 10 * 60_000;
  * `agent-browser install` em segundo plano e responde `indisponivel` com a frase para o bot ("tente em 2 min") até
  * terminar; a marca `chrome-instalado` na pasta evita repetir nas próximas aberturas.
  */
-export function motorDaMaquina(o: { dados: string; binario: string | null | (() => Promise<string | null>); chrome: () => string | null; executor?: ExecutorProcesso; env?: Readonly<Record<string, string | undefined>>; plataforma?: string }): () => Promise<MotorNavegador> {
+export function motorDaMaquina(o: { dados: string; binario: string | null | (() => Promise<string | null>); chrome: () => string | null; executor?: ExecutorProcesso; env?: Readonly<Record<string, string | undefined>>; plataforma?: string; /** ADR-209: o app hospeda as abas (sem Chrome à parte). */ nativo?: NavegadorNativoDoMotor }): () => Promise<MotorNavegador> {
   let motor: MotorNavegador | null = null;
   let instalando: Promise<boolean> | null = null;
   let falhouAInstalar = false;
@@ -581,6 +581,12 @@ export function motorDaMaquina(o: { dados: string; binario: string | null | (() 
     if (typeof o.binario === "function") o.binario = await o.binario();
     if (!o.binario) throw new FalhaNavegador("indisponivel", "o agent-browser não está instalado nesta máquina (atualize o app do nod)");
     const chrome = o.chrome();
+    if (o.nativo) {
+      // ADR-209: as abas são do app; não há Chrome a instalar nem a sondar (a sonda de prontidão é do Chrome sem janela).
+      // O Chrome do sistema, quando existe, só serve à leitura única do perfil antigo (os cookies de quem já usava).
+      motor = criarMotorAgentBrowser({ dados: o.dados, segredo: await segredoDaMaquina(o.dados), binario: o.binario as string, chrome, nativo: o.nativo, ...(o.executor ? { executor: o.executor } : {}) });
+      return motor;
+    }
     if (!chrome && !existsSync(marca)) {
       if (falhouAInstalar) throw new FalhaNavegador("indisponivel", "não consegui instalar o Chrome nesta máquina");
       instalando ??= (async () => {

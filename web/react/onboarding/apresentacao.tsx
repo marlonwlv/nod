@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import type { CorAgente, FormaAgente } from "../../../src/contracts/agente.ts";
 import { CORES_MASCOTE, FORMAS_MASCOTE, NOME_DA_COR, NOME_DA_FORMA, type EstadoMascote } from "../../lib/mascote.ts";
 import { subtituloDoPreparo, type EstadoPreparo } from "../../lib/preparo.ts";
-import { APPS, FUNCOES, ORIGENS, PASSOS, nomeDoBot, passoAtual, personagemDoPasso, type EstadoApresentacao } from "../../telas/apresentacao.ts";
+import { APPS, FUNCOES, ORIGENS, PASSOS, nomeDoBot, passoAtual, personagemDoPasso, type ChromeNaApresentacao, type EstadoApresentacao } from "../../telas/apresentacao.ts";
 import { CORES_DO_SELETOR, FORMAS_DO_SELETOR, NOME_MAX, estadoDoPreparo } from "../../telas/criar-bot.ts";
 import { Mascote, Svg } from "./pecas.tsx";
 import type { Executar } from "./tipos.ts";
@@ -138,7 +138,24 @@ function Apps({ e, emailGoogle, executar }: { e: EstadoApresentacao; emailGoogle
           </li>
         );
       })}
+      {e.chrome ? <Chrome c={e.chrome} executar={executar} /> : null}
     </ul>
+  );
+}
+
+const ICONE_CHROME = '<svg class="ap-app-ic" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="9" cy="9" r="7"/><circle cx="9" cy="9" r="2.8"/><path d="M9 6.2h6.4M6.6 10.4 3.4 4.9M11.4 10.4l-3.2 5.5"/></svg>';
+
+/** ADR-208: a linha "Seu Chrome" (instalar a extensão, conectar, confirmar na extensão, conectado). */
+function Chrome({ c, executar }: { c: ChromeNaApresentacao; executar: Executar }) {
+  const detalhe = c.fase === "confirmar" ? "Confirme na aba que abriu no Chrome." : "Os bots usam abas do seu Chrome, com os logins que você já tem.";
+  return (
+    <li className="ap-app ap-app-chrome">
+      <Svg html={ICONE_CHROME} />
+      <span className="ap-app-nome">Seu Chrome<small role="status">{detalhe}</small></span>
+      {c.fase === "conectado" ? <span className="ap-conectado">Conectado</span>
+        : c.fase === "instalar" ? <a className="bt" href={c.loja} target="_blank" rel="noopener" onClick={() => executar("apres-chrome-instalar")}>Instalar no Chrome</a>
+        : <button type="button" className="bt" aria-busy={c.fase === "confirmar" || undefined} disabled={c.fase === "confirmar"} onClick={() => executar("apres-chrome-conectar")}>{c.fase === "confirmar" ? "Conectando…" : "Conectar"}</button>}
+    </li>
   );
 }
 
@@ -238,7 +255,7 @@ export function Apresentacao({ e, emailGoogle, ligacao, executar }: { e: EstadoA
       break;
     case "apps":
       corpo = <><h1 id="ap-titulo" tabIndex={-1}>Conecte seus apps</h1><p className="ap-sub">{emailGoogle ? "Vimos que seu e-mail é Google." : "O bot só vê o que você liberar."}</p><Apps e={e} emailGoogle={emailGoogle} executar={executar} /></>;
-      acoes = e.apps.length ? seguir() : pular("Agora não");
+      acoes = e.apps.length || e.chrome?.fase === "conectado" ? seguir() : pular("Agora não");
       break;
     case "criar":
       corpo = <Criar e={e} executar={executar} />;

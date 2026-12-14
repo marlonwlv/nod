@@ -13,7 +13,7 @@
  */
 
 /** Onde o navegador rodou: o servidor do nod, o Mac da pessoa ou uma máquina dela. */
-export const LUGARES_TELEMETRIA = ["nod", "mac", "maquina"] as const;
+export const LUGARES_TELEMETRIA = ["nod", "mac", "maquina", "chrome"] as const;
 export type LugarTelemetria = (typeof LUGARES_TELEMETRIA)[number];
 
 /** Como terminou uma chamada de ferramenta do bot. */

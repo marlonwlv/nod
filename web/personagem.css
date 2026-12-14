@@ -164,6 +164,8 @@ dialog.criar-bot.criando .cnb-criar { background: var(--action); color: var(--on
 .ap-app { display: flex; align-items: center; gap: 8px; min-height: 44px; border-bottom: 1px solid var(--borda-sutil); font-size: var(--fs-corpo-2); }
 .ap-app:last-child { border-bottom: 0; }
 .ap-app-nome { flex: 1; }
+.ap-app-nome small { display: block; color: var(--ink-3); font-size: var(--fs-legenda); line-height: var(--lh-legenda); }
+.ap-app-chrome { padding: 6px 0; }
 .ap-sugerido { padding: 2px 8px; border-radius: var(--raio-full); background: var(--signal-soft); color: var(--signal); font-size: var(--fs-legenda); }
 .ap-conectado { color: var(--success); font-size: var(--fs-rotulo); }
 
@@ -201,3 +203,4 @@ dialog.criar-bot.criando .cnb-criar { background: var(--action); color: var(--on
 .ap-pc-tela { background: var(--surface-raised); border-radius: 6px; }
 .ap-pc-cursor { border-bottom-color: var(--agent-violet); }
 .ap-app-ic { flex: none; color: var(--ink-2); }
+.ap-app-chrome a.bt { text-decoration: none; }

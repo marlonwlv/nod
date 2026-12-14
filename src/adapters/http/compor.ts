@@ -30,9 +30,12 @@ import { type Computadores, criarComputadores, reconciliarTelas } from "../fundo
 import { criarNavegadores, type Navegadores } from "../fundo/navegadores.ts";
 import { criarSeuComputador } from "../fundo/seu-computador.ts";
 import { rotasSeuComputador } from "./rotas/seu-computador.ts";
+import { rotasSeuChrome } from "./rotas/seu-chrome.ts";
+import { criarSeuChrome } from "../navegador/seu-chrome.ts";
+import { NOME_SEU_CHROME, turnoUsaSeuChrome } from "../../domain/seu-chrome.ts";
 import { criarAvisoNavegadorMudou } from "../navegador/aviso-mudou.ts";
 import { criarVivoNavegador } from "../navegador/vivo.ts";
-import { criarCanalNavegador, PRESENCA_MS } from "../navegador/canal-maquina.ts";
+import { criarCanalNavegador, PRESENCA_MS, type CanalNavegador } from "../navegador/canal-maquina.ts";
 import { RECONEXAO_MS } from "../../domain/navegador-lugar.ts";
 import { criarMotorRemoto } from "../navegador/motor-remoto.ts";
 import { criarVivoDaMaquina } from "../navegador/vivo-maquina.ts";
@@ -40,7 +43,7 @@ import { criarChromeDesteMac } from "../navegador/chrome-deste-mac.ts";
 import { criarMacDaPessoa } from "../navegador/mac-da-pessoa.ts";
 import type { MotorNavegador } from "../navegador/motor-agent-browser.ts";
 import type { LugarNavegador } from "../../contracts/navegador-do-bot.ts";
-import { aoConectarMaquina, decidirLugarDoNavegador } from "../../use-cases/navegador-lugar.ts";
+import { aoConectarMaquina, decidirLugarDoNavegador, type LugarDecidido } from "../../use-cases/navegador-lugar.ts";
 import { retomarAoLigarOMac } from "../../use-cases/navegador-mac-desligado.ts";
 import { criarMotorAgentBrowser } from "../navegador/motor-agent-browser.ts";
 import { comProntidao, lugaresComProntidao } from "../navegador/prontidao.ts";
@@ -1038,7 +1041,14 @@ export function comporApp(o: OpcoesCompor): App {
   /** NOD-502: quando este processo começou a ouvir o navegador das máquinas (o recém-iniciado ainda não viu ninguém). */
   const navegadorDesde = relogio();
   /** A máquina de um lugar remoto: a do nome ("maquina"), ou o Mac/PC da pessoa com o navegador ligado agora ("mac"). */
+  // ADR-208 (2026-12-14): o Chrome da própria pessoa, pela extensão do nod. A fila das extensões é à parte da das
+  // máquinas (um Chrome conectado não é um aparelho com o app); NOD_SEU_CHROME=0 desliga (rotas 404, lugar nunca vale).
+  const seuChrome = env.NOD_SEU_CHROME !== "0"
+    ? criarSeuChrome({ db, agora: relogio, aoMudar: (escopo) => barramento.publicar(escopo.pessoaId, "seu_chrome.mudou", {}) })
+    : null;
+  const canalDoLugar = (lugar: LugarNavegador): CanalNavegador | null => (lugar.tipo === "chrome" ? seuChrome?.canal ?? null : canalNavegador);
   const maquinaDoLugar = (lugar: LugarNavegador, escopo: Escopo): string | null => {
+    if (lugar.tipo === "chrome") return seuChrome?.emUso(escopo)?.id ?? null;
     if (!canalNavegador || lugar.tipo === "nod") return null;
     if (lugar.tipo === "maquina") return lugar.maquinaId;
     return canalNavegador.ligadas(escopo).find((m) => m.plataforma !== "linux")?.maquinaId ?? null;
@@ -1046,11 +1056,12 @@ export function comporApp(o: OpcoesCompor): App {
   const motoresRemotos = new Map<string, MotorNavegador>();
   const motorRemoto = (lugar: LugarNavegador, escopo: Escopo): MotorNavegador | null => {
     const maquinaId = maquinaDoLugar(lugar, escopo);
-    if (!canalNavegador || !maquinaId) return null;
+    const canalDoMotor = canalDoLugar(lugar);
+    if (!canalDoMotor || !maquinaId) return null;
     const k = `${escopo.tenantId}:${escopo.pessoaId}:${maquinaId}:${lugar.tipo}`;
     let m = motoresRemotos.get(k);
     if (!m) {
-      m = criarMotorRemoto({ canal: canalNavegador, escopo, maquinaId, lugar,
+      m = criarMotorRemoto({ canal: canalDoMotor, escopo, maquinaId, lugar,
         aoFila: (agenteId, esperaMs, aFrente) => telemetriaNavegador.registrar(agenteId, { tipo: "fila", lugar: lugar.tipo, espera_ms: esperaMs, a_frente: aFrente }) });
       motoresRemotos.set(k, m);
     }
@@ -1066,16 +1077,23 @@ export function comporApp(o: OpcoesCompor): App {
     // XUM-67: o teto de memória de cada Chrome de bot (o watchdog) e a memória livre do host (pressão para todos).
     memoriaMaxBytes: numero(env.NOD_NAVEGADOR_MEMORIA_MAX_MB, 1536) * 1024 * 1024, memoriaLivreDoHost: () => freemem() / totalmem(),
     ...(ociosoDoNavegador ? { manterVivoMs: Math.min(4 * 60_000, Math.floor(ociosoDoNavegador * 0.4)) } : {}),
-    ...lugaresComProntidao({ servidor: prontidaoNoServidor, remoto: motorRemoto, outroLugar: canalNavegador !== null }),
+    ...lugaresComProntidao({ servidor: prontidaoNoServidor, remoto: motorRemoto, outroLugar: canalNavegador !== null || seuChrome !== null }),
     ...(macDoNavegador ? { mac: macDoNavegador, ...(canalNavegador ? { maquinaDoLugar } : {}) } : {}),
     // NOD-502: a versão do app de cada máquina conectada (só abaixo da que tem o navegador é "app velho"), quem puxou o
     // navegador há pouco e o processo recém-iniciado (ninguém reconectou ainda) dizem "reconectando"; o portão espera.
-    ...(canalNavegador ? { lugarDe: (d: Deps, escopo: Escopo, agenteId: string) => decidirLugarDoNavegador(d, agenteId, {
-      ligadas: canalNavegador.ligadas(escopo),
-      conectadas: ponteHttp.maquinasComComputador(escopo).map((m) => ({ maquinaId: m.machineId, plataforma: m.plataforma, versaoApp: m.versaoApp ?? null })),
-      recentes: canalNavegador.recentes(escopo, PRESENCA_MS + RECONEXAO_MS),
-      servidorRecemIniciado: relogio() - navegadorDesde < PRESENCA_MS + RECONEXAO_MS,
-    }), aguardarAparelho: (escopo: Escopo, ms: number) => canalNavegador.esperarAparelho(escopo, ms) } : {}),
+    ...(canalNavegador || seuChrome ? { lugarDe: async (d: Deps, escopo: Escopo, agenteId: string, turnoId: string | null): Promise<LugarDecidido> => {
+      // ADR-208: com um Chrome da pessoa ligado e liberado, o turno que ela mesma abriu na conversa roda nele.
+      const chrome = seuChrome?.emUso(escopo) ?? null;
+      if (chrome && turnoId && turnoUsaSeuChrome(await d.repos.turnos.buscar(turnoId), agenteId)) return { tipo: "roda", lugar: { tipo: "chrome", nome: NOME_SEU_CHROME }, desvio: null };
+      if (!canalNavegador) return { tipo: "roda", lugar: { tipo: "nod" }, desvio: null };
+      return decidirLugarDoNavegador(d, agenteId, {
+        ligadas: canalNavegador.ligadas(escopo),
+        conectadas: ponteHttp.maquinasComComputador(escopo).map((m) => ({ maquinaId: m.machineId, plataforma: m.plataforma, versaoApp: m.versaoApp ?? null })),
+        recentes: canalNavegador.recentes(escopo, PRESENCA_MS + RECONEXAO_MS),
+        servidorRecemIniciado: relogio() - navegadorDesde < PRESENCA_MS + RECONEXAO_MS,
+      });
+    } } : {}),
+    ...(canalNavegador ? { aguardarAparelho: (escopo: Escopo, ms: number) => canalNavegador.esperarAparelho(escopo, ms) } : {}),
     motivoIndisponivel: canalNavegador
       ? "O navegador do bot não roda no nod agora, e este bot continua com o Mac desligado sem uma máquina sempre ligada para ele."
       : "O navegador do bot não roda neste servidor agora e ainda não há outro lugar ligado para ele.",
@@ -1083,7 +1101,7 @@ export function comporApp(o: OpcoesCompor): App {
     aoMudar: (escopo, vista) => { vivoDoNavegador?.vistaMudou(escopo, vista); avisoNavegador.mudou(escopo, vista); },
     renovarVista: (escopo, agenteId) => vivoDoNavegador?.renovar(escopo, agenteId),
     adiantarImagem: (escopo, agenteId) => vivoDoNavegador?.adiantar(escopo, agenteId) });
-  const vivoDaMaquina = canalNavegador ? criarVivoDaMaquina({ canal: canalNavegador, maquinaDoBot: (escopo, agenteId) => maquinaDoLugar(navegadores.vistaDe(escopo, agenteId).lugar, escopo), perfilDoBot: (escopo, agenteId) => (navegadores.vistaDe(escopo, agenteId).perfil === "anonima" ? "incognito" : null) }) : null;
+  const vivoDaMaquina = canalNavegador ? criarVivoDaMaquina({ canal: canalNavegador, maquinaDoBot: (escopo, agenteId) => { const l = navegadores.vistaDe(escopo, agenteId).lugar; return l.tipo === "chrome" ? null : maquinaDoLugar(l, escopo); }, perfilDoBot: (escopo, agenteId) => (navegadores.vistaDe(escopo, agenteId).perfil === "anonima" ? "incognito" : null) }) : null;
   const vivoNavegador = criarVivoNavegador({ portao: navegadores, telemetria: telemetriaNavegador, ...(vivoDaMaquina ? { maquina: vivoDaMaquina } : {}) });
   vivoDoNavegador = vivoNavegador;
   aoFimDoTurno = (pessoaId, turnoId) => navegadores.turnoAcabou(pessoaId, turnoId);
@@ -1957,6 +1975,7 @@ export function comporApp(o: OpcoesCompor): App {
     ...rotasTarefasEnsinadas({ dentro, espaco: (escopo, agenteId) => navegadores.espaco(escopo, agenteId) }),
     ...rotasWorkspaces(workspaces, dentro),
     ...rotasSeuComputador({ dentro, portao: seuComputador }),
+    ...(seuChrome ? rotasSeuChrome({ portao: seuChrome, dentro, agora: relogio, ...(env.NOD_SEU_CHROME_EXTENSOES ? { extensoes: env.NOD_SEU_CHROME_EXTENSOES.split(",").map((s) => s.trim()).filter(Boolean) } : {}), ...(env.NOD_LONGPOLL_MS ? { longpollMs: numero(env.NOD_LONGPOLL_MS, 20_000) } : {}) }) : []),
     ...rotasInternas({ dentro, computadores, navegadores, ...(seuComputador ? { seuComputador } : {}), workspaces, tokens, agora: relogio, revisor, disjuntor, pressao: (pessoaId) => trabalhosVivos.memoria(pessoaId)?.nivel ?? null, longpollMs: env.NOD_LONGPOLL_MS ? numero(env.NOD_LONGPOLL_MS, 20_000) : undefined }),
     ...criarRotasRotinas(depsL7),
     // NOD-84 (ADR-139): a rota pública do webhook só no compartilhado — o nod local, no Mac, não é alcançável de fora.

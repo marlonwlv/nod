@@ -1,11 +1,12 @@
 /** O navegador do bot (ADR-190): o que a web e o servidor trocam sobre ele. Só tipos e `as const`. */
 import type { DesafioNavegador } from "./navegador-desafio.ts";
 /** Onde o Chrome do bot roda. "mac" = o computador da pessoa (app do nod); "nod" = o servidor; "maquina" = uma máquina
- * sempre ligada da pessoa (Linux, motor), pelo nome que ela deu. */
+ * sempre ligada da pessoa (Linux, motor), pelo nome que ela deu; "chrome" (ADR-208) = o Chrome dela, pela extensão. */
 export type LugarNavegador =
   | { tipo: "mac"; nome: string }
   | { tipo: "nod" }
-  | { tipo: "maquina"; maquinaId: string; nome: string };
+  | { tipo: "maquina"; maquinaId: string; nome: string }
+  | { tipo: "chrome"; nome: string };
 
 /** O estado da vista (D3): cada um tem uma saída na tela. */
 export const ESTADOS_NAVEGADOR = ["desligado", "ligando", "conectando", "ao_vivo", "rede_fraca", "terminou", "pausa", "erro"] as const;

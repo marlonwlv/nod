@@ -57,6 +57,26 @@ export type ArquivoEnviado = { nome: string; bytes: number; sha256: string };
 /** XUM-58: uma fatia de um recurso (a rota autenticada lê assim, inclusive pela ponte). */
 export type FatiaRecurso = { total: number; sha256: string; base64: string };
 
+/**
+ * ADR-209: o que o motor pede ao app que hospeda as abas do bot (desktop/navegador-nativo.ts). O endereço é o relay CDP
+ * do app em 127.0.0.1, com a senha no cabeçalho (nunca no argv); a identificação é a do site visto por aquelas abas.
+ */
+export type NavegadorNativoDoMotor = {
+  agente: string;
+  endereco(s: Pick<SessaoNavegador, "agenteId" | "perfil">, argsRede: readonly string[]): Promise<{ url: string; cabecalhos: Readonly<Record<string, string>> }>;
+  /** Os cookies do perfil antigo (o do Chrome sem janela) entram na sessão do bot no app; devolve quantos gravou. */
+  importarCookies(s: Pick<SessaoNavegador, "agenteId" | "perfil">, cookies: readonly CookieNavegador[]): Promise<number>;
+  limparCache(s: Pick<SessaoNavegador, "agenteId" | "perfil">): Promise<void>;
+  apagar(s: Pick<SessaoNavegador, "agenteId" | "perfil">): Promise<void>;
+  /**
+   * medido em 2026-12-14 (agent-browser 0.43.0): o `download` do agent-browser só move arquivo de um Chrome que ele
+   * mesmo abriu. No app, quem recebe o arquivo é a sessão do bot: o motor arma a espera, clica, e o próximo download
+   * das abas daquele bot vai para `caminho`. `fim` resolve com os bytes; `cancelar` desarma e interrompe o que baixava.
+   * Sem espera armada, a sessão do bot recusa qualquer download (nada cai no disco sem o bot ter pedido).
+   */
+  esperarDownload(s: Pick<SessaoNavegador, "agenteId" | "perfil">, caminho: string): { fim: Promise<number>; cancelar(): void };
+};
+
 export type RefLida = { papel: string; nome: string };
 export type LeituraNavegador = { url: string; arvore: string; refs: Readonly<Record<string, RefLida>> };
 export type DialogoNavegador = { tipo: string; mensagem: string; textoPadrao: string | null };
@@ -258,6 +278,11 @@ export type OpcoesMotorAgentBrowser = {
   rede?: () => Promise<Pick<ContencaoRede, "argsChrome">>;
   /** XUM-67: o CDP do perfil de um bot (padrão: `criarCdpDoPerfil`); o teste troca por um falso. */
   cdp?: (perfil: string) => CdpDoPerfil;
+  /**
+   * ADR-209: o navegador nativo desta máquina (o app, com a janela dele). Presente, o agent-browser não sobe Chrome
+   * nenhum: conecta-se (`--cdp`) às abas que o app hospeda. Ausente = o Chrome sem janela de sempre (servidor e motor).
+   */
+  nativo?: NavegadorNativoDoMotor;
   /** XUM-70: a espera de cada operação na fila da sessão (o id do bot, ms, quantas na frente); ausente = nada. */
   aoFila?: ObservadorFila;
   /**
@@ -552,6 +577,15 @@ export function sessaoDoAgentBrowser(s: Pick<SessaoNavegador, "agenteId" | "perf
   return s.perfil === "incognito" ? `${nomeDaSessao(s.agenteId)}-i` : nomeDaSessao(s.agenteId);
 }
 
+/**
+ * ADR-209: a sessão do agent-browser no navegador nativo é outra (`…-n`): o daemon do Chrome sem janela que ainda
+ * estiver de pé (de antes da atualização do app) não é reaproveitado, porque um daemon vivo ignora o `--cdp` novo
+ * (medido em 2026-12-14, 0.43.0: `settings.changes[{option:"cdp", applied:false, effect:"relaunch"}]`).
+ */
+export function sessaoNativaDoAgentBrowser(s: Pick<SessaoNavegador, "agenteId" | "perfil">): string {
+  return `${sessaoDoAgentBrowser(s)}-n`;
+}
+
 /** O sun_path do macOS tem 104 bytes com o NUL (no Linux, 108): o caminho do socket precisa caber em 103. */
 export const LIMITE_CAMINHO_SOCKET = 103;
 
@@ -712,7 +746,7 @@ const POR: Readonly<Record<string, string>> = { papel: "role", texto: "text", ro
 const ACAO_PROCURAR: Readonly<Record<string, string>> = { clicar: "click", preencher: "fill", passar_mouse: "hover" };
 
 /** O elemento focado (e, num campo de formulário, o botão que o Enter dispara), em JS de página fixo do servidor. */
-const JS_FOCADO = `(() => { const e = document.activeElement; if (!e || e === document.body) return null;
+export const JS_FOCADO = `(() => { const e = document.activeElement; if (!e || e === document.body) return null;
   const nomeDe = (x) => (x.getAttribute('aria-label') || x.innerText || x.value || x.getAttribute('title') || '').trim().slice(0, 200);
   const tag = e.tagName.toLowerCase(); const tipo = (e.getAttribute('type') || '').toLowerCase();
   if (e.form && tag === 'input' && tipo !== 'submit' && tipo !== 'button') { const b = e.form.querySelector('[type=submit], button:not([type])'); if (b) return { papel: 'button', nome: nomeDe(b) }; return { papel: 'textbox', nome: nomeDe(e) }; }
@@ -852,7 +886,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
 
   const vigiaPermissoes = criarVigiaPermissoes();
   /** Env limpo: só o que o CLI e o daemon precisam; nenhuma variável do servidor (chaves, banco) passa. */
-  function ambiente(s: SessaoNavegador, agente: string | null, socket: string | null, contido: readonly string[]): Record<string, string> {
+  function ambiente(s: SessaoNavegador, agente: string | null, socket: string | null, contido: readonly string[], cdp: Readonly<Record<string, string>> | null = null): Record<string, string> {
     const base = pasta(s);
     // XUM-74: a vigia de permissões entra como script de início de página só quando o arquivo já está na pasta do bot.
     const vigia = vigiaPermissoes.caminho(base);
@@ -861,11 +895,13 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       ...(socket ? { AGENT_BROWSER_SOCKET_DIR: socket } : {}),
       PATH: process.env.PATH ?? process.env.Path ?? "/usr/bin:/bin",
       HOME: process.env.HOME ?? process.env.USERPROFILE ?? base,
-      AGENT_BROWSER_SESSION: sessaoDoAgentBrowser(s),
+      AGENT_BROWSER_SESSION: cdp ? sessaoNativaDoAgentBrowser(s) : sessaoDoAgentBrowser(s),
       AGENT_BROWSER_NAMESPACE: "nod",
       // XUM-66: o incógnito não aponta perfil nem chave: o agent-browser sobe um perfil temporário vazio e o apaga no
       // `close`. Os arquivos baixados seguem na pasta do bot (são trabalho do bot, não estado do site).
-      ...(s.perfil === "incognito" ? {} : { AGENT_BROWSER_PROFILE: join(base, "perfil"), AGENT_BROWSER_ENCRYPTION_KEY: chaveDoBot(o.segredo, s.agenteId) }),
+      // ADR-209: no navegador nativo o perfil é a sessão do bot no app (o agent-browser só se conecta), e a senha do
+      // relay vai no cabeçalho do WebSocket, pelo ambiente (nunca no argv, que outro processo lê).
+      ...(cdp ? { AGENT_BROWSER_CDP_HEADERS: JSON.stringify(cdp) } : s.perfil === "incognito" ? {} : { AGENT_BROWSER_PROFILE: join(base, "perfil"), AGENT_BROWSER_ENCRYPTION_KEY: chaveDoBot(o.segredo, s.agenteId) }),
       AGENT_BROWSER_DOWNLOAD_PATH: join(base, "arquivos"),
       AGENT_BROWSER_IDLE_TIMEOUT_MS: String(ocioso),
       AGENT_BROWSER_NO_VERSION_CHECK: "1",
@@ -877,18 +913,64 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
       AGENT_BROWSER_STREAM_QUALITY: "95",
       AGENT_BROWSER_STREAM_MAX_WIDTH: "1440",
       AGENT_BROWSER_STREAM_MAX_HEIGHT: "2400",
-      ...(o.chrome ? { AGENT_BROWSER_EXECUTABLE_PATH: o.chrome } : {}),
-      AGENT_BROWSER_ARGS: [...ARGS_CHROME_DO_BOT, ...contido].join(","),
-      ...(agente ? { AGENT_BROWSER_USER_AGENT: agente } : {}),
+      ...(cdp ? {} : {
+        ...(o.chrome ? { AGENT_BROWSER_EXECUTABLE_PATH: o.chrome } : {}),
+        AGENT_BROWSER_ARGS: [...ARGS_CHROME_DO_BOT, ...contido].join(","),
+        ...(agente ? { AGENT_BROWSER_USER_AGENT: agente } : {}),
+      }),
       ...(vigia ? { AGENT_BROWSER_INIT_SCRIPTS: vigia } : {}),
     };
+  }
+
+  /**
+   * ADR-209: a primeira vez que um bot usa o navegador nativo, os cookies do perfil antigo dele (o do Chrome sem janela,
+   * nesta mesma máquina) vão para a sessão do app: quem já estava logado nos sites continua. Uma vez por bot (a marca
+   * `nativo-migrado` na pasta dele); o que não é cookie (localStorage, IndexedDB) não vem. Falhou: a marca não é gravada
+   * e a próxima abertura do app tenta de novo; o comando do bot nunca espera além desta tentativa.
+   */
+  const trazidos = new Map<string, Promise<void>>();
+  function trazerDoPerfilAntigo(s: SessaoNavegador, contido: readonly string[]): Promise<void> {
+    if (!o.nativo || !bin || s.perfil === "incognito") return Promise.resolve();
+    const feito = trazidos.get(s.agenteId);
+    if (feito) return feito;
+    const nativo = o.nativo;
+    const caminhoDoBinario = bin;
+    const tarefa = (async () => {
+      const marca = join(pasta(s), "nativo-migrado");
+      if (existsSync(marca) || !existsSync(join(pasta(s), "perfil"))) return;
+      const antigo = { agenteId: s.agenteId };
+      const env = ambiente(antigo, null, await socketPronto(), contido);
+      const cli = (a: readonly string[]) => executor({ bin: caminhoDoBinario, args: [...a, "--session", sessaoDoAgentBrowser(antigo), "--json", "--no-webmcp"], env, prazoMs: PRAZO_COMANDO_MS, limiteSaida: LIMITE_SAIDA });
+      let cookies: CookieNavegador[] = [];
+      try {
+        const r = await cli(["cookies"]);
+        const lidos = lerResposta(r.saida, r.codigo).cookies;
+        cookies = (Array.isArray(lidos) ? lidos : []).map(obj).filter((c) => typeof c.name === "string" && typeof c.value === "string" && typeof c.domain === "string").map((c) => ({
+          name: str(c.name), value: str(c.value), domain: str(c.domain), path: typeof c.path === "string" && c.path ? c.path : "/", expires: typeof c.expires === "number" ? c.expires : -1,
+          secure: c.secure === true, httpOnly: c.httpOnly === true, sameSite: c.sameSite === "Strict" || c.sameSite === "None" ? c.sameSite : "Lax",
+        }));
+      } finally {
+        await cli(["close"]).catch(() => undefined);
+      }
+      await nativo.importarCookies(antigo, cookies);
+      await open(marca, "w").then((f) => f.close());
+    })().catch(() => undefined);
+    trazidos.set(s.agenteId, tarefa);
+    return tarefa;
   }
 
   async function rodarDireto(s: SessaoNavegador, args: readonly string[], prazoMs: number, efeito: boolean): Promise<Record<string, unknown>> {
     if (!bin) throw new FalhaNavegador("indisponivel", "o agent-browser não está instalado nesta máquina");
     await mkdir(join(pasta(s), "arquivos"), { recursive: true });
     await vigiaPermissoes.garantir(pasta(s), fichaDaVigia(o.segredo, s.agenteId));
-    const r = await executor({ bin, args: [...args, "--session", sessaoDoAgentBrowser(s), "--json", "--no-webmcp"], env: ambiente(s, await identificacaoDoChrome(), await socketPronto(), await argsDaRede()), prazoMs, limiteSaida: LIMITE_SAIDA });
+    const contido = await argsDaRede();
+    // ADR-209: com o app hospedando as abas, o comando leva o endereço do relay; sem ele, o Chrome sem janela de sempre.
+    if (o.nativo) await trazerDoPerfilAntigo(s, contido);
+    const nativo = o.nativo ? await o.nativo.endereco(s, contido) : null;
+    const r = await executor({
+      bin, args: [...args, ...(nativo ? ["--cdp", nativo.url] : []), "--session", nativo ? sessaoNativaDoAgentBrowser(s) : sessaoDoAgentBrowser(s), "--json", "--no-webmcp"],
+      env: ambiente(s, nativo ? null : await identificacaoDoChrome(), await socketPronto(), contido, nativo?.cabecalhos ?? null), prazoMs, limiteSaida: LIMITE_SAIDA,
+    });
     if (r.estourou) throw efeito ? new FalhaNavegador("efeito_desconhecido", "o prazo terminou depois de a ação começar; confira a página e não repita a ação") : new FalhaNavegador("tempo_esgotado", "o navegador não respondeu a tempo");
     let d: Record<string, unknown>;
     try {
@@ -1024,12 +1106,27 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     const base = str(d.origin) || str((await rodar(s, ["get", "url"])).url);
     try { return new URL(href, base || undefined).toString(); } catch { return null; }
   }
+  /** ADR-209: no app, a sessão do bot recebe o arquivo do clique; o prazo cancela o download (sem fechar aba nenhuma). */
+  async function baixarPeloClique(s: SessaoNavegador, nativo: NavegadorNativoDoMotor, alvo: string, caminho: string): Promise<void> {
+    const espera = nativo.esperarDownload(s, caminho);
+    let relogio: ReturnType<typeof setTimeout> | undefined;
+    const prazo = new Promise<never>((_, falhar) => { relogio = setTimeout(() => falhar(new FalhaNavegador("tempo_esgotado", "o download não terminou a tempo e foi cancelado")), PRAZO_ABRIR_MS); });
+    // A espera pode falhar antes de alguém aguardar (o clique ainda em voo): sem este ouvinte seria rejeição solta.
+    espera.fim.catch(() => undefined);
+    try {
+      await rodar(s, ["click", alvo]);
+      await Promise.race([espera.fim, prazo]);
+    } catch (e) {
+      espera.cancelar();
+      throw e instanceof FalhaNavegador ? e : new FalhaNavegador("acao_falhou", e instanceof Error ? e.message : "o download falhou");
+    } finally { clearTimeout(relogio); }
+  }
   /** O download direto: cookies do perfil do bot que valem para o endereço, redirecionamento conferido salto a salto. */
   async function baixarDireto(s: SessaoNavegador, inicio: string, caminho: string): Promise<number> {
     const buscar = o.buscar ?? buscarPadrao;
     const lidos = (await rodar(s, ["cookies"]).catch(() => ({} as Record<string, unknown>))).cookies;
     const cookies = (Array.isArray(lidos) ? lidos : []).map(obj);
-    const agente = await identificacaoDoChrome();
+    const agente = o.nativo ? o.nativo.agente : await identificacaoDoChrome();
     let url = inicio;
     for (let salto = 0; salto <= SALTOS_DO_DOWNLOAD; salto++) {
       if (!enderecoPermitido(url)) throw new FalhaNavegador("acao_falhou", "o download aponta para um endereço que o navegador do bot não abre");
@@ -1413,9 +1510,11 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     abaNova: serial(async (s, url) => { await rodar(s, ["tab", "new", ...(url ? [url] : [])], PRAZO_ABRIR_MS); await reselecionarAtiva(s); }),
     abaTrocar: serial(async (s, id) => { await rodar(s, ["tab", id]); }),
     // XUM-67: pelo CDP do perfil, na vez da sessão (não cruza com um comando do bot no meio).
-    recursos: serial(async (s) => cdpDe(s).recursos()),
-    congelarAba: serial(async (s, targetId, congelar) => cdpDe(s).ciclo(targetId, congelar ? "frozen" : "active")),
-    descarregarAba: serial(async (s, targetId) => cdpDe(s).descarregar(targetId)),
+    // ADR-209: no app não há perfil de Chrome para medir nem congelar (as abas são do processo do app); "não sei" e
+    // "não fiz" são as respostas que o zelador já trata.
+    recursos: serial(async (s) => (o.nativo ? null : cdpDe(s).recursos())),
+    congelarAba: serial(async (s, targetId, congelar) => (o.nativo ? false : cdpDe(s).ciclo(targetId, congelar ? "frozen" : "active"))),
+    descarregarAba: serial(async (s, targetId) => (o.nativo ? false : cdpDe(s).descarregar(targetId))),
     abaFechar: serial(async (s, id) => { await rodar(s, ["tab", "close", ...(id ? [id] : [])]); await reselecionarAtiva(s); }),
     quadro: serial(async (s, alvo) => { await rodar(s, ["frame", alvo === null ? "main" : alvoOuFalha(alvo)]); }),
     // Sem linha de base: com o diálogo aberto o eval da página trava. Respondido, a página volta a andar (o confirm de
@@ -1431,7 +1530,8 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     baixar: serial(async (s, alvo, nome) => {
       const a = await arquivoNovoNaPasta(s, nome);
       try {
-        await rodar(s, ["download", alvoOuFalha(alvo), a.caminho], PRAZO_ABRIR_MS);
+        if (o.nativo) await baixarPeloClique(s, o.nativo, alvoOuFalha(alvo), a.caminho);
+        else await rodar(s, ["download", alvoOuFalha(alvo), a.caminho], PRAZO_ABRIR_MS);
       } catch (e) {
         // medido em 2026-11-25 (QA do navegador no Windows; agent-browser 0.43.0 no Windows e no Linux): o `download`
         // devolve "Download was canceled" (ou estoura o prazo) até para um link simples, e o arquivo nunca chega. Se o
@@ -1439,7 +1539,7 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
         // fora do Chrome, numa pasta dele). Cada salto passa pela mesma regra do `abrir`.
         const falhaDoDownload = e instanceof FalhaNavegador && (e.motivo === "acao_falhou" || e.motivo === "tempo_esgotado");
         const url = falhaDoDownload ? await linkDoAlvo(s, alvo).catch(() => null) : null;
-        if (e instanceof FalhaNavegador && e.motivo === "tempo_esgotado") {
+        if (e instanceof FalhaNavegador && e.motivo === "tempo_esgotado" && !o.nativo) {
           // Revisto em 2026-11-25 (QA-207): o prazo só mata o CLI; o Chrome do bot seguia baixando sem teto e enchia o disco
           // da máquina. Sem comando de cancelar download no agent-browser, fecha o Chrome do bot (os logins ficam no perfil)
           // e apaga o que ficou pela metade. O link já foi lido acima, antes de fechar a página.
@@ -1541,9 +1641,10 @@ export function criarMotorAgentBrowser(o: OpcoesMotorAgentBrowser): MotorNavegad
     limparCache: serial(async (s) => {
       const perfil = join(pasta(s), "perfil");
       for (const c of CACHES_DO_PERFIL) await rm(join(perfil, c), { recursive: true, force: true }).catch(() => undefined);
+      await o.nativo?.limparCache(s).catch(() => undefined);
       return tamanhoDaPasta(pasta(s));
     }),
-    apagarPerfil: serial(async (s) => { geracoes.esquecer(s.agenteId); await rm(pasta(s), { recursive: true, force: true }); }),
+    apagarPerfil: serial(async (s) => { geracoes.esquecer(s.agenteId); await o.nativo?.apagar(s).catch(() => undefined); await rm(pasta(s), { recursive: true, force: true }); }),
     espaco: (s) => tamanhoDaPasta(pasta(s)),
   };
 }

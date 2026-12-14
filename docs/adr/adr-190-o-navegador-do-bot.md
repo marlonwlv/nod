@@ -807,3 +807,12 @@ guardada. A vista ao vivo também pede o stream da sessão incógnita. A web mos
 
 Gatilho de reversão: perfis nomeados por identidade (um perfil por conta do Google, como no T3 #40090) substituem o
 modo único `persistente` quando entrarem. A regra fica a mesma: perfil escolhido explicitamente, nunca trocado sozinho.
+
+### Emenda de 2026-12-14 — no app, a página de verdade ([ADR-209](adr-209-navegador-nativo-no-app.md))
+
+No computador da pessoa, com o app aberto, as abas do bot passam a ser views do próprio app, e a vista mostra o site de
+verdade em vez da imagem transmitida. O agent-browser segue sendo o motor (conecta-se às abas do app com `--cdp`), as
+ferramentas e as decisões desta ADR não mudam, e o Chrome sem janela continua no servidor, na máquina com motor e
+quando o app está fechado. A imagem ao vivo continua existindo: é o que o celular, outro computador e o app antigo
+veem, e o que aparece quando algo do nod cobre a vista. Os detalhes, os limites e os gatilhos de reversão estão na
+ADR-209.

@@ -9,6 +9,8 @@ import {
 } from "../lib/navegador-vista.ts";
 import { pulsarHalo } from "./tela-cheia.ts";
 import { fonteDoLogin, htmlSeloDoLogin } from "../lib/navegador-cartoes.ts";
+import type { EventoVistaNativa, PonteNavegadorNativo } from "../../src/contracts/navegador-nativo.ts";
+import { areaCoberta, assinarNavegadorNativo, MS_CONFERIR_NATIVO, MS_REPETIR_NATIVO, pedidoDaVista, retanguloDoSite } from "../lib/navegador-nativo.ts";
 
 /**
  * A vista do navegador do bot (ADR-190; Paper D1–D4, D1d, D8): UM elemento por bot, que viaja entre os hospedeiros (o
@@ -47,6 +49,8 @@ export type OpcoesDaVista = {
   entrarEuMesmo?: (agenteId: string, decisaoId: string) => Promise<VistaNavegador | null>;
   /** Os testes passam um socket falso e o relógio; o padrão é o WebSocket do navegador. */
   abrirSocket?: (url: string) => SocketDaVista;
+  /** ADR-209: a ponte do app que põe o site de verdade na área da imagem (padrão: `window.nodDesktop`; null = sem). */
+  nativo?: PonteNavegadorNativo | null;
   agora?: () => number;
   menosMovimento?: () => boolean;
 };
@@ -347,6 +351,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
     palco.setAttribute("aria-label", controla() ? `Tela do navegador ${deNome(nome)}, você está no controle` : `Tela do navegador ${deNome(nome)}`);
     cursorNome.textContent = nome;
     pintarCamada();
+    if (visivel) conferirNativo();
   }
 
   /**
@@ -418,6 +423,71 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
       window.setTimeout(() => { ondinha.hidden = true; ondinha.classList.remove("tocando"); }, MS_ONDINHA + 20);
     }
     ultimoPasso = passo.em;
+  }
+
+  // ---- o site de verdade, no app (ADR-209) ----------------------------------------------------------------------------------
+
+  const ponteNativa: PonteNavegadorNativo | null = o.nativo !== undefined ? o.nativo : (typeof window !== "undefined" ? window.nodDesktop ?? null : null);
+  let nativoMandado = "";
+  let nativoMandadoEm = 0;
+  /** Esta vista foi a última a pedir a view na janela (só quem pediu a guarda ao sair). */
+  let nativoPedi = false;
+  let nativoSeq = 0;
+  let timerNativo = 0;
+  let soltarNativo: (() => void) | null = null;
+
+  /**
+   * Diz ao app onde o site fica agora (ou que ele sai). A view fica acima da página inteira, então a vista confere a cada
+   * MS_CONFERIR_NATIVO o retângulo e se algo do nod está por cima; o pedido só vai quando muda (ou de MS_REPETIR_NATIVO
+   * em MS_REPETIR_NATIVO). Sem o app, ou com o navegador do bot em outro lugar, nada muda: vale a imagem.
+   */
+  function conferirNativo(forcar = false): void {
+    const colocar = ponteNativa?.navegadorNativoColocar;
+    if (!colocar) return;
+    const b = palco.getBoundingClientRect();
+    const retangulo = visivel && !destruida ? retanguloDoSite({ x: b.left, y: b.top, w: b.width, h: b.height }, viewport()) : null;
+    const coberta = !!retangulo && areaCoberta(retangulo, palco, (x, y) => document.elementFromPoint(x, y));
+    const pedido = pedidoDaVista({ agenteId: o.agenteId, visivel: visivel && !destruida, vista: vista(), retangulo, coberta });
+    // Quem nunca pediu a view não manda "guardar": outra vista do mesmo bot (o painel e a aba) pode estar com ela.
+    if (!pedido.retangulo && !nativoPedi) return;
+    const chave = JSON.stringify(pedido);
+    if (!forcar && chave === nativoMandado && agora() - nativoMandadoEm < MS_REPETIR_NATIVO) return;
+    nativoMandado = chave;
+    nativoMandadoEm = agora();
+    nativoPedi = pedido.retangulo !== null;
+    const minha = ++nativoSeq;
+    const aplicar = (mostrando: boolean): void => {
+      if (minha !== nativoSeq || destruida) return;
+      el.dataset.nativo = mostrando ? "sim" : "";
+    };
+    colocar(pedido).then((resp) => aplicar(resp.mostrando), () => aplicar(false));
+  }
+  function ligarNativo(): void {
+    if (!ponteNativa?.navegadorNativoColocar || timerNativo) return;
+    soltarNativo ??= assinarNavegadorNativo(ponteNativa, o.agenteId, aoEventoNativo);
+    timerNativo = window.setInterval(() => conferirNativo(), MS_CONFERIR_NATIVO);
+    conferirNativo(true);
+  }
+  function desligarNativo(): void {
+    if (timerNativo) { window.clearInterval(timerNativo); timerNativo = 0; }
+    conferirNativo(true);
+    soltarNativo?.();
+    soltarNativo = null;
+  }
+  /** A view avisa: a pessoa tocou no site sem estar no controle, pediu para devolver (⌘⇧A), ou o navegador abriu/fechou. */
+  function aoEventoNativo(e: EventoVistaNativa): void {
+    if (destruida || !visivel) return;
+    if (e.tipo === "mudou") { conferirNativo(true); return; }
+    if (e.tipo === "devolver") { void devolver(); return; }
+    if (controla()) return;
+    const v = vista();
+    if (esperaAPessoa()) {
+      if (v?.pedido?.tipo === "login") void o.entrarEuMesmo!(o.agenteId, v.pedido.decisaoId).then((nova) => { if (nova && !destruida) mudouVista(nova); }, (err: unknown) => o.aoErro?.(err));
+      else void assumir();
+      return;
+    }
+    const b = palco.getBoundingClientRect();
+    mostrarDicaAssumir({ clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 });
   }
 
   // ---- o canal ao vivo -----------------------------------------------------------------------------------------------------
@@ -832,7 +902,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
   });
 
   // O palco muda de tamanho (alça, janela, hospedeiro): o cursor e o realce acompanham.
-  const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (!destruida) { cursorEm = null; pintarCamada(); agendarTamanho(); } }) : null;
+  const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (!destruida) { cursorEm = null; pintarCamada(); agendarTamanho(); if (visivel) conferirNativo(); } }) : null;
   ro?.observe(palco);
 
   pintar();
@@ -851,7 +921,7 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
       if (visivel === v) return;
       visivel = v;
       // NOD-507: a tela que volta a aparecer espera o quadro de agora (o canal novo traz um), sem o da última vez.
-      if (v) { soltarQuadro(); semImagem = false; pediuImagem = false; tentativas = 0; ligarCanal(); pintar(); } else { desligarCanal(); pararSemImagem(); }
+      if (v) { soltarQuadro(); semImagem = false; pediuImagem = false; tentativas = 0; ligarCanal(); pintar(); ligarNativo(); } else { desligarCanal(); pararSemImagem(); desligarNativo(); }
     },
     assumir,
     devolver,
@@ -863,9 +933,10 @@ export function montarVistaNavegador(o: OpcoesDaVista): VistaMontada {
       if (destruida) return;
       destruida = true;
       visivel = false;
+      desligarNativo();
       desligarCanal();
       ro?.disconnect();
-      for (const t of [timerAssumindo, timerDica, timerDicaTela, timerCarregou, timerTamanho, timerCruzar, timerSemImagem]) if (t) window.clearTimeout(t);
+      for (const t of [timerAssumindo, timerDica, timerDicaTela, timerCarregou, timerTamanho, timerCruzar, timerSemImagem, timerPedirImagem]) if (t) window.clearTimeout(t);
       soltarUrlDoQuadro();
       el.remove();
     },
