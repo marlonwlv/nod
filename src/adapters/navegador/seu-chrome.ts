@@ -43,6 +43,12 @@ export function criarSeuChrome(o: { db: Db; agora: () => number; aoMudar?: (esco
   const codigos = new Map<string, { escopo: Escopo; pessoa: string; expiraEm: number }>();
   const autorizados = new Map<string, { identidade: IdentidadeSeuChrome; ate: number }>();
   const erros = new Map<string, { n: number; desde: number }>();
+  /**
+   * QA-501: o que mudou num Chrome depois que a puxada aberta dele foi autorizada (desligar o uso, desconectar). A puxada
+   * renova a presença a cada volta com a identidade de quando começou; sem isto ela devolvia o Chrome aos bots por até 20 s
+   * e, desconectado, ainda levava comandos. Some quando a chave é conferida de novo no banco ou depois de dois minutos.
+   */
+  const revistos = new Map<string, { usar: boolean | null; em: number }>();
   const sortear = o.sortear ?? randomInt;
   const repo = <T>(escopo: Escopo, fn: (r: ReturnType<typeof seuChromeRepo>) => Promise<T>): Promise<T> => abrirTxEscopada(o.db, escopo)((trx) => fn(seuChromeRepo(trx, escopo)));
   const esquecerChave = (id: string) => { for (const [k, a] of autorizados) if (a.identidade.id === id) autorizados.delete(k); };
@@ -53,6 +59,7 @@ export function criarSeuChrome(o: { db: Db; agora: () => number; aoMudar?: (esco
     for (const [c, v] of codigos) if (v.expiraEm <= agora) codigos.delete(c);
     for (const [k, v] of erros) if (agora - v.desde > 60_000) erros.delete(k);
     for (const [k, v] of autorizados) if (v.ate <= agora) autorizados.delete(k);
+    for (const [k, v] of revistos) if (agora - v.em > 2 * 60_000) revistos.delete(k);
   }
 
   const dto = (escopo: Escopo, c: SeuChromeGuardado): SeuChromeDto => ({ ...c, ligado: canal.ligada(escopo, c.id) });
@@ -114,9 +121,17 @@ export function criarSeuChrome(o: { db: Db; agora: () => number; aoMudar?: (esco
         return c;
       });
       if (!achado) { autorizados.delete(k); return null; }
+      revistos.delete(achado.id);
       const identidade: IdentidadeSeuChrome = { ...escopo, id: achado.id, nome: achado.nome, plataforma: achado.plataforma, usar: achado.usar };
       autorizados.set(k, { identidade, ate: o.agora() + AUTORIZACAO_MS });
       return identidade;
+    },
+
+    /** A identidade de uma puxada aberta, com o que a pessoa mudou depois dela. null = o Chrome foi desconectado. */
+    vigente(i: IdentidadeSeuChrome): IdentidadeSeuChrome | null {
+      const r = revistos.get(i.id);
+      if (!r) return i;
+      return r.usar === null ? null : { ...i, usar: r.usar };
     },
 
     /** A puxada da extensão conta como presença; `usar` entra nos recursos para o lugar decidir sem ir ao banco. */
@@ -135,6 +150,8 @@ export function criarSeuChrome(o: { db: Db; agora: () => number; aoMudar?: (esco
       const c = await repo(escopo, (r) => r.definirUsar(id, usar));
       if (!c) throw new ErroDeDominio("nao_encontrado");
       esquecerChave(id);
+      varrer();
+      revistos.set(id, { usar, em: o.agora() });
       // A presença de agora segue a escolha na hora (a puxada seguinte confirma): desligar não espera 20 s.
       const viva = canal.ligadas(escopo).find((x) => x.maquinaId === id);
       if (viva) canal.presenca(escopo, id, { plataforma: viva.plataforma, nome: viva.nome, recursos: usar ? [...viva.recursos.filter((r) => r !== RECURSO_USAR_SEU_CHROME), RECURSO_USAR_SEU_CHROME] : viva.recursos.filter((r) => r !== RECURSO_USAR_SEU_CHROME) });
@@ -146,6 +163,8 @@ export function criarSeuChrome(o: { db: Db; agora: () => number; aoMudar?: (esco
     async desconectar(escopo: Escopo, id: string): Promise<boolean> {
       const saiu = await repo(escopo, (r) => r.desconectar(id, o.agora()));
       esquecerChave(id);
+      varrer();
+      revistos.set(id, { usar: null, em: o.agora() });
       canal.esquecerMaquina(id);
       if (saiu) mudou(escopo);
       return saiu;

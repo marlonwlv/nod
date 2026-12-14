@@ -113,14 +113,19 @@ export function rotasSeuChrome(o: {
         const canal = o.portao.canal;
         try {
           const ate = o.agora() + (o.longpollMs ?? 20_000);
+          let atual: IdentidadeSeuChrome = i;
           do {
             if (ctx.res.destroyed || puxando.get(i.id) !== minha) return;
-            o.portao.presenca(i, anunciados);
+            // QA-501: desligado ou desconectado no meio da puxada vale na hora (a identidade é a de quando ela começou).
+            const vigente = o.portao.vigente(i);
+            if (!vigente) { ctx.json(401, { codigo: "nao_permitido" }); return; }
+            atual = vigente;
+            o.portao.presenca(atual, anunciados);
             if (o.drenando?.()) break;
-            if (canal.temPara(i, i.id)) { ctx.json(200, { comandos: canal.puxar(i, i.id), usar: i.usar } satisfies RespostaPuxarSeuChrome); return; }
+            if (canal.temPara(i, i.id)) { ctx.json(200, { comandos: canal.puxar(i, i.id), usar: atual.usar } satisfies RespostaPuxarSeuChrome); return; }
             await esperar(250);
           } while (o.agora() < ate);
-          if (!ctx.res.destroyed && !ctx.res.headersSent) ctx.json(200, { comandos: [], usar: i.usar } satisfies RespostaPuxarSeuChrome);
+          if (!ctx.res.destroyed && !ctx.res.headersSent) ctx.json(200, { comandos: [], usar: atual.usar } satisfies RespostaPuxarSeuChrome);
         } finally {
           if (puxando.get(i.id) === minha) puxando.delete(i.id);
           else if (!ctx.res.destroyed && !ctx.res.headersSent) ctx.json(200, { comandos: [], usar: i.usar } satisfies RespostaPuxarSeuChrome);
