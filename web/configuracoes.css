@@ -297,3 +297,9 @@
 .apv-regra:hover { background: var(--hover); }
 .apv-regra .apv-icone { width: 24px; height: 24px; border-radius: var(--raio-full); color: var(--ink-2); }
 .apv-regra .apv-icone svg { width: 14px; height: 14px; }
+
+/* Seu Chrome (ADR-208): os botões da linha são a pílula do design system, lado a lado; o link de instalar não é
+   sublinhado; o código de pareamento respira entre as letras. */
+.cfg-seu-chrome .bt.sm { padding: 3px 12px; border-radius: 999px; text-decoration: none; white-space: nowrap; }
+.cfg-seu-chrome .bt.sm + .bt.sm { margin-left: 6px; }
+.cfg-chrome-codigo { letter-spacing: 0.14em; white-space: nowrap; }

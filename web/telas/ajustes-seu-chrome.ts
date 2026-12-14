@@ -48,8 +48,8 @@ export function htmlAjustesSeuChrome(p: { dados: RespostaSeuChrome | null; tela:
   const linhas: string[] = d.chromes.flatMap(linhasDoChrome);
   const conectarOutro = d.chromes.length > 0 && !tela.esteConectado && tela.extensao === "instalada";
   if (d.chromes.length === 0 || conectarOutro) {
-    const instalar = `<a class="bt sm${tela.extensao === "instalada" ? "" : " pri"}" href="${esc(d.loja)}" target="_blank" rel="noopener" data-act="chrome-instalar">Instalar no Chrome</a>`;
-    const conectar = `<button type="button" class="bt sm${tela.extensao === "instalada" ? " pri" : ""}" data-act="chrome-conectar">${tela.extensao === "instalada" ? "Conectar" : "Já instalei"}</button>`;
+    const instalar = `<a class="bt sm" href="${esc(d.loja)}" target="_blank" rel="noopener" data-act="chrome-instalar">Instalar no Chrome</a>`;
+    const conectar = `<button type="button" class="bt sm" data-act="chrome-conectar">${tela.extensao === "instalada" ? "Conectar" : "Já instalei"}</button>`;
     linhas.push(linhaConfig({
       titulo: conectarOutro ? "Conectar este Chrome" : "Usar o seu Chrome",
       detalhe: tela.extensao === "sem_chrome"

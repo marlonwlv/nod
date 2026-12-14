@@ -203,3 +203,4 @@ dialog.criar-bot.criando .cnb-criar { background: var(--action); color: var(--on
 .ap-pc-tela { background: var(--surface-raised); border-radius: 6px; }
 .ap-pc-cursor { border-bottom-color: var(--agent-violet); }
 .ap-app-ic { flex: none; color: var(--ink-2); }
+.ap-app-chrome a.bt { text-decoration: none; }
