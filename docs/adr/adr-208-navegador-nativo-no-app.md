@@ -103,7 +103,7 @@ imagem; a imagem transmitida segue ligada por baixo (custa CPU de codificação;
 ## Como se prova
 
 - Unitários: o relay com uma casa falsa (`tests/unit/desktop/navegador-nativo-relay.test.ts`), o contrato do pedido
-  (`tests/unit/contracts/navegador-nativo.test.ts`), o motor no modo nativo (`tests/unit/adapters/motor-agent-browser.test.ts`),
+  (`tests/unit/desktop/navegador-nativo-pedido.test.ts`), o motor no modo nativo (`tests/unit/adapters/motor-agent-browser.test.ts`),
   a conta da tela e a vista (`tests/unit/web/navegador-nativo.test.ts`, `tests/unit/web/navegador-tela.test.tsx`).
 - De verdade: `node scripts/desktop/rodar-smoke-navegador-nativo.mjs` sobe o Electron, o módulo e o agent-browser reais
   contra páginas de um servidor local e confere 48 passos (abrir, ler, preencher, clicar, iframe, a view no retângulo,

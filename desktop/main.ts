@@ -21,7 +21,8 @@ import { iniciarDesfazeres, type Desfazeres } from "../src/adapters/executor/des
 import { chromeDoMac, iniciarNavegadorDaMaquina, motorDaMaquina, type NavegadorDaMaquina } from "../src/adapters/executor/navegador.ts";
 import { binarioAgentBrowser, type MotorNavegador } from "../src/adapters/navegador/motor-agent-browser.ts";
 import { criarNavegadorNativo, type NavegadorNativoDoApp } from "./navegador-nativo.ts";
-import { CANAIS_NAVEGADOR_NATIVO, lerPedidoVistaNativa, type RespostaVistaNativa } from "../src/contracts/navegador-nativo.ts";
+import { CANAIS_NAVEGADOR_NATIVO, type RespostaVistaNativa } from "../src/contracts/navegador-nativo.ts";
+import { lerPedidoVistaNativa } from "./navegador-nativo-relay.ts";
 import { criarCofresDoMac } from "./cofres-do-mac.ts";
 import { criarSeuComputadorLocal, type SeuComputadorLocal } from "../src/adapters/seu-computador/driver.ts";
 import { listarAppsLocais } from "../src/adapters/seu-computador/apps-locais.ts";

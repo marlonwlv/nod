@@ -1,3 +1,4 @@
+import type { DestaqueNativo, PedidoVistaNativa, RetanguloNativo } from "../src/contracts/navegador-nativo.ts";
 /**
  * ADR-208 (definido em 2026-12-14): o relay CDP do navegador nativo. O agent-browser de sempre (o mesmo motor do Chrome
  * sem janela) se conecta aqui com `--cdp` e acha que fala com um Chrome inteiro; por trás, cada aba é uma view do app e
@@ -265,4 +266,36 @@ export function criarRelayCdp(casa: CasaDoRelay, mandar: (texto: string) => void
       if (sessao) sair({ method: `Page.${nome}`, params, sessionId: sessao });
     },
   };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** definido em 2026-12-14: nenhuma tela passa de 16384 px num lado; acima disso é erro de conta, não um tamanho. */
+const LADO_MAX = 16_384;
+
+function lerRetangulo(v: unknown, ladoMinimo: number): RetanguloNativo | null {
+  if (typeof v !== "object" || v === null) return null;
+  const r = v as Record<string, unknown>;
+  const n = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && Math.abs(x) <= LADO_MAX;
+  if (!n(r.x) || !n(r.y) || !n(r.w) || !n(r.h) || r.w < ladoMinimo || r.h < ladoMinimo) return null;
+  return { x: r.x, y: r.y, w: r.w, h: r.h };
+}
+
+/**
+ * Mora aqui e não em src/contracts (que é fechado a lógica, EMENDA 26): só o processo principal confere o pedido.
+ * O pedido que veio da página, conferido; null = forma estranha (o processo principal não mexe em nada). */
+export function lerPedidoVistaNativa(v: unknown): PedidoVistaNativa | null {
+  if (typeof v !== "object" || v === null) return null;
+  const p = v as Record<string, unknown>;
+  if (typeof p.agenteId !== "string" || !UUID.test(p.agenteId) || typeof p.controle !== "boolean") return null;
+  // definido em 2026-12-14: abaixo de 80 px num lado a view não mostra nada útil; a página guarda em vez de mandar.
+  const retangulo = p.retangulo === null ? null : lerRetangulo(p.retangulo, 80);
+  if (p.retangulo !== null && !retangulo) return null;
+  let destaque: DestaqueNativo | null = null;
+  if (p.destaque !== undefined && p.destaque !== null) {
+    const d = p.destaque as Record<string, unknown>;
+    const caixa = lerRetangulo(d.caixa, 1);
+    if ((d.tipo !== "aprovacao" && d.tipo !== "passo") || !caixa) return null;
+    destaque = { tipo: d.tipo, caixa };
+  }
+  return { agenteId: p.agenteId, retangulo, controle: p.controle, destaque };
 }
