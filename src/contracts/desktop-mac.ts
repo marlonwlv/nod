@@ -18,7 +18,7 @@ export const FAMILIAS_MAC = ["mail_ler", "mail_enviar", "notas", "calendario", "
 export type FamiliaMac = (typeof FAMILIAS_MAC)[number];
 export type FamiliasMacLigadas = Readonly<Record<FamiliaMac, boolean>>;
 
-export type PonteMacDesktop = {
+export type PonteMacDesktop = import("./navegador-nativo.ts").PonteNavegadorNativo & {
   /** Abre a captura interativa do macOS (região; Espaço troca para janela). null = cancelou ou não é Mac. */
   capturarTela?(): Promise<CapturaDesktop | null>;
   atalhoQuickChat?(): Promise<string | null>;

@@ -20,6 +20,8 @@ import { criarExecutarComando, iniciarLimpezaDasTasks, modoDaLimpeza, type Limpe
 import { iniciarDesfazeres, type Desfazeres } from "../src/adapters/executor/desfazeres.ts";
 import { chromeDoMac, iniciarNavegadorDaMaquina, motorDaMaquina, type NavegadorDaMaquina } from "../src/adapters/executor/navegador.ts";
 import { binarioAgentBrowser, type MotorNavegador } from "../src/adapters/navegador/motor-agent-browser.ts";
+import { criarNavegadorNativo, type NavegadorNativoDoApp } from "./navegador-nativo.ts";
+import { CANAIS_NAVEGADOR_NATIVO, lerPedidoVistaNativa, type RespostaVistaNativa } from "../src/contracts/navegador-nativo.ts";
 import { criarCofresDoMac } from "./cofres-do-mac.ts";
 import { criarSeuComputadorLocal, type SeuComputadorLocal } from "../src/adapters/seu-computador/driver.ts";
 import { listarAppsLocais } from "../src/adapters/seu-computador/apps-locais.ts";
@@ -216,6 +218,12 @@ function seuComputador(): SeuComputadorLocal | null {
   return seuComputadorDoMac;
 }
 let motorDoNavegador: (() => Promise<MotorNavegador>) | null = null;
+/**
+ * ADR-208 (definido em 2026-12-14): com o computador ligado, as abas do bot são views deste app (a página de verdade),
+ * não um Chrome sem janela com a imagem transmitida. `NOD_NAVEGADOR_NATIVO=0` volta ao Chrome sem janela (o gatilho de
+ * reversão da ADR); o motor é criado uma vez por processo, então a escolha vale até o app fechar.
+ */
+let navegadorNativo: NavegadorNativoDoApp | null = null;
 /**
  * O agent-browser do app: no pacote, fora do asar em Contents/Resources/agent-browser (extraResources do
  * electron-builder.yml, montado por scripts/desktop/agent-browser-binario.mjs); no desenvolvimento, o do node_modules.
@@ -711,6 +719,8 @@ async function parar() {
   desfazeresDoMac = null;
   navegadorDoMac?.parar();
   navegadorDoMac = null;
+  // ADR-208: sem conexão, as abas dos bots fecham (os logins ficam na sessão de cada bot).
+  navegadorNativo?.parar();
   vigiaIas?.parar();
   vigiaIas = null;
   contasNoServidor?.parar();
@@ -808,7 +818,8 @@ function abrirJanelaWeb(c: Config): Promise<void> {
     e.preventDefault();
     void confirmarFecharEmLigacao(nova).then((sim) => { if (sim) { definirEmLigacao(false); nova.close(); } });
   });
-  nova.on("closed", () => { cancelarEstado(); if (janela === nova) { janela = null; definirEmLigacao(false); quickChat?.destruir(); quickChat = null; fecharAvatares(); } });
+  // ADR-208: a janela oculta das abas dos bots sai junto, senão a última janela nunca fecha e o app não sai.
+  nova.on("closed", () => { cancelarEstado(); if (janela === nova) { janela = null; definirEmLigacao(false); quickChat?.destruir(); quickChat = null; fecharAvatares(); navegadorNativo?.parar(); } });
   nova.webContents.on("did-fail-load", (_e, code, _description, _url, main) => { if (main && code !== -3) { mensagem = mensagens.servidor_fora!; void mostrarSetup(); } });
   return nova.loadURL(c.url).then(() => { anterior?.close(); mensagem = "Conectado."; }, () => undefined);
 }
@@ -887,7 +898,8 @@ async function conectar(c: Config) {
     desfazeresDoMac = iniciarDesfazeres({ ponte: ponteHttp.ponte, pessoaId: dados.escopo.pessoaId, machineId: dados.machineId, home: homeDoMac });
     // ADR-190: o navegador do bot neste Mac (não depende da VM local). Chrome: o Google Chrome do sistema, senão o Chrome
     // for Testing que o agent-browser instala na primeira vez (chromeDoMac, motorDaMaquina).
-    motorDoNavegador ??= motorDaMaquina({ dados: join(app.getPath("userData"), "navegadores"), binario: binarioDoNavegador(), chrome: () => chromeDoMac(homedir()) });
+    if (process.env.NOD_NAVEGADOR_NATIVO !== "0") navegadorNativo ??= criarNavegadorNativo({ janela: janelaWeb, avisar: (evento) => { janelaWeb()?.webContents.send(CANAIS_NAVEGADOR_NATIVO.evento, evento); }, nomeDoApp: app.getName() });
+    motorDoNavegador ??= motorDaMaquina({ dados: join(app.getPath("userData"), "navegadores"), binario: binarioDoNavegador(), chrome: () => chromeDoMac(homedir()), ...(navegadorNativo ? { nativo: navegadorNativo.motor } : {}) });
     navegadorDoMac?.parar();
     // ADR-177/190 (L, A1): o 1Password, o Bitwarden, os cookies do Chrome da pessoa e o Touch ID, para os comandos da fila.
     const sc = seuComputador();
@@ -1818,6 +1830,14 @@ else {
         await shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
       } else throw new Error("entrada_invalida");
       return true;
+    });
+    // ADR-208: só a janela principal posiciona a view (o Quick Chat e os avatares não têm a vista do navegador).
+    ipcMain.handle(CANAIS_NAVEGADOR_NATIVO.colocar, (e, cru: unknown): RespostaVistaNativa => {
+      validarRemetenteWeb(e);
+      const pedido = lerPedidoVistaNativa(cru);
+      if (!pedido) throw new Error("entrada_invalida");
+      if (e.sender !== janelaWeb()?.webContents || !navegadorNativo) return { mostrando: false };
+      return navegadorNativo.colocar(pedido);
     });
     ipcMain.handle(CANAIS_MAC.seuComputadorParar, async (e) => { validarRemetenteWeb(e); ilhaDoMac?.esconder(); await seuComputadorDoMac?.parar(); return true; });
     ipcMain.handle(CANAIS_MAC.definirFerramentaMac, async (e, familia: unknown, ligada: unknown) => {
