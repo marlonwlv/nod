@@ -17,9 +17,7 @@ export const CONTROLES_NAVEGADOR = ["bot", "soltando", "pessoa", "precisa_de_voc
 export type ControleNavegador = (typeof CONTROLES_NAVEGADOR)[number];
 
 export type AbaNavegador = {
-  id: string;
-  titulo: string;
-  url: string;
+  id: string; titulo: string; url: string;
   ativa: boolean;
   carregando: boolean;
   inseguro: boolean; // página sem https ("Não seguro")
