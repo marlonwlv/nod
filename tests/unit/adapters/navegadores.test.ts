@@ -3049,6 +3049,44 @@ describe("XUM-89: o mesmo navegador atende várias conversas e tarefas do bot", 
     const filas = n.diagnostico(MARLON, A).eventos.filter((e) => e.tipo === "fila");
     expect(filas).toContainEqual(expect.objectContaining({ tipo: "fila", lugar: "nod", a_frente: 1 }));
   });
+
+  // QA do PR #569 (mutante: sem a conferência dentro da trava, nenhum teste caía): a chamada da outra conversa passou pelo
+  // portão antes de a pessoa assumir e ficou na fila da trava; quando chega a vez dela, a aba da pessoa não sai da frente.
+  it("QA: a pessoa assume enquanto a outra conversa espera na trava: ela ouve pessoa_em_outra_aba e não troca a aba", async () => {
+    const n = criar();
+    await duasConversas(n);
+    let soltar: (v: unknown) => void = () => {};
+    assentamentoFalso = new Promise((ok) => { soltar = ok; });
+    const um = n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_clicar", { alvo: "@e5" });
+    const tique = () => new Promise((ok) => setImmediate(ok));
+    for (let i = 0; i < 50 && !ops().includes("clicar"); i++) await tique();
+    expect(abasFalsas!.find((a) => a.ativa)?.id).toBe("t1");
+    const dois = n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
+    for (let i = 0; i < 10; i++) await tique();
+    await n.operar(MARLON, A, "assumir");
+    chamadas = [];
+    soltar(undefined);
+    assentamentoFalso = undefined;
+    await um;
+
+    expect(corpo(await dois)).toMatchObject({ estado: "pessoa_em_outra_aba" });
+    expect(abasFalsas!.find((a) => a.ativa)?.id).toBe("t1");
+    expect(ops()).not.toContain("abaTrocar");
+    expect(ops()).not.toContain("snapshot");
+  });
+
+  // QA do PR #569 (mutante: a tradução ignorando os argumentos em objeto passava): rolar e esperar levam a ref dentro de
+  // um objeto, e a ref traduzida é a que chega ao motor.
+  it("QA: rolar e esperar até um alvo levam a ref traduzida dentro do objeto", async () => {
+    const n = criar();
+    await duasConversas(n);
+    // Na releitura da aba da conversa 1, o "Ver mais" virou e9 no daemon (a outra conversa leu no meio).
+    leitura = { ...leitura, refs: { e1: leitura.refs.e1!, e3: leitura.refs.e3!, e9: leitura.refs.e5! } };
+    chamadas = [];
+    expect(ehErro(await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_rolar", { alvo: "@e5" }))).toBe(false);
+    expect(ehErro(await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_esperar", { alvo: "@e5" }))).toBe(false);
+    expect(chamadas.filter((c) => c.op === "rolar" || c.op === "esperar").map((c) => [c.op, (c.args[0] as { alvo?: string }).alvo])).toEqual([["rolar", "@e9"], ["esperar", "@e9"]]);
+  });
 });
 
 describe("XUM-82: a máquina cai no meio do OAuth (site de assinatura → Google, 09/12)", () => {

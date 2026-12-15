@@ -36,7 +36,8 @@ lease:
   "leia de novo".
 - O fim do turno não segura nada. A vista só vai a "terminou" (e o Chrome só cede a vaga a outro bot) quando acaba o
   último turno que mexeu nele, de qualquer contexto: o fim de uma conversa não fecha o Chrome de outra no meio. Encerrar e apagar o perfil esquecem todos os contextos; o Chrome que fecha (pausa,
-  queda) esquece as abas, e o religado é adotado pelo primeiro contexto que chegar.
+  queda) esquece as abas; no religado, a aba reaberta volta ao contexto que estava naquela página (QA do PR #569: antes,
+  o primeiro que chegava adotava todas e lia a página da outra conversa), e a que não era de ninguém fica com o primeiro.
 - Só a pessoa segura o navegador para os outros: no controle, com um pedido aberto (login, ajuda, aprovação) ou gravando
   uma tarefa, a aba dela fica na frente e os outros contextos ouvem `pessoa_em_outra_aba` ("tente de novo em 1 ou 2
   minutos"), sem tocar no motor nem no lugar. Nenhum texto para o bot manda a pessoa clicar em Encerrar. A aba anônima

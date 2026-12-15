@@ -105,4 +105,32 @@ function chromesPrincipais(dados: string): number {
     expect(abas.filter((a) => a.url.endsWith("/pedidos"))).toHaveLength(1);
     expect(chromesPrincipais(n.dados)).toBe(1);
   });
+
+  // Regression: ISSUE-001 — depois da pausa, o Retomar reabria as abas das duas e a primeira conversa que chegava adotava
+  // todas: leu a página da tarefa, e a tarefa caiu numa aba em branco. Found by /qa on 2026-12-15.
+  it("pausa e Retomar com duas conversas: cada uma volta à página dela e clica só nela", async () => {
+    const tarefa = await n.turno({ trabalhoId: await n.tarefa("Tarefa da pausa") });
+    const conversa = await n.turno();
+    expect(n.corpo(await n.ferramenta(conversa, "navegador_abrir", { url: n.sites.url(ARIBA, "/pedidos") }))).toMatchObject({ ok: true });
+    expect(n.corpo(await n.ferramenta(tarefa, "navegador_abrir", { url: n.sites.url(LOJA, "/admin") }))).toMatchObject({ ok: true });
+    // A conversa mexe por último: está na frente quando o Chrome pausa, e a aba da tarefa é a última reaberta (a ativa).
+    n.corpo(await n.ferramenta(conversa, "navegador_ler", {}));
+    // O Chrome parado há mais de 10 min pausa (o varredor, com o relógio adiantado só nesta chamada).
+    const depois = Date.now() + 11 * 60_000;
+    const relogio = vi.spyOn(Date, "now").mockImplementation(() => depois);
+    try { expect(await n.srv.app.navegadores.pausarOciosos()).toBeGreaterThanOrEqual(1); } finally { relogio.mockRestore(); }
+    expect((await n.srv.json<{ vista: { estado: string } }>("GET", `agentes/${n.bot.agente.id}/navegador`)).vista.estado).toBe("pausa");
+    expect((await n.operar("retomar")).status).toBe(200);
+
+    const daConversa = n.corpo(await n.ferramenta(conversa, "navegador_ler", { completa: true }));
+    const daTarefa = n.corpo(await n.ferramenta(tarefa, "navegador_ler", { completa: true }));
+    expect(String(daConversa.url)).toContain("/pedidos");
+    expect(String(daTarefa.url)).toContain("/admin");
+    const antes = { admin: posts("/clique-admin"), ariba: posts("/clique-ariba") };
+    expect(n.corpo(await n.ferramenta(conversa, "navegador_clicar", { alvo: ref(daConversa, "Confirmar ariba") }))).toMatchObject({ ok: true });
+    const fim = Date.now() + 10_000;
+    while (posts("/clique-ariba") === antes.ariba && Date.now() < fim) await new Promise((ok) => setTimeout(ok, 50));
+    expect({ admin: posts("/clique-admin") - antes.admin, ariba: posts("/clique-ariba") - antes.ariba }).toEqual({ admin: 0, ariba: 1 });
+    expect(chromesPrincipais(n.dados)).toBe(1);
+  });
 });
