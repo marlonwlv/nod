@@ -2644,7 +2644,7 @@ describe("XUM-89: o mesmo navegador atende várias conversas e tarefas do bot", 
     expect(ops()).not.toContain("abaNova");
   });
 
-  // O caso da Elis (15/12): a tarefa usou o Google Admin, terminou, e a conversa pediu o Ariba.
+  // O caso relatado: a tarefa usou um site, terminou, e a conversa pediu outro.
   it("outra conversa usa o mesmo Chrome numa aba nova dela, sem 'ocupado' e sem Encerrar", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-1", turnoId: "turno-1" }), "navegador_abrir", { url: "https://admin.google.com/" });

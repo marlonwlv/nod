@@ -51,7 +51,7 @@ function chromesPrincipais(dados: string): number {
     const conversa = await n.turno();
 
     expect(n.corpo(await n.ferramenta(tarefa, "navegador_abrir", { url: n.sites.url(LOJA, "/admin") }))).toMatchObject({ ok: true });
-    // O caso da Elis: a conversa pede outro site com a tarefa ainda dona de uma aba. Nada de "ocupado".
+    // O caso relatado: a conversa pede outro site com a tarefa ainda dona de uma aba. Nada de "ocupado".
     const aberta = n.corpo(await n.ferramenta(conversa, "navegador_abrir", { url: n.sites.url(ARIBA, "/pedidos") }));
     expect(aberta).toMatchObject({ ok: true });
     expect(JSON.stringify(aberta)).not.toMatch(/Encerrar|ocupad|outro_contexto/iu);
