@@ -2858,6 +2858,38 @@ describe("XUM-89: o mesmo navegador atende várias conversas e tarefas do bot", 
     expect(ops()).toContain("snapshot");
   });
 
+  // Regression: ISSUE-001 — depois da pausa, o retomar reabria as abas das duas conversas e a primeira que chegava adotava
+  // todas: lia (e podia clicar) na página da outra, e a outra caía numa aba em branco. Found by /qa on 2026-12-15.
+  it("QA: pausa e retomar com duas conversas: cada uma volta à página dela, nunca à da outra", async () => {
+    const n = criar();
+    await duasConversas(n);
+    abasFalsas![0]!.url = "https://loja.exemplo.com/um";
+    abasFalsas![1]!.url = "https://ariba.exemplo.com/dois";
+    // A conversa 1 mexe por último: ela está na frente quando o Chrome pausa.
+    urlAgora = "https://loja.exemplo.com/um";
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_rolar", { direcao: "baixo" });
+    agora += PAUSA_APOS_MS + 1;
+    await n.pausarOciosos();
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "pausa" });
+    // O Chrome religado reabre as abas guardadas em abas novas; a última (a da conversa 2) fica ativa.
+    const registrar = aoOperar;
+    aoOperar = (op, args) => {
+      if (op === "abrir") abasFalsas = [{ id: "t3", titulo: "", url: String(args[0]), ativa: true }];
+      registrar?.(op, args);
+    };
+    await n.operar(MARLON, A, "retomar");
+    expect(abasFalsas!.map((a) => a.url)).toEqual(["https://loja.exemplo.com/um", "https://ariba.exemplo.com/dois"]);
+    naAba.length = 0;
+    chamadas = [];
+
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
+
+    expect(naAba.filter((x) => x.op === "snapshot").map((x) => x.aba)).toEqual(["t3", "t4"]);
+    expect(ops()).not.toContain("abaNova");
+    expect(n.vista(MARLON, A)!.abas.map((a) => [a.url, a.de?.tipo])).toEqual([["https://loja.exemplo.com/um", "conversa"], ["https://ariba.exemplo.com/dois", "conversa"]]);
+  });
+
   it("a vista diz de que conversa ou tarefa é cada aba e qual está na frente", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-1", turnoId: "turno-1" }), "navegador_ler", {});

@@ -89,6 +89,14 @@ export class BrowserSession {
   private donosDasAbas = new Map<string, string>();
   /** XUM-89: as abas de contextos que saíram (o teto de contextos): o portão as fecha na próxima ida ao motor. */
   abasOrfas: string[] = [];
+  /** QA do PR #569: a última URL vista de cada aba com dono (para reconhecer a aba reaberta depois da pausa). */
+  private urlsDasAbas = new Map<string, string>();
+  /**
+   * QA do PR #569: as páginas de cada contexto quando o Chrome fechou (pausa, troca de lugar). O religado reabre as abas
+   * guardadas, e cada uma volta ao contexto que estava nela; antes, o primeiro que chegava adotava todas e lia (ou
+   * clicava) na página da outra conversa, que caía numa aba em branco.
+   */
+  private paginasAoDesligar: { chave: string; url: string }[] = [];
 
   /**
    * O contexto que chega vai para a frente. O mesmo só renova; outro guarda o da frente (com os extras do portão) e
@@ -181,6 +189,8 @@ export class BrowserSession {
     this.guardados.clear();
     this.donosDasAbas.clear();
     this.abasOrfas = [];
+    this.urlsDasAbas.clear();
+    this.paginasAoDesligar = [];
   }
 
   private renovar(agora: number, turnoId: string | undefined): void {
@@ -205,15 +215,27 @@ export class BrowserSession {
    * As abas de agora: as que sumiram saem da posse; as novas ficam com quem as abriu (`abertaPor`, a janela do site) ou,
    * sem isso, com o contexto da frente (a aba que o nod abriu para ele, o Chrome que religou).
    */
-  adotarAbas(abas: readonly { id: string }[], abertaPor: (id: string) => string | null = () => null): void {
+  adotarAbas(abas: readonly { id: string; url?: string }[], abertaPor: (id: string) => string | null = () => null): void {
     const vivas = new Set(abas.map((a) => a.id));
     for (const id of [...this.donosDasAbas.keys()]) if (!vivas.has(id)) this.donosDasAbas.delete(id);
+    for (const id of [...this.urlsDasAbas.keys()]) if (!vivas.has(id)) this.urlsDasAbas.delete(id);
     this.abasOrfas = this.abasOrfas.filter((id) => vivas.has(id));
     const frente = this.dono ? chaveDoDono(this.dono) : null;
+    // A página de antes do fechamento vale até a primeira adoção depois que o contexto ganhou aba (ou saiu do teto).
+    const comAba = new Set(this.donosDasAbas.values());
+    this.paginasAoDesligar = this.paginasAoDesligar.filter((p) => !comAba.has(p.chave) && (p.chave === frente || this.guardados.has(p.chave)));
+    // A aba reaberta vai ao contexto que estava naquela página (com duas na mesma página, uma para cada).
+    const reaberta = (url: string | undefined): string | undefined => {
+      const iguais = url ? this.paginasAoDesligar.filter((p) => p.url === url) : [];
+      const p = iguais.find((x) => !comAba.has(x.chave)) ?? iguais[0];
+      if (p) comAba.add(p.chave);
+      return p?.chave;
+    };
     for (const a of abas) {
+      if (a.url) this.urlsDasAbas.set(a.id, a.url);
       if (this.donosDasAbas.has(a.id) || this.abasOrfas.includes(a.id)) continue;
       const origem = abertaPor(a.id);
-      const dono = (origem !== null ? this.donosDasAbas.get(origem) : undefined) ?? frente;
+      const dono = (origem !== null ? this.donosDasAbas.get(origem) : undefined) ?? reaberta(a.url) ?? frente;
       if (dono !== null) this.donosDasAbas.set(a.id, dono);
     }
   }
@@ -284,6 +306,15 @@ export class BrowserSession {
 
   /** O Chrome fechou: nenhuma aba de contexto nenhum sobrevive, e o religado é adotado de novo. */
   desligar(): void {
+    // Com um contexto só, o religado é todo dele, como antes. As abas que o religado já adotou (o portão desliga de novo
+    // depois de reabrir as guardadas) entram de novo na lista.
+    if (this.contextos() > 1) {
+      for (const [aba, chave] of this.donosDasAbas) {
+        const url = this.urlsDasAbas.get(aba);
+        if (url && /^https?:/iu.test(url)) this.paginasAoDesligar.push({ chave, url });
+      }
+    } else this.paginasAoDesligar = [];
+    this.urlsDasAbas.clear();
     this.abaId = null;
     this.targetId = null;
     this.url = "";

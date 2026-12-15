@@ -139,6 +139,36 @@ describe("BrowserSession", () => {
     expect(s.dono).toBeNull();
   });
 
+  // Regression: ISSUE-001 — o Chrome religado depois da pausa era todo do primeiro contexto que chegava. Found by /qa on
+  // 2026-12-15 (Chromium real: a conversa leu a página da tarefa e a tarefa caiu numa aba em branco).
+  it("QA: a aba reaberta depois da pausa volta ao contexto que estava naquela página (duas na mesma página, uma para cada)", () => {
+    const s = new BrowserSession();
+    const a = donoDaBrowserSession({ tenantId: "w", agenteId: "b", conversaId: "c1" });
+    const b = donoDaBrowserSession({ tenantId: "w", agenteId: "b", conversaId: "c2" });
+    const c = donoDaBrowserSession({ tenantId: "w", agenteId: "b", conversaId: "c3" });
+    s.vincular(a, 0);
+    s.adotarAbas([{ id: "t1", url: "https://um.exemplo/" }]);
+    s.vincular(b, 1);
+    s.adotarAbas([{ id: "t1", url: "https://um.exemplo/" }, { id: "t2", url: "https://dois.exemplo/" }]);
+    s.vincular(c, 2);
+    s.adotarAbas([{ id: "t1", url: "https://um.exemplo/" }, { id: "t2", url: "https://dois.exemplo/" }, { id: "t3", url: "https://um.exemplo/" }]);
+    s.desligar();
+    // O portão desliga de novo depois de reabrir as guardadas (`ligarAgora`): a lista não se perde.
+    s.desligar();
+    s.adotarAbas([{ id: "t9", url: "https://dois.exemplo/" }, { id: "t7", url: "https://um.exemplo/" }, { id: "t8", url: "https://um.exemplo/" }, { id: "t6", url: "about:blank" }]);
+    expect(s.donoDaAba("t9")).toBe(chaveDoDono(b));
+    expect([s.donoDaAba("t7"), s.donoDaAba("t8")].sort()).toEqual([chaveDoDono(a), chaveDoDono(c)].sort());
+    // A aba que não era de ninguém fica com o da frente, como antes.
+    expect(s.donoDaAba("t6")).toBe(chaveDoDono(c));
+    // Com um contexto só, o religado é todo dele.
+    const so = new BrowserSession();
+    so.vincular(a, 0);
+    so.adotarAbas([{ id: "t1", url: "https://um.exemplo/" }]);
+    so.desligar();
+    so.adotarAbas([{ id: "t2", url: "https://um.exemplo/" }, { id: "t3", url: "https://dois.exemplo/" }]);
+    expect([so.donoDaAba("t2"), so.donoDaAba("t3")]).toEqual([chaveDoDono(a), chaveDoDono(a)]);
+  });
+
   // QA do PR #518 (2026-12-08): cada parte da identidade conta; nenhum teste separava tarefa de conversa ou workspace.
   it("tarefa e conversa com o mesmo id, ou outro workspace, são contextos diferentes", () => {
     const conversa = donoDaBrowserSession({ tenantId: "workspace-1", agenteId: "browser-1", conversaId: "x" });
