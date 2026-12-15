@@ -24,6 +24,7 @@ export type AbaNavegador = {
   carregando: boolean;
   inseguro: boolean; // página sem https ("Não seguro")
   dormindo?: "congelada" | "descarregada"; // XUM-67: aba de fundo em espera (a descarregada reabre ao voltar)
+  de?: { tipo: "tarefa" | "conversa"; titulo: string }; // XUM-89: de que conversa/tarefa é a aba (só com mais de uma)
 };
 
 /** Os avisos do site (D2, D), um por vez. `arquivo` (XUM-58): o do Download. `recursos` (XUM-67): o watchdog pausou. */

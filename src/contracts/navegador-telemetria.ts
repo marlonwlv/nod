@@ -27,7 +27,7 @@ export type DesfechoOperacao = (typeof DESFECHOS_OPERACAO)[number];
 export const CODIGOS_OPERACAO = [
   "alvo_invalido", "tempo_esgotado", "efeito_desconhecido", "acao_falhou", "indisponivel", "recusado",
   "espera", "na_fila", "pessoa_no_controle", "aguardando_pessoa", "sessao_de_outro_contexto", "segredo_na_pagina",
-  "a_pessoa_faz", "recusada", "expressao_recusada", "aba_mudou", "carregando", "outro",
+  "a_pessoa_faz", "recusada", "expressao_recusada", "aba_mudou", "carregando", "pessoa_em_outra_aba", "outro",
 ] as const;
 export type CodigoOperacao = (typeof CODIGOS_OPERACAO)[number];
 

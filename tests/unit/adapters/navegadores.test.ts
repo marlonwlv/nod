@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { criarNavegadores, DESFAZER_DESCARTE_MS, DETECTAR_DESAFIO, enderecoMalformado, enderecoPermitido, JS_INTERCEPTAR_FILE_CHOOSER, JS_LER_FILE_CHOOSER, tarefasParaOBot, type MensagemDaPessoa, type OpcoesNavegadores } from "../../../src/adapters/fundo/navegadores.ts";
 import { JS_CAMPO_PREENCHIDO, JS_SEGREDO_MARCADO } from "../../../src/domain/navegador-sensivel.ts";
 import type { MotorNavegador, RefLida } from "../../../src/adapters/navegador/motor-agent-browser.ts";
@@ -96,7 +97,7 @@ const motor: MotorNavegador = new Proxy({} as MotorNavegador, {
           abasFalsas ??= [{ id: "t1", titulo: "Loja", url: urlAgora, ativa: true }];
           for (const a of abasFalsas) a.ativa = false;
           urlAgora = String(args[1] ?? "about:blank");
-          abasFalsas.push({ id: `t${abasFalsas.length + 1}`, titulo: "Nova", url: urlAgora, ativa: true });
+          abasFalsas.push({ id: `t${Math.max(0, ...abasFalsas.map((a) => Number(a.id.slice(1)) || 0)) + 1}`, titulo: "Nova", url: urlAgora, ativa: true });
           return undefined;
         }
         case "abaTrocar": {
@@ -2612,7 +2613,24 @@ describe("XUM-69: falhas críticas que o e2e no Chromium real achou", () => {
   });
 });
 
-describe("XUM-59: propriedade durável da sessão", () => {
+describe("XUM-89: o mesmo navegador atende várias conversas e tarefas do bot", () => {
+  const ehErro = (r: unknown) => (r as { isError?: boolean }).isError === true;
+  /** A aba ativa do Chrome falso quando cada operação chegou ao motor. */
+  const naAba: { op: string; alvo: unknown; aba: string | undefined }[] = [];
+  beforeEach(() => {
+    naAba.length = 0;
+    aoOperar = (op, args) => { if (op === "clicar" || op === "rolar" || op === "snapshot") naAba.push({ op, alvo: args[0], aba: (abasFalsas ?? [{ id: "t1", ativa: true }]).find((a) => a.ativa)?.id }); };
+  });
+  afterEach(() => { aoOperar = null; });
+  /** As conversas 1 e 2 leram, cada uma na sua aba (t1 e t2), as duas na página da loja (como o snapshot falso diz). */
+  async function duasConversas(n: ReturnType<typeof criar>): Promise<void> {
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
+    for (const a of abasFalsas ?? []) a.url = leitura.url;
+    urlAgora = leitura.url;
+    naAba.length = 0;
+  }
+
   it("a tarefa conserva o navegador em outro turno e até em outra conversa", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-1", conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_ler", {});
@@ -2621,48 +2639,75 @@ describe("XUM-59: propriedade durável da sessão", () => {
     const r = await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-1", conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
 
     expect(r).toMatchObject({ ok: true });
-    expect((r as { isError?: boolean }).isError).not.toBe(true);
+    expect(ehErro(r)).toBe(false);
+    expect(ops()).toContain("snapshot");
+    expect(ops()).not.toContain("abaNova");
+  });
+
+  // O caso da Elis (15/12): a tarefa usou o Google Admin, terminou, e a conversa pediu o Ariba.
+  it("outra conversa usa o mesmo Chrome numa aba nova dela, sem 'ocupado' e sem Encerrar", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-1", turnoId: "turno-1" }), "navegador_abrir", { url: "https://admin.google.com/" });
+    n.turnoAcabou(MARLON.pessoaId, "turno-1");
+    chamadas = [];
+
+    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_abrir", { url: "https://ariba.exemplo.com/" });
+
+    expect(ehErro(r)).toBe(false);
+    expect(JSON.stringify(corpo(r))).not.toMatch(/Encerrar|ocupad|outro_contexto/iu);
+    // A conversa ganhou uma aba no mesmo Chrome (nenhum Chrome fechou nem subiu outro) e abriu o Ariba nela.
+    expect(ops().slice(0, 2)).toEqual(["abas", "abaNova"]);
+    expect(ops()).not.toContain("fechar");
+    expect(abasFalsas!.map((a) => [a.id, a.ativa])).toEqual([["t1", false], ["t2", true]]);
+    expect(abasFalsas![0]!.url).toBe("https://admin.google.com/");
+    expect(chamadas.find((c) => c.op === "abrir")?.args).toEqual(["https://ariba.exemplo.com/", false]);
+  });
+
+  it("cada conversa volta à sua aba, e a ref de uma nunca vale na outra", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
+    naAba.length = 0;
+
+    // A conversa 1 clica com a ref da leitura dela, feita antes da outra conversa: volta à aba t1, sem ler de novo.
+    expect(ehErro(await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_clicar", { alvo: "@e5" }))).toBe(false);
+    expect(ehErro(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_clicar", { alvo: "@e5" }))).toBe(false);
+    expect(naAba).toEqual([{ op: "clicar", alvo: "@e5", aba: "t1" }, { op: "clicar", alvo: "@e5", aba: "t2" }]);
+
+    // Uma terceira conversa, que nunca leu, não usa a ref das outras.
+    chamadas = [];
+    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-3", turnoId: "turno-3" }), "navegador_clicar", { alvo: "@e5" });
+    expect(corpo(r)).toMatchObject({ erro: "alvo_invalido" });
+    expect(ops()).not.toContain("clicar");
+  });
+
+  it("duas conversas ao mesmo tempo: cada operação cai na aba da sua conversa (a trava junta a troca e a operação)", async () => {
+    const n = criar();
+    await duasConversas(n);
+
+    const um = (i: number) => n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), i % 2 ? "navegador_ler" : "navegador_clicar", i % 2 ? {} : { alvo: "@e5" });
+    const dois = (i: number) => n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), i % 2 ? "navegador_ler" : "navegador_rolar", i % 2 ? {} : { alvo: "@e5" });
+    const r = await Promise.all([0, 1, 2, 3].flatMap((i) => [um(i), dois(i)]));
+
+    expect(r.filter((x) => ehErro(x) || (x as { ok: boolean }).ok !== true)).toEqual([]);
+    // O clique é só da conversa 1 e a rolagem só da 2: cada um caiu sempre na aba da sua conversa.
+    expect(naAba.filter((x) => x.op === "clicar").map((x) => x.aba)).toEqual(["t1", "t1"]);
+    expect(naAba.filter((x) => x.op === "rolar").map((x) => x.aba)).toEqual(["t2", "t2"]);
+    // As quatro leituras também: duas em cada aba, e as duas conversas se intercalaram (nenhuma esperou a outra acabar).
+    expect(naAba.filter((x) => x.op === "snapshot").map((x) => x.aba).sort()).toEqual(["t1", "t1", "t2", "t2"]);
+    expect(naAba.map((x) => x.aba)).not.toEqual([...naAba.map((x) => x.aba)].sort());
+  });
+
+  it("a sessão que terminou não segura nada: a outra conversa segue na hora, sem lease", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_ler", {});
+    // Nenhum minuto passa, e o turno da conversa 1 nem acabou.
+    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
+    expect(ehErro(r)).toBe(false);
     expect(ops()).toContain("snapshot");
   });
 
-  it("outro contexto não toma a sessão pelo id do turno ou pela execução do provedor", async () => {
-    const n = criar();
-    await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-1", turnoId: "turno-antigo" }), "navegador_ler", {});
-    chamadas = [];
-
-    const recusa = await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-2", turnoId: "turno-novo" }), "navegador_ler", {});
-
-    expect(recusa).toMatchObject({ ok: true, isError: true });
-    expect(corpo(recusa)).toMatchObject({ erro: "sessao_de_outro_contexto", instrucao: expect.stringContaining("Nada foi executado") });
-    expect(chamadas).toEqual([]);
-  });
-
-  it("o lease vencido deixa outro contexto assumir, com refs antigas invalidadas", async () => {
-    const n = criar();
-    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_ler", {});
-    agora += 14 * 60_000;
-    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
-    agora += 2 * 60_000;
-    chamadas = [];
-
-    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-3" }), "navegador_ler", {});
-
-    expect(r).toMatchObject({ ok: true });
-    expect((r as { isError?: boolean }).isError).not.toBe(true);
-    expect(ops()).toContain("snapshot");
-  });
-
-  it("cada uso do dono renova o lease", async () => {
-    const n = criar();
-    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_ler", {});
-    agora += 10 * 60_000;
-    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-9" }), "navegador_ler", {});
-    agora += 10 * 60_000;
-
-    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
-  });
-
-  it("encerrar explicitamente libera a sessão para outra conversa", async () => {
+  it("encerrar esquece as conversas: a próxima adota o Chrome novo sem aba extra", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_ler", {});
     await n.operar(MARLON, A, "encerrar");
@@ -2670,97 +2715,97 @@ describe("XUM-59: propriedade durável da sessão", () => {
 
     const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
 
-    expect(r).toMatchObject({ ok: true });
-    expect((r as { isError?: boolean }).isError).not.toBe(true);
+    expect(ehErro(r)).toBe(false);
     expect(ops()).toContain("snapshot");
+    expect(ops()).not.toContain("abaNova");
   });
 
-  // Revisão do PR #518: o lugar era decidido antes da propriedade e podia fechar o Chrome do dono.
-  it("a recusa vem antes do lugar: o outro contexto não fecha o Chrome do dono nem troca o turno dele", async () => {
+  // Revisão do PR #518 (mantida): o lugar fecharia o Chrome; agora a conversa que espera a pessoa não decide o lugar.
+  it("com a pessoa no controle da aba de uma conversa, a outra espera sem tocar no motor, no lugar ou no turno", async () => {
     type Decidido = Awaited<ReturnType<NonNullable<OpcoesNavegadores["lugarDe"]>>>;
     let decidido: Decidido = { tipo: "roda", lugar: { tipo: "nod" }, desvio: null };
     const n = criar({ lugarDe: async () => decidido, cartaoDaEspera: async () => null });
     await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_ler", {});
+    await n.operar(MARLON, A, "assumir");
     decidido = { tipo: "espera", motivo: "aparelho_desligado", causa: "Seu Mac está desligado", instrucao: "padrão" };
     chamadas = [];
 
-    const r = corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}));
+    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
 
-    expect(r).toMatchObject({ erro: "sessao_de_outro_contexto" });
+    expect(ehErro(r)).toBe(false);
+    expect(corpo(r)).toMatchObject({ estado: "pessoa_em_outra_aba", instrucao: expect.stringContaining("Nada foi executado") });
+    expect(String(corpo(r).instrucao)).not.toMatch(/clique em Encerrar|pode liberar já em Encerrar/u);
     expect(chamadas).toEqual([]);
-    expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo", erro: null });
-    // O turno do dono ficou: o fim dele ainda leva a vista a "terminou".
-    n.turnoAcabou(MARLON.pessoaId, "turno-2");
-    expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo" });
-    n.turnoAcabou(MARLON.pessoaId, "turno-a");
-    expect(n.vista(MARLON, A)).toMatchObject({ estado: "terminou" });
-  });
-
-  // Revisão do PR #518: o lease vencia com a pessoa no meio e outro contexto herdava o turno que ela devolveria.
-  it("com a pessoa no controle, o lease não vence: o outro contexto não toma a sessão nem o turno que espera", async () => {
-    const n = criar();
-    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_ler", {});
-    await n.operar(MARLON, A, "assumir");
-    agora += 16 * 60_000;
-    chamadas = [];
-
-    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
+    expect(n.vista(MARLON, A)).toMatchObject({ controle: "pessoa", erro: null });
+    // A pessoa devolve: o turno que a esperava é o da conversa 1, nunca o da outra.
+    decidido = { tipo: "roda", lugar: { tipo: "nod" }, desvio: null };
     await n.operar(MARLON, A, "devolver");
-
     expect(devolvidos).toEqual([]);
-    expect(chamadas).toEqual([]);
+    expect(ehErro(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-3" }), "navegador_ler", {}))).toBe(false);
   });
 
-  it("com a aprovação pendente, o lease não vence; respondida, a retomada ganha um lease inteiro e depois ele vence", async () => {
+  it("com a aprovação de uma conversa aberta, a outra espera; respondida, a outra segue na hora", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     expect(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e1" })).toEqual({ aguardar: "decisao-1" });
-    agora += 16 * 60_000;
 
-    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ estado: "pessoa_em_outra_aba" });
     expect(n.vista(MARLON, A)).toMatchObject({ controle: "precisa_de_voce", pedido: { decisaoId: "decisao-1" } });
 
     decisoes.set("decisao-1", { estado: "decidida" });
-    // XUM-59 (QA): respondido o pedido, o turno de retomada do dono não pode achar a sessão de outro contexto.
-    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-3" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
-    agora += 14 * 60_000;
-    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-4" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
-    agora += 2 * 60_000;
-    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-5" }), "navegador_ler", {});
-    expect(r).toMatchObject({ ok: true });
-    expect((r as { isError?: boolean }).isError).not.toBe(true);
+    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-3" }), "navegador_ler", {});
+    expect(ehErro(r)).toBe(false);
+    expect(ops()).toContain("snapshot");
   });
 
-  it("a pessoa devolve o controle depois de 20 min: o dono retoma com um lease inteiro", async () => {
+  it("com uma gravação de tarefa em curso, a outra conversa espera mesmo com o controle de volta ao bot", async () => {
     const n = criar();
-    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
     await n.operar(MARLON, A, "assumir");
-    agora += 20 * 60_000;
+    await n.ensinar(MARLON, A, "comecar");
     await n.operar(MARLON, A, "devolver");
+    expect((await n.ensinar(MARLON, A, "desfazer_descarte")).vista).toMatchObject({ controle: "bot", gravacao: expect.anything() });
+    chamadas = [];
 
-    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
-    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-3" }), "navegador_ler", {});
-    expect((r as { isError?: boolean }).isError).not.toBe(true);
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ estado: "pessoa_em_outra_aba" });
+    expect(chamadas).toEqual([]);
   });
 
-  // Revisão do PR #518: a ação aprovada rodava sem conferir o dono, na página de outro contexto.
-  it("a ação aprovada de um contexto não roda na sessão que outro contexto passou a ter", async () => {
+  it("a ação aprovada roda na aba da conversa que pediu, mesmo com outra conversa na frente", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     expect(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "#pagar" })).toEqual({ aguardar: "decisao-1" });
     const { acaoId, acao } = aprovacoes[0]!.itens[0]!.destino.argumentos as { acaoId: string; acao: string };
-    await n.operar(MARLON, A, "encerrar");
+    decisoes.set("decisao-1", { estado: "decidida" });
     await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
-    chamadas = [];
+    expect(abasFalsas!.find((a) => a.ativa)?.id).toBe("t2");
+    naAba.length = 0;
+
+    await n.executarAprovado({ ...MARLON, agenteId: A, turnoId: "turno-a", acaoId, acao });
+
+    expect(naAba).toEqual([{ op: "clicar", alvo: "#pagar", aba: "t1" }]);
+    expect(JSON.parse(n.resultadoDaAcao(MARLON, acaoId)!)).toMatchObject({ ok: true });
+  });
+
+  it("a ação aprovada não roda se a aba da conversa que pediu sumiu (nunca na aba de outra)", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A), "navegador_ler", {});
+    expect(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "#pagar" })).toEqual({ aguardar: "decisao-1" });
+    const { acaoId, acao } = aprovacoes[0]!.itens[0]!.destino.argumentos as { acaoId: string; acao: string };
+    decisoes.set("decisao-1", { estado: "decidida" });
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
+    // A aba da conversa 1 fechou (o site fechou a janela, a pessoa fechou).
+    abasFalsas = abasFalsas!.filter((a) => a.id !== "t1");
+    naAba.length = 0;
 
     await expect(n.executarAprovado({ ...MARLON, agenteId: A, turnoId: "turno-a", acaoId, acao })).rejects.toMatchObject({ codigo: "estado_invalido" });
 
-    expect(chamadas).toEqual([]);
-    expect(JSON.parse(n.resultadoDaAcao(MARLON, acaoId)!)).toMatchObject({ erro: "sessao_de_outro_contexto" });
+    expect(naAba).toEqual([]);
+    expect(JSON.parse(n.resultadoDaAcao(MARLON, acaoId)!)).toMatchObject({ erro: "aba_mudou" });
   });
 
-  // Revisão do PR #518: o turno da conversa promovido a tarefa (ADR-187) trancava a própria tarefa por 15 min.
-  it("a conversa promovida a tarefa no meio do turno leva o navegador junto, na mesma geração", async () => {
+  // Revisão do PR #518 (mantida): o turno da conversa promovido a tarefa (ADR-187) leva a aba junto.
+  it("a conversa promovida a tarefa no meio do turno leva a aba junto, na mesma geração", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     turnosInfo.set("turno-a", { origem: "conversa", criadoEm: T0, trabalhoId: "tarefa-1" });
@@ -2770,74 +2815,80 @@ describe("XUM-59: propriedade durável da sessão", () => {
     const r = await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-1", turnoId: "turno-c" }), "navegador_clicar", { alvo: "@e5" });
     expect(corpo(r)).not.toMatchObject({ erro: expect.anything() });
     expect(ops()).toContain("clicar");
-    // O turno promovido, ainda com o plano antigo, segue; a conversa num turno novo é outro contexto.
-    expect((await n.chamar(MARLON, plano(A), "navegador_ler", {}) as { isError?: boolean }).isError).not.toBe(true);
-    expect(corpo(await n.chamar(MARLON, plano(A, { turnoId: "turno-d" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
+    expect(ops()).not.toContain("abaNova");
+    // A conversa, num turno novo, é outro contexto: ganha a aba dela, sem recusa.
+    chamadas = [];
+    expect(ehErro(await n.chamar(MARLON, plano(A, { turnoId: "turno-d" }), "navegador_ler", {}))).toBe(false);
+    expect(ops()).toContain("abaNova");
   });
 
-  it("pausa e fim do turno não liberam o dono; apagar o perfil libera", async () => {
+  it("pausa e queda do Chrome não prendem ninguém: a outra conversa religa e segue", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A), "navegador_ler", {});
     n.turnoAcabou(MARLON.pessoaId, "turno-a");
     agora += PAUSA_APOS_MS + 1;
     await n.pausarOciosos();
     expect(n.vista(MARLON, A)).toMatchObject({ estado: "pausa" });
+    expect(ehErro(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toBe(false);
 
-    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
-
-    await n.desligar(MARLON, A, { apagarPerfil: true });
-    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-3" }), "navegador_ler", {});
-    expect(r).toMatchObject({ ok: true });
-    expect((r as { isError?: boolean }).isError).not.toBe(true);
-  });
-
-  // QA do PR #518 (2026-12-08): nenhum teste prendia o critério "a queda do Chrome não libera o dono".
-  it("a queda do Chrome não libera o dono: o outro contexto segue recusado e o dono volta", async () => {
-    const n = criar();
-    await n.chamar(MARLON, plano(A), "navegador_ler", {});
     falhaNoClique = new FalhaNavegador("indisponivel", "o Chrome caiu");
-    expect(corpo(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "@e5" }))).toMatchObject({ erro: expect.anything() });
-    expect(n.vista(MARLON, A)).toMatchObject({ estado: "erro" });
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_clicar", { alvo: "@e5" }))).toMatchObject({ erro: expect.anything() });
     falhaNoClique = null;
     chamadas = [];
-
-    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
-    expect(chamadas).toEqual([]);
     const r = await n.chamar(MARLON, plano(A, { turnoId: "turno-c" }), "navegador_ler", {});
-    expect((r as { isError?: boolean }).isError).not.toBe(true);
+    expect(ehErro(r)).toBe(false);
     expect(ops()).toContain("snapshot");
   });
 
-  // QA do PR #518 (2026-12-08): a ação aprovada recusava o outro dono só enquanto o lease dele vivia.
-  it("a ação aprovada não toma a sessão de outro dono nem com o lease dele vencido", async () => {
+  it("a vista diz de que conversa ou tarefa é cada aba e qual está na frente", async () => {
     const n = criar();
-    await n.chamar(MARLON, plano(A), "navegador_ler", {});
-    expect(await n.chamar(MARLON, plano(A), "navegador_clicar", { alvo: "#pagar" })).toEqual({ aguardar: "decisao-1" });
-    const { acaoId, acao } = aprovacoes[0]!.itens[0]!.destino.argumentos as { acaoId: string; acao: string };
-    await n.operar(MARLON, A, "encerrar");
+    await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-1", turnoId: "turno-1" }), "navegador_ler", {});
+    expect(n.vista(MARLON, A)!.abas.every((a) => a.de === undefined)).toBe(true);
     await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
-    agora += 16 * 60_000;
-    chamadas = [];
 
-    await expect(n.executarAprovado({ ...MARLON, agenteId: A, turnoId: "turno-a", acaoId, acao })).rejects.toMatchObject({ codigo: "estado_invalido" });
-
-    expect(chamadas).toEqual([]);
-    expect(JSON.parse(n.resultadoDaAcao(MARLON, acaoId)!)).toMatchObject({ erro: "sessao_de_outro_contexto" });
+    expect(n.vista(MARLON, A)!.abas.map((a) => ({ id: a.id, ativa: a.ativa, de: a.de }))).toEqual([
+      { id: "t1", ativa: false, de: { tipo: "tarefa", titulo: "Tarefa" } },
+      { id: "t2", ativa: true, de: { tipo: "conversa", titulo: "Conversa" } },
+    ]);
+    // A pessoa no controle troca para a aba da tarefa: a tarefa vem para a frente.
+    await n.operar(MARLON, A, "assumir");
+    await n.trocarAba(MARLON, A, "t1");
+    expect(n.vista(MARLON, A)!.abas.find((a) => a.ativa)).toMatchObject({ id: "t1", de: { tipo: "tarefa" } });
+    // E agora quem espera é a conversa; a tarefa ouve que a pessoa está no controle dela.
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ estado: "pessoa_em_outra_aba" });
+    expect(corpo(await n.chamar(MARLON, plano(A, { trabalhoId: "tarefa-1", turnoId: "turno-1" }), "navegador_ler", {}))).toMatchObject({ estado: "pessoa_no_controle" });
   });
 
-  // QA do PR #518 (2026-12-08): a gravação desfeita depois de devolver segura o navegador sem a pessoa no controle.
-  it("com uma gravação de tarefa em curso, o lease não vence mesmo com o controle de volta ao bot", async () => {
+  it("navegador_abas mostra só as abas da conversa, e a última dela não fecha", async () => {
     const n = criar();
-    await n.chamar(MARLON, plano(A), "navegador_ler", {});
-    await n.operar(MARLON, A, "assumir");
-    await n.ensinar(MARLON, A, "comecar");
-    await n.operar(MARLON, A, "devolver");
-    expect((await n.ensinar(MARLON, A, "desfazer_descarte")).vista).toMatchObject({ controle: "bot", gravacao: expect.anything() });
-    agora += 16 * 60_000;
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
+
+    const bruto = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_usar", { ferramenta: "navegador_abas", argumentos: { acao: "listar" } });
+    const lista = corpo(bruto);
+    expect(lista.abas).toEqual([{ aba: 1, titulo: "Nova", url: expect.any(String), ativa: true }]);
+    const fechar = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_usar", { ferramenta: "navegador_abas", argumentos: { acao: "fechar" } });
+    expect(corpo(fechar)).toMatchObject({ erro: "ultima_aba" });
+    expect(ops()).not.toContain("abaFechar");
+    // A conversa 1 também só vê a dela (a t1), mesmo com a t2 aberta.
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_usar", { ferramenta: "navegador_abas", argumentos: { acao: "listar" } })).abas).toEqual([{ aba: 1, titulo: "Loja", url: expect.any(String), ativa: true }]);
+  });
+
+  it("o perfil não troca com outra conversa no Chrome (fecharia a página dela)", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
     chamadas = [];
 
-    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}))).toMatchObject({ erro: "sessao_de_outro_contexto" });
-    expect(chamadas).toEqual([]);
+    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_abrir", { url: "https://b.exemplo.com", perfil: "anonima" });
+
+    expect(corpo(r)).toMatchObject({ erro: "perfil_em_uso" });
+    expect(ops()).not.toContain("fechar");
+  });
+
+  it("os textos para o bot nunca mandam a pessoa clicar em Encerrar", () => {
+    const fonte = readFileSync(new URL("../../../src/adapters/fundo/navegadores.ts", import.meta.url), "utf8");
+    expect(fonte).not.toMatch(/sessao_de_outro_contexto|liberar já em Encerrar/u);
   });
 });
 
@@ -3735,16 +3786,18 @@ describe("XUM-66: perfis persistente e incógnito explícitos", () => {
     expect(doMotor("abrir")).toEqual(["persistente"]);
   });
 
-  it("XUM-59: outro contexto que assume a sessão depois do lease vencido não herda o incógnito", async () => {
+  it("XUM-89: a aba anônima de outra conversa que ainda trabalha espera; terminada, a próxima volta ao perfil do bot", async () => {
     const n = criar();
     await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
-    agora += 16 * 60_000;
     sessoes = [];
+    expect(corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_abrir", { url: "https://b.exemplo.com" }))).toMatchObject({ estado: "anonima_de_outra_conversa" });
+    expect(sessoes).toEqual([]);
+    concluidos.add("turno-a");
     const r = corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_abrir", { url: "https://b.exemplo.com" }));
     expect(r.perfil).toBe("persistente");
     expect(sessoes.find((x) => x.op === "fechar")).toEqual({ op: "fechar", perfil: "incognito" });
     expect(doMotor("abrir")).toEqual(["persistente"]);
-    // O mesmo contexto, sem pedir, segue no incógnito (o dono não mudou).
+    // O mesmo contexto, sem pedir, segue no incógnito.
     const n2 = criar();
     await n2.chamar(MARLON, plano(B, { conversaId: "conversa-1" }), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
     agora += 16 * 60_000;

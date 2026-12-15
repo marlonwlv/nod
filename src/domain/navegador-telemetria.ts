@@ -93,7 +93,7 @@ export function normalizarEventoNavegador(cru: unknown, em: number): EventoTelem
 /** O resultado de uma ferramenta do navegador, na forma em que o portão o devolve ao executor (`ResultadoChamada`). */
 export type ResultadoParaTelemetria = Readonly<Record<string, unknown>>;
 
-const CODIGO_DO_ESTADO: Readonly<Record<string, CodigoOperacao>> = { na_fila: "na_fila", pessoa_no_controle: "pessoa_no_controle", aguardando_pessoa: "aguardando_pessoa" };
+const CODIGO_DO_ESTADO: Readonly<Record<string, CodigoOperacao>> = { na_fila: "na_fila", pessoa_no_controle: "pessoa_no_controle", aguardando_pessoa: "aguardando_pessoa", pessoa_em_outra_aba: "pessoa_em_outra_aba" };
 
 function chaveDoConteudo(conteudo: string, chave: "erro" | "estado"): string | null {
   try {
