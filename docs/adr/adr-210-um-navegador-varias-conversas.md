@@ -28,6 +28,10 @@ lease:
 - As refs ficam presas ao contexto: voltar à mesma aba conserva a leitura dele; a geração sai de um contador único, então
   a de um contexto nunca coincide com a de outro. A reconciliação (ADR-202), o `navegador_abas` e o foco da aba olham só
   as abas do contexto da frente; a "página útil" de outra conversa nunca vira o alvo desta.
+- As refs do agent-browser (`@eN`) moram no daemon e valem para o último snapshot, de qualquer aba (medido no Chromium
+  real: depois que a outra conversa leu, a ref desta virou "Unknown ref"). Quando outra conversa leu no meio, o portão
+  relê a aba desta antes de usar a ref e a traduz pelo papel e pelo nome (a mesma ref se bate; senão a única com o mesmo
+  papel e nome). A ref sem tradução segura nunca chega ao motor: o bot ouve "leia de novo".
 - O fim do turno não segura nada. Encerrar e apagar o perfil esquecem todos os contextos; o Chrome que fecha (pausa,
   queda) esquece as abas, e o religado é adotado pelo primeiro contexto que chegar.
 - Só a pessoa segura o navegador para os outros: no controle, com um pedido aberto (login, ajuda, aprovação) ou gravando
