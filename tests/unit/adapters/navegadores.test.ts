@@ -2908,6 +2908,115 @@ describe("XUM-89: o mesmo navegador atende várias conversas e tarefas do bot", 
     const fonte = readFileSync(new URL("../../../src/adapters/fundo/navegadores.ts", import.meta.url), "utf8");
     expect(fonte).not.toMatch(/sessao_de_outro_contexto|liberar já em Encerrar/u);
   });
+
+  // Revisão do PR #569: a janela que o site abre logo depois do passo de uma conversa é dela. Antes, a próxima conversa
+  // trocava a frente antes de olhar as abas, e a janela nova (o login do Google da conversa 1) ficava com quem chegou.
+  it("revisão: a janela que o site abriu depois do passo da conversa 1 é da conversa 1, nunca da que chega", async () => {
+    const n = criar();
+    await duasConversas(n);
+    expect(ehErro(await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_clicar", { alvo: "@e5" }))).toBe(false);
+    // O site da conversa 1 abre a janela do login um instante depois do clique; nenhuma operação viu.
+    for (const a of abasFalsas!) a.ativa = false;
+    abasFalsas!.push({ id: "t3", titulo: "Entrar", url: "https://contas.exemplo.com/entrar", ativa: true });
+    chamadas = [];
+
+    // Uma conversa nova abre o site dela: ganha uma aba nova, e a janela do login da conversa 1 não é navegada.
+    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-3", turnoId: "turno-3" }), "navegador_abrir", { url: "https://outra.exemplo.com/" });
+    expect(ehErro(r)).toBe(false);
+    expect(ops()).toContain("abaNova");
+    expect(abasFalsas!.find((a) => a.id === "t3")?.url).toBe("https://contas.exemplo.com/entrar");
+    // A conversa 1 vê a janela como dela (aberta pela aba dela); a conversa 2 não a vê.
+    const daUm = corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_usar", { ferramenta: "navegador_abas", argumentos: { acao: "listar" } }));
+    expect((daUm.abas as { url: string }[]).map((a) => a.url)).toContain("https://contas.exemplo.com/entrar");
+    const daDois = corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_usar", { ferramenta: "navegador_abas", argumentos: { acao: "listar" } }));
+    expect((daDois.abas as { url: string }[]).map((a) => a.url)).not.toContain("https://contas.exemplo.com/entrar");
+  });
+
+  // Revisão do PR #569: com mais de um contexto, `est.turnoId` é só o do último que mexeu. O fim do turno de uma conversa
+  // marcava "terminou" com a outra no meio do trabalho, e o Chrome dela cedia a vaga (fechava) para outro bot.
+  it("revisão: o fim do turno de uma conversa não marca 'terminou' nem cede a vaga com a outra ainda trabalhando", async () => {
+    const n = criar({ max: 1 });
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
+
+    n.turnoAcabou(MARLON.pessoaId, "turno-2");
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo" });
+    concluidos.add("turno-2");
+    await n.pausarOciosos();
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo" });
+    // Com o teto cheio, quem ainda trabalha não cede: o outro bot espera na fila.
+    expect(corpo(await n.chamar(MARLON, plano(B), "navegador_ler", {}))).toMatchObject({ estado: "na_fila" });
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo" });
+
+    // Acabou a última: aí sim.
+    n.turnoAcabou(MARLON.pessoaId, "turno-1");
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "terminou" });
+  });
+
+  it("revisão: o varredor também acha o fim do último turno vivo depois que o de antes acabou", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
+    concluidos.add("turno-2");
+    await n.pausarOciosos();
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo" });
+    concluidos.add("turno-1");
+    await n.pausarOciosos();
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "terminou" });
+  });
+
+  // Revisão do PR #569: o perfil só fica preso por outra conversa que AINDA trabalha. Antes, qualquer contexto guardado
+  // (para sempre, até o Chrome pausar ou Encerrar) recusava a troca com "tente quando ela terminar".
+  it("revisão: terminada a outra conversa, a troca de perfil vale na hora", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {});
+    concluidos.add("turno-1");
+    chamadas = [];
+
+    const r = corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_abrir", { url: "https://b.exemplo.com", perfil: "anonima" }));
+
+    expect(r).toMatchObject({ ok: true, perfil: "anonima" });
+    expect(ops()).toContain("fechar");
+    expect(n.vivos()).toBe(1);
+  });
+
+  // Revisão do PR #569: a ref de `navegador_quadro` também vai traduzida (o iframe da leitura desta conversa).
+  it("revisão: a ref do iframe (navegador_quadro) vai traduzida ao daemon depois que outra conversa leu", async () => {
+    const n = criar();
+    await duasConversas(n);
+    // Na releitura da aba da conversa 1, o "Ver mais" (e5 na leitura dela) é o e9 do daemon.
+    const { e5, ...resto } = leitura.refs;
+    leitura = { ...leitura, refs: { ...resto, e9: e5! } };
+    chamadas = [];
+
+    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_usar", { ferramenta: "navegador_quadro", argumentos: { alvo: "@e5" } });
+
+    expect(ehErro(r)).toBe(false);
+    expect(chamadas.find((c) => c.op === "quadro")?.args).toEqual(["@e9"]);
+  });
+
+  // Revisão do PR #569: a ref que tinha gêmea (mesmo papel e nome) na leitura da conversa não vira a única do daemon.
+  it("revisão: a tradução não junta duas refs gêmeas da leitura numa só", () => {
+    const enviar = { papel: "button", nome: "Enviar" };
+    expect(traduzirRefs({ e3: enviar, e7: enviar }, { e3: enviar })).toEqual(new Map([["e3", "e3"]]));
+    expect(traduzirRefs({ e3: enviar, e7: enviar }, { e2: enviar })).toEqual(new Map());
+    expect(traduzirRefs({ e7: enviar }, { e2: enviar })).toEqual(new Map([["e7", "e2"]]));
+  });
+
+  // Revisão do PR #569: a espera na trava do bot vira `fila` na telemetria (o gatilho de reversão da ADR-210 mede isto;
+  // a fila do motor nunca vê espera, porque a trava já serializa antes dela).
+  it("revisão: a espera de uma conversa na trava do bot aparece na telemetria", async () => {
+    const telemetria = criarTelemetriaNavegador({ agora: () => agora, logar: () => {} });
+    const n = criar({ telemetria });
+    await duasConversas(n);
+    await Promise.all([
+      n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_ler", {}),
+      n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_ler", {}),
+    ]);
+    const filas = n.diagnostico(MARLON, A).eventos.filter((e) => e.tipo === "fila");
+    expect(filas).toContainEqual(expect.objectContaining({ tipo: "fila", lugar: "nod", a_frente: 1 }));
+  });
 });
 
 describe("XUM-82: a máquina cai no meio do OAuth (site de assinatura → Google, 09/12)", () => {
@@ -3815,11 +3924,29 @@ describe("XUM-66: perfis persistente e incógnito explícitos", () => {
     expect(r.perfil).toBe("persistente");
     expect(sessoes.find((x) => x.op === "fechar")).toEqual({ op: "fechar", perfil: "incognito" });
     expect(doMotor("abrir")).toEqual(["persistente"]);
+    // Revisão do PR #569: o Chrome do perfil do bot que religou conta na cota (antes a troca vinha depois da vaga e o
+    // deixava `vivo = false`: fora da cota e do varredor).
+    expect(n.vivos()).toBe(1);
     // O mesmo contexto, sem pedir, segue no incógnito.
     const n2 = criar();
     await n2.chamar(MARLON, plano(B, { conversaId: "conversa-1" }), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
     agora += 16 * 60_000;
     expect(corpo(await n2.chamar(MARLON, plano(B, { conversaId: "conversa-1", turnoId: "turno-9b" }), "navegador_abrir", { url: "https://b.exemplo.com" })).perfil).toBe("anonima");
+  });
+
+  it("revisão do PR #569: a conversa que pede a aba anônima depois de a outra terminar ganha uma anônima nova, dela", async () => {
+    const n = criar();
+    await n.chamar(MARLON, plano(A, { conversaId: "conversa-1" }), "navegador_abrir", { url: "https://a.exemplo.com", perfil: "anonima" });
+    concluidos.add("turno-a");
+    sessoes = [];
+
+    const r = corpo(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_abrir", { url: "https://b.exemplo.com", perfil: "anonima" }));
+
+    // Pediu anônima e recebeu anônima: a da conversa 1 fechou (nada dela passa adiante) e a nova abriu no incógnito.
+    expect(r.perfil).toBe("anonima");
+    expect(doMotor("fechar")).toEqual(["incognito"]);
+    expect(doMotor("abrir")).toEqual(["incognito"]);
+    expect(n.vivos()).toBe(1);
   });
 
   it("o esquema só aceita os dois perfis", async () => {

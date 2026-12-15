@@ -17,7 +17,8 @@ O mesmo Chrome (mesmo perfil, mesmos logins) atende várias conversas e tarefas 
 lease:
 
 - Cada contexto (`workspace + tarefa/conversa + navegador do bot`, a mesma identidade da ADR-204) tem a sua aba, ou grupo
-  de abas: as janelas que o site abre a partir dela são dela. A `BrowserSession` guarda um retrato por contexto (aba,
+  de abas: as janelas que o site abre a partir dela são dela (o portão olha as abas novas antes de trocar a frente, então
+  a janela que abriu logo depois do passo de um contexto é dele, nunca de quem chega). A `BrowserSession` guarda um retrato por contexto (aba,
   target, URL, refs, geração e o estado do portão que é dele: a leitura, o seletor de arquivo, a aba travada) e só um
   está "na frente" por vez.
 - O agent-browser opera na aba ativa do daemon. Por isso cada chamada passa por uma trava curta por bot
@@ -31,14 +32,17 @@ lease:
 - As refs do agent-browser (`@eN`) moram no daemon e valem para o último snapshot, de qualquer aba (medido no Chromium
   real: depois que a outra conversa leu, a ref desta virou "Unknown ref"). Quando outra conversa leu no meio, o portão
   relê a aba desta antes de usar a ref e a traduz pelo papel e pelo nome (a mesma ref se bate; senão a única com o mesmo
-  papel e nome). A ref sem tradução segura nunca chega ao motor: o bot ouve "leia de novo".
-- O fim do turno não segura nada. Encerrar e apagar o perfil esquecem todos os contextos; o Chrome que fecha (pausa,
+  papel e nome, se ela também for única na leitura desta). A ref sem tradução segura nunca chega ao motor: o bot ouve
+  "leia de novo".
+- O fim do turno não segura nada. A vista só vai a "terminou" (e o Chrome só cede a vaga a outro bot) quando acaba o
+  último turno que mexeu nele, de qualquer contexto: o fim de uma conversa não fecha o Chrome de outra no meio. Encerrar e apagar o perfil esquecem todos os contextos; o Chrome que fecha (pausa,
   queda) esquece as abas, e o religado é adotado pelo primeiro contexto que chegar.
 - Só a pessoa segura o navegador para os outros: no controle, com um pedido aberto (login, ajuda, aprovação) ou gravando
   uma tarefa, a aba dela fica na frente e os outros contextos ouvem `pessoa_em_outra_aba` ("tente de novo em 1 ou 2
   minutos"), sem tocar no motor nem no lugar. Nenhum texto para o bot manda a pessoa clicar em Encerrar. A aba anônima
   (XUM-66) de um contexto que ainda trabalha também segura; terminado o turno dele, o próximo contexto volta ao perfil do
-  bot. Trocar de perfil com outro contexto no Chrome é recusado (`perfil_em_uso`): fecharia a página dele.
+  bot. Trocar de perfil com outro contexto que ainda trabalha é recusado (`perfil_em_uso`): fecharia a página dele; o
+  contexto que terminou não segura a troca.
 - A ação aprovada roda na aba do contexto que a pediu: a troca de contexto a traz para frente, e a conferência da aba
   (XUM-65) recusa se ela não é mais a mesma.
 - A vista mostra todas as abas do Chrome; com mais de um contexto, cada uma diz de quem é (`AbaNavegador.de`: o título
@@ -54,7 +58,8 @@ lease:
 Um daemon do agent-browser por contexto, ligado ao mesmo Chrome por `--cdp`: cada um teria a própria aba ativa, e a
 pessoa no controle de uma aba não seguraria as outras. Exige stream, vista e controle por contexto, e muda os quatro
 lugares do motor. **Gatilho de reversão:** se a espera `pessoa_em_outra_aba` aparecer na telemetria como gargalo real
-(muitas por dia por bot), ou se a trava curta virar fila longa (espera da `fila-por-aba` acima de segundos), partir
+(muitas por dia por bot), ou se a trava curta virar fila longa (o evento `fila` da trava do bot, `espera_ms` acima de
+segundos), partir
 para um daemon por contexto.
 
 ## Consequências
