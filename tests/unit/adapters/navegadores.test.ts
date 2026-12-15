@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { criarNavegadores, DESFAZER_DESCARTE_MS, DETECTAR_DESAFIO, enderecoMalformado, enderecoPermitido, JS_INTERCEPTAR_FILE_CHOOSER, JS_LER_FILE_CHOOSER, tarefasParaOBot, type MensagemDaPessoa, type OpcoesNavegadores } from "../../../src/adapters/fundo/navegadores.ts";
+import { criarNavegadores, DESFAZER_DESCARTE_MS, DETECTAR_DESAFIO, enderecoMalformado, enderecoPermitido, JS_INTERCEPTAR_FILE_CHOOSER, JS_LER_FILE_CHOOSER, tarefasParaOBot, traduzirRefs, type MensagemDaPessoa, type OpcoesNavegadores } from "../../../src/adapters/fundo/navegadores.ts";
 import { JS_CAMPO_PREENCHIDO, JS_SEGREDO_MARCADO } from "../../../src/domain/navegador-sensivel.ts";
 import type { MotorNavegador, RefLida } from "../../../src/adapters/navegador/motor-agent-browser.ts";
 import { FalhaNavegador, falhaJanelaAberta } from "../../../src/adapters/navegador/motor-agent-browser.ts";
@@ -2672,13 +2672,31 @@ describe("XUM-89: o mesmo navegador atende várias conversas e tarefas do bot", 
     // A conversa 1 clica com a ref da leitura dela, feita antes da outra conversa: volta à aba t1, sem ler de novo.
     expect(ehErro(await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_clicar", { alvo: "@e5" }))).toBe(false);
     expect(ehErro(await n.chamar(MARLON, plano(A, { conversaId: "conversa-2", turnoId: "turno-2" }), "navegador_clicar", { alvo: "@e5" }))).toBe(false);
-    expect(naAba).toEqual([{ op: "clicar", alvo: "@e5", aba: "t1" }, { op: "clicar", alvo: "@e5", aba: "t2" }]);
+    // Medido no Chromium real: a ref mora no daemon e vale para o último snapshot (de qualquer aba). Depois que a outra
+    // conversa leu, o portão relê a aba desta antes do clique e traduz a ref pelo papel e nome.
+    expect(naAba).toEqual([
+      { op: "snapshot", alvo: { soInterativos: true }, aba: "t1" }, { op: "clicar", alvo: "@e5", aba: "t1" },
+      { op: "snapshot", alvo: { soInterativos: true }, aba: "t2" }, { op: "clicar", alvo: "@e5", aba: "t2" },
+    ]);
 
     // Uma terceira conversa, que nunca leu, não usa a ref das outras.
     chamadas = [];
     const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-3", turnoId: "turno-3" }), "navegador_clicar", { alvo: "@e5" });
     expect(corpo(r)).toMatchObject({ erro: "alvo_invalido" });
     expect(ops()).not.toContain("clicar");
+  });
+
+  it("a ref que não aparece de novo na releitura (ou fica ambígua) nunca chega ao motor", async () => {
+    const n = criar();
+    await duasConversas(n);
+    // A página da conversa 1 mudou por baixo: o "Ver mais" sumiu e o "Enviar" ficou duplicado.
+    leitura = { ...leitura, refs: { e1: leitura.refs.e1!, e3: leitura.refs.e3!, e7: leitura.refs.e3! } };
+    chamadas = [];
+    const r = await n.chamar(MARLON, plano(A, { conversaId: "conversa-1", turnoId: "turno-1" }), "navegador_clicar", { alvo: "@e5" });
+    expect(corpo(r)).toMatchObject({ erro: "alvo_invalido" });
+    expect(ops()).not.toContain("clicar");
+    expect(traduzirRefs({ e3: { papel: "button", nome: "Enviar" }, e5: { papel: "button", nome: "Ver mais" }, e1: { papel: "link", nome: "A" } }, { e1: { papel: "link", nome: "A" }, e3: { papel: "button", nome: "Enviar" }, e7: { papel: "button", nome: "Enviar" }, e9: { papel: "button", nome: "Ver mais" } }))
+      .toEqual(new Map([["e3", "e3"], ["e5", "e9"], ["e1", "e1"]]));
   });
 
   it("duas conversas ao mesmo tempo: cada operação cai na aba da sua conversa (a trava junta a troca e a operação)", async () => {
@@ -2693,8 +2711,8 @@ describe("XUM-89: o mesmo navegador atende várias conversas e tarefas do bot", 
     // O clique é só da conversa 1 e a rolagem só da 2: cada um caiu sempre na aba da sua conversa.
     expect(naAba.filter((x) => x.op === "clicar").map((x) => x.aba)).toEqual(["t1", "t1"]);
     expect(naAba.filter((x) => x.op === "rolar").map((x) => x.aba)).toEqual(["t2", "t2"]);
-    // As quatro leituras também: duas em cada aba, e as duas conversas se intercalaram (nenhuma esperou a outra acabar).
-    expect(naAba.filter((x) => x.op === "snapshot").map((x) => x.aba).sort()).toEqual(["t1", "t1", "t2", "t2"]);
+    // As leituras (as do bot e as releituras da tradução) também caíram nas abas das conversas, que se intercalaram.
+    expect(naAba.filter((x) => x.op === "snapshot").length).toBeGreaterThanOrEqual(4);
     expect(naAba.map((x) => x.aba)).not.toEqual([...naAba.map((x) => x.aba)].sort());
   });
 

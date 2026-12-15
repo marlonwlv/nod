@@ -36,7 +36,7 @@ import { avisarForaDoAr, type LugarDecidido } from "../../use-cases/navegador-lu
 import { cartaoDaEspera } from "../../use-cases/navegador-mac-desligado.ts";
 import { registrarNegacao } from "../../use-cases/registrar-negacao.ts";
 import type { Deps } from "../../use-cases/tipos.ts";
-import { abaTravou, ehFalhaNavegador, FalhaNavegador, janelaDaFalha, naoChegouAPagina, type AbaMotor, type DialogoNavegador, type FatiaRecurso, type MotorNavegador, type SessaoNavegador, type SnapshotNavegador } from "../navegador/motor-agent-browser.ts";
+import { abaTravou, ehFalhaNavegador, FalhaNavegador, janelaDaFalha, naoChegouAPagina, type AbaMotor, type DialogoNavegador, type FatiaRecurso, type MotorNavegador, type RefLida, type SessaoNavegador, type SnapshotNavegador } from "../navegador/motor-agent-browser.ts";
 import type { MacDaPessoa } from "../navegador/mac-da-pessoa.ts";
 import { criarZeladorRecursos, type ZeladorRecursos } from "../navegador/zelador-recursos.ts";
 import { LIMITES_PADRAO, motivoDaReciclagem, type SituacaoChrome } from "../../domain/navegador-watchdog.ts";
@@ -281,6 +281,18 @@ type Estado = {
   saidasDoBot: number;
   /** XUM-89: o nome de cada contexto que usa o navegador (a tarefa pelo título; a conversa), para a vista dizer de quem é a aba. */
   rotulos: Map<string, RotuloDaAba>;
+  /**
+   * XUM-89 (medido no Chromium real): as refs (`@eN`) moram no daemon e valem para o último snapshot, de qualquer aba. A
+   * chave do contexto cuja leitura está lá agora (null = ninguém, ou o Chrome fechou).
+   */
+  refsDoDaemon: string | null;
+  /**
+   * XUM-89: do contexto da frente, a ref da leitura dele → a ref do daemon, depois que outra conversa leu no meio e o
+   * portão releu a aba dele. null = o daemon tem a leitura dele mesmo (a ref vale como está).
+   */
+  traducaoRefs: Map<string, string> | null;
+  /** XUM-89: as opções da última leitura do contexto da frente, para reler igual na tradução. */
+  opcoesDaLeitura: { soInterativos: boolean; dentro?: string } | null;
 };
 
 type RotuloDaAba = NonNullable<AbaNavegador["de"]>;
@@ -715,6 +727,62 @@ export async function mandarMensagemPadrao(d: Deps, p: MensagemDaPessoa & { exec
   if (r.events?.length) await d.repos.events.gravarComOutbox(r.events);
 }
 
+/** XUM-89: onde uma ref (`@eN`) pode vir nos argumentos de uma ferramenta do navegador. */
+const CHAVES_COM_REF = ["alvo", "de", "para", "dentro"] as const;
+
+/**
+ * XUM-89: a ref da leitura da conversa → a ref do daemon, pela releitura da mesma aba. A mesma ref vale se o papel e o
+ * nome batem; senão, a única ref nova com o mesmo papel e nome. Ambígua ou sumida fica de fora (o motor nunca a recebe).
+ */
+export function traduzirRefs(daLeitura: Readonly<Record<string, RefLida>>, doDaemon: Readonly<Record<string, RefLida>>): Map<string, string> {
+  const mesma = (a: RefLida, b: RefLida) => a.papel === b.papel && a.nome === b.nome;
+  const porChave = new Map<string, string[]>();
+  for (const [id, r] of Object.entries(doDaemon)) {
+    const k = `${r.papel}\u0000${r.nome}`;
+    porChave.set(k, [...(porChave.get(k) ?? []), id]);
+  }
+  const t = new Map<string, string>();
+  for (const [id, r] of Object.entries(daLeitura)) {
+    const igual = doDaemon[id];
+    if (igual && mesma(igual, r)) { t.set(id, id); continue; }
+    const candidatas = porChave.get(`${r.papel}\u0000${r.nome}`) ?? [];
+    if (candidatas.length === 1) t.set(id, candidatas[0]!);
+  }
+  return t;
+}
+
+/** Os métodos do motor que recebem uma ref, e em que posição (depois da sessão). Os objetos levam `alvo` e `dentro`. */
+const REF_NA_POSICAO: Readonly<Record<string, readonly number[]>> = {
+  clicar: [1], preencher: [1], digitar: [1], texto: [1], estilos: [1], selecionar: [1], marcar: [1], passarMouse: [1], baixar: [1], enviarArquivo: [1],
+  arrastar: [1, 2], obter: [2],
+};
+
+/** XUM-89: o motor desta operação, com cada ref da conversa trocada pela do daemon; sem tradução, alvo inválido. */
+function motorQueTraduz(m: MotorNavegador, traducao: ReadonlyMap<string, string>): MotorNavegador {
+  const trocar = (x: string): string => {
+    if (!ehRef(x)) return x;
+    const t = traducao.get(ref(x));
+    if (t === undefined) throw new FalhaNavegador("alvo_invalido", `Outra conversa usou o navegador depois da sua leitura e a referência @${ref(x)} não foi achada de novo nesta página. Leia de novo (navegador_ler) e use uma referência da leitura nova.`);
+    return `@${t}`;
+  };
+  return new Proxy(m, {
+    get(alvo, nome, receptor) {
+      const v = Reflect.get(alvo, nome, receptor) as unknown;
+      if (typeof v !== "function" || typeof nome !== "string") return v;
+      const posicoes = REF_NA_POSICAO[nome] ?? [];
+      return (...args: unknown[]) => (v as (...a: unknown[]) => unknown).apply(alvo, args.map((a, i) => {
+        if (i === 0) return a;
+        if (typeof a === "string") return posicoes.includes(i) ? trocar(a) : a;
+        if (a && typeof a === "object" && !Array.isArray(a)) {
+          const o = a as Record<string, unknown>;
+          return Object.fromEntries(Object.entries(o).map(([k, y]) => [k, (k === "alvo" || k === "dentro") && typeof y === "string" ? trocar(y) : y]));
+        }
+        return a;
+      }));
+    },
+  });
+}
+
 export function criarNavegadores(o: OpcoesNavegadores) {
   const agora = o.agora ?? (() => Date.now());
   const msMirar = o.msMirar ?? MS_MIRAR_ANTES;
@@ -809,7 +877,7 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       escopo: { tenantId: escopo.tenantId, pessoaId: escopo.pessoaId }, sessao: new BrowserSession(), leitura: null, seletorArquivo: null, recursos: new Map(), urlDoSegredo: null, paginasComSegredo: new Set(), vivo: false,
       abasGuardadas: [], gravacao: null, parou: null, campo: null, descartada: null, esperando: false, desvioAvisado: null, loginHost: null, loginUrl: null, cutucadoEm: agora(), siteAntesDoGoogle: null, loginEmCurso: null, captura: null, ultimoTexto: null, falhaDoAlvo: null,
       tamanho: { pedido: null, aplicado: null, mudando: false }, turnoId: null, ultimoPasso: null, desafioEm: null, assumidoEm: null, entradaPessoaEm: null, turnoEsperando: null, saidasDoBot: 0,
-      janelas: registroVazio(), origemProxima: "pagina", janelaPendente: null, avisoJanela: null, ferramentasEmCurso: 0, seguindo: null, seguirDepois: false, rotulos: new Map(),
+      janelas: registroVazio(), origemProxima: "pagina", janelaPendente: null, avisoJanela: null, ferramentasEmCurso: 0, seguindo: null, seguirDepois: false, rotulos: new Map(), refsDoDaemon: null, traducaoRefs: null, opcoesDaLeitura: null,
       vista: { agenteId, estado: "desligado", controle: "bot", lugar: { tipo: "nod" }, abas: [], aviso: null, passo: null, pedido: null, gravacao: null, descarte: null, segredoNaPagina: false, ofertaGuardar: null, atividadeEm: agora(), erro: null, viewport: { w: 1280, h: 720 }, perfil: "persistente" },
     };
     novo.sessao.aoNovaGeracao = (causa) => medir(agenteId, { tipo: "geracao", causa, geracao: novo.sessao.geracao, aba: novo.sessao.abaId });
@@ -2008,6 +2076,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
           return { conteudo: { estado: "navegador_reiniciou", url: l.url, url_anterior: anterior, referencias: 0, dialogos: [], instrucao: `O navegador do bot fechou sozinho (travou ou reiniciou) e voltou sem as abas: a página em que você estava (${anterior}) não está mais aberta. Nada foi repetido por conta própria. Abra o endereço de novo com navegador_abrir e confira se a última ação aconteceu antes de repeti-la; um login que só valia na aba pode ter de ser refeito.` }, isError: true };
         }
         c.est.sessao.registrarLeitura(l.url, l.refs);
+        // XUM-89: o daemon tem a leitura desta conversa agora; a ref dela vale como está.
+        c.est.refsDoDaemon = c.est.sessao.dono ? chaveDoDono(c.est.sessao.dono) : null;
+        c.est.traducaoRefs = null;
+        c.est.opcoesDaLeitura = { soInterativos: args.so_interativos !== false, ...(typeof args.dentro === "string" && args.dentro ? { dentro: args.dentro } : {}) };
         if (l.url) notarUrl(c.est, l.url);
         if (/^https?:/iu.test(l.url)) c.est.ultimaPagina = l.url;
         const referencias = Object.keys(l.refs).length;
@@ -2650,10 +2722,10 @@ export function criarNavegadores(o: OpcoesNavegadores) {
   const naTrava = <T>(est: Estado, fn: () => Promise<T>): Promise<T> => travas(`bot:${est.vista.agenteId}`, fn);
 
   /** XUM-89: o estado do portão que é de cada contexto (a leitura, o seletor de arquivo, a aba travada…), guardado na troca. */
-  type ExtrasGuardados = Pick<Estado, "leitura" | "seletorArquivo" | "falhaDoAlvo" | "ultimoTexto" | "janelaPendente"> & { abaTravada: string | null; ultimaPagina: string | null };
+  type ExtrasGuardados = Pick<Estado, "leitura" | "seletorArquivo" | "falhaDoAlvo" | "ultimoTexto" | "janelaPendente" | "traducaoRefs" | "opcoesDaLeitura"> & { abaTravada: string | null; ultimaPagina: string | null };
   function extrasDe(est: Estado): ExtrasDoContexto {
     return {
-      guardar: (): ExtrasGuardados => ({ leitura: est.leitura, seletorArquivo: est.seletorArquivo, falhaDoAlvo: est.falhaDoAlvo, ultimoTexto: est.ultimoTexto, janelaPendente: est.janelaPendente, abaTravada: est.abaTravada ?? null, ultimaPagina: est.ultimaPagina ?? null }),
+      guardar: (): ExtrasGuardados => ({ leitura: est.leitura, seletorArquivo: est.seletorArquivo, falhaDoAlvo: est.falhaDoAlvo, ultimoTexto: est.ultimoTexto, janelaPendente: est.janelaPendente, traducaoRefs: est.traducaoRefs, opcoesDaLeitura: est.opcoesDaLeitura, abaTravada: est.abaTravada ?? null, ultimaPagina: est.ultimaPagina ?? null }),
       restaurar: (x) => {
         const e = (x ?? {}) as Partial<ExtrasGuardados>;
         est.leitura = e.leitura ?? null;
@@ -2661,6 +2733,8 @@ export function criarNavegadores(o: OpcoesNavegadores) {
         est.falhaDoAlvo = e.falhaDoAlvo ?? null;
         est.ultimoTexto = e.ultimoTexto ?? null;
         est.janelaPendente = e.janelaPendente ?? null;
+        est.traducaoRefs = e.traducaoRefs ?? null;
+        est.opcoesDaLeitura = e.opcoesDaLeitura ?? null;
         est.abaTravada = e.abaTravada ?? null;
         est.ultimaPagina = e.ultimaPagina ?? null;
       },
@@ -2725,6 +2799,33 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     aplicarAbas(est, abas, true);
     if (vinculo === "trocou") renovarVista(est);
     return null;
+  }
+
+  /**
+   * XUM-89 (medido no Chromium real, agent-browser 0.43): as refs (`@eN`) moram no daemon e valem para o ÚLTIMO snapshot,
+   * de qualquer aba. Quando outra conversa leu no meio, a ref desta é desconhecida no daemon ("Unknown ref") ou seria de
+   * outra página. Antes de usar uma ref, o portão relê a aba desta conversa (já na frente, sob a trava) e traduz cada ref da
+   * leitura dela para a do daemon pelo papel e pelo nome: a mesma ref se bate; senão a única com o mesmo papel e nome. A
+   * ref sem tradução segura não chega ao motor (alvo inválido, "leia de novo"). Devolve o motor que traduz (ou o de sempre).
+   */
+  async function refsDoDaemon(est: Estado, motor: MotorNavegador, pastaDoBot: string | undefined, argsComRef: readonly Record<string, unknown>[] | "todos"): Promise<ReadonlyMap<string, string> | null> {
+    const chave = est.sessao.dono ? chaveDoDono(est.sessao.dono) : null;
+    if (!chave || est.sessao.contextos() <= 1) return null;
+    if (est.refsDoDaemon !== chave) {
+      const usaRef = argsComRef === "todos" || argsComRef.some((a) => CHAVES_COM_REF.some((k) => typeof a[k] === "string" && ehRef(a[k])));
+      const refs = est.sessao.refs;
+      if (!usaRef || !refs) return null;
+      const l = await motor.snapshot(sessao(est.vista.agenteId, pastaDoBot), est.opcoesDaLeitura ?? { soInterativos: true });
+      est.refsDoDaemon = chave;
+      est.traducaoRefs = l.url === est.sessao.url ? traduzirRefs(refs, l.refs) : new Map();
+      log("info", "navegador_refs_traduzidas", { agente_id: est.vista.agenteId, refs: Object.keys(refs).length, traduzidas: est.traducaoRefs.size, mesma_pagina: l.url === est.sessao.url });
+    }
+    return est.traducaoRefs;
+  }
+  /** O motor da operação: o de sempre, ou o que traduz as refs (sem `await` no motor: o falso dos testes responde a `then`). */
+  async function comRefsDoDaemon(est: Estado, motor: MotorNavegador, pastaDoBot: string | undefined, argsComRef: readonly Record<string, unknown>[] | "todos"): Promise<{ motor: MotorNavegador }> {
+    const traducao = await refsDoDaemon(est, motor, pastaDoBot, argsComRef);
+    return { motor: traducao ? motorQueTraduz(motor, traducao) : motor };
   }
 
   /** A chamada de uma ferramenta do bot pelo portão (catálogo, plano, dono, lugar, controle e o passo). */
@@ -2857,6 +2958,15 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       if (vemDeQueda) await retomarDaQueda(c.est, c.motor, c.ferramenta === "navegador_abrir").catch((e: unknown) => log("aviso", "navegador_retomar_queda_falhou", { agente_id: c.est.vista.agenteId, erro: e instanceof Error ? e.name : "desconhecido" }));
       const recusa = await entrarNoContexto(c.est, c.motor, c.dono, c.plano, c.anonimaLivre);
       if (recusa) return recusaDoContexto(recusa);
+      // XUM-89: a ref da leitura desta conversa, se outra leu no meio, vai traduzida ao daemon (ou recusada).
+      if (c.ferramenta !== "navegador_ler") {
+        try {
+          c.motor = (await comRefsDoDaemon(c.est, c.motor, c.plano.pastaDoBot, c.ferramenta === "navegador_rodar_script" ? "todos" : [c.args])).motor;
+        } catch (e) {
+          if (ehFalhaNavegador(e)) { const f = saidaDaFalha(c.est, e); return resposta(f.conteudo, f.isError); }
+          throw e;
+        }
+      }
       // O bot voltou a mexer depois de terminar (D3, 5): a vista volta ao vivo.
       if (c.est.vista.estado === "terminou") mudar(c.est, { estado: "ao_vivo", atividadeEm: agora() });
       if (AGEM_NO_ALVO.has(c.ferramenta) && alvoJaFalhou(c.est, c.args.alvo, c.plano.turnoId)) return resposta(ALVO_REPETIDO, true);
@@ -3029,6 +3139,13 @@ export function criarNavegadores(o: OpcoesNavegadores) {
             guardar({ erro: "aba_mudou", instrucao: "A aba do navegador mudou enquanto a pessoa decidia (uma janela do site abriu ou fechou). Nada foi executado. Leia a página (navegador_ler) e, se ainda fizer sentido, peça de novo." });
             devolverAoBot();
             throw new ErroDeDominio("estado_invalido", { cause: "aba_mudou" });
+          }
+          // XUM-89: outra conversa pode ter lido enquanto a pessoa decidia; a ref aprovada vai traduzida (ou não roda).
+          try {
+            c.motor = (await comRefsDoDaemon(est, motor, undefined, [acao.argumentos])).motor;
+          } catch (e) {
+            if (ehFalhaNavegador(e)) { guardar(saidaDaFalha(est, e).conteudo); throw new ErroDeDominio("estado_invalido", { cause: e.motivo }); }
+            throw e;
           }
           await rodarAprovada();
         });
