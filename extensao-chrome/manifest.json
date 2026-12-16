@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "nod: seus bots no seu Chrome",
   "short_name": "nod",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Seus bots do nod usam abas deste Chrome, num grupo de abas só deles, com os logins que você já tem. Você vê tudo e para quando quiser.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA69HZ1B6ye68wGhKYAhDR1YyTFH/cNqXs2++f1QgTRw9qPnP5+lHSG7CbEB6RNGjS+H17KUmQ+a+rrqQV+dqjMirkLOslifoR98hwx+2Z5nHJdBNKVwECGBPgpjEX7+vDCljioO/rABMnPZ/z7Lf5TaS8AyZuwe5JBxICPdXk7NE2cw8KlUFNtZOUtczCyAdg5hxOif35QUcvVPPLRBFkyMjZ9w7TMNLQIUhohEyeRcSETjtqwk7JAML2wRifcMxDH0GsXS1Uu+2q02+vKJWQQHEvdvBASxBbGCqMBXGKcycL4EKamWn0G3jVPIyqeAyDvRhiLH7n9sJiQ5KHd/oEUQIDAQAB",
   "minimum_chrome_version": "120",
