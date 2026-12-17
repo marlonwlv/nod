@@ -45,7 +45,15 @@ export type FrenteNoFecho = {
   vencidaTipo?: TipoDecisao | null;
   /** definido em 2026-10-12 (ADR-099, I9): quantos turnos dela caíram por infraestrutura (MOTIVOS_DE_QUEDA). */
   quedas?: number;
+  /**
+   * XUM-88: os arquivos que a frente entregou e que vão presos à fala do retorno no chat (o servidor prende; o bot só
+   * fica sabendo). Ausente = nenhum, ou o retorno não vai ao chat (rotina).
+   */
+  anexos?: readonly ArquivoNoRetorno[];
 };
+
+/** XUM-88: um arquivo da frente como entra no JSON do retorno: o nome e a família (pdf, imagem, vídeo…). */
+export type ArquivoNoRetorno = { nome: string; tipo: string };
 
 /**
  * definido em 2026-10-12 (ADR-099 item 5, I9): a frente caiu por infraestrutura e ninguém a retomou — o varredor desistiu
@@ -133,7 +141,19 @@ function frenteNoRetorno(f: FrenteNoFecho): Record<string, unknown> {
     ...(f.resumo ?? { feito: "A frente acabou sem resumo." }),
     ...(motivo ? { motivo } : {}),
     ...(f.deFora ? { cuidado: true } : {}),
+    ...(f.anexos?.length ? { anexos: f.anexos.map((a) => ({ ...a })) } : {}),
   };
+}
+
+/**
+ * XUM-88: os arquivos das frentes (a chave `anexos` do JSON) já vão presos à resposta do bot no chat, pelo servidor. Sem
+ * esta linha o bot dizia "está anexado acima" com o arquivo só dentro da tarefa, ou anexava de novo.
+ */
+export const ANEXOS_NO_RETORNO =
+  "Os arquivos listados em `anexos` vão presos à sua resposta no chat pelo próprio Nod, com prévia e Baixar: não chame anexar_midia de novo para eles e não diga que estão acima, abaixo ou só dentro da tarefa — diga que seguem nesta mensagem.";
+
+function comAnexos(frentes: readonly FrenteNoFecho[]): boolean {
+  return frentes.some((f) => (f.anexos?.length ?? 0) > 0);
 }
 
 /**
@@ -188,9 +208,12 @@ export function entradaDoRetorno(p: { frentes: readonly FrenteNoFecho[]; faltam:
       : `As ${p.frentes.length} frentes que você abriu para este pedido terminaram.`;
   const cuidado = p.frentes.some((f) => f.deFora) ? ` ${CUIDADO_NO_RETORNO}` : "";
   const pergunta = `${p.frentes.some(caiuDeVez) ? ` ${PERGUNTA_DA_QUEDA}` : ""}${p.frentes.some(recusouDeVez) ? ` ${PERGUNTA_DA_RECONEXAO}` : ""}`;
-  const instrucao = p.jaNaConversa ? INSTRUCAO_JA_NA_CONVERSA : INSTRUCAO_DO_RETORNO;
+  // XUM-88: com arquivos, a fala do retorno é a que os leva ao chat — "ficou como está acima" seria falso (a fala da
+  // tarefa, com o arquivo, mora na tela dela). O bot responde por inteiro e diz que os arquivos seguem nesta mensagem.
+  const instrucao = p.jaNaConversa && !comAnexos(p.frentes) ? INSTRUCAO_JA_NA_CONVERSA : INSTRUCAO_DO_RETORNO;
   const entrega = p.comObjetivo ? ` ${ENTREGA_NO_RETORNO}` : "";
-  return `[nod] ${cabeca} ${instrucao}${entrega}${cuidado}${pergunta}\n${JSON.stringify(p.frentes.map(frenteNoRetorno))}`;
+  const anexos = comAnexos(p.frentes) ? ` ${ANEXOS_NO_RETORNO}` : "";
+  return `[nod] ${cabeca} ${instrucao}${entrega}${anexos}${cuidado}${pergunta}\n${JSON.stringify(p.frentes.map(frenteNoRetorno))}`;
 }
 
 /**
@@ -201,7 +224,8 @@ export function entradaComplementar(f: FrenteNoFecho, comObjetivo = false): stri
   const entrega = comObjetivo ? ` ${ENTREGA_NO_RETORNO}` : "";
   const cuidado = f.deFora ? ` ${CUIDADO_NO_RETORNO}` : "";
   const pergunta = `${caiuDeVez(f) ? ` ${PERGUNTA_DA_QUEDA}` : ""}${recusouDeVez(f) ? ` ${PERGUNTA_DA_RECONEXAO}` : ""}`;
-  return `[nod] A frente "${f.titulo}", que tinha ficado pendente, ${verboDaFrente(f)} agora. O resultado das outras frentes deste pedido já foi entregue: responda a quem fez o pedido só o que mudou com esta, numa mensagem curta, sem repetir o retorno anterior.${entrega}${cuidado}${pergunta}\n${JSON.stringify([frenteNoRetorno(f)])}`;
+  const anexos = comAnexos([f]) ? ` ${ANEXOS_NO_RETORNO}` : "";
+  return `[nod] A frente "${f.titulo}", que tinha ficado pendente, ${verboDaFrente(f)} agora. O resultado das outras frentes deste pedido já foi entregue: responda a quem fez o pedido só o que mudou com esta, numa mensagem curta, sem repetir o retorno anterior.${entrega}${anexos}${cuidado}${pergunta}\n${JSON.stringify([frenteNoRetorno(f)])}`;
 }
 
 /** "3 frentes terminaram" ou "A frente X terminou/parou/falhou" (texto da linha `frentes_terminadas`). */

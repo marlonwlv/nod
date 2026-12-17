@@ -136,7 +136,9 @@ async function fecharRetomarSuperados(deps: Deps, turno: Turno, agora: number): 
  */
 async function prenderMidiaDoTurno(deps: Deps, turnoId: string, mensagem: Mensagem): Promise<Mensagem> {
   const presos = await deps.repos.anexos.prenderDoTurno(turnoId, mensagem.id);
-  if (presos.length === 0) return mensagem;
+  // XUM-88: no retorno do lote, os arquivos que as tarefas entregaram vão também nesta fala (a mesma linha do anexo).
+  const daTarefa = await deps.repos.anexos.prenderDoRetorno(turnoId, mensagem.id);
+  if (presos.length === 0 && daTarefa.length === 0) return mensagem;
   const anexos = (await deps.repos.anexos.daConversa([mensagem.id])).get(mensagem.id) ?? [];
   return { ...mensagem, anexos };
 }
@@ -304,7 +306,13 @@ export const assentarTurno: CasoDeUso<EntradaAssentarTurno, SaidaAssentarTurno> 
   }
   // NOD-323 (ADR-126): o bot anexou mídia e não escreveu nada — a fala entra vazia, só para levar a mídia.
   const podeFalar = entrega.fala.tipo === "texto" && !resultado.causaSemIa && !silencioso && !rotinaCaida && !bastidorParado && turno.origem !== "sala" && comandoDoTurno !== "compactar";
-  if (!mensagem && podeFalar && (await deps.repos.anexos.contarDoTurno(turno.id)) > 0) {
+  // XUM-88: o retorno do lote que traz arquivos das tarefas também ganha a fala vazia, mesmo silencioso: o resultado
+  // da tarefa aberta pelo chat tem de chegar ao chat. Revisão do #559: não no retorno interrompido (limite, erro
+  // transitório, queda) — os arquivos esperam a volta ou a cópia (trocarTurnoDoRetorno) e vão na fala final dela, não
+  // numa fala vazia "parcial" do turno que caiu, com a volta dizendo depois "seguem nesta mensagem" sem eles.
+  const levaArquivoDaTarefa = !mensagem && !interrompido && entrega.fala.tipo === "texto" && !resultado.causaSemIa && !rotinaCaida && !bastidorParado && turno.origem !== "sala"
+    && (await deps.repos.anexos.contarDoRetorno(turno.id)) > 0;
+  if (!mensagem && (levaArquivoDaTarefa || (podeFalar && (await deps.repos.anexos.contarDoTurno(turno.id)) > 0))) {
     mensagem = await deps.repos.mensagens.criar({ conversaId: turno.conversaId, turnoId: turno.id, autoria, kind: "texto", texto: "", payload: acoes, confianca: turno.entradaConfianca, parcial: interrompido });
   }
   // NOD-353 (revisão do #523): a última fala saiu no meio (turno.fala) e não veio fala final — o resumo vai nela, senão a

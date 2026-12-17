@@ -56,6 +56,9 @@ const daConversa = (l: LinhaCompleta): AnexoDaConversa => ({
   ...(l.machine_id && l.maquina_nome ? { maquina: { id: l.machine_id, nome: l.maquina_nome } } : {}),
 });
 
+/** XUM-88: um arquivo que uma tarefa (frente) entregou, como o fecho do lote o vê. */
+export type AnexoDaFrente = { id: string; nome: string; mime: string; sha256: string | null; trabalhoId: string; conversaId: string; jaNoRetorno: boolean };
+
 export type NovaMidiaDoBot = {
   conversaId: string;
   turnoId: string;
@@ -150,10 +153,74 @@ export function anexosRepo(conn: Conn, escopo: Escopo) {
       return l ? { anexo: { ...paraAnexo(l), origem: "bot", semBytes: a.semBytes }, novo: l.novo } : null;
     },
 
+    /**
+     * A mídia que este turno já tem com estes bytes. XUM-88: vale também a que veio de uma tarefa para o retorno deste
+     * turno (`retorno_turno_id`): o bot que fecha o pedido e chama `anexar_midia` com o mesmo arquivo recebe o id que já
+     * vai na fala dele, sem guardar os bytes de novo nem mostrar o arquivo duas vezes.
+     */
     async doBotPorSha(turnoId: string, sha256: string): Promise<string | null> {
       const [l] = await conn<{ id: string }[]>`
-        select id from anexos where tenant_id = ${escopo.tenantId} and origem = 'bot' and turno_id = ${turnoId} and sha256 = ${sha256}`;
+        select id from anexos where tenant_id = ${escopo.tenantId} and origem = 'bot' and sha256 = ${sha256}
+          and (turno_id = ${turnoId} or retorno_turno_id = ${turnoId})
+        order by (turno_id = ${turnoId}) desc nulls last, criado_em, id limit 1`;
       return l?.id ?? null;
+    },
+
+    /**
+     * XUM-88: os arquivos que as tarefas (frentes) entregaram — a mídia do bot dos turnos delas, presa a uma fala ou a um
+     * card —, na ordem em que chegaram. O retorno do lote leva a lista ao bot e os prende à fala que fecha o pedido.
+     */
+    async dasFrentes(trabalhoIds: readonly string[]): Promise<AnexoDaFrente[]> {
+      if (trabalhoIds.length === 0) return [];
+      const linhas = await conn<{ id: string; nome: string; mime: string; sha256: string | null; trabalho_id: string; conversa_id: string; retorno_turno_id: string | null }[]>`
+        select a.id, a.nome, a.mime, a.sha256, t.trabalho_id, a.conversa_id, a.retorno_turno_id from anexos a
+        join turnos t on t.tenant_id = a.tenant_id and t.id = a.turno_id
+        where a.tenant_id = ${escopo.tenantId} and a.origem = 'bot' and t.trabalho_id = any(${trabalhoIds as string[]}::uuid[])
+          and (a.mensagem_id is not null or a.quadro_tarefa_id is not null)
+        order by a.criado_em, a.id`;
+      return linhas.map((l) => ({ id: l.id, nome: l.nome, mime: l.mime, sha256: l.sha256, trabalhoId: l.trabalho_id, conversaId: l.conversa_id, jaNoRetorno: l.retorno_turno_id !== null }));
+    },
+
+    /**
+     * XUM-88: marca os anexos das tarefas para o turno do retorno (o assentar dele os prende à fala). Só os que ainda não
+     * foram a nenhum retorno: a tarefa reaberta que volta de novo não repete no chat o que já apareceu. Devolve os marcados.
+     */
+    async marcarParaORetorno(ids: readonly string[], retornoTurnoId: string): Promise<string[]> {
+      if (ids.length === 0) return [];
+      const linhas = await conn<{ id: string }[]>`
+        update anexos set retorno_turno_id = ${retornoTurnoId}
+        where tenant_id = ${escopo.tenantId} and origem = 'bot' and retorno_turno_id is null and id = any(${ids as string[]}::uuid[])
+        returning id`;
+      return linhas.map((l) => l.id);
+    },
+
+    /** XUM-88 (NOD-258): o retorno que caiu foi refeito numa cópia; os anexos vão com ela. */
+    async trocarTurnoDoRetorno(de: string, para: string): Promise<number> {
+      const linhas = await conn<{ id: string }[]>`
+        update anexos set retorno_turno_id = ${para}
+        where tenant_id = ${escopo.tenantId} and retorno_turno_id = ${de} and retorno_mensagem_id is null
+        returning id`;
+      return linhas.length;
+    },
+
+    /** XUM-88: quantos anexos de tarefa esperam a fala deste turno de retorno. */
+    async contarDoRetorno(turnoId: string): Promise<number> {
+      const [l] = await conn<{ n: number }[]>`
+        select count(*)::int as n from anexos where tenant_id = ${escopo.tenantId} and retorno_turno_id = ${turnoId} and retorno_mensagem_id is null`;
+      return l?.n ?? 0;
+    },
+
+    /**
+     * XUM-88: prende à fala do retorno os anexos das tarefas marcados para este turno. O que a própria fala já traz com os
+     * mesmos bytes (o bot anexou de novo antes desta versão, ou outra tarefa entregou o mesmo arquivo) não entra duas vezes.
+     */
+    async prenderDoRetorno(turnoId: string, mensagemId: string): Promise<string[]> {
+      const linhas = await conn<{ id: string }[]>`
+        update anexos a set retorno_mensagem_id = ${mensagemId}
+        where a.tenant_id = ${escopo.tenantId} and a.retorno_turno_id = ${turnoId} and a.retorno_mensagem_id is null
+          and not exists (select 1 from anexos d where d.tenant_id = a.tenant_id and d.mensagem_id = ${mensagemId} and d.sha256 = a.sha256)
+        returning a.id`;
+      return linhas.map((l) => l.id);
     },
 
     /** Quantos anexos do bot este turno já tem (o teto MIDIAS_POR_TURNO). */
@@ -178,14 +245,19 @@ export function anexosRepo(conn: Conn, escopo: Escopo) {
     async daConversa(mensagemIds: readonly string[]): Promise<Map<string, AnexoDaConversa[]>> {
       const saida = new Map<string, AnexoDaConversa[]>();
       if (mensagemIds.length === 0) return saida;
-      const linhas = await conn<LinhaCompleta[]>`
-        select ${conn.unsafe(META_COMPLETA)} from anexos a
+      // XUM-88: o anexo de uma tarefa aparece também na fala do retorno que fechou o pedido (`retorno_mensagem_id`).
+      const linhas = await conn<(LinhaCompleta & { retorno_mensagem_id: string | null })[]>`
+        select ${conn.unsafe(META_COMPLETA)}, a.retorno_mensagem_id from anexos a
         left join maquinas m on m.tenant_id = a.tenant_id and m.id = a.machine_id
-        where a.tenant_id = ${escopo.tenantId} and a.mensagem_id = any(${mensagemIds as string[]}::uuid[])
+        where a.tenant_id = ${escopo.tenantId}
+          and (a.mensagem_id = any(${mensagemIds as string[]}::uuid[]) or a.retorno_mensagem_id = any(${mensagemIds as string[]}::uuid[]))
         order by a.criado_em, a.id`;
+      const pedidas = new Set(mensagemIds);
       for (const l of linhas) {
-        if (!l.mensagem_id) continue;
-        saida.set(l.mensagem_id, [...(saida.get(l.mensagem_id) ?? []), daConversa(l)]);
+        for (const id of new Set([l.mensagem_id, l.retorno_mensagem_id])) {
+          if (!id || !pedidas.has(id)) continue;
+          saida.set(id, [...(saida.get(id) ?? []), daConversa(l)]);
+        }
       }
       return saida;
     },
