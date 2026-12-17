@@ -23,6 +23,20 @@ describe("quando o turno pode rodar no Chrome da pessoa", () => {
     expect(turnoUsaSeuChrome(null, BOT)).toBe(false);
   });
 
+  // QA-500: a continuação da fala dela (resposta a pedir_a_pessoa, aprovação, Retomar) chega como retomada.
+  it("a retomada da fala dela segue no Chrome dela; a resposta de um colega e a retomada de rotina, não", () => {
+    const retomada = { agenteId: BOT, origem: "retomada", entradaConfianca: "confiavel", sobProcuracaoDe: null, profundidade: 0 };
+    expect(turnoUsaSeuChrome(retomada, BOT, daConversa)).toBe(true);
+    expect(turnoUsaSeuChrome({ ...retomada, profundidade: 1 }, BOT, daConversa)).toBe(false);
+    expect(turnoUsaSeuChrome(retomada, BOT, { ...daConversa, origem: "rotina" })).toBe(false);
+    expect(turnoUsaSeuChrome(retomada, BOT, { ...daConversa, origem: "delegacao" })).toBe(false);
+    expect(turnoUsaSeuChrome(retomada, BOT, null)).toBe(false);
+    expect(turnoUsaSeuChrome({ ...retomada, entradaConfianca: "nao_confiavel" }, BOT, daConversa)).toBe(false);
+    expect(turnoUsaSeuChrome({ ...retomada, sobProcuracaoDe: "pessoa-2" }, BOT, daConversa)).toBe(false);
+    expect(turnoUsaSeuChrome(retomada, BOT, { ...daConversa, agenteId: "bot-2" })).toBe(false);
+    expect(turnoUsaSeuChrome({ ...retomada, profundidade: undefined }, BOT, daConversa)).toBe(false);
+  });
+
   it("o lugar aparece como \"no seu Chrome\"", () => {
     expect(fraseDoLugar({ tipo: "chrome", nome: NOME_SEU_CHROME })).toBe("no seu Chrome");
   });
