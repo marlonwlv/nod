@@ -86,6 +86,13 @@ describe("mostrarCopia (NOD-8)", () => {
 });
 
 describe("copiarTexto", () => {
+  it("QA-244: nenhum Copiar do main.ts chama a Clipboard API direto (só o webhook, que tem plano B próprio)", () => {
+    const main = readFileSync(new URL("../../../web/main.ts", import.meta.url), "utf8");
+    const diretos = main.split("\n").filter((l) => /navigator\.clipboard\??\.write(Text)?\(/.test(l));
+    expect(diretos).toEqual([expect.stringContaining("navigator.clipboard.write([new ClipboardItem"), expect.stringContaining("await navigator.clipboard.writeText(await valor(id))")]);
+  });
+
+
   const documento = (resultado: boolean) => ({
     createElement: () => ({ value: "", style: { position: "", left: "", opacity: "" }, setAttribute: () => undefined, select: () => undefined, remove: () => undefined }),
     body: { appendChild: () => undefined },
