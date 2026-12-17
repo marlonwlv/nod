@@ -84,11 +84,16 @@ Chamada a menos e cenário novo não reprovam: o resumo avisa para atualizar a b
 - **Atualizar a base** quando uma melhora entrar de propósito: Run workflow com "Regravar a base" marcado; a base nova
   vem no artefato (`base.json`) e entra num PR, revisada como código. A regravação reprova sem gravar quando alguma
   jornada sai errada ou o stream não mede, e a rodada parcial (`NOD_BENCH_CENARIOS`) só troca os cenários que rodou. A
-  base deve sair do runner do GitHub, não de uma máquina de desenvolvimento.
+  base deve sair do runner do GitHub, não de uma máquina de desenvolvimento: a origem gravada diz onde ela foi medida e
+  o teste de unidade reprova `base.json` que não saiu do runner.
+- **Por que só o runner** (11 de dezembro de 2026, run 48731101948): a primeira noite reprovou 4 cenários por bytes com
+  a base medida na máquina de engenharia. O texto que volta ao modelo era idêntico byte a byte; o JPEG das leituras saía
+  11–20% maior no runner com o mesmo Chrome 156 (outra renderização de fontes). Não era regressão: a base foi regravada
+  com esse run e a folga de 15% nos bytes continua.
 
 ## Medidas e o que elas já mostram
 
-A base de `base.json` é a segunda medida abaixo até a primeira rodada no runner do GitHub. As duas: Linux x64, Chrome
+A base de `base.json` hoje é a do run noturno 48731101948 no runner do GitHub (imagem 11–20% maior que nas medidas abaixo, texto igual). As duas medidas abaixo, feitas na máquina de engenharia: Linux x64, Chrome
 for Testing 156, 3 repetições, 27/27 jornadas certas e nenhuma aprovação no modo total.
 
 | Cenário | Chamadas antes → depois | Bytes ao modelo antes → depois | Jornada p95 antes → depois | Recuperação p95 antes → depois |

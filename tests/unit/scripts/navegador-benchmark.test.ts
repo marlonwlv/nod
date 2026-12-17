@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { baseDoRelatorio, bytesBase64, bytesUtf8, CODEC_TETO_KBPS, comparar, decisaoDoCodec, montarRelatorio, percentil, relatorioMarkdown, resumirCenario, resumirStream, type Base, type ChamadaMedida, type RodadaMedida } from "../../../scripts/navegador-benchmark/medidas.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { baseDoRelatorio, bytesBase64, ORIGEM_RUNNER, origemDaBase, bytesUtf8, CODEC_TETO_KBPS, comparar, decisaoDoCodec, montarRelatorio, percentil, relatorioMarkdown, resumirCenario, resumirStream, type Base, type ChamadaMedida, type RodadaMedida } from "../../../scripts/navegador-benchmark/medidas.ts";
 import { refDe, type Resposta } from "../../helpers/navegador-benchmark/cenarios.ts";
 
 /** XUM-75: as contas do benchmark contínuo do navegador remoto (sem Chrome: quem mede é o teste do job noturno). */
@@ -161,5 +163,19 @@ describe("referência na árvore do agent-browser", () => {
     expect(refDe(resp(arvore), "button", /^Nome/)).toBeNull();
     expect(refDe(resp(arvore), "textbox", /Senha/)).toBeNull();
     expect(refDe({ corpo: { ok: true }, texto: "", erro: false, aprovacao: false }, "textbox", /Nome/)).toBeNull();
+  });
+});
+
+describe("origem da base (a primeira noite reprovou 4 cenários por bytes medidos fora do runner)", () => {
+  it("marca o runner do GitHub só sob GITHUB_ACTIONS; fora dele, a origem diz que não vale como base", () => {
+    const rel = relatorio([rodada()]);
+    expect(origemDaBase(rel, { GITHUB_ACTIONS: "true", RUNNER_OS: "Linux", GITHUB_RUN_ID: "123" })).toMatch(/^runner do GitHub \(Linux, run 123\), linux-x64, Chrome 1, commit abc, 2026-12-10, 1 repetições$/);
+    expect(origemDaBase(rel, {})).toMatch(/^máquina local \(não vale como base\)/);
+  });
+
+  it("a base guardada em docs/navegador-benchmark/base.json foi medida no runner do GitHub", () => {
+    const base = JSON.parse(readFileSync(join(import.meta.dirname, "../../../docs/navegador-benchmark/base.json"), "utf8")) as Base;
+    expect(base.origem.startsWith(ORIGEM_RUNNER)).toBe(true);
+    expect(Object.keys(base.cenarios).sort()).toEqual(["dialogo", "formulario", "leitura", "pagina_longa", "popup_oauth", "queda_chrome", "queda_ponte", "sessao_persistente", "spa_busca"]);
   });
 });

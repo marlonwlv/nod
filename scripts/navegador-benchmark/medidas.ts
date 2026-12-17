@@ -204,6 +204,19 @@ export function montarRelatorio(p: { rodadas: readonly RodadaMedida[]; stream: S
 }
 
 /**
+ * De onde a base saiu. Definido em 2026-12-11 (primeira rodada noturna, run 48731101948): o texto que volta ao modelo é
+ * idêntico entre a máquina de engenharia e o runner do GitHub, mas o JPEG da leitura sai 11–20% maior no runner com o
+ * mesmo Chrome (outra renderização de fontes), e a base medida fora dele reprovou 4 cenários por bytes sem regressão
+ * nenhuma. A base só vale medida no runner: `origemDaBase` marca o lugar e o teste de unidade confere `base.json`.
+ */
+export const ORIGEM_RUNNER = "runner do GitHub";
+
+export function origemDaBase(r: Relatorio, env: Readonly<Record<string, string | undefined>>): string {
+  const lugar = env.GITHUB_ACTIONS === "true" ? `${ORIGEM_RUNNER} (${env.RUNNER_OS ?? "?"}${env.GITHUB_RUN_ID ? `, run ${env.GITHUB_RUN_ID}` : ""})` : "máquina local (não vale como base)";
+  return `${lugar}, ${r.ambiente.plataforma}, ${r.ambiente.chrome ?? "Chrome ?"}, commit ${r.commit ?? "?"}, ${r.geradoEm.slice(0, 10)}, ${r.ambiente.repeticoes} repetições`;
+}
+
+/**
  * A base nova a partir de um relatório (para `NOD_BENCH_ATUALIZAR_BASE=1`). Recusa a rodada com jornada errada: a base
  * guardaria as chamadas, os bytes e o tempo de uma falha, e a próxima regressão passaria por baixo dela. Com a base de
  * antes, a rodada parcial (`NOD_BENCH_CENARIOS`) só troca os cenários que rodou e mantém os outros.

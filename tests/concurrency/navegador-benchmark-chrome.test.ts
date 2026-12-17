@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { baseDoRelatorio, comparar, montarRelatorio, relatorioMarkdown, type Base, type RodadaMedida, type StreamMedido } from "../../scripts/navegador-benchmark/medidas.ts";
+import { baseDoRelatorio, comparar, origemDaBase, montarRelatorio, relatorioMarkdown, type Base, type RodadaMedida, type StreamMedido } from "../../scripts/navegador-benchmark/medidas.ts";
 import { subirBancada, type Bancada } from "../helpers/navegador-benchmark/bancada.ts";
 import { botMedido, CENARIOS, medirStream, type DesfechoCenario } from "../helpers/navegador-benchmark/cenarios.ts";
 
@@ -102,7 +102,7 @@ describe.skipIf(!LIGADO)("benchmark contínuo do navegador remoto (XUM-75)", () 
       // Regravar aceita regressão contra a base velha (é o motivo de regravar), não jornada errada nem stream que não
       // mediu: `baseDoRelatorio` recusa a primeira, e a rodada parcial mantém os cenários que não rodaram.
       expect(achados.filter((a) => a.grave && a.metrica === "stream")).toEqual([]);
-      const nova = baseDoRelatorio(relatorio, `${relatorio.ambiente.plataforma}, ${relatorio.ambiente.chrome ?? "Chrome ?"}, commit ${relatorio.commit ?? "?"}, ${relatorio.geradoEm.slice(0, 10)}, ${REPETICOES} repetições`, base);
+      const nova = baseDoRelatorio(relatorio, origemDaBase(relatorio, process.env), base);
       mkdirSync(join(BASE, ".."), { recursive: true });
       writeFileSync(BASE, `${JSON.stringify(nova, null, 2)}\n`);
       return;
