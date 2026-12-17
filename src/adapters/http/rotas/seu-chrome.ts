@@ -6,6 +6,7 @@ import type { Escopo } from "../../../shared/types.ts";
 import type { Deps } from "../../../use-cases/tipos.ts";
 import type { IdentidadeSeuChrome, SeuChrome } from "../../navegador/seu-chrome.ts";
 import type { CtxPublico, Rota } from "../roteador.ts";
+import { ipDe } from "./conta.ts";
 import { CORPO_MAX_RESULTADO_COMPUTADOR, lerCorpo } from "../util.ts";
 
 /**
@@ -93,7 +94,8 @@ export function rotasSeuChrome(o: {
         const c = obj(await ctx.corpo());
         const plataforma = (PLATAFORMAS_MAQUINA as readonly unknown[]).includes(c.plataforma) ? (c.plataforma as PlataformaMaquina) : null;
         if (typeof c.codigo !== "string" || c.codigo.length > 40 || typeof c.nome !== "string" || !c.nome.trim() || c.nome.length > 80 || !plataforma || typeof c.versao !== "string" || !VERSAO.test(c.versao)) throw new ErroDeDominio("entrada_invalida");
-        const origem = String(ctx.req.headers["x-forwarded-for"] ?? ctx.req.socket.remoteAddress ?? "").split(",")[0]!.trim();
+        // O último salto, posto pelo proxy confiável (o primeiro, quem pede escreve e zeraria o teto de erros): QA-499.
+        const origem = ipDe(ctx.req);
         const r = await o.portao.parear({ codigo: c.codigo, nome: c.nome, plataforma, versao: c.versao }, origem);
         if (r === "muitas_tentativas") { ctx.json(429, { codigo: "muitas_tentativas" }); return; }
         if (!r) { ctx.json(404, { codigo: "codigo_invalido" }); return; }
