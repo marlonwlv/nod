@@ -250,9 +250,10 @@ describe("pedirAprovacao com o modo do bot (ADR-059)", () => {
     await deps.repos.agentes.definirModoAprovacao(c.agenteId, "automatico");
     expect((await pedir(deps, c, planoCom(["email__enviar"], { modoTurno: "rotina" }))).data.estado).toBe("decidida");
     await deps.repos.turnos.contaminar(c.turnoId, Date.now());
-    const lida = await pedir(deps, c, planoCom(["email__enviar"]));
+    // QA-376 (r449): cada pedido com outro argumento — o mesmo lote repetido no turno não executa de novo.
+    const lida = await pedir(deps, c, planoCom(["email__enviar"]), { ...destino, argumentos: { ...destino.argumentos, copia: "b" } });
     expect(lida.data.estado).toBe("decidida");
-    expect(await pedir(deps, c, planoCom(["email__enviar"], { confianca: "nao_confiavel", modoTurno: "rotina" }))).toMatchObject({ data: { estado: "decidida" } });
+    expect(await pedir(deps, c, planoCom(["email__enviar"], { confianca: "nao_confiavel", modoTurno: "rotina" }), { ...destino, argumentos: { ...destino.argumentos, copia: "c" } })).toMatchObject({ data: { estado: "decidida" } });
     expect(chamadas).toHaveLength(3);
     // No manual, o mesmo turno contaminado suspende a regra da pessoa e escreve o motivo.
     await deps.repos.agentes.definirModoAprovacao(c.agenteId, "manual");
