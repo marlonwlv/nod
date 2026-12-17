@@ -20,7 +20,7 @@ import { alvoPelaResposta, alvoPeloContexto, type ContextoDaConversa } from "./c
 import { descricaoJuntada, motivoDaJuncao } from "./juntar-tarefas.ts";
 import { identificadorDaUrl } from "./importar-linear.ts";
 import { validarNomeQuadro } from "./quadros-do-bot.ts";
-import { ERRO_DA_CADENCIA, lerCadencia } from "./autonomia/periodo.ts";
+import { campoForaDaCadencia, ERRO_DA_CADENCIA, lerCadencia } from "./autonomia/periodo.ts";
 import { LIMITES_QUADROS } from "../contracts/quadros-do-bot.ts";
 import { OPS_LABEL } from "../contracts/quadro-labels.ts";
 import { aplicarLabels, lerCamposDeLabel, lerOpLabel, mexeEmLabelOuPrazo, prazoDaTarefaLegivel } from "./quadro-labels.ts";
@@ -198,6 +198,8 @@ export function lerOp(v: unknown): OpQuadro | ErroOp {
       // ADR-205: quando o balanço da Autonomia fecha.
       const cadencia = v.cadencia === undefined ? undefined : lerCadencia(v.cadencia);
       if (cadencia === null) return { erro: ERRO_DA_CADENCIA };
+      const sobra = v.cadencia === undefined ? null : campoForaDaCadencia(v.cadencia);
+      if (sobra) return { erro: sobra };
       const extra = lerNomeEProjeto(v);
       if (falhou(extra)) return extra;
       return { tipo: "editar_quadro", ...(meta !== undefined ? { meta: meta || null } : {}), ...(prazo !== undefined ? { prazo } : {}), ...(quemFecha ? { quem_fecha: quemFecha } : {}), ...(cadencia ? { cadencia } : {}), ...extra };

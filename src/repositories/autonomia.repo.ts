@@ -72,6 +72,20 @@ export function autonomiaRepo(conn: Conn, escopo: Escopo) {
         where ${dona()} and quadro_id = ${quadroId} order by terminado_em desc, id desc limit ${limite}`;
       return ls.map((l) => ({ resultado: l.resultado, terminadoEm: l.terminado_em.getTime() }));
     },
+    /**
+     * Os casos de um bloco da cadência por contagem, pela posição na mesma ordem de `ultimosResultados` (pular `pular`,
+     * pegar `limite`). Pelo horário não dá: um lote termina várias tarefas no mesmo instante, e o bloco vizinho entraria junto.
+     */
+    async casosNaPosicao(quadroId: string, pular: number, limite: number): Promise<(CasoDeAutonomia & { titulo: string | null; numero: number | null })[]> {
+      if (limite <= 0) return [];
+      const ls = await conn<(LinhaCaso & { titulo: string | null; numero: number | null })[]>`
+        select c.id, c.quadro_id, c.tarefa_id, c.sequencia, c.resultado, c.agente_id, c.periodo_inicio, c.terminado_em, c.corrigido_em, t.titulo, t.numero
+        from autonomia_casos c
+        left join quadro_tarefas t on t.tenant_id = c.tenant_id and t.id = c.tarefa_id
+        where c.tenant_id = ${escopo.tenantId} and c.owner_id = ${escopo.pessoaId} and c.quadro_id = ${quadroId}
+        order by c.terminado_em desc, c.id desc offset ${Math.max(pular, 0)} limit ${limite}`;
+      return ls.map((l) => ({ ...paraCaso(l), titulo: l.titulo, numero: l.numero }));
+    },
     /** Quantas vezes a tarefa já terminou (a próxima sequência é esta + 1). */
     async ultimoDaTarefa(tarefaId: string): Promise<CasoDeAutonomia | null> {
       const [l] = await conn<LinhaCaso[]>`select id, quadro_id, tarefa_id, sequencia, resultado, agente_id, periodo_inicio, terminado_em, corrigido_em
@@ -108,14 +122,19 @@ export function autonomiaRepo(conn: Conn, escopo: Escopo) {
       return l ? { inicio: l.inicio.getTime(), fim: l.fim.getTime(), totais: { sozinha: l.sozinhas, conferida: l.conferidas, corrigida: l.corrigidas, falhou: l.falharam } } : null;
     },
     /**
-     * Os períodos que já fecharam desde `desde`, com caso e sem dispensa: os candidatos ao cartão de balanço (quem lê
-     * confere se é mesmo o período anterior pela cadência de agora). Do que fechou por último ao mais antigo.
+     * Os quadros com algum período fechado desde `desde`, com caso e sem dispensa: os candidatos ao cartão de balanço.
+     * Um por quadro (QA-492): um quadro de cadência curta, com centenas de linhas fechadas, não empurra os outros para fora.
      */
-    async fechadosAVista(agora: number, desde: number, limite = 100): Promise<{ id: string; quadroId: string; inicio: number; fim: number; totais: TotaisDeAutonomia }[]> {
-      const ls = await conn<(LinhaPeriodo & { id: string; quadro_id: string })[]>`select id, quadro_id, inicio, fim, sozinhas, conferidas, corrigidas, falharam from autonomia_periodos
-        where ${dona()} and fim <= ${new Date(agora)} and fim > ${new Date(desde)} and dispensado_em is null and sozinhas + conferidas + corrigidas + falharam > 0
-        order by fim desc limit ${limite}`;
-      return ls.map((l) => ({ id: l.id, quadroId: l.quadro_id, inicio: l.inicio.getTime(), fim: l.fim.getTime(), totais: { sozinha: l.sozinhas, conferida: l.conferidas, corrigida: l.corrigidas, falhou: l.falharam } }));
+    async quadrosComFechadoAVista(agora: number, desde: number): Promise<string[]> {
+      const ls = await conn<{ quadro_id: string }[]>`select distinct quadro_id from autonomia_periodos
+        where ${dona()} and fim <= ${new Date(agora)} and fim > ${new Date(desde)} and dispensado_em is null and sozinhas + conferidas + corrigidas + falharam > 0`;
+      return ls.map((l) => l.quadro_id);
+    },
+    /** A linha exata de um período fechado, se teve caso e não foi dispensada (o cartão de balanço daquele quadro). */
+    async fechadoAVista(quadroId: string, p: { inicio: number; fim: number }): Promise<{ id: string; inicio: number; fim: number; totais: TotaisDeAutonomia } | null> {
+      const [l] = await conn<(LinhaPeriodo & { id: string })[]>`select id, inicio, fim, sozinhas, conferidas, corrigidas, falharam from autonomia_periodos
+        where ${dona()} and quadro_id = ${quadroId} and inicio = ${new Date(p.inicio)} and fim = ${new Date(p.fim)} and dispensado_em is null and sozinhas + conferidas + corrigidas + falharam > 0`;
+      return l ? { id: l.id, inicio: l.inicio.getTime(), fim: l.fim.getTime(), totais: { sozinha: l.sozinhas, conferida: l.conferidas, corrigida: l.corrigidas, falhou: l.falharam } } : null;
     },
     /** A pessoa tirou o cartão de balanço da tela. False = não é dela, não existe ou já estava dispensado. */
     async dispensarBalanco(id: string, agora: number): Promise<boolean> {

@@ -35,6 +35,24 @@ export function lerCadencia(v: unknown): Cadencia | null {
 /** A recusa de uma cadência fora do contrato (a mesma no parse do lote e na tela). */
 export const ERRO_DA_CADENCIA = "cadencia inválida: use {tipo:'hora'}, {tipo:'dia',hora:0-23}, {tipo:'semana',dia:0-6}, {tipo:'mes'}, {tipo:'minutos',n:5-10080} ou {tipo:'casos',n:5-1000}";
 
+/** Os campos que cada tipo aceita: o que vier a mais seria descartado calado (QA-490). */
+const CAMPOS_DO_TIPO: Record<string, readonly string[]> = { minutos: ["n"], hora: [], dia: ["hora"], semana: ["dia"], mes: [] };
+
+/**
+ * QA-490: o pedido traz um campo que o tipo não usa ("a cada 2 horas" como {tipo:'hora',n:2}, "todo dia 5" como
+ * {tipo:'mes',dia:5}, "sexta às 18h" como {tipo:'semana',dia:5,hora:18})? Devolve a recusa, ou null. Só no pedido: o
+ * que está no banco já foi gravado canônico.
+ */
+export function campoForaDaCadencia(v: unknown): string | null {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const aceitos = typeof o.tipo === "string" ? CAMPOS_DO_TIPO[o.tipo] : undefined;
+  if (!aceitos) return null;
+  const sobra = Object.keys(o).filter((k) => k !== "tipo" && o[k] !== undefined && !aceitos.includes(k));
+  if (!sobra.length) return null;
+  return `cadencia: ${sobra.map((k) => `'${k}'`).join(" e ")} não vale em {tipo:'${o.tipo}'} e seria ignorado. A cada N horas = {tipo:'minutos',n:N*60}; a hora só vale em {tipo:'dia'}; o dia da semana só em {tipo:'semana'} (fecha à meia-noite); o mês fecha sempre no último dia`;
+}
+
 /** Duas cadências dizem o mesmo período? */
 export const mesmaCadencia = (a: Cadencia, b: Cadencia): boolean => JSON.stringify(lerCadencia(a)) === JSON.stringify(lerCadencia(b));
 
