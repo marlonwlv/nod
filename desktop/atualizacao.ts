@@ -34,9 +34,16 @@ export function linkDownloadMac(arquitetura: string): string {
 }
 /** ADA-229 (ADR-152): o instalador do Windows (nome estável no bucket, site/_redirects). */
 export const LINK_DOWNLOAD_WINDOWS = "https://nodbot.ai/download/windows";
-/** O link de download do app para a plataforma e a arquitetura (win32 = o .exe; o resto = o DMG). */
+/**
+ * QA-496 (ADR-207): o app do Linux não tem alias no site nem atualização automática; a release do GitHub traz o .deb e
+ * o AppImage. Antes o Linux caía no DMG do Mac Intel quando o servidor recusava a versão.
+ */
+export const LINK_DOWNLOAD_LINUX = "https://github.com/marlonwlv/nod/releases";
+/** O link de download do app para a plataforma e a arquitetura (win32 = o .exe; linux = a release; o resto = o DMG). */
 export function linkDownloadDoApp(arquitetura: string, plataforma: string = "darwin"): string {
-  return plataforma === "win32" ? LINK_DOWNLOAD_WINDOWS : linkDownloadMac(arquitetura);
+  if (plataforma === "win32") return LINK_DOWNLOAD_WINDOWS;
+  if (plataforma === "linux") return LINK_DOWNLOAD_LINUX;
+  return linkDownloadMac(arquitetura);
 }
 
 export type EstadoAtualizacaoApp =
