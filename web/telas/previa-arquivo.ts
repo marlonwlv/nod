@@ -28,15 +28,19 @@ class Sem404 extends Error {}
  * main.ts): a página recarrega uma vez e a prévia abre sozinha na versão nova. Sem versão nova (a rede caiu, ou o
  * arquivo do mesmo build sumiu), devolve false e a mensagem com Baixar aparece como sempre.
  */
-let aoFalharImport: ((e: unknown, anexo: AnexoDaPrevia) => Promise<boolean>) | null = null;
-export function aoFalharImportDaPrevia(fn: ((e: unknown, anexo: AnexoDaPrevia) => Promise<boolean>) | null): void {
+type AoFalharImport = (e: unknown, anexo: AnexoDaPrevia, cancelado?: () => boolean) => Promise<boolean>;
+let aoFalharImport: AoFalharImport | null = null;
+export function aoFalharImportDaPrevia(fn: AoFalharImport | null): void {
   aoFalharImport = fn;
 }
-/** true = a página vai recarregar com a versão nova (fica o "Carregando…"); false = mostre o "Não dá…". */
-export async function recarregouPorVersaoNova(e: unknown, anexo: AnexoDaPrevia): Promise<boolean> {
+/**
+ * true = a página vai recarregar com a versão nova (fica o "Carregando…"); false = mostre o "Não dá…".
+ * `cancelado` (QA-481): a prévia foi fechada enquanto o servidor conferia a versão; aí não recarrega.
+ */
+export async function recarregouPorVersaoNova(e: unknown, anexo: AnexoDaPrevia, cancelado?: () => boolean): Promise<boolean> {
   if (!aoFalharImport || !ehFalhaDeImport(e)) return false;
   try {
-    return await aoFalharImport(e, anexo);
+    return await aoFalharImport(e, anexo, cancelado);
   } catch {
     return false;
   }
@@ -120,7 +124,7 @@ async function preencher(dialog: HTMLDialogElement, a: AnexoDaPrevia & { formato
     // Fechou no meio: o dialog já saiu, nada a mostrar.
     if (!dialog.isConnected || (sinal.aborted && (sinal.reason as DOMException | undefined)?.name === "AbortError")) return;
     // O pedaço do formato é de um deploy anterior: a página recarrega e a prévia reabre na versão nova.
-    if (await recarregouPorVersaoNova(e, { id: a.id, url: a.url, nome: a.nome, mime: a.mime })) return;
+    if (await recarregouPorVersaoNova(e, { id: a.id, url: a.url, nome: a.nome, mime: a.mime }, () => !dialog.isConnected)) return;
     if (!dialog.isConnected) return;
     ctrl.abort(new DOMException("falhou", "AbortError"));
     corpo.removeAttribute("aria-busy");

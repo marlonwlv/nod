@@ -46,7 +46,8 @@ function Previa({ a, origem, reencontrar, sair }: { a: { id: string; nome: strin
         // Fechou no meio: nada a mostrar.
         if (sinal.aborted && (sinal.reason as DOMException | undefined)?.name === "AbortError") return;
         // O pedaço do formato é de um deploy anterior (web/telas/previa-arquivo.ts): recarrega e a prévia reabre.
-        if (await recarregouPorVersaoNova(e, { id: a.id, url: a.url, nome: a.nome, mime: a.mime })) return;
+        const fechou = (): boolean => sinal.aborted && (sinal.reason as DOMException | undefined)?.name === "AbortError";
+        if (await recarregouPorVersaoNova(e, { id: a.id, url: a.url, nome: a.nome, mime: a.mime }, fechou)) return;
         if (sinal.aborted && (sinal.reason as DOMException | undefined)?.name === "AbortError") return;
         setEstado({ tipo: "erro", comBaixar: !(e instanceof Sem404) });
       } finally {

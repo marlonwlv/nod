@@ -27,6 +27,11 @@ type Guardado = { em: number; depois?: DepoisDaRecarga };
 export const CHAVE_RECARGA = "nod.recarga-por-versao";
 /** Uma recarga destas por minuto: se a falha volta logo depois, é outro problema e o erro aparece. */
 export const INTERVALO_RECARGA_MS = 60_000;
+/**
+ * QA-482: quanto esperar o index.html do servidor. Sem teto, um "/" pendurado (rede ruim, portal cativo) prendia a prévia
+ * em "Carregando…" além dos 15 s dela, sem o "Não dá…" com Baixar.
+ */
+export const TETO_INDEX_MS = 5_000;
 
 /**
  * As frases do `import()` dinâmico que não achou o arquivo: Chrome/Electron ("Failed to fetch dynamically imported
@@ -85,20 +90,30 @@ export type DepsRecarga = {
  * Devolve a função que quem fez o `import()` chama na falha: `true` = a página vai recarregar (não mostre nada);
  * `false` = mostre o erro.
  */
-export function criarRecargaPorVersaoNova(d: DepsRecarga): (e: unknown, depois?: DepoisDaRecarga) => Promise<boolean> {
-  return async (e, depois) => {
+export function criarRecargaPorVersaoNova(
+  d: DepsRecarga,
+): (e: unknown, depois?: DepoisDaRecarga, cancelado?: () => boolean) => Promise<boolean> {
+  return async (e, depois, cancelado) => {
     if (!ehFalhaDeImport(e) || !d.storage) return false;
     const antes = ler(d.storage);
     if (antes && d.agora() - antes.em < INTERVALO_RECARGA_MS) return false;
     let html: string;
     try {
-      html = await d.buscarIndex();
+      let relogio: ReturnType<typeof setTimeout> | undefined;
+      const teto = new Promise<never>((_, rej) => { relogio = setTimeout(() => rej(new Error("index sem resposta")), TETO_INDEX_MS); });
+      try {
+        html = await Promise.race([d.buscarIndex(), teto]);
+      } finally {
+        clearTimeout(relogio);
+      }
     } catch {
       return false;
     }
     const novo = scriptPrincipal(html);
     const atual = d.scriptAtual();
     if (!novo || !atual || novo === atual) return false;
+    // QA-481: a pessoa fechou o que ia abrir enquanto o servidor respondia; recarregar reabriria o que ela fechou.
+    if (cancelado?.()) return false;
     try {
       d.storage.setItem(CHAVE_RECARGA, JSON.stringify({ em: d.agora(), ...(depois ? { depois } : {}) } satisfies Guardado));
     } catch {

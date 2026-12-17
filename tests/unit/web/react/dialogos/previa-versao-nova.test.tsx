@@ -27,7 +27,7 @@ describe("prévia de PDF de uma tela de antes do deploy (XUM-86)", () => {
     aoFalharImportDaPrevia(recarga);
     act(() => { abrirPreviaNoReact(document, card()); });
     await waitFor(() => expect(recarga).toHaveBeenCalledTimes(1));
-    expect(recarga).toHaveBeenCalledWith(FALHA_DE_IMPORT, { id: "p1", url: URL_DA_TAREFA, nome: "declaracao-DM.pdf", mime: "application/pdf" });
+    expect(recarga).toHaveBeenCalledWith(FALHA_DE_IMPORT, { id: "p1", url: URL_DA_TAREFA, nome: "declaracao-DM.pdf", mime: "application/pdf" }, expect.any(Function));
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(document.querySelector(".previa-erro")).toBeNull();
     expect(document.querySelector(".previa-carregando")?.textContent).toBe("Carregando…");
