@@ -35,9 +35,24 @@ const PALAVRAS: Readonly<Record<Exclude<ClasseAcaoNavegador, "livre">, readonly 
   enviar: ["enviar", "publicar", "postar", "responder", "responder a todos", "compartilhar", "convidar", "agendar envio", "send", "post", "publish", "reply", "share", "invite", "tweet", "submit", "enviar mensagem", "enviar e-mail", "confirmar envio", "concluir inscricao", "inscrever", "assinar", "assine", "assinar documento", "sign", "sign document"],
 };
 
-/** XUM-82: "Assinar por R$ 29,90/mês" é dinheiro; "Assinar para aprovar" não. O valor no rótulo decide. */
-function ehAssinaturaComercial(rotuloSemAcento: string, rotuloOriginal: string): boolean {
-  return /\b(assinar|assine|sign up)\b/u.test(rotuloSemAcento) && valorDoRotulo(rotuloOriginal) !== null;
+/**
+ * XUM-82: "Assinar por R$ 29,90/mês" é dinheiro; "Assinar para aprovar" não.
+ * QA-457 (r541): o botão final de checkout de streaming e SaaS quase nunca traz o preço ("Assinar", "Assinar agora", "Assine
+ * já", "Confirmar assinatura"). Sem sinal de documento, "assinar"/"assinatura" é tratado como dinheiro: no total o menu promete
+ * que "pagamento de verdade" ainda passa pela pessoa. Documento é dito no rótulo ("documento", "contrato", "para aprovar") ou
+ * pelo site de assinatura eletrônica.
+ */
+const DOCUMENTO_NO_ROTULO = /\b(documento|documentos|contrato|contratos|termo|termos|para aprovar|assine aqui|assinar aqui|digitalmente|eletronicamente|com certificado|document|documents|contract|envelope|digitally)\b/u;
+const SITES_DE_ASSINATURA_ELETRONICA = ["docusign.net", "docusign.com", "clicksign.com", "d4sign.com.br", "zapsign.com.br", "autentique.com.br", "adobesign.com", "echosign.com", "documents.adobe.com", "dropboxsign.com", "hellosign.com", "assinador.iti.br", "gov.br"];
+function ehDeAssinaturaEletronica(host: string): boolean {
+  const h = host.toLowerCase();
+  return SITES_DE_ASSINATURA_ELETRONICA.some((s) => h === s || h.endsWith(`.${s}`));
+}
+function ehAssinaturaComercial(rotuloSemAcento: string, rotuloOriginal: string, host: string): boolean {
+  if (/\b(assinar|assine|sign up)\b/u.test(rotuloSemAcento) && valorDoRotulo(rotuloOriginal) !== null) return true;
+  if (!/\b(assinar|assine|assinatura|subscription)\b/u.test(rotuloSemAcento)) return false;
+  if (/\b(cancelar|cancel)\b/u.test(rotuloSemAcento)) return false;
+  return !DOCUMENTO_NO_ROTULO.test(rotuloSemAcento) && !ehDeAssinaturaEletronica(host);
 }
 
 /**
@@ -70,7 +85,7 @@ export function classificarAlvo(alvo: AlvoResolvido | null): ClasseAcaoNavegador
   if (alvo.opaco) return "pagar";
   if (!PAPEIS_DE_ACAO.has(alvo.papel.toLowerCase())) return "livre";
   const rotulo = semAcento(alvo.nome);
-  if (ehAssinaturaComercial(rotulo, alvo.nome)) return "pagar";
+  if (ehAssinaturaComercial(rotulo, alvo.nome, alvo.host)) return "pagar";
   const semConta = rotulo.replace(SIGN_DA_CONTA, " ");
   for (const classe of ORDEM) if (PALAVRAS[classe].some((p) => contemExpressao(semConta, semAcento(p)))) return classe;
   return "livre";
