@@ -65,6 +65,12 @@ linux:
       arch: [x64]
     - target: AppImage
       arch: [x64]
+# O .desktop que vai DENTRO do AppImage (o que o AppImageLauncher, o appimaged e o Gear Lever copiam ao integrar) sairia
+# com `Exec=AppRun --no-sandbox %U` (padrão do electron-builder), e o AppRun não testa nada quando o --no-sandbox já veio:
+# aberto pelo menu ou por um nod://, o renderer rodava sem o sandbox do Chromium. Sem argumento, o AppRun só põe o
+# --no-sandbox quando o sistema não deixa criar user namespaces (QA-498, medido em 2026-12-12 no rc.18).
+appImage:
+  executableArgs: []
 deb:
   # As do Electron (o padrão do electron-builder) mais o libsecret, que o safeStorage usa para guardar a conexão no
   # chaveiro do GNOME/KDE. O after-install padrão cuida do chrome-sandbox (SUID só sem user namespaces) e instala o
