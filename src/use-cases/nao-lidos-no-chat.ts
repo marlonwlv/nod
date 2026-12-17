@@ -24,6 +24,7 @@ const INSTRUCAO: Record<ErroNaoLidos, string> = {
   nao_encontrado: "Nada mudou: use um nome da lista (disponiveis) ou chame listar.",
   entrada_invalida: "Nada mudou: corrija a chamada (marcar pede conversas ou todas: true).",
   nada_para_desfazer: "Não há marcação para desfazer nesta conversa. Nada mudou.",
+  conversa_aberta: "Nada mudou: é a conversa em que vocês estão falando agora, e ela volta a ficar lida assim que você responde. Diga numa frase que, para deixá-la como não lida, a pessoa usa \"Marcar como não lida\" no menu do bot na barra lateral.",
   turno_nao_limpo: "Nada mudou: neste turno entrou conteúdo de fora (página, e-mail, arquivo), e marcar pela pessoa só vale num turno limpo. Peça para ela tocar no ✓ do card (listar ainda funciona).",
 };
 
@@ -121,10 +122,16 @@ export const naoLidosNoChat: CasoNod<Deps, "nao_lidos"> = async (deps, input) =>
     if (input.todas) return recusa("entrada_invalida", { detalhe: "marcar_nao_lida pede conversas, não todas" });
     const { achados, faltam, ambiguos } = resolver(input.conversas ?? [], todos);
     if (faltam.length || ambiguos.length) return recusa("nao_encontrado", { detalhe: detalheDaResolucao(faltam, ambiguos), disponiveis: todos.map((a) => a.nome) });
+    // QA-248: a conversa deste turno está aberta na tela da pessoa; a resposta do bot é fala nova e a tela a lê na hora, então
+    // "voltou para Não lidos" seria mentira. O menu do bot na barra cobre esse caso (a tela segura a conversa como não lida).
+    const aberta = achados.find((a) => a.conversaId === turno.conversaId);
+    const outras = achados.filter((a) => a !== aberta);
+    if (aberta && outras.length === 0) return recusa("conversa_aberta");
+    const sobreAberta = aberta ? ` ${aberta.nome} ficou como estava: ${INSTRUCAO.conversa_aberta.replace(/^Nada mudou: /, "")}` : "";
     const marcadas: string[] = [];
-    for (const a of achados) if ((await EXECUTORES_CONVERSA["conversas.marcar_nao_lida"](deps, { conversaId: a.conversaId })).data.marcada) marcadas.push(a.nome);
-    if (marcadas.length === 0) return { data: { ok: true, marcadas, instrucao: "Nada mudou: essas conversas não têm fala de bot para a pessoa. Diga isso numa frase." }, events };
-    return { data: { ok: true, marcadas, instrucao: `${fraseDoDesfeito(marcadas)}. Diga numa frase.` }, events };
+    for (const a of outras) if ((await EXECUTORES_CONVERSA["conversas.marcar_nao_lida"](deps, { conversaId: a.conversaId })).data.marcada) marcadas.push(a.nome);
+    if (marcadas.length === 0) return { data: { ok: true, marcadas, instrucao: `Nada mudou: essas conversas não têm fala de bot para a pessoa. Diga isso numa frase.${sobreAberta}` }, events };
+    return { data: { ok: true, marcadas, instrucao: `${fraseDoDesfeito(marcadas)}. Diga numa frase.${sobreAberta}` }, events };
   }
 
   // marcar: todas (o "Marcar tudo como lido" da tela) ou as pedidas que têm fala nova.
