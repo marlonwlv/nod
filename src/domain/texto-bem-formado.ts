@@ -29,3 +29,16 @@ export function acharTextoMalFormado(valor: unknown): string | null {
   }
   return null;
 }
+
+/** Controle (\p{Cc}) e marca de direção (LRM/RLM, embutir, sobrepor e isolar) — invertem ou escondem o nome na lista. */
+const CONTROLE_OU_DIRECAO = /[\p{Cc}‎‏‪-‮⁦-⁩]/gu;
+
+/**
+ * QA-247: o nome curto que a pessoa dá a uma coisa sua (máquina, conta de IA), como fica gravado: sem controle nem marca
+ * de direção, espaços colapsados. Vazio quando não sobra nada visível (só \p{Cf}, como o espaço de largura zero) — quem
+ * chama recusa. O ZWJ dentro de um emoji composto continua (ele é \p{Cf}, mas faz parte do que se vê).
+ */
+export function nomeVisivel(s: string): string {
+  const limpo = s.replace(CONTROLE_OU_DIRECAO, " ").replace(/\s+/g, " ").trim();
+  return limpo.replace(/\p{Cf}/gu, "").trim() === "" ? "" : limpo;
+}
