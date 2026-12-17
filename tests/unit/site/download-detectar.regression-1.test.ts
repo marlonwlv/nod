@@ -75,10 +75,10 @@ async function rodar(nav: Nav, gpu = "") {
 const rotulos = (botoes: Botao[]) => botoes.filter((b) => b.tipo === "rotulo");
 
 describe("ISSUE-001: a cola do download aplica a detecção nos botões da página", () => {
-  it("o bloco existe e a página tem os botões (header + 2 principais)", async () => {
+  it("o bloco existe e a página tem os botões (header + 2 principais + rodapé)", async () => {
     expect(script).toContain("querySelectorAll('[data-dl]')");
     const { botoes } = await rodar({ userAgent: UA.linux });
-    expect(botoes.map((b) => b.tipo)).toEqual(["destino", "rotulo", "rotulo"]);
+    expect(botoes.map((b) => b.tipo)).toEqual(["destino", "rotulo", "rotulo", "destino"]);
   });
 
   it("Windows: todos os botões vão para /download/windows e os principais dizem 'Baixar para Windows'", async () => {
