@@ -291,6 +291,18 @@ export function anexosRepo(conn: Conn, escopo: Escopo) {
       return { ids: alvo.filter((id) => ok.has(id)), faltando: p.refs.filter((r) => !ok.has(escolha.get(r) ?? "")) };
     },
 
+    /**
+     * QA-245: o comentário apagado pelo autor solta do card o que entregou (as Entregas não guardam o que ele retirou). O
+     * arquivo fica na fala do chat e pode ser entregue de novo. Devolve quantos saíram.
+     */
+    async soltarDoComentario(comentarioId: string): Promise<number> {
+      const linhas = await conn<{ id: string }[]>`
+        update anexos set quadro_tarefa_id = null, quadro_comentario_id = null, entregue_em = null
+        where tenant_id = ${escopo.tenantId} and quadro_comentario_id = ${comentarioId}
+        returning id`;
+      return linhas.length;
+    },
+
     /** XUM-40: as Entregas do card, da mais nova à mais antiga, com o bot que entregou (pelo turno do upload). */
     async daTarefa(tarefaId: string): Promise<AnexoDaTarefa[]> {
       const linhas = await conn<(LinhaCompleta & { quadro_comentario_id: string | null; entregue_em: Date; autor_nome: string | null })[]>`

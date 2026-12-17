@@ -937,6 +937,11 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
         for (const [k, l] of alvo.entries()) Object.assign(l, { quadroTarefaId: p.tarefaId, quadroComentarioId: p.comentarioId, entregueEm: agora - (k + 1) / 1000 });
         return { ids: alvo.map((l) => l.id), faltando: p.refs.filter((r) => !escolha.has(r)) };
       },
+      async soltarDoComentario(comentarioId) {
+        const alvo = doTenant(b.anexos).filter((l) => l.quadroComentarioId === comentarioId);
+        for (const l of alvo) Object.assign(l, { quadroTarefaId: null, quadroComentarioId: null, entregueEm: undefined });
+        return alvo.length;
+      },
       async daTarefa(tarefaId) {
         return doTenant(b.anexos).filter((l) => l.quadroTarefaId === tarefaId).sort((x, y) => (y.entregueEm ?? 0) - (x.entregueEm ?? 0)).map((l) => ({
           id: l.id, nome: l.nome, mime: l.mime, tamanho: l.tamanho ?? l.bytes.byteLength, origem: "bot" as const,
