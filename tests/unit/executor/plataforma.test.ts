@@ -7,7 +7,11 @@ import {
 /** ADA-11 (ADR-147): o Windows testado no Linux, com o disco e a plataforma injetados. */
 const disco = (arquivos: Record<string, string>): Disco => {
   const m = new Map(Object.entries(arquivos).map(([k, v]) => [k.toLowerCase(), v]));
-  return { existe: (p) => m.has(p.toLowerCase()), ler: (p) => m.get(p.toLowerCase()) ?? "" };
+  return {
+    existe: (p) => m.has(p.toLowerCase()),
+    ler: (p) => m.get(p.toLowerCase()) ?? "",
+    tamanho: (p) => Buffer.byteLength(m.get(p.toLowerCase()) ?? ""),
+  };
 };
 const SHIM = '@ECHO off\r\nSETLOCAL\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n)\r\n"%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n';
 const ENV = { Path: "C:\\Users\\Bia\\AppData\\Roaming\\npm;.;C:\\Program Files\\Git\\cmd;relativo", PATHEXT: ".COM;.exe;.Bat;.CMD", SystemRoot: "C:\\Windows" };
@@ -56,6 +60,18 @@ describe("resolverBinario no Windows (ADR-147)", () => {
   it("o shim do npm que aponta para um .exe roda o .exe direto, sem node nem cmd.exe", () => {
     expect(resolverBinario("claude", { ...win, disco: disco({ [`${NPM}\\claude.cmd`]: SHIM_EXE, [EXE]: "" }) })).toEqual({ bin: EXE, args: [] });
     expect(resolverBinario(`${NPM}\\claude.cmd`, { ...win, disco: disco({ [`${NPM}\\claude.cmd`]: SHIM_EXE, [EXE]: "" }) })).toEqual({ bin: EXE, args: [] });
+  });
+  it("ignora o stub de 500 bytes do pacote do Claude e segue para a instalação saudável", () => {
+    const stub = '#!/bin/sh\necho "Error: claude native binary not installed." >&2\nexit 1\n';
+    const outra = "C:\\Users\\Bia\\.local\\bin";
+    const env = { ...ENV, Path: `${NPM};${outra}` };
+    const d = disco({
+      [`${NPM}\\claude.cmd`]: SHIM_EXE,
+      [EXE]: stub,
+      [`${outra}\\claude.exe`]: "binario-real",
+    });
+    expect(resolverBinario("claude", { ...win, env, disco: d })).toEqual({ bin: `${outra}\\claude.exe`, args: [] });
+    expect(() => resolverBinario(`${NPM}\\claude.cmd`, { ...win, env, disco: d })).toThrow("stub do npm sem o binário nativo");
   });
   it("o shim de script não vira o node.exe do IF EXIST; .exe do shim que não existe não vale", () => {
     expect(resolverBinario("claude", { ...win, disco: disco({ [`${NPM}\\claude.cmd`]: SHIM, [`${NPM}\\node.exe`]: "" }) })?.args).toEqual([`${NPM}\\node_modules\\@anthropic-ai\\claude-code\\cli.js`]);
