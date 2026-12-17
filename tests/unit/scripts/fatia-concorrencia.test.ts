@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ehDeNavegador, fatia, listarArquivos } from "../../../scripts/ci/fatia-concorrencia.ts";
+import { ehDeNavegador, fatia, listarArquivos, peso, SEGUNDOS_MEDIDOS } from "../../../scripts/ci/fatia-concorrencia.ts";
 
 const raiz = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -12,10 +12,10 @@ describe("fatia-concorrencia (a CI divide a concorrência em jobs)", () => {
     const f2 = fatia(todos, "2/2");
     expect([...f1, ...f2].sort()).toEqual(semNavegador);
     expect(f1.some(ehDeNavegador)).toBe(false);
-    // o peso (bytes) das duas metades fica perto: a gulosa não deixa uma fatia com mais de 60% do total
-    const peso = (lista: string[]) => todos.filter((a) => lista.includes(a.caminho)).reduce((s, a) => s + a.bytes, 0);
-    const total = peso(f1) + peso(f2);
-    expect(Math.max(peso(f1), peso(f2)) / total).toBeLessThan(0.6);
+    // o peso das duas metades fica perto: a gulosa não deixa uma fatia com mais de 60% do total
+    const soma = (lista: string[]) => todos.filter((a) => lista.includes(a.caminho)).reduce((s, a) => s + peso(a), 0);
+    const total = soma(f1) + soma(f2);
+    expect(Math.max(soma(f1), soma(f2)) / total).toBeLessThan(0.6);
   });
 
   it("navegador é só o que precisa do Chromium: os *-chrome, a tela.capturar e o bot de QA", () => {
@@ -34,6 +34,22 @@ describe("fatia-concorrencia (a CI divide a concorrência em jobs)", () => {
     expect(n2.length).toBeGreaterThan(0);
     expect([...n1, ...n2].sort()).toEqual(fatia(todos, "navegador"));
     expect([...n1, ...n2].every(ehDeNavegador)).toBe(true);
+  });
+
+  it("navegador:N/2 equilibra pelo tempo medido: as jornadas pesadas não caem todas na mesma fatia", () => {
+    const todos = listarArquivos(raiz);
+    const soma = (lista: string[]) => todos.filter((a) => lista.includes(a.caminho)).reduce((s, a) => s + peso(a), 0);
+    const n1 = fatia(todos, "navegador:1/2");
+    const n2 = fatia(todos, "navegador:2/2");
+    expect(Math.max(soma(n1), soma(n2)) / (soma(n1) + soma(n2))).toBeLessThan(0.55);
+    const pesadas = Object.entries(SEGUNDOS_MEDIDOS).filter(([, s]) => s >= 140).map(([c]) => c);
+    expect(pesadas.filter((c) => n1.includes(c)).length).toBeGreaterThan(0);
+    expect(pesadas.filter((c) => n2.includes(c)).length).toBeGreaterThan(0);
+  });
+
+  it("todo arquivo com tempo medido existe (tempo de arquivo apagado ou renomeado não fica esquecido)", () => {
+    const caminhos = new Set(listarArquivos(raiz).map((a) => a.caminho));
+    expect(Object.keys(SEGUNDOS_MEDIDOS).filter((c) => !caminhos.has(c))).toEqual([]);
   });
 
   it("a gulosa é determinística e manda os dois maiores para fatias diferentes", () => {
