@@ -11,6 +11,7 @@ import type { AcaoRapidaDto, BloqueioDto, DespertadorDto, DuplicadaDeDto, Duplic
 import { esc } from "../lib/escape.ts";
 import { formatoDaPrevia } from "../lib/icones-arquivo.ts";
 import { familiaWeb, type ItemLuz } from "../lib/midia.ts";
+import { playerDoVideo } from "./entregas-da-tarefa.ts";
 import type { AgenteDoQuadro } from "./quadro-real.ts";
 import { anel } from "./quadro.ts";
 
@@ -308,10 +309,11 @@ export function versoesDasEntregas(arquivos: readonly AnexoDaTarefa[]): { atual:
 }
 
 /**
- * As Entregas da lateral em linhas (T1 do Paper): o ícone do tipo, o nome, a versão e a hora. Imagem e vídeo abrem a tela
- * cheia (a mesma luz do chat); o resto abre o arquivo pela rota do card. Os links dos comentários vêm depois.
+ * As Entregas da lateral em linhas (T1 do Paper): o ícone do tipo, o nome, a versão e a hora. A imagem abre a tela cheia
+ * (a mesma luz do chat); o vídeo toca ali mesmo, abaixo da linha (XUM-85); o resto abre o arquivo pela rota do card. Os
+ * links dos comentários vêm depois.
  */
-export function linhasDasEntregas(arquivos: readonly AnexoDaTarefa[], url: (id: string) => string, casa: string, o: { versoesDe?: string | null; rotulo?: (a: AnexoDaTarefa) => string } = {}): string {
+export function linhasDasEntregas(arquivos: readonly AnexoDaTarefa[], url: (id: string) => string, casa: string, o: { versoesDe?: string | null; rotulo?: (a: AnexoDaTarefa) => string; /** XUM-85: o vídeo que toca abaixo da linha. */ tocando?: string | null } = {}): string {
   const grupos = versoesDasEntregas(arquivos);
   if (!grupos.length) return "";
   const luz: ItemLuz[] = [];
@@ -329,7 +331,13 @@ export function linhasDasEntregas(arquivos: readonly AnexoDaTarefa[], url: (id: 
     const nome = `<span class="ta-ent-ic">${icone}</span><span class="ta-ent-nome">${esc(a.nome)}</span>`;
     const fim = `${chipV}<time class="ta-ent-hora" datetime="${new Date(a.entregueEm).toISOString()}">${esc(hora(a.entregueEm))}</time>${pop}`;
     if (a.semBytes) return `<li class="ta-ent ta-ent-fora" title="Ficou na pasta do bot (passa do limite)"><span class="ta-ent-bt">${nome}</span>${fim}</li>`;
-    if (fam === "imagem" || fam === "gif" || fam === "video") {
+    // XUM-85: o vídeo toca ali mesmo, logo abaixo da linha (o mesmo player do comentário); o ⛶ dele é a tela cheia.
+    if (fam === "video") {
+      const tocando = o.tocando === a.id;
+      const player = tocando ? `<li class="ta-ent-tocando">${playerDoVideo(a, url(a.id), { chave: `${casa}:${a.id}`, tocar: true })}</li>` : "";
+      return `<li class="ta-ent"><button type="button" class="ta-ent-bt" data-act="entrega-tocar" data-anexo-id="${esc(a.id)}" aria-expanded="${tocando}" aria-label="${esc(`${tocando ? "Fechar" : "Tocar"} ${a.nome}`)}" title="${esc(titulo)}">${nome}</button>${fim}</li>${player}`;
+    }
+    if (fam === "imagem" || fam === "gif") {
       luz.push({ id: a.id, nome: a.nome, mime: a.mime, url: url(a.id), ...(a.largura ? { w: a.largura } : {}), ...(a.altura ? { h: a.altura } : {}), ...(a.duracaoMs !== undefined ? { dur: a.duracaoMs } : {}) });
       return `<li class="ta-ent"><button type="button" class="ta-ent-bt" data-act="midia-abrir" data-anexo-id="${esc(a.id)}" data-i="${luz.length - 1}" aria-haspopup="dialog" title="${esc(titulo)}">${nome}</button>${fim}</li>`;
     }

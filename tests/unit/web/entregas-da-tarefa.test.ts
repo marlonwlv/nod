@@ -3,7 +3,7 @@ import type { AnexoDaTarefa } from "../../../src/contracts/anexo.ts";
 import type { ComentarioDto, TarefaDto } from "../../../src/contracts/quadro.ts";
 import { formatoDaPrevia } from "../../../web/lib/icones-arquivo.ts";
 import { htmlDaPreviaMarkdown } from "../../../web/lib/previa-markdown-html.ts";
-import { arquivosDaEntrega, corpoDasEntregas } from "../../../web/telas/entregas-da-tarefa.ts";
+import { arquivosDaEntrega, corpoDasEntregas, playerDoVideo } from "../../../web/telas/entregas-da-tarefa.ts";
 import { renderMidiasDoBot } from "../../../web/lib/midia.ts";
 import { entregas } from "../../../web/telas/lado-da-tarefa.ts";
 import { linhaDoTempo, type DadosDaLinha } from "../../../web/telas/linha-do-tempo.ts";
@@ -23,19 +23,22 @@ const zip = arq("z1", "application/zip", { nome: "prints.zip" });
 const grande = arq("g1", "video/mp4", { nome: "longo.mp4", tamanho: 80 * 1024 * 1024, semBytes: true, maquina: { id: "m", nome: "motor" } });
 
 describe("arquivos entregues no card (XUM-40)", () => {
-  it("vídeo com player ali mesmo e Tela cheia; imagem em miniatura que abre a tela cheia; markdown e zip em cartão", () => {
+  it("vídeo que toca ali mesmo; imagem em miniatura que abre a tela cheia; markdown e zip em cartão", () => {
     const h = arquivosDaEntrega([video, imagem, md, zip], { url, casa: "ent-t1", comAutor: true });
-    expect(h).toContain(`<video class="ta-arq-player" src="${url("v1")}#t=0.1" controls preload="metadata" playsinline`);
-    expect(h).toContain('data-act="midia-abrir" data-anexo-id="v1" data-i="0"');
+    // XUM-85: o player no card (o ▶ toca ali, o ⛶ dele é a tela cheia), sem o menu ⋮ e sem um segundo "Tela cheia".
+    expect(h).toContain(`<video class="ta-arq-player" data-video="ent-t1:v1" src="${url("v1")}#t=0.1" controls preload="metadata" playsinline controlslist="nodownload noplaybackrate noremoteplayback" disablepictureinpicture aria-label="Vídeo evidencia.mp4"`);
+    expect(h).not.toContain("autoplay");
+    expect(h).not.toContain("Tela cheia");
+    expect(h).not.toContain('data-anexo-id="v1"');
     expect(h).toContain(`<img src="${url("i1")}" alt="Imagem: antes.png"`);
-    expect(h).toContain('data-act="midia-abrir" data-anexo-id="i1" data-i="1"');
+    expect(h).toContain('data-act="midia-abrir" data-anexo-id="i1" data-i="0"');
     // O markdown abre a prévia (renderizada); o zip só baixa.
     expect(h).toContain('data-act="previa-arquivo" data-id="m1"');
     expect(h).toContain(`href="${url("z1")}" download="prints.zip"`);
     expect(h).not.toContain('data-act="previa-arquivo" data-id="z1"');
     // A tela cheia navega entre as mídias deste grupo (a lista vem no data-luz) e o foco volta à casa dele.
     const luz = JSON.parse(/data-luz="([^"]*)"/.exec(h)![1]!.replaceAll("&quot;", '"')) as { id: string }[];
-    expect(luz.map((x) => x.id)).toEqual(["v1", "i1"]);
+    expect(luz.map((x) => x.id)).toEqual(["i1"]);
     expect(h).toContain('class="msg-midias ta-arqs" data-biblioteca="ent-t1"');
     expect(h).toContain("0:30");
     expect(h).toContain("Bot Dev");
@@ -59,7 +62,9 @@ describe("arquivos entregues no card (XUM-40)", () => {
   });
 
   it("nome de fora é escapado em todo lugar (legenda, alt, rótulo, download)", () => {
-    const h = arquivosDaEntrega([arq("x1", "image/png", { nome: MAL }), arq("x2", "application/zip", { nome: MAL })], { url, casa: "ent-t1" });
+    // XUM-85: o vídeo também (o nome vai no aria-label do player e na legenda).
+    const h = arquivosDaEntrega([arq("x1", "image/png", { nome: MAL }), arq("x2", "application/zip", { nome: MAL }), arq("x3", "video/mp4", { nome: MAL, duracaoMs: 1000 })], { url, casa: "ent-t1" });
+    expect(h).toContain(`aria-label="Vídeo &lt;img src=x onerror=&quot;alert(1)&quot;&gt;.png"`);
     expect(h).not.toContain("<img src=x");
     expect(h).toContain("&lt;img src=x onerror=");
   });
@@ -89,9 +94,10 @@ describe("arquivos entregues no card (XUM-40)", () => {
   it("a seção da lateral: com a URL, os arquivos; sem ela (API antiga), só os links como antes", () => {
     const cs = [{ id: "c1", quadroId: "q", tarefaId: "t1", autor: { tipo: "agente", agenteId: "x" }, texto: "PR https://github.com/marlonwlv/nod/pull/468", deFora: true, criadoEm: 1, autorNome: "Bot Dev", acionados: [] }] as ComentarioDto[];
     const com = entregas({ comentarios: cs, todas: false, aberto: true, arquivos: [video], url, tarefaId: "t1" });
-    // 2026-12-04 (T1 do Paper): na lateral o arquivo é uma linha (ícone, nome, versão, hora) que abre a tela cheia; o
-    // player fica no comentário que entregou. O título não leva contagem.
-    expect(com).toContain(`data-act="midia-abrir" data-anexo-id="v1"`);
+    // 2026-12-04 (T1 do Paper): na lateral o arquivo é uma linha (ícone, nome, versão, hora). XUM-85: a do vídeo toca
+    // ali mesmo (o player abre abaixo dela ao clicar). O título não leva contagem.
+    expect(com).toContain(`data-act="entrega-tocar" data-anexo-id="v1" aria-expanded="false"`);
+    expect(com).not.toContain('data-act="midia-abrir" data-anexo-id="v1"');
     expect(com).toContain('<span class="ta-ent-v">v1</span>');
     expect(com).not.toContain("<video");
     expect(com).not.toContain('<span class="qd-n">');
@@ -99,6 +105,46 @@ describe("arquivos entregues no card (XUM-40)", () => {
     const sem = entregas({ comentarios: cs, todas: false, aberto: true, arquivos: [video] });
     expect(sem).not.toContain("<video");
     expect(sem).toContain("marlonwlv/nod #468");
+  });
+});
+
+describe("o vídeo toca ali mesmo no card (XUM-85)", () => {
+  it("o mesmo player no comentário e na lateral; só o ⛶ dele vai para a tela cheia", () => {
+    const player = playerDoVideo(video, url("v1"), { chave: "com-c1:v1" });
+    expect(player).toMatch(/^<video class="ta-arq-player" data-video="com-c1:v1" src="[^"]+#t=0\.1" controls preload="metadata" playsinline /);
+    // Sem download, velocidade, transmitir e picture-in-picture: o Chrome nem mostra o ⋮.
+    expect(player).toContain('controlslist="nodownload noplaybackrate noremoteplayback" disablepictureinpicture');
+    expect(player).toContain('style="--ar:1.7778"');
+    expect(playerDoVideo(video, url("v1"), { chave: "x", tocar: true })).toContain(" autoplay ");
+  });
+
+  it("vários vídeos no mesmo comentário: um player para cada, nenhum na lista da tela cheia das imagens", () => {
+    const v2 = arq("v2", "video/webm", { nome: "depois.webm", duracaoMs: 5_000 });
+    const h = arquivosDaEntrega([video, imagem, v2, md], { url, casa: "com-c1" });
+    expect(h.match(/<video class="ta-arq-player"/g)).toHaveLength(2);
+    expect(h).toContain('data-video="com-c1:v1"');
+    expect(h).toContain('data-video="com-c1:v2"');
+    const luz = JSON.parse(/data-luz="([^"]*)"/.exec(h)![1]!.replaceAll("&quot;", '"')) as { id: string }[];
+    expect(luz.map((x) => x.id)).toEqual(["i1"]);
+    expect(h).toContain("depois.webm<span aria-hidden=\"true\"> · </span>0:05");
+  });
+
+  it("sem duração conhecida, a legenda fica só com o nome (nunca '0:00' inventado)", () => {
+    const h = arquivosDaEntrega([arq("v3", "video/mp4", { nome: "sem.mp4" })], { url, casa: "com-c1" });
+    expect(h).toContain('<span class="ta-arq-leg" title="sem.mp4">sem.mp4</span>');
+  });
+
+  it("na lateral, a linha clicada abre o player logo abaixo, já tocando; clicada de novo, fecha", () => {
+    const fechado = entregas({ comentarios: [], todas: false, aberto: true, arquivos: [video, imagem], url, tarefaId: "t1" });
+    expect(fechado).not.toContain("<video");
+    const aberto = entregas({ comentarios: [], todas: false, aberto: true, arquivos: [video, imagem], url, tarefaId: "t1", tocando: "v1" });
+    expect(aberto).toContain('data-act="entrega-tocar" data-anexo-id="v1" aria-expanded="true" aria-label="Fechar evidencia.mp4"');
+    expect(aberto).toContain(`<li class="ta-ent-tocando"><video class="ta-arq-player" data-video="ent-t1:v1" src="${url("v1")}#t=0.1" controls`);
+    expect(aberto).toContain(" autoplay ");
+    // A imagem continua abrindo a tela cheia (a luz), com só ela na lista.
+    const luz = JSON.parse(/data-luz="([^"]*)"/.exec(aberto)![1]!.replaceAll("&quot;", '"')) as { id: string }[];
+    expect(luz.map((x) => x.id)).toEqual(["i1"]);
+    expect(aberto).toContain('data-act="midia-abrir" data-anexo-id="i1" data-i="0"');
   });
 });
 
@@ -113,6 +159,9 @@ describe("o comentário em que o bot entregou (XUM-40)", () => {
     const h = linhaDoTempo(dados({ urlEntrega: url }));
     const art = h.slice(h.indexOf('id="com-c1"'));
     expect(art.indexOf("O vídeo está no card.")).toBeLessThan(art.indexOf("<video"));
+    // XUM-85: no comentário, o player que toca ali mesmo (com a chave que o redesenho preserva).
+    expect(art).toContain('<video class="ta-arq-player" data-video="com-c1:v1"');
+    expect(art).not.toContain("Tela cheia");
     expect(art).toContain('data-biblioteca="com-c1"');
     expect(art).toContain('data-act="previa-arquivo" data-id="m1"');
   });
