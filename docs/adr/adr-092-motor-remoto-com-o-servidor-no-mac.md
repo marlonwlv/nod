@@ -86,3 +86,56 @@ Com os bots na VM, a tela de "Trabalhos" juntava a leitura da VM com a do Mac e 
 cheia. A emenda da ADR-085 do mesmo dia faz cada trabalho esperar pela máquina dele e dizer o nome dela. Aqui no modo
 local, o trabalho sem alvo é do Mac do servidor (item 2), e a lista usa a mesma regra do alvo que o `reivindicar`
 (`alvoDoTurno`).
+
+## Emenda de 2026-11-30 — a ponte tem escuta própria (#418)
+
+O item 6 escolheu o túnel SSH reverso porque o diário escuta em 127.0.0.1 com o login stub, que entra como qualquer
+pessoa do cadastro sem prova nenhuma (ADR-030): era o jeito de a máquina alcançar a API sem a UI ir junto. O túnel
+pressupõe que o Mac consegue abrir SSH **para** a máquina. Vale para a VM de nuvem que originou a ADR; não vale para o
+desktop de casa atrás do NAT da operadora, nem para o Mac e a máquina em redes diferentes — não há para onde discar.
+
+Com as duas pontas numa tailnet (ou em qualquer rede privada), o túnel deixa de ser necessário. O que não pode ficar
+alcançável é a **UI**, não a ponte: a ponte já se autentica por chave de máquina em qualquer modo (item 1).
+
+**Decisão.** A divisão passa a ser por **conjunto de rotas**, não por endereço. No modo local, além do servidor de
+sempre, sobe uma segunda escuta — a ponte — em 127.0.0.1, numa porta própria (`NOD_PONTE_PORTA`; vazia ou 0 = desligada,
+que é o padrão). Nela só existem:
+
+- `/api/maquina/*` (chave de máquina) e `/api/interno/*` (token de turno);
+- `/api/motor/instalar`, `/api/motor/instalar-windows`, `/api/motor/manifesto` e `/api/motor/arquivos/<nome>`;
+- `/api/pareamento/dispositivo` e `/api/pareamento/dispositivo/trocar`, que a máquina usa antes de ter chave.
+
+Tudo o mais responde 404 ou 401 ali, sem guarda nova: o roteador decide a família pela URL, então rota que não está no
+array não existe. Sem rota de sessão, `/api/sessao/*` é 404; com `resolverEscopo` sempre null, `/api/t/:tenantId/*` é
+401; sem `fallback` não há estático nem backoffice; sem `mcp` não há `/api/mcp`; e `/metrics`, que mora no
+`criarServidor`, não sobe. `/api/pareamento/trocar` fica de fora de propósito: é do app no celular, não da máquina.
+
+Quem põe a ponte na rede é a pessoa, com `tailscale serve --bg <porta>` à frente — ele termina o TLS e dá um endereço
+`https://<maquina>.<tailnet>.ts.net`, que é a forma que o motor aceita fora do loopback. O diário, o login stub e o
+`exigirConfiguracaoSegura` ficam como estão: `NOD_HOST` continua 127.0.0.1. A ADR-021 segue de pé — quem disca é a
+máquina. O túnel SSH do item 6 continua valendo onde já funcionava; passa a ser **um** caminho, não o único.
+
+**Limites conhecidos**
+
+- **Quem alcança a porta é a tailnet inteira.** `tailscale serve` não é o Funnel: não vai para a internet. Mas numa
+  tailnet com outras pessoas, todas alcançam a ponte. O que protege é a autenticação: chave de máquina, token de turno,
+  e o pareamento por código, que só vira chave depois de alguém aprovar na tela (ou com um convite de uso único).
+- **Os cabeçalhos do `tailscale serve`, medidos em 30/11/2026.** O proxy manda `x-forwarded-proto: https` e
+  `x-forwarded-host: <maquina>.<tailnet>.ts.net` — exatamente o que o `servidorParaScript` lê —, então
+  `/api/motor/instalar` monta o endereço certo sem `NOD_URL_PUBLICA`. Medido com um servidor de eco atrás de
+  `tailscale serve --bg <porta>`; a documentação do Tailscale não lista os `x-forwarded-*`, então isto é comportamento
+  observado, não contrato: manter o `NOD_URL_PUBLICA` como saída.
+- **O `serve` também diz quem está chamando, e isso é alavanca para a parte 3.** Junto vêm `tailscale-user-login`,
+  `tailscale-user-name` e `tailscale-user-profile-pic` com a identidade de quem fez a requisição. O tailscaled apaga
+  esses cabeçalhos quando vêm do cliente, para não dar para forjar; não vêm de dispositivo com tag nem pelo Funnel
+  (https://tailscale.com/s/serve-headers). Dá para restringir a ponte a uma lista de logins, e isso responderia o
+  primeiro limite desta lista — mas só vale enquanto a escuta ficar em 127.0.0.1, porque quem alcança a porta direto
+  escreve o cabeçalho que quiser. Anotado, não decidido.
+- **A tela ainda não mostra esta porta.** Nesta emenda a ponte se liga por configuração; "Conectar uma máquina" continua
+  falando do túnel. As partes 2 e 3 da #418 são o que transforma isso em caminho sem terminal.
+
+**Implementação (2026-11-30)** — `src/adapters/http/ponte-escuta.ts` (filtro das rotas, servidor e escuta),
+`src/adapters/http/boot.ts` (`pontePorta`/`NOD_PONTE_PORTA`, a segunda escuta depois do listen e o fechamento),
+`.env.example`. Testes: `tests/unit/http/ponte-escuta.test.ts` (o conjunto de rotas que sobe) e
+`tests/concurrency/ponte-escuta-propria.test.ts` (a fiação: a máquina entra pela porta da ponte com chave de verdade,
+o login do nod diário dá 404 ali e 200 na porta de sempre, e a porta cai no fechamento).
