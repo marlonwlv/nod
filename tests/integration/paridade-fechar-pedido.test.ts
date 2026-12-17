@@ -25,8 +25,8 @@ async function turnoDe(d: Deps, agenteId: string, conversaId: string, extra: { e
   return { turnoId: turno.id, agenteId, conversaId };
 }
 
-async function pergunta(d: Deps, agenteId: string, conversaId: string, frase: string, turnoId?: string) {
-  const dec = await d.repos.decisoes.criar({ tipo: "pergunta", agenteId, conversaId, prazoDecisaoEm: Date.now() + DIA, frase, ...(turnoId ? { turnoId } : {}) });
+async function pergunta(d: Deps, agenteId: string, conversaId: string, frase: string, turnoId?: string, tipo: "pergunta" | "falta_de_dado" | "permissao" = "pergunta") {
+  const dec = await d.repos.decisoes.criar({ tipo, agenteId, conversaId, prazoDecisaoEm: Date.now() + DIA, frase, ...(turnoId ? { turnoId } : {}) });
   if (!dec) throw new Error("decisão");
   return dec;
 }
@@ -122,6 +122,26 @@ describeIntegracao("XUM-43: fechar o pedido que espera a pessoa (tela e chat)", 
       const r = await executar(d, fecharPedido, ctx);
       expect(r.data).toMatchObject({ ok: false, erro: "sem_pedido_aberto" });
       expect(r.data.instrucao).toMatch(/já (está|foi) fechad/u);
+    });
+  });
+
+  // QA-240 (r244): pedir_a_pessoa cria três tipos (pergunta, falta_de_dado, permissao) e o × da tela fecha os três. Pelo
+  // chat, só 'pergunta' era visto: o "falta um dado" de uma frente caía em sem_pedido_aberto, cuja instrução manda o bot
+  // dizer que o pedido "já está fechado" — e o cartão seguia aberto na Sua vez.
+  it("falta_de_dado e permissao de outra frente: fechar_pedido fecha como o ×, sem dizer 'já fechado' com o cartão aberto", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const d = depsSobreTrx(trx, MARLON);
+      const milton = await agenteComConversa(trx, MARLON, { nome: "Milton tipos" });
+      const frente = (await d.repos.trabalhos.criar({ agenteId: milton.agenteId, conversaId: milton.conversaId, titulo: "frente", origem: "pessoa", forma: "frente" }))!;
+      const daFrente = await turnoDe(d, milton.agenteId, milton.conversaId, { trabalhoId: frente.id });
+      const dado = await pergunta(d, milton.agenteId, milton.conversaId, "Falta o CNPJ da empresa para emitir a nota.", daFrente.turnoId, "falta_de_dado");
+      const principal = await turnoDe(d, milton.agenteId, milton.conversaId);
+      expect((await executar(d, fecharPedido, principal)).data).toMatchObject({ ok: true, fechado: { decisao_id: dado.id } });
+      expect(await naSuaVez(d, dado.id)).toBe(false);
+      const perm = await pergunta(d, milton.agenteId, milton.conversaId, "Posso apagar os rascunhos antigos da pasta?", daFrente.turnoId, "permissao");
+      const outro = await turnoDe(d, milton.agenteId, milton.conversaId);
+      expect((await executar(d, fecharPedido, { ...outro, decisao_id: perm.id })).data).toMatchObject({ ok: true, fechado: { decisao_id: perm.id } });
+      expect(await d.repos.decisoes.buscar(perm.id)).toMatchObject({ estado: "decidida", desfecho: { tipo: "dispensada" } });
     });
   });
 

@@ -1,4 +1,5 @@
 import type { Decisao } from "../contracts/decisao.ts";
+import { TIPOS_PEDIDO_A_PESSOA } from "../contracts/pedido.ts";
 import type { ErroFecharPedido, PedidoAbertoDoBot, ResultadoFecharPedido } from "../contracts/ferramentas-fechar-pedido.ts";
 import type { CasoNod, SaidaCasoDeUso } from "../contracts/servicos.ts";
 import { fraseCurtaDoPedido } from "../domain/pedido-dispensado.ts";
@@ -25,12 +26,18 @@ const RECUSA: Record<ErroFecharPedido, string> = {
 const recusa = (erro: ErroFecharPedido): SaidaCasoDeUso<ResultadoFecharPedido> => ({ data: { ok: false, erro, instrucao: RECUSA[erro] } });
 const resumo = (d: Pick<Decisao, "id" | "frase">): PedidoAbertoDoBot => ({ decisao_id: d.id, frase: fraseCurtaDoPedido(d.frase) });
 
+/**
+ * Os três tipos de pedir_a_pessoa (pergunta, falta_de_dado, permissao), os mesmos que o × da tela fecha (QA-240): só com
+ * 'pergunta', o "falta um dado" de uma frente caía em sem_pedido_aberto e o bot dizia "já está fechado" com o cartão aberto.
+ */
+const TIPOS: ReadonlySet<string> = new Set<string>(TIPOS_PEDIDO_A_PESSOA);
+
 /** Os pedidos abertos deste bot que esperam a pessoa do escopo (a Sua vez dela, filtrada). Os mais novos primeiro. */
 async function abertosDoBot(deps: Deps, agenteId: string): Promise<Decisao[]> {
   const pessoa = deps.escopo.pessoaId;
   const todas = await deps.repos.decisoes.listarSuaVez(deps.agora());
   return todas
-    .filter((d) => d.agenteId === agenteId && d.tipo === "pergunta" && (d.estado === "pendente" || d.estado === "reaberta") && d.ownerId === pessoa && d.decisorId === pessoa)
+    .filter((d) => d.agenteId === agenteId && TIPOS.has(d.tipo) && (d.estado === "pendente" || d.estado === "reaberta") && d.ownerId === pessoa && d.decisorId === pessoa)
     .sort((a, b) => Date.parse(b.criadoEm) - Date.parse(a.criadoEm));
 }
 
