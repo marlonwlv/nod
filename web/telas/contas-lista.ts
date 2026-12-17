@@ -537,7 +537,9 @@ export const REGRAS_DA_FILA: readonly { titulo: string; texto: string }[] = [
   { titulo: "A fila manda", texto: "passa sozinho para a próxima conta ligada na fila, seja de qual IA for. Bots em uma IA só pulam as contas das outras IAs." },
   { titulo: "Na conversa", texto: "segue na hora na próxima da fila. Se ela é de outra IA, a sessão recomeça do resumo, e a conversa mostra uma linha com a troca." },
   { titulo: "Mesma IA", texto: "no Claude, nada se perde; no ChatGPT, a conversa segue do resumo." },
-  { titulo: "Tarefas em andamento", texto: "o nod diz quando a conta volta e você escolhe esperar ou seguir na próxima da fila." },
+  // XUM-80 (emenda da ADR-108): a conta em uso na tarefa fica até acabar; a frase antiga ("você escolhe esperar ou
+  // seguir") era de antes da XUM-42, quando a tarefa no Automático passou a seguir sozinha.
+  { titulo: "Tarefas em andamento", texto: "ficam na conta em que estão até a cota dela acabar, mesmo que uma conta antes na fila volte. Aí seguem na próxima da fila, de onde pararam." },
 ];
 
 /**

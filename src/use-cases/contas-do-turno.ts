@@ -3,6 +3,7 @@ import type { Autoria, RuntimeEvent } from "../contracts/evento.ts";
 import type { Mensagem } from "../contracts/mensagem.ts";
 import type { Turno } from "../contracts/turno.ts";
 import { contaDoTurno, decidirLimiteDaConta, fraseDoLimiteDaConta, voltaDaIa, type ContaDaPessoa, type ContaDoTurno, type DecisaoDoLimiteDaConta, type VinculoDaConta } from "../domain/contas-da-pessoa.ts";
+import { tipoParaCota } from "../domain/cota-da-ia.ts";
 import { horaDaFrase, quandoDaFrase } from "../domain/erro-fornecedor.ts";
 import type { ContaGuardadaNoServidor } from "../repositories/contas-ia.repo.ts";
 import { evento } from "./autoria-evento.ts";
@@ -92,9 +93,25 @@ export async function lerContasDaMaquina(deps: Pick<Deps, "repos" | "agora">, ma
   return contasDaMaquinaDe(await lerContas(deps), machineId, deps.agora());
 }
 
-export function escolherContaDoTurno(c: ContasDaMaquina, agora: number): ContaDoTurno<ContaGuardadaNoServidor> | null {
-  return contaDoTurno({ contas: c.contas, naMaquina: c.naMaquina, escolhidas: c.escolhidas, agora });
+export function escolherContaDoTurno(c: ContasDaMaquina, agora: number, emUso: string | null = null): ContaDoTurno<ContaGuardadaNoServidor> | null {
+  return contaDoTurno({ contas: c.contas, naMaquina: c.naMaquina, escolhidas: c.escolhidas, agora, emUso });
 }
+
+/**
+ * XUM-80 (emenda da ADR-108): a conta em uso na tarefa do turno — a da sessão do trabalho (`sessao_conta_id`, gravada a
+ * cada turno que devolve sessão). Ela fica na frente da fila até acabar. Sem trabalho ou sem sessão: null (só a fila).
+ */
+export async function contaEmUsoNaTarefa(deps: Pick<Deps, "repos">, trabalho: { id: string; sessaoCli: string | null } | null): Promise<string | null> {
+  return trabalho?.sessaoCli ? await deps.repos.trabalhos.contaDaSessao(trabalho.id) : null;
+}
+
+/**
+ * NOD-253/NOD-401: o plano vê as contas pela cota do fundo (a conta que a leitura dela segura conta como no limite)? Uma
+ * regra só para o plano e a revalidação do despacho. Revisão do PR #546 (XUM-80): a revalidação usava `fundoNaCadeia`, que
+ * trata como fundo a tarefa com a pessoa olhando (NOD-272); com a conta em uso que fica na tarefa segurada só pela leitura,
+ * o plano ficava nela e o despacho o recusava duas vezes.
+ */
+export const planoVePelaCota = (turno: Parameters<typeof tipoParaCota>[0]): boolean => tipoParaCota(turno, null) !== "conversa";
 
 export const contaDoPlano = (c: Pick<ContaGuardadaNoServidor, "id" | "impressao" | "apelido">): ContaDoPlano => ({ id: c.id, impressao: c.impressao, apelido: c.apelido });
 

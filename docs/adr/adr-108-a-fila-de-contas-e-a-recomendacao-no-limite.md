@@ -277,3 +277,36 @@ problema) e se ajusta ao desenho quando chegar.
 **Gatilho de reversão.** Se a fila alternada levar tasks a trocar de IA demais e a pessoa não agrupar, o "Agrupar por
 provedor" vira o padrão ao montar a fila (a 2ª conta de uma IA entra logo depois da 1ª), em vez de voltar à regra
 escondida.
+
+## Emenda XUM-80 (11/12/2026, follow-up da XUM-78): a conta em uso numa tarefa fica até acabar
+
+**Contexto.** A XUM-78 deixou de fora, por decisão registrada no aceite, a regra "a conta em uso fica até acabar a cota".
+Pela regra 1, a conta em uso de cada IA é a primeira dela na fila que está livre. Então, quando uma conta mais acima na
+fila volta do limite, o turno seguinte da tarefa volta para ela no meio do trabalho. No ChatGPT isso perde a sessão do
+Codex, que mora na pasta da conta: a tarefa que seguiu na 2ª conta recomeçava do resumo na 1ª assim que ela renovava.
+
+**Decisão.**
+
+- **A conta da sessão da tarefa fica.** A conta em uso na tarefa é a da sessão do trabalho (`trabalhos.sessao_conta_id`,
+  gravada a cada turno que devolve sessão). `contaDoTurno({ emUso })` a põe na frente da fila da IA dela enquanto ela
+  estiver livre e ainda puder ser escolhida sem a ordem: na fila, a escolhida ("Seguir com") ou a da E4. Conta tirada da
+  fila, removida, fora da máquina do turno ou solta como escolhida (I4) não fica.
+- **No Automático, a IA dela vem primeiro** em `ordemIas`, como o NOD-401 já fazia para a IA da sessão.
+- **"Acabar" é o que já tira a conta da vez:** o limite do fornecedor (`noLimiteAte`) ou, no fundo, a cota medida que a
+  segura (`contasPelaCota`, "fundo_seguindo", o limite medido). Na reserva (99%) a tarefa que já começou segue nela.
+- **Quando ela acaba, vale a fila** (`decidirLimiteDaConta` não recebe `emUso`): a primeira livre, não a seguinte à que
+  acabou.
+- **Nos demais casos, a fila de sempre:** conversa, rotina e pedido sem tarefa, e a tarefa sem sessão (a primeira vez).
+- **O plano e o despacho leem a mesma conta em uso** (`contaEmUsoNaTarefa`) **e a mesma visão da cota**
+  (`planoVePelaCota`): sem isso, a revalidação do despacho (NOD-401, rodada 7) recusaria o plano. A revalidação lia pela
+  regra da guarda (`fundoNaCadeia`), que conta como fundo a tarefa com a pessoa olhando (NOD-272); a conta em uso segurada
+  só pela leitura ficava no plano e o turno caía (revisão do PR #546).
+- **Provedores:** a linha "Tarefas em andamento" passa a dizer a regra. A frase antiga ("você escolhe esperar ou seguir")
+  era de antes da XUM-42.
+
+**Suposições registradas.** (1) O bot não tem conta preferida própria: a escolha que existe é a da pessoa ("Seguir com"),
+que continua valendo como antes, e o bot em "Uma IA só" só olha as contas da IA dele. (2) A conta em uso é a da última
+sessão da tarefa, não a do último turno: o turno que falhou sem devolver sessão não muda a conta que fica.
+
+**Gatilho de reversão.** Se a pessoa reordenar a fila esperando que as tarefas em andamento passem na hora para a nova
+primeira conta, a mudança de ordem passa a soltar a conta em uso (a fila volta a mandar a partir da reordenação).
