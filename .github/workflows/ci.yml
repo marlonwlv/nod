@@ -219,7 +219,9 @@ jobs:
           FUZZ_N: "20"
           # Critério 7 do NOD-398: a meta é o fuzz do PR (N=20) em menos de 90 s, e o tempo de cada rodada vai ao resumo do job.
           # O teto que reprova tem folga para a fila da VM compartilhada (revisão 7). Só aqui: o desktop-release roda sem teto.
-          FUZZ_TETO_S: "150"
+          # vazão 04/12: em 18 rodadas do e2e 1/2 o fuzz levou 109–142 s (mediana ~130 s); 150 s derrubou o #427 (154 s) e o #489 (152,9 s)
+          # só por oscilação do runner. 180 s ainda pega regressão grande (meta 90 s) sem reprovar PR por ruído.
+          FUZZ_TETO_S: "180"
       # Os testes de tests/quarentena.ts desta pasta, sozinhos: a queda aparece no log e na anotação, mas não reprova
       # o job (o passo obrigatório acima os pulou). Sem nada em quarentena aqui, o passo só avisa.
       - name: Quarentena (não bloqueia)
