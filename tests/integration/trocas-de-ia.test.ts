@@ -3,8 +3,10 @@ import { expect, it } from "vitest";
 import type { ContaAnunciada } from "../../src/contracts/contas-ia.ts";
 import type { PreferenciaHarness } from "../../src/contracts/harness.ts";
 import type { Inventario } from "../../src/contracts/inventario.ts";
+import type { ResultadoTurno } from "../../src/contracts/turno.ts";
 import { ENTRADA_DA_VOLTA_DA_COTA, entradaDaVoltaDaCota, MARCA_DO_PEDIDO_ORIGINAL } from "../../src/domain/cota-da-ia.ts";
 import { INTELIGENCIA_PADRAO } from "../../src/domain/inteligencia.ts";
+import { assentarTurno } from "../../src/use-cases/assentar-turno.ts";
 import { despacharTurno } from "../../src/use-cases/despachar-turno.ts";
 import { emitirPlanoTurno } from "../../src/use-cases/emitir-plano-turno.ts";
 import type { Services } from "../../src/use-cases/tipos.ts";
@@ -26,6 +28,13 @@ const HORA = 3_600_000;
 const pronto: Inventario = { estado: "pronto", versao: "2.1.296", em: AGORA };
 const imp = (n: number) => n.toString(16).padStart(64, "0");
 const anuncio = (n: number, ia: ContaAnunciada["ia"], apelido: string, corporativa = false): ContaAnunciada => ({ impressao: imp(n), ia, estado: "pronta", plano: "Max", corporativa, logadaEm: AGORA - 60_000, apelidoSugerido: apelido });
+
+/** QA-243: o turno bateu no limite do plano da conta em que rodou (o caminho do assentamento de verdade). */
+const limiteDoCodex = (voltaEm: number): ResultadoTurno => ({
+  desfecho: "falha", motivoFalha: "limite_do_plano", limiteVoltaEm: voltaEm, erroCru: "You've hit your usage limit.", texto: "", sessaoCli: null, custoUsd: 0,
+  sinais: { attempted: true, rejected: false, promptSubmitted: true, producedOutput: false },
+  tokens: { entrada: 0, saida: 0, cacheLeitura: 0, cacheCriacao: 0 }, ferramentasChamadas: [], negacoesPermissao: [],
+});
 
 type Trx = Parameters<Parameters<typeof withRollback>[1]>[0];
 
@@ -280,6 +289,90 @@ describeIntegracao("trocas de IA (0080, ADR-108)", () => {
       const linha = { texto: linhas.find((x) => x.startsWith("A cota do Codex")) };
       expect(linhas).toHaveLength(1);
       expect(linha?.texto).toMatch(/^A cota do Codex chegou ao limite e não há outra conta nem outra IA livre agora\. Esta tarefa espera e volta sozinha .+\. Para seguir antes, troque a IA ou a conta no seletor da tarefa\.$/);
+    });
+  });
+
+  // QA-243 (regressão do XUM-42): a guarda do despacho fixa o turno da task do Automático na IA para onde ele seguiu
+  // (harness ≠ auto). O assentamento lia isso como bot de "Uma IA só": no limite da conta seguinte, a task esperava a
+  // volta do Codex (dias, no semanal) com o cartão "Este bot usa só o Codex" — falso para o bot no Automático.
+  it("QA-243: a conta da sessão no limite, a guarda segue na conta B do Codex; a B também bate no limite — a task segue no Claude, sem o cartão de bot fixo", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      await m.repos.inventario.registrar("claude-cli", pronto);
+      const vm = (await m.repos.maquinaTokens.criar({ nome: "nod-motor-teste", prefixo: randomBytes(4).toString("hex"), hash: randomBytes(32) }))!.id;
+      await m.repos.contasIa.doAnuncio(vm, [anuncio(1, "codex-cli", "Conta A"), anuncio(2, "codex-cli", "Conta B"), anuncio(3, "claude-cli", "Pessoal")], AGORA);
+      const contas = (await m.repos.contasIa.listar()).contas;
+      const contaA = contas.find((c) => c.apelido === "Conta A")!;
+      const contaB = contas.find((c) => c.apelido === "Conta B")!;
+      await m.repos.contasIa.definirTrocaAutomatica(contaB.id, true);
+      await m.repos.contasIa.marcarLimite(contaA.id, AGORA + 6 * 24 * HORA);
+      const t = await m.task({ sessao: null, entrada: "faz a A1", acordarEm: null });
+      await m.repos.trabalhos.atualizarSessao(t.trabalhoId, "sessao-codex", "codex-cli", "local", vm);
+      await trx`update trabalhos set sessao_conta_id = ${contaA.id} where id = ${t.trabalhoId}`;
+      const prontos = ["claude-cli", "codex-cli"] as const;
+      const r = await despacharTurno(m.deps, { machineId: vm, executor: "local", inventario: pronto, harnessesProntos: [...prontos] });
+      // 1) O #472: a guarda fixa o turno no Codex e o plano escolhe a conta B.
+      expect(r.data).toMatchObject({ motivo: null, plano: { turnoId: t.turnoId, harness: "codex-cli", conta: { id: contaB.id } } });
+      expect(await m.repos.turnos.buscar(t.turnoId)).toMatchObject({ harness: "codex-cli" });
+      // 2) A conta B bate no limite semanal no meio do turno.
+      const voltaB = AGORA + 5 * 24 * HORA;
+      await assentarTurno(m.deps, { turnoId: t.turnoId, machineId: vm, seqLocal: 1, fala: { tipo: "texto", texto: "" }, resultado: limiteDoCodex(voltaB), executor: "local", harness: "codex-cli", prontosDaPessoa: [...prontos], prontosPorMaquina: { [vm]: [...prontos] } });
+      const volta = (await m.repos.turnos.doTrabalho(t.trabalhoId)).find((x) => x.retomaTurnoId === t.turnoId);
+      // Como o chat principal: segue no Claude na hora (a volta acorda agora e não fica presa ao Codex).
+      expect(volta).toMatchObject({ estado: "pendente", acordarEm: AGORA });
+      expect(volta!.harness).not.toBe("codex-cli");
+      const aviso = await m.repos.trocasDeIa.abertaDoAgente(m.agenteId);
+      expect(aviso?.fixo ?? false).toBe(false);
+      // A volta despacha no Claude.
+      const r2 = await despacharTurno(m.deps, { machineId: vm, executor: "local", inventario: pronto, harnessesProntos: [...prontos] });
+      expect(r2.data).toMatchObject({ motivo: null, plano: { turnoId: volta!.id, harness: "claude-cli" } });
+    });
+  });
+
+  it("QA-243 (variante): o Claude da sessão parou, a guarda segue no Codex; o Codex bate no limite com o Claude já de volta — a task volta ao Claude, sem esperar o Codex", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      await m.repos.inventario.registrar("claude-cli", pronto);
+      const vm = (await m.repos.maquinaTokens.criar({ nome: "nod-motor-teste", prefixo: randomBytes(4).toString("hex"), hash: randomBytes(32) }))!.id;
+      await m.repos.contasIa.doAnuncio(vm, [anuncio(1, "claude-cli", "Pessoal"), anuncio(2, "codex-cli", "Conta 1")], AGORA);
+      const contas = (await m.repos.contasIa.listar()).contas;
+      const claude = contas.find((c) => c.ia === "claude-cli")!;
+      await m.repos.contasIa.marcarLimite(claude.id, AGORA + 2 * HORA);
+      const t = await m.task({ entrada: "faz a A1", acordarEm: null });
+      const prontos = ["claude-cli", "codex-cli"] as const;
+      const r = await despacharTurno(m.deps, { machineId: vm, executor: "local", inventario: pronto, harnessesProntos: [...prontos] });
+      expect(r.data).toMatchObject({ motivo: null, plano: { turnoId: t.turnoId, harness: "codex-cli" } });
+      // O Claude voltou antes de o Codex parar.
+      await m.repos.contasIa.limparLimite(claude.id);
+      await assentarTurno(m.deps, { turnoId: t.turnoId, machineId: vm, seqLocal: 1, fala: { tipo: "texto", texto: "" }, resultado: limiteDoCodex(AGORA + 5 * 24 * HORA), executor: "local", harness: "codex-cli", prontosDaPessoa: [...prontos], prontosPorMaquina: { [vm]: [...prontos] } });
+      const volta = (await m.repos.turnos.doTrabalho(t.trabalhoId)).find((x) => x.retomaTurnoId === t.turnoId);
+      expect(volta).toMatchObject({ estado: "pendente", acordarEm: AGORA });
+      expect(volta!.harness).not.toBe("codex-cli");
+      expect((await m.repos.trocasDeIa.abertaDoAgente(m.agenteId))?.fixo ?? false).toBe(false);
+    });
+  });
+
+  it("QA-243 (sem saída): a guarda segue na conta B do Codex, a B bate no limite e não há outra IA — a linha diz que não há saída, sem o cartão de bot fixo", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const m = await montar(trx);
+      const vm = (await m.repos.maquinaTokens.criar({ nome: "nod-motor-teste", prefixo: randomBytes(4).toString("hex"), hash: randomBytes(32) }))!.id;
+      await m.repos.contasIa.doAnuncio(vm, [anuncio(1, "codex-cli", "Conta A"), anuncio(2, "codex-cli", "Conta B")], AGORA);
+      const contas = (await m.repos.contasIa.listar()).contas;
+      const contaA = contas.find((c) => c.apelido === "Conta A")!;
+      const contaB = contas.find((c) => c.apelido === "Conta B")!;
+      await m.repos.contasIa.definirTrocaAutomatica(contaB.id, true);
+      await m.repos.contasIa.marcarLimite(contaA.id, AGORA + 6 * 24 * HORA);
+      const t = await m.task({ sessao: null, entrada: "faz a A1", acordarEm: null });
+      await m.repos.trabalhos.atualizarSessao(t.trabalhoId, "sessao-codex", "codex-cli", "local", vm);
+      await trx`update trabalhos set sessao_conta_id = ${contaA.id} where id = ${t.trabalhoId}`;
+      const r = await despacharTurno(m.deps, { machineId: vm, executor: "local", inventario: pronto, harnessesProntos: ["codex-cli"] });
+      expect(r.data).toMatchObject({ motivo: null, plano: { turnoId: t.turnoId, harness: "codex-cli", conta: { id: contaB.id } } });
+      await assentarTurno(m.deps, { turnoId: t.turnoId, machineId: vm, seqLocal: 1, fala: { tipo: "texto", texto: "" }, resultado: limiteDoCodex(AGORA + 5 * 24 * HORA), executor: "local", harness: "codex-cli", prontosDaPessoa: ["codex-cli"], prontosPorMaquina: { [vm]: ["codex-cli"] } });
+      const volta = (await m.repos.turnos.doTrabalho(t.trabalhoId)).find((x) => x.retomaTurnoId === t.turnoId);
+      expect(volta).toMatchObject({ estado: "pendente", harness: "auto" });
+      const linhas = (await m.repos.mensagens.listarDaConversa(m.conversaId)).map((x) => x.texto);
+      expect(linhas.some((x) => /^A cota do Codex chegou ao limite e não há outra conta nem outra IA livre agora\./.test(x ?? ""))).toBe(true);
+      expect((await m.repos.trocasDeIa.abertaDoAgente(m.agenteId))?.fixo ?? false).toBe(false);
     });
   });
 });
