@@ -11,6 +11,8 @@ export const SITES_PROTEGIDOS = {
     "itau.com.br", "bradesco.com.br", "bb.com.br", "caixa.gov.br", "santander.com.br", "nubank.com.br", "bancointer.com.br", "inter.co",
     "c6bank.com.br", "btgpactual.com", "safra.com.br", "sicredi.com.br", "sicoob.com.br", "banrisul.com.br", "original.com.br",
     "pagbank.com.br", "pagseguro.uol.com.br", "mercadopago.com.br", "picpay.com", "neon.com.br", "paypal.com", "wise.com", "revolut.com",
+    // Os bancos com domínio de topo próprio: o internet banking do Bradesco é banco.bradesco e o Next é next.bradesco.
+    "bradesco", "itau",
     "chase.com", "bankofamerica.com", "wellsfargo.com", "citi.com", "hsbc.com", "capitalone.com", "americanexpress.com",
   ],
   corretora: [
@@ -18,7 +20,7 @@ export const SITES_PROTEGIDOS = {
     "mercadobitcoin.com.br", "kraken.com", "schwab.com", "fidelity.com", "interactivebrokers.com", "robinhood.com",
   ],
   cofre: ["1password.com", "1password.eu", "bitwarden.com", "lastpass.com", "dashlane.com", "keepersecurity.com", "passwords.google.com", "pass.proton.me"],
-  conta: ["accounts.google.com", "myaccount.google.com", "appleid.apple.com", "account.apple.com", "account.microsoft.com", "login.microsoftonline.com", "login.live.com"],
+  conta: ["accounts.google.com", "myaccount.google.com", "appleid.apple.com", "account.apple.com", "idmsa.apple.com", "account.microsoft.com", "login.microsoftonline.com", "login.live.com"],
   governo: ["gov.br", "jus.br", "leg.br", "mp.br", "gov", "gov.uk", "europa.eu"],
 };
 
