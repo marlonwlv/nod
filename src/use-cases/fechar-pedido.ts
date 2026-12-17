@@ -1,6 +1,7 @@
 import type { Decisao } from "../contracts/decisao.ts";
 import type { ErroFecharPedido, PedidoAbertoDoBot, ResultadoFecharPedido } from "../contracts/ferramentas-fechar-pedido.ts";
 import type { CasoNod, SaidaCasoDeUso } from "../contracts/servicos.ts";
+import { ErroDeDominio } from "../domain/erro.ts";
 import { fraseCurtaDoPedido } from "../domain/pedido-dispensado.ts";
 import { dispensarDecisao } from "./dispensar-decisao.ts";
 import type { Deps } from "./tipos.ts";
@@ -56,6 +57,13 @@ export const fecharPedido: CasoNod<Deps, "fechar_pedido"> = async (deps, input) 
   // sem isso, aquele turno ficava esperando um pedido que já não existe.
   const original = alvo.turnoId ? await deps.repos.turnos.buscar(alvo.turnoId) : null;
   const mesmoFio = !original || (original.conversaId === turno.conversaId && (original.trabalhoId ?? null) === (turno.trabalhoId ?? null));
-  const r = await dispensarDecisao(deps, mesmoFio ? { decisaoId: alvo.id, semRetomada: true } : { decisaoId: alvo.id });
+  // QA r243: a pessoa fechou pelo × (ou a mensagem dela fechou) no mesmo instante: o pedido já está fechado, que é o que ela pediu.
+  let r: Awaited<ReturnType<typeof dispensarDecisao>>;
+  try {
+    r = await dispensarDecisao(deps, mesmoFio ? { decisaoId: alvo.id, semRetomada: true } : { decisaoId: alvo.id });
+  } catch (e) {
+    if (e instanceof ErroDeDominio && e.codigo === "estado_invalido") return recusa("sem_pedido_aberto");
+    throw e;
+  }
   return { data: { ok: true, fechado: resumo(r.data.decisao), instrucao: "Fechado. Diga à pessoa em uma frase que fechou e siga sem o que o pedido pedia; não abra outro igual agora." }, events: r.events };
 };
