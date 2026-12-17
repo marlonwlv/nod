@@ -40,7 +40,13 @@ export async function reabrirDecisao(deps: DepsSuaVez, input: EntradaReabrir): P
   if (!atual) throw new ErroDeDominio("nao_encontrado");
   if (atual.estado !== "vencida") throw new ErroDeDominio("estado_invalido", { cause: `decisão ${atual.estado}` });
   const reaberta = await deps.repos.decisoes.reabrir(input.decisaoId, agora + (input.prazoMs ?? PRAZO_REABERTURA_MS));
-  if (!reaberta) throw new ErroDeDominio("nao_permitido", { cause: "nem dona nem decisora" });
+  if (!reaberta) {
+    // QA r245 (família do QA-239): dois Reabrir ao mesmo tempo (duplo clique, duas abas) — o segundo não acha mais a linha
+    // 'vencida' porque o primeiro já a reabriu. Isso é "já reaberta" (409), não falta de permissão (403).
+    const agoraNoBanco = await deps.repos.decisoes.buscar(input.decisaoId);
+    if (agoraNoBanco && agoraNoBanco.estado !== atual.estado) throw new ErroDeDominio("estado_invalido", { cause: `decisão já saiu de ${atual.estado}` });
+    throw new ErroDeDominio("nao_permitido", { cause: "nem dona nem decisora" });
+  }
 
   const evento: RuntimeEvent = {
     tenantId: deps.escopo.tenantId,
