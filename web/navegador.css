@@ -100,6 +100,9 @@ a.nv-aviso-acao { display: inline-flex; align-items: center; text-decoration: no
 .nv-aba:not([aria-disabled]):not(.ativa):hover { background: var(--hover); }
 .nv-aba:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .nv-aba-titulo { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* XUM-89: o nome da conversa/tarefa que abre cada grupo de abas (como os grupos do Chrome), neutro: cor não diz nada aqui. */
+.nv-abas-de { flex: none; align-self: center; max-width: 120px; margin: 0 2px 0 6px; padding: 1px 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--borda); border-radius: var(--raio-6); font-size: var(--fs-rotulo); line-height: 16px; color: var(--ink-3); }
+.nv-abas-de:first-child { margin-left: 0; }
 .nv-favicon { display: grid; place-items: center; flex: none; width: 14px; height: 14px; border-radius: var(--raio-4); background: hsl(var(--nv-matiz, 220) 62% 52%); color: var(--on-signal); font-size: 9px; line-height: 1; font-weight: var(--peso-forte); } /* cor-fixa: a matiz vem do domínio; branco sobre ela nos dois temas */
 .nv-favicon-giro { background: none; border: 1.5px solid var(--borda); border-top-color: var(--ink-2); border-radius: 50%; box-sizing: border-box; animation: nv-gira .8s linear infinite; }
 .nv-aba-cursor { flex: none; color: var(--nv-cursor); }

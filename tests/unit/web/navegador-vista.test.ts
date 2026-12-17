@@ -102,6 +102,23 @@ describe("a barra do navegador (D2, A e B)", () => {
     expect(htmlBarraDoNavegador(vista({ abas: [aba({ url: "http://promo-passagens.net/" })] }), { nome: "Nina" })).toContain("Não seguro");
   });
 
+  // XUM-89: o mesmo Chrome atende várias conversas e tarefas; cada grupo de abas abre com o nome do dono.
+  it("com mais de uma conversa, as abas vêm agrupadas pelo nome da conversa ou tarefa", () => {
+    const tarefa = { tipo: "tarefa" as const, titulo: "Conferir o Google Admin" };
+    const conversa = { tipo: "conversa" as const, titulo: "Conversa" };
+    const abas = [aba({ id: "t1", titulo: "Admin", ativa: false, de: tarefa }), aba({ id: "t3", titulo: "Usuários", ativa: false, de: tarefa }), aba({ id: "t2", titulo: "Ariba", ativa: true, de: conversa })];
+    const html = htmlBarraDoNavegador(vista({ abas }), { nome: "Nina" });
+    // Um rótulo por grupo, antes da primeira aba dele.
+    expect(html.match(/class="nv-abas-de"/g)).toHaveLength(2);
+    expect(html.indexOf("Conferir o Google Admin")).toBeLessThan(html.indexOf('data-aba="t1"'));
+    expect(html.indexOf('data-de="conversa"')).toBeGreaterThan(html.indexOf('data-aba="t3"'));
+    // Quem lê a tela ouve de quem é a aba; a dica do mouse também diz.
+    expect(html).toContain('aria-label="Ariba, da conversa, aba onde Nina está"');
+    expect(html).toContain('title="Admin · Tarefa: Conferir o Google Admin"');
+    // Com uma conversa só, nada muda.
+    expect(htmlBarraDoNavegador(vista(), { nome: "Nina" })).not.toContain("nv-abas-de");
+  });
+
   it("no controle: campo de verdade, voltar e recarregar; sem o cursorzinho do bot", () => {
     const html = htmlBarraDoNavegador(vista({ controle: "pessoa" }), { nome: "Nina" });
     expect(html).toContain('class="nv-endereco-input"');

@@ -98,8 +98,10 @@ export type NavegadorRemotoReal = {
   bot: Bot;
   /** A pasta de dados do motor (perfis e arquivos de cada bot). */
   dados: string;
-  /** Um turno novo do bot (token do HTTP interno). */
-  turno(): Promise<PlanoTurno>;
+  /** Um turno novo do bot (token do HTTP interno); com `trabalhoId`, um turno dessa tarefa (XUM-89). */
+  turno(o?: { trabalhoId?: string }): Promise<PlanoTurno>;
+  /** XUM-89: uma tarefa do bot (outro contexto do navegador), pelo título. */
+  tarefa(titulo: string): Promise<string>;
   ferramenta(p: PlanoTurno, nome: string, argumentos?: Record<string, unknown>): Promise<ResultadoChamada>;
   /** O corpo JSON do resultado (o que o modelo lê). */
   corpo(r: ResultadoChamada): Record<string, unknown>;
@@ -144,11 +146,14 @@ export async function subirNavegadorRemotoReal(chrome: string): Promise<Navegado
   const laco: NavegadorDaMaquina = iniciarNavegadorDaMaquina({ canal: cliente.navegador, motor: async () => motor, aleatorio: () => 0 });
   const sessao = { agenteId: bot.agente.id };
 
-  async function turno(): Promise<PlanoTurno> {
+  async function turno(o: { trabalhoId?: string } = {}): Promise<PlanoTurno> {
     return srv.app.dentro(srv.pessoa, async (d) => {
-      const t = await d.repos.turnos.enfileirar({ executor: "catcher", agenteId: bot.agente.id, conversaId: bot.conversa.id, origem: "conversa", prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "usa o navegador", entradaConfianca: "confiavel", modelo: "auto", harness: "auto" });
+      const t = await d.repos.turnos.enfileirar({ executor: "catcher", agenteId: bot.agente.id, conversaId: bot.conversa.id, origem: "conversa", prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "usa o navegador", entradaConfianca: "confiavel", modelo: "auto", harness: "auto", ...(o.trabalhoId ? { trabalhoId: o.trabalhoId } : {}) });
       return (await emitirPlanoTurno(d, { turnoId: t!.id, machineId: randomUUID(), executor: "catcher" })).data;
     });
+  }
+  async function tarefa(titulo: string): Promise<string> {
+    return srv.app.dentro(srv.pessoa, async (d) => (await d.repos.trabalhos.criar({ agenteId: bot.agente.id, conversaId: bot.conversa.id, titulo, origem: "pessoa" }))!.id);
   }
   async function ferramenta(p: PlanoTurno, nome: string, argumentos: Record<string, unknown> = {}): Promise<ResultadoChamada> {
     const r = await fetch(`${srv.url}/api/interno/ferramentas/${nome}`, { method: "POST", headers: { authorization: `Bearer ${p.tokenDeTurno}`, "content-type": "application/json" }, body: JSON.stringify({ argumentos }) });
@@ -162,7 +167,7 @@ export async function subirNavegadorRemotoReal(chrome: string): Promise<Navegado
   const operar = (operacao: string, extra: Record<string, unknown> = {}) => srv.chamar("POST", `agentes/${bot.agente.id}/navegador`, { operacao, ...extra });
 
   return {
-    srv, sites, motor, rede, bot, dados, turno, ferramenta, corpo, operar, sessao,
+    srv, sites, motor, rede, bot, dados, turno, tarefa, ferramenta, corpo, operar, sessao,
     async fechar() {
       laco.parar();
       clearInterval(anunciar);

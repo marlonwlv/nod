@@ -1,6 +1,7 @@
 # ADR-204 — A sessão do navegador pertence ao contexto durável
 
-Status: aceita (2026-12-08, XUM-59) · Emenda a [ADR-190](adr-190-o-navegador-do-bot.md), a
+Status: aceita (2026-12-08, XUM-59) · Emendada pela [ADR-210](adr-210-um-navegador-varias-conversas.md): o lease e a recusa a
+outro contexto saíram; cada contexto ganha a sua aba no mesmo Chrome · Emenda a [ADR-190](adr-190-o-navegador-do-bot.md), a
 [ADR-192](adr-192-tarefa-e-objetivo-thread-e-contexto-turno-e-execucao.md) e a
 [ADR-202](adr-202-sessao-autoritativa-do-navegador.md).
 

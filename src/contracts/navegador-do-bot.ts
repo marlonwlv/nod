@@ -17,13 +17,12 @@ export const CONTROLES_NAVEGADOR = ["bot", "soltando", "pessoa", "precisa_de_voc
 export type ControleNavegador = (typeof CONTROLES_NAVEGADOR)[number];
 
 export type AbaNavegador = {
-  id: string;
-  titulo: string;
-  url: string;
+  id: string; titulo: string; url: string;
   ativa: boolean;
   carregando: boolean;
   inseguro: boolean; // página sem https ("Não seguro")
   dormindo?: "congelada" | "descarregada"; // XUM-67: aba de fundo em espera (a descarregada reabre ao voltar)
+  de?: { tipo: "tarefa" | "conversa"; titulo: string }; // XUM-89: de que conversa/tarefa é a aba (só com mais de uma)
 };
 
 /** Os avisos do site (D2, D), um por vez. `arquivo` (XUM-58): o do Download. `recursos` (XUM-67): o watchdog pausou. */

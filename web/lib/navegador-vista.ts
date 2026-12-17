@@ -271,16 +271,25 @@ export function htmlBarraDoNavegador(v: Pick<VistaNavegador, "abas" | "controle"
   const { aVista, mais } = abasVisiveis(v.abas);
   const noControle = v.controle === "pessoa";
   const precisa = v.controle === "precisa_de_voce" || v.pedido !== null;
+  // XUM-89: com mais de uma conversa/tarefa no mesmo Chrome, as abas vêm agrupadas pelo dono e cada grupo abre com o nome
+  // dele ("Conversa", o título da tarefa), como os grupos de abas do Chrome. A aba da frente é a da conversa que mexe agora.
+  let grupoAnterior: string | null = null;
   const abas = aVista.map((a) => {
+    const grupo = a.de ? `${a.de.tipo}:${a.de.titulo}` : null;
+    const deQuem = a.de ? `${a.de.tipo === "tarefa" ? "Tarefa" : "Conversa"}: ${a.de.titulo}` : "";
+    const rotuloGrupo = a.de && grupo !== grupoAnterior ? `<span class="nv-abas-de" data-de="${a.de.tipo}" title="${esc(deQuem)}" aria-hidden="true">${esc(a.de.titulo)}</span>` : "";
+    grupoAnterior = grupo;
     const titulo = a.titulo.trim() || dominioDe(a.url) || "Nova aba";
     const ponto = a.ativa && precisa ? '<i class="nv-aba-ponto" aria-hidden="true"></i>' : "";
     const cursor = a.ativa && !noControle ? CURSORZINHO : "";
     // XUM-67: a aba de fundo em espera fica esmaecida; o `title` diz por quê e que ela volta ao ser aberta.
     const espera = a.dormindo && !a.ativa ? ESPERA_DA_ABA : "";
-    const rotulo = `${titulo}${a.ativa ? `, aba onde ${o.nome} está` : ""}${a.carregando ? ", carregando" : ""}${espera ? `, ${espera}` : ""}`;
+    const deFala = a.de ? (a.de.tipo === "tarefa" ? `, da tarefa ${a.de.titulo}` : `, da ${a.de.titulo.toLowerCase()}`) : "";
+    const rotulo = `${titulo}${deFala}${a.ativa ? `, aba onde ${o.nome} está` : ""}${a.carregando ? ", carregando" : ""}${espera ? `, ${espera}` : ""}`;
     // Achado 6 do crítico: no painel estreito a aba inativa mostra só o favicon (o CSS esconde o título); o nome fica no
     // `title` e no `aria-label`.
-    return `<button type="button" class="nv-aba${a.ativa ? " ativa" : ""}${espera ? " dormindo" : ""}" role="tab" aria-selected="${a.ativa}" data-nv="aba" data-aba="${esc(a.id)}"${noControle ? "" : ' aria-disabled="true"'} title="${esc(espera ? `${titulo} · ${espera}` : titulo)}" aria-label="${esc(rotulo)}">${htmlFavicon(a)}<span class="nv-aba-titulo">${esc(titulo)}</span>${cursor}${ponto}</button>`;
+    const dica = [titulo, deQuem, espera].filter(Boolean).join(" · ");
+    return `${rotuloGrupo}<button type="button" class="nv-aba${a.ativa ? " ativa" : ""}${espera ? " dormindo" : ""}" role="tab" aria-selected="${a.ativa}" data-nv="aba" data-aba="${esc(a.id)}"${noControle ? "" : ' aria-disabled="true"'} title="${esc(dica)}" aria-label="${esc(rotulo)}">${htmlFavicon(a)}<span class="nv-aba-titulo">${esc(titulo)}</span>${cursor}${ponto}</button>`;
   }).join("");
   const maisAbas = mais > 0 ? `<span class="nv-aba-mais" title="${mais} ${mais === 1 ? "outra aba" : "outras abas"}">+${mais}</span>` : "";
   const ativa = v.abas.find((a) => a.ativa) ?? v.abas[0];
