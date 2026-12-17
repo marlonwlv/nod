@@ -150,3 +150,30 @@ describe("as teclas", () => {
     expect(() => lerTecla("Entrar")).toThrow(/tecla desconhecida/u);
   });
 });
+
+describe("sem o app do nod no computador", () => {
+  it("a porta nativa que cai lê o lastError: nada acende em chrome://extensions", async () => {
+    const quedas: (() => void)[] = [];
+    let lidos = 0;
+    const chromeFalso = {
+      runtime: {
+        connectNative: () => ({ onMessage: { addListener: () => undefined }, onDisconnect: { addListener: (f: () => void) => quedas.push(f) }, postMessage: () => undefined }),
+        get lastError() { lidos += 1; return { message: "Specified native messaging host not found." }; },
+        onStartup: { addListener: () => undefined },
+        onInstalled: { addListener: () => undefined },
+      },
+    };
+    const antes = (globalThis as { chrome?: unknown }).chrome;
+    (globalThis as { chrome?: unknown }).chrome = chromeFalso;
+    try {
+      const { ligarCookies } = await modulo<{ ligarCookies: () => void }>("cookies.js");
+      ligarCookies();
+      expect(quedas).toHaveLength(1);
+      quedas[0]!();
+      // O Chrome só reclama do lastError que ninguém leu dentro do callback.
+      expect(lidos).toBe(1);
+    } finally {
+      (globalThis as { chrome?: unknown }).chrome = antes;
+    }
+  });
+});

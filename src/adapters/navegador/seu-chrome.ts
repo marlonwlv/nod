@@ -5,7 +5,7 @@ import { ErroDeDominio } from "../../domain/erro.ts";
 import { seuChromeRepo, type SeuChromeGuardado } from "../../repositories/seu-chrome.repo.ts";
 import { casaHash, cunharChaveMaquina, escopoAlegado, hashDaChave } from "../../services/token-maquina.ts";
 import type { Db, Escopo } from "../../shared/types.ts";
-import { criarCanalNavegador, type CanalNavegador } from "./canal-maquina.ts";
+import { criarCanalNavegador, PRESENCA_MS, type CanalNavegador } from "./canal-maquina.ts";
 
 /**
  * O Chrome da pessoa (ADR-208): o pareamento da extensão do nod, a chave dela e a fila de comandos.
@@ -29,6 +29,8 @@ const TAMANHO_CODIGO = 8;
 const AUTORIZACAO_MS = 60_000;
 /** definido em 2026-12-14: quem erra dez códigos em um minuto espera o minuto acabar. */
 const ERROS_POR_MINUTO = 10;
+/** definido em 2026-12-16: a conferência de "saiu" roda um segundo depois do prazo da presença, para não pegar a borda. */
+const FOLGA_SAIU_MS = 1_000;
 
 export type IdentidadeSeuChrome = Escopo & { id: string; nome: string; plataforma: SeuChromeGuardado["plataforma"]; usar: boolean };
 
@@ -39,7 +41,10 @@ export const formatarCodigo = (c: string): string => `${c.slice(0, 4)}-${c.slice
 export type SeuChrome = ReturnType<typeof criarSeuChrome>;
 
 export function criarSeuChrome(o: { db: Db; agora: () => number; aoMudar?: (escopo: Escopo) => void; sortear?: (max: number) => number }) {
-  const canal: CanalNavegador = criarCanalNavegador({ agora: o.agora });
+  // A tela (Ajustes › Máquinas) só relê a lista com `seu_chrome.mudou`: o Chrome que passou a puxar avisa na hora.
+  const canal: CanalNavegador = criarCanalNavegador({ agora: o.agora, aoLigar: (e) => mudou({ tenantId: e.tenantId, pessoaId: e.pessoaId }) });
+  /** Um relógio por Chrome ligado: quando a presença vence sem puxada nova, a linha volta a "Desligado" sozinha. */
+  const saida = new Map<string, ReturnType<typeof setTimeout>>();
   const codigos = new Map<string, { escopo: Escopo; pessoa: string; expiraEm: number }>();
   const autorizados = new Map<string, { identidade: IdentidadeSeuChrome; ate: number }>();
   const erros = new Map<string, { n: number; desde: number }>();
@@ -47,6 +52,19 @@ export function criarSeuChrome(o: { db: Db; agora: () => number; aoMudar?: (esco
   const repo = <T>(escopo: Escopo, fn: (r: ReturnType<typeof seuChromeRepo>) => Promise<T>): Promise<T> => abrirTxEscopada(o.db, escopo)((trx) => fn(seuChromeRepo(trx, escopo)));
   const esquecerChave = (id: string) => { for (const [k, a] of autorizados) if (a.identidade.id === id) autorizados.delete(k); };
   const mudou = (escopo: Escopo) => { try { o.aoMudar?.(escopo); } catch { /* o aviso da tela nunca derruba o pareamento */ } };
+  const pararRelogio = (id: string) => { const r = saida.get(id); if (r) { clearTimeout(r); saida.delete(id); } };
+  /** Confere no prazo da última presença; se houve puxada no meio, remarca para o prazo novo (o relógio injetado manda). */
+  function vigiarSaida(escopo: Escopo, id: string, emMs: number): void {
+    pararRelogio(id);
+    const r = setTimeout(() => {
+      saida.delete(id);
+      const viva = canal.ligadas(escopo).find((x) => x.maquinaId === id);
+      if (viva) vigiarSaida(escopo, id, viva.em + PRESENCA_MS - o.agora() + FOLGA_SAIU_MS);
+      else mudou(escopo);
+    }, Math.max(emMs, FOLGA_SAIU_MS));
+    r.unref?.();
+    saida.set(id, r);
+  }
 
   function varrer(): void {
     const agora = o.agora();
@@ -123,6 +141,7 @@ export function criarSeuChrome(o: { db: Db; agora: () => number; aoMudar?: (esco
     presenca(i: IdentidadeSeuChrome, recursos: readonly string[]): void {
       const conhecidos = recursos.filter((r) => (RECURSOS_SEU_CHROME as readonly string[]).includes(r));
       canal.presenca(i, i.id, { plataforma: i.plataforma, nome: i.nome, recursos: i.usar ? [...conhecidos, RECURSO_USAR_SEU_CHROME] : conhecidos });
+      if (!saida.has(i.id)) vigiarSaida({ tenantId: i.tenantId, pessoaId: i.pessoaId }, i.id, PRESENCA_MS + FOLGA_SAIU_MS);
     },
 
     /** O Chrome da pessoa que os bots podem usar agora (ligado e com "usar"), o de contato mais recente. */
@@ -146,6 +165,7 @@ export function criarSeuChrome(o: { db: Db; agora: () => number; aoMudar?: (esco
     async desconectar(escopo: Escopo, id: string): Promise<boolean> {
       const saiu = await repo(escopo, (r) => r.desconectar(id, o.agora()));
       esquecerChave(id);
+      pararRelogio(id);
       canal.esquecerMaquina(id);
       if (saiu) mudou(escopo);
       return saiu;

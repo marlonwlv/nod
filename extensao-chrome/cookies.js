@@ -25,8 +25,10 @@ function ligar() {
     try { porta?.postMessage({ tipo: "cookies", id: m.id, cookies: await cookiesDoSite(m.host) }); }
     catch { porta?.postMessage({ tipo: "cookies", id: m.id, erro: "falhou" }); }
   });
-  // O motor saiu (ou ainda não subiu): tenta de novo daqui a pouco, pelo alarme (o service worker pode dormir).
-  porta.onDisconnect.addListener(() => { porta = null; });
+  // O motor saiu (ou ainda não subiu): tenta de novo daqui a pouco, pelo alarme (o service worker pode dormir). Sem o app
+  // do nod no computador o host não existe e o Chrome diz isso no lastError: ler aqui é tratar, senão ele acende "Erros"
+  // em chrome://extensions ("Unchecked runtime.lastError: Specified native messaging host not found.").
+  porta.onDisconnect.addListener(() => { void chrome.runtime.lastError; porta = null; });
 }
 
 export function ligarCookies() {
