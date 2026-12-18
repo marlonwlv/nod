@@ -183,4 +183,25 @@ describeIntegracao("paridade tela × chat dos N quadros e dos projetos (ADA-14, 
     });
     trxAtual = null;
   });
+
+  // XUM-81 (fuzz noturno vermelho desde 14/12, sementes 2138977148, 505357553, 1183145643, 1994616849, 560205649): um
+  // `bots.ocultar` sorteado antes escondia o bot do fuzz e todo PUT …/padrao dele dava `bot "" não encontrado`, embora o
+  // GET dos quadros do mesmo bot respondesse. Ocultar só tira da barra (ADR-034): o padrão do bot oculto continua valendo.
+  it("o bot oculto define o quadro padrão pela tela, como o GET dos quadros dele; o excluído e o inexistente seguem 404", async () => {
+    await withRollback(MARLON, async (trx) => {
+      trxAtual = trx;
+      const m = await montar(trx);
+      const sessao = await servidor.entrar("marlon");
+      await trx`update agentes set oculto = true where id = ${m.ana.agenteId}`;
+      expect((await servidor.chamar(sessao, "GET", `/agentes/${m.ana.agenteId}/quadros`)).status).toBe(200);
+      const r = await servidor.chamar(sessao, "PUT", `/agentes/${m.ana.agenteId}/quadros/${m.site}/padrao`, {});
+      expect(r.status, await r.clone().text()).toBe(200);
+      expect((await quadrosDoBot(m.d, m.ana.agenteId)).padrao).toBe(m.site);
+      // O bot oculto segue fora do despacho do quadro (revisão rodada 5 da paridade-quadro): só o anfitrião da tela muda.
+      await trx`update agentes set excluido_em = now() where id = ${m.gil.agenteId}`;
+      expect((await servidor.chamar(sessao, "PUT", `/agentes/${m.gil.agenteId}/quadros/${m.site}/padrao`, {})).status).toBe(404);
+      expect((await servidor.chamar(sessao, "PUT", `/agentes/00000000-0000-4000-8000-000000000000/quadros/${m.site}/padrao`, {})).status).toBe(404);
+    });
+    trxAtual = null;
+  });
 });

@@ -185,9 +185,12 @@ for (const [ordem, config] of CONFIGURACOES.entries()) {
       // e escreve em `conectores` fora desse pedido; no noturno de 16/11 (semente 2009613902), a volta de 60 s caiu entre
       // um 404 de apps.habilitar e seu retrato e acusou a rota errada. As confirmações disparadas pelas próprias chamadas
       // continuam ativas; só os ticks independentes ficam fora da janela do teste, como os demais laços abaixo.
+      // XUM-81: o reconciliador da nuvem (15 s fixos até aqui) reservava e regravava as máquinas semeadas entre um 429 de
+      // conta.entrar, um 409 de conta.excluir ou um 404 de nuvem.acordar e o retrato deles (sementes 2138977148,
+      // 505357553 e 1994616849): o mesmo caso do disjuntor, agora com `nuvemMs`.
       // ADR-166: a pessoa do fuzz é admin (NOD_ADMINS), para o `aprovacoes.teto` passar da guarda de admin (sem isso, 403 sempre).
       const pessoaDoFuzz = randomUUID();
-      srv = await servidorCompleto({ pessoaId: pessoaDoFuzz, env: { ...config.env, NOD_HOME: home, NOD_ADMINS: pessoaDoFuzz }, capturador: { capturar: async () => ASSINATURA_PNG }, intervalos: { orquestradorMs: 3_600_000, schedulerMs: 3_600_000, expiracaoMs: 3_600_000, outboxMs: 3_600_000, leaseMs: 3_600_000, disjuntorMs: 3_600_000 } });
+      srv = await servidorCompleto({ pessoaId: pessoaDoFuzz, env: { ...config.env, NOD_HOME: home, NOD_ADMINS: pessoaDoFuzz }, capturador: { capturar: async () => ASSINATURA_PNG }, intervalos: { orquestradorMs: 3_600_000, schedulerMs: 3_600_000, expiracaoMs: 3_600_000, outboxMs: 3_600_000, leaseMs: 3_600_000, disjuntorMs: 3_600_000, nuvemMs: 3_600_000 } });
       sessao = srv.pessoa;
       outraEscopo.tenantId = srv.pessoa.tenantId;
       await srv.dbDono`insert into pessoas (tenant_id, id, nome, iniciais) values (${outraEscopo.tenantId}, ${outraEscopo.pessoaId}, 'Outra do fuzz', 'OF') on conflict do nothing`;

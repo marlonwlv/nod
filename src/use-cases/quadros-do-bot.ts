@@ -28,6 +28,19 @@ const botPeloNome = (ref: string, agentes: readonly Agente[]): Agente | null => 
   return achados.length === 1 ? achados[0]! : null;
 };
 
+/**
+ * XUM-81: o bot da tela ou da conversa (o anfitrião, pelo id). Ocultar só tira o bot da barra (ADR-034: preserva o
+ * trabalho e não pausa rotinas): a lista de `agentesDaPessoa` deixa os ocultos de fora, e o padrão de um bot oculto dava
+ * `bot "" não encontrado` enquanto o GET dos quadros dele respondia. Fora da lista, vale o bot da própria pessoa não excluído.
+ */
+async function anfitriaoDaPessoa(deps: Deps, id: string, agentes: readonly Agente[]): Promise<Agente | null> {
+  const daLista = agentes.find((a) => a.id === id);
+  if (daLista) return daLista;
+  if (!ehUuid(id)) return null;
+  const a = await deps.repos.agentes.buscar(id.toLowerCase());
+  return a && a.ownerId === deps.escopo.pessoaId ? a : null;
+}
+
 /** O nome que o bot e a pessoa leem: "Ana / Site" (o sem nome sai "Tarefas"). */
 export const rotuloDoQuadro = (q: Pick<Quadro, "nome" | "agenteId">, agentes: readonly Agente[]): string => `${agentes.find((a) => a.id === q.agenteId)?.nome ?? "?"} / ${nomeDoQuadro(q)}`;
 
@@ -221,8 +234,8 @@ export async function aplicarQuadrosDoBot(deps: Deps, p: PedidoQuadrosDoBot): Pr
       return ok(`O app Quadro deste bot abre agora em "${nomeDoQuadro(q)}".`, { quadroId: q.id });
     }
     case "definir_padrao": {
-      const bot = op.bot ? botPeloNome(op.bot, agentes) : anfitriao ? (agentes.find((a) => a.id === anfitriao) ?? null) : null;
-      if (!bot) return nao(recusa("nao_encontrado", `bot "${op.bot ?? ""}" não encontrado`));
+      const bot = op.bot ? botPeloNome(op.bot, agentes) : anfitriao ? await anfitriaoDaPessoa(deps, anfitriao, agentes) : null;
+      if (!bot) return nao(recusa("nao_encontrado", op.bot ? `bot "${op.bot}" não encontrado` : anfitriao ? "o bot desta tela não foi encontrado" : "definir_padrao precisa do bot (a conversa, a tela ou bot)"));
       const q = await quadroDaOp(deps, op.quadro, agentes, bot.id);
       if (ehFalha(q)) return nao(q);
       await travarBotsEQuadro(deps, [bot.id, q.agenteId], q.id);

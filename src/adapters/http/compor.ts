@@ -338,8 +338,12 @@ export type OpcoesCompor = {
   redeMs?: number;
   /** NOD-214: quando o processo começou (boot.ts), para a carência do lease na adoção. Ausente = a hora da composição. */
   inicioDoProcesso?: number;
-  /** ADR-121: só em teste — a conta falsa e o fetch da troca do OAuth da nuvem. Default: Google de verdade. */
-  nuvem?: { conta?: ContaNuvem; fetchImpl?: typeof fetch; provedor?: ProvedorNuvem };
+  /**
+   * ADR-121: só em teste — a conta falsa e o fetch da troca do OAuth da nuvem (default: Google de verdade) e o intervalo
+   * do reconciliador (default: INTERVALO_RECONCILIADOR_NUVEM_MS). XUM-81: o fuzz põe todos os laços de fundo em 1 h; o
+   * reconciliador ficava de fora com 15 s fixos e mudava `maquinas_nuvem` no meio do retrato de um 409/429 alheio.
+   */
+  nuvem?: { conta?: ContaNuvem; fetchImpl?: typeof fetch; provedor?: ProvedorNuvem; intervaloMs?: number };
   /** NOD-345: só em teste — o enviador de e-mail da conta. Default: Resend (google) ou a caixa local (stub). */
   enviadorEmail?: EnviadorEmail;
   /** ADR-115 (revisor no servidor): só em teste — a API falsa (url ou fetch) e quantas chamadas em voo. Default: a da Anthropic. */
@@ -1667,6 +1671,9 @@ export function comporApp(o: OpcoesCompor): App {
     ? iniciarReconciliadorNuvem({
         db,
         agora: relogio,
+        ...(o.nuvem?.intervaloMs !== undefined ? { intervaloMs: o.nuvem.intervaloMs } : {}),
+        // XUM-81: como os outros laços de fundo, só as pessoas da fonte injetada (o teste não mexe nas máquinas alheias).
+        ...(o.listarPessoas ? { opcoes: { listarPessoas: o.listarPessoas } } : {}),
         provedorDa: async (escopo, tx, credencialId) => provedorDaChave(await tx((trx) => criarRepos(trx, escopo).credenciaisNuvem.chaveCifrada(credencialId))),
         ...(criacaoNuvem ? { criacao: criacaoNuvem } : {}),
       })
