@@ -1163,6 +1163,33 @@ describe("XUM-61 (QA): bordas das cotas e do ciclo do navegador", () => {
     expect(await naFila(n.chamar(MARLON, plano(B, { trabalhoId: "trabalho-1" }), "navegador_ler", {}))).toBe(false);
   });
 
+  it("QA-338: o fim do turno com aprovação pendente solta só a vaga da tarefa", async () => {
+    const n = criar({ maxPorTarefa: 1 });
+    const trabalho = { trabalhoId: "trabalho-1" };
+    await n.chamar(MARLON, plano(A, trabalho), "navegador_ler", {});
+    expect(await n.chamar(MARLON, plano(A, trabalho), "navegador_clicar", { alvo: "@e1" })).toEqual({ aguardar: "decisao-1" });
+
+    n.turnoAcabou(MARLON.pessoaId, "turno-a");
+
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo", controle: "precisa_de_voce", pedido: { tipo: "aprovacao" } });
+    expect(await naFila(n.chamar(MARLON, plano(B, trabalho), "navegador_ler", {}))).toBe(false);
+    expect(n.vivos()).toBe(2);
+  });
+
+  it("QA-338: o varredor solta a vaga do turno concluído que pediu ajuda, sem fechar o Chrome", async () => {
+    const n = criar({ maxPorTarefa: 1 });
+    const trabalho = { trabalhoId: "trabalho-1" };
+    await n.chamar(MARLON, plano(A, trabalho), "navegador_ler", {});
+    await n.chamar(MARLON, plano(A, trabalho), "navegador_pedir_ajuda", { motivo: "resolver o CAPTCHA" });
+    concluidos.add("turno-a");
+
+    await n.pausarOciosos();
+
+    expect(n.vista(MARLON, A)).toMatchObject({ estado: "ao_vivo", controle: "pessoa", pedido: { tipo: "ajuda" } });
+    expect(await naFila(n.chamar(MARLON, plano(B, trabalho), "navegador_ler", {}))).toBe(false);
+    expect(n.vivos()).toBe(2);
+  });
+
   it("desligar e excluir o bot soltam a vaga da pessoa", async () => {
     const n = criar({ maxPorPessoa: 1 });
     await n.chamar(MARLON, plano(A), "navegador_ler", {});

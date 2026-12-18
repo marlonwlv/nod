@@ -615,13 +615,13 @@ export function criarNavegadores(o: OpcoesNavegadores) {
     for (const est of estados.values()) {
       const turnoId = est.turnoId;
       const emUso = est.vivo && est.vista.estado === "ao_vivo" && est.vista.controle === "bot" && !est.vista.pedido && !est.gravacao;
-      if (!turnoId || (!emUso && !naFila(est))) continue;
+      if (!turnoId || (!emUso && !naFila(est) && est.quota.tarefaId === null)) continue;
       const t = await o.dentro(est.escopo, (d) => d.repos.turnos.buscar(turnoId)).catch(() => null);
       if (!t || (t.estado !== "concluido" && t.estado !== "interrompido") || est.turnoId !== turnoId) continue;
       sairDaFila(est);
+      est.quota.tarefaId = null;
       if (!emUso) continue;
       est.turnoId = null;
-      est.quota.tarefaId = null;
       mudar(est, { estado: "terminou", passo: est.ultimoPasso });
     }
   }
@@ -1890,9 +1890,9 @@ export function criarNavegadores(o: OpcoesNavegadores) {
       for (const est of estados.values()) {
         if (est.escopo.pessoaId !== pessoaId || est.turnoId !== turnoId) continue;
         sairDaFila(est);
+        est.quota.tarefaId = null;
         if (!est.vivo || est.vista.estado !== "ao_vivo" || est.vista.controle !== "bot" || est.vista.pedido || est.gravacao) continue;
         est.turnoId = null;
-        est.quota.tarefaId = null;
         mudar(est, { estado: "terminou", passo: est.ultimoPasso });
       }
     },
