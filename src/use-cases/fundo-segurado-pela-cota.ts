@@ -8,7 +8,7 @@ import { harnessFixado } from "../domain/harness.ts";
 import { idDeterministico } from "../db/seed/id-deterministico.ts";
 import { log } from "../obs/log.ts";
 import { autoriaAgente, evento } from "./autoria-evento.ts";
-import { criarNotaDeContas, escolherContaDoTurno, lerContasDaMaquina, notaIgualAberta, semContaParaOTurno, voltaDaNota, type ContasDaMaquina } from "./contas-do-turno.ts";
+import { criarNotaDeContas, prontasEmMaquinaViva, escolherContaDoTurno, lerContasDaMaquina, notaIgualAberta, semContaParaOTurno, voltaDaNota, type ContasDaMaquina } from "./contas-do-turno.ts";
 import { portaoDoDespacho, type EntradaDespacharTurno } from "./despachar-turno.ts";
 import type { Deps } from "./tipos.ts";
 
@@ -72,7 +72,7 @@ async function notaDoBot(
   const voltaEm = voltaDaNota(sem.decisao, sem.voltaEm, agora);
   if (await notaIgualAberta(deps, { conversaId: turno.conversaId, contaId: sem.de.id, voltaEm })) return [];
   const autoria = autoriaAgente({ agenteId: turno.agenteId, contaDeExecucao: turno.ownerId, executor: p.executor, decididoPor: REGRA_FUNDO_SEGURADO });
-  const nota = await criarNotaDeContas(deps, { turno, autoria, agora, de: sem.de, decisao: sem.decisao, maquina: c.nomeDaMaquina ? { id: p.machineId, nome: c.nomeDaMaquina } : null, voltaEm: sem.voltaEm });
+  const nota = await criarNotaDeContas(deps, { turno, autoria, agora, de: sem.de, decisao: sem.decisao, maquina: c.nomeDaMaquina ? { id: p.machineId, nome: c.nomeDaMaquina } : null, voltaEm: sem.voltaEm, todas: c.contas, prontas: prontasEmMaquinaViva(c), oferecerOutraIa: false });
   log("info", "fundo_segurado_nota", { turno_id: turno.id, agente_id: turno.agenteId, conta_id: sem.de.id, decisao: sem.decisao.tipo, volta_em: voltaEm });
   return nota;
 }

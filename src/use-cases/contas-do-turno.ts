@@ -2,7 +2,8 @@ import type { ContaDoPlano, ContasNoLimite, IaComConta } from "../contracts/cont
 import type { Autoria, RuntimeEvent } from "../contracts/evento.ts";
 import type { Mensagem } from "../contracts/mensagem.ts";
 import type { Turno } from "../contracts/turno.ts";
-import { contaDoTurno, decidirLimiteDaConta, fraseDoLimiteDaConta, voltaDaIa, type ContaDaPessoa, type ContaDoTurno, type DecisaoDoLimiteDaConta, type VinculoDaConta } from "../domain/contas-da-pessoa.ts";
+import { alcanceDoLimite, contaDoTurno, decidirLimiteDaConta, fraseDoLimiteDaConta, outraContaComSaldo, outraIaComSaldo, voltaDaIa, type AlcanceDoLimite, type ContaDaPessoa, type ContaDoTurno, type DecisaoDoLimiteDaConta, type VinculoDaConta } from "../domain/contas-da-pessoa.ts";
+import { contasPelaCota, cotaDasContas } from "../domain/cota-da-ia.ts";
 import { horaDaFrase, quandoDaFrase } from "../domain/erro-fornecedor.ts";
 import type { ContaGuardadaNoServidor } from "../repositories/contas-ia.repo.ts";
 import { evento } from "./autoria-evento.ts";
@@ -143,12 +144,55 @@ export function semContaParaOTurno(
 }
 
 /** O payload `contas` da nota de limite (a tela desenha os botões). */
-export function contasDaNota(de: ContaDaPessoa, d: DecisaoDoLimiteDaConta, maquina: { id: string; nome: string } | null, voltaEm: number | null): ContasNoLimite {
+export function contasDaNota(de: ContaDaPessoa, d: DecisaoDoLimiteDaConta, maquina: { id: string; nome: string } | null, voltaEm: number | null, outra: Pick<ContaDaPessoa, "ia" | "apelido"> | null = null): ContasNoLimite {
   // NOD-284: na sala a troca não refaz sozinha; a conta para onde ela iria vira o botão "Seguir com" (só da mesma IA,
-  // NOD-224 — a nota nunca oferece outra IA).
+  // NOD-224 — a nota nunca troca a IA do bot).
   const livres = d.tipo === "perguntar" ? d.livres : d.tipo === "trocou" ? [{ id: d.para.id, apelido: d.para.apelido, ia: d.para.ia, naMaquina: true, outraMaquina: null }] : [];
-  return { de: { id: de.id, apelido: de.apelido, ia: de.ia }, livres, maquina, voltaEm };
+  // XUM-77: o outro provedor com saldo vira "Responder com o <provedor> desta vez" (só esta fala; o bot não muda).
+  const outraIa = d.tipo === "todas_no_limite" && outra && outra.ia !== de.ia ? { ia: outra.ia, apelido: outra.apelido } : null;
+  return { de: { id: de.id, apelido: de.apelido, ia: de.ia }, livres, maquina, voltaEm, ...(outraIa ? { outraIa } : {}) };
 }
+
+/**
+ * XUM-77: o alcance do "nenhuma conta serve" medido na lista INTEIRA da pessoa (não só nas IAs do turno): diz se outro
+ * provedor ainda tem saldo. Sem a lista (quem chama não a tem), null — a frase fica a de antes.
+ */
+export function alcanceDaNota(todas: readonly ContaDaPessoa[] | undefined, de: ContaDaPessoa, d: DecisaoDoLimiteDaConta, agora: number): AlcanceDoLimite | null {
+  if (!todas || d.tipo !== "todas_no_limite") return null;
+  return alcanceDoLimite(todas, de.ia, agora);
+}
+
+/**
+ * XUM-77 (critério 3: "hoje saiu 4x"): a última mensagem da conversa já é este mesmo aviso de sistema, da MESMA fala ou da
+ * MESMA tarefa? Então outro igual logo abaixo só repete. Uma fala de alguém no meio, outro texto, ou o mesmo texto de outra
+ * fala/tarefa (revisão do PR #506: cada uma fica com o aviso e os botões dela) faz o aviso valer de novo.
+ */
+export async function avisoRepetido(deps: Pick<Deps, "repos">, turno: Turno, texto: string): Promise<Mensagem | null> {
+  const [ultima] = (await deps.repos.mensagens.listarDaConversa(turno.conversaId, 1)).slice(-1);
+  if (ultima === undefined || ultima.kind !== "sistema" || ultima.texto !== texto || !ultima.turnoId) return null;
+  const dele = ultima.turnoId === turno.id ? turno : await deps.repos.turnos.buscar(ultima.turnoId);
+  return dele && mesmaCadeia(dele, turno) ? ultima : null;
+}
+
+/** A mesma tarefa, ou a mesma fala do mesmo bot (a cópia adiada, a volta da cota): o que um aviso repetido pode juntar. */
+function mesmaCadeia(a: Turno, b: Turno): boolean {
+  if (a.agenteId !== b.agenteId) return false;
+  if (a.trabalhoId || b.trabalhoId) return a.trabalhoId === b.trabalhoId;
+  if ((a.retomaTurnoId ?? a.id) === (b.retomaTurnoId ?? b.id)) return true;
+  return a.mensagemOrigemId ? a.mensagemOrigemId === b.mensagemOrigemId : !b.mensagemOrigemId && a.entradaTexto === b.entradaTexto;
+}
+
+/**
+ * XUM-77 (revisão do PR #506): o outro provedor com saldo pela mesma visão da decisão do fundo — a conta que a cota medida
+ * segura (uso_do_plano_contas) não tem saldo. null = nenhum.
+ */
+export async function outraComSaldoPelaCota(deps: Pick<Deps, "repos">, contas: readonly ContaDaPessoa[], ia: IaComConta, agora: number, prontas?: ReadonlySet<string>): Promise<IaComConta | null> {
+  const medidas = contasPelaCota(contas, cotaDasContas({ usos: await deps.repos.usoDoPlano.listarPorConta(), agora }), "fundo_seguindo");
+  return outraIaComSaldo(medidas, ia, agora, prontas);
+}
+
+/** QA-342: as contas prontas numa máquina viva da pessoa (a do turno ou outra) — onde o outro provedor pode rodar. */
+export const prontasEmMaquinaViva = (c: Pick<ContasDaMaquina, "naMaquina" | "noutraMaquina">): Set<string> => new Set([...c.naMaquina, ...c.noutraMaquina.keys()]);
 
 /**
  * A última nota de limite da conversa (`mensagens` em ordem de criação) e se ela segue ABERTA: depois dela não veio fala
@@ -194,17 +238,31 @@ export async function criarNotaDeContas(deps: Pick<Deps, "repos" | "escopo">, p:
   decisao: DecisaoDoLimiteDaConta;
   maquina: { id: string; nome: string } | null;
   voltaEm: number | null;
+  /** XUM-77: a lista inteira da pessoa (todas as IAs), para a frase dizer o provedor quando outro ainda tem saldo. */
+  todas?: readonly ContaDaPessoa[];
+  /** QA-342: as contas prontas numa máquina viva (`prontasEmMaquinaViva`); o botão "Responder com…" só para uma delas. */
+  prontas?: ReadonlySet<string>;
+  /** XUM-77: false = a frase diz o provedor, mas sem "Responder com…" (o turno segurado está pendente: nada a refazer). */
+  oferecerOutraIa?: boolean;
 }): Promise<RuntimeEvent[]> {
   const voltaEm = p.decisao.tipo === "todas_no_limite" ? p.decisao.voltaEm : p.voltaEm;
   const naNota = voltaDaNota(p.decisao, p.voltaEm, p.agora);
-  const texto = fraseDoLimiteDaConta(p.de, p.decisao, { maquina: p.maquina?.nome ?? null, quando: (t) => horaDaFrase(t, p.agora), quandoVolta: (t) => quandoDaFrase(t, p.agora), voltaEm, origem: p.turno.origem });
+  const alcance = alcanceDaNota(p.todas, p.de, p.decisao, p.agora);
+  const texto = fraseDoLimiteDaConta(p.de, p.decisao, { maquina: p.maquina?.nome ?? null, quando: (t) => horaDaFrase(t, p.agora), quandoVolta: (t) => quandoDaFrase(t, p.agora), voltaEm, origem: p.turno.origem, alcance });
+  const payload = { kind: "limite_do_plano" as const, harness: p.de.ia, voltaEm: naNota, contas: contasDaNota(p.de, p.decisao, p.maquina, voltaEm, p.oferecerOutraIa === false || alcance?.tipo !== "provedor" || !p.todas ? null : outraContaComSaldo(p.todas, p.de.ia, p.agora, p.prontas)) };
+  // XUM-77 (critério 3, "hoje saiu 4x"): a mesma nota logo acima não sai de novo — ela passa a apontar a fala nova (os
+  // botões refazem a fala que está parada agora, não a que já foi refeita) e a conversa fica com uma linha só.
+  const repetida = await avisoRepetido(deps, p.turno, texto);
+  if (repetida && (await deps.repos.mensagens.atualizarSistema(repetida.id, { texto, payload, turnoId: p.turno.id, reapontarTurno: true }))) {
+    return [evento(deps.escopo, { kind: "agente_atualizado", autoria: p.autoria, agora: p.agora, conversaId: p.turno.conversaId, dados: { agente_id: p.turno.agenteId, acao: "nota_de_limite" } })];
+  }
   const aviso = await deps.repos.mensagens.criar({
     conversaId: p.turno.conversaId,
     turnoId: p.turno.id,
     autoria: p.autoria,
     kind: "sistema",
     texto,
-    payload: { kind: "limite_do_plano", harness: p.de.ia, voltaEm: naNota, contas: contasDaNota(p.de, p.decisao, p.maquina, voltaEm) },
+    payload,
     confianca: "confiavel",
   });
   return aviso ? [evento(deps.escopo, { kind: "mensagem_criada", autoria: p.autoria, agora: p.agora, conversaId: p.turno.conversaId, turnoId: p.turno.id, dados: { mensagem_id: aviso.id, kind: "sistema" } })] : [];

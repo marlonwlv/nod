@@ -28,7 +28,7 @@ import type { IaComConta } from "../contracts/contas-ia.ts";
 import { harnessFixado } from "../domain/harness.ts";
 import { iaDoModelo } from "../domain/ia-do-modelo.ts";
 import { temSessaoNaIa } from "../domain/troca-de-ia.ts";
-import { contasDaIaDoTurno, criarNotaDeContas, escolherContaDoTurno, lerContasDaMaquina, type ContasDaMaquina } from "./contas-do-turno.ts";
+import { avisoRepetido, contasDaIaDoTurno, outraComSaldoPelaCota, prontasEmMaquinaViva, criarNotaDeContas, escolherContaDoTurno, lerContasDaMaquina, type ContasDaMaquina } from "./contas-do-turno.ts";
 import { avisarTrocaDeIa, contaForaDaFila, contaQueParou, lerIas, maquinaDasTasks, outraIaParaAsTasks, quandoAIaVolta } from "./trocas-de-ia.ts";
 import { adiarFala } from "./adiar-fala.ts";
 import { alvoDoBot } from "./alvo-do-bot.ts";
@@ -823,7 +823,7 @@ async function aposLimiteDaConta(
       if (!espera) return null;
       return [...espera, ...((await avisoDoBotFixo(deps, { turno, turnoId: null, ia: p.conta.ia, voltaEm: volta, alvo: a, prontosDaPessoa: p.prontos, autoria, agora })) ?? [])];
     }
-    return aposLimiteNoFundo(deps, { ...fundo, renovaEm: segue ? agora : (p.voltaDaFila ?? p.voltaEm), semSaida: decisao.tipo === "todas_no_limite", ...(decisao.tipo === "trocou" ? { seguiu: { de: p.conta, para: decisao.para, maquina: p.maquina?.nome ?? null, voltaEm: p.voltaEm, ...(decisao.soDaIa ? { soDaIa: true } : {}) } } : {}) });
+    return aposLimiteNoFundo(deps, { ...fundo, renovaEm: segue ? agora : (p.voltaDaFila ?? p.voltaEm), semSaida: decisao.tipo === "todas_no_limite", outraComSaldo: ehIaComConta(p.conta.ia) ? await outraComSaldoPelaCota(deps, p.daMaquina.contas, p.conta.ia, agora, prontasEmMaquinaViva(p.daMaquina)) : null, ...(decisao.tipo === "trocou" ? { seguiu: { de: p.conta, para: decisao.para, maquina: p.maquina?.nome ?? null, voltaEm: p.voltaEm, ...(decisao.soDaIa ? { soDaIa: true } : {}) } } : {}) });
   }
   // NOD-274: todo fundo (não só a task) espera a conta voltar — a rotina e o pedido de colega também não ganham a nota.
   // O fundo sem task nunca troca de IA (NOD-224): só a conta "na fila" da mesma IA (ADR-108) segue na hora.
@@ -851,7 +851,7 @@ async function aposLimiteDaConta(
     const fixo = a
       ? await avisoDoBotFixo(deps, { turno, turnoId: turno.id, ia: p.conta.ia, voltaEm: await voltaDoAviso(a), alvo: a, prontosDaPessoa: p.prontos, autoria, agora })
       : null;
-    events.push(...(fixo ?? (await criarNotaDeContas(deps, { turno, autoria, agora, de: p.conta, decisao, maquina: p.maquina, voltaEm: p.voltaEm }))));
+    events.push(...(fixo ?? (await criarNotaDeContas(deps, { turno, autoria, agora, de: p.conta, decisao, maquina: p.maquina, voltaEm: p.voltaEm, todas: p.daMaquina.contas, prontas: prontasEmMaquinaViva(p.daMaquina) }))));
     return events;
   }
   const linha = await deps.repos.mensagens.criar({
@@ -1241,7 +1241,7 @@ async function avisoNoTeto(
  */
 export function esperarContaNaFrente(
   deps: Deps,
-  p: { turno: Turno; executor: Executor; ia: IdHarness; renovaEm: number; autoria: Autoria; agora: number; semSaida?: boolean },
+  p: { turno: Turno; executor: Executor; ia: IdHarness; renovaEm: number; autoria: Autoria; agora: number; semSaida?: boolean; outraComSaldo?: IdHarness | null },
 ): Promise<RuntimeEvent[] | null> {
   return aposLimiteNoFundo(deps, { ...p, motivoInterrupcao: "executor_indisponivel", motivoFalha: "sem_conta", custoUsd: null });
 }
@@ -1259,7 +1259,7 @@ type ContaQueSeguiu = { de: ContaDaPessoa; para: ContaDaPessoa; maquina: string 
 
 async function aposLimiteNoFundo(
   deps: Deps,
-  p: { turno: Turno; executor: Executor; ia: IdHarness; renovaEm: number; conta?: Exclude<ContaNoLimite, { tipo: "todas_no_limite" }>; seguiu?: ContaQueSeguiu; levadaPara?: IdHarness; semSaida?: boolean; motivoInterrupcao: MotivoInterrupcao | null; motivoFalha: MotivoFalha | null; autoria: Autoria; agora: number; custoUsd: number | null },
+  p: { turno: Turno; executor: Executor; ia: IdHarness; renovaEm: number; conta?: Exclude<ContaNoLimite, { tipo: "todas_no_limite" }>; seguiu?: ContaQueSeguiu; levadaPara?: IdHarness; semSaida?: boolean; outraComSaldo?: IdHarness | null; motivoInterrupcao: MotivoInterrupcao | null; motivoFalha: MotivoFalha | null; autoria: Autoria; agora: number; custoUsd: number | null },
 ): Promise<RuntimeEvent[] | null> {
   const { turno, autoria, agora, conta, seguiu } = p;
   // NOD-401 (definido em 2026-10-28): seguiu na próxima conta da fila da mesma IA (ADR-102) — a mesma regra da troca de
@@ -1311,19 +1311,25 @@ async function aposLimiteNoFundo(
   // NOD-274 (critério 11) e NOD-258 (critério 6): sem task, a cadeia que já esperou a cota não ganha uma segunda linha
   // de espera na conversa — a primeira já disse que volta sozinha. A troca de conta (ADR-101) diz outra coisa e sai.
   // A frente (task) segue com a linha a cada batida: ela é o fio da própria task e leva a hora nova.
-  const linha = chave !== "" && jaEsperou && !trocouDeConta ? null : await deps.repos.mensagens.criar({
+  // XUM-77: sem conta da IA que parou, mas com outro provedor com saldo — a linha não diz "nem outra IA" e aponta o seletor.
+  const semSaida = p.semSaida && chave === "" && !conta
+    ? (p.outraComSaldo && p.outraComSaldo !== p.ia ? redigir("cota-no-limite-espera-outra-ia", agora, { ia: nomeDaIa(p.ia), quando, outra: nomeDaIa(p.outraComSaldo) }) : redigir("cota-no-limite-espera-sem-saida", agora, { ia: nomeDaIa(p.ia), quando }))
+    : null;
+  const conteudo = seguiu
+    ? { texto: fraseDoLimiteDaConta(seguiu.de, { tipo: "trocou", para: seguiu.para, ...(seguiu.soDaIa ? { soDaIa: true } : {}) }, { maquina: seguiu.maquina, quando: (t) => horaDaFrase(t, agora), quandoVolta: (t) => quandoDaFrase(t, agora), voltaEm: seguiu.voltaEm, acabouEm: agora }), payload: { kind: "conta_seguiu" as const, de: { id: seguiu.de.id, apelido: seguiu.de.apelido, ia: seguiu.de.ia }, para: { id: seguiu.para.id, apelido: seguiu.para.apelido, ia: seguiu.para.ia }, voltaEm: seguiu.voltaEm } }
+    : conta?.tipo === "trocou"
+    ? { texto: fraseDaDecisao(conta, { ia: nomeDaIa(p.ia), quando: (t) => horaDaFrase(t, agora), quandoVolta: (t) => quandoDaFrase(t, agora) }), payload: { kind: "conta_trocada" as const, harness: p.ia, de: conta.de, para: conta.para, voltaEm: conta.voltaEm, foraDaTroca: conta.foraDaTroca } }
+    // XUM-42: a task sem outra conta nem outra IA livre diz isso e aponta o seletor (só a frente; o fundo sem task não tem seletor).
+    : { texto: levada ? redigir("cota-no-limite-segue", agora, { ia: nomeDaIa(p.ia), para: nomeDaIa(levada) }) : semSaida ? semSaida : conta && chave !== "-rotina" ? redigir(chave === "-pedido" ? "conta-no-limite-espera-pedido" : "conta-no-limite-espera", agora, { de: String(conta.de), ia: nomeDaIa(p.ia), quando }) : redigir(chave === "-rotina" ? "cota-no-limite-espera-rotina" : chave === "-pedido" ? "cota-no-limite-espera-pedido" : "cota-no-limite-espera", agora, { ia: nomeDaIa(p.ia), quando }) };
+  // XUM-77 (critério 3, "hoje saiu 4x"): a frente que bate de novo com a mesma hora não repete a linha logo abaixo dela.
+  const repetida = await avisoRepetido(deps, turno, conteudo.texto);
+  const linha = (chave !== "" && jaEsperou && !trocouDeConta) || repetida ? null : await deps.repos.mensagens.criar({
     conversaId: turno.conversaId,
     turnoId: turno.id,
     autoria,
     kind: "sistema",
     assunto: "cota.espera",
-    // ADR-101: com outra conta, a linha diz só posições — "Seguindo com a conta 2" (troca) ou "A conta 1 … espera" (perguntar).
-    ...(seguiu
-      ? { texto: fraseDoLimiteDaConta(seguiu.de, { tipo: "trocou", para: seguiu.para, ...(seguiu.soDaIa ? { soDaIa: true } : {}) }, { maquina: seguiu.maquina, quando: (t) => horaDaFrase(t, agora), quandoVolta: (t) => quandoDaFrase(t, agora), voltaEm: seguiu.voltaEm, acabouEm: agora }), payload: { kind: "conta_seguiu" as const, de: { id: seguiu.de.id, apelido: seguiu.de.apelido, ia: seguiu.de.ia }, para: { id: seguiu.para.id, apelido: seguiu.para.apelido, ia: seguiu.para.ia }, voltaEm: seguiu.voltaEm } }
-      : conta?.tipo === "trocou"
-      ? { texto: fraseDaDecisao(conta, { ia: nomeDaIa(p.ia), quando: (t) => horaDaFrase(t, agora), quandoVolta: (t) => quandoDaFrase(t, agora) }), payload: { kind: "conta_trocada" as const, harness: p.ia, de: conta.de, para: conta.para, voltaEm: conta.voltaEm, foraDaTroca: conta.foraDaTroca } }
-      // XUM-42: a task sem outra conta nem outra IA livre diz isso e aponta o seletor (só a frente; o fundo sem task não tem seletor).
-      : { texto: levada ? redigir("cota-no-limite-segue", agora, { ia: nomeDaIa(p.ia), para: nomeDaIa(levada) }) : p.semSaida && chave === "" && !conta ? redigir("cota-no-limite-espera-sem-saida", agora, { ia: nomeDaIa(p.ia), quando }) : conta && chave !== "-rotina" ? redigir(chave === "-pedido" ? "conta-no-limite-espera-pedido" : "conta-no-limite-espera", agora, { de: String(conta.de), ia: nomeDaIa(p.ia), quando }) : redigir(chave === "-rotina" ? "cota-no-limite-espera-rotina" : chave === "-pedido" ? "cota-no-limite-espera-pedido" : "cota-no-limite-espera", agora, { ia: nomeDaIa(p.ia), quando }) }),
+    ...conteudo,
     confianca: "confiavel",
   });
   if (linha) events.push(evento(deps.escopo, { kind: "mensagem_criada", autoria, agora, conversaId: turno.conversaId, turnoId: turno.id, dados: { mensagem_id: linha.id, kind: "sistema" } }));

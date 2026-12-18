@@ -218,9 +218,61 @@ export function decidirAnuncio(existente: Pick<ContaDaPessoa, "removidaEm"> | nu
 /** O apelido de uma conta nova sem sugestão: "Conta N", N = a posição dela na lista. */
 export const apelidoPadrao = (posicao: number): string => `Conta ${posicao}`;
 
+/** "Claude" / "ChatGPT" — o provedor como a conversa o chama (o mesmo de `nomeDaConta`). */
+export const nomeDoProvedorDaConta = (ia: IaComConta): string => (ia === "claude-cli" ? "Claude" : "ChatGPT");
+const nomeDaIaDaConta = nomeDoProvedorDaConta;
+
 /** "Claude · Lumen" — como a conversa e a tela chamam a conta. */
-const nomeDaIaDaConta = (ia: IaComConta): string => (ia === "claude-cli" ? "Claude" : "ChatGPT");
-export const nomeDaConta = (c: { ia: IaComConta; apelido: string }): string => `${nomeDaIaDaConta(c.ia)} · ${c.apelido}`;
+export const nomeDaConta = (c: { ia: IaComConta; apelido: string }): string => `${nomeDoProvedorDaConta(c.ia)} · ${c.apelido}`;
+
+/**
+ * XUM-77 (07/12, pedido do Marlon): o alcance do "todas no limite". A decisão olha só as IAs que podem pegar o turno (a
+ * fixa do bot, ou as prontas na máquina), então "Todas as suas contas" mentia quando outro provedor ainda tinha saldo.
+ * - `provedor`: as contas desta IA acabaram, mas `outra` (a primeira conta livre de outro provedor, na ordem da lista) tem
+ *   saldo — a frase diz o provedor e a nota oferece seguir nele;
+ * - `unica`: a pessoa só tem esta conta;
+ * - `todas`: todos os provedores conectados estão no limite.
+ * `daIa` = quantas contas desta IA a pessoa tem (singular/plural da frase).
+ */
+export type AlcanceDoLimite =
+  | { tipo: "provedor"; ia: IaComConta; daIa: number; outra: ContaDaPessoa }
+  | { tipo: "unica"; ia: IaComConta }
+  | { tipo: "todas" };
+
+export function alcanceDoLimite(contas: readonly ContaDaPessoa[], ia: IaComConta, agora: EpochMs): AlcanceDoLimite {
+  const ativas = emOrdem(contas);
+  const outra = ativas.find((c) => c.ia !== ia && livre(c, agora));
+  const daIa = ativas.filter((c) => c.ia === ia).length;
+  if (outra) return { tipo: "provedor", ia, daIa: Math.max(1, daIa), outra };
+  if (ativas.length <= 1) return { tipo: "unica", ia };
+  return { tipo: "todas" };
+}
+
+/**
+ * XUM-77: a conta do outro provedor que dá para usar agora (a primeira livre de outra IA, na ordem da lista), ou null.
+ * QA-342 (QA do #506): com `prontas`, só a que está pronta numa máquina viva da pessoa — a conta sem login em toda
+ * máquina não é saída: o botão "Responder com…" recusava e a linha da tarefa mandava trocar para uma IA que não roda.
+ */
+export function outraContaComSaldo(contas: readonly ContaDaPessoa[], ia: IaComConta, agora: EpochMs, prontas?: ReadonlySet<string>): ContaDaPessoa | null {
+  return emOrdem(contas).find((c) => c.ia !== ia && livre(c, agora) && (!prontas || prontas.has(c.id))) ?? null;
+}
+
+/** XUM-77: o outro provedor com saldo (a IA de `outraContaComSaldo`), ou null. */
+export function outraIaComSaldo(contas: readonly ContaDaPessoa[], ia: IaComConta, agora: EpochMs, prontas?: ReadonlySet<string>): IaComConta | null {
+  return outraContaComSaldo(contas, ia, agora, prontas)?.ia ?? null;
+}
+
+/** A frase de "nenhuma conta serve" pelo alcance: o provedor quando outro tem saldo; "Todas" só quando todos acabaram. */
+export function fraseDoAlcance(a: AlcanceDoLimite | null, voltaEm: EpochMs | null, quandoVolta: (t: EpochMs) => string): string {
+  const volta = (primeira: boolean) => (voltaEm !== null ? `. ${primeira ? "A primeira volta" : "Volta"} ${quandoVolta(voltaEm)}` : "");
+  if (a?.tipo === "unica") return `Sua conta do ${nomeDoProvedorDaConta(a.ia)} está no limite${volta(false)}.`;
+  if (a?.tipo === "provedor") {
+    return a.daIa === 1
+      ? `Sua conta do ${nomeDoProvedorDaConta(a.ia)} está no limite${volta(false)}.`
+      : `Suas contas do ${nomeDoProvedorDaConta(a.ia)} estão no limite${volta(true)}.`;
+  }
+  return `Todas as suas contas estão no limite${volta(true)}.`;
+}
 
 /**
  * A frase da conversa (ADR-102 suposição 2: a conta pelo apelido). `quando` dá a hora ("14:00") e `quandoVolta` a hora
@@ -230,7 +282,7 @@ export const nomeDaConta = (c: { ia: IaComConta; apelido: string }): string => `
 export function fraseDoLimiteDaConta(
   de: { ia: IaComConta; apelido: string },
   d: DecisaoDoLimiteDaConta,
-  p: { maquina: string | null; quando: (t: EpochMs) => string; quandoVolta: (t: EpochMs) => string; voltaEm: EpochMs | null; origem?: string; acabouEm?: EpochMs },
+  p: { maquina: string | null; quando: (t: EpochMs) => string; quandoVolta: (t: EpochMs) => string; voltaEm: EpochMs | null; origem?: string; acabouEm?: EpochMs; alcance?: AlcanceDoLimite | null },
 ): string {
   // Lote B (2026-11-22): o artigo pela máquina ("no MacBook", "na VM"), não sempre "na".
   const onde = p.maquina ? ` ${noNa(p.maquina)}` : "";
@@ -250,5 +302,6 @@ export function fraseDoLimiteDaConta(
     const [primeira] = d.livres;
     return `${noLimite} ${nomeDaConta(primeira!)} está livre, mas ${p.maquina ? `não está ${noNa(p.maquina)}` : "não está nesta máquina"}.`;
   }
-  return `Todas as suas contas estão no limite${d.voltaEm !== null ? `. A primeira volta ${p.quandoVolta(d.voltaEm)}` : ""}.`;
+  // XUM-77: sem o alcance (quem chama não tem a lista inteira), vale a frase de antes.
+  return fraseDoAlcance(p.alcance ?? null, d.voltaEm, p.quandoVolta);
 }

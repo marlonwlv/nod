@@ -193,4 +193,6 @@ export type ContasNoLimite = {
   /** A máquina do turno (para "Entrar com ela na <máquina>"). */
   maquina: { id: string; nome: string } | null;
   voltaEm: EpochMs | null;
+  /** XUM-77: outro provedor com conta livre — a nota oferece "Responder com o <provedor> desta vez" (o bot não muda). */
+  outraIa?: { ia: IaComConta; apelido: string } | null;
 };

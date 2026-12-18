@@ -1215,7 +1215,7 @@ function reposSobre(b: BancoMemoria, escopo: Escopo): Repos {
       async atualizarSistema(id, m) {
         const x = doTenant(b.mensagens).find((y) => y.id === id && y.kind === "sistema");
         if (!x) return false;
-        Object.assign(x, { texto: m.texto, payload: m.payload, turnoId: x.turnoId ?? m.turnoId ?? null });
+        Object.assign(x, { texto: m.texto, payload: m.payload, turnoId: (m.reapontarTurno && m.turnoId) || (x.turnoId ?? m.turnoId ?? null) });
         return true;
       },
       async acoesNaUltimaFalaDoTurno(turnoId, agenteId, payload) {

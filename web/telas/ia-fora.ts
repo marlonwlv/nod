@@ -351,6 +351,11 @@ function linhaContasNoLimite(m: Mensagem, c: ContasNoLimite, agora: number): str
     }
     if (c.maquina) passos.push(`<button type="button" class="linha-link" data-act="cl-entrar-chat" data-id="${esc(l.id)}" data-ia="${l.ia}" data-apelido="${esc(l.apelido)}" data-maquina="${esc(c.maquina.id)}">Entrar com ${esc(nome)} na ${esc(c.maquina.nome)}</button>`);
   }
+  // XUM-77 (07/12): as contas desta IA acabaram, mas outro provedor tem saldo — "Responder com o <provedor> desta vez"
+  // refaz só esta fala nele (o bot não muda; a mesma ação do cartão do desvio). Sem o turno da nota, não há o que refazer.
+  if (c.outraIa && c.outraIa.ia !== c.de.ia && m.turnoId) {
+    passos.push(`<button type="button" class="linha-link forte" data-act="responder-com-outra-ia" data-conversa="${conversa}" data-turno="${esc(m.turnoId)}" data-ia="${c.outraIa.ia}">Responder com o ${esc(PROVEDOR_DA_IA[c.outraIa.ia].nome)} desta vez</button>`);
+  }
   // NOD-280: a conta pode ter voltado antes do prazo; "Tentar de novo" limpa o limite dela e refaz a fala.
   passos.push(`<button type="button" class="linha-link" data-act="cl-tentar-de-novo" data-id="${esc(c.de.id)}" data-conversa="${conversa}"${turno}>Tentar de novo com ${esc(c.de.apelido)}</button>`);
   if (c.voltaEm !== null) passos.push(`<span>ou esperar ${esc(quandoVolta(c.voltaEm, agora).replace(/^às /, "até "))}</span>`);
