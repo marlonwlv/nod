@@ -835,6 +835,12 @@ describe("XUM-77: o aviso de cota diz qual provedor", () => {
 describe("QA-342: saldo do outro provedor só com conta pronta", () => {
   const deslogarClaude = async (c: Awaited<ReturnType<typeof cenario>>) =>
     c.deps.repos.contasIa.doAnuncio(c.vm, [{ ...anuncio(1, "claude-cli", "Pessoal"), estado: "sem_login" }, anuncio(2, "codex-cli", "Pessoal"), { ...anuncio(3, "claude-cli", "Lumen"), estado: "sem_login" }], T0);
+  const deixarClaudeSoNoutraMaquina = async (c: Awaited<ReturnType<typeof cenario>>, viva: boolean) => {
+    await deslogarClaude(c);
+    const outra = (await c.deps.repos.maquinaTokens.criar({ nome: "vm-claude", prefixo: "cc44", hash: randomBytes(32) }))!;
+    await c.deps.repos.contasIa.doAnuncio(outra.id, [anuncio(1, "claude-cli", "Pessoal")], T0);
+    if (viva) c.banco.maquinaTokens.find((m) => m.id === outra.id)!.ultimoUsoEm = T0;
+  };
   it("conversa: Claude sem login em toda máquina → a nota não oferece 'Responder com o Claude'", async () => {
     const c = await cenario({ pedido: { modo: "fixa", fixa: "codex-cli" } });
     await deslogarClaude(c);
@@ -852,5 +858,21 @@ describe("QA-342: saldo do outro provedor só com conta pronta", () => {
     const linhas = c.banco.mensagens.slice(c.antes).filter((m) => m.kind === "sistema").map((m) => m.texto);
     expect(linhas).toHaveLength(1);
     expect(linhas.join(" ")).not.toMatch(/tem saldo/);
+  });
+  it("conta pronta só numa máquina remota sem contato → não oferece o Claude", async () => {
+    const c = await cenario({ pedido: { modo: "fixa", fixa: "codex-cli" } });
+    await deixarClaudeSoNoutraMaquina(c, false);
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    await c.despachar();
+    const [nota] = notas(c) as { payload: { contas?: { outraIa?: unknown } } }[];
+    expect(nota?.payload.contas?.outraIa ?? null).toBeNull();
+  });
+  it("a mesma conta pronta numa máquina remota viva → oferece o Claude", async () => {
+    const c = await cenario({ pedido: { modo: "fixa", fixa: "codex-cli" } });
+    await deixarClaudeSoNoutraMaquina(c, true);
+    await c.deps.repos.contasIa.marcarLimite(c.contas.gPessoal.id, AS_14_50);
+    await c.despachar();
+    const [nota] = notas(c) as { payload: { contas?: { outraIa?: unknown } } }[];
+    expect(nota?.payload.contas?.outraIa).toEqual({ ia: "claude-cli", apelido: "Pessoal" });
   });
 });
