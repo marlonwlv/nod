@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { FERRAMENTAS_NAVEGADOR } from "../../../src/contracts/ferramentas-navegador.ts";
-import { nivelDaFerramenta, nomesNoSandbox, permitidaNoLote } from "../../../src/domain/navegador-lote.ts";
+import { LIMITES_DO_LOTE, nivelDaFerramenta, nomesNoSandbox, permitidaNoLote } from "../../../src/domain/navegador-lote.ts";
 
 describe("XUM-73: política de efeitos do lote", () => {
+  it("firma os quatro limites de aceite do sandbox", () => {
+    expect(LIMITES_DO_LOTE).toMatchObject({
+      cpuMs: 2_000,
+      prazoMs: 150_000,
+      chamadasMax: 60,
+      memoriaBytes: 16 * 1024 * 1024,
+    });
+  });
+
   it("leitura só lê a página aberta; navegar também muda de página; acoes também mexe no site", () => {
     expect(permitidaNoLote("navegador_texto", "leitura", "codigo")).toEqual({ ok: true });
     expect(permitidaNoLote("navegador_avaliar", "leitura", "codigo")).toEqual({ ok: true });
