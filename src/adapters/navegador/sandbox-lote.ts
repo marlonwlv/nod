@@ -83,8 +83,9 @@ export async function rodarNoSandbox(e: EntradaDoSandbox): Promise<ResultadoDoSa
       cpuInicial = worker.performance.eventLoopUtilization().active;
       executando = true;
       prazoEm = agora() + e.limites.prazoMs;
-      // O relógio injetado torna o prazo determinístico nos testes; em produção o host corta pelo relógio real.
-      if (!e.agora) prazo = setTimeout(pararPorPrazo, Math.max(0, e.limites.prazoMs));
+      // O relógio injetado serve às conferências na borda das chamadas, mas nunca substitui o timer real: o portão
+      // passa `agora` também em produção, e um `await new Promise(() => {})` não volta a cruzar nenhuma borda.
+      prazo = setTimeout(pararPorPrazo, Math.max(0, e.limites.prazoMs));
       return;
     }
     if (mensagem.tipo === "chamar") {

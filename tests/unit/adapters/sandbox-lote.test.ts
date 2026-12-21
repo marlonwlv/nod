@@ -174,12 +174,23 @@ describe("XUM-73: sandbox do lote", () => {
   it("prazo vencido com uma chamada no Chrome: espera ela acabar e não começa outra", async () => {
     let agora = 0;
     let acabou = false;
-    const chamar = async (): Promise<RespostaDaChamada> => { agora += 1_000; await new Promise((ok) => setTimeout(ok, 40)); acabou = true; return { tipo: "ok", conteudo: {} }; };
+    const chamar = async (): Promise<RespostaDaChamada> => { agora += 2_000; await new Promise((ok) => setTimeout(ok, 40)); acabou = true; return { tipo: "ok", conteudo: {} }; };
     const chamadas: string[] = [];
-    const r = await rodarNoSandbox({ codigo: `await nav.ler(); await nav.ler(); return 1;`, nomes: NOMES, limites: { ...LIMITES_DO_LOTE, prazoMs: 10 }, agora: () => agora, chamar: async (f) => { chamadas.push(f); return chamar(); } });
+    const r = await rodarNoSandbox({ codigo: `await nav.ler(); await nav.ler(); return 1;`, nomes: NOMES, limites: { ...LIMITES_DO_LOTE, prazoMs: 1_000 }, agora: () => agora, chamar: async (f) => { chamadas.push(f); return chamar(); } });
     expect(r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringContaining("s") });
     expect(acabou).toBe(true);
     expect(chamadas).toHaveLength(1);
+  });
+
+  it("o relógio injetado não desliga o prazo real de um código que espera para sempre", async () => {
+    const r = await rodarNoSandbox({
+      codigo: `await new Promise(() => {});`,
+      nomes: NOMES,
+      limites: { ...LIMITES_DO_LOTE, prazoMs: 40 },
+      agora: () => 0,
+      chamar: async () => ({ tipo: "ok", conteudo: {} }),
+    });
+    expect(r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringContaining("0 s") });
   });
 
   // Regression: QA XUM-73 — mutante que tirava o prazo na hora da chamada passava (só o timer cobria)
