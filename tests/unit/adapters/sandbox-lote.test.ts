@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { LIMITES_DO_LOTE, type LimitesDoLote } from "../../../src/domain/navegador-lote.ts";
 import { rodarNoSandbox, type RespostaDaChamada } from "../../../src/adapters/navegador/sandbox-lote.ts";
 
@@ -47,6 +49,37 @@ describe("XUM-73: sandbox do lote", () => {
     const { r } = rodar(`try { while (true) {} } catch (e) { return "capturei"; }`, { limites: { cpuMs: 50 } });
     expect(await r).toMatchObject({ ok: false, parada: "limite", mensagem: expect.stringContaining("CPU") });
   });
+
+  it("mantém o timer do processo responsivo durante um laço infinito", async () => {
+    let liberarInicio!: () => void;
+    const iniciou = new Promise<void>((resolve) => { liberarInicio = resolve; });
+    const chamar = async (): Promise<RespostaDaChamada> => { liberarInicio(); return { tipo: "ok", conteudo: null }; };
+    let terminou = false;
+    const execucao = rodar(`await nav.ler(); while (true) {}`, { chamar, limites: { cpuMs: 150 } }).r.then((r) => { terminou = true; return r; });
+    await iniciou;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(terminou).toBe(false);
+    expect(await execucao).toMatchObject({ ok: false, parada: "limite" });
+  });
+
+  it("mantém uma requisição do processo responsiva e corta BigInt nativo no teto", async () => {
+    const servidor = createServer((_req, res) => { res.end("vivo"); });
+    await new Promise<void>((resolve) => servidor.listen(0, "127.0.0.1", resolve));
+    try {
+      let liberarInicio!: () => void;
+      const iniciou = new Promise<void>((resolve) => { liberarInicio = resolve; });
+      const chamar = async (): Promise<RespostaDaChamada> => { liberarInicio(); return { tipo: "ok", conteudo: null }; };
+      let terminou = false;
+      const execucao = rodar(`await nav.ler(); const b = (1n << 1000000n) - 1n; return String(b).length;`, { chamar, limites: { cpuMs: 150 } }).r.then((r) => { terminou = true; return r; });
+      await iniciou;
+      const porta = (servidor.address() as AddressInfo).port;
+      expect(await (await fetch(`http://127.0.0.1:${porta}`)).text()).toBe("vivo");
+      expect(terminou).toBe(false);
+      expect(await execucao).toMatchObject({ ok: false, parada: "limite" });
+    } finally {
+      await new Promise<void>((resolve, reject) => servidor.close((erro) => erro ? reject(erro) : resolve()));
+    }
+  }, 10_000); // medido em 2026-12-21: ~300 ms; o prazo cobre inicialização do worker sob carga.
 
   it("o tempo esperando o navegador não conta como CPU", async () => {
     const devagar = async (): Promise<RespostaDaChamada> => { await new Promise((ok) => setTimeout(ok, 60)); return { tipo: "ok", conteudo: {} }; };

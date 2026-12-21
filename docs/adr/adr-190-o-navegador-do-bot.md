@@ -602,7 +602,13 @@ deixaria o código desfazer a redação transformando o texto.
   cpu_ms, ms}}`. Na parada, vem também `parou` (`limite`, `politica`, `pessoa`, `sintaxe` ou `execucao`), `parou_em`,
   o erro, a `linha` do código do bot quando houver e a instrução do que fazer.
 
-O sandbox roda no servidor, nunca no Mac: o app da máquina segue recebendo só as operações do motor. O `navegador_ver`
+O sandbox roda no servidor, nunca no Mac: o app da máquina segue recebendo só as operações do motor. O QuickJS roda
+num `worker_threads` descartável por lote, e a thread HTTP mantém apenas a ponte serializada das chamadas ao portão.
+O host mede o tempo ativo do worker (a espera pelo Chrome fica inativa) e o termina ao atingir CPU ou prazo. Assim,
+operações nativas do WASM que não chamam o interrupt do QuickJS, como converter um BigInt muito grande em texto, não
+passam do teto nem congelam requisições, SSE, aprovações ou outros lotes do servidor.
+
+O `navegador_ver`
 fica fora do `codigo`, porque a imagem não tem o que fazer no sandbox. A aprovação pendente encerra o lote como antes:
 aprovada, o bot recebe o resultado daquela ação e segue fora do lote. Fica fora deste recorte o lote retomar sozinho
 depois da aprovação.
