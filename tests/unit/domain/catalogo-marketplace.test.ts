@@ -64,6 +64,12 @@ describe("catálogo público com login gerenciado (ADR-057)", () => {
     expect(apps.find((a) => a.slug === "notion")?.categoria).toBe("Conhecimento");
   });
 
+  it("Granola mantém a política somente leitura quando o provedor confirma o toolkit", () => {
+    const app = mesclarCatalogo([{ slug: "granola-mcp", nome: "Granola MCP", logo: null }]).find((a) => a.slug === "granola-mcp");
+    expect(app).toMatchObject({ nome: "Granola", somenteLeitura: true });
+    expect(app?.orientacaoConexao).toContain("últimos 30 dias");
+  });
+
   it("o resto entra depois de tudo, em ordem alfabética, marcado doCatalogo, com a descrição do provedor", () => {
     const apps = mesclarCatalogo(
       [{ slug: "slack", nome: "Slack", logo: null }],

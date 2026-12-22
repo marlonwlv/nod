@@ -44,9 +44,10 @@ outra conta nem reduzir a proteção do Nod. A [orientação oficial Composio](h
 detalha consentimento e diagnóstico. Concessão do bot no Nod não substitui consentimento Microsoft.
 
 Fathom e Otter dão acesso a reuniões/transcrições existentes nas ações selecionadas;
-conectar não grava. Granola expõe notas/transcrições e operações de organização, conforme plano
-e permissões do workspace. A [Composio espelha o MCP oficial Granola](https://docs.composio.dev/kb/guide/toolkits-granola-mcp):
-metadados ausentes não devem ser inventados.
+conectar não grava. No Nod, o Granola é deliberadamente **somente leitura**: a sonda descarta toda
+ferramenta sem `readOnlyHint`, inclusive após reconexão ou re-sonda, e a tela oferece apenas Nenhum/Ler.
+A [Composio espelha o MCP oficial Granola](https://docs.composio.dev/kb/guide/toolkits-granola-mcp),
+com OAuth individual; metadados ausentes não devem ser inventados.
 
 Fireflies tem ação para adicionar bot a uma reunião e upload de áudio; Read AI tem
 `CREATE_MEETING_AGENT`. São efeitos de escrita, distintos de consultar uma transcrição.

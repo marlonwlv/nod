@@ -24,6 +24,7 @@ const estado = (p: Partial<Estado> = {}): Estado => ({
     { slug: "slack", nome: "Slack", descricao: "Conversas.", categoria: "Comunicação", logo: null },
     { slug: "fireflies", nome: "Fireflies", descricao: "Reuniões.", categoria: "Reuniões", logo: null, conexao: "chave", doCatalogo: true },
     { slug: "github", nome: "GitHub", descricao: "Código.", categoria: "Desenvolvimento", logo: null },
+    { slug: "granola-mcp", nome: "Granola", descricao: "Notas.", categoria: "Conhecimento", logo: null, somenteLeitura: true },
   ],
   conectores: [
     conector("slack"),
@@ -50,7 +51,8 @@ describe("o adaptador real do Marketplace em modal", () => {
     expect(por.get("github")).toMatchObject({ situacao: "nao_conectado", desligado: true, conectorId: "c-github" });
     expect(f.bots.map((b) => b.nome)).toEqual(["Clarice"]);
     expect(f.acessos["c-slack"]?.padrao).toBe("leitura");
-    expect(f.total).toBe(3);
+    expect(por.get("granola-mcp")).toMatchObject({ somenteLeitura: true });
+    expect(f.total).toBe(4);
   });
 
   it("o motivo da atenção muda com o jeito de conectar", () => {

@@ -15,6 +15,8 @@ import type { SituacaoApp } from "../../telas/app-acesso.ts";
 /** Um app na vitrine, já com o estado dele para esta pessoa. */
 export type AppDaVitrine = {
   slug: string;
+  /** O app só expõe consulta: a tela oferece Nenhum/Ler e o gateway remove qualquer escrita. */
+  somenteLeitura?: boolean;
   nome: string;
   descricao: string;
   categoria: string;

@@ -25,6 +25,11 @@ export type AppGerenciado = AppDoProvedor & {
 const CURADORIA = new Map(APPS_MARKETPLACE.map((a) => [a.slug, a]));
 const ORDEM = new Map(APPS_MARKETPLACE.map((a, i) => [a.slug, i]));
 
+/** Política curada que prevalece sobre ferramentas anunciadas pelo provedor. */
+export function appSomenteLeitura(slug: string): boolean {
+  return APPS_MARKETPLACE.some((app) => app.slug === slug && app.somenteLeitura === true);
+}
+
 /**
  * definido em 2026-09-29 (ADR-057): o slug que vira conector. É o `SLUG` de
  * src/use-cases/registrar-conector.ts e o grupo das rotas `/marketplace/:slug/conectar|verificar`, com
@@ -86,6 +91,7 @@ function montar(p: AppDoProvedor, g: AppGerenciado | undefined, noPainel = false
     // definido em 2026-09-24 ("rotina nasce com o acesso"): o card da rotina escreve o "Não inclui" curado.
     ...(c?.naoIncluiNaLeitura ? { naoIncluiNaLeitura: c.naoIncluiNaLeitura } : {}),
     ...(c?.orientacaoConexao ? { orientacaoConexao: c.orientacaoConexao } : {}),
+    ...(c?.somenteLeitura ? { somenteLeitura: true as const } : {}),
     logo: p.logo ?? g?.logo ?? null,
     // Com auth config no painel o login é o dele (OAuth ou o que o projeto configurou): a chave só vale fora dele.
     ...(g?.conexao === "chave" && !noPainel ? { conexao: "chave" as const } : {}),

@@ -102,6 +102,22 @@ describe("marketplace (revisto em 2026-09-25)", () => {
     expect(html).toContain('data-act="conectar-app" data-id="clickup">Conectar ClickUp');
   });
 
+  it("Granola oferece somente Nenhum/Ler e informa o limite do plano gratuito", () => {
+    const app = APPS_MARKETPLACE.find((a) => a.slug === "granola-mcp")!;
+    const antes = renderConectores({ ...base, marketplace: [{ ...app, logo: null }], conectores: [], tela: { tipo: "conectores", gaveta: { slug: app.slug, passo: "detalhes" } } });
+    expect(antes).toContain("últimos 30 dias");
+    const html = renderConectores({
+      ...base,
+      marketplace: [{ ...app, logo: null }],
+      conectores: [conector(app.slug, { catalogo: [{ nome: "GRANOLA_MCP_LIST_MEETINGS", descricao: "", schema: {}, readOnlyHint: true, grupo: "ler" }] })],
+      tela: { tipo: "conectores", gaveta: { slug: app.slug, passo: "quem-usa" } },
+    });
+    expect(html).toContain("Quem pode usar o Granola?");
+    expect(html).toContain('data-nivel="leitura"');
+    expect(html).not.toContain('data-nivel="escrita"');
+    expect(html).toContain("somente leitura");
+  });
+
   it("sem o Composio do time, a grade avisa e leva à tela avançada", () => {
     expect(renderConectores({ ...base, composioConfigurado: false })).toContain("o Composio do time precisa estar configurado");
   });

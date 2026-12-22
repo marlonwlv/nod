@@ -66,7 +66,7 @@ const mesmaConta = (a: ContaDaVitrine, b: ContaDaVitrine): boolean => a.chave ==
 const mesmasContas = (a: AppDaVitrine["contas"], b: AppDaVitrine["contas"]): boolean =>
   a === b || (!!a && !!b && a.length === b.length && a.every((c, i) => mesmaConta(c, b[i] as ContaDaVitrine)));
 export function mesmoApp(a: AppDaVitrine, b: AppDaVitrine): boolean {
-  return a.slug === b.slug && a.nome === b.nome && a.descricao === b.descricao && a.categoria === b.categoria && a.chave === b.chave && a.logo === b.logo
+  return a.slug === b.slug && a.nome === b.nome && a.descricao === b.descricao && a.categoria === b.categoria && a.chave === b.chave && a.somenteLeitura === b.somenteLeitura && a.logo === b.logo
     && a.situacao === b.situacao && a.conectorId === b.conectorId && a.desligado === b.desligado && a.falha === b.falha && a.recomendado === b.recomendado
     && mesmoLogin(a.login, b.login) && mesmosNiveis(a.niveis, b.niveis) && a.multiconta === b.multiconta && mesmasContas(a.contas, b.contas);
 }
@@ -139,6 +139,7 @@ export function montarFoto(e: Estado, acessos: (conectorId: string) => AcessosDo
       nome: app.nome,
       descricao: app.descricao,
       categoria: app.categoria,
+      somenteLeitura: app.somenteLeitura === true,
       chave,
       logo: fonteDoLogo(e, app.slug),
       situacao,

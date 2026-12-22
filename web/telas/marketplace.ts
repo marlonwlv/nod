@@ -130,30 +130,31 @@ function filtros(atual: Filtro, conectados: number, atencao: number): string {
 
 // ------------------------------------------------------------------------------------ gaveta
 
-function seletorNivel(agenteId: string, conectorId: string, atual: NivelAtual, nome: string): string {
+function seletorNivel(agenteId: string, conectorId: string, atual: NivelAtual, nome: string, somenteLeitura: boolean): string {
   const op = (n: Nivel) => `<button type="button" class="seg${n === atual ? " ativo" : ""}" data-act="nivel-bot" data-id="${esc(agenteId)}" data-conector="${esc(conectorId)}" data-nivel="${n}" aria-pressed="${n === atual}">${esc(ROTULO_NIVEL[n])}</button>`;
-  return `<div class="segmentado" role="group" aria-label="${esc(`Acesso de ${nome}`)}">${op("nenhum")}${op("leitura")}${op("escrita")}</div>`;
+  return `<div class="segmentado" role="group" aria-label="${esc(`Acesso de ${nome}`)}">${op("nenhum")}${op("leitura")}${somenteLeitura ? "" : op("escrita")}</div>`;
 }
 
-function quemPodeUsar(estado: Estado, c: Conector, titulo: string, nomeApp: string): string {
+function quemPodeUsar(estado: Estado, c: Conector, titulo: string, app: AppComLogo): string {
   const bots = meusBots(estado);
   const linhas = bots.map((a) => {
     const nivel = nivelDoBot(estado, a.id, c);
     // "Personalizado": ações dadas uma a uma (pela rotina, pelo card, na tela avançada). Nenhum botão aceso —
     // escolher um nível mexe só em ler, criar, editar e comentar; apagar e o resto ficam como estão.
     const sub = nivel === "personalizado" ? "Personalizado · ações escolhidas uma a uma" : seguePadrao(c.id, a.id) ? "Segue o padrão do app" : a.titulo || "Seu bot";
-    return `<div class="quem-linha">${caixaDoBot(c.id, a.id, a.nome)}${iconeAgente(a, "sm")}<div class="quem-nome"><b>${esc(a.nome)}</b><small>${esc(sub)}</small></div>${seletorNivel(a.id, c.id, nivel, a.nome)}</div>`;
+    return `<div class="quem-linha">${caixaDoBot(c.id, a.id, a.nome)}${iconeAgente(a, "sm")}<div class="quem-nome"><b>${esc(a.nome)}</b><small>${esc(sub)}</small></div>${seletorNivel(a.id, c.id, nivel, a.nome, app.somenteLeitura === true)}</div>`;
   }).join("");
   // ADA-241: o padrão do app e a barra de lote (web/telas/acessos-do-app.ts).
-  const topo = bots.length ? `${linhaDoPadrao(c.id, nomeApp)}${barraDeLote(c.id, nomeApp, bots.map((a) => a.id))}` : "";
-  return `<section class="gaveta-secao"><h3>${esc(titulo)}</h3>${topo}${bots.length ? `<div class="quem-lista">${linhas}</div>` : '<p class="mudo">Você ainda não tem bots.</p>'}<p class="mudo">Quem ficar sem acesso pode pedir na conversa quando precisar; você decide ali, com um clique. Apagar fica sempre de fora de "Ler e alterar".</p></section>`;
+  const topo = bots.length ? `${linhaDoPadrao(c.id, app.nome, app.somenteLeitura === true)}${barraDeLote(c.id, app.nome, bots.map((a) => a.id), app.somenteLeitura === true)}` : "";
+  const nota = app.somenteLeitura ? "Este app disponibiliza somente leitura." : 'Apagar fica sempre de fora de "Ler e alterar".';
+  return `<section class="gaveta-secao"><h3>${esc(titulo)}</h3>${topo}${bots.length ? `<div class="quem-lista">${linhas}</div>` : '<p class="mudo">Você ainda não tem bots.</p>'}<p class="mudo">Quem ficar sem acesso pode pedir na conversa quando precisar; você decide ali, com um clique. ${esc(nota)}</p></section>`;
 }
 
-function oQueLibera(estado: Estado, slug: string): string {
-  const leitura = podeENao(estado, slug, "leitura");
+function oQueLibera(estado: Estado, app: AppComLogo): string {
+  const leitura = podeENao(estado, app.slug, "leitura");
   return `<section class="gaveta-secao"><h3>O que os bots podem fazer</h3>
     <div class="nivel-caixa"><b>Ler</b><p>${esc(leitura.pode[0] ?? "")}. ${esc(leitura.nao[0] ?? "")}.</p></div>
-    <div class="nivel-caixa"><b>Ler e alterar</b><p>Também criar, editar e comentar. Apagar fica sempre de fora.</p></div>
+    ${app.somenteLeitura ? "" : '<div class="nivel-caixa"><b>Ler e alterar</b><p>Também criar, editar e comentar. Apagar fica sempre de fora.</p></div>'}
   </section>`;
 }
 
@@ -173,13 +174,13 @@ function gaveta(estado: Estado, app: AppComLogo, passo: "detalhes" | "quem-usa")
   let corpo: string;
   let rodape: string;
   if (s === "conectando") {
-    corpo = `${blocoEsperando(app.nome, login?.url ?? null, false, login?.semJanela === true)}${oQueLibera(estado, app.slug)}`;
+    corpo = `${blocoEsperando(app.nome, login?.url ?? null, false, login?.semJanela === true)}${oQueLibera(estado, app)}`;
     rodape = botao("cancelar-conexao", "Cancelar", { classe: "link", id: app.slug });
   } else if ((s === "conectado" || s === "atencao") && c) {
     const status = s === "atencao"
       ? `<div class="gaveta-status">${blocoFalhou(`O ${app.nome} ${motivoDaFalha(c)}.`, "", "Entrar de novo costuma resolver.")}</div>`
       : `<div class="gaveta-status"><span class="bolinha-ok" aria-hidden="true"></span><div><b>Conectado</b><small>${c.sondadoEm ? `Funcionando · verificado ${esc(haQuanto(estado.agora - c.sondadoEm))}` : "Funcionando"}</small></div></div>`;
-    corpo = `${status}${quemPodeUsar(estado, c, passo === "quem-usa" ? `Quem pode usar o ${app.nome}?` : "Quem usa", app.nome)}${detalhesTecnicos(c)}`;
+    corpo = `${status}${quemPodeUsar(estado, c, passo === "quem-usa" ? `Quem pode usar o ${app.nome}?` : "Quem usa", app)}${detalhesTecnicos(c)}`;
     rodape = passo === "quem-usa"
       ? botao("fechar-gaveta", "Pronto", { classe: "pri" })
       // revisto em 2026-09-25 (revisão do PR #68): "Entrar de novo" só com o app em atenção — refazer o login
@@ -187,7 +188,7 @@ function gaveta(estado: Estado, app: AppComLogo, passo: "detalhes" | "quem-usa")
       : `${s === "atencao" ? botao("conectar-app", "Entrar de novo", { classe: "pri", id: app.slug }) : ""}${botao("desconectar-app", `Desconectar ${esc(app.nome)}`, { classe: "link perigo", id: c.id })}`;
   } else {
     const falha = login?.falhou ? blocoFalhou(login.falhou) : "";
-    corpo = `${falha}<p class="gaveta-desc">${esc(app.descricao)}</p>${oQueLibera(estado, app.slug)}${comoFunciona(app.nome)}`;
+    corpo = `${falha}<p class="gaveta-desc">${esc(app.descricao)}</p>${oQueLibera(estado, app)}${comoFunciona(app.nome)}`;
     rodape = botao("conectar-app", `${login?.falhou ? "Tentar de novo" : `Conectar ${esc(app.nome)}`} ${SETA_EXTERNA}`, { classe: "pri largo", id: app.slug });
   }
   return `<div class="gaveta-fundo" data-act="fechar-gaveta"></div>

@@ -172,7 +172,7 @@ export function QuemPodeUsar({ app, conectorId, conectadoAgora, foto, api, aoVol
         <CaixaDoCabecalho marcados={marcados} total={ids.length} aoMudar={() => setSel(alternarTodos(sel, ids))} />
         <p className="rx-mk-lote-texto" aria-live="polite">{textoDaSelecao(marcados, ids.length)}</p>
         <span className="rx-mk-lote-aplicar" id="rx-mk-aplicar">{rotuloDoAplicar(marcados)}</span>
-        <Segmentado rotulo={rotuloDoAplicar(marcados).replace(":", "")} atual={null} acao ocupado={ocupado} aoEscolher={noLote} />
+        <Segmentado rotulo={rotuloDoAplicar(marcados).replace(":", "")} atual={null} acao ocupado={ocupado} somenteLeitura={app.somenteLeitura} aoEscolher={noLote} />
       </div>
     );
   }
@@ -221,7 +221,7 @@ export function QuemPodeUsar({ app, conectorId, conectadoAgora, foto, api, aoVol
                 <input type="checkbox" className="rx-mk-caixinha" checked={sel.has(b.id)} aria-label={`Selecionar ${b.nome}`} onChange={() => setSel(alternar(sel, b.id))} />
                 <Mascote bot={b} tamanho="sm" />
                 <div className="rx-mk-bot-texto"><b>{b.nome}</b><span>{sub}</span></div>
-                <Segmentado rotulo={`Acesso de ${b.nome}`} atual={nivel} aoEscolher={(n) => api.definirNivel(b.id, conectorId, n)} />
+                <Segmentado rotulo={`Acesso de ${b.nome}`} atual={nivel} somenteLeitura={app.somenteLeitura} aoEscolher={(n) => api.definirNivel(b.id, conectorId, n)} />
               </div>
             );
           })}
@@ -251,12 +251,12 @@ export function QuemPodeUsar({ app, conectorId, conectadoAgora, foto, api, aoVol
             <b id="rx-mk-padrao-t">Bots novos começam com</b>
             <span>Vale também para quem segue o padrão no {app.nome}.</span>
           </div>
-          <Segmentado rotulo="Bots novos começam com" atual={acessos?.padrao ?? null} ocupado={!acessos} aoEscolher={noPadrao} />
+          <Segmentado rotulo="Bots novos começam com" atual={acessos?.padrao ?? null} ocupado={!acessos} somenteLeitura={app.somenteLeitura} aoEscolher={noPadrao} />
         </div>
       ) : null}
       <div className="rx-mk-legenda">
         <p><b>Ler</b> {notas.ler}</p>
-        <p><b>Ler e alterar</b> {notas.escrita}</p>
+        {app.somenteLeitura ? null : <p><b>Ler e alterar</b> {notas.escrita}</p>}
       </div>
       <div className="rx-mk-rodape">
         {conectorId ? <button type="button" className="rx-mk-bt rx-mk-perigo" onClick={() => void desconectar()} disabled={desconectando} aria-busy={desconectando || undefined}>{desconectando ? "Desconectando…" : `Desconectar o ${app.nome}`}</button> : null}
