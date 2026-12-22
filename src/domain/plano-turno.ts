@@ -18,6 +18,7 @@ import { ORCAMENTO_RESULTADO_CHARS } from "../shared/constantes.ts";
 import { nuncaPermanente } from "./aprovacao-permanente.ts";
 import { conectorTocaDadoPessoal } from "./dado-pessoal.ts";
 import { separarChave } from "./contas-do-app.ts";
+import { capacidadePermitidaPeloApp } from "./catalogo-marketplace.ts";
 import { ErroDeDominio } from "./erro.ts";
 import { comArquivoDoMac } from "./arquivo-do-mac.ts";
 import { resolverLocalidade } from "./localidade-turno.ts";
@@ -243,7 +244,7 @@ function ferramentasDeConectores(conectores: readonly Conector[], concessoes: re
   for (const c of conectores) {
     if (!c.habilitado) continue;
     const minhas = concessoes.filter((g) => g.agenteId === agenteId && g.conectorId === c.id).map((g) => g.capacidade);
-    const caps = c.catalogo.filter((cap) => minhas.includes(cap.nome));
+    const caps = c.catalogo.filter((cap) => minhas.includes(cap.nome) && capacidadePermitidaPeloApp(c.slug, cap));
     if (caps.length === 0) continue;
     // definido em 2026-09-16: todo conteúdo de conector é não confiável (ADR-026), logo o servidor é 'untrusted' sempre
     servidores.push({ conectorId: c.id, nome: c.slug, trust: "untrusted", transporte: c.transporte });

@@ -4,6 +4,7 @@ import {
   DESCRICAO_PADRAO,
   type AppComLogo,
 } from "../contracts/marketplace.ts";
+import { separarChave } from "./contas-do-app.ts";
 
 /** O que o provedor diz existir: só o mínimo que o `GET /auth_configs` garante. */
 export type AppDoProvedor = { slug: string; nome: string; logo: string | null };
@@ -27,7 +28,16 @@ const ORDEM = new Map(APPS_MARKETPLACE.map((a, i) => [a.slug, i]));
 
 /** Política curada que prevalece sobre ferramentas anunciadas pelo provedor. */
 export function appSomenteLeitura(slug: string): boolean {
-  return APPS_MARKETPLACE.some((app) => app.slug === slug && app.somenteLeitura === true);
+  const appSlug = separarChave(slug)?.app ?? slug;
+  return APPS_MARKETPLACE.some((app) => app.slug === appSlug && app.somenteLeitura === true);
+}
+
+/**
+ * Apps curados como somente leitura falham fechados: catálogo legado sem anotação é escrita até prova em contrário.
+ * Esta regra é usada tanto ao conceder quanto ao executar; a sonda é só a primeira camada.
+ */
+export function capacidadePermitidaPeloApp(slug: string, capacidade: { readOnlyHint?: boolean }): boolean {
+  return !appSomenteLeitura(slug) || capacidade.readOnlyHint === true;
 }
 
 /**

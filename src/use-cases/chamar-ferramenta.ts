@@ -10,6 +10,7 @@ import { aPedidoDeOutraPessoa, modoNoTurno, type GatilhoDeRevisao } from "../dom
 import { RISCO_APAGAR_NO_APP, RISCO_DO_GATILHO } from "../domain/revisor.ts";
 import { permitidaAPedidoDeOutraPessoa } from "../domain/plano-turno.ts";
 import { conectorTrazConteudoDeFora } from "../domain/conteudo-de-fora.ts";
+import { capacidadePermitidaPeloApp } from "../domain/catalogo-marketplace.ts";
 import { errosDoSchema } from "../domain/schema-args.ts";
 import { ehErroDeInfraDaTx } from "../db/tx.ts";
 import { temFalha } from "../domain/disjuntor-conector.ts";
@@ -408,6 +409,8 @@ async function fase1(deps: Deps, input: EntradaChamarFerramenta, viaCatalogo: bo
   const conector = await deps.repos.conectores.buscar(conectorId);
   if (!conector || !conector.habilitado) return negar("capacidade_desligada", "ferramenta_negada", conectorId);
   const tool = ferramenta.nome.startsWith(`${conector.slug}__`) ? ferramenta.nome.slice(conector.slug.length + 2) : ferramenta.nome;
+  const capacidade = conector.catalogo.find((c) => c.nome === tool);
+  if (!capacidade || !capacidadePermitidaPeloApp(conector.slug, capacidade)) return negar("capacidade_desligada", "ferramenta_negada", conectorId);
   const concessoes = await deps.repos.concessoes.doAgente(input.agenteId);
   if (!concessoes.some((c) => c.conectorId === conectorId && c.capacidade === tool)) return negar("capacidade_desligada", "ferramenta_negada", conectorId);
   // revisto em 2026-10-01 (ADR-066, "o bot tem o que você deu; o modo decide"): saíram as duas negações que vinham
@@ -423,23 +426,23 @@ async function fase1(deps: Deps, input: EntradaChamarFerramenta, viaCatalogo: bo
   // modo. Bloqueado e escrita em só leitura voltam negados (transitória: o bot segue e conta à pessoa); "Sempre pedir"
   // numa leitura volta como "peça aprovação" (a leitura não passa pela decisão abaixo); o resto vai à decisão.
   const ajustes = await ajustesDoBot(deps, input.agenteId);
-  const nivel = nivelDaFerramenta(ajustes.niveis, input.agenteId, conector.slug, tool, ferramenta.readOnlyHint ? "leitura" : "escrita");
-  if (barradoDeAntemao(nivel, ajustes.soLeitura, ferramenta.readOnlyHint === true)) return negar("alcance_insuficiente", "ferramenta_negada", conectorId, true, "recusado_pela_pessoa");
-  if (ferramenta.readOnlyHint && nivel === "sempre_pedir") return negar("alcance_insuficiente", "ferramenta_negada", conectorId, true);
+  const somenteLeitura = capacidade.readOnlyHint === true;
+  const nivel = nivelDaFerramenta(ajustes.niveis, input.agenteId, conector.slug, tool, somenteLeitura ? "leitura" : "escrita");
+  if (barradoDeAntemao(nivel, ajustes.soLeitura, somenteLeitura)) return negar("alcance_insuficiente", "ferramenta_negada", conectorId, true, "recusado_pela_pessoa");
+  if (somenteLeitura && nivel === "sempre_pedir") return negar("alcance_insuficiente", "ferramenta_negada", conectorId, true);
   let medir: (() => Promise<unknown>) | null = null;
   // A leitura declarada pelo conector não passa por decidirAprovacao: é a regra `consulta_sem_decisao` (passo 5 dela).
   let regraDaChamada: { regra: string; versao: number } = { regra: REGRA_CONSULTA_SEM_DECISAO, versao: VERSAO_CONSULTA_SEM_DECISAO };
   let revisar: { gatilho: GatilhoDeRevisao; arriscada: boolean; contaminadoTurno: boolean; contaminado: boolean; agente: Awaited<ReturnType<Deps["repos"]["agentes"]["buscar"]>> } | null = null;
-  if (!ferramenta.readOnlyHint) {
+  if (!somenteLeitura) {
     const agente = await deps.repos.agentes.buscar(input.agenteId);
     // NOD-443 (ADR-143, revisão 3): no turno a pedido de outra pessoa vale o manual, qualquer que seja o modo da dona.
     const modo = modoNoTurno(agente?.modoAprovacao, plano.autoria) ?? "manual";
-    const capacidade = conector.catalogo.find((c) => c.nome === tool);
     const semprePermitir = await semprePermitirVivo(deps, input.agenteId, plano);
     const destino = { conector: conector.slug, ferramenta: tool, argumentos: (input.argumentos ?? {}) as Record<string, unknown> };
     const contaminado = await deps.repos.turnos.contaminado(input.turnoId);
-    const arriscada = capacidade ? acaoArriscadaNoApp(capacidade) : true;
-    const envioParaFora = capacidade ? envioParaForaNoApp(capacidade) : false;
+    const arriscada = acaoArriscadaNoApp(capacidade);
+    const envioParaFora = envioParaForaNoApp(capacidade);
     const contaminadoTurno = contaminado || plano.confiancaEntrada !== "confiavel";
     // ADR-115 (PR 5 dos modos de aprovação): o revisor do Automático chega à chamada direta — a chave ligada e o modo atual
     // automático. Desligada, a decisão é a de hoje, byte a byte. O "contaminado" do envio olha também a conversa nas
@@ -506,7 +509,7 @@ async function fase1(deps: Deps, input: EntradaChamarFerramenta, viaCatalogo: bo
         tool,
         argumentos: (input.argumentos ?? {}) as Record<string, unknown>,
         rotina,
-        somenteLeitura: ferramenta.readOnlyHint === true,
+        somenteLeitura,
         negacao: { turnoId: input.turnoId, agenteId: input.agenteId, conversaId: plano.conversaId, nome: input.nome, ...(plano.autoria ? { autoria: plano.autoria } : {}) },
         comFalha: temFalha({ ultimaFalha: conector.ultimaFalha, falhasSeguidas: conector.falhasSeguidas ?? 0, timeoutsSeguidos: conector.timeoutsSeguidos ?? 0, proximaSondaEm: conector.proximaSondaEm ?? null, foraDoArDesde: conector.foraDoArDesde ?? null }),
       },

@@ -6,6 +6,7 @@ import { SLUG_GITHUB } from "../contracts/github.ts";
 import { separarChave } from "./contas-do-app.ts";
 import { ErroDeDominio } from "./erro.ts";
 import { capacidadesDoNivel } from "./grupos-de-acesso.ts";
+import { capacidadePermitidaPeloApp } from "./catalogo-marketplace.ts";
 
 type Catalogo = readonly Pick<CapacidadeConector, "nome" | "readOnlyHint">[];
 
@@ -88,6 +89,10 @@ export function normalizarPedidoAcesso(entrada: {
   const porNome = new Map(conector.catalogo.map((c) => [c.nome, c]));
   const desconhecidas = capacidades.filter((c) => !porNome.has(c));
   if (desconhecidas.length > 0) throw new ErroDeDominio("entrada_invalida", { cause: `capacidades fora do catálogo: ${desconhecidas.join(", ")}` });
+  if (capacidades.some((nome) => {
+    const capacidade = porNome.get(nome);
+    return capacidade !== undefined && !capacidadePermitidaPeloApp(pedido.conector, capacidade);
+  })) throw new ErroDeDominio("nao_permitido", { cause: "app somente leitura" });
   const escrita = capacidades.filter((c) => porNome.get(c)?.readOnlyHint !== true);
   const naoDeclarada = escrita.filter((c) => !declaradas.has(c));
   if (emRotina && naoDeclarada.length > 0) throw new ErroDeDominio("nao_permitido", { cause: `turno de rotina só pede leitura ou a escrita declarada: ${naoDeclarada.join(", ")}` });

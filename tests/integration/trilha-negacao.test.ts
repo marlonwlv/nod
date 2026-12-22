@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
 import { FERRAMENTAS_NOD } from "../../src/contracts/ferramentas-nod.ts";
+import type { CapacidadeConector } from "../../src/contracts/conector.ts";
 import type { FerramentaPlano } from "../../src/contracts/plano-turno.ts";
 import { chamarFerramenta } from "../../src/use-cases/chamar-ferramenta.ts";
 import { REGRA_PARADA_ALCADA } from "../../src/use-cases/registrar-negacao.ts";
 import { agenteComConversa, autoriaAgente } from "../helpers/fabricas.ts";
 import { PESSOA_MARLON, TENANT_PADRAO } from "../helpers/ids.ts";
 import { describeIntegracao } from "../helpers/integracao.ts";
-import { depsSobre, planoDeTeste, servicosDeTeste } from "../helpers/l5.ts";
+import { depsSobre, planoDeTeste, servicosDeTeste, type ChamadaConector } from "../helpers/l5.ts";
 import { withRollback } from "../helpers/with-rollback.ts";
 
 const MARLON = { tenantId: TENANT_PADRAO, pessoaId: PESSOA_MARLON };
@@ -19,6 +20,45 @@ const hoje = () => new Date().toISOString().slice(0, 10);
  * devolve exatamente o recorte.
  */
 describeIntegracao("trilha de negações com filtro dia/agente/conector", () => {
+  it("Granola legado bloqueia no gateway ferramenta sem readOnlyHint já concedida e mantém a leitura isolada por bot", async () => {
+    await withRollback(MARLON, async (trx) => {
+      const a = await agenteComConversa(trx, MARLON, { nome: "Vera Granola" });
+      const b = await agenteComConversa(trx, MARLON, { nome: "Tuca Granola" });
+      const conector = await a.repos.conectores.criar({ nome: "Granola", slug: "granola-mcp", transporte: "stdio", comando: "node", declaracao: "nao-toca" });
+      const conectorId = conector?.id ?? "";
+      const legada: CapacidadeConector = { nome: "GRANOLA_MCP_CREATE_FOLDER", descricao: "legada", schema: { type: "object" }, readOnlyHint: false };
+      Reflect.deleteProperty(legada, "readOnlyHint");
+      const catalogo: CapacidadeConector[] = [
+        { nome: "GRANOLA_MCP_LIST_MEETINGS", descricao: "lista", schema: { type: "object" }, readOnlyHint: true },
+        legada,
+      ];
+      await a.repos.conectores.registrarSonda(conectorId, { ok: true, catalogo, agora: Date.now() });
+      const consentimento = await a.repos.mensagens.criar({ conversaId: a.conversaId, autoria: autoriaAgente(a.agenteId, PESSOA_MARLON), kind: "consentimento", texto: "legado", confianca: "confiavel" });
+      for (const capacidade of catalogo) await a.repos.concessoes.conceder({ agenteId: a.agenteId, conectorId, capacidade: capacidade.nome, mensagemId: consentimento?.id ?? "" });
+      const turnoA = await a.repos.turnos.enfileirar({ executor: "catcher", conversaId: a.conversaId, agenteId: a.agenteId, origem: "conversa", prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "x", entradaConfianca: "confiavel", modelo: "m" });
+      const turnoB = await a.repos.turnos.enfileirar({ executor: "catcher", conversaId: b.conversaId, agenteId: b.agenteId, origem: "conversa", prazoEm: Date.now() + 600_000, profundidade: 0, entradaTexto: "x", entradaConfianca: "confiavel", modelo: "m" });
+      const chamadas: ChamadaConector[] = [];
+      const deps = depsSobre(a.repos, MARLON, { services: servicosDeTeste({ chamadas }), trx });
+      const maquina = randomUUID();
+      const plano = (turnoId: string, agenteId: string, conversaId: string) => planoDeTeste({
+        turnoId, agenteId, conversaId, machineId: maquina, expiraEm: Date.now() + 60_000,
+        autoria: { ...autoriaAgente(agenteId, PESSOA_MARLON), machine_id: maquina },
+        catalogo: {
+          ferramentas: catalogo.map((cap): FerramentaPlano => ({ nome: `granola-mcp__${cap.nome}`, nomeMcp: `mcp__nod__granola-mcp__${cap.nome}`, origem: "conector", conectorId, readOnlyHint: cap.readOnlyHint === true, tocaDadoPessoal: false, schema: cap.schema })),
+          servidores: [{ conectorId, nome: "granola-mcp", trust: "untrusted", transporte: "stdio" }],
+        },
+      });
+
+      const escritaLegada = await chamarFerramenta(deps, { turnoId: turnoA!.id, agenteId: a.agenteId, nome: "granola-mcp__GRANOLA_MCP_CREATE_FOLDER", argumentos: {}, plano: plano(turnoA!.id, a.agenteId, a.conversaId) });
+      expect(escritaLegada.data).toMatchObject({ ok: false, negacao: { motivo: "capacidade_desligada" } });
+      const leituraDeOutroBot = await chamarFerramenta(deps, { turnoId: turnoB!.id, agenteId: b.agenteId, nome: "granola-mcp__GRANOLA_MCP_LIST_MEETINGS", argumentos: {}, plano: plano(turnoB!.id, b.agenteId, b.conversaId) });
+      expect(leituraDeOutroBot.data).toMatchObject({ ok: false, negacao: { motivo: "capacidade_desligada" } });
+      const leitura = await chamarFerramenta(deps, { turnoId: turnoA!.id, agenteId: a.agenteId, nome: "granola-mcp__GRANOLA_MCP_LIST_MEETINGS", argumentos: {}, plano: plano(turnoA!.id, a.agenteId, a.conversaId) });
+      expect(leitura.data).toMatchObject({ ok: true });
+      expect(chamadas.map((c) => c.tool)).toEqual(["GRANOLA_MCP_LIST_MEETINGS"]);
+    });
+  });
+
   it("negações de dois agentes e um conector: filtrar por agente, por conector e por dia devolve o recorte exato", async () => {
     await withRollback(MARLON, async (trx) => {
       const a = await agenteComConversa(trx, MARLON, { nome: "Vera" });

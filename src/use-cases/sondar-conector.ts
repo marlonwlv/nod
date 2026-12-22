@@ -1,5 +1,5 @@
 import type { Conector } from "../contracts/conector.ts";
-import { appSomenteLeitura } from "../domain/catalogo-marketplace.ts";
+import { capacidadePermitidaPeloApp } from "../domain/catalogo-marketplace.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
 import { conectorPublico } from "./registrar-conector.ts";
 import type { CasoDeUso } from "./tipos.ts";
@@ -21,9 +21,9 @@ export const sondarConector: CasoDeUso<EntradaSondarConector, SaidaSondarConecto
   const agora = deps.agora();
   // O Granola é uma integração de consulta. A política fica na sonda, não só na tela,
   // para uma re-sonda manual ou uma mudança futura do catálogo remoto nunca reintroduzir escrita.
-  const ferramentas = resultado.ok && appSomenteLeitura(conector.slug)
-    ? resultado.ferramentas.filter((f) => f.readOnlyHint === true)
-    : resultado.ok ? resultado.ferramentas : [];
+  const ferramentas = resultado.ok
+    ? resultado.ferramentas.filter((f) => capacidadePermitidaPeloApp(conector.slug, f))
+    : [];
   const atualizado = await deps.repos.conectores.registrarSonda(
     conector.id,
     resultado.ok ? { ok: true, catalogo: ferramentas, agora } : { ok: false, motivo: resultado.motivo, agora, ...(resultado.causa ? { causa: resultado.causa } : {}) },

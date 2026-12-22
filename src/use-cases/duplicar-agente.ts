@@ -5,6 +5,7 @@ import type { Agente } from "../contracts/agente.ts";
 import type { Conversa } from "../contracts/conversa.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import { nuncaPermanente } from "../domain/aprovacao-permanente.ts";
+import { capacidadePermitidaPeloApp } from "../domain/catalogo-marketplace.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
 import { ehNod } from "../domain/nod.ts";
 import { nomeDaCopia } from "../domain/nome-da-copia.ts";
@@ -138,7 +139,7 @@ async function copiarConcessoes(deps: Deps, de: string, para: string): Promise<R
   const events: RuntimeEvent[] = [];
   for (const [conectorId, capacidades] of porConector) {
     const conector = await deps.repos.conectores.buscar(conectorId);
-    const vigentes = capacidades.filter((cap) => conector?.catalogo.some((f) => f.nome === cap));
+    const vigentes = capacidades.filter((cap) => conector?.catalogo.some((f) => f.nome === cap && capacidadePermitidaPeloApp(conector.slug, f)));
     if (!conector || vigentes.length === 0) continue;
     events.push(...((await concederLote(deps, { agenteId: para, conectorId, capacidades: vigentes })).events ?? []));
   }

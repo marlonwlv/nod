@@ -1,6 +1,7 @@
 import type { AcessoPedido } from "../contracts/acesso.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import { capacidadesDeLeitura } from "../domain/pedido-acesso.ts";
+import { capacidadePermitidaPeloApp } from "../domain/catalogo-marketplace.ts";
 import { concederLote } from "./conceder.ts";
 import type { CasoDeUso } from "./tipos.ts";
 
@@ -44,7 +45,8 @@ export const concederAcessosDaRotina: CasoDeUso<EntradaConcederAcessosDaRotina, 
       saida.pulados.push(acesso.conector);
       continue;
     }
-    const noCatalogo = new Set(conector.catalogo.map((c) => c.nome));
+    const permitidas = conector.catalogo.filter((c) => capacidadePermitidaPeloApp(conector.slug, c));
+    const noCatalogo = new Set(permitidas.map((c) => c.nome));
     const capacidades = acesso.capacidades.length > 0 ? acesso.capacidades.filter((c) => noCatalogo.has(c)) : acesso.nivel === "leitura" ? capacidadesDeLeitura(conector.catalogo) : [];
     if (capacidades.length === 0) {
       saida.pulados.push(acesso.conector);
