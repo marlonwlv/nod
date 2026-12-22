@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Proposta } from "../contracts/conversa.ts";
 import type { RuntimeEvent } from "../contracts/evento.ts";
 import { complementoCapacidades } from "../domain/catalogo-conectores.ts";
+import { capacidadePermitidaPeloApp } from "../domain/catalogo-marketplace.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
 import { redigir } from "../domain/redacao.ts";
 import { autoriaDaPessoa } from "./registrar-negacao.ts";
@@ -68,6 +69,10 @@ export const concederLote: CasoDeUso<EntradaConcederLote, SaidaConcederLote> = a
   // ADR-196: a conta tirada não recebe acesso (um cartão "Permitir" antigo clicado depois do remover).
   if (!conector || conector.removidoEm) throw new ErroDeDominio("nao_encontrado", { cause: "conector" });
   if (capacidades.some((cap) => !conector.catalogo.some((c) => c.nome === cap))) throw new ErroDeDominio("entrada_invalida", { cause: "capacidade fora do catálogo do conector" });
+  if (capacidades.some((nome) => {
+    const capacidade = conector.catalogo.find((c) => c.nome === nome);
+    return capacidade !== undefined && !capacidadePermitidaPeloApp(conector.slug, capacidade);
+  })) throw new ErroDeDominio("nao_permitido", { cause: "app somente leitura" });
   const conversa = await deps.repos.conversas.buscarPropriaDoAgente(agente.id);
   if (!conversa) throw new ErroDeDominio("estado_invalido", { cause: "agente sem conversa própria" });
   const doConector = (await deps.repos.concessoes.doAgente(agente.id)).filter((c) => c.conectorId === conector.id);

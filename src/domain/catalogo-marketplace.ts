@@ -4,6 +4,7 @@ import {
   DESCRICAO_PADRAO,
   type AppComLogo,
 } from "../contracts/marketplace.ts";
+import { separarChave } from "./contas-do-app.ts";
 
 /** O que o provedor diz existir: só o mínimo que o `GET /auth_configs` garante. */
 export type AppDoProvedor = { slug: string; nome: string; logo: string | null };
@@ -24,6 +25,20 @@ export type AppGerenciado = AppDoProvedor & {
 
 const CURADORIA = new Map(APPS_MARKETPLACE.map((a) => [a.slug, a]));
 const ORDEM = new Map(APPS_MARKETPLACE.map((a, i) => [a.slug, i]));
+
+/** Política curada que prevalece sobre ferramentas anunciadas pelo provedor. */
+export function appSomenteLeitura(slug: string): boolean {
+  const appSlug = separarChave(slug)?.app ?? slug;
+  return APPS_MARKETPLACE.some((app) => app.slug === appSlug && app.somenteLeitura === true);
+}
+
+/**
+ * Apps curados como somente leitura falham fechados: catálogo legado sem anotação é escrita até prova em contrário.
+ * Esta regra é usada tanto ao conceder quanto ao executar; a sonda é só a primeira camada.
+ */
+export function capacidadePermitidaPeloApp(slug: string, capacidade: { readOnlyHint?: boolean }): boolean {
+  return !appSomenteLeitura(slug) || capacidade.readOnlyHint === true;
+}
 
 /**
  * definido em 2026-09-29 (ADR-057): o slug que vira conector. É o `SLUG` de
@@ -86,6 +101,7 @@ function montar(p: AppDoProvedor, g: AppGerenciado | undefined, noPainel = false
     // definido em 2026-09-24 ("rotina nasce com o acesso"): o card da rotina escreve o "Não inclui" curado.
     ...(c?.naoIncluiNaLeitura ? { naoIncluiNaLeitura: c.naoIncluiNaLeitura } : {}),
     ...(c?.orientacaoConexao ? { orientacaoConexao: c.orientacaoConexao } : {}),
+    ...(c?.somenteLeitura ? { somenteLeitura: true as const } : {}),
     logo: p.logo ?? g?.logo ?? null,
     // Com auth config no painel o login é o dele (OAuth ou o que o projeto configurou): a chave só vale fora dele.
     ...(g?.conexao === "chave" && !noPainel ? { conexao: "chave" as const } : {}),

@@ -63,10 +63,11 @@ export function Trechos({ trechos, peso = "b" }: { trechos: readonly Trecho[] | 
  *
  * @deprecated Design system antigo (segmentado só do Marketplace; padrão ainda não definido). Sem substituto ainda: não usar em código novo, falar com o Gil. Import novo é erro de lint; ver docs/design-system/componentes.md.
  */
-export function Segmentado({ rotulo, atual, aoEscolher, acao = false, ocupado = false }: { rotulo: string; atual: NivelVisto | null; aoEscolher: (n: NivelPedido) => void; acao?: boolean; ocupado?: boolean }) {
+export function Segmentado({ rotulo, atual, aoEscolher, acao = false, ocupado = false, somenteLeitura = false }: { rotulo: string; atual: NivelVisto | null; aoEscolher: (n: NivelPedido) => void; acao?: boolean; ocupado?: boolean; somenteLeitura?: boolean }) {
+  const niveis: readonly NivelPedido[] = somenteLeitura ? ["nenhum", "leitura"] : ["nenhum", "leitura", "escrita"];
   return (
     <div className={`segmentado rx-mk-seg${acao ? " rx-mk-acao" : ""}`} role="group" aria-label={rotulo} aria-busy={ocupado || undefined}>
-      {(["nenhum", "leitura", "escrita"] as const).map((n) => (
+      {niveis.map((n) => (
         <button key={n} type="button" className={`seg${n === atual ? " ativo" : ""}`} aria-pressed={acao ? undefined : n === atual} onClick={() => aoEscolher(n)}>{ROTULO[n]}</button>
       ))}
     </div>

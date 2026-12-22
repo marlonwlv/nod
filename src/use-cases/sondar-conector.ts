@@ -1,4 +1,5 @@
 import type { Conector } from "../contracts/conector.ts";
+import { capacidadePermitidaPeloApp } from "../domain/catalogo-marketplace.ts";
 import { ErroDeDominio } from "../domain/erro.ts";
 import { conectorPublico } from "./registrar-conector.ts";
 import type { CasoDeUso } from "./tipos.ts";
@@ -18,9 +19,14 @@ export const sondarConector: CasoDeUso<EntradaSondarConector, SaidaSondarConecto
   if (!conector) throw new ErroDeDominio("nao_encontrado", { cause: "conector" });
   const resultado = await deps.services.conectores.sondar(conectorPublico(conector), input.orcamentoMs === undefined ? undefined : { orcamentoMs: input.orcamentoMs });
   const agora = deps.agora();
+  // O Granola é uma integração de consulta. A política fica na sonda, não só na tela,
+  // para uma re-sonda manual ou uma mudança futura do catálogo remoto nunca reintroduzir escrita.
+  const ferramentas = resultado.ok
+    ? resultado.ferramentas.filter((f) => capacidadePermitidaPeloApp(conector.slug, f))
+    : [];
   const atualizado = await deps.repos.conectores.registrarSonda(
     conector.id,
-    resultado.ok ? { ok: true, catalogo: resultado.ferramentas, agora } : { ok: false, motivo: resultado.motivo, agora, ...(resultado.causa ? { causa: resultado.causa } : {}) },
+    resultado.ok ? { ok: true, catalogo: ferramentas, agora } : { ok: false, motivo: resultado.motivo, agora, ...(resultado.causa ? { causa: resultado.causa } : {}) },
   );
   if (!atualizado) throw new ErroDeDominio("nao_encontrado", { cause: "conector de outra pessoa" });
   return { data: { ok: resultado.ok, conector: conectorPublico(atualizado) } };

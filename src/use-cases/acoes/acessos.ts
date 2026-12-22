@@ -4,6 +4,7 @@ import type { RuntimeEvent } from "../../contracts/evento.ts";
 import type { IdAcao } from "../../domain/acoes/index.ts";
 import { alvosDoLote, desfazerDevolveEscrita, fraseDoLote, MAX_BOTS_POR_LOTE, nivelDoConjunto, planoDeVolta, planoDoNivel, PRAZO_DESFAZER_MS, segueOPadrao, type NivelAtual } from "../../domain/acessos-em-lote.ts";
 import { ErroDeDominio } from "../../domain/erro.ts";
+import { capacidadePermitidaPeloApp } from "../../domain/catalogo-marketplace.ts";
 import { assertUuid } from "../apoio-l7.ts";
 import { capacidadesDoNivel, type NivelDeAcesso } from "../../domain/grupos-de-acesso.ts";
 import type { ConjuntoPorBot, MarcaDeAcesso } from "../../repositories/acessos.repo.ts";
@@ -25,12 +26,16 @@ import type { CasoDeUso, Deps } from "../tipos.ts";
 
 type Autor = { porRegra?: PorRegra; botId?: string };
 
+function catalogoPermitido(conector: Conector) {
+  return conector.catalogo.filter((cap) => capacidadePermitidaPeloApp(conector.slug, cap));
+}
+
 /** O app tem de ser da dona (RLS abre os de 'equipe' para leitura; revisão do PR #68). */
 async function conectorDaDona(d: Deps, conectorId: string, nivel: NivelDeAcesso): Promise<Conector> {
   const conector = await d.repos.conectores.buscar(conectorId);
   if (!conector || conector.ownerId !== d.escopo.pessoaId) throw new ErroDeDominio("nao_encontrado", { cause: "conector" });
   if (nivel !== "nenhum" && !conector.habilitado) throw new ErroDeDominio("estado_invalido", { cause: "conecte o app antes de dar acesso" });
-  if (nivel !== "nenhum" && capacidadesDoNivel(conector.catalogo, nivel).length === 0) throw new ErroDeDominio("estado_invalido", { cause: "o app não tem ferramenta para esse nível" });
+  if (nivel !== "nenhum" && capacidadesDoNivel(catalogoPermitido(conector), nivel).length === 0) throw new ErroDeDominio("estado_invalido", { cause: "o app não tem ferramenta para esse nível" });
   return conector;
 }
 
@@ -48,15 +53,18 @@ async function aplicar(d: Deps, agenteId: string, conector: Conector, alvo: { ni
   await d.repos.concessoes.travar(agenteId, conector.id);
   const atuais = await conjuntoAtual(d, agenteId, conector.id);
   const nomes = atuais.map((c) => c.capacidade);
-  const plano = "nivel" in alvo ? planoDoNivel(conector.catalogo, nomes, alvo.nivel) : planoDeVolta(nomes, alvo.conjunto.filter((c) => conector.catalogo.some((x) => x.nome === c)));
+  const catalogo = catalogoPermitido(conector);
+  const plano = "nivel" in alvo ? planoDoNivel(catalogo, nomes, alvo.nivel) : planoDeVolta(nomes, alvo.conjunto.filter((c) => catalogo.some((x) => x.nome === c)));
+  const proibidas = nomes.filter((nome) => conector.catalogo.some((cap) => cap.nome === nome && !capacidadePermitidaPeloApp(conector.slug, cap)));
+  const aRevogar = [...new Set([...plano.revogar, ...proibidas])];
   const events: RuntimeEvent[] = [];
-  const revogar = atuais.filter((c) => plano.revogar.includes(c.capacidade)).map((c) => c.id);
+  const revogar = atuais.filter((c) => aRevogar.includes(c.capacidade)).map((c) => c.id);
   if (revogar.length > 0) events.push(...((await revogarLote(d, { agenteId, concessaoIds: revogar })).events ?? []));
   if (plano.conceder.length > 0) {
     const r = await concederLote(d, { agenteId, conectorId: conector.id, capacidades: plano.conceder, autorTipo: "pessoa", ...(autor.porRegra ? { porRegra: autor.porRegra } : {}) });
     events.push(...(r.events ?? []));
   }
-  const depois = [...nomes.filter((c) => !plano.revogar.includes(c)), ...plano.conceder].sort();
+  const depois = [...nomes.filter((c) => !aRevogar.includes(c)), ...plano.conceder].sort();
   return { antes: [...nomes].sort(), depois, events };
 }
 
@@ -242,7 +250,7 @@ export type SaidaPadrao = { app: string; padrao: NivelDeAcesso; anterior: NivelD
 const definirPadrao: CasoDeUso<{ conectorId: string; nivel: NivelDeAcesso; aplicar?: boolean; confirmado?: boolean } & Autor, SaidaPadrao> = async (d, input) => {
   const conector = await d.repos.conectores.buscar(input.conectorId);
   if (!conector || conector.ownerId !== d.escopo.pessoaId) throw new ErroDeDominio("nao_encontrado", { cause: "conector" });
-  if (input.nivel !== "nenhum" && capacidadesDoNivel(conector.catalogo, input.nivel).length === 0) throw new ErroDeDominio("estado_invalido", { cause: "o app não tem ferramenta para esse nível" });
+  if (input.nivel !== "nenhum" && capacidadesDoNivel(catalogoPermitido(conector), input.nivel).length === 0) throw new ErroDeDominio("estado_invalido", { cause: "o app não tem ferramenta para esse nível" });
   if (input.nivel === "escrita" && input.confirmado !== true) throw new ErroDeDominio("estado_invalido", { cause: "confirmacao_necessaria" });
   // App desligado guarda o padrão, mas não concede nada agora (o nível de cada bot só vale com o app ligado). Quem seguia
   // o padrão continua seguindo pelo nível em vigor: a próxima mudança com o app ligado o alcança (QA-105).
@@ -279,7 +287,7 @@ export async function aplicarPadroes(d: Deps, agenteId: string): Promise<Runtime
   for (const p of await d.repos.acessos.padroes()) {
     const conector = await d.repos.conectores.buscar(p.conectorId);
     if (!conector || conector.ownerId !== d.escopo.pessoaId || !conector.habilitado) continue;
-    const caps = capacidadesDoNivel(conector.catalogo, p.nivel);
+    const caps = capacidadesDoNivel(catalogoPermitido(conector), p.nivel);
     if (caps.length === 0) continue;
     events.push(...((await concederLote(d, { agenteId, conectorId: conector.id, capacidades: caps, autorTipo: "pessoa" })).events ?? []));
     await d.repos.acessos.marcar(agenteId, conector.id, "padrao");

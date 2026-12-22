@@ -110,6 +110,19 @@ describe("conceder / revogar (E6.3, E12.5)", () => {
     expect(c.banco.mensagens.filter((m) => m.kind === "consentimento")).toHaveLength(0);
   });
 
+  it("Granola legado recusa nova concessão de ferramenta sem readOnlyHint", async () => {
+    const c = await cenario();
+    const conector = c.banco.conectores.find((x) => x.id === c.conectorId)!;
+    conector.slug = "granola-mcp";
+    const legada = { nome: "GRANOLA_MCP_CREATE_FOLDER", descricao: "legada", schema: { type: "object" as const }, readOnlyHint: false };
+    Reflect.deleteProperty(legada, "readOnlyHint");
+    conector.catalogo.push(legada);
+
+    await expect(concederLote(c.deps, { agenteId: c.agenteId, conectorId: c.conectorId, capacidades: ["GRANOLA_MCP_CREATE_FOLDER"] })).rejects.toMatchObject({ codigo: "nao_permitido" });
+    expect(c.banco.concessoes).toHaveLength(0);
+    expect(c.banco.mensagens.filter((m) => m.kind === "consentimento")).toHaveLength(0);
+  });
+
   it("revogarLote: o grupo do painel sai inteiro com UM registro escrito; concessão de outro agente é recusada", async () => {
     const c = await cenario();
     const r = await concederLote(c.deps, { agenteId: c.agenteId, conectorId: c.conectorId, capacidades: ["listar_contatos", "ler_agenda"] });

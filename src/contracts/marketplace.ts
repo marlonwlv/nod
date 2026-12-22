@@ -1,5 +1,7 @@
 export type AppMarketplace = {
   slug: string;
+  /** O gateway descarta capacidades sem readOnlyHint e a tela não oferece escrita. */
+  somenteLeitura?: true;
   /** Só aparece com confirmação do catálogo do provedor; não entra no piso offline. */
   exigeProvedor?: true;
   /** Requisito de conexão que a pessoa precisa conhecer antes do login. */
@@ -46,7 +48,7 @@ export const APPS_MARKETPLACE: readonly AppMarketplace[] = [
   { slug: "otter-ai-mcp", nome: "Otter.ai", descricao: "Busque reuniões e leia transcrições às quais sua conta tem acesso. Esta integração não inicia gravações.", categoria: "Conhecimento", exigeProvedor: true, orientacaoConexao: "Requer autenticação Otter disponível no provedor. O acesso depende das permissões da sua conta." },
   { slug: "fathom", nome: "Fathom", descricao: "Consulte reuniões, resumos e transcrições já disponíveis na sua conta. Conectar não inicia gravações.", categoria: "Comunicação", exigeProvedor: true, naoIncluiNaLeitura: ["criar ou excluir webhooks"] },
   { slug: "fireflies", nome: "Fireflies", descricao: "Busque transcrições e consulte reuniões. Enviar áudio ou adicionar o bot a uma reunião exige escrita.", categoria: "Comunicação", exigeProvedor: true, orientacaoConexao: "Conecta com a chave de API da sua conta Fireflies, colada num campo seguro. Nenhum bot vê a chave.", naoIncluiNaLeitura: ["adicionar bot à reunião", "enviar áudio", "apagar transcrições"] },
-  { slug: "granola-mcp", nome: "Granola", descricao: "Busque notas e transcrições disponíveis no seu plano. Conectar não captura áudio nem inicia uma reunião.", categoria: "Conhecimento", exigeProvedor: true, orientacaoConexao: "Requer autenticação Granola disponível no provedor. O acesso a transcrições depende do seu plano e das permissões do workspace.", naoIncluiNaLeitura: ["criar notas", "alterar pastas", "editar notas"] },
+  { slug: "granola-mcp", nome: "Granola", descricao: "Liste reuniões, busque e leia notas disponíveis no seu plano. Conectar não captura áudio nem inicia uma reunião.", categoria: "Conhecimento", exigeProvedor: true, somenteLeitura: true, orientacaoConexao: "Conecta sua conta individual pelo OAuth do MCP oficial. No plano gratuito, o acesso cobre as notas dos últimos 30 dias; transcrições e histórico maior dependem do plano e das permissões do workspace.", naoIncluiNaLeitura: ["criar ou editar notas", "alterar pastas", "aplicar modelos"] },
 
   { slug: "slack", nome: "Slack", descricao: "Encontre conversas, acompanhe sua equipe e prepare mensagens.", categoria: "Comunicação", conteudoInterno: true },
   { slug: "github", nome: "GitHub", descricao: "Revise pull requests, leia código e acompanhe issues. Usa o gh já logado nesta máquina quando houver.", categoria: "Desenvolvimento", naoIncluiNaLeitura: ["comentar", "revisar pull requests"], nativo: true },

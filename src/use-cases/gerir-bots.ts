@@ -5,6 +5,7 @@ import type { AcaoLote, ResultadoGerirBots } from "../contracts/ferramentas-do-n
 import type { ContextoFerramenta, SaidaCasoDeUso } from "../contracts/servicos.ts";
 import { ehErroDeDominio, ErroDeDominio } from "../domain/erro.ts";
 import { capacidadesDoNivel } from "../domain/grupos-de-acesso.ts";
+import { capacidadePermitidaPeloApp } from "../domain/catalogo-marketplace.ts";
 import { decidirLote, riscoDaAcao, validarLote, type AcaoResolvida } from "../domain/lote-bots.ts";
 import { decidirPeloModo, modoNoTurno, semRevisor } from "../domain/modo-aprovacao.ts";
 import { log } from "../obs/log.ts";
@@ -146,7 +147,7 @@ async function executarAcao(deps: Deps, a: AcaoLote & { alvoNome: string }, botI
       // Cerca 1: só um app que a PESSOA conectou (o login do app é sempre dela).
       const conector = await deps.repos.conectores.buscarPorSlug(a.app ?? "");
       if (!conector || conector.ownerId !== deps.escopo.pessoaId || !conector.habilitado) throw new ErroDeDominio("estado_invalido", { cause: "app não conectado" });
-      const capacidades = capacidadesDoNivel(conector.catalogo, a.nivel ?? "leitura");
+      const capacidades = capacidadesDoNivel(conector.catalogo.filter((cap) => capacidadePermitidaPeloApp(conector.slug, cap)), a.nivel ?? "leitura");
       if (capacidades.length === 0) throw new ErroDeDominio("estado_invalido", { cause: "o app não tem ferramenta para esse nível" });
       const conversa = await deps.repos.conversas.buscarPropriaDoAgente(alvo);
       if (!conversa) throw new ErroDeDominio("nao_encontrado", { cause: "conversa do bot" });

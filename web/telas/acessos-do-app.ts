@@ -92,10 +92,11 @@ function seg(act: string, conectorId: string, n: NivelPedido, ativo: boolean, ex
 }
 
 /** "Bots novos começam com": o padrão do app. Até carregar, mostra Nenhum apagado (o padrão de sempre). */
-export function linhaDoPadrao(conectorId: string, nomeApp: string): string {
+export function linhaDoPadrao(conectorId: string, nomeApp: string, somenteLeitura = false): string {
   const a = gavetaDeAcessos.acessos(conectorId);
   const atual = a?.padrao ?? null;
-  const ops = (["nenhum", "leitura", "escrita"] as const).map((n) => seg("padrao-app", conectorId, n, n === atual)).join("");
+  const niveis: readonly NivelPedido[] = somenteLeitura ? ["nenhum", "leitura"] : ["nenhum", "leitura", "escrita"];
+  const ops = niveis.map((n) => seg("padrao-app", conectorId, n, n === atual)).join("");
   return `<div class="acessos-padrao"><div><b id="padrao-${esc(conectorId)}">Bots novos começam com</b><small>Vale também para quem ainda não foi definido no ${esc(nomeApp)}.</small></div>
     <div class="segmentado sm" role="group" aria-labelledby="padrao-${esc(conectorId)}"${a ? "" : ' aria-busy="true"'}>${ops}</div></div>`;
 }
@@ -116,7 +117,7 @@ export function seguePadrao(conectorId: string, agenteId: string): boolean {
  * A barra de lote: sem seleção, "Aplicar a todos"; com seleção, "Aplicar a N selecionados". A confirmação de Ler e
  * alterar aparece no lugar da barra (role=alertdialog, o foco vai para "Liberar"; Esc ou Cancelar fecham).
  */
-export function barraDeLote(conectorId: string, nomeApp: string, ids: readonly string[]): string {
+export function barraDeLote(conectorId: string, nomeApp: string, ids: readonly string[], somenteLeitura = false): string {
   if (ids.length === 0) return "";
   const sel = gavetaDeAcessos.selecao(conectorId);
   const marcados = ids.filter((id) => sel.has(id));
@@ -132,7 +133,8 @@ export function barraDeLote(conectorId: string, nomeApp: string, ids: readonly s
     </div>`;
   }
   const alvo = marcados.length === 0 ? "todos" : marcados.length === 1 ? "1 selecionado" : `${marcados.length} selecionados`;
-  const ops = (["nenhum", "leitura", "escrita"] as const).map((n) => seg("lote-acesso", conectorId, n, false)).join("");
+  const niveis: readonly NivelPedido[] = somenteLeitura ? ["nenhum", "leitura"] : ["nenhum", "leitura", "escrita"];
+  const ops = niveis.map((n) => seg("lote-acesso", conectorId, n, false)).join("");
   return `<div class="acessos-lote">
     <label class="acessos-todos"><input type="checkbox" data-act="selecionar-todos-acessos" data-conector="${esc(conectorId)}"${todos ? " checked" : ""}${marcados.length > 0 && !todos ? ' data-misto="1"' : ""} /> Selecionar todos</label>
     <div class="acessos-lote-acao"><span class="mudo" id="lote-${esc(conectorId)}">Aplicar a ${esc(alvo)}:</span><div class="segmentado sm" role="group" aria-labelledby="lote-${esc(conectorId)}">${ops}</div></div>

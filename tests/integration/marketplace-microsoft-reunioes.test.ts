@@ -83,12 +83,17 @@ it.each(APPS)("%s: rotas reais, sonda MCP, chamada de leitura e concessões isol
     expect(await (await srv.chamar(sessao, "POST", `marketplace/${slug}/verificar`)).json()).toMatchObject({ conectado: true });
     const conector = memoria.banco.conectores[0]!;
     expect(conector.slug).toBe(slug);
-    expect(conector.catalogo.map((f) => f.nome)).toEqual([leitura, semAnotacao]);
+    // O Granola é fail-closed para leitura; os demais apps preservam o catálogo sondado.
+    expect(conector.catalogo.map((f) => f.nome)).toEqual(slug === "granola-mcp" ? [leitura] : [leitura, semAnotacao]);
     expect(memoria.banco.concessoes).toHaveLength(0);
     const pedido = { conector: slug, capacidades: [], nivel: "leitura" as const, nao_pedido: [] };
     expect(normalizarPedidoAcesso({ pedido, conector, emRotina: false }).capacidades).toEqual([leitura]);
     expect(() => normalizarPedidoAcesso({ pedido: { ...pedido, capacidades: ["ACAO_INVENTADA"] }, conector, emRotina: false })).toThrow();
     expect(() => normalizarPedidoAcesso({ pedido: { ...pedido, capacidades: [semAnotacao] }, conector, emRotina: true })).toThrow();
+    if (slug === "granola-mcp") {
+      expect(conector.catalogo.every((f) => f.readOnlyHint)).toBe(true);
+      expect(() => normalizarPedidoAcesso({ pedido: { ...pedido, capacidades: [semAnotacao], nivel: "escrita" }, conector, emRotina: false })).toThrow();
+    }
     expect(chamadasDeAcao).toBe(0);
     const cliente = criarClienteMcp({ nome: slug, transporte: "http", comando: null, args: [], url: URL_SESSAO_COMPOSIO, env: { "x-api-key": "fake" }, fetchImpl: fakeFetch });
     try {
