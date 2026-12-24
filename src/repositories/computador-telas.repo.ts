@@ -48,6 +48,13 @@ export function computadorTelasRepo(conn: Conn, escopo: Escopo) {
       return l ? tela(l) : null;
     },
     async travar(id: string): Promise<TelaComputadorBot | null> {
+      const [alvo] = await conn<{ computador_id: string }[]>`select computador_id from computador_telas
+        where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and id = ${id}`;
+      if (!alvo) return null;
+      // XUM-84: o heartbeat trava o computador antes de reconciliar as telas. Toda ação que trava uma tela segue a
+      // mesma ordem; tela → computador fechava um ciclo 40P01 com o UPDATE de memória do heartbeat no E2E.
+      await conn`select id from computadores where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId}
+        and id = ${alvo.computador_id} and modelo = 'por_pessoa' and arquivado_em is null for update`;
       const [l] = await conn<Linha[]>`select * from computador_telas where tenant_id = ${escopo.tenantId} and owner_id = ${escopo.pessoaId} and id = ${id} for update`;
       return l ? tela(l) : null;
     },

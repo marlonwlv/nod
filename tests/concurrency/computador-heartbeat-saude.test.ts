@@ -138,6 +138,33 @@ describeIntegracao("XUM-48: o heartbeat da máquina limpa o computador fora do a
     expect(await fora()).toEqual([null, null]);
   }, 30000);
 
+  // XUM-84: a ação do bot trava a tela antes de registrar a saúde; o heartbeat trava o computador antes de
+  // reconciliar a mesma tela. As duas entradas precisam adotar a mesma ordem para não formar o ciclo 40P01.
+  it("a tela travada por uma ação e o heartbeat concorrente não entram em deadlock", async () => {
+    const tela = await srv.app.dentro(srv.pessoa, (d) => d.repos.computadorTelas.obter(computadorId, bots[0]!.agente.id));
+    expect(tela).not.toBeNull();
+    let heartbeat: Promise<boolean | "recusado"> | null = null;
+    await srv.app.dentro(srv.pessoa, async (d) => {
+      expect(await d.repos.computadorTelas.travar(tela!.id)).not.toBeNull();
+      heartbeat = canalAtual.estado({
+        ...foto(),
+        telas: [{ agenteId: bots[0]!.agente.id, estado: "aberta", ultimaAcaoEm: Date.now(), memoriaMb: 987654 }],
+      });
+      const ate = Date.now() + 15000;
+      for (;;) {
+        const [l] = await srv.db<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'
+            and (query ilike '%computadores%' or query ilike '%computador_telas%')`;
+        if (l!.n > 0) break;
+        if (Date.now() > ate) throw new Error("o heartbeat não chegou a esperar a trava");
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      expect(await d.repos.computadores.travarDaPessoa(computadorId)).not.toBeNull();
+    });
+    expect(await heartbeat!).toBe(true);
+    expect((await srv.app.dentro(srv.pessoa, (d) => d.repos.computadorTelas.porId(tela!.id)))?.memoriaMb).toBe(987654);
+  }, 30000);
+
   // Main vermelha após o #501 (e2e 2/2, "Atualizar e Redefinir pelo painel"): o fim da operação fechava as telas e SÓ
   // DEPOIS mexia no computador; o heartbeat trava o computador e depois mexe nas telas. Com o heartbeat no meio, as duas
   // transações se esperavam (40P01): a operação ficava "em curso" para sempre e o painel respondia 409.

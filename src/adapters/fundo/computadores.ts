@@ -525,7 +525,8 @@ export function criarComputadores(o: Opcoes) {
    */
   async function registrarSaude(d: Deps, c: Vaga | null, etapa: string, falha: FalhaComputador | null, respondeu: boolean): Promise<boolean> {
     if (!c) return false;
-    // A saúde é do computador da pessoa (a máquina), travado depois da tela (a ordem é sempre tela → computador).
+    // A saúde é do computador da pessoa (a máquina). No lugar por tela, `computadorTelas.travar` já travou o
+    // computador antes da tela; repetir a trava aqui mantém a ordem computador → tela do heartbeat (XUM-84).
     if (c.telaId && !await d.repos.computadores.travarDaPessoa(c.computadorId)) return false;
     if (!falha || !CONTA_PARA_SAUDE.has(falha.motivo)) return respondeu ? d.repos.computadores.registrarSucesso(c.computadorId) : false;
     if (!c.habilitado) return false;
