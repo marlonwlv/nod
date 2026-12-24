@@ -706,7 +706,10 @@ export function criarComputadores(o: Opcoes) {
     /** NOD-433: uma operação por tela; liberar uma não tira a reserva das outras que ainda esperam o `parar`. */
     const operacoes = new Map<string, string>();
     const plano = await o.dentro(escopo, async (d) => {
-      const p = await d.repos.computadores.daPessoa();
+      const lido = await d.repos.computadores.daPessoa();
+      // A volta pode alterar uma tela `esperando` antes de travar outra. Trave o computador na entrada para que todas
+      // essas escritas sigam computador → telas, inclusive quando o heartbeat relata memória no meio (XUM-84).
+      const p = lido && await d.repos.computadores.travarDaPessoa(lido.id);
       if (!p) return null;
       const agora = d.agora();
       const ocupada = (t: TelaComputadorBot) => reservaViva(t, agora);
@@ -993,11 +996,14 @@ export function criarComputadores(o: Opcoes) {
         // Revisão r7: como no executar; a transação que falha deixa a reserva cair como órfã.
         operacoesVivas.delete(operacaoId);
         const saude = await o.dentro(escopo, async d => {
+          // O iniciar que falha não passa pela rechecagem de `habilitado` acima. Trave o lugar antes de liberar a
+          // tela para manter computador → tela também nessa saída; liberar primeiro reabria o 40P01 do heartbeat.
+          const travado = operacao === "iniciar" ? await lugar.travar(d, c) : null;
           if (operacao === "iniciar") await lugar.liberar(d, c, operacaoId, d.agora());
           if (registroId) await d.repos.computadores.concluir(registroId, sucesso ? "concluida" : "falhou", falha?.motivo ?? null);
           // "Ligar" e "Tentar de novo" são o mesmo iniciar: ligou zera a saúde; não ligou conta como falha.
           if (operacao !== "iniciar" || (!ligou && !falha)) return false;
-          return registrarSaude(d, await lugar.travar(d, c), "iniciar", ligou ? null : falha, ligou);
+          return registrarSaude(d, travado, "iniciar", ligou ? null : falha, ligou);
         });
         o.mudou(escopo, agenteId, saude);
       }

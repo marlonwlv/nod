@@ -165,6 +165,70 @@ describeIntegracao("XUM-48: o heartbeat da máquina limpa o computador fora do a
     expect((await srv.app.dentro(srv.pessoa, (d) => d.repos.computadorTelas.porId(tela!.id)))?.memoriaMb).toBe(987654);
   }, 30000);
 
+  it("a conclusão de iniciar que falhou não libera a tela antes de adquirir a trava do computador", async () => {
+    const tela = await srv.app.dentro(srv.pessoa, (d) => d.repos.computadorTelas.obter(computadorId, bots[0]!.agente.id));
+    expect(tela).not.toBeNull();
+    expect(await canalAtual.estado({ ...foto(), ligado: false })).toBe(true);
+    const iniciar = srv.chamar("POST", `agentes/${bots[0]!.agente.id}/computador`, { operacao: "iniciar" });
+    let comando: { id: string } | undefined;
+    for (const ate = Date.now() + 15000; !comando && Date.now() < ate;) {
+      const r = await canalAtual.puxar();
+      if (Array.isArray(r)) comando = r.find((c) => c.tipo === "iniciar");
+    }
+    expect(comando).toBeTruthy();
+    await srv.app.dentro(srv.pessoa, async (d) => {
+      expect(await d.repos.computadores.travarDaPessoa(computadorId)).not.toBeNull();
+      expect(await canalAtual.resultado({ id: comando!.id, desfecho: "falhou", motivo: "nao_iniciou" })).toBe(true);
+      const ate = Date.now() + 15000;
+      for (;;) {
+        const [l] = await srv.db<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock' and query ilike '%computadores%'`;
+        if (l!.n > 0) break;
+        if (Date.now() > ate) throw new Error("a conclusão de iniciar não chegou a esperar a trava do computador");
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      await d.repos.computadorTelas.relatar(tela!.id, { memoriaMb: 876543, ultimaAcaoEm: null });
+    });
+    expect((await iniciar).status).toBe(409);
+    expect((await srv.app.dentro(srv.pessoa, (d) => d.repos.computadorTelas.porId(tela!.id)))?.memoriaMb).toBe(876543);
+  }, 30000);
+
+  it("a limpeza da fila ociosa trava o computador antes de alterar qualquer tela", async () => {
+    const [esperando, ociosa] = await srv.app.dentro(srv.pessoa, async (d) => {
+      const a = (await d.repos.computadorTelas.obter(computadorId, bots[0]!.agente.id))!;
+      const b = (await d.repos.computadorTelas.obter(computadorId, bots[1]!.agente.id))!;
+      const agora = Date.now();
+      await d.repos.computadorTelas.mudarEstado(a.id, "esperando", agora - 20 * 60_000);
+      await d.repos.computadorTelas.configurar(a.id, { atividadeEm: agora - 20 * 60_000 });
+      await d.repos.computadorTelas.mudarEstado(b.id, "aberta", agora);
+      await d.repos.computadorTelas.configurar(b.id, { atividadeEm: agora - 30 * 60_000 });
+      return [a, b];
+    });
+    let desligar: Promise<number> | null = null;
+    await srv.app.dentro(srv.pessoa, async (d) => {
+      expect(await d.repos.computadores.travarDaPessoa(computadorId)).not.toBeNull();
+      desligar = srv.app.computadores!.desligarOciosos(srv.pessoa, new Set([ociosa.id]), 15 * 60_000);
+      const ate = Date.now() + 15000;
+      for (;;) {
+        const [l] = await srv.db<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock' and query ilike '%computadores%'`;
+        if (l!.n > 0) break;
+        if (Date.now() > ate) throw new Error("a limpeza ociosa não chegou a esperar a trava do computador");
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      await d.repos.computadorTelas.relatar(esperando.id, { memoriaMb: 765432, ultimaAcaoEm: null });
+    });
+    let comando: { id: string } | undefined;
+    for (const ate = Date.now() + 15000; !comando && Date.now() < ate;) {
+      const r = await canalAtual.puxar();
+      if (Array.isArray(r)) comando = r.find((c) => c.tipo === "fechar_tela");
+    }
+    expect(comando).toBeTruthy();
+    expect(await canalAtual.resultado({ id: comando!.id, desfecho: "ok" })).toBe(true);
+    expect(await desligar!).toBe(1);
+    expect((await srv.app.dentro(srv.pessoa, (d) => d.repos.computadorTelas.porId(esperando.id)))?.memoriaMb).toBe(765432);
+  }, 30000);
+
   // Main vermelha após o #501 (e2e 2/2, "Atualizar e Redefinir pelo painel"): o fim da operação fechava as telas e SÓ
   // DEPOIS mexia no computador; o heartbeat trava o computador e depois mexe nas telas. Com o heartbeat no meio, as duas
   // transações se esperavam (40P01): a operação ficava "em curso" para sempre e o painel respondia 409.
