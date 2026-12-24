@@ -5,7 +5,7 @@ import type { Deps } from "./tipos.ts";
  * NOD-96 (ADR-122): onde mora o pedido de ajuda do computador de um bot, já travado. No computador da pessoa
  * ('por_pessoa') é a tela do bot (`computador_telas`); no docker por bot, a linha `computadores` dele. A linha do
  * computador da pessoa nunca guarda o pedido de ajuda (ele é por tela), e o docker não escreve nela (`travar` só
- * devolve o 'por_bot'). A ordem das travas é a do portão (tela → computador): aqui só se trava um dos dois.
+ * devolve o 'por_bot'). `computadorTelas.travar` adquire computador → tela, a ordem canônica do heartbeat.
  */
 export type AjudaDoComputador = {
   ajudaDecisaoId: string | null;
